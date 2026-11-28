@@ -3002,8 +3002,6 @@
   "docs_home_table_point_yours_line": "展示你的自定评分或文献笔记中的任意字段。",
   "docs_home_table_point_unread": "尚待阅读的文献。",
   "docs_home_table_point_unread_line": "暂无笔记的文献依然保留在表中，随时点击“创建”即可开始记录。",
-  "docs_home_trust_private": "本地私密，数据自主",
-  "docs_home_privacy": "ZotLit 直接在本地电脑上读取 Zotero 文库。无需账号，亦不依赖任何云服务。",
   "docs_home_trust_open": "免费开源",
   "docs_home_license": "基于 AGPL-3.0 协议开源，供自由使用与审查。",
   "docs_home_trust_zotero": "支持 Zotero 9 与 10",

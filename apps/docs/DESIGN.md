@@ -515,10 +515,9 @@ closing call. Sections run 1152px wide (`max-w-6xl`) with 32px side gutters
   the caption trail; pausing rests the demo on its finished frame, and play
   starts it again from the collection. Rows and cells move by FLIP
   (transform and opacity); the tree collapses by width.
-- **Trust row.** Three items on the ground under the section's hairline, in
-  three columns from 640px: a serif lead (20px) and a muted line —
-  "Private, on your computer.", "Free and open source.", "Works with Zotero
-  9 and 10.".
+- **Trust row.** Two items on the ground under the section's hairline, in
+  two columns from 640px: a serif lead (20px) and a muted line —
+  "Free and open source.", "Works with Zotero 9 and 10.".
 - **Closing call.** A band on the quiet fill: the H2 "Start your next
   chapter with ZotLit." and the two actions, centred. Under them, one muted
   15px line for readers of another Zotero plugin links the two answer pages
