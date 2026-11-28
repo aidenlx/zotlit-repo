@@ -19,8 +19,8 @@ plugin build, run a long measurement, and read start-up time, memory and page ki
 Before code depends on an API, the vault ID, storage or memory on Mobile, read
 [ios-platform.md](ios-platform.md).
 
-**Android** — follow [android.md](android.md) to set up the global emulator or a USB device, attach
-to the Obsidian WebView and its Workers, install a plugin build, and read start-up time and memory.
+**Android** — follow [android.md](android.md) to set up the global emulator or a USB device, choose
+the emulator image for a WebView version (the Mobile floor), attach to the Obsidian WebView and its Workers, install a plugin build, and read start-up time and memory.
 
 **E2E journey** — to write or update a journey, or to see why one fails, hold its Run
 Container as [Inspect a held run](../../../packages/e2e/AGENTS.md#inspect-a-held-run) tells you.

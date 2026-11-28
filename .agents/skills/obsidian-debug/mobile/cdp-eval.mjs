@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 const [file, timeoutArg] = process.argv.slice(2);
 const targets = await fetch("http://127.0.0.1:9224/json/list").then((r) => r.json());
-const page = targets.find((t) => t.type === "page");
+const page =
+  targets.find((t) => t.type === "page" && t.url.startsWith("http://localhost")) ??
+  targets.find((t) => t.type === "page");
 if (!page) throw new Error("no WebView page");
 const code = file === "-" ? await new Response(process.stdin).text() : await readFile(file, "utf8");
 const socket = new WebSocket(page.webSocketDebuggerUrl);

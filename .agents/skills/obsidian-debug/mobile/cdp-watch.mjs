@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 const [file, secs] = process.argv.slice(2);
-const page = (await fetch("http://127.0.0.1:9224/json/list").then((r) => r.json())).find((t) => t.type === "page");
+const targets = await fetch("http://127.0.0.1:9224/json/list").then((r) => r.json());
+const page =
+  targets.find((t) => t.type === "page" && t.url.startsWith("http://localhost")) ??
+  targets.find((t) => t.type === "page");
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 let id = 0; const send = (method, params = {}, sessionId) => ws.send(JSON.stringify({ id: ++id, method, params, ...(sessionId ? { sessionId } : {}) }));
 const out = [];

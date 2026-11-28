@@ -13,19 +13,34 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 yes | sdkmanager --licenses
-sdkmanager platform-tools emulator 'system-images;android-35;google_apis;arm64-v8a'
-printf 'no\n' | avdmanager create avd -n ZotLitAndroid -k 'system-images;android-35;google_apis;arm64-v8a'
+sdkmanager platform-tools emulator 'system-images;android-36;google_apis;arm64-v8a'
+printf 'no\n' | avdmanager create avd -n ZotLitAndroid36 -k 'system-images;android-36;google_apis;arm64-v8a'
 ```
 
-The AVD lands in `~/.android/avd`. Check first whether `avdmanager list avd` already lists `ZotLitAndroid`.
+The AVD lands in `~/.android/avd`. Check first whether `avdmanager list avd` already lists it.
+
+## Choose the image by WebView version
+
+Each system image ships one WebView, and that version is what the emulator tests. To test a WebView version, use the image that ships it:
+
+| Image (`google_apis;arm64-v8a`) | Stock WebView | AVD |
+| --- | --- | --- |
+| `android-35` | 124 | `ZotLitAndroid` |
+| `android-36` | 133.0.6943.137 | `ZotLitAndroid36` |
+| `android-37.0` | 145 | |
+| `android-37.2` | 149 | |
+
+The Mobile floor (`obsidian.mobileFloor` in `apps/obsidian/package.json`) is a version with an image here, so `android-36` tests at the floor and `android-35` tests below it. Read the version on the booted device (`adb shell dumpsys webviewupdate`) and add a new image to the table when you install one.
+
+An image takes several GB. Check free disk before `sdkmanager` (`df -h ~`); an emulator that starts on a full disk fails to boot. When an AVD has no more use, remove it and its image: `avdmanager delete avd -n <name>`, then `sdkmanager --uninstall 'system-images;<api>;google_apis;arm64-v8a'`.
 
 ## Boot and install
 
 1. Start the emulator in the background and keep it running:
-   `emulator -avd ZotLitAndroid -no-window -no-audio -no-snapshot -memory 2560 -gpu swiftshader_indirect -no-metrics`.
+   `emulator -avd <avd> -no-window -no-audio -no-snapshot -memory 2560 -gpu swiftshader_indirect -no-metrics -port <even port>`. Give each running emulator its own port, so its serial is fixed (`-port 5560` gives `emulator-5560`).
    If a sandboxed launch exits with signal 4 before boot, run it with access to Hypervisor.framework outside the command sandbox (`emulator -accel-check`).
 2. Wait for boot: `adb wait-for-device`, then until `adb shell getprop sys.boot_completed` prints `1`. With several devices, pass `-s <serial>` from `adb devices -l` to every adb call.
-3. Install the official APK: `gh release download -R obsidianmd/obsidian-releases --pattern '*.apk'`, then `adb install -r <apk>`. Record `adb shell getprop ro.build.version.release` and the WebView provider from `adb shell dumpsys webviewupdate`. The emulator image ships an old WebView (124 on Android 15 Google APIs); a real device updates it through the Play Store, so report the version beside every result.
+3. Install the official APK: `gh release download -R obsidianmd/obsidian-releases --pattern '*.apk'`, then `adb install -r <apk>`. Record `adb shell getprop ro.build.version.release`, the WebView version from `adb shell dumpsys webviewupdate` and the Obsidian version (`adb shell dumpsys package md.obsidian | grep versionName`); an emulator can hold a different Obsidian version than the APK you downloaded. Report all three beside every result.
 
 ## Attach
 
@@ -36,7 +51,7 @@ The AVD lands in `~/.android/avd`. Check first whether `avdmanager list avd` alr
    adb forward --remove tcp:9224; adb forward tcp:9224 localabstract:webview_devtools_remote_$pid
    ```
 
-2. Evaluate a file or stdin with [`mobile/cdp-eval.mjs`](mobile/cdp-eval.mjs) (`node mobile/cdp-eval.mjs <file|-> [seconds]`). It sends `Runtime.evaluate` with `awaitPromise` and prints the value or `ERROR <exceptionDetails>`. The origin is `http://localhost`.
+2. Evaluate a file or stdin with [`mobile/cdp-eval.mjs`](mobile/cdp-eval.mjs) (`node mobile/cdp-eval.mjs <file|-> [seconds]`). It sends `Runtime.evaluate` with `awaitPromise` to the `http://localhost` page and prints the value or `ERROR <exceptionDetails>`.
 3. A fresh install opens on onboarding, and the WebView is already attachable there. Create a disposable vault by clicking through it in the page: "Create a vault" → "Continue without sync" → set the name input (dispatch an `input` event) → click "App storage" → "Create a vault". Then confirm `app.vault.getName()`.
 
 ## Move files and run a plugin build
@@ -46,6 +61,8 @@ The emulator reaches the Mac at `10.0.2.2`: serve the files with `python3 -m htt
 ## Workers and errors
 
 pdf.js and other libraries run in Blob-URL Workers, whose console the page never sees. [`mobile/cdp-watch.mjs`](mobile/cdp-watch.mjs) evaluates a file while it auto-attaches every Worker (`Target.setAutoAttach` with `flatten`) and prints their exceptions and console output, tagged `W` (worker) or `P` (page). `Log.enable` replays old page entries first; read the `W` lines and the entries after your action.
+
+When a plugin fails to load with a `SyntaxError`, the WebView cannot parse a syntax of `main.js`. Send the file text to `Runtime.compileScript` (`persistScript: false`); its `exceptionDetails` give the line and column, and the code there names the syntax.
 
 A view's own state is the source of truth for a load: a Reader can resolve `whenReady()` with a failed document, so read `reader.state.get().status` and `failure`.
 
