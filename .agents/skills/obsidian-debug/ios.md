@@ -1,6 +1,6 @@
 # Obsidian on a real iPhone
 
-The Mac drives the iPhone's Obsidian WebView through Web Inspector with `pymobiledevice3`. Scripts in [`mobile/`](mobile/) do the evaluation. Any agent with shell access on the Mac can attach; the owner does what only a hand can do (unlock, force-quit, relaunch).
+The Mac drives the iPhone's Obsidian WebView through Web Inspector with `pymobiledevice3`. Scripts in [`mobile/`](mobile/) do the evaluation. Any agent with shell access on the Mac can attach; the owner does what only a hand can do (unlock the phone, answer a permission prompt).
 
 Before you design or debug against a platform fact (an API, the vault ID, storage, memory), read [ios-platform.md](ios-platform.md): the iOS WebView differs from the desktop renderer in ways that the desktop tests do not show.
 
@@ -44,6 +44,18 @@ A silent inspector has three causes, and the first is the common one after heavy
 
 An evaluation in flight when the process is replaced never returns, so it looks like a locked phone. Ping before you ask a person.
 
+## Start a fresh process
+
+Relaunch Obsidian from the Mac. The command ends the app and its WebContent process and starts both again; Obsidian reopens the last vault.
+
+```sh
+uvx pymobiledevice3@11.54.0 developer dvt launch --userspace --kill-existing md.obsidian
+```
+
+The phone must be unlocked. Done when the ping answers with the vault name, `visibility: "visible"` and a new `timeOrigin`; allow about 10 s.
+
+A page reload, a plugin disable and a Worker termination all keep the same WebContent process and the memory it already holds. Relaunch before each memory sample, each timed run that must not inherit state, and each start-up sample.
+
 ## Long runs
 
 A run that outlives one evaluation must survive a reload and a dropped session:
@@ -79,6 +91,7 @@ The inspector session shows the page only. [`mobile/worker-probe.js`](mobile/wor
 The page has no memory API. Read memory from the Mac:
 
 - **Limit.** The page and its Workers are one `com.apple.WebKit.WebContent` process with a per-process limit set by the device (1,536 MB on a 3 GB iPhone). Above it, iOS kills the process and the page reloads.
+- **Baseline.** [Start a fresh process](#start-a-fresh-process) before each sample. A process that has done earlier runs keeps their memory: one started a run at 1,093 MB and was killed, and the same run passed from a fresh 355 MB.
 - **Footprint during a run.** Stream every WebContent process and keep the timestamps; a device can hold a second, idle WebContent process, so match footprint and CPU to your run instead of trusting the newest PID. A 500 ms interval gives a lower bound on the peak.
 
   ```sh
@@ -90,7 +103,7 @@ The page has no memory API. Read memory from the Mac:
 
 ## Start-up time
 
-Obsidian's own number for each plugin is the `communityPlugins.<id>` row of Settings → General → "Check for slow startup" → timer button. Ask the owner to force-quit Obsidian (swipe it away) and open it again, once per sample, then read the breakdown with [`mobile/startup-time.js`](mobile/startup-time.js). The first start after a new `main.js` is the "first start after an update"; later ones are daily starts.
+Obsidian's own number for each plugin is the `communityPlugins.<id>` row of Settings → General → "Check for slow startup" → timer button. [Start a fresh process](#start-a-fresh-process) once per sample, then read the breakdown with [`mobile/startup-time.js`](mobile/startup-time.js). The first start after a new `main.js` is the "first start after an update"; later ones are daily starts.
 
 ## Clean up
 
