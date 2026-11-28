@@ -37,7 +37,7 @@ export type AttachmentSource =
     }
   | BlockedSource;
 
-export type SourceBlock = "no-trusted-root" | "outside-trusted-root";
+type SourceBlock = "no-trusted-root" | "outside-trusted-root";
 
 export interface BlockedSource {
   approved: false;

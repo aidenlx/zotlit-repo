@@ -39,7 +39,6 @@ import {
   targetMismatch,
 } from "./request.ts";
 
-export type { CitationsIdentity } from "./envelope.ts";
 export const CITED_BY_COMMAND = "zotlit:cited-by" as const;
 export const REFERENCES_COMMAND = "zotlit:references" as const;
 export const ANNOTATION_USES_COMMAND = "zotlit:annotation-uses" as const;

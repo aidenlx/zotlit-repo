@@ -44,21 +44,18 @@ export type EvaluationFault =
 
 export type EvaluationErrorCode = EvaluationFault["code"];
 
-export const EVALUATION_ERROR_CODES = [
-  "wrong-operand-type",
-  "wrong-argument-type",
-  "wrong-subject-type",
-  "not-finite",
-  "unparseable-text",
-  "argument-out-of-range",
-  "invalid-index",
-  "date-out-of-range",
-] as const satisfies readonly EvaluationErrorCode[];
+const evaluationErrorCodes = {
+  "wrong-operand-type": true,
+  "wrong-argument-type": true,
+  "wrong-subject-type": true,
+  "not-finite": true,
+  "unparseable-text": true,
+  "argument-out-of-range": true,
+  "invalid-index": true,
+  "date-out-of-range": true,
+} as const satisfies Record<EvaluationErrorCode, true>;
 
-type Exhaustive<Missing extends never> = Missing;
-export type EvaluationErrorCodesExhaustive = Exhaustive<
-  Exclude<EvaluationErrorCode, (typeof EVALUATION_ERROR_CODES)[number]>
->;
+export const EVALUATION_ERROR_CODES = Object.keys(evaluationErrorCodes);
 
 export interface ErrorValue {
   readonly type: "error";

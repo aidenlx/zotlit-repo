@@ -166,10 +166,6 @@ export function VaultCellContent({ value }: { value: VaultValue }) {
   );
 }
 
-export function VaultCell(props: VaultCellProps) {
-  return <VaultCellContent value={useVaultValue(props)} />;
-}
-
 const REST =
   "zt:flex zt:h-(--bases-table-row-height) zt:w-0 zt:min-w-full zt:items-center zt:overflow-hidden zt:whitespace-nowrap";
 

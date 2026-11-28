@@ -25,7 +25,7 @@ import { openLiteratureNoteProfile } from "#desktop/profile/profile-picker.ts";
 
 const logged = withLogCategory("note-feature");
 
-export interface ProfileSwitchConsent {
+interface ProfileSwitchConsent {
   confirmed: boolean;
   move: boolean;
   importedNotes: boolean;

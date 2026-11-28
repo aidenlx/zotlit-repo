@@ -81,11 +81,6 @@ export function sampleJson(
   };
   return JSON.stringify(plain(value, path));
 }
-export function sampleValue(sample: unknown, path: readonly string[]): unknown {
-  let value = sample;
-  for (const key of path) value = sampleStep(value, key);
-  return value;
-}
 function sampleStep(value: unknown, key: string): unknown {
   if (Array.isArray(value) && (key === "first" || key === "last"))
     return key === "first" ? value[0] : value.at(-1);

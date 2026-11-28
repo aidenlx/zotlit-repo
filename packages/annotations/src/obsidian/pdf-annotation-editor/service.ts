@@ -59,10 +59,7 @@ import {
 } from "#obsidian/reader-connection/service.ts";
 
 export type { AttachmentResolution } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
-export type {
-  ReaderSession,
-  ReaderSessionTarget,
-} from "#core/reader-session/session.ts";
+export type { ReaderSession } from "#core/reader-session/session.ts";
 export type {
   AnnotationReads,
   AttachmentReads,

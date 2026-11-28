@@ -20,10 +20,6 @@ export const PANDOC_FILES_COMMAND = "zotlit:pandoc-files";
 export const PANDOC_GUIDE_COMMAND = "zotlit:pandoc-guide";
 
 export { savePandocIntegrationFiles } from "./integration-save.ts";
-export type {
-  SavePandocIntegrationOptions,
-  SavePandocIntegrationResult,
-} from "./integration-save.ts";
 
 export type PandocIntegrationHandlers = Record<
   typeof PANDOC_FILES_COMMAND | typeof PANDOC_GUIDE_COMMAND,

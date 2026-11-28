@@ -1,5 +1,5 @@
 import type { Scope } from "effect";
-import { Context, DateTime, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Layer } from "effect";
 
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
@@ -34,16 +34,6 @@ export function buildUseLedger(host: HostSources, stack: AsyncDisposableStack) {
   const runtime = buildRuntime(ledgerOver(host), stack);
   return Object.assign(runtime.runSync(UseLedger), { runtime });
 }
-
-export const inertUseLedger: UseLedger["Service"] = {
-  current: Effect.succeed({}),
-  get: () => Effect.undefined,
-  uses: Effect.succeed({}),
-  record: (_itemKey, kind, instant = DateTime.nowUnsafe()) =>
-    Effect.succeed({ instant, kind }),
-  withoutNoteUse: (_file, open) => open,
-  changes: Stream.succeed({}),
-};
 
 function ledgerOver(host: HostSources): Layer.Layer<UseLedger> {
   return layerUseLedger.pipe(Layer.provide(layerHost(host)));

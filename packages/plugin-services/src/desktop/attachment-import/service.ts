@@ -81,9 +81,7 @@ import { PluginSettings } from "#obsidian/settings/service.ts";
 
 export {
   type AttachmentSource,
-  type BlockedSource,
   type CanonicalRoots,
-  type SourceBlock,
   type SourceOrigin,
 } from "./source.ts";
 

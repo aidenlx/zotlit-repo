@@ -324,20 +324,6 @@ export function serverChanged(serverID = "Zzzz11119999"): Response {
   });
 }
 
-export function unauthorized(): Response {
-  return new Response(
-    "API key required -- POST /api/local/authorize to obtain one",
-    {
-      status: 401,
-      headers: {
-        "X-Zotero-Version": "10.0",
-        "Content-Type": "text/plain",
-        "WWW-Authenticate": 'Zotero-API-Key realm="Zotero Local API"',
-      },
-    },
-  );
-}
-
 export function rateLimited(
   options: { retryAfter?: number | null } = {},
 ): Response {

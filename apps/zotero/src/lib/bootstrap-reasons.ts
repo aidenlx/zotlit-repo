@@ -12,5 +12,3 @@ export const BOOTSTRAP_REASONS = {
 } as const;
 
 export type BootstrapReason = keyof typeof BOOTSTRAP_REASONS;
-
-export type BootstrapReasonName = (typeof BOOTSTRAP_REASONS)[BootstrapReason];

@@ -70,7 +70,6 @@ import {
   createExplorerActions,
   ExplorerActionsContext,
 } from "#obsidian/data-explorer/actions.ts";
-import { rememberTemplateItem } from "#obsidian/data-explorer/item-memory.ts";
 import {
   copyToClipboard,
   createTemplateWorkbenchHost,
@@ -526,7 +525,6 @@ export class TemplateDataExplorerView extends ItemView {
     const state = this.#state();
     if (this.#closed) return;
     this.#setTarget(item, state.root, state.annotationId);
-    if (!getSampleItem(item.id)) rememberTemplateItem(this.app, item.id);
   }
   #selectAnnotation(id: string): void {
     this.#setTarget(this.#state().item, "annotation", id);

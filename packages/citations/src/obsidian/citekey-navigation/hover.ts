@@ -6,7 +6,7 @@ import type { GestureSurface } from "./shell.ts";
 
 export const CITEKEY_HOVER_SOURCE = "zotlit-citekey";
 
-export type HoverEditingMode = "source" | "live-preview" | "reading";
+type HoverEditingMode = "source" | "live-preview" | "reading";
 
 export interface HoverPreferences {
   action: HoverAction;

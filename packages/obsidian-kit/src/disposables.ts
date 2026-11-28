@@ -16,10 +16,6 @@ export function registerKeymap(
   return disposable(() => scope.unregister(handler));
 }
 
-export function registerInterval(id: number): Disposable {
-  return disposable(() => window.clearInterval(id));
-}
-
 export function registerDomEvent<K extends keyof WindowEventMap>(
   el: Window,
   type: K,

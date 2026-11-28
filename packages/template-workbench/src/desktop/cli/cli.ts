@@ -67,8 +67,6 @@ import {
 
 import { discoverTemplateData } from "#core/cli/discovery.ts";
 
-export type { WorkbenchIdentity } from "#worker/cli/workbench-identity.ts";
-
 export const TEMPLATE_STATUS_COMMAND =
   "zotlit:template-status" as const satisfies WorkbenchCommand;
 export const TEMPLATE_DATA_COMMAND =

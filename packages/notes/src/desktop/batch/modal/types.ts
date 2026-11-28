@@ -9,7 +9,6 @@ import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 
 export type {
   BatchClassifyControls,
-  BatchFailure,
   BatchRunControls,
   BatchRunResult,
 } from "#obsidian/batch/batch-run.ts";
@@ -43,7 +42,7 @@ export interface BatchManifest {
   ): void;
 }
 
-export interface BatchModalText {
+interface BatchModalText {
   title: string;
   loadingLabel: string;
   loadFailed: string;

@@ -21,14 +21,6 @@ interface ToastPromiseOptions<T> {
   throwAborted?: boolean;
 }
 
-interface RethrowWithNoticeOptions {
-  error:
-    | ((errorMessage: string, error: unknown) => NoticeMessage | undefined)
-    | NoticeMessage;
-  errorDuration?: number;
-  throwAborted?: boolean;
-}
-
 const LOADING_SYMBOL = Symbol("loading");
 
 async function promiseToast<T>(
@@ -128,21 +120,6 @@ export async function promise<T>(
     }
     throw err;
   }
-}
-
-export function rethrowWithNotice(
-  error: unknown,
-  options: RethrowWithNoticeOptions,
-): never {
-  promiseToast(
-    Promise.reject(
-      error instanceof Error
-        ? error
-        : new Error(String(error), { cause: error }),
-    ),
-    options,
-  ).catch(() => void 0);
-  throw error;
 }
 
 export function formatErrorMessage(error: unknown): string {

@@ -40,7 +40,7 @@ const citedWorksMenu = menuEvent("zotlit:cited-works-menu", ["open", ""]);
 
 const SECTION = menuSections(citedWorksMenu);
 
-export interface CitationHoverTarget {
+interface CitationHoverTarget {
   workspace: Pick<Workspace, "trigger">;
   hoverParent: HoverParent;
   sourcePath: string;

@@ -2,7 +2,7 @@ import type { Scope } from "effect";
 import { Effect, FileSystem } from "effect";
 import { join } from "node:path";
 
-export type SavePandocIntegrationResult =
+type SavePandocIntegrationResult =
   | { kind: "cancelled" }
   | { kind: "saved"; folder: string }
   | {
@@ -12,7 +12,7 @@ export type SavePandocIntegrationResult =
       backups: readonly string[];
     };
 
-export interface SavePandocIntegrationOptions {
+interface SavePandocIntegrationOptions {
   folder: string;
   files: Readonly<Record<string, string>>;
   confirmReplacement: (

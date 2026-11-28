@@ -1,9 +1,4 @@
-import type {
-  OptgroupHTMLAttributes,
-  OptionHTMLAttributes,
-  Ref,
-  SelectHTMLAttributes,
-} from "react";
+import type { OptionHTMLAttributes, Ref, SelectHTMLAttributes } from "react";
 
 import { cn } from "#utils.ts";
 
@@ -52,23 +47,5 @@ export function DropdownItem({
     <option ref={ref} value={value} {...rest}>
       {children}
     </option>
-  );
-}
-
-export interface DropdownGroupProps extends OptgroupHTMLAttributes<HTMLOptGroupElement> {
-  label: string;
-  ref?: Ref<HTMLOptGroupElement>;
-}
-
-export function DropdownGroup({
-  label,
-  children,
-  ref,
-  ...rest
-}: DropdownGroupProps) {
-  return (
-    <optgroup ref={ref} label={label} {...rest}>
-      {children}
-    </optgroup>
   );
 }

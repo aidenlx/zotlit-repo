@@ -69,10 +69,6 @@ export function selectionToolOf(armed: MarkTool | null): SelectionTool {
   return isSelectionTool(armed) ? armed : "highlight";
 }
 
-export function isMarkTool(tool: AnnotationTool): tool is MarkTool {
-  return (MARK_TOOLS as readonly AnnotationTool[]).includes(tool);
-}
-
 export function defaultToolColor(tool: AnnotationTool): string {
   return tool === "ink" ? ANNOTATION_COLORS[3]! : ANNOTATION_COLORS[0]!;
 }

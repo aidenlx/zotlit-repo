@@ -34,11 +34,7 @@ import {
 } from "./parse.ts";
 
 export { itemKeyFromFrontmatter, noteKeyFromFrontmatter };
-export {
-  isLiteratureNote,
-  resolveIndexedKey,
-  type ResolvedLiteratureNote,
-} from "./literature-note.ts";
+export { isLiteratureNote, resolveIndexedKey } from "./literature-note.ts";
 
 const UNREAD = Symbol("unread");
 interface Read {

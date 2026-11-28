@@ -2,9 +2,9 @@ import type { PaneType } from "obsidian";
 
 export type NavigationPane = boolean | PaneType;
 export type NavigationAction = "click" | "hover";
-export type NavigationButton = "left" | "middle" | "none";
+type NavigationButton = "left" | "middle" | "none";
 export type EditorMode = "source" | "live-preview";
-export type NavigationSurface = "editor" | "reading";
+type NavigationSurface = "editor" | "reading";
 
 export interface NavigationGesture {
   action: NavigationAction;
@@ -59,7 +59,7 @@ export function citationClickIntent(
     : "nothing";
 }
 
-export type NavigationIntent =
+type NavigationIntent =
   | { kind: "open"; citekey: string; pane: NavigationPane }
   | {
       kind: "show-citation-menu";
@@ -69,7 +69,7 @@ export type NavigationIntent =
   | { kind: "hover"; citekey: string }
   | { kind: "nothing" };
 
-export function navigationPane(
+function navigationPane(
   gesture: Pick<NavigationGesture, "button" | "mod" | "shift" | "alt">,
 ): NavigationPane {
   if (gesture.button === "middle") return "tab";

@@ -25,22 +25,17 @@ import { LocalServer } from "#core/local-server/service.ts";
 import { resolvedChanged, ZoteroPref } from "#core/zotero-pref/service.ts";
 
 export type {
-  AuthorizationGrant,
   LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
 } from "#core/zotero-local-api/wire.ts";
 export type {
   AuthorizedSendOptions,
-  LocalApiEvent,
   LocalApiSource,
   LocalApiState,
   WriteAuthorizationState,
 } from "./session.ts";
-export type {
-  SecretStore,
-  WriteAuthorizationStore,
-} from "./write-authorization.ts";
+export type { WriteAuthorizationStore } from "./write-authorization.ts";
 
 export class ZoteroLocalApi extends Context.Service<
   ZoteroLocalApi,

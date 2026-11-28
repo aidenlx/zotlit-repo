@@ -55,10 +55,7 @@ export type {
   LocalApiFailure,
   LocalApiResult,
 } from "#core/zotero-local-api/wire.ts";
-export type {
-  SecretStore,
-  WriteAuthorizationStore,
-} from "./write-authorization.ts";
+export type { WriteAuthorizationStore } from "./write-authorization.ts";
 
 const LOG_CATEGORY = "zotero-local-api";
 

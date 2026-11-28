@@ -6,7 +6,3 @@ export function normalizeVaultPath(path: string): string {
     .replace(/\/+$/, "");
   return normalized === "." ? "" : normalized;
 }
-
-export function isEtaTemplatePath(path: string): boolean {
-  return normalizeVaultPath(path).endsWith(".eta.md");
-}

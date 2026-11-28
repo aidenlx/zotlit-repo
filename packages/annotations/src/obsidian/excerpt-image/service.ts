@@ -8,8 +8,6 @@ import type { ExcerptRequest } from "./contract.ts";
 import type { ExcerptOutcomeScope } from "./outcome-scope.ts";
 import type { ExcerptRendererDiagnostics } from "./renderer.ts";
 export {
-  EXCERPT_RENDERER_VERSION,
-  excerptAnnotationIdentity,
   excerptAnnotationRecord,
   excerptFingerprint,
   excerptSourceIdentity,

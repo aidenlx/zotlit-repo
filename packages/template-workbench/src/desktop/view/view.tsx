@@ -157,7 +157,6 @@ import {
   WorkbenchDocumentController,
   entryPosition,
 } from "#core/document/index.ts";
-import { getSampleItem } from "#core/editor/selection-data.ts";
 import {
   CITATION_EXAMPLE_IDS,
   DEFAULT_PARTIAL_CONTEXT,
@@ -173,7 +172,6 @@ import {
   retainPreviewOutputs,
   makePreviewRenderer,
 } from "#desktop/view/preview/render.ts";
-import { rememberTemplateItem } from "#obsidian/data-explorer/item-memory.ts";
 import { partialCall } from "#obsidian/editor/extract-partial.ts";
 import {
   createTemplateWorkbenchHost,
@@ -2301,10 +2299,6 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   setItem(item: WorkbenchItemChoice): void {
     if (this.#closed) return;
     this.registry.set(this.workbench.pick, item);
-    this.#remember(item);
-  }
-  #remember(item: WorkbenchItemChoice): void {
-    if (!getSampleItem(item.id)) rememberTemplateItem(this.app, item.id);
   }
   selectItem(item: WorkbenchItemChoice): Effect.Effect<boolean> {
     return joinOnView(

@@ -39,10 +39,6 @@ interface ExampleState {
   retained: TemplateRenderResult | null;
 }
 
-export function useExampleMessage(surface: ExampleSurface): string | null {
-  return useExampleState(surface).message;
-}
-
 function produced(
   result: TemplateRenderResult,
   surface: ExampleSurface,
