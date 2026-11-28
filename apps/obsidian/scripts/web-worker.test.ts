@@ -33,7 +33,6 @@ import {
   floorOf,
   floorWasm,
   floorWorker,
-  POST_FLOOR_APIS,
   ROOTS,
 } from "./__fixtures__/floor-worker.ts";
 import { checkLoads } from "./worker-loads.ts";
@@ -74,13 +73,13 @@ const inflated = (base64: string) =>
 
 const built = Promise.all(
   ROOTS.map(async (root) => inflated(exported(await builtModule(root)))),
-).then(([source, temporal]) => ({ source: source!, temporal: temporal! }));
+).then(([source, floor]) => ({ source: source!, floor: floor! }));
 
 const plainTexts = Promise.all(
   ROOTS.map(async (root) =>
     exported(await builtModule({ ...root, form: "string" })),
   ),
-).then(([source, temporal]) => ({ source: source!, temporal: temporal! }));
+).then(([source, floor]) => ({ source: source!, floor: floor! }));
 
 const sha256Of = (bytes: Uint8Array | string) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -140,16 +139,16 @@ describe("the Web Worker root of main.js", () => {
   );
 
   it("holds the built roots to one importScripts call of the piece URL and no require", async () => {
-    const { source, temporal } = await plainTexts;
+    const { source, floor } = await plainTexts;
     const [root, piece] = ROOTS;
     const loads = (code: string) =>
       checkLoads(parseSync("worker.js", code).program, root!);
     expect(loads(source)).toEqual([]);
-    expect(checkLoads(parseSync("piece.js", temporal).program, piece!)).toEqual(
+    expect(checkLoads(parseSync("piece.js", floor).program, piece!)).toEqual(
       [],
     );
     const call =
-      /(?<scope>[\w$]+)\.importScripts\(\k<scope>\.zotlitTemporalPiece\)/;
+      /(?<scope>[\w$]+)\.importScripts\(\k<scope>\.zotlitFloorPiece\)/;
     expect(source).toMatch(call);
     const SCRIPTS = expect.stringContaining(
       "worker.js calls importScripts with another URL",
@@ -158,16 +157,13 @@ describe("the Web Worker root of main.js", () => {
       loads(
         source.replace(
           call,
-          '$<scope>.importScripts($<scope>.zotlitTemporalPiece, "extra.js")',
+          '$<scope>.importScripts($<scope>.zotlitFloorPiece, "extra.js")',
         ),
       ),
     ).toEqual([SCRIPTS]);
     expect(
       loads(
-        source.replace(
-          call,
-          "$<scope>.importScripts(config.zotlitTemporalPiece)",
-        ),
+        source.replace(call, "$<scope>.importScripts(config.zotlitFloorPiece)"),
       ),
     ).toEqual([SCRIPTS]);
     expect(loads(`${source};require("node:fs");`)).toEqual([
@@ -175,7 +171,7 @@ describe("the Web Worker root of main.js", () => {
     ]);
   });
 
-  it("syncs a library and answers each kind of read with the globals, statics, prototype methods and iterator helpers that Chrome 108 or Safari 16.4 lack removed", async () => {
+  it("syncs a library and answers each kind of read with the globals, statics, prototype methods and iterator helpers that Chrome 133 or Safari 18.6 lack removed", async () => {
     const code = await built;
     const floor = floorOf();
     const wasm = await floorWasm();
@@ -405,19 +401,21 @@ describe("the Web Worker root of main.js", () => {
     });
   }, 30_000);
 
-  it("on a host with Temporal, holds no polyfill code and requests no polyfill piece", async () => {
+  it("on a host with every floor API, holds no polyfill code and requests no floor piece", async () => {
     const code = await built;
-    const [worker, temporal] = await Promise.all(
+    const [worker, piece] = await Promise.all(
       ROOTS.map((root) => builtRoot(root)),
     );
-    const polyfill = (id: string) => /[\\/]temporal-polyfill[\\/]/.test(id);
-    expect(temporal!.moduleIds.some(polyfill)).toBe(true);
-    expect(worker!.moduleIds.filter(polyfill)).toEqual([]);
-    const floor = floorOf(
-      POST_FLOOR_APIS.filter(
-        (api) => !("global" in api && api.global === "Temporal"),
-      ),
-    );
+    for (const name of [
+      "temporal-polyfill",
+      "core-js",
+      "urlpattern-polyfill",
+    ]) {
+      const polyfill = (id: string) => id.includes(`/${name}/`);
+      expect(piece!.moduleIds.some(polyfill)).toBe(true);
+      expect(worker!.moduleIds.filter(polyfill)).toEqual([]);
+    }
+    const floor = floorOf([]);
     const wasm = await floorWasm();
     const error = await Effect.runPromise(
       Effect.scoped(
@@ -443,12 +441,12 @@ describe("the Web Worker root of main.js", () => {
     expect(sha256Of(new Uint8Array(await code.source.arrayBuffer()))).toBe(
       sha256Of(texts.source),
     );
-    expect(sha256Of(new Uint8Array(await code.temporal.arrayBuffer()))).toBe(
-      sha256Of(texts.temporal),
+    expect(sha256Of(new Uint8Array(await code.floor.arrayBuffer()))).toBe(
+      sha256Of(texts.floor),
     );
   });
 
-  it("fails the first request and stops the Worker when the Temporal piece does not load", async () => {
+  it("fails the first request and stops the Worker when the floor piece does not load", async () => {
     const code = await built;
     const floor = floorOf();
     const wasm = await floorWasm();
@@ -460,7 +458,7 @@ describe("the Web Worker root of main.js", () => {
             {
               code: {
                 ...code,
-                temporal: new Blob(['throw new Error("No Temporal piece");']),
+                floor: new Blob(['throw new Error("No floor piece");']),
               },
               wasm,
             },
@@ -490,7 +488,7 @@ describe("the Web Worker root of main.js", () => {
 
   it("starts each text with the licences of the packages it bundles", async () => {
     const texts = await plainTexts;
-    const [sourceNotice, temporalNotice] = [texts.source, texts.temporal].map(
+    const [sourceNotice, floorNotice] = [texts.source, texts.floor].map(
       (text) => text.slice(0, text.indexOf("*/\n(() => {")),
     );
     expect(sourceNotice).toMatch(
@@ -503,7 +501,9 @@ describe("the Web Worker root of main.js", () => {
     expect(texts.source.slice(sourceNotice!.length)).not.toContain("@preserve");
     expect(sourceNotice).toMatch(/^drizzle-orm \S+ \(Apache-2\.0\)$/m);
     expect(sourceNotice).toMatch(/^effect \S+ \(MIT\)$/m);
-    expect(temporalNotice).toMatch(/^temporal-polyfill \S+ \(MIT\)$/m);
-    expect(temporalNotice).toContain("Permission is hereby granted");
+    expect(floorNotice).toMatch(/^temporal-polyfill \S+ \(MIT\)$/m);
+    expect(floorNotice).toMatch(/^core-js \S+ \(MIT\)$/m);
+    expect(floorNotice).toMatch(/^urlpattern-polyfill \S+ \(MIT\)$/m);
+    expect(floorNotice).toContain("Permission is hereby granted");
   });
 });

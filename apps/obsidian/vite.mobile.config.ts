@@ -3,7 +3,10 @@ import { defineConfig } from "vite";
 
 import { MOBILE_HOST_BUNDLE } from "@zotlit/scripts/shell/plugins";
 
-import { pluginBuildBase } from "./scripts/build-base.ts";
+import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
+import { embeddedWorker } from "./scripts/embedded-worker.ts";
+import { MOBILE_FLOOR_TARGETS } from "./scripts/floor-targets.ts";
+import { citationParseRoot, webWorkerRoots } from "./scripts/web-worker.ts";
 
 export default defineConfig(({ mode }) => {
   const {
@@ -19,10 +22,7 @@ export default defineConfig(({ mode }) => {
     build: {
       reportCompressedSize: false,
       lib: {
-        entry: resolve(
-          import.meta.dirname,
-          "src/__fixtures__/mobile-host/host.check.ts",
-        ),
+        entry: resolve(import.meta.dirname, "src/obsidian/mobile/body.ts"),
         formats: ["cjs"],
         fileName: () => "main.js",
         cssFileName: "styles",
@@ -30,13 +30,23 @@ export default defineConfig(({ mode }) => {
       outDir: dirname(MOBILE_HOST_BUNDLE.file),
       emptyOutDir: true,
       minify: false,
-      target: "es2025",
+      target: MOBILE_FLOOR_TARGETS,
       copyPublicDir: false,
       rolldownOptions: {
         external,
         output: { strictExecutionOrder: true, codeSplitting: false },
       },
     },
-    plugins: rendererPlugins,
+    plugins: [
+      ...rendererPlugins,
+      ...webWorkerRoots(mode).map(embeddedWorker),
+      embeddedWorker(
+        citationParseRoot(mode, {
+          define,
+          resolve: resolveConfig,
+          scopes: pluginCode,
+        }),
+      ),
+    ],
   };
 });

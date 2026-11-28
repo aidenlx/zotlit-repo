@@ -6,8 +6,10 @@ import { describe } from "vitest";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { layerLibrarySourceActions } from "./actions.ts";
 import { LibrarySource } from "./tag.ts";
@@ -22,7 +24,12 @@ const setup = Effect.fn("setup")(function* (
       Layer.provide([
         notifier.layer,
         host.layer,
-        Layer.mock(LibrarySource)({ active: "web-api", reads: null, syncNow }),
+        Layer.mock(LibrarySource)({
+          active: "web-api",
+          reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
+          kinds: ["file", "web-api"],
+          syncNow,
+        }),
       ]),
     ),
   );

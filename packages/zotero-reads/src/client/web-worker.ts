@@ -19,7 +19,7 @@ import {
 } from "#contract/web-worker-rpc.ts";
 import {
   SQLITE_ENGINE_ENTRY,
-  TEMPORAL_PIECE_URL_GLOBAL,
+  FLOOR_PIECE_URL_GLOBAL,
 } from "#contract/web-worker.ts";
 import {
   REPLICA_WORKER,
@@ -45,7 +45,7 @@ export type WebWorkerWasm =
 
 export interface WebWorkerCode {
   readonly source: Blob;
-  readonly temporal: Blob;
+  readonly floor: Blob;
 }
 
 const ENGINE_VERSION = regex(
@@ -152,9 +152,9 @@ export const startWebWorker = Effect.fnUntraced(function* (
     spawn = (url) => new Worker(url, { name: WEB_WORKER_NAME }),
   }: StartWebWorkerOptions,
 ) {
-  const temporal = yield* script([ready.code.temporal]);
+  const floor = yield* script([ready.code.floor]);
   const url = yield* script([
-    `self[${JSON.stringify(TEMPORAL_PIECE_URL_GLOBAL)}] = ${JSON.stringify(temporal)};\n`,
+    `self[${JSON.stringify(FLOOR_PIECE_URL_GLOBAL)}] = ${JSON.stringify(floor)};\n`,
     ready.code.source,
   ]);
   return yield* connectWebApiWorker(

@@ -1,6 +1,7 @@
 import { Effect, FileSystem, Layer, Stream } from "effect";
 
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
@@ -36,7 +37,8 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
   Layer.mock(LibraryScope)({}),
   Layer.mock(LibrarySource)({
     active: "file",
-    reads: null,
+    reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
+        kinds: ["file", "web-api"],
     view: Effect.succeed(FILE_SOURCE_VIEW),
     viewChanges: Stream.make(FILE_SOURCE_VIEW),
     language: Effect.succeed({

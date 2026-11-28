@@ -35,6 +35,7 @@ import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-ap
 import { Customize } from "@zotlit/template-workbench/desktop/view/customize.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
+import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 const FILE_SOURCE_VIEW: LibrarySourceView = {
   selected: "file",
@@ -53,7 +54,8 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.mock(LibraryScope)({}),
   Layer.mock(LibrarySource)({
     active: "file",
-    reads: null,
+    kinds: ["file", "web-api"],
+    reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
     view: Effect.succeed(FILE_SOURCE_VIEW),
     viewChanges: Stream.make(FILE_SOURCE_VIEW),
     otherData: Effect.succeed({ kind: "unread" }),

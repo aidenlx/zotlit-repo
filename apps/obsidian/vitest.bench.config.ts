@@ -27,10 +27,7 @@ export default defineConfig({
         packageRoot,
         "__mocks__/worker-thunk.ts",
       ),
-      "virtual:temporal-piece": resolve(
-        packageRoot,
-        "__mocks__/temporal-piece.ts",
-      ),
+      "virtual:floor-piece": resolve(packageRoot, "__mocks__/floor-piece.ts"),
     },
     tsconfigPaths: true,
   },

@@ -22,7 +22,7 @@ import {
 } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import { makeGraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
 
-import { mobileFeatures } from "./__fixtures__/mobile-host/features.ts";
+import { mobileFeatures } from "./features.ts";
 
 const base = Layer.mergeAll(
   layerHost(),
@@ -40,6 +40,7 @@ const base = Layer.mergeAll(
   Layer.succeed(
     ObsidianApp,
     stubService<App>("App", {
+      appId: "mobile-vault",
       loadLocalStorage: () => null,
       saveLocalStorage: () => {},
       plugins: Object.assign(new Events(), { plugins: {}, manifests: {} }),
@@ -55,22 +56,22 @@ const base = Layer.mergeAll(
   ),
 );
 
-it("orders a Node-free host's services after the stubs they read", () => {
+it("orders a Node-free host's services after the library reads they use", () => {
   const order = serviceOrder(mobileFeatures);
-  expect(order.indexOf("AnnotationRepository")).toBeGreaterThan(
-    order.indexOf("stub zotlit/zotero-reads/ZoteroReads"),
-  );
+  const reads = order.indexOf("ZoteroReads");
+  expect(reads).toBeGreaterThanOrEqual(0);
+  expect(order.indexOf("AnnotationRepository")).toBeGreaterThan(reads);
 });
 
 it("orders the PDF annotation editor after the vault-on-disk stand-in", () => {
   const order = serviceOrder(mobileFeatures);
-  const standIn = order.indexOf("stub zotlit/obsidian/VaultDisk");
+  const standIn = order.indexOf("VaultDisk");
   expect(standIn).toBeGreaterThanOrEqual(0);
   expect(order.indexOf("PdfAnnotationEditor")).toBeGreaterThan(standIn);
 });
 
 it.effect(
-  "builds a Node-free host from the platform, every feature's Obsidian value and stub capabilities",
+  "builds a Node-free host from the platform, every feature's Obsidian value and the Mobile stand-ins",
   () =>
     Effect.gen(function* () {
       const context = yield* Layer.build(featureServices(mobileFeatures, base));

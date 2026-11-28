@@ -22,3 +22,5 @@ export const linkActions = [
   showInLibraryProtocolActionId,
   openAttachmentProtocolActionId,
 ] as const;
+
+export const mobileLinkActions = [showInLibraryProtocolActionId] as const;

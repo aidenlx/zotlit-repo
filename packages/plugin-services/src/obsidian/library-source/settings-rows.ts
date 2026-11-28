@@ -449,14 +449,15 @@ export function librarySourceItems(
   );
   const running = (item: SettingGroupItem<SettingsKey>) =>
     online(when((s) => Effect.succeed(s.active === "web-api"))(item));
+  const choosable = when((s) => Effect.succeed(s.kinds.length > 1));
   return [
     {
       type: "group",
       id: "settings_library_source_group",
       heading: m.settings_library_source_heading(),
       items: [
-        sourceItem(ctx),
-        reloadItem(ctx),
+        choosable(sourceItem(ctx)),
+        choosable(reloadItem(ctx)),
         online(keyItem()),
         running(statusItem(ctx)),
         running(replaceItem(ctx)),

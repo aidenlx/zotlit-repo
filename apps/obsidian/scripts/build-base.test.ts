@@ -9,7 +9,7 @@ import { pluginBuildBase } from "./build-base.ts";
 
 const SERVICE = resolve(
   import.meta.dirname,
-  "../src/services/zotero-reads/web-worker-client.ts",
+  "../src/obsidian/zotero-reads/web-worker-client.ts",
 );
 
 describe("pluginBuildBase", () => {

@@ -35,7 +35,7 @@
     "../../packages/obsidian-kit/src/typings/*.d.ts"
   ],
   "exclude": [
-    "./src/__fixtures__/mobile-host/host.check.ts",
+    "./src/obsidian/mobile/host.check.ts",
     "./node_modules",
     "./dist",
     "./dist-dev",

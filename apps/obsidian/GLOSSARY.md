@@ -974,6 +974,10 @@ _Avoid_: replica cache, database manager
 The port under the Replica Store that opens, renews and removes the replica file on one platform's SQLite engine and sets that platform's pragmas: `node:sqlite` on desktop, `sqlite-wasm` on Mobile.
 _Avoid_: adapter (each platform's implementation is an adapter of the driver), backend
 
+**Replica Root** _(Web Library Replica)_:
+Where one platform keeps the Web Library Replica of this vault, and how it starts the Replica Store there: a folder in Obsidian's user data with `node:sqlite` on desktop, the origin private file system with `sqlite-wasm` on Mobile. It also lists and removes the replicas that other vaults left.
+_Avoid_: storage backend, replica location
+
 ### Releases and onboarding
 
 **Resource Release**:

@@ -7,7 +7,9 @@ import { checkRoot } from "@zotlit/scripts/runtime-check";
 const packageRoot = resolve(import.meta.dirname, "..");
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const { violations } = await checkRoot(workspaceRoot, "obsidian", [
-  join(packageRoot, "src/__fixtures__/mobile-host/host.check.ts"),
+  join(packageRoot, "src/obsidian/mobile/body.ts"),
+  join(packageRoot, "src/obsidian/floor.ts"),
+  join(packageRoot, "src/obsidian/below-floor.ts"),
 ]);
 for (const { rule, chain } of violations) {
   process.stderr.write(`${rule}\n  ${chain.join("\n  → ")}\n`);

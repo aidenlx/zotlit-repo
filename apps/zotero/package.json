@@ -24,7 +24,7 @@
     "@zotlit/protocol": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "core-js": "^3.39.0",
+    "core-js": "catalog:",
     "monkey-around": "catalog:"
   },
   "devDependencies": {

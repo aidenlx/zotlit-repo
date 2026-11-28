@@ -22,7 +22,7 @@ import { layerSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/layer
 
 import { features } from "@/features.ts";
 import { host } from "@/host.ts";
-import { defaults } from "@/services/settings/schema.ts";
+import { defaults } from "@/obsidian/settings/schema.ts";
 
 import { unimplementedTabServices } from "./__fixtures__.ts";
 

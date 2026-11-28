@@ -55,9 +55,9 @@ import { ManagedBinaryError } from "@zotlit/plugin-services/obsidian/managed-bin
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { buildSeededSettings } from "@/services/settings/__fixtures__.ts";
-import type { SettingsOverrides } from "@/services/settings/__fixtures__.ts";
-import type { SettingsFixture } from "@/services/settings/__fixtures__.ts";
+import { buildSeededSettings } from "@/obsidian/settings/__fixtures__.ts";
+import type { SettingsOverrides } from "@/obsidian/settings/__fixtures__.ts";
+import type { SettingsFixture } from "@/obsidian/settings/__fixtures__.ts";
 
 const APA = "http://www.zotero.org/styles/apa";
 const IEEE = "http://www.zotero.org/styles/ieee";

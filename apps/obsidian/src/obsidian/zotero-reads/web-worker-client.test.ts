@@ -23,18 +23,18 @@ import {
   ZoteroReadsWebWorker,
 } from "./web-worker-client.ts";
 
-const texts = vi.hoisted(() => ({ worker: "", temporal: "" }));
+const texts = vi.hoisted(() => ({ worker: "", floor: "" }));
 vi.mock("virtual:zotero-reads-web-worker", () => ({
   default: () => texts.worker,
 }));
-vi.mock("virtual:temporal-piece", () => ({ default: () => texts.temporal }));
+vi.mock("virtual:floor-piece", () => ({ default: () => texts.floor }));
 
 beforeAll(async () => {
-  const [worker, temporal] = await Promise.all(
+  const [worker, floor] = await Promise.all(
     ROOTS.map(async (root) => exported(await builtModule(root))),
   );
   texts.worker = worker!;
-  texts.temporal = temporal!;
+  texts.floor = floor!;
 }, 120_000);
 
 async function packWithEngine(version: string): Promise<WebWorkerPack> {

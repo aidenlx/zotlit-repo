@@ -1,16 +1,15 @@
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
 import { catalog } from "@zotlit/plugin-messages/catalog.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
-import {
-  defineHost,
-  settingsDefinitionOf,
-} from "@zotlit/plugin-shell/obsidian/compose.ts";
+import { defineHost } from "@zotlit/plugin-shell/obsidian/compose.ts";
 
 import { mobileFeatures } from "./features.ts";
 
-export const mobileHost = defineHost({
+import { withHost } from "#obsidian/settings/layer.ts";
+
+export const mobileHost = defineHost<typeof mobileFeatures, never>({
   features: mobileFeatures,
-  settings: { definition: settingsDefinitionOf(mobileFeatures) },
+  settings: withHost({}),
   languagePack: {
     catalog,
     runtime,
@@ -19,7 +18,7 @@ export const mobileHost = defineHost({
   },
   settingTab: {
     top: ["literature-notes"],
-    pages: ["note-import", "citations", "zotero", "reader", "advanced"],
+    pages: ["citations", "zotero", "advanced"],
   },
   fileMenu: ["indexed-key", "annotation-history"],
   folderMenu: [],

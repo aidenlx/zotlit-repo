@@ -24,6 +24,21 @@ export function parseMinElectronVersion(data: any): string {
   return v.parse(semverSchema, data?.obsidian?.minElectronVersion);
 }
 
+const MobileFloorSchema = v.object({
+  androidWebView: v.pipe(v.string(), v.regex(/^\d+$/)),
+  ios: v.pipe(v.string(), v.regex(/^\d+\.\d+$/)),
+});
+
+export type MobileFloor = v.InferOutput<typeof MobileFloorSchema>;
+
+export function parseMobileFloor(data: any): MobileFloor {
+  return v.parse(MobileFloorSchema, data?.obsidian?.mobileFloor);
+}
+
+export function mobileFloorTargets(floor: MobileFloor): string[] {
+  return [`chrome${floor.androidWebView}`, `safari${floor.ios}`];
+}
+
 export function parseManifest(data: any) {
   const {
     obsidian: { id, name, minAppVersion, fundingUrl, isDesktopOnly } = {},

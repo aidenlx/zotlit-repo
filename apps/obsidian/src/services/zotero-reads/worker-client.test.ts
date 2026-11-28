@@ -42,7 +42,7 @@ import {
 import type { FileReadsConfig } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { launchWorker } from "@zotlit/zotero-reads/worker/worker-launch.ts";
 
-import { settingsOf } from "@/services/settings/__fixtures__.ts";
+import { settingsOf } from "@/obsidian/settings/__fixtures__.ts";
 
 import { workerClient } from "./worker-client.ts";
 

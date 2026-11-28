@@ -145,3 +145,7 @@ quiet while exercising Language Pack and settings updates.
 
 Host bundler definitions supply the Plugin Kernel build environment
 constants.
+
+## Update: the Mobile host loads on Obsidian Mobile (2026-11-29)
+
+The Node-free host moved from `apps/obsidian/src/__fixtures__/mobile-host/` to `apps/obsidian/src/obsidian/mobile/` and is the body that the entry starts on Obsidian Mobile. The entry chooses the body and its link actions one time, by `Platform.isDesktopApp`. Both hosts list the Obsidian feature values from `src/obsidian/features.ts`, and a type check holds the composed settings of both hosts equal. The library capabilities that both hosts share (ZoteroReads, the citation parse Worker, the Library Source actions and the settings rows) are one feature value, `onlineLibraryCapabilities`, which each host extends with its Replica Root and Library Source.

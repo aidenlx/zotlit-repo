@@ -26,9 +26,11 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/templates": "workspace:*",
     "cn": "catalog:",
+    "core-js": "catalog:",
     "effect": "catalog:",
     "tailwind-variants": "catalog:",
     "temporal-polyfill": "catalog:",
+    "urlpattern-polyfill": "catalog:",
     "valibot": "catalog:"
   },
   "devDependencies": {

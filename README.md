@@ -34,6 +34,8 @@
 > [!WARNING]
 > **Update the Obsidian installer first.** ZotLit needs Obsidian 1.15.1 or newer, and the **installer version** must be 1.13.4 or newer. Obsidian's in-app update does not replace the installer. Check yours in **Settings → About**.
 >
+> On a phone or tablet, ZotLit reads the Zotero online library and needs Android System WebView 133 or iOS 18.6 or newer.
+>
 > If the installer is older, ZotLit does not load. Obsidian shows _Failed to load plugin "zotlit"_, and the developer console shows a `SyntaxError`.
 >
 > **Fix:** download Obsidian from [obsidian.md/download](https://obsidian.md/download) and run it over your current installation. Nothing is deleted, and no notes are lost. [Full steps →](https://zotlit.aidenlx.site/docs/how-to/update-obsidian-installer)

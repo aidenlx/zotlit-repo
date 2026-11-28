@@ -14,7 +14,7 @@ import type {
   Settings,
 } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import { withHost } from "@/services/settings/layer.ts";
+import { withHost } from "#obsidian/settings/layer.ts";
 
 export type { SettingsFixture } from "@zotlit/plugin-services/__fixtures__/settings.ts";
 

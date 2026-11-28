@@ -7,7 +7,7 @@ faq:
   - question: 如果切换插件，能保留 Zotero Integration 的笔记吗？
     answer: 可以。它们是普通的 Markdown 文件，仍保留在你的仓库中。ZotLit 会将 %% begin notes %% 标记作为普通注释原样保留，只要笔记带有 zotero-key 属性，就会被识别为 ZotLit 文献笔记。
   - question: 哪款插件支持在 iPad 或 Android 上使用？
-    answer: 三款都不支持。这三款插件在各自的清单文件中均标记为仅限桌面端（desktop only）。
+    answer: ZotLit 支持，通过 Zotero 在线文库：它在 Android System WebView 133 或 iOS 18.6 及更新版本上用 Zotero API 密钥读取你的文库，创建文献笔记需要桌面端。Zotero Integration 和 Citations 在各自的清单文件中标记为仅限桌面端（desktop only）。
   - question: 如果不使用 Zotero，应该使用哪款插件？
     answer: Citations。它读取 BibLaTeX 或 CSL-JSON 文件，其 README 建议其他文献管理软件的用户检查其软件是否支持导出这两种格式。ZotLit 和 Zotero Integration 仅支持配合 Zotero 使用。
 ---
@@ -30,7 +30,7 @@ import { LessonLink } from "@/components/lesson-link";
 | 边写边引用                        | 输入 `[@` 即可搜索文库并插入引用。                                                                             | 通过命令调用 Zotero 自身的选择器插入引用，支持 Pandoc、LaTeX、BibLaTeX 或格式化文本形式。                                         | 通过命令插入 Pandoc 风格的 Markdown 引用。                                                                     |
 | 导出为 Word                       | 内置支持：导出带有格式化引文和参考文献列表的 .docx。需要安装 ZotLit Resource Pack 插件且 Zotero 处于运行状态。 | 其文档中未提及。                                                                                                                  | 其文档中未提及。                                                                                               |
 | 模板语言                          | 默认为 Liquid，或使用 Eta。                                                                                    | Nunjucks。                                                                                                                        | Handlebars，其 README 中列出了 16 个 `{{variable}}` 字段。                                                     |
-| 手机或平板支持                    | 不支持。仅限桌面端。                                                                                           | 不支持。仅限桌面端。                                                                                                              | 不支持。仅限桌面端。                                                                                           |
+| 手机或平板支持                    | 支持，通过 Zotero 在线文库。创建笔记需要桌面端。                                                               | 不支持。仅限桌面端。                                                                                                              | 不支持。仅限桌面端。                                                                                           |
 | 最低支持的 Obsidian 版本          | 1.15.1，且安装包版本需为 1.13.4 或更高。                                                                       | 1.1.1。                                                                                                                           | 0.9.20。                                                                                                       |
 | 支持的 Zotero 版本                | Zotero 9 和 10。                                                                                               | 其文档中未提及。                                                                                                                  | 其文档中未提及；直接读取导出文件。                                                                             |
 | 最新发布版本                      | 2.2.3，2026 年 11 月 14 日。                                                                                   | 3.2.1，2024 年 8 月 11 日。                                                                                                       | 0.4.5，2022 年 9 月 24 日。                                                                                    |
@@ -65,7 +65,7 @@ import { LessonLink } from "@/components/lesson-link";
 
 ### 哪款插件支持在 iPad 或 Android 上使用？ [#which-plugin-works-on-ipad-or-android]
 
-三款都不支持。这三款插件在各自的清单文件中均标记为仅限桌面端（desktop only）。
+ZotLit 支持，通过 Zotero 在线文库：它在 Android System WebView 133 或 iOS 18.6 及更新版本上用 Zotero API 密钥读取你的文库，创建文献笔记需要桌面端。Zotero Integration 和 Citations 在各自的清单文件中标记为仅限桌面端（desktop only）。
 
 ### 如果不使用 Zotero，应该使用哪款插件？ [#which-plugin-should-i-use-if-i-do-not-use-zotero]
 

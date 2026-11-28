@@ -32,7 +32,7 @@ import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
 
-import { defaults } from "@/services/settings/schema.ts";
+import { defaults } from "@/obsidian/settings/schema.ts";
 
 const STYLE = "http://www.zotero.org/styles/test-style";
 const styles = FileSystem.makeNoop({

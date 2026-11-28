@@ -8,7 +8,9 @@ import {
   noticeContentOf,
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type {
   WebSyncProgress,
   WebSyncStatus,
@@ -58,7 +60,8 @@ const setup = Effect.fn("setup")(function* () {
       Layer.provide(
         Layer.mock(LibrarySource)({
           active: "web-api",
-          reads: null,
+          reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
+          kinds: ["file", "web-api"],
           view: SubscriptionRef.get(view),
           viewChanges: SubscriptionRef.changes(view),
           stopSync: Effect.gen(function* () {

@@ -24,7 +24,7 @@ export default defineConfig({
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
     ...testBaselineOverrides("apps/obsidian"),
     {
-      files: ["src/__fixtures__/mobile-host/**"],
+      files: ["src/obsidian/**"],
       excludeFiles: ["**/*.test.ts"],
       rules: {
         "no-restricted-globals": ["error", nodeFreeGlobals],

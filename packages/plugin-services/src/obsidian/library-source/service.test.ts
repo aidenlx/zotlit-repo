@@ -27,6 +27,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   ChangeEvent,
   WebApiReadsConfig,
+  ZoteroReadsClient,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import {
   DbUnavailable,
@@ -38,13 +39,16 @@ import type {
 } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 import { plan } from "@zotlit/zotero-reads/worker/replica-plan.ts";
 
+import { withReplicaRoot } from "./__fixtures__.ts";
 import { CONSENTED_ACCOUNT_KEY, PENDING_REMOVAL_KEY } from "./consent.ts";
 import type { WebReadsClient, WebStart } from "./service.ts";
 import {
   layerLibrarySource,
+  layerWebLibrarySource,
   LIBRARY_SOURCE_KEY,
   LibrarySource,
   WEB_API_KEY_SECRET_KEY,
+  ZoteroFileSource,
 } from "./service.ts";
 import { formatSyncTime, statusText } from "./status.ts";
 import type { StoredReplicaFolder } from "./stored-replica.ts";
@@ -130,8 +134,15 @@ class FailingDeviceStorage extends MemoryDeviceStorage {
   }
 }
 
+const fileReads = stubService<ZoteroReadsClient>("FileReads", {});
+const layerFileSource = Layer.succeed(
+  ZoteroFileSource,
+  ZoteroFileSource.of({ reads: Effect.succeed(fileReads) }),
+);
+
 const setup = Effect.fn("setup")(function* (
   options: {
+    readonly webOnly?: boolean;
     readonly source?: "web-api";
     readonly key?: string;
     readonly consented?: number | null;
@@ -392,7 +403,9 @@ const setup = Effect.fn("setup")(function* (
       ? Layer.buildWithScope(layer, options.lifetime)
       : Layer.build(layer);
   const context = yield* build(
-    layerLibrarySource({
+    withReplicaRoot(
+      options.webOnly ? layerWebLibrarySource : layerLibrarySource,
+    )({
       startWeb,
       poolDirectory: Effect.succeed("/zotlit/test-vault"),
       systemLanguage:
@@ -435,6 +448,7 @@ const setup = Effect.fn("setup")(function* (
           }),
     }).pipe(
       Layer.provide([
+        layerFileSource,
         layerDeviceStorageFrom(device),
         Layer.mock(PluginSettings)({
           current: SubscriptionRef.get(settings),
@@ -488,9 +502,22 @@ it.effect(
       const built = yield* setup({ key: KEY });
       const source = yield* serviceOf(built);
       expect(source.active).toBe("file");
-      expect(source.reads).toBeNull();
+      expect(source.kinds).toEqual(["file", "web-api"]);
+      expect(source.reads).toBe(fileReads);
       expect((yield* source.view).status).toEqual({ kind: "file-source" });
       expect(built.workers).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "reads the online library on a device with no Zotero File Source, with no source choice",
+  () =>
+    Effect.gen(function* () {
+      const built = yield* setup({ webOnly: true, key: KEY });
+      const source = yield* serviceOf(built);
+      expect(source.active).toBe("web-api");
+      expect(source.kinds).toEqual(["web-api"]);
+      expect(source.reads).not.toBe(fileReads);
     }).pipe(Effect.scoped),
 );
 
@@ -539,7 +566,7 @@ it.effect(
       const source = yield* serviceOf(built);
       expect((yield* source.view).status).toEqual({ kind: "no-key" });
       expect(built.workers).toEqual([]);
-      expect(yield* Effect.flip(source.reads!.Libraries({}))).toMatchObject({
+      expect(yield* Effect.flip(source.reads.Libraries({}))).toMatchObject({
         _tag: "DbUnavailable",
       });
 
@@ -681,14 +708,14 @@ it.effect(
         kind: "pack",
         refusal: { kind: "pack-absent" },
       });
-      expect(yield* Effect.flip(source.reads!.Libraries({}))).toMatchObject({
+      expect(yield* Effect.flip(source.reads.Libraries({}))).toMatchObject({
         _tag: "DbUnavailable",
       });
       built.setAnswer("ready");
       yield* built.packChanged;
       yield* settle;
       expect(built.workers).toHaveLength(1);
-      yield* source.reads!.Refresh();
+      yield* source.reads.Refresh();
       yield* settle;
       expect(built.workers[0]!.calls).toEqual(["Refresh", "Refresh"]);
       expect((yield* source.view).status.kind).toBe("running");
@@ -802,7 +829,7 @@ it.effect(
       const source = yield* serviceOf(built);
       const status = (yield* source.view).status;
       expect(status).toEqual({ kind: "stopped" });
-      const error = yield* Effect.flip(source.reads!.Libraries({}));
+      const error = yield* Effect.flip(source.reads.Libraries({}));
       expect(error).toMatchObject({
         _tag: "DbUnavailable",
         message: statusText(status, formatSyncTime),
@@ -824,7 +851,7 @@ it.effect(
       yield* settle;
       expect((yield* source.view).status).toEqual({ kind: "stopped" });
       expect(built.workers[0]!.stopped).toBe(true);
-      expect(yield* Effect.flip(source.reads!.Libraries({}))).toMatchObject({
+      expect(yield* Effect.flip(source.reads.Libraries({}))).toMatchObject({
         _tag: "DbUnavailable",
       });
       yield* source.syncNow;
@@ -916,7 +943,7 @@ it.effect(
         yield* SubscriptionRef.make<Readonly<Settings>>(platformDefaults);
       let refreshes = 0;
       yield* Layer.build(
-        layerLibrarySource({
+        withReplicaRoot(layerLibrarySource)({
           startWeb: () =>
             Effect.succeed({
               kind: "ready",
@@ -950,6 +977,7 @@ it.effect(
           removeOtherStoredReplica: () => Effect.void,
         }).pipe(
           Layer.provide([
+            layerFileSource,
             layerDeviceStorageFrom(device),
             Layer.mock(PluginSettings)({
               current: SubscriptionRef.get(settings),
@@ -1656,7 +1684,7 @@ it.effect(
         yield* SubscriptionRef.make<Readonly<Settings>>(platformDefaults);
       const lifetime = yield* Scope.make();
       const context = yield* Layer.buildWithScope(
-        layerLibrarySource({
+        withReplicaRoot(layerLibrarySource)({
           startWeb: () => Effect.never,
           poolDirectory: Effect.succeed("/zotlit/test-vault"),
           systemLanguage: Effect.succeed("en-US"),
@@ -1672,6 +1700,7 @@ it.effect(
           removeOtherStoredReplica: () => Effect.void,
         }).pipe(
           Layer.provide([
+            layerFileSource,
             layerDeviceStorageFrom(device),
             Layer.mock(PluginSettings)({
               current: SubscriptionRef.get(settings),
@@ -1695,7 +1724,7 @@ it.effect(
       yield* settle;
       expect((yield* source.view).status).toEqual({ kind: "starting" });
       const held = yield* Effect.forkChild(
-        Effect.exit(source.reads!.Libraries({})),
+        Effect.exit(source.reads.Libraries({})),
         {
           startImmediately: true,
         },
@@ -1717,7 +1746,7 @@ it.effect("publishes one degraded event when the Worker stops answering", () =>
     const source = yield* serviceOf(built);
     yield* settle;
     const seen: string[] = [];
-    yield* Stream.runForEach(source.reads!.Changes(), (event) =>
+    yield* Stream.runForEach(source.reads.Changes(), (event) =>
       Effect.sync(() => {
         seen.push(event._tag === "state" ? `state:${event.state}` : event._tag);
       }),
@@ -1813,7 +1842,7 @@ it.effect(
       yield* settle;
       expect((yield* source.view).actions.replace).toBe(99);
       built.behaviour.revoked.add(OTHER_KEY);
-      yield* Effect.ignore(source.reads!.Refresh());
+      yield* Effect.ignore(source.reads.Refresh());
       yield* settle;
       expect((yield* source.view).status).toMatchObject({
         sync: { problem: { _tag: "key-invalid" } },
@@ -1859,7 +1888,7 @@ it.effect(
       const source = yield* serviceOf(built);
       yield* settle;
       const seen: string[] = [];
-      yield* Stream.runForEach(source.reads!.Changes(), (event) =>
+      yield* Stream.runForEach(source.reads.Changes(), (event) =>
         Effect.sync(() => {
           seen.push(
             event._tag === "state" ? `state:${event.state}` : event._tag,
@@ -1898,7 +1927,7 @@ it.effect(
       yield* built.workers[0]!.breakChanges;
       yield* settle;
       expect((yield* source.view).status).toEqual({ kind: "stopped" });
-      expect(yield* Effect.flip(source.reads!.Libraries({}))).toMatchObject({
+      expect(yield* Effect.flip(source.reads.Libraries({}))).toMatchObject({
         _tag: "DbUnavailable",
       });
     }).pipe(Effect.scoped),
@@ -1913,7 +1942,7 @@ it.effect(
       yield* settle;
       built.behaviour.configure = Effect.never;
       const configure = yield* Effect.forkChild(
-        Effect.flip(source.reads!.Configure(built.workers[0]!.configs[0]!)),
+        Effect.flip(source.reads.Configure(built.workers[0]!.configs[0]!)),
         { startImmediately: true },
       );
       yield* settle;
@@ -2226,7 +2255,7 @@ it.effect.each([
       const built = yield* setup({ source: "web-api", key: KEY, lifetime });
       const source = yield* serviceOf(built);
       const reading = yield* Effect.forkChild(
-        Effect.flip(Stream.runDrain(source.reads!.Snapshot())),
+        Effect.flip(Stream.runDrain(source.reads.Snapshot())),
         { startImmediately: true },
       );
       yield* settle;
@@ -2248,7 +2277,7 @@ it.effect(
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
       const reading = yield* Effect.forkChild(
-        Effect.flip(Stream.runDrain(source.reads!.Snapshot())),
+        Effect.flip(Stream.runDrain(source.reads.Snapshot())),
         { startImmediately: true },
       );
       yield* settle;

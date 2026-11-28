@@ -32,7 +32,7 @@ const startReads = (api: ReturnType<typeof seededApi>) =>
       {
         code: {
           source: new Blob(["/* worker */"]),
-          temporal: new Blob(["/* temporal */"]),
+          floor: new Blob(["/* floor */"]),
         },
         wasm: wasm(),
       },

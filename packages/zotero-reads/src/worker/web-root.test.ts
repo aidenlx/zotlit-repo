@@ -15,10 +15,10 @@ const restoreCaptureStackTrace = () =>
   Reflect.set(Error, "captureStackTrace", captureStackTrace);
 afterEach(restoreCaptureStackTrace);
 
-describe("the Web Worker root on Safari 16.4", () => {
+describe("the Web Worker root on Safari 18.6", () => {
   it("gives a DrizzleQueryError for a failed query where Error.captureStackTrace is missing", async () => {
     Reflect.deleteProperty(Error, "captureStackTrace");
-    await fillMissing(globalThis, { temporal: () => {} });
+    await fillMissing(globalThis, { floor: () => {} });
     const engine = await loadSqliteWasm({ wasm, storage: "memory" });
     using database = engine.open({ file: "floor.sqlite" });
     let failure: unknown;

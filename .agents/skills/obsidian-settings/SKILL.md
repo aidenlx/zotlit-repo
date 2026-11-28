@@ -566,7 +566,7 @@ When adding a settings page:
 2. Add it to the owner's `settingTab.entries` under a new id.
 3. Place the id in `host.ts` → `settingTab.pages`.
 4. A new key in a slice that the host has stored before needs no migration; a renamed or moved key
-   needs one in `apps/obsidian/src/services/settings/migrate.ts`.
+   needs one in `apps/obsidian/src/obsidian/settings/migrate.ts`.
 
 ## Further reading
 

@@ -1,11 +1,12 @@
 import { fileURLToPath } from "node:url";
-import type { Plugin } from "vite";
+import type { Plugin, UserConfig } from "vite";
 
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
-import { TEMPORAL_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-worker.ts";
+import { FLOOR_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-worker.ts";
 
 import type { EmbeddedWorkerOptions } from "./embedded-worker.ts";
+import { MOBILE_FLOOR_TARGETS } from "./floor-targets.ts";
 
 const sourceDir = (module: string) =>
   fileURLToPath(new URL(".", import.meta.resolve(module)));
@@ -18,11 +19,9 @@ const WEB_SOURCES = [
   sourceDir("@zotlit/query-views/worker/item-query/job.ts"),
   sourceDir("@zotlit/zotero-reads/worker/serve-web.ts"),
 ];
-const TEMPORAL_PIECE = fileURLToPath(
-  import.meta.resolve("@zotlit/plugin-kernel/worker/temporal-piece.ts"),
+const FLOOR_PIECE = fileURLToPath(
+  import.meta.resolve("@zotlit/plugin-kernel/worker/floor-piece.ts"),
 );
-
-const MOBILE_FLOOR = ["chrome108", "safari16.4"];
 
 const NOTICES = {
   fallbacks: fileURLToPath(
@@ -56,7 +55,7 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
     define: { "process.env.NODE_ENV": JSON.stringify(mode) },
     minify: isProd,
     sourcemap: isProd ? false : ("inline" as const),
-    target: MOBILE_FLOOR,
+    target: MOBILE_FLOOR_TARGETS,
   };
   return [
     {
@@ -65,7 +64,7 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
       runtime: RUNTIMES.webWorker,
       form: "deflated",
       notices: NOTICES,
-      scriptUrlGlobal: TEMPORAL_PIECE_URL_GLOBAL,
+      scriptUrlGlobal: FLOOR_PIECE_URL_GLOBAL,
       config: {
         ...config,
         plugins: [
@@ -76,12 +75,40 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
       },
     },
     {
-      id: "virtual:temporal-piece",
-      entry: TEMPORAL_PIECE,
+      id: "virtual:floor-piece",
+      entry: FLOOR_PIECE,
       runtime: RUNTIMES.webWorker,
       form: "deflated",
       notices: NOTICES,
       config,
     },
   ];
+}
+
+export function citationParseRoot(
+  mode: string,
+  base: Pick<UserConfig, "define" | "resolve"> & {
+    readonly scopes: readonly string[];
+  },
+): EmbeddedWorkerOptions {
+  const isProd = mode === "production";
+  return {
+    id: "virtual:citation-parse-worker",
+    entry: fileURLToPath(
+      new URL("../src/services/citation-parse/worker.ts", import.meta.url),
+    ),
+    runtime: RUNTIMES.webWorker,
+    config: {
+      mode,
+      define: base.define,
+      resolve: base.resolve,
+      plugins: [
+        effectEntry("worker", { scopes: base.scopes }),
+        effectEntryCheck("worker"),
+      ],
+      minify: isProd,
+      sourcemap: isProd ? false : "inline",
+      target: MOBILE_FLOOR_TARGETS,
+    },
+  };
 }

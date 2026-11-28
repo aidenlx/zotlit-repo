@@ -1,3 +1,7 @@
+import { Layer } from "effect";
+
+import type { LibrarySourcePorts } from "./service.ts";
+import { ReplicaRoot } from "./service.ts";
 import type { OriginDirectory, OriginEntry } from "./stored-replica.ts";
 
 export interface OriginSlot {
@@ -55,3 +59,10 @@ export function originPools(tree: OriginTree): () => Promise<OriginDirectory> {
   });
   return () => Promise.resolve(directory(tree));
 }
+
+export const withReplicaRoot =
+  <A, E, R>(make: (ports: LibrarySourcePorts) => Layer.Layer<A, E, R>) =>
+  (ports: LibrarySourcePorts & ReplicaRoot["Service"]) =>
+    make(ports).pipe(
+      Layer.provide(Layer.succeed(ReplicaRoot, ReplicaRoot.of(ports))),
+    );

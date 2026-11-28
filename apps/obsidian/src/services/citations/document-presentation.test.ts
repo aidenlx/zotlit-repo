@@ -11,7 +11,7 @@ import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileFixtureSettings as Settings } from "@zotlit/notes/__fixtures__/profile/reader.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 
-import { defaults } from "@/services/settings/schema.ts";
+import { defaults } from "@/obsidian/settings/schema.ts";
 
 const FILE = new TFile();
 FILE.path = "draft.md";

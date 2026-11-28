@@ -1,10 +1,13 @@
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
 import { catalog } from "@zotlit/plugin-messages/catalog.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
+import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { defineHost } from "@zotlit/plugin-shell/obsidian/compose.ts";
+import type { ComposedSettings } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
 import { features } from "./features.ts";
-import { withHost } from "./services/settings/layer.ts";
+import type { mobileFeatures } from "./obsidian/mobile/features.ts";
+import { withHost } from "./obsidian/settings/layer.ts";
 
 export const host = defineHost({
   features,
@@ -41,3 +44,10 @@ export const host = defineHost({
   ],
   folderMenu: ["query-file"],
 });
+
+type Expect<T extends true> = T;
+type Equals<A, B> = [A, B] extends [B, A] ? true : false;
+type _Composed = Expect<Equals<ComposedSettings<typeof features>, Settings>>;
+type _MobileComposed = Expect<
+  Equals<ComposedSettings<typeof mobileFeatures>, Settings>
+>;

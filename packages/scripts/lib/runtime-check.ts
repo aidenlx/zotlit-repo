@@ -102,6 +102,24 @@ const EDGE = regex(
 const QUOTED = regex("'(?<name>[^']+)'");
 const MODULE_NOT_FOUND = new Set(["TS2307", "TS2792", "TS2882", "TS7016"]);
 const AUGMENTATION_NOT_FOUND = "TS2664";
+const CODE_EXTENSIONS = new Set([
+  "ts",
+  "tsx",
+  "mts",
+  "cts",
+  "js",
+  "jsx",
+  "mjs",
+  "cjs",
+  "json",
+]);
+
+function followable(name: string): boolean {
+  if (name.includes("?") || name.startsWith("virtual:")) return false;
+  const last = name.split("/").at(-1) ?? "";
+  const dot = last.lastIndexOf(".");
+  return dot <= 0 || CODE_EXTENSIONS.has(last.slice(dot + 1));
+}
 
 interface Workspace {
   readonly packages: readonly {
@@ -397,6 +415,11 @@ async function checkClosure(
       report(
         chainTo(file),
         `A module augmentation names "${name}", which the ${title} zone program does not load, so the check cannot follow it (${at}).`,
+      );
+    } else if (MODULE_NOT_FOUND.has(code) && followable(name)) {
+      report(
+        chainTo(file),
+        `The check cannot resolve "${name}", so it cannot follow it (${at}). Import it by a relative path or a package subpath import.`,
       );
     } else if (typeCheck) {
       report(

@@ -40,7 +40,7 @@ declare module "virtual:zotero-reads-web-worker" {
   export default source;
 }
 
-declare module "virtual:temporal-piece" {
+declare module "virtual:floor-piece" {
   const source: () => string;
   export default source;
 }

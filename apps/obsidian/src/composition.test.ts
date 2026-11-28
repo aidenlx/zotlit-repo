@@ -11,7 +11,7 @@ it("starts every desktop service that reads the Zotero preferences after the lib
   const readers = groups
     .filter(
       (group) =>
-        group.name !== "LibrarySource" &&
+        !["LibrarySource", "ZoteroFileSource"].includes(group.name) &&
         group.requires.some((tag) => String(tag.key).includes("ZoteroPref")),
     )
     .map((group) => group.name);

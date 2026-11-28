@@ -26,7 +26,7 @@ import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 
-import { defaults } from "@/services/settings/schema.ts";
+import { defaults } from "@/obsidian/settings/schema.ts";
 
 const APA = "http://www.zotero.org/styles/apa";
 

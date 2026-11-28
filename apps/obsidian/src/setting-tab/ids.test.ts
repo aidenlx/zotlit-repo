@@ -25,7 +25,7 @@ import {
 
 import { features } from "@/features.ts";
 import { host } from "@/host.ts";
-import { defaults } from "@/services/settings/schema.ts";
+import { defaults } from "@/obsidian/settings/schema.ts";
 
 import { profileRowServices, testSettingTab } from "./__fixtures__.ts";
 

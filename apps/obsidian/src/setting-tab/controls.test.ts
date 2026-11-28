@@ -8,10 +8,12 @@ import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { withReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__.ts";
 import {
   layerLibrarySource,
   LIBRARY_SOURCE_KEY,
   WEB_API_KEY_SECRET_KEY,
+  ZoteroFileSource,
 } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { WEB_API_KEY_CONTROL } from "@zotlit/plugin-services/obsidian/library-source/settings-rows.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
@@ -21,7 +23,7 @@ import { ShellSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.t
 
 import { features } from "@/features.ts";
 import { host } from "@/host.ts";
-import { settingsRuntimeOf } from "@/services/settings/__fixtures__.ts";
+import { settingsRuntimeOf } from "@/obsidian/settings/__fixtures__.ts";
 
 import { scopedSettingTab } from "./__fixtures__.ts";
 
@@ -98,7 +100,7 @@ it.effect(
       const device = new MemoryDeviceStorage();
       device.saveLocalStorage(LIBRARY_SOURCE_KEY, "web-api");
       const source = yield* Layer.build(
-        layerLibrarySource({
+        withReplicaRoot(layerLibrarySource)({
           startWeb: () => Effect.succeed({ kind: "pack-absent" }),
           poolDirectory: Effect.succeed("/zotlit/controls-test"),
           systemLanguage: Effect.succeed("en-US"),
@@ -116,6 +118,10 @@ it.effect(
           reload: Effect.void,
         }).pipe(
           Layer.provide([
+            Layer.succeed(
+              ZoteroFileSource,
+              ZoteroFileSource.of({ reads: Effect.die("unread") }),
+            ),
             layerDeviceStorageFrom(device),
             Layer.succeed(PluginSettings, settings),
             Layer.mock(ResourcePackPlatform)({

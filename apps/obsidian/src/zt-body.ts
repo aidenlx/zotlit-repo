@@ -6,7 +6,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { shellStart } from "@zotlit/plugin-shell/obsidian/plugin.ts";
 
 import { host } from "./host.ts";
-import { linkActions } from "./link-actions.ts";
+import { linkActions } from "./obsidian/link-actions.ts";
 
 export function showInstallerUpdateNotice(): BaseNotice {
   return new BaseNotice(

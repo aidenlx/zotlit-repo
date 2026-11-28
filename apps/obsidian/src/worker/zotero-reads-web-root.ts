@@ -1,17 +1,17 @@
 import { fillMissing } from "@zotlit/plugin-kernel/worker/fills.ts";
 import type { QueryMeter } from "@zotlit/query-views/worker/item-query/trace.ts";
-import type { TEMPORAL_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-worker.ts";
+import type { FLOOR_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-worker.ts";
 
 const webQueryMeter: QueryMeter = {};
 
 const workerScope = self as unknown as {
   importScripts(...urls: string[]): void;
   close(): void;
-  readonly [TEMPORAL_PIECE_URL_GLOBAL]: string;
+  readonly [FLOOR_PIECE_URL_GLOBAL]: string;
 };
 
 void fillMissing(self, {
-  temporal: () => workerScope.importScripts(workerScope.zotlitTemporalPiece),
+  floor: () => workerScope.importScripts(workerScope.zotlitFloorPiece),
 })
   .then(async () => {
     const [{ serveZoteroReadsWeb }, { makeQueryJobRunner }] = await Promise.all(

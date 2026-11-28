@@ -45,6 +45,6 @@
     "./node_modules",
     "./dist",
     "./dist-dev",
-    "./src/__fixtures__/mobile-host/host.check.ts"
+    "./src/obsidian/mobile/host.check.ts"
   ]
 }

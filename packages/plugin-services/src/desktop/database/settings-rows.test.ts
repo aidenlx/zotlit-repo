@@ -50,6 +50,7 @@ import type {
   ZoteroReadsState,
 } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
@@ -425,7 +426,8 @@ const setupSource = Effect.fn("setupSource")(function* (
     Layer.mergeAll(
       Layer.mock(LibrarySource)({
         active,
-        reads: null,
+        reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
+        kinds: ["file", "web-api"],
         view: SubscriptionRef.get(view),
         viewChanges: SubscriptionRef.changes(view),
         select: (kind) =>
@@ -763,7 +765,8 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
   const services = yield* Layer.build(
     Layer.mock(LibrarySource)({
       active: "file",
-      reads: null,
+      reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
+      kinds: ["file", "web-api"],
       otherData: SubscriptionRef.get(data),
       otherDataChanges: SubscriptionRef.changes(data),
       readOtherData: Effect.andThen(

@@ -19,7 +19,7 @@ import {
   startWebWorker,
 } from "./web-worker.ts";
 
-import { TEMPORAL_PIECE_URL_GLOBAL } from "#contract/web-worker.ts";
+import { FLOOR_PIECE_URL_GLOBAL } from "#contract/web-worker.ts";
 
 const WASM = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
 
@@ -169,7 +169,7 @@ describe("startWebWorker", () => {
           {
             code: {
               source: new Blob(["/* worker */"]),
-              temporal: new Blob(["/* temporal */"]),
+              floor: new Blob(["/* floor */"]),
             },
             wasm: WASM.slice(),
           },
@@ -195,12 +195,10 @@ describe("startWebWorker", () => {
         const [prologue, source] = worker.split("\n");
         const piece = /= "(?<url>[^"]+)";$/.exec(prologue!)!.groups!.url!;
         expect(prologue).toBe(
-          `self[${JSON.stringify(TEMPORAL_PIECE_URL_GLOBAL)}] = ${JSON.stringify(piece)};`,
+          `self[${JSON.stringify(FLOOR_PIECE_URL_GLOBAL)}] = ${JSON.stringify(piece)};`,
         );
         expect(source).toBe("/* worker */");
-        expect(yield* Effect.promise(() => textOf(piece))).toBe(
-          "/* temporal */",
-        );
+        expect(yield* Effect.promise(() => textOf(piece))).toBe("/* floor */");
         expect(JSON.stringify(init)).toContain('"memory"');
         yield* Scope.close(scope, Exit.void);
         expect(resolveObjectURL(spawnedAt)).toBeUndefined();

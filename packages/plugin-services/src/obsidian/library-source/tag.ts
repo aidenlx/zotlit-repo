@@ -1,4 +1,4 @@
-import type { Effect, Stream } from "effect";
+import type { Effect, Scope, Stream } from "effect";
 import { Context } from "effect";
 
 import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
@@ -57,6 +57,14 @@ export class LibrarySource extends Context.Service<
     ): Effect.Effect<void, DbUnavailable | OtherDataRefused>;
     readonly language: Effect.Effect<ZoteroLanguage>;
     readonly syncStatus: Effect.Effect<WebSyncStatus, DbUnavailable>;
-    readonly reads: ZoteroReadsClient | null;
+    readonly reads: ZoteroReadsClient;
+    readonly kinds: readonly LibrarySourceKind[];
   }
 >()("zotlit/library-source/LibrarySource") {}
+
+export class ZoteroFileSource extends Context.Service<
+  ZoteroFileSource,
+  {
+    readonly reads: Effect.Effect<ZoteroReadsClient, never, Scope.Scope>;
+  }
+>()("zotlit/library-source/ZoteroFileSource") {}

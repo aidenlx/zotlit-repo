@@ -18,7 +18,7 @@ const loads = (
 
 const REFERS = "worker.js refers to require, which a Web Worker does not give";
 const SCRIPTS =
-  "worker.js calls importScripts with another URL than the global zotlitTemporalPiece";
+  "worker.js calls importScripts with another URL than the global zotlitFloorPiece";
 
 describe("checkLoads", () => {
   it.each([
@@ -36,17 +36,14 @@ describe("checkLoads", () => {
     ["export { require };", REFERS],
     ['var s; s = self; s.require("node:fs");', 'worker.js requires "node:fs"'],
     ["self.importScripts(location.href)", SCRIPTS],
-    ['self.importScripts(self.zotlitTemporalPiece, "extra.js")', SCRIPTS],
-    ["importScripts(config.zotlitTemporalPiece)", SCRIPTS],
-    ["e.importScripts(e[`zotlitTemporalPiece`])", SCRIPTS],
-    ["importScripts(...[self.zotlitTemporalPiece])", SCRIPTS],
-    [
-      "var s; s = self; s = config; importScripts(s.zotlitTemporalPiece)",
-      SCRIPTS,
-    ],
-    ["const self = config; importScripts(self.zotlitTemporalPiece)", SCRIPTS],
+    ['self.importScripts(self.zotlitFloorPiece, "extra.js")', SCRIPTS],
+    ["importScripts(config.zotlitFloorPiece)", SCRIPTS],
+    ["e.importScripts(e[`zotlitFloorPiece`])", SCRIPTS],
+    ["importScripts(...[self.zotlitFloorPiece])", SCRIPTS],
+    ["var s; s = self; s = config; importScripts(s.zotlitFloorPiece)", SCRIPTS],
+    ["const self = config; importScripts(self.zotlitFloorPiece)", SCRIPTS],
   ])("stops %s", (code, failure) => {
-    expect(loads(code, "zotlitTemporalPiece")).toEqual([
+    expect(loads(code, "zotlitFloorPiece")).toEqual([
       expect.stringContaining(failure),
     ]);
   });
@@ -61,13 +58,13 @@ describe("checkLoads", () => {
     "function load(require) { return require(name); }",
     "{ const require = makeLoader(); require(name); }",
     "try { run(); } catch (require) { report(require); }",
-    "self.importScripts(self.zotlitTemporalPiece)",
-    "globalThis.importScripts(globalThis.zotlitTemporalPiece)",
-    "importScripts(self[`zotlitTemporalPiece`])",
-    "var Q9, $9; Q9 = {}, $9 = self, $9.importScripts($9.zotlitTemporalPiece);",
-    "const g = globalThis; g.importScripts(g.zotlitTemporalPiece);",
+    "self.importScripts(self.zotlitFloorPiece)",
+    "globalThis.importScripts(globalThis.zotlitFloorPiece)",
+    "importScripts(self[`zotlitFloorPiece`])",
+    "var Q9, $9; Q9 = {}, $9 = self, $9.importScripts($9.zotlitFloorPiece);",
+    "const g = globalThis; g.importScripts(g.zotlitFloorPiece);",
   ])("lets %s build", (code) => {
-    expect(loads(code, "zotlitTemporalPiece")).toEqual([]);
+    expect(loads(code, "zotlitFloorPiece")).toEqual([]);
   });
 
   it("holds a runtime with modules to the require calls it can resolve", () => {
@@ -84,8 +81,6 @@ describe("checkLoads", () => {
   });
 
   it("stops importScripts in a root that names no piece global", () => {
-    expect(loads("self.importScripts(self.zotlitTemporalPiece)")).toHaveLength(
-      1,
-    );
+    expect(loads("self.importScripts(self.zotlitFloorPiece)")).toHaveLength(1);
   });
 });

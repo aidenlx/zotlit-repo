@@ -68,8 +68,8 @@ import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.
 import {
   applySettings,
   buildSeededSettings,
-} from "@/services/settings/__fixtures__.ts";
-import type { SettingsFixture } from "@/services/settings/__fixtures__.ts";
+} from "@/obsidian/settings/__fixtures__.ts";
+import type { SettingsFixture } from "@/obsidian/settings/__fixtures__.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 

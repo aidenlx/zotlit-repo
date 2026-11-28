@@ -17,8 +17,9 @@ import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { databaseSettings } from "@zotlit/plugin-services/core/database/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import { withReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__.ts";
 import {
-  layerLibrarySource,
+  layerWebLibrarySource,
   LIBRARY_SOURCE_KEY,
   LibrarySource,
   WEB_API_KEY_SECRET_KEY,
@@ -35,20 +36,20 @@ import type { WebWorkerPack } from "@zotlit/zotero-reads/client/web-worker.ts";
 import {
   layerZoteroReadsWebWorker,
   ZoteroReadsWebWorker,
-} from "./web-worker-client.ts";
+} from "@/obsidian/zotero-reads/web-worker-client.ts";
 
-const texts = vi.hoisted(() => ({ worker: "", temporal: "" }));
+const texts = vi.hoisted(() => ({ worker: "", floor: "" }));
 vi.mock("virtual:zotero-reads-web-worker", () => ({
   default: () => texts.worker,
 }));
-vi.mock("virtual:temporal-piece", () => ({ default: () => texts.temporal }));
+vi.mock("virtual:floor-piece", () => ({ default: () => texts.floor }));
 
 beforeAll(async () => {
-  const [worker, temporal] = await Promise.all(
+  const [worker, floor] = await Promise.all(
     ROOTS.map(async (root) => exported(await builtModule(root))),
   );
   texts.worker = worker!;
-  texts.temporal = temporal!;
+  texts.floor = floor!;
 }, 120_000);
 
 const API_URL = "https://api.zotero.test";
@@ -127,7 +128,7 @@ describe("the Zotero language through the online library", () => {
             return { kind: "ready", client } satisfies WebStart;
           }, Effect.orDie);
           const context = yield* Layer.build(
-            layerLibrarySource({
+            withReplicaRoot(layerWebLibrarySource)({
               startWeb,
               poolDirectory: Effect.succeed("/zotlit/language-test"),
               systemLanguage: Effect.succeed("en-US"),
@@ -163,7 +164,7 @@ describe("the Zotero language through the online library", () => {
             ),
           );
           const source = Context.get(context, LibrarySource);
-          const reads = source.reads!;
+          const reads = source.reads;
           const storedDate = Effect.map(
             reads.ItemsByIndexedKeys({ indexedKeys: [key] }),
             (items) =>

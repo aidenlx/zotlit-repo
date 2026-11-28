@@ -34,3 +34,10 @@ The layers of [ADR 0087](0087-the-plugin-base-is-three-layered-packages.md) are 
 - A stand-in for a desktop-only service fails when Mobile code reads it, at run time. The Node-free host's list of stand-ins is the record of what Mobile lacks.
 - The host-free layers use helpers that Obsidian installs on DOM globals and that need no import. They stay in host-free code and the Worker zone check keeps them out of Worker code.
 - The zone check proves reach, and the Mobile bundle proves that the Obsidian values load without Node. A Mobile Worker root waits for a database client that needs no Node.
+
+## Update: Mobile is a real host (2026-11-29)
+
+- The Mobile host is plugin code in `apps/obsidian/src/obsidian/mobile/`, so its zone is Obsidian by its layer folder. Its stand-ins are typed Layers in `stand-ins.ts`: an inert Layer, an adapter over an Obsidian API, or a notice that the action needs the desktop app. The root check of the Mobile host follows no test support.
+- The runtime check reports a code import that it cannot resolve, because it cannot follow the import. A style sheet, a `?raw` text and a `virtual:` module stay outside this rule. The app reaches its Obsidian files through the `#obsidian/*` subpath import, which the check resolves.
+- The Mobile bundle embeds the Web Worker roots and the citation parse Worker. The citation parse Worker is a Web Worker root at the Mobile floor, so one text serves desktop and Mobile.
+- A desktop-only capability is still a service. The stand-in list is the record of what Mobile lacks, and each stand-in shows a notice to the user or does nothing.
