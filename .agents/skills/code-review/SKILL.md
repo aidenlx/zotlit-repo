@@ -1,12 +1,13 @@
 ---
 name: code-review
-description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along separate axes: Standards (does the code follow this repo's documented coding standards?), Spec (does the code match what the originating issue/spec asked for?), and a Security pass when the diff touches the Zotero connection, the database, the release scripts or the Companion. Runs each axis in a parallel sub-agent and reports them side by side as finding lines. Use when the user wants to review a branch, a PR, work-in-progress changes, a review round, or asks to \"review since X\"."
+description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along separate axes: Standards (does the code follow this repo's documented coding standards?), Spec (does the code match what the originating issue/spec asked for?), Reuse (does the code use established libraries, platform APIs and repo patterns where they exist?), and a Security pass when the diff touches the Zotero connection, the database, the release scripts or the Companion. Runs each axis in a parallel sub-agent and reports them side by side as finding lines. Use when the user wants to review a branch, a PR, work-in-progress changes, a review round, or asks to \"review since X\"."
 ---
 
 Review of the diff between `HEAD` and a fixed point the user supplies, along separate axes:
 
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating issue / spec?
+- **Reuse**: does the code use an established library, a platform API or a pattern the repo already has, where one does the job?
 - **Security**: only when the diff touches the risky surface (step 4).
 
 The axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings.
@@ -78,6 +79,12 @@ Each axis has one reviewer. A finding stands on the rule or spec line it cites.
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 
+**Reuse sub-agent prompt** should include:
+
+- The diff command and commit list.
+- The [finding line](#finding-lines) format and its severities, pasted in full.
+- The brief: "Find code in the diff that builds again what an established solution already gives. Check each new helper, parser, polyfill, detection or protocol against: (a) a maintained npm library, preferably one already in `pnpm-workspace.yaml` or the lockfile (for example core-js, temporal-polyfill and urlpattern-polyfill for language and web APIs); (b) the host's platform API (Obsidian's `Platform` and the `obsidian` module, Effect v4 modules, web platform APIs); (c) a pattern or module that the repo already has for the same need. Flag runtime detection by user agent: the web pattern is feature detection, and a platform branch reads Obsidian's `Platform`. Report each finding as one finding line with the axis `Reuse`, and name the library, API or module to use, with its licence for a new dependency. A hand-built replacement for a maintained library or platform API is Important; a smaller duplicate of a repo helper is a Nit. Under 400 words."
+
 **Security sub-agent**, only when the diff touches the risky surface:
 
 - the Zotero connection: `packages/protocol`, and `zotero-local-api`, `local-server` and `zotero-pref` under `packages/plugin-services/src/`;
@@ -90,7 +97,9 @@ Its prompt holds the diff command, the commit list, the finding line format, and
 
 ### 5. Aggregate
 
-Start with the counts: findings per axis, and per severity within each axis. Then present each axis's finding lines under its own `## Standards`, `## Spec` (and `## Security`) heading, in the reviewer's order. Keep the findings of each axis apart, because the axes are deliberately separate (see _Why separate axes_).
+Start with the counts: findings per axis, and per severity within each axis. Then present each axis's finding lines under its own `## Standards`, `## Spec`, `## Reuse` (and `## Security`) heading, in the reviewer's order. Keep the findings of each axis apart, because the axes are deliberately separate (see _Why separate axes_).
+
+Before you act on a finding, check it against the [Speculative robustness](../../../AGENTS.md#speculative-robustness) rule. A finding that asks for a guard, retry, lock or check against a failure that is speculative or very unlikely is not a fix to apply. Write its concrete failure, its likelihood and its cost in complexity under the finding line, and the user decides. Apply this check with the most care to findings from GPT models ([`code-review-codex`](../code-review-codex/SKILL.md)), which often ask for such guards.
 
 The record PR is public. A Security finding that stays unfixed goes to a private place, a draft GitHub security advisory or a local note under `.scratch/notes/`, and the record shows only the count of such findings.
 
@@ -103,7 +112,7 @@ Each finding is one line, and the Review section of the record file (`land` → 
 ```
 
 - **Severity:** `Important` (a breach of a documented standard, or a spec requirement that is missing, partial or wrong), `Nit` (a judgement call, such as a baseline smell), or `Pre-existing` (a defect in code the diff did not change).
-- **Axis:** `Standards`, `Spec` or `Security` from this review, `Architecture` from `improve-codebase-architecture` in the final round of `implement-spec`.
+- **Axis:** `Standards`, `Spec`, `Reuse` or `Security` from this review, `Architecture` from `improve-codebase-architecture` in the final round of `implement-spec`.
 - **Location:** `path:line`, relative to the repository root.
 - **Outcome:** `fixed <sha>`, `waived: <reason>`, or `open point`. A reviewer writes the first three fields; the author who answers the finding writes the outcome.
 
