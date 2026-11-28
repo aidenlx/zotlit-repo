@@ -8,6 +8,8 @@ import { writePack } from "@zotlit/resource-pack/writer.ts";
 
 import {
   checkBundle,
+  checkFreeGlobals,
+  checkModuleLevelRequires,
   checkRequires,
   checkBundleRuntime,
   bundleFile,
@@ -197,6 +199,150 @@ describe("checkBundleRuntime", () => {
     );
     expect(report.failures).toEqual([
       'main.js requires "node:path", which the Obsidian Mobile renderer does not give',
+    ]);
+  });
+});
+
+describe("checkModuleLevelRequires", () => {
+  const mobile = RUNTIMES.mobileRenderer;
+
+  it("lets the module level require what the Mobile renderer gives", () => {
+    expect(
+      checkModuleLevelRequires(
+        "main.js",
+        'let a = require("obsidian"), b = require("@codemirror/view");',
+        mobile,
+      ),
+    ).toEqual([]);
+  });
+
+  it("holds a require inside a function to the plugin's own runtime", () => {
+    const code = [
+      'const lazy = { get m() { return require("node:fs"); } };',
+      'const load = () => require("node:path");',
+      'function open() { return globalThis.require("node:os"); }',
+      'class Store { read() { return require("node:zlib"); } }',
+    ].join("\n");
+    expect(checkModuleLevelRequires("main.js", code, mobile)).toEqual([]);
+    expect(
+      checkRequires("main.js", code, RUNTIMES.desktopRenderer).failures,
+    ).toEqual([]);
+  });
+
+  it("fails a Node built-in required where the file is evaluated", () => {
+    const code = [
+      'let a = require("obsidian");',
+      'const fs = require("node:fs");',
+      'const os = globalThis.require("node:os");',
+      "{ const path = require(`node:path`); }",
+      'if (true) require("node:fs");',
+    ].join("\n");
+    expect(checkModuleLevelRequires("main.js", code, mobile)).toEqual([
+      'main.js requires "node:fs" at its module level, which the Obsidian Mobile renderer does not give',
+      'main.js requires "node:os" at its module level, which the Obsidian Mobile renderer does not give',
+      'main.js requires "node:path" at its module level, which the Obsidian Mobile renderer does not give',
+    ]);
+  });
+
+  it("fails a computed name at the module level", () => {
+    expect(
+      checkModuleLevelRequires("main.js", "const m = require(name);", mobile),
+    ).toEqual([
+      "main.js requires a computed name at its module level, which the Obsidian Mobile renderer cannot hold",
+    ]);
+  });
+
+  it("leaves a require that the file declares itself", () => {
+    expect(
+      checkModuleLevelRequires(
+        "main.js",
+        'const require = makeRequire(); require("node:fs");',
+        mobile,
+      ),
+    ).toEqual([]);
+  });
+
+  it("holds the shipped desktop plugin to the Mobile renderer at its module level", async () => {
+    const dir = await app(
+      "module-level",
+      {},
+      {
+        "main.js": 'let a = require("obsidian"); let b = require("node:fs");',
+        "styles.css": "",
+      },
+    );
+    const plugin = {
+      profile: bundledPlugin({ resources: "Language Packs" }),
+      budget: { mainJsBytes: 1_000, stylesCssBytes: 10 },
+      runtime: RUNTIMES.desktopRenderer,
+    };
+    expect((await checkBundle("desktop", plugin, dir)).failures).toEqual([]);
+    expect(
+      (
+        await checkBundle(
+          "desktop",
+          { ...plugin, moduleLevelRuntime: RUNTIMES.mobileRenderer },
+          dir,
+        )
+      ).failures,
+    ).toEqual([
+      'main.js requires "node:fs" at its module level, which the Obsidian Mobile renderer does not give',
+    ]);
+  });
+});
+
+describe("checkFreeGlobals", () => {
+  const mobile = RUNTIMES.mobileRenderer;
+
+  it("lets the Mobile renderer bundle read only what it declares or tests", () => {
+    const code = [
+      'if (typeof process === "undefined") run();',
+      "function wrap(Buffer) { return Buffer.from(1); }",
+      "const process = { env: {} }; use(process.env);",
+      "const box = { process: 1, Buffer: 2 }; use(box.process, box.Buffer);",
+      'const env = typeof process === "object" && process.env && process.env.DEBUG;',
+      'const own = typeof Buffer !== "undefined" ? Buffer.alloc(1) : null;',
+      'if (typeof Buffer === "function") { use(Buffer.from(1)); }',
+    ].join("\n");
+    expect(checkFreeGlobals("main.js", code, mobile)).toEqual([]);
+  });
+
+  it("fails a free process or Buffer from a bundled dependency", () => {
+    const code =
+      'function dep() { return process.env.NODE_ENV + Buffer.from(1); } typeof process; typeof Buffer === "x" || 1; use(Buffer);';
+    expect(checkFreeGlobals("main.js", code, mobile)).toEqual([
+      expect.stringMatching(
+        /^main\.js reads the free global "Buffer", which the Obsidian Mobile renderer does not give, in ".*Buffer\.from\(1\)/,
+      ),
+      expect.stringMatching(
+        /^main\.js reads the free global "process", which the Obsidian Mobile renderer does not give, in ".*process\.env/,
+      ),
+    ]);
+  });
+
+  it("leaves a runtime that lists no missing global", () => {
+    expect(
+      checkFreeGlobals(
+        "main.js",
+        "process.exit(Buffer.alloc(1));",
+        RUNTIMES.desktopRenderer,
+      ),
+    ).toEqual([]);
+  });
+
+  it("fails a built root that reads a free global its runtime does not give", async () => {
+    const dir = await app(
+      "mobile-process",
+      {},
+      { "main.js": "run(process.env);" },
+    );
+    const report = checkBundleRuntime(
+      "mobile",
+      await bundleFile(join(dir, "dist", "main.js")),
+      RUNTIMES.mobileRenderer,
+    );
+    expect(report.failures).toEqual([
+      expect.stringContaining('reads the free global "process"'),
     ]);
   });
 });

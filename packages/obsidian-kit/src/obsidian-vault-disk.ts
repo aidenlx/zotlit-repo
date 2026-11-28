@@ -1,4 +1,4 @@
-import type { Effect } from "effect";
+import type { Effect, Option } from "effect";
 import { Context } from "effect";
 
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
@@ -11,3 +11,8 @@ export class VaultDisk extends Context.Service<
     reconcileFile(path: string): Effect.Effect<void, VaultError>;
   }
 >()("zotlit/obsidian/VaultDisk") {}
+
+export class VaultDiskOption extends Context.Service<
+  VaultDiskOption,
+  Option.Option<VaultDisk["Service"]>
+>()("zotlit/obsidian/VaultDiskOption") {}

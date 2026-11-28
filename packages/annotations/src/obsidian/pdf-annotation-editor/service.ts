@@ -10,6 +10,7 @@ import {
   Exit,
   FiberSet,
   Layer,
+  Option,
   PubSub,
   Scope,
   Stream,
@@ -21,7 +22,7 @@ import type { ParsedAnnotationSubpath } from "@zotlit/db";
 import { attachmentPathKey } from "@zotlit/db/path";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { scopedBridge, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -103,7 +104,7 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
     PdfAnnotationEditor,
     Effect.gen(function* () {
       const workspace = yield* Workspace;
-      const disk = yield* VaultDisk;
+      const disk = yield* VaultDiskOption;
       const attachments = yield* AttachmentResolver;
       const annotations = yield* AnnotationRepository;
       const noteIndex = yield* NoteIndex;
@@ -205,7 +206,10 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           view,
           file,
           reader,
-          fullPath: (path) => bridge.runSync(disk.fullPath(path)),
+          fullPath: (path) =>
+            Option.isSome(disk)
+              ? bridge.runSync(disk.value.fullPath(path))
+              : null,
           attachments,
           annotations,
           bridge,

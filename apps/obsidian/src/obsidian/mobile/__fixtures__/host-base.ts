@@ -1,0 +1,49 @@
+import { Effect, Layer } from "effect";
+import type { App, SecretStorage } from "obsidian";
+import { Events } from "obsidian";
+
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
+import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
+import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
+import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
+import { layerPluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { settingsDefinitionOf } from "@zotlit/plugin-shell/obsidian/compose.ts";
+import { makeGraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
+
+import type { mobileFeatures } from "@/obsidian/mobile/features.ts";
+
+export const mobileHostBase = (features: typeof mobileFeatures) =>
+  Layer.mergeAll(
+    layerHost(),
+    layerTestObsidianEnv(),
+    testNotifier().layer,
+    testPluginHost({
+      onViewCreated: () => Effect.succeed(false),
+      app: stubService<App>("App", {
+        workspace: new Events() as unknown as App["workspace"],
+      }),
+      manifest: { id: "zotlit" },
+    }).layer,
+    Layer.succeed(LanguagePack, stubService("LanguagePack", {})),
+    makeGraphBuilt().layer,
+    Layer.succeed(
+      ObsidianApp,
+      stubService<App>("App", {
+        appId: "mobile-vault",
+        loadLocalStorage: () => null,
+        saveLocalStorage: () => {},
+        plugins: Object.assign(new Events(), { plugins: {}, manifests: {} }),
+        secretStorage: stubService<SecretStorage>("SecretStorage", {
+          getSecret: () => null,
+          setSecret: () => {},
+        }),
+      }),
+    ),
+    layerPluginSettings(
+      { loadData: async () => null, saveData: async () => {} },
+      { definition: settingsDefinitionOf(features) },
+    ),
+  );

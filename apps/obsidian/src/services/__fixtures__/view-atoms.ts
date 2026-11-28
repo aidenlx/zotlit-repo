@@ -3,6 +3,7 @@ import { FileSystem, Layer, Stream } from "effect";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { layerNoVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { CapabilityNotices } from "@zotlit/annotations/obsidian/annotation-repository/notices.ts";
@@ -74,6 +75,7 @@ export const layerUnreadViewServices = Layer.mergeAll(
     VaultDisk,
     stubService<VaultDisk["Service"]>("VaultDisk", {}),
   ),
+  layerNoVaultDisk,
   Layer.mock(ItemLookup, {}),
   Layer.mock(NoteIndex, {}),
   Layer.mock(NoteFeature, {}),

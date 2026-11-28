@@ -1,5 +1,72 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`places every page and row of the Mobile tab in its order 1`] = `
+"settings_profile_folder
+settings_note_import_folder
+settings_pages
+  settings_page_citations
+    settings_citation_suggestions
+      settings_citation_suggester
+      settings_citation_at_trigger
+      settings_citation_show_citekey
+      settings_citation_annotation_trigger
+    settings_citation_sources
+      settings_citation_pandoc_citations
+      settings_citation_wikilink_citations
+      settings_citation_annotation_citations
+    settings_citation_graph_heading
+      settings_citation_graph
+    settings_citation_editor
+      settings_citation_show_formatted
+      settings_citation_render_annotation_citations
+      settings_citation_open_as_links
+    settings_citation_hover
+      settings_citation_hover_action
+      settings_citation_hover_mod_page
+        settings_citation_hover_mod_source
+        settings_citation_hover_mod_live_preview
+        settings_citation_hover_mod_reading
+        settings_citation_hover_mod_graph
+    settings_citation_references
+      settings_citation_locale
+      settings_citation_engine
+    settings_citation_text
+  settings_page_zotero
+    settings_library_source_group
+      settings_library_source
+      settings_library_source_reload
+      settings_online_key
+      settings_online_status
+      settings_online_replace
+      settings_online_language
+      settings_online_remove
+    settings_zotero_libraries
+      settings_library_scope
+    settings_library_scope_selected
+    settings_zotero_editing_group
+      settings_zotero_editing
+    settings_zotero_search
+      settings_chinese_segmenter
+  settings_page_advanced
+    settings_update_notices
+    settings_advanced_template_engine
+      settings_template_folder
+      settings_template_js_enable
+      settings_template_trim_leading
+      settings_template_trim_trailing
+    settings_online_data
+      settings_online_data_this
+      settings_online_data_others
+    settings_online_data_list
+    settings_advanced_logging
+      settings_log_level
+      settings_log_to_file
+      settings_log_export
+    settings_advanced_recovery
+      settings_citation_index_reset
+      settings_language_pack_reset"
+`;
+
 exports[`places every page and row of the composed tab in its order 1`] = `
 "settings_resources
   settings_resources_whats_new

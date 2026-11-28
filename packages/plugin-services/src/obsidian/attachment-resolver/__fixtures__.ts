@@ -2,7 +2,10 @@ import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
-import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
+import {
+  layerNoVaultDisk,
+  layerTestVaultDisk,
+} from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import type { OperatingSystem } from "@zotlit/shared/platform";
@@ -40,6 +43,7 @@ export interface ResolverHarnessOptions {
   rows?: string;
   prime?: boolean;
   vaultDir?: string;
+  withoutVaultDisk?: boolean;
 }
 
 function prefSnapshot(
@@ -112,7 +116,9 @@ export async function openResolver(
             current: SubscriptionRef.get(paths),
             changes: SubscriptionRef.changes(paths),
           }),
-          layerTestVaultDisk({ basePath: options.vaultDir ?? VAULT_DIR }),
+          options.withoutVaultDisk
+            ? layerNoVaultDisk
+            : layerTestVaultDisk({ basePath: options.vaultDir ?? VAULT_DIR }),
         ),
       ),
       Layer.provideMerge(Layer.succeedContext(context)),

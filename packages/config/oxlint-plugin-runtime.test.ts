@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noNodeBuiltin } from "./oxlint-plugin-runtime.ts";
+import { noAppKindBranch, noNodeBuiltin } from "./oxlint-plugin-runtime.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -52,6 +52,26 @@ tester.run("no-node-builtin", noNodeBuiltin, {
       code: 'import { DatabaseSync } from "node:sqlite";',
       options,
       errors: [builtin("node:sqlite")],
+    },
+  ],
+});
+
+const appKind = (name: string) => ({ messageId: "appKind", data: { name } });
+
+tester.run("no-app-kind-branch", noAppKindBranch, {
+  valid: [
+    { code: "if (Platform.isMacOS) inset();" },
+    { code: "const narrow = Platform.isMobile;" },
+    { code: "const kind = other.isDesktopApp;" },
+  ],
+  invalid: [
+    {
+      code: "if (Platform.isDesktopApp) startDesktop();",
+      errors: [appKind("isDesktopApp")],
+    },
+    {
+      code: "const mobile = Platform.isMobileApp;",
+      errors: [appKind("isMobileApp")],
     },
   ],
 });

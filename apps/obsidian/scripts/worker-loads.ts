@@ -1,58 +1,18 @@
 import type { ESTree } from "vite";
 
 import type { Runtime } from "@zotlit/scripts/runtime-table";
+import type { Binding, Operand, Resolve } from "@zotlit/scripts/scope-walk";
+import {
+  GLOBAL_SCOPES,
+  isGlobalRequire,
+  isReference,
+  literalOf,
+  nameOf,
+  patternNames,
+  walkScopes,
+} from "@zotlit/scripts/scope-walk";
 
-import type { Binding, Resolve } from "./worker-scope.ts";
-import { patternNames, walkScopes } from "./worker-scope.ts";
-
-type Node = ESTree.Expression | ESTree.Super | ESTree.Argument;
-
-const GLOBAL_SCOPES = new Set(["globalThis", "self"]);
-
-const literalOf = (node: Node | undefined) =>
-  node?.type === "Literal" && typeof node.value === "string"
-    ? node.value
-    : node?.type === "TemplateLiteral" && node.expressions.length === 0
-      ? (node.quasis[0]!.value.cooked ?? undefined)
-      : undefined;
-
-function nameOf(callee: Node): string | undefined {
-  if (callee.type === "Identifier") return callee.name;
-  if (callee.type !== "MemberExpression") return undefined;
-  if (callee.computed) return literalOf(callee.property);
-  return callee.property.type === "Identifier"
-    ? callee.property.name
-    : undefined;
-}
-
-const isGlobalRequire = (callee: Node) =>
-  callee.type === "Identifier"
-    ? callee.name === "require"
-    : callee.type === "MemberExpression" &&
-      callee.object.type === "Identifier" &&
-      GLOBAL_SCOPES.has(callee.object.name) &&
-      nameOf(callee) === "require";
-
-const NAME_KEYS: Readonly<Record<string, readonly string[]>> = {
-  MemberExpression: ["property"],
-  Property: ["key"],
-  MethodDefinition: ["key"],
-  PropertyDefinition: ["key"],
-  AccessorProperty: ["key"],
-  LabeledStatement: ["label"],
-  BreakStatement: ["label"],
-  ContinueStatement: ["label"],
-  ImportSpecifier: ["imported"],
-  ExportSpecifier: ["exported"],
-  ExportAllDeclaration: ["exported"],
-  MetaProperty: ["meta", "property"],
-  ImportAttribute: ["key"],
-};
-
-const isReference = (parent: ESTree.Node | undefined, key: string) =>
-  !parent ||
-  !NAME_KEYS[parent.type]?.includes(key) ||
-  ("computed" in parent && parent.computed === true);
+type Node = Operand;
 
 export interface LoadRule {
   readonly runtime: Runtime;

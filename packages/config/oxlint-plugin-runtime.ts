@@ -59,7 +59,45 @@ export const noNodeBuiltin: Rule = {
   },
 };
 
+const APP_KINDS = new Set(["isDesktopApp", "isMobileApp"]);
+
+export const noAppKindBranch: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report a read of the Obsidian app kind in a file that loads on Obsidian Mobile.",
+    },
+    messages: {
+      appKind:
+        "`Platform.{{name}}` chooses behavior by the app kind. Give the capability as a service that each host supplies (the desktop Layer or a Mobile stand-in), so the host's feature list chooses it.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      MemberExpression(node) {
+        if (
+          !node.computed &&
+          node.object.type === "Identifier" &&
+          node.object.name === "Platform" &&
+          node.property.type === "Identifier" &&
+          APP_KINDS.has(node.property.name)
+        )
+          context.report({
+            node,
+            messageId: "appKind",
+            data: { name: node.property.name },
+          });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-runtime" },
-  rules: { "no-node-builtin": noNodeBuiltin },
+  rules: {
+    "no-node-builtin": noNodeBuiltin,
+    "no-app-kind-branch": noAppKindBranch,
+  },
 };

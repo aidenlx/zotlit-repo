@@ -25,6 +25,8 @@ import {
 
 import { features } from "@/features.ts";
 import { host } from "@/host.ts";
+import { mobileFeatures } from "@/obsidian/mobile/features.ts";
+import { mobileHost } from "@/obsidian/mobile/host.ts";
 import { defaults } from "@/obsidian/settings/schema.ts";
 
 import { profileRowServices, testSettingTab } from "./__fixtures__.ts";
@@ -170,6 +172,26 @@ function outline(items: readonly SettingDefinitionItem[], depth = 0): string[] {
 
 it("places every page and row of the composed tab in its order", () => {
   expect(outline(realTree(ctx())).join("\n")).toMatchSnapshot();
+});
+
+function mobileTree(c: SettingTabContext): SettingDefinitionItem[] {
+  return settingDefinitions(
+    settingTabContext(c, c, mobileFeatures),
+    mobileFeatures,
+    mobileHost.settingTab,
+  );
+}
+
+it("places every page and row of the Mobile tab in its order", () => {
+  expect(outline(mobileTree(ctx())).join("\n")).toMatchSnapshot();
+});
+
+it("shows the local server rows on desktop only, where a local server runs", () => {
+  const group = "settings_advanced_local_server";
+  expect(outline(realTree(ctx())).map((id) => id.trim())).toContain(group);
+  expect(outline(mobileTree(ctx())).map((id) => id.trim())).not.toContain(
+    group,
+  );
 });
 
 const TAB_ID = "zotlit";

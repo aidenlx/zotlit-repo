@@ -4,6 +4,7 @@ import {
   Deferred,
   Effect,
   Layer,
+  Option,
   PubSub,
   Scope,
   Stream,
@@ -15,7 +16,7 @@ import type { AttachmentWithParentKey } from "@zotlit/db";
 import { attachmentAbsPath, attachmentPathKey } from "@zotlit/db/path";
 import type { AttachmentPathContext } from "@zotlit/db/path";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -110,7 +111,7 @@ export const layerAttachmentResolver = Layer.effect(
     const queries = yield* QueryClients;
     const zoteroPref = yield* ZoteroPref;
     const { os } = yield* ObsidianEnv;
-    const vaultDisk = yield* VaultDisk;
+    const vaultDisk = yield* VaultDiskOption;
     const scope = yield* Scope.Scope;
     const { runPromise } = yield* scopedBridge;
     const indexed = yield* Deferred.make<void>();
@@ -223,7 +224,9 @@ export const layerAttachmentResolver = Layer.effect(
           wait,
         }: { attachmentKey?: string | null; wait?: Duration.Input } = {},
       ) {
-        const vaultPath = yield* vaultDisk.fullPath(file.path);
+        const vaultPath = Option.isSome(vaultDisk)
+          ? yield* vaultDisk.value.fullPath(file.path)
+          : null;
         const absolutePath = filePathOf(file, () => vaultPath);
         if (absolutePath === null) return UNRESOLVED;
         const now = yield* resolve(absolutePath, { attachmentKey });

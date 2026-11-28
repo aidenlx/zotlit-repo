@@ -1,6 +1,7 @@
 import type { ESTree } from "vite";
 
 type Node = ESTree.Node;
+export type Operand = ESTree.Expression | ESTree.Super | ESTree.Argument;
 type Pattern = Node | null;
 
 export interface Binding {
@@ -139,6 +140,8 @@ export interface Step {
   readonly node: Node;
   readonly parent: Node | undefined;
   readonly key: string;
+  readonly inFunction: boolean;
+  readonly path: readonly Node[];
   readonly resolve: Resolve;
 }
 
@@ -148,6 +151,7 @@ export function walkScopes(
 ) {
   const scopes = new WeakMap<Node, Map<string, Binding>>();
   const ancestors: Node[] = [];
+  let functions = 0;
   const resolve: Resolve = (name) => {
     for (let index = ancestors.length - 1; index >= 0; index--) {
       const node = ancestors[index]!;
@@ -160,11 +164,98 @@ export function walkScopes(
   };
   const visit = (node: Node, parent: Node | undefined, key: string) => {
     ancestors.push(node);
-    enter({ node, parent, key, resolve });
+    const isFunction = FUNCTIONS.has(node.type);
+    if (isFunction) functions++;
+    enter({
+      node,
+      parent,
+      key,
+      inFunction: functions > 0,
+      path: ancestors,
+      resolve,
+    });
     for (const [childKey, value] of Object.entries(node))
       for (const child of Array.isArray(value) ? value : [value])
         if (isNode(child)) visit(child, node, childKey);
+    if (isFunction) functions--;
     ancestors.pop();
   };
   visit(program, undefined, "");
+}
+
+export const GLOBAL_SCOPES = new Set(["globalThis", "self"]);
+
+export const literalOf = (node: Operand | undefined) =>
+  node?.type === "Literal" && typeof node.value === "string"
+    ? node.value
+    : node?.type === "TemplateLiteral" && node.expressions.length === 0
+      ? (node.quasis[0]!.value.cooked ?? undefined)
+      : undefined;
+
+export function nameOf(callee: Operand): string | undefined {
+  if (callee.type === "Identifier") return callee.name;
+  if (callee.type !== "MemberExpression") return undefined;
+  if (callee.computed) return literalOf(callee.property);
+  return callee.property.type === "Identifier"
+    ? callee.property.name
+    : undefined;
+}
+
+export const isGlobalRequire = (callee: Operand) =>
+  callee.type === "Identifier"
+    ? callee.name === "require"
+    : callee.type === "MemberExpression" &&
+      callee.object.type === "Identifier" &&
+      GLOBAL_SCOPES.has(callee.object.name) &&
+      nameOf(callee) === "require";
+
+const NAME_KEYS: Readonly<Record<string, readonly string[]>> = {
+  MemberExpression: ["property"],
+  Property: ["key"],
+  MethodDefinition: ["key"],
+  PropertyDefinition: ["key"],
+  AccessorProperty: ["key"],
+  LabeledStatement: ["label"],
+  BreakStatement: ["label"],
+  ContinueStatement: ["label"],
+  ImportSpecifier: ["imported"],
+  ExportSpecifier: ["exported"],
+  ExportAllDeclaration: ["exported"],
+  MetaProperty: ["meta", "property"],
+  ImportAttribute: ["key"],
+};
+
+export const isReference = (parent: ESTree.Node | undefined, key: string) =>
+  !parent ||
+  !NAME_KEYS[parent.type]?.includes(key) ||
+  ("computed" in parent && parent.computed === true);
+
+const mentionsTypeof = (node: unknown, name: string): boolean =>
+  isNode(node)
+    ? (node.type === "UnaryExpression" &&
+        node.operator === "typeof" &&
+        node.argument.type === "Identifier" &&
+        node.argument.name === name) ||
+      Object.values(node).some((value: unknown) =>
+        Array.isArray(value)
+          ? value.some((item) => mentionsTypeof(item, name))
+          : mentionsTypeof(value, name),
+      )
+    : false;
+
+export function isGuardedByTypeof(path: readonly Node[], name: string) {
+  for (let index = path.length - 2; index >= 0; index--) {
+    const parent = path[index]!;
+    const child = path[index + 1]!;
+    const guard =
+      parent.type === "LogicalExpression" && child === parent.right
+        ? parent.left
+        : (parent.type === "ConditionalExpression" ||
+              parent.type === "IfStatement") &&
+            child !== parent.test
+          ? parent.test
+          : undefined;
+    if (guard && mentionsTypeof(guard, name)) return true;
+  }
+  return false;
 }

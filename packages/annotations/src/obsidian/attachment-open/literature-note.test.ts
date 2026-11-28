@@ -1,9 +1,10 @@
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Layer, Scope } from "effect";
+import { Deferred, Effect, Exit, Layer, Option, Scope } from "effect";
 import { describe, expect } from "vitest";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -135,6 +136,18 @@ describe("literatureNoteAttachments", () => {
       );
       expect(result).toStrictEqual(NO_PDFS);
     }),
+  );
+
+  it.effect(
+    "answers no Attachments where the vault has no folder on disk",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* literatureNoteAttachments("ABCD2345").pipe(
+          Effect.provideService(VaultDiskOption, Option.none()),
+          Effect.provide(services()),
+        );
+        expect(result).toStrictEqual(NO_PDFS);
+      }),
   );
 
   it.effect("resolves the Item's Attachments through the database", () =>

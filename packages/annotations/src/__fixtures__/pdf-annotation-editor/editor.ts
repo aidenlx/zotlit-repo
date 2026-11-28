@@ -9,7 +9,7 @@ import type {
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
-import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
+import { layerNoVaultDisk, layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import type { OperatingSystem } from "@zotlit/shared/platform";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -53,6 +53,7 @@ interface EditorFixtureOptions {
   notifier?: ReturnType<typeof testNotifier>;
   reader?: Layer.Layer<ReaderConnection>;
   os?: OperatingSystem;
+  withoutVaultDisk?: boolean;
 }
 
 const layerNoReader = layerReaderConnection((handlers) => {
@@ -65,7 +66,7 @@ export function editorFixtureLayer(options: EditorFixtureOptions) {
     layerWorkspaceFrom(options.workspace ?? options.app.workspace),
     (options.notifier ?? testNotifier()).layer,
     layerTestObsidianEnv({ os: options.os }),
-    layerTestVaultDisk(),
+    options.withoutVaultDisk ? layerNoVaultDisk : layerTestVaultDisk(),
     Layer.mock(AttachmentResolver, { warm: Effect.void, ...options.attachments }),
     Layer.mock(AnnotationRepository, options.annotations),
     Layer.mock(NoteIndex, options.noteIndex),

@@ -1,9 +1,10 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { CliFlag, CliFlags } from "obsidian";
 
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { readSourceIdentity } from "@zotlit/plugin-services/obsidian/library-source/identity.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -37,13 +38,15 @@ interface CitationsCliRegistrationDeps {
 export const layerCitationsCli: Layer.Layer<
   never,
   never,
-  PluginHost | ObsidianEnv | VaultDisk | CitationIndex | ZoteroReads
+  PluginHost | ObsidianEnv | VaultDiskOption | CitationIndex | ZoteroReads
 > = Layer.effectDiscard(
   Effect.gen(function* () {
+    const vaultDisk = yield* VaultDiskOption;
+    if (Option.isNone(vaultDisk)) return;
     const host = yield* PluginHost;
     registerCitationsCli(host, {
       vaultName: (yield* ObsidianEnv).vaultName,
-      vaultDisk: yield* VaultDisk,
+      vaultDisk: vaultDisk.value,
       citationIndex: yield* CitationIndex,
       readSource: Effect.provideContext(
         readSourceIdentity,

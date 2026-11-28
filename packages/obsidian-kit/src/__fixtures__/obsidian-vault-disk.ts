@@ -1,6 +1,6 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 
-import { VaultDisk } from "#obsidian-vault-disk.ts";
+import { VaultDisk, VaultDiskOption } from "#obsidian-vault-disk.ts";
 
 export interface TestVaultDiskOptions {
   readonly basePath?: string;
@@ -19,6 +19,15 @@ export function testVaultDisk(
 
 export function layerTestVaultDisk(
   options?: TestVaultDiskOptions,
-): Layer.Layer<VaultDisk> {
-  return Layer.succeed(VaultDisk, testVaultDisk(options));
+): Layer.Layer<VaultDisk | VaultDiskOption> {
+  const disk = testVaultDisk(options);
+  return Layer.merge(
+    Layer.succeed(VaultDisk, disk),
+    Layer.succeed(VaultDiskOption, Option.some(disk)),
+  );
 }
+
+export const layerNoVaultDisk: Layer.Layer<VaultDiskOption> = Layer.succeed(
+  VaultDiskOption,
+  Option.none(),
+);

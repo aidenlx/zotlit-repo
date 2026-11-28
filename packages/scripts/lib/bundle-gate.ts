@@ -3,6 +3,15 @@ import type { PublishedPlugin } from "#shell/plugins";
 import { regex } from "arkregex";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { parseSync } from "vite";
+
+import {
+  isGlobalRequire,
+  isGuardedByTypeof,
+  isReference,
+  literalOf,
+  walkScopes,
+} from "#scope-walk";
 
 const REQUIRE_CALL = regex(
   "\\brequire\\(\\s*([\"'`])(?<id>[^\"'`]+)\\1\\s*\\)",
@@ -40,6 +49,67 @@ export function checkRequires(
   };
 }
 
+export function checkModuleLevelRequires(
+  file: string,
+  code: string,
+  runtime: Runtime,
+): string[] {
+  const failures = new Set<string>();
+  walkScopes(parseSync(file, code).program, ({ node, inFunction, resolve }) => {
+    if (
+      node.type !== "CallExpression" ||
+      inFunction ||
+      !isGlobalRequire(node.callee) ||
+      (node.callee.type === "Identifier" && resolve("require"))
+    )
+      return;
+    const id = literalOf(node.arguments[0]);
+    if (id === undefined)
+      failures.add(
+        `${file} requires a computed name at its module level, which ${runtime.title} cannot hold`,
+      );
+    else if (!runtime.modules.includes(id))
+      failures.add(
+        `${file} requires "${id}" at its module level, which ${runtime.title} does not give`,
+      );
+  });
+  return [...failures].toSorted();
+}
+
+export function checkFreeGlobals(
+  file: string,
+  code: string,
+  runtime: Runtime,
+): string[] {
+  const lacking = new Set(runtime.withoutGlobals);
+  const first = new Map<string, string>();
+  if (lacking.size === 0) return [];
+  walkScopes(
+    parseSync(file, code).program,
+    ({ node, parent, key, path, resolve }) => {
+      if (
+        node.type === "Identifier" &&
+        lacking.has(node.name) &&
+        !first.has(node.name) &&
+        isReference(parent, key) &&
+        !(parent?.type === "UnaryExpression" && parent.operator === "typeof") &&
+        resolve(node.name) === undefined &&
+        !isGuardedByTypeof(path, node.name)
+      )
+        first.set(
+          node.name,
+          code.slice(Math.max(0, node.start - 40), node.end + 40),
+        );
+    },
+  );
+  return [...first.keys()]
+    .toSorted()
+    .map(
+      (name) =>
+        `${file} reads the free global "${name}", which ${runtime.title} does not give, in ${JSON.stringify(first.get(name))}`,
+    );
+}
+
 export interface BundleCode {
   readonly file: string;
   readonly code: string;
@@ -61,7 +131,7 @@ export function checkBundleRuntime(
       `${file} ${Buffer.byteLength(code).toLocaleString("en-US")} B`,
       `requires ${required.join(", ") || "nothing"}`,
     ],
-    failures,
+    failures: [...failures, ...checkFreeGlobals(file, code, runtime)],
   };
 }
 
@@ -84,7 +154,7 @@ export async function checkBundle(
   name: string,
   plugin: Pick<
     PublishedPlugin,
-    "profile" | "budget" | "runtime" | "developmentOnly"
+    "profile" | "budget" | "runtime" | "moduleLevelRuntime" | "developmentOnly"
   >,
   appDir: string,
 ): Promise<BundleReport> {
@@ -109,6 +179,9 @@ export async function checkBundle(
     failures: [
       ...sizes.flatMap(({ failure }) => (failure ? [failure] : [])),
       ...requires.failures,
+      ...(plugin.moduleLevelRuntime
+        ? checkModuleLevelRequires("main.js", mainJs, plugin.moduleLevelRuntime)
+        : []),
       ...(plugin.developmentOnly ?? [])
         .filter((text) => mainJs.includes(text))
         .map(

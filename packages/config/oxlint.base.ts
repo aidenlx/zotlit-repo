@@ -29,7 +29,7 @@ export const fileSystemAdapterPath = {
   name: "obsidian",
   importNames: ["FileSystemAdapter"],
   message:
-    "This file loads on Obsidian Mobile, where the vault has no folder on disk and the file-system adapter is absent. Read the vault's place on disk from VaultDisk (@zotlit/obsidian-kit/obsidian-vault-disk.ts), which only a desktop Layer supplies.",
+    "This file loads on Obsidian Mobile, where the vault has no folder on disk and the file-system adapter is absent. Read the vault's place on disk from VaultDiskOption (@zotlit/obsidian-kit/obsidian-vault-disk.ts), which is None on Mobile, or from VaultDisk in a desktop-zone file.",
 };
 
 export const uniqueIdPaths = ["react", "preact/compat", "preact/hooks"].map(
@@ -97,6 +97,7 @@ export function nodeAllowed(files: string[]): OxlintOverride {
     rules: {
       "no-restricted-globals": ["error", dateGlobals],
       "zotlit-runtime/no-node-builtin": "off",
+      "zotlit-runtime/no-app-kind-branch": "off",
     },
   };
 }
@@ -230,6 +231,7 @@ export default defineConfig({
     ],
     "no-restricted-globals": ["error", nodeFreeGlobals],
     "zotlit-runtime/no-node-builtin": ["error", { message: nodeImportFix }],
+    "zotlit-runtime/no-app-kind-branch": "error",
     "typescript/no-restricted-types": ["error", dateTypes],
     ...Object.fromEntries(effectRecommendedErrors),
     ...Object.fromEntries(effectOptInRules),

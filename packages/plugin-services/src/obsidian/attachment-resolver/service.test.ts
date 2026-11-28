@@ -667,6 +667,18 @@ it.effect("resolves a vault file through the vault's path of the file", () =>
 );
 
 it.effect(
+  "leaves a vault file unresolved where the vault has no folder on disk",
+  () =>
+    Effect.gen(function* () {
+      const { service: resolver } = yield* setup({ withoutVaultDisk: true });
+
+      expect(
+        yield* resolver.resolveFile(fileAt("attachments/rougier-2014.pdf")),
+      ).toEqual({ kind: "unresolved" });
+    }),
+);
+
+it.effect(
   "resolves a Zotero storage file outside the vault by its real path",
   () =>
     Effect.gen(function* () {

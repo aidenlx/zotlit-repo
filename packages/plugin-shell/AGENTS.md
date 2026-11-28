@@ -18,7 +18,7 @@ Each folder of `src/` is one runtime zone ([ADR 0117](../../docs/adr/0117-runtim
   - `platform.ts` — the `platform` feature, `extendFeature(platformBase, …)` for a ZotLit host: the Zotero services (settings slices, Item Lookup, Library Scope, the Zotero Local API, the note index), the Zotero page (`setting-pages/zotero.ts`) and the Local Server group in the Advanced page's `advanced.local-server` slot. The pages' slots are what the features fill.
   - `protocol.ts` — the registration of every feature's `obsidian://` handlers. The checks every link shares (parsing, source id, database ready, item) and the shared outcomes and notices live in `@zotlit/plugin-services/obsidian/protocol/`.
 - `src/desktop/platform.ts` — the `desktopPlatform` feature: the Node-backed capabilities (file system, the vault on disk, Zotero preferences, Zotero HTTP, the local server, attachment import).
-- `src/desktop/vault-disk.ts` — the Layer of `VaultDisk` (`@zotlit/obsidian-kit/obsidian-vault-disk.ts`) over Obsidian's file-system adapter. A Node-free host gives a stand-in for it.
+- `src/desktop/vault-disk.ts` — the Layer of `VaultDisk` and `VaultDiskOption` (`@zotlit/obsidian-kit/obsidian-vault-disk.ts`) over Obsidian's file-system adapter. A Node-free host gives `VaultDiskOption` as `Option.none()`.
 
 ## A feature
 

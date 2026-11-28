@@ -1,12 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import type { Context } from "effect";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import type { TFile } from "obsidian";
 
 import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 import type { Item } from "@zotlit/db";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -27,6 +28,16 @@ it("names each stand-in group once", () => {
   const names = mobileStandIns.map(({ name }) => name);
   expect(new Set(names).size).toBe(names.length);
 });
+
+it.effect("gives no vault folder on disk", () =>
+  Effect.gen(function* () {
+    expect(Option.isNone(yield* VaultDiskOption)).toBe(true);
+  }).pipe(
+    Effect.provide(
+      layerOf(VaultDiskOption).pipe(Layer.provide(testNotifier().layer)),
+    ),
+  ),
+);
 
 it.effect(
   "gives a ready Zotero preference snapshot without a local Zotero",

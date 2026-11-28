@@ -168,7 +168,7 @@ export interface PdfViewBindingDeps {
   view: View;
   file: TFile;
   reader: HostedReader;
-  fullPath: (path: string) => string;
+  fullPath: (path: string) => string | null;
   attachments: AttachmentReads;
   annotations: AnnotationReads;
   bridge: Pick<

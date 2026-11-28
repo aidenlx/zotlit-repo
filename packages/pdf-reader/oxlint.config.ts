@@ -20,6 +20,10 @@ export default defineConfig({
   overrides: [
     nodeAllowed(["build/**", "test/**"]),
     {
+      files: ["src/obsidian/host.ts"],
+      rules: { "zotlit-runtime/no-app-kind-branch": "off" },
+    },
+    {
       files: ["src/core/**/*.tsx"],
       rules: {
         "zotlit-css/no-obsidian-class": "error",

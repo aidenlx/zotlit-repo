@@ -1,4 +1,4 @@
-import { Cause, Effect, FileSystem, Layer, Stream } from "effect";
+import { Cause, Effect, FileSystem, Layer, Option, Stream } from "effect";
 import { systemError } from "effect/PlatformError";
 
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
@@ -23,7 +23,7 @@ import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
 import { layerRequestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
@@ -68,17 +68,8 @@ export const mobileStandIns = [
   ),
   serviceGroup(
     "VaultDisk",
-    { provides: [VaultDisk] },
-    Layer.succeed(
-      VaultDisk,
-      VaultDisk.of({
-        basePath: "",
-        fullPath: Effect.fn("VaultDisk.fullPath")((path) =>
-          Effect.succeed(path),
-        ),
-        reconcileFile: Effect.fn("VaultDisk.reconcileFile")(() => Effect.void),
-      }),
-    ),
+    { provides: [VaultDiskOption] },
+    Layer.succeed(VaultDiskOption, Option.none()),
   ),
   serviceGroup(
     "ZoteroPref",

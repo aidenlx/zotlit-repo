@@ -4,6 +4,7 @@ export interface Runtime {
   readonly title: string;
   readonly modules: readonly string[];
   readonly conditions: readonly string[];
+  readonly withoutGlobals?: readonly string[];
 }
 
 export const PLATFORM_MODULES: Readonly<
@@ -79,6 +80,7 @@ export const RUNTIMES = {
     title: "the Obsidian Mobile renderer",
     modules: ["obsidian", ...EDITOR_MODULES],
     conditions: BROWSER_CONDITIONS,
+    withoutGlobals: ["process", "Buffer"],
   },
   webWorker: {
     title: "a Web Worker",

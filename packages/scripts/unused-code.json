@@ -1,6 +1,5 @@
 {
   "exports": [
-    "packages/citations/src/obsidian/citation-index/service.ts: toZoteroOpenableAttachments",
     "packages/citations/src/obsidian/citekey-navigation/index.ts: citationTarget",
     "packages/citations/src/obsidian/citekey-navigation/index.ts: hoverEditingMode",
     "packages/citations/src/obsidian/citekey-navigation/index.ts: navigationPane",
@@ -37,12 +36,6 @@
     "packages/plugin-services/src/desktop/attachment-import/service.ts: BlockedSource",
     "packages/plugin-services/src/desktop/attachment-import/service.ts: SourceBlock",
     "packages/citations/src/obsidian/citation-index/cli/commands.ts: CitationsIdentity",
-    "packages/citations/src/obsidian/citation-index/scan.ts: MalformedWikilinkCitation",
-    "packages/citations/src/obsidian/citation-index/service.ts: CitationSettleOutcome",
-    "packages/citations/src/obsidian/citation-index/service.ts: FileScan",
-    "packages/citations/src/obsidian/citation-index/service.ts: MalformedWikilinkCitation",
-    "packages/citations/src/obsidian/citation-index/service.ts: ResolveOccurrence",
-    "packages/citations/src/obsidian/citation-index/service.ts: ResolvedNote",
     "packages/citations/src/obsidian/citation-text/present.ts: CitationKey",
     "packages/citations/src/obsidian/citekey-navigation/index.ts: CitationClickIntent",
     "packages/citations/src/obsidian/citekey-navigation/index.ts: CitationHoverGesture",

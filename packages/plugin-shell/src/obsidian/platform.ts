@@ -2,7 +2,7 @@ import { Effect, Layer } from "effect";
 
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { attachmentSettings } from "@zotlit/plugin-services/core/attachment-import/settings.ts";
@@ -40,7 +40,6 @@ import {
   LibraryScope,
   scopeChanges,
 } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { localServerItems } from "@zotlit/plugin-services/obsidian/local-server/settings-rows.ts";
 import { bindManagedBinary } from "@zotlit/plugin-services/obsidian/managed-binary/handle.ts";
 import {
   layerOldStoreCleanup,
@@ -68,7 +67,6 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { extendFeature, registration, serviceGroup } from "./feature.ts";
 import { platformBase } from "./platform-base.ts";
-import { advancedPageSlots } from "./setting-pages/advanced.ts";
 import { zoteroPage } from "./setting-pages/zotero.ts";
 
 export const platform = extendFeature(platformBase, {
@@ -143,7 +141,7 @@ export const platform = extendFeature(platformBase, {
       "AttachmentResolver",
       {
         provides: [AttachmentResolver],
-        requires: [QueryClients, ZoteroPref, ZoteroReads, VaultDisk],
+        requires: [QueryClients, ZoteroPref, ZoteroReads, VaultDiskOption],
       },
       layerAttachmentResolver,
     ),
@@ -164,16 +162,6 @@ export const platform = extendFeature(platformBase, {
   settingTab: {
     entries: {
       zotero: (ctx) => [zoteroPage(ctx)],
-    },
-    slots: {
-      [advancedPageSlots.localServer]: (ctx) => [
-        {
-          type: "group",
-          id: "settings_advanced_local_server",
-          heading: m.settings_advanced_local_server_heading(),
-          items: localServerItems(ctx),
-        },
-      ],
     },
     rebuild: [Effect.map(LibraryScope, (scope) => scopeChanges(scope.changes))],
   },

@@ -18,6 +18,7 @@ export interface PublishedPlugin {
   readonly changelog?: string;
   readonly budget: PluginBudget;
   readonly runtime: Runtime;
+  readonly moduleLevelRuntime?: Runtime;
   readonly developmentOnly?: readonly string[];
 }
 
@@ -48,6 +49,7 @@ export const PUBLISHED_PLUGINS = {
       startupUpdateMs: 100,
     },
     runtime: RUNTIMES.desktopRenderer,
+    moduleLevelRuntime: RUNTIMES.mobileRenderer,
     developmentOnly: [
       "zotlit-zotero-web-api-url",
       "zotlit-online-library-root",

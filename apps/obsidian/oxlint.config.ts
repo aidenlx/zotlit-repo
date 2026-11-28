@@ -21,6 +21,10 @@ export default defineConfig({
   rules: pluginCodeRules(runtimeImports),
   overrides: [
     nodeAllowed(["src/zt-body.ts"]),
+    {
+      files: ["src/zt-main.ts"],
+      rules: { "zotlit-runtime/no-app-kind-branch": "off" },
+    },
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
     ...testBaselineOverrides("apps/obsidian"),
     {

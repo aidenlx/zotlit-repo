@@ -387,6 +387,23 @@ it("reads the text structure again once the view reopened its document", async (
   painted.cleanup();
 });
 
+it("binds a vault PDF without a path on disk where the vault has no folder on disk", async () => {
+  const view = pdfView("attachments/rougier-2014.pdf", pdfReader());
+  const attachments = attachmentReads(RESOLVED);
+  const { app } = workspace([{ view }]);
+
+  await using service = await PdfAnnotationEditor({
+    app,
+    attachments,
+    annotations: annotationReads(),
+    capabilityGestures: capabilityGestures(),
+    withoutVaultDisk: true,
+    ...(await standingDeps()),
+  });
+
+  expect(service.bindings[0]!.absolutePath).toBeNull();
+});
+
 it("reads an external file's absolute path from the file itself", async () => {
   const attachments = attachmentReads(RESOLVED);
   const file = new TExternalFile();
