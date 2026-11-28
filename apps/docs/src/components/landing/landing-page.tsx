@@ -12,7 +12,6 @@ import { TableDemo } from "./table-demo.tsx";
 import { Workflow } from "./workflow.tsx";
 
 const TRUST = [
-  [m.docs_home_trust_private, m.docs_home_privacy],
   [m.docs_home_trust_open, m.docs_home_license],
   [m.docs_home_trust_zotero, m.docs_home_trust_zotero_line],
 ] as const;
@@ -20,7 +19,7 @@ const TRUST = [
 function Trust() {
   return (
     <section className="border-t border-fd-border py-16">
-      <ul className="mx-auto grid max-w-6xl gap-8 px-4 sm:grid-cols-3 sm:px-8">
+      <ul className="mx-auto grid max-w-6xl gap-8 px-4 sm:grid-cols-2 sm:px-8">
         {TRUST.map(([lead, line]) => (
           <li key={lead()}>
             <p className="font-serif text-xl font-medium text-balance zh:leading-[1.3] zh:tracking-normal zh:wrap-anywhere zh:break-keep">

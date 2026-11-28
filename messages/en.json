@@ -2293,8 +2293,6 @@
   "docs_home_table_point_yours_line": "Show your rating or any other field of the literature note.",
   "docs_home_table_point_unread": "What you have not read yet.",
   "docs_home_table_point_unread_line": "Papers without a note keep their row, so you can select Create whenever you are ready.",
-  "docs_home_trust_private": "Private, on your computer.",
-  "docs_home_privacy": "ZotLit reads your Zotero library on your own computer. It needs no account and no cloud service.",
   "docs_home_trust_open": "Free and open source.",
   "docs_home_license": "Published under the AGPL-3.0 license, free to use and inspect.",
   "docs_home_trust_zotero": "Works with Zotero 9 and 10.",
