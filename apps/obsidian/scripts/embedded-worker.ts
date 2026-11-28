@@ -7,6 +7,7 @@ import { checkRequires } from "@zotlit/scripts/bundle-gate";
 import { PLATFORM_MODULES } from "@zotlit/scripts/runtime-table";
 import type { Runtime } from "@zotlit/scripts/runtime-table";
 
+import { aboveFloorSyntax } from "./floor-syntax.ts";
 import { checkLoads } from "./worker-loads.ts";
 import { bundledNotice, isLegalComment } from "./worker-notices.ts";
 
@@ -90,6 +91,7 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
           ? checkRequires("worker.js", chunk.code, options.runtime).failures
           : []),
         ...checkLoads(program, options),
+        ...aboveFloorSyntax(program),
         ...notice.failures,
       ];
       if (failures.length > 0) {
