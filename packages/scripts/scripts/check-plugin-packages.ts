@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 import type { PublishedPluginName } from "#shell/plugins";
-import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { getWorkspaceRoot } from "#package-roots";
+import {
+  configIncludes,
+  readConfig,
+  stylesheetSources,
+} from "#plugin-package-lists";
 import { pluginPackages, reviewedPluginPackages } from "#plugin-packages";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
@@ -18,7 +22,7 @@ const HOSTS = {
 >;
 
 const root = await getWorkspaceRoot(import.meta.dirname);
-const turbo = JSON.parse(readFileSync(join(root, "turbo.json"), "utf8")) as {
+const turbo = readConfig(join(root, "turbo.json")) as {
   tasks: Record<string, { inputs?: string[] }>;
 };
 const errors: string[] = [];
@@ -47,9 +51,9 @@ for (const name of Object.keys(HOSTS) as HostName[]) {
   };
 
   const stylesheetPath = join(host, stylesheet);
-  const cssSources = [
-    ...readFileSync(stylesheetPath, "utf8").matchAll(/^@source "([^"]+)";$/gm),
-  ].map(([, path]) => relative(root, join(host, "src", path!)));
+  const cssSources = (await stylesheetSources(stylesheetPath)).map((path) =>
+    relative(root, path),
+  );
   compare(relative(root, stylesheetPath), styled, cssSources);
 
   const inputs = turbo.tasks[reviewTask]?.inputs ?? [];
@@ -66,11 +70,9 @@ for (const name of Object.keys(HOSTS) as HostName[]) {
   }
 
   const reviewTsconfig = join(host, "tsconfig.review.json");
-  const reviewIncludes = [
-    ...readFileSync(reviewTsconfig, "utf8").matchAll(
-      /^\s*"(\.\.\/\.\.\/packages\/[^"]+\/src)",?$/gm,
-    ),
-  ].map(([, path]) => relative(root, join(host, path!)));
+  const reviewIncludes = configIncludes(reviewTsconfig)
+    .map((path) => relative(root, path))
+    .filter((path) => path.startsWith("packages/"));
   compare(relative(root, reviewTsconfig), reviewed, reviewIncludes);
 }
 
