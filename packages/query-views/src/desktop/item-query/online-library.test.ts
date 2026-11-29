@@ -635,6 +635,9 @@ describe("ZotLit Query over the online library", () => {
 
 describe("ZotLit Query over a large online library", () => {
   const ITEMS = 6000;
+  const MODIFIED_DAYS = 30;
+  const modifiedOn = (index: number) =>
+    `2026-01-${String(1 + (index % MODIFIED_DAYS)).padStart(2, "0")}T10:00:00Z`;
   const SEEDED = { filter: 'title.contains("Seeded study")' };
   const LARGE = { limit: "all", fields: '["title","tags"]' };
   let large: QueryFixture;
@@ -655,6 +658,10 @@ describe("ZotLit Query over a large online library", () => {
   beforeAll(async () => {
     const seeded = stack.use(openScenarioApi());
     seedLibrary(seeded.api.user, { items: ITEMS });
+    for (let index = 0; index < ITEMS; index++)
+      seeded.api.user.updateItem(seedItemKey(index), {
+        dateModified: modifiedOn(index),
+      });
     const runner = makeQueryJobRunner({ meter: {} });
     const { reads } = stack.use(
       webApiReadsService(
@@ -772,6 +779,73 @@ describe("ZotLit Query over a large online library", () => {
         );
         expect(yield* names(folder)).toEqual(["large.json"]);
       }).pipe(Effect.scoped),
+  );
+
+  const seededKeys = () =>
+    Array.from({ length: ITEMS }, (_, index) => seedItemKey(index)).sort();
+
+  it("gives a Query View with no limit every row of a large result", async () => {
+    const outcome = await run(large, {
+      from: "items",
+      ...SEEDED,
+      fields: ["title"],
+      libraries: { mode: "all" },
+      limit: null,
+    });
+    if (outcome.kind !== "result") throw new Error(outcome.kind);
+    expect(outcome.result).toMatchObject({
+      returnedCount: ITEMS,
+      matchedCount: ITEMS,
+      truncated: false,
+    });
+    expect(
+      (outcome.result.rows ?? []).map((row) => row.indexedKey).sort(),
+    ).toEqual(seededKeys());
+  });
+
+  it.effect(
+    "answers limit=all inline with every row of a large result that fits the inline limit",
+    () =>
+      Effect.gen(function* () {
+        const answer = JSON.parse(
+          yield* large.service.query({ ...SEEDED, limit: "all", fields: "[]" }),
+        ) as {
+          ok: boolean;
+          returnedCount: number;
+          rows: { indexedKey: string }[];
+        };
+        expect(answer).toMatchObject({ ok: true, returnedCount: ITEMS });
+        expect(answer.rows.map((row) => row.indexedKey).sort()).toEqual(
+          seededKeys(),
+        );
+      }),
+  );
+
+  it.effect(
+    "groups a large result by dateModified, one group for each modified date",
+    () =>
+      Effect.gen(function* () {
+        const answer = JSON.parse(
+          yield* large.service.query({
+            ...SEEDED,
+            group: "dateModified",
+            limit: "all",
+            fields: "[]",
+          }),
+        ) as {
+          ok: boolean;
+          totalCount: number;
+          groups: { value: string; count: number; rows: unknown[] }[];
+        };
+        expect(answer).toMatchObject({ ok: true, totalCount: ITEMS });
+        expect(answer.groups.map(({ value }) => value).sort()).toEqual(
+          Array.from({ length: MODIFIED_DAYS }, (_, day) => modifiedOn(day)),
+        );
+        for (const group of answer.groups) {
+          expect(group.count).toBe(ITEMS / MODIFIED_DAYS);
+          expect(group.rows).toHaveLength(ITEMS / MODIFIED_DAYS);
+        }
+      }),
   );
 
   it.effect(
