@@ -69,6 +69,8 @@ When the item has one PDF, it opens straight away. When it has several, ZotLit a
 
 When the item has no PDF, ZotLit shows <UiLabel name={m.notice_no_pdf_attachment()} /> When the file is no longer on disk, it shows <UiLabel name={m.notice_pdf_file_missing()} /> In neither case does ZotLit open the file in Zotero instead.
 
+On a computer that reads the [Zotero online library](/docs/how-to/use-zotero-online-library), PDF files are not on this device. When the item has a PDF, ZotLit shows <UiLabel name={m.notice_needs_local_zotero()} />
+
 The annotation view comes forward in the sidebar with the PDF, so the item's highlights appear beside it. While the view is in <UiLabel name={m.annot_view_mode_active_tab()} /> mode, it follows the PDF tab.
 
 To keep your sidebar as it is, turn off <SettingsPath page={m.settings_page_reader()} setting={m.settings_reader_focus_annot_view_name()} />. See [Settings](/docs/reference/settings#reader).

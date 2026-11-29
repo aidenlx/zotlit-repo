@@ -69,6 +69,8 @@ ZotLit 写入笔记的每条标注都带有一个指向 Zotero 的持久链接�
 
 当条目没有 PDF 时，ZotLit 会显示 <UiLabel name={m.notice_no_pdf_attachment()} />。当磁盘上找不到该文件时，会显示 <UiLabel name={m.notice_pdf_file_missing()} />。这两种情况下，ZotLit 都不会转到 Zotero 中打开文件。
 
+如果这台电脑读取的是 [Zotero 在线文库](/docs/how-to/use-zotero-online-library)，PDF 文件不在这台设备上。当条目有 PDF 时，ZotLit 会显示 <UiLabel name={m.notice_needs_local_zotero()} />。
+
 打开 PDF 时，标注视图会在侧边栏中置顶显示，以便在 PDF 旁边展示该条目的高亮。当该视图处于 <UiLabel name={m.annot_view_mode_active_tab()} /> 模式时，它会跟随 PDF 标签页切换。
 
 若想保持侧边栏现状，请关闭 <SettingsPath page={m.settings_page_reader()} setting={m.settings_reader_focus_annot_view_name()} />。详见[设置](/docs/reference/settings#reader)。
