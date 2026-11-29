@@ -45,6 +45,12 @@ declare module "virtual:citation-parse-worker" {
   export default source;
 }
 
+let __REPLICA_BENCH_SERVER__: string;
 let __DEV__: boolean;
 let __SQLITE_ENGINE_VERSION__: string;
 let __LANGUAGE_PACK_DEV_SERVER__: string | undefined;
+
+declare module "virtual:replica-benchmark-digest" {
+  const digest: string;
+  export default digest;
+}

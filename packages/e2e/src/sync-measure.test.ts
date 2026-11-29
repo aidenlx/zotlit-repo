@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import type { LastApply, ReadSample, SyncSample } from "./sync-measure.ts";
-import { isSyncEnd, measureSync, statusAnswerOver } from "./sync-measure.ts";
+import type {
+  LastApply,
+  ReadSample,
+  SyncSample,
+} from "@zotlit/web-library/fake-zotero-api/sync-measure";
+import {
+  isSyncEnd,
+  measureSync,
+  statusAnswerOver,
+} from "@zotlit/web-library/fake-zotero-api/sync-measure";
 
 const earlier: LastApply = {
   sequence: 3,

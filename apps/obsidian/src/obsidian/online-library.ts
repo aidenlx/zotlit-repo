@@ -34,6 +34,22 @@ import {
 
 export const onlineLibraryCapabilities = defineFeature({
   name: "library capabilities",
+  ...(__DEV__ && {
+    onload({ plugin, stack, bridge }) {
+      const lifetime = new AbortController();
+      const registration = import("./replica-benchmark/register.ts").then(
+        ({ registerReplicaBenchmark }) =>
+          lifetime.signal.aborted
+            ? undefined
+            : registerReplicaBenchmark(plugin, lifetime.signal, bridge),
+      );
+      stack.defer(async () => {
+        lifetime.abort();
+        const settled = await registration;
+        await settled?.();
+      });
+    },
+  }),
   services: [
     serviceGroup(
       "ZoteroReads",

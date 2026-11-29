@@ -119,9 +119,26 @@ export async function bundleFile(path: string): Promise<BundleCode> {
   return { file: basename(path), code: await readFile(path, "utf8") };
 }
 
+export function developmentOnlyFailures(
+  file: string,
+  code: string,
+  markers: readonly string[],
+): string[] {
+  return markers
+    .filter((text) => code.includes(text))
+    .map(
+      (text) =>
+        `${file} holds "${text}", which only a development build may hold`,
+    );
+}
+
 export function checkBundleRuntime(
   name: string,
-  { file, code }: BundleCode,
+  {
+    file,
+    code,
+    developmentOnly = [],
+  }: BundleCode & { developmentOnly?: readonly string[] },
   runtime: Runtime,
 ): BundleReport {
   const { required, failures } = checkRequires(file, code, runtime);
@@ -131,7 +148,11 @@ export function checkBundleRuntime(
       `${file} ${Buffer.byteLength(code).toLocaleString("en-US")} B`,
       `requires ${required.join(", ") || "nothing"}`,
     ],
-    failures: [...failures, ...checkFreeGlobals(file, code, runtime)],
+    failures: [
+      ...failures,
+      ...checkFreeGlobals(file, code, runtime),
+      ...developmentOnlyFailures(file, code, developmentOnly),
+    ],
   };
 }
 
@@ -182,12 +203,11 @@ export async function checkBundle(
       ...(plugin.moduleLevelRuntime
         ? checkModuleLevelRequires("main.js", mainJs, plugin.moduleLevelRuntime)
         : []),
-      ...(plugin.developmentOnly ?? [])
-        .filter((text) => mainJs.includes(text))
-        .map(
-          (text) =>
-            `main.js holds "${text}", which only a development build may hold`,
-        ),
+      ...developmentOnlyFailures(
+        "main.js",
+        mainJs,
+        plugin.developmentOnly ?? [],
+      ),
       ...pack.failures,
     ],
   };

@@ -1,5 +1,6 @@
 export const EXCLUDE_MESSAGE_PREFIXES = [
   "docs_",
+  "dev_replica_benchmark_",
   "zotero.",
   "reader_",
   "pdf_reader_",

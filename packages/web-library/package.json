@@ -16,6 +16,11 @@
     "./fake-zotero-api/harness": "./src/__fixtures__/harness.ts",
     "./fake-zotero-api/reader-view": "./src/__fixtures__/reader-view.ts",
     "./fake-zotero-api/seed": "./src/__fixtures__/seed-library.ts",
+    "./fake-zotero-api/workload-library": "./src/__fixtures__/workload-library.ts",
+    "./fake-zotero-api/workloads": "./src/__fixtures__/workload-profiles.ts",
+    "./fake-zotero-api/workload-cases": "./src/__fixtures__/workload-cases.ts",
+    "./fake-zotero-api/sync-measure": "./src/__fixtures__/sync-measure.ts",
+    "./fake-zotero-api/workload-server": "./src/__fixtures__/workload-server.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -34,6 +39,7 @@
     "@effect/vitest": "catalog:",
     "@sqlite.org/sqlite-wasm": "catalog:",
     "@types/node": "catalog:",
+    "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/drizzle-sqlite-wasm": "workspace:*",
@@ -41,7 +47,8 @@
     "drizzle-orm": "catalog:",
     "oxlint": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yargs": "catalog:"
   },
   "zotlit": {
     "layer": "worker"

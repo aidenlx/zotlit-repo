@@ -29,6 +29,7 @@ import { embeddedWorker } from "./scripts/embedded-worker.ts";
 import { floorSyntax } from "./scripts/floor-syntax.ts";
 import { MOBILE_FLOOR_TARGETS } from "./scripts/floor-targets.ts";
 import { nodeHttpModules } from "./scripts/node-http-modules.ts";
+import { benchmarkBundle } from "./scripts/replica-benchmark/bundle.ts";
 import { citationParseRoot, webWorkerRoots } from "./scripts/web-worker.ts";
 
 const jsBanner = `/*
@@ -91,6 +92,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     plugins: [
+      ...(isDev ? [benchmarkBundle(import.meta.dirname)] : []),
       floorSyntax(),
       nodeHttpModules(),
       obsidianI18n({

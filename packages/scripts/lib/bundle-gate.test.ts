@@ -168,6 +168,21 @@ describe("checkRequires on a Web Worker", () => {
 });
 
 describe("checkBundleRuntime", () => {
+  it("rejects a benchmark command in the Mobile host", () => {
+    const { failures } = checkBundleRuntime(
+      "mobile",
+      {
+        file: "main.js",
+        code: 'const id = "run-replica-benchmark";',
+        developmentOnly: ["run-replica-benchmark"],
+      },
+      RUNTIMES.mobileRenderer,
+    );
+    expect(failures).toEqual([
+      'main.js holds "run-replica-benchmark", which only a development build may hold',
+    ]);
+  });
+
   it("reports the size and the required modules of a built root", async () => {
     const dir = await app(
       "mobile",

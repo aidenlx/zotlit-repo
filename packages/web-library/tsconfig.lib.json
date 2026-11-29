@@ -28,6 +28,7 @@
     "./node_modules",
     "./src/**/*.test.ts",
     "./src/__fixtures__/fake-zotero-server.ts",
+    "./src/__fixtures__/workload-server.ts",
     "./src/__fixtures__/scenario.ts",
     "./src/__fixtures__/harness.ts"
   ]

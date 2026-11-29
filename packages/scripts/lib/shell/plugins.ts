@@ -51,6 +51,11 @@ export const PUBLISHED_PLUGINS = {
     runtime: RUNTIMES.desktopRenderer,
     moduleLevelRuntime: RUNTIMES.mobileRenderer,
     developmentOnly: [
+      "run-replica-benchmark",
+      "replicaBenchmark",
+      "zotlit-development-replica-",
+      "Run replica benchmark",
+      "ctl/manifest",
       "zotlit-zotero-web-api-url",
       "zotlit-online-library-root",
       "A development build sends the online library requests",

@@ -28,7 +28,8 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run",
-    "bench": "vitest run --config vitest.bench.config.ts"
+    "bench": "vitest run --config vitest.bench.config.ts",
+    "bench:replica": "node scripts/replica-benchmark/loop.ts"
   },
   "dependencies": {
     "@effect/platform-browser": "catalog:",

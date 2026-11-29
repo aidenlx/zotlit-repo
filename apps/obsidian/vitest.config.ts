@@ -29,6 +29,10 @@ export default defineConfig({
           .resolve("@zotlit/query-views/package.json")
           .replace(/package\.json$/, "__mocks__/pretext.ts"),
       ),
+      "virtual:replica-benchmark-digest": resolve(
+        packageRoot,
+        "__mocks__/worker-source.ts",
+      ),
       "virtual:citation-parse-worker": resolve(
         packageRoot,
         "__mocks__/worker-source.ts",
@@ -89,7 +93,11 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
+          include: [
+            "src/**/*.test.ts",
+            "scripts/**/*.test.ts",
+            "bench/**/*.test.ts",
+          ],
           exclude: [
             ...testDefaults.exclude,
             ...HAPPY_DOM_NATIVE_RESPONSE_FILES,

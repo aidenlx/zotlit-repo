@@ -30,6 +30,7 @@
   "include": [
     "./src/**/*.ts",
     "./src/**/*.test.tsx",
+    "./bench/**/*.ts",
     "./__mocks__/**/*.ts",
     "./scripts/web-worker.test.ts",
     "./scripts/__fixtures__/floor-worker.ts",

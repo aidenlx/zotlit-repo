@@ -10,6 +10,18 @@ import {
 } from "@zotlit/web-library/fake-zotero-api/seed";
 import type { FakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
+import type {
+  ReadSample,
+  SyncMeasure,
+  LastApply,
+  SyncSample,
+  SyncTrigger,
+} from "@zotlit/web-library/fake-zotero-api/sync-measure";
+import {
+  isSyncEnd,
+  measureSync,
+  statusAnswerOver,
+} from "@zotlit/web-library/fake-zotero-api/sync-measure";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { reachable, runVaultScript, workspaceRoot } from "./e2e-run-fixture.ts";
@@ -30,14 +42,6 @@ import {
 } from "./online-library.ts";
 import { checkPerformanceBudgets } from "./performance-mode.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
-import type {
-  ReadSample,
-  SyncMeasure,
-  LastApply,
-  SyncSample,
-  SyncTrigger,
-} from "./sync-measure.ts";
-import { isSyncEnd, measureSync, statusAnswerOver } from "./sync-measure.ts";
 import {
   clearVault,
   e2eVaultDir,

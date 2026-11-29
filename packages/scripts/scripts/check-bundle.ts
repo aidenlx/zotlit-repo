@@ -4,7 +4,12 @@ import type { PublishedPlugin } from "#shell/plugins";
 import { join } from "node:path";
 import { $ } from "zx";
 
-import { bundleFile, checkBundle, checkBundleRuntime } from "#bundle-gate";
+import {
+  bundleFile,
+  checkBundle,
+  checkBundleRuntime,
+  developmentOnlyFailures,
+} from "#bundle-gate";
 import { getWorkspaceRoot } from "#package-roots";
 import { MOBILE_HOST_BUNDLE, PUBLISHED_PLUGINS } from "#shell/plugins";
 
@@ -26,12 +31,29 @@ const reports = [
   )),
   checkBundleRuntime(
     "mobile host",
-    await bundleFile(
-      join(workspaceRoot, MOBILE_HOST_BUNDLE.app, MOBILE_HOST_BUNDLE.file),
-    ),
+    {
+      ...(await bundleFile(
+        join(workspaceRoot, MOBILE_HOST_BUNDLE.app, MOBILE_HOST_BUNDLE.file),
+      )),
+      developmentOnly: PUBLISHED_PLUGINS.desktop.developmentOnly,
+    },
     MOBILE_HOST_BUNDLE.runtime,
   ),
 ];
+
+const desktop = PUBLISHED_PLUGINS.desktop;
+const packaged = await bundleFile(
+  join(workspaceRoot, desktop.app, "dist/package/main.js"),
+);
+reports.push({
+  name: "ZotLit packaged host",
+  lines: ["checked development-only markers"],
+  failures: developmentOnlyFailures(
+    packaged.file,
+    packaged.code,
+    desktop.developmentOnly,
+  ),
+});
 
 let failed = false;
 for (const report of reports) {

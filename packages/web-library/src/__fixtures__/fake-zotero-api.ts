@@ -78,6 +78,7 @@ export interface FakeRequest {
   readonly key: "valid" | "invalid" | "absent";
   readonly headers: Readonly<Record<string, string>>;
   status: number | null;
+  objects: number;
 }
 
 export interface FakeAnswer {
@@ -412,6 +413,10 @@ export class FakeZoteroApi {
     this.requests.length = 0;
   }
 
+  clearRules(): void {
+    this.#rules.length = 0;
+  }
+
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const presented =
@@ -432,6 +437,7 @@ export class FakeZoteroApi {
             : "invalid",
       headers: headerRecord(request.headers),
       status: null,
+      objects: 0,
     };
     this.requests.push(entry);
     this.inFlight += 1;
@@ -671,10 +677,16 @@ export class FakeZoteroApi {
     if (keys && keys.length > MAX_KEYS_PER_REQUEST) {
       return text(400, `Cannot request more than ${MAX_KEYS_PER_REQUEST} keys at once`);
     }
-    const source = objectType === "item" ? library.items : library.collections;
-    let matched = [...source.entries()].filter(([key, stored]) => {
+    const source: ReadonlyMap<string, StoredObject<WebApiItemData | WebApiCollectionData>> =
+      objectType === "item" ? library.items : library.collections;
+    const candidates = keys
+      ? [...new Set(keys)].flatMap((key) => {
+          const stored = source.get(key);
+          return stored ? [[key, stored] as const] : [];
+        })
+      : [...source.entries()];
+    let matched = candidates.filter(([, stored]) => {
       if (stored.version <= since) return false;
-      if (keys && !keys.includes(key)) return false;
       if (objectType === "item") {
         const data = stored.data as WebApiItemData;
         if (!notes && data.itemType === "note") return false;
@@ -704,6 +716,7 @@ export class FakeZoteroApi {
     };
     const link = this.#link(entry, { start, limit, total });
     if (link) headers.Link = link;
+    entry.objects = matched.length;
     return json(
       200,
       matched.map(([key, stored]) =>

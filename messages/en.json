@@ -1,4 +1,8 @@
 {
+  "dev_replica_benchmark_build_mismatch": "The benchmark server and ZotLit use different development builds.",
+  "dev_replica_benchmark_command": "Run replica benchmark",
+  "dev_replica_benchmark_completed": "Replica benchmark complete.",
+  "dev_replica_benchmark_failed": "Replica benchmark failed.",
   "library_recent_opened": "opened {time} in Obsidian",
   "library_recent_read_obsidian": "read {time} in Obsidian",
   "library_recent_cited": "cited {time} in Obsidian",
