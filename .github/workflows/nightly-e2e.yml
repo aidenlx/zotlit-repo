@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     permissions:
+      actions: read
       contents: read
       issues: write
     steps:

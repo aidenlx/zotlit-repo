@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { githubE2eIssues } from "./e2e-issues.ts";
+import { githubE2eIssues, lastPassingCommit } from "./e2e-issues.ts";
 
 const STORED = Array.from({ length: 120 }, (_, at) => ({
   number: at + 1,
@@ -78,4 +78,33 @@ it("creates an issue with its title, label and body, and comments on the issue o
   expect(comment!.args.slice(0, 3)).toEqual(["issue", "comment", "7"]);
   expect(option(comment!.args, "--repo")).toBe("owner/repo");
   expect(comment!.body).toBe("a comment");
+});
+
+it("reads the head commit of the newest passing run of the workflow on main", async () => {
+  const calls: string[][] = [];
+  const runs = async (args: string[]) => {
+    calls.push(args);
+    return JSON.stringify({
+      workflow_runs: args[1]!.includes("nightly-e2e.yml")
+        ? [{ head_sha: "abc" }]
+        : [],
+    });
+  };
+
+  expect(
+    await lastPassingCommit(
+      { directory, repository: "owner/repo", workflow: "nightly-e2e.yml" },
+      runs,
+    ),
+  ).toBe("abc");
+  expect(
+    await lastPassingCommit(
+      { directory, repository: "owner/repo", workflow: "nightly-tests.yml" },
+      runs,
+    ),
+  ).toBeUndefined();
+  expect(calls[0]).toEqual([
+    "api",
+    "repos/owner/repo/actions/workflows/nightly-e2e.yml/runs?branch=main&status=success&per_page=1",
+  ]);
 });

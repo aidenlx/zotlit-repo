@@ -13,6 +13,26 @@ const ghCli: Gh = async (args, cwd) =>
   (await execFileAsync("gh", args, { cwd, maxBuffer: 64 * 1024 * 1024 }))
     .stdout;
 
+export async function lastPassingCommit(
+  {
+    directory,
+    repository,
+    workflow,
+  }: { directory: string; repository: string; workflow: string },
+  run: Gh = ghCli,
+): Promise<string | undefined> {
+  const { workflow_runs: runs } = JSON.parse(
+    await run(
+      [
+        "api",
+        `repos/${repository}/actions/workflows/${workflow}/runs?branch=main&status=success&per_page=1`,
+      ],
+      directory,
+    ),
+  ) as { workflow_runs: { head_sha: string }[] };
+  return runs[0]?.head_sha;
+}
+
 export function githubE2eIssues(directory: string, run: Gh = ghCli): E2eIssues {
   const gh = async (...args: string[]) => (await run(args, directory)).trim();
   const bodyFile = async (body: string) => {

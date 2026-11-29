@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { fakeIssues } from "./__fixtures__/e2e-issues.ts";
 import type { E2eCase } from "./e2e-report.ts";
 import {
+  commitRange,
   E2E_ISSUE_TITLE,
   failedE2eCases,
   MAX_CASE_ISSUES,
@@ -336,5 +337,29 @@ describe("reportE2eFailure", () => {
 
     const { body } = issues.created[0]!;
     expect(body).toContain("~~~~~~text\n```\n@someone\n```\n~~~~~~");
+  });
+});
+
+describe("commitRange", () => {
+  const where = { server: "https://github.com", repository: REPO };
+  const tip = "b".repeat(40);
+  const pass = "a".repeat(40);
+
+  it("links the commits between the last passing night and the failed commit", () => {
+    expect(commitRange({ ...where, commit: tip, lastPass: pass })).toBe(
+      `Commits since the last passing night: [${"a".repeat(12)}...${"b".repeat(12)}](https://github.com/${REPO}/compare/${pass}...${tip}).`,
+    );
+  });
+
+  it("says that no commit came in when the last passing night ran at the failed commit", () => {
+    expect(commitRange({ ...where, commit: tip, lastPass: tip })).toBe(
+      "The last passing night ran at the same commit, so no commit came in since then.",
+    );
+  });
+
+  it("says that it names no range when no night passed", () => {
+    expect(commitRange({ ...where, commit: tip, lastPass: undefined })).toBe(
+      "No earlier night passed on `main`, so this report names no commit range.",
+    );
   });
 });

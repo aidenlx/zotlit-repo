@@ -68,6 +68,24 @@ export interface E2eFailure {
 
 const E2E_PACKAGE = "packages/e2e/";
 
+export function commitRange({
+  server,
+  repository,
+  commit,
+  lastPass,
+}: {
+  server: string;
+  repository: string;
+  commit: string;
+  lastPass: string | undefined;
+}): string {
+  if (lastPass === undefined)
+    return "No earlier night passed on `main`, so this report names no commit range.";
+  if (lastPass === commit)
+    return `The last passing night ran at the same commit, so no commit came in since then.`;
+  return `Commits since the last passing night: [${lastPass.slice(0, 12)}...${commit.slice(0, 12)}](${server}/${repository}/compare/${lastPass}...${commit}).`;
+}
+
 export function failedE2eCases(results: string): E2eCase[] {
   const { testResults } = JSON.parse(results) as Pick<
     JsonTestResults,
