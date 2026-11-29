@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { it as effectIt } from "@effect/vitest";
 import { Effect, Layer, Stream } from "effect";
 import type {
   App,
@@ -100,7 +99,8 @@ import { openWelcomeView } from "./welcome-register.ts";
 
 import { holdNow, useAt, makeLibraryHost } from "#__fixtures__/library.ts";
 import { buildSettings } from "#__fixtures__/settings.ts";
-import { waitFor, whenAtom } from "#__fixtures__/welcome.ts";
+import { whenAtom } from "#__fixtures__/welcome.ts";
+import { waitForRead } from "#obsidian/library/model.ts";
 
 const EMPTY = {
   kind: "result",
@@ -695,7 +695,7 @@ async function pluginData(
     ),
   );
 
-  await waitFor(() => expect(nativeEvents.subscribers).toBeGreaterThan(0));
+  await nativeEvents.whenSubscribers((count) => count > 0);
 
   const deps = stubService<LibraryViewDeps & QueryHostDeps>("LibraryViewDeps", {
     runtime,
@@ -724,9 +724,11 @@ async function pluginData(
     database.items = items;
     reads.emit("changed");
     publish({ _tag: "changed" });
-    await waitFor(() =>
-      expect(welcomeHost.registry.get(zoteroRevisionAtom)).toBeGreaterThan(
-        revision,
+    await Effect.runPromise(
+      whenAtom(
+        welcomeHost.registry,
+        zoteroRevisionAtom,
+        (next) => next > revision,
       ),
     );
   };
@@ -737,8 +739,12 @@ async function pluginData(
     });
     reads.emit("degraded");
     publish({ _tag: "degraded", error: database_.error });
-    await waitFor(() =>
-      expect(welcomeHost.registry.get(zoteroStateAtom).state).toBe("degraded"),
+    await Effect.runPromise(
+      whenAtom(
+        welcomeHost.registry,
+        zoteroStateAtom,
+        ({ state }) => state === "degraded",
+      ),
     );
   };
   const refreshFails = async () => {
@@ -750,9 +756,11 @@ async function pluginData(
       error: database_.error,
       moved: database_.moved,
     });
-    await waitFor(() =>
-      expect(welcomeHost.registry.get(zoteroStateAtom).error).toBe(
-        database_.error,
+    await Effect.runPromise(
+      whenAtom(
+        welcomeHost.registry,
+        zoteroStateAtom,
+        ({ error }) => error === database_.error,
       ),
     );
   };
@@ -765,9 +773,11 @@ async function pluginData(
       error: database_.error,
       moved: database_.moved,
     });
-    await waitFor(() =>
-      expect(welcomeHost.registry.get(zoteroStateAtom).error).toBe(
-        database_.error,
+    await Effect.runPromise(
+      whenAtom(
+        welcomeHost.registry,
+        zoteroStateAtom,
+        ({ error }) => error === database_.error,
       ),
     );
   };
@@ -777,17 +787,21 @@ async function pluginData(
     database_.moved = false;
     reads.emit("changed");
     publish({ _tag: "changed" });
-    await waitFor(() =>
-      expect(welcomeHost.registry.get(zoteroStateAtom).state).toBe("ready"),
+    await Effect.runPromise(
+      whenAtom(
+        welcomeHost.registry,
+        zoteroStateAtom,
+        ({ state }) => state === "ready",
+      ),
     );
   };
   const addNote = async (itemKey: string) => {
     notes.add(itemKey);
     notesChanged.emit();
     nativeNotes.emit({ type: "indexed" });
-    await waitFor(() =>
-      expect(welcomeHost.registry.get(notedItemKeysAtom).has(itemKey)).toBe(
-        true,
+    await Effect.runPromise(
+      whenAtom(welcomeHost.registry, notedItemKeysAtom, (keys) =>
+        keys.has(itemKey),
       ),
     );
   };
@@ -805,9 +819,11 @@ async function pluginData(
       unavailable: missing,
     };
     scopeEvents.emit("changed");
-    await waitFor(() =>
-      expect(welcomeHost.registry.get(resolvedLibraryScopeAtom)).toBe(
-        libraryScope.current,
+    await Effect.runPromise(
+      whenAtom(
+        welcomeHost.registry,
+        resolvedLibraryScopeAtom,
+        (resolved) => resolved === libraryScope.current,
       ),
     );
   };
@@ -830,8 +846,12 @@ async function pluginData(
     setUse: async (key: string, kind: UseKind, iso: string) => {
       uses.current = { ...uses.current, [key]: useAt(kind, iso) };
       usesChanged.emit(uses.current);
-      await waitFor(() =>
-        expect(welcomeHost.registry.get(useLedgerAtom)).toBe(uses.current),
+      await Effect.runPromise(
+        whenAtom(
+          welcomeHost.registry,
+          useLedgerAtom,
+          (ledger) => ledger === uses.current,
+        ),
       );
     },
     searchRun,
@@ -1266,17 +1286,16 @@ it("shows the libraries outside the Library Scope on request, and lists one", as
     mode: "selected",
     libraries: [ARCHIVE],
   });
-  await act(() =>
+  await act(async () => {
     view.contentEl
       .querySelector<HTMLElement>('[data-query-expand="item:HHHHHHHH"]')!
-      .click(),
-  );
-  await vi.waitFor(() =>
-    expect(
-      view.contentEl.querySelector('[data-query-papers-child="attachment"]')
-        ?.textContent,
-    ).toBe("HPDFHPDF"),
-  );
+      .click();
+    await view.query.settled;
+  });
+  expect(
+    view.contentEl.querySelector('[data-query-papers-child="attachment"]')
+      ?.textContent,
+  ).toBe("HPDFHPDF");
   expect(all().textContent).toBe("Hide other libraries");
   await press(view, all());
   expect(tree(view).at(-1)).toBe("Archive 1");
@@ -1794,25 +1813,16 @@ describe("Reading State facets", () => {
           "[data-library-card-stat]",
         ),
       ].map((el) => el.textContent);
-    await vi.waitFor(() =>
-      expect(stats()).toEqual([
-        "Unread 4",
-        "Annotated 2",
-        "Has note 2",
-        "PDF 2",
-      ]),
-    );
+    const counted = () =>
+      act(() => waitForRead(deps.registry, view.tree.model.stats, new Set()));
+    await counted();
+    expect(stats()).toEqual(["Unread 4", "Annotated 2", "Has note 2", "PDF 2"]);
     await press(view, row(view, MY_LIBRARY));
-    await vi.waitFor(() =>
-      expect(stats()).toEqual([
-        "Unread 2",
-        "Annotated 2",
-        "Has note 2",
-        "PDF 2",
-      ]),
-    );
+    await counted();
+    expect(stats()).toEqual(["Unread 2", "Annotated 2", "Has note 2", "PDF 2"]);
     await press(view, row(view, { kind: "library", library: LAB }));
-    await vi.waitFor(() => expect(stats()).toEqual(["Unread 2"]));
+    await counted();
+    expect(stats()).toEqual(["Unread 2"]);
     await act(async () => {
       itemRow(view, "FFFFFFFF").click();
       await view.card.settled;
@@ -2856,10 +2866,11 @@ describe("Reading Card", () => {
         ? failing.promise
         : Promise.resolve(answer(annotated, request)),
     );
-    await act(() => itemRow(view, B).click());
-    await vi.waitFor(() =>
-      expect(view.card.state.item?.title).toBe("Notes on attention"),
-    );
+    await act(async () => {
+      itemRow(view, B).click();
+      await waitForRead(deps.registry, view.card.model.loaded, new Set());
+    });
+    expect(view.card.state.item?.title).toBe("Notes on attention");
     expect(view.card.query.state.getState().results).toBeNull();
     await act(async () => {
       failing.reject(new Error("The database is busy"));
@@ -3922,125 +3933,124 @@ describe("Tag Selector", () => {
   });
 });
 
-effectIt.live(
-  "opens the created note after the last Library tab closes during creation planning",
-  () =>
-    Effect.promise(async () => {
-      const item = makeItem({ itemType: "journalArticle", title: "Paper" });
-      let created = Promise.withResolvers<TFile>();
-      let planned = Promise.withResolvers<void>();
-      const cancelled = Promise.withResolvers<void>();
-      const planCreations = vi.fn<NoteFeature["Service"]["planCreations"]>(
-        (keys) =>
-          Effect.promise((signal) => {
-            planned.resolve();
-            signal.addEventListener("abort", () => cancelled.resolve(), {
-              once: true,
-            });
-            return created.promise.then(
-              (file) =>
-                new Map(
-                  keys.map((key) => [
-                    key,
-                    {
-                      item,
-                      selection: {
-                        selector: "default" as const,
-                        source: "match" as const,
-                        shouldAsk: false,
-                        reason: "Fixture match",
-                      },
-                      previews: [
-                        {
-                          selector: "default" as const,
-                          label: undefined,
-                          folder: "literatures",
-                          citationStyle: null,
-                          document: undefined,
-                          path: file.path,
-                          create: () =>
-                            Effect.succeed({
-                              outcome: "created" as const,
-                              file,
-                            }),
-                        },
-                      ],
-                    },
-                  ]),
-                ),
-            );
-          }),
+it("opens the created note after the last Library tab closes during creation planning", async () => {
+  const item = makeItem({ itemType: "journalArticle", title: "Paper" });
+  let created = Promise.withResolvers<TFile>();
+  let planned = Promise.withResolvers<void>();
+  const cancelled = Promise.withResolvers<void>();
+  const planCreations = vi.fn<NoteFeature["Service"]["planCreations"]>((keys) =>
+    Effect.promise((signal) => {
+      planned.resolve();
+      signal.addEventListener("abort", () => cancelled.resolve(), {
+        once: true,
+      });
+      return created.promise.then(
+        (file) =>
+          new Map(
+            keys.map((key) => [
+              key,
+              {
+                item,
+                selection: {
+                  selector: "default" as const,
+                  source: "match" as const,
+                  shouldAsk: false,
+                  reason: "Fixture match",
+                },
+                previews: [
+                  {
+                    selector: "default" as const,
+                    label: undefined,
+                    folder: "literatures",
+                    citationStyle: null,
+                    document: undefined,
+                    path: file.path,
+                    create: () =>
+                      Effect.succeed({
+                        outcome: "created" as const,
+                        file,
+                      }),
+                  },
+                ],
+              },
+            ]),
+          ),
       );
-      const workspace = new MemoryWorkspace();
-      const openLink = workspace.openLinkText.bind(workspace);
-      const opened = Promise.withResolvers<void>();
-      const openLinkText = vi
-        .spyOn(workspace, "openLinkText")
-        .mockImplementation(async (...args) => {
-          await openLink(...args);
-          opened.resolve();
-        });
-      const { deps, host } = await pluginData(
-        undefined,
-        item,
-        Layer.mergeAll(
-          Layer.mock(NoteFeature, { planCreations }),
-          layerWorkspaceFrom(workspace),
-          Layer.mock(ZoteroPref, {
-            current: Effect.succeed(
-              stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-                dataDir: "",
-              }),
-            ),
+    }),
+  );
+  const workspace = new MemoryWorkspace();
+  const openLink = workspace.openLinkText.bind(workspace);
+  const opened = Promise.withResolvers<void>();
+  const openLinkText = vi
+    .spyOn(workspace, "openLinkText")
+    .mockImplementation(async (...args) => {
+      await openLink(...args);
+      opened.resolve();
+    });
+  const { deps, host } = await pluginData(
+    undefined,
+    item,
+    Layer.mergeAll(
+      Layer.mock(NoteFeature, { planCreations }),
+      layerWorkspaceFrom(workspace),
+      Layer.mock(ZoteroPref, {
+        current: Effect.succeed(
+          stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
+            dataDir: "",
           }),
         ),
-      );
-      const pluginLifetime = new DisposableStack();
-      cleanup.defer(() => pluginLifetime.dispose());
-      registerLibraryView(
-        stubService<Plugin>("Plugin", {
-          app: deps.app,
-          register: (release) => pluginLifetime.defer(release),
-          registerView: () => {},
-          addCommand: (command) => command,
-          addRibbonIcon: () => document.createElement("div"),
-        }),
-        deps,
-      );
-      const view = await openTab(deps);
-      const actions = itemActions({
-        app: deps.app,
-        registry: deps.registry,
-        opener: deps.opener,
-        noteFeature: { renderCitation: () => "" },
-        creation: {
-          app: deps.app,
-          createProfile: vi.fn(),
-          importProfile: vi.fn(),
-        },
-      });
-      actions.openNote(item.indexedKey, "tab");
-      await planned.promise;
-      expect(planCreations).toHaveBeenCalledOnce();
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      cleanup.defer(() => void vi.useRealTimers());
-      await view.close();
-      await vi.advanceTimersByTimeAsync(10);
-      const file = host.vault.addFile("literatures/paper.md", "Paper");
-      created.resolve(file);
-      await opened.promise;
-      expect(openLinkText).toHaveBeenCalledWith(file.path, "", "tab", {
-        active: true,
-      });
-      created = Promise.withResolvers<TFile>();
-      planned = Promise.withResolvers<void>();
-      actions.openNote(item.indexedKey, "tab");
-      await planned.promise;
-      expect(planCreations).toHaveBeenCalledTimes(2);
-      pluginLifetime.dispose();
-      await vi.advanceTimersByTimeAsync(10);
-      await cancelled.promise;
-      created.resolve(file);
-      expect(openLinkText).toHaveBeenCalledOnce();
+      }),
+    ),
+  );
+  const pluginLifetime = new DisposableStack();
+  cleanup.defer(() => pluginLifetime.dispose());
+  registerLibraryView(
+    stubService<Plugin>("Plugin", {
+      app: deps.app,
+      register: (release) => pluginLifetime.defer(release),
+      registerView: () => {},
+      addCommand: (command) => command,
+      addRibbonIcon: () => document.createElement("div"),
     }),
-);
+    deps,
+  );
+  const view = await openTab(deps);
+  const actions = itemActions({
+    app: deps.app,
+    registry: deps.registry,
+    opener: deps.opener,
+    noteFeature: { renderCitation: () => "" },
+    creation: {
+      app: deps.app,
+      createProfile: vi.fn(),
+      importProfile: vi.fn(),
+    },
+  });
+  actions.openNote(item.indexedKey, "tab");
+  await planned.promise;
+  expect(planCreations).toHaveBeenCalledOnce();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  cleanup.defer(() => void vi.useRealTimers());
+  await act(async () => {
+    await view.close();
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  const file = host.vault.addFile("literatures/paper.md", "Paper");
+  created.resolve(file);
+  await opened.promise;
+  expect(openLinkText).toHaveBeenCalledWith(file.path, "", "tab", {
+    active: true,
+  });
+  created = Promise.withResolvers<TFile>();
+  planned = Promise.withResolvers<void>();
+  actions.openNote(item.indexedKey, "tab");
+  await planned.promise;
+  expect(planCreations).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    pluginLifetime.dispose();
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  await cancelled.promise;
+  created.resolve(file);
+  expect(openLinkText).toHaveBeenCalledOnce();
+});

@@ -251,12 +251,17 @@ it("writes once more after a write that runs, holding the last change asked for 
   const { plugin, saveData, storage } = await openLibrary();
   saveData.mockClear();
   const disk = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const written = Promise.withResolvers<void>();
   saveData.mockImplementationOnce(async (data) => {
+    started.resolve();
     await disk.promise;
     plugin.data = data;
+    written.resolve();
   });
   const first = storage.change((doc) => withSearch(doc, "attention"));
-  await vi.waitFor(() => expect(saveData).toHaveBeenCalledTimes(1));
+  await started.promise;
+  expect(saveData).toHaveBeenCalledTimes(1);
   const rest = [
     storage.change((doc) => withSearch(doc, "attention is")),
     storage.change((doc) => withSearch(doc, "attention is all")),
@@ -283,30 +288,39 @@ it("finishes a write that has started when the view closes", async () => {
   const { plugin, saveData, storage } = await openLibrary();
   saveData.mockClear();
   const disk = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const written = Promise.withResolvers<void>();
   saveData.mockImplementationOnce(async (data) => {
+    started.resolve();
     await disk.promise;
     plugin.data = data;
+    written.resolve();
   });
   const saving = storage.change((doc) => withSearch(doc, "attention"));
-  await vi.waitFor(() => expect(saveData).toHaveBeenCalledTimes(1));
+  await started.promise;
+  expect(saveData).toHaveBeenCalledTimes(1);
   storage.close();
   await saving;
   disk.resolve();
-  await vi.waitFor(() =>
-    expect(saved(plugin)).toMatchObject({ search: "attention" }),
-  );
+  await written.promise;
+  expect(saved(plugin)).toMatchObject({ search: "attention" });
 });
 
 it("settles a write when the plugin's registry closes under it, as a plugin reload does", async () => {
   const { plugin, saveData, storage, registry } = await openLibrary();
   saveData.mockClear();
   const disk = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const written = Promise.withResolvers<void>();
   saveData.mockImplementationOnce(async (data) => {
+    started.resolve();
     await disk.promise;
     plugin.data = data;
+    written.resolve();
   });
   const saving = storage.change((doc) => withSearch(doc, "reload"));
-  await vi.waitFor(() => expect(saveData).toHaveBeenCalledTimes(1));
+  await started.promise;
+  expect(saveData).toHaveBeenCalledTimes(1);
   registry.dispose();
   disk.resolve();
   await expect(saving).resolves.toBeUndefined();

@@ -56,6 +56,12 @@ export const whenAtom = <A>(
     return Effect.sync(() => off());
   });
 
+export const untilAtom = <A>(
+  registry: ViewRegistryHandle,
+  atom: Atom.Atom<A>,
+  holds: (value: A) => boolean,
+): Promise<void> => Effect.runPromise(whenAtom(registry, atom, holds));
+
 export interface WelcomeHostOptions<R = never> {
   readonly sources?: HostSources;
   readonly services?: Layer.Layer<R>;

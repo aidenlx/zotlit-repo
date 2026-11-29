@@ -79,7 +79,7 @@ const reach = (count: SubscriptionRef.SubscriptionRef<number>, n: number) =>
     Stream.runDrain,
   );
 
-it.live(
+it.effect(
   "interrupts a Reading Card read on close and leaves the other leaf reading",
   () =>
     Effect.gen(function* () {
@@ -129,7 +129,7 @@ it.live(
     }),
 );
 
-it.live(
+it.effect(
   "interrupts the search that a new target replaces and the search its leaf closes",
   () =>
     Effect.gen(function* () {
@@ -184,7 +184,7 @@ it.live(
     }),
 );
 
-it.live(
+it.effect(
   "reloads tree reads for database changes and keeps them through presentation changes",
   () =>
     Effect.gen(function* () {
@@ -271,7 +271,7 @@ it.live(
     }),
 );
 
-it.live(
+it.effect(
   "interrupts a leaf's Collection lookup on close while another leaf's finishes",
   () =>
     Effect.gen(function* () {
@@ -333,7 +333,7 @@ it.live(
     }),
 );
 
-it.live("releases the tree's read snapshot when its leaf closes", () =>
+it.effect("releases the tree's read snapshot when its leaf closes", () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();
     const released = yield* Deferred.make<void>();
@@ -387,7 +387,7 @@ it.live("releases the tree's read snapshot when its leaf closes", () =>
   }),
 );
 
-it.live("runs shared item gestures together across leaves", () =>
+it.effect("runs shared item gestures together across leaves", () =>
   Effect.gen(function* () {
     const host = yield* Effect.acquireDisposable(
       Effect.promise(() => makeLibraryHost()),
@@ -430,7 +430,7 @@ it.live("runs shared item gestures together across leaves", () =>
   }),
 );
 
-it.live(
+it.effect(
   "settles pending Library commands quietly when the registry closes",
   () =>
     Effect.gen(function* () {

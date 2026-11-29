@@ -32,7 +32,7 @@ import type { CitationTarget, ItemActionsDeps } from "./item-actions.ts";
 import { libraryItemCommand, itemActions } from "./item-actions.ts";
 
 import { makeLibraryHost } from "#__fixtures__/library.ts";
-import { waitFor, whenAtom } from "#__fixtures__/welcome.ts";
+import { whenAtom } from "#__fixtures__/welcome.ts";
 
 const KEY = "ABCD2345";
 
@@ -219,7 +219,9 @@ async function setup(
 }
 
 const idle = (registry: ViewRegistryHandle) =>
-  waitFor(() => expect(registry.get(libraryItemCommand).waiting).toBe(false));
+  Effect.runPromise(
+    whenAtom(registry, libraryItemCommand, (run) => !run.waiting),
+  );
 
 it("inserts a row's citation into the note active last before the Library View, and into the one before once that closes", async () => {
   const env = await setup();
