@@ -34,7 +34,10 @@
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/assets/logo/**"]
     },
     "build:dev": {
-      "dependsOn": ["$TURBO_EXTENDS$"],
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/plugin-messages#generate:language-packs"
+      ],
       "cache": false,
       "env": [
         "ANALYZE",
@@ -53,6 +56,10 @@
       ]
     },
     "dev": {
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/plugin-messages#generate:language-packs"
+      ],
       "env": [
         "ANALYZE",
         "ANNOTATION_SUGGESTER_ENABLED",
