@@ -930,6 +930,7 @@ function zoteroTagging(
 ) {
   let stored: WireAnnotation = { ...afterWrite(annotationKey, {}), tags };
   const patches: { version: number; tags: SentTag[] }[] = [];
+  const patchWaiters: { count: number; reached: () => void }[] = [];
   let hold: Promise<void> | null = null;
   return {
     answers: {
@@ -948,7 +949,11 @@ function zoteroTagging(
           annotationText?: string;
         };
         const { tags: sent, annotationComment, annotationText } = body;
-        if (sent) patches.push({ version: body.version, tags: sent });
+        if (sent) {
+          patches.push({ version: body.version, tags: sent });
+          for (const waiter of patchWaiters)
+            if (patches.length >= waiter.count) waiter.reached();
+        }
         if (hold) await hold;
         if (body.version !== stored.version) return staleVersionPatch();
         stored = {
@@ -968,6 +973,12 @@ function zoteroTagging(
       },
     } satisfies ZoteroAnswers,
     patches,
+    patched(count: number): Promise<void> {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      patchWaiters.push({ count, reached: resolve });
+      if (patches.length >= count) resolve();
+      return promise;
+    },
     get tags() {
       return stored.tags;
     },

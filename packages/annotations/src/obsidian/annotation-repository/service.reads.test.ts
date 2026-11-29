@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber } from "effect";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
@@ -1121,8 +1121,11 @@ it.effect(
         }),
       );
       const announced: Array<[string, string | null]> = [];
+      const firstPixels = yield* Deferred.make<void>();
       yield* collect(service.excerptPixelsChanged, ({ record }) =>
-        Effect.sync(() => announced.push([record.key, record.color])),
+        Effect.sync(() => announced.push([record.key, record.color])).pipe(
+          Effect.andThen(Deferred.succeed(firstPixels, undefined)),
+        ),
       );
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
@@ -1139,9 +1142,8 @@ it.effect(
       const moved = yield* nextChangeOf(service);
       freshnessSignal(serverEvents);
       yield* moved;
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(announced).toEqual([["TYY6Z6ZF", "#2ea8e5"]])),
-      );
+      yield* Deferred.await(firstPixels);
+      expect(announced).toEqual([["TYY6Z6ZF", "#2ea8e5"]]);
     }),
 );
 

@@ -3,7 +3,6 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 
 import {
@@ -27,16 +26,24 @@ import { observeRead } from "#obsidian/annot-view/model.ts";
 import { resolveLoadTarget } from "#obsidian/annot-view/resolve-target.ts";
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 
-async function waitFor(assertion: () => void): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      assertion();
-      return;
-    } catch (error) {
-      if (attempt === 999) throw error;
-      await yieldToMain();
-    }
-  }
+function outcomeLog() {
+  const outcomes: HistoryOutcome[] = [];
+  const waiters: { count: number; reached: () => void }[] = [];
+  return {
+    outcomes,
+    complete: (outcome: HistoryOutcome) => {
+      outcomes.push(outcome);
+      for (const waiter of waiters)
+        if (outcomes.length >= waiter.count) waiter.reached();
+    },
+    reached: (count: number) =>
+      Effect.promise(() => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        waiters.push({ count, reached: resolve });
+        if (outcomes.length >= count) resolve();
+        return promise;
+      }),
+  };
 }
 
 it.effect("interrupts an attachment read when its leaf closes", () =>
@@ -352,22 +359,20 @@ it.effect(
       const command = annotationHistoryCommand;
       const release = host.registry.mount(command);
       yield* Effect.addFinalizer(() => Effect.sync(release));
-      const outcomes: HistoryOutcome[] = [];
+      const { outcomes, complete, reached } = outcomeLog();
       const request = {
         key: "RGRPDF24",
         direction: "undo" as const,
-        complete: (outcome: HistoryOutcome) => outcomes.push(outcome),
+        complete,
       };
       host.registry.set(command, request);
       yield* Effect.promise(() => sent.promise);
       host.registry.set(command, request);
-      yield* Effect.promise(() =>
-        waitFor(() => expect(outcomes).toEqual([{ kind: "idle" }])),
-      );
+      yield* reached(1);
+      expect(outcomes).toEqual([{ kind: "idle" }]);
       answer.resolve();
-      yield* Effect.promise(() =>
-        waitFor(() => expect(outcomes).toHaveLength(2)),
-      );
+      yield* reached(2);
+      expect(outcomes).toHaveLength(2);
       expect(outcomes[1]).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
@@ -407,19 +412,18 @@ it.effect(
       const command = annotationHistoryCommand;
       const release = host.registry.mount(command);
       yield* Effect.addFinalizer(() => Effect.sync(release));
-      const outcomes: HistoryOutcome[] = [];
+      const { outcomes, complete, reached } = outcomeLog();
       for (const key of ["PDFAAAAA", "PDFBBBBB"])
         host.registry.set(command, {
           key,
           direction: "undo",
-          complete: (outcome) => outcomes.push(outcome),
+          complete,
         });
       expect(started).toEqual(["PDFAAAAA", "PDFBBBBB"]);
       expect(cancelled).toEqual([]);
       for (const answer of answers) answer.resolve();
-      yield* Effect.promise(() =>
-        waitFor(() => expect(outcomes).toHaveLength(2)),
-      );
+      yield* reached(2);
+      expect(outcomes).toHaveLength(2);
     }),
 );
 
@@ -429,6 +433,7 @@ it.effect(
     Effect.gen(function* () {
       const answer = Promise.withResolvers<void>();
       const expired = Promise.withResolvers<void>();
+      const redoCancelled = Promise.withResolvers<void>();
       let cancelled = 0;
       const host = yield* Effect.acquireDisposable(
         Effect.sync(() =>
@@ -448,6 +453,7 @@ it.effect(
                 Effect.promise((signal) => {
                   signal.addEventListener("abort", () => {
                     cancelled++;
+                    redoCancelled.resolve();
                   });
                   return new Promise<never>(() => {});
                 }),
@@ -457,11 +463,11 @@ it.effect(
       );
       const command = annotationHistoryCommand;
       const release = host.registry.mount(command);
-      const outcomes: HistoryOutcome[] = [];
+      const { outcomes, complete, reached } = outcomeLog();
       host.registry.set(command, {
         key: "PDFAAAAA",
         direction: "undo",
-        complete: (outcome) => outcomes.push(outcome),
+        complete,
       });
       release();
       const sentinel = Atom.make(null);
@@ -472,16 +478,16 @@ it.effect(
       yield* Effect.promise(() => expired.promise);
       expect(cancelled).toBe(0);
       answer.resolve();
-      yield* Effect.promise(() =>
-        waitFor(() => expect(outcomes).toHaveLength(1)),
-      );
+      yield* reached(1);
+      expect(outcomes).toHaveLength(1);
       host.registry.set(command, {
         key: "PDFAAAAA",
         direction: "redo",
-        complete: (outcome) => outcomes.push(outcome),
+        complete,
       });
       host.registry.dispose();
-      yield* Effect.promise(() => waitFor(() => expect(cancelled).toBe(1)));
+      yield* Effect.promise(() => redoCancelled.promise);
+      expect(cancelled).toBe(1);
       expect(outcomes).toEqual([
         { kind: "stepped", annotationKey: "ANNOTAAA" },
       ]);

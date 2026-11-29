@@ -13,7 +13,6 @@ import {
 } from "effect";
 import { expect } from "vitest";
 
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import {
   QueryClients,
   layerQueryClients,
@@ -101,7 +100,7 @@ it.effect.each(["visible", "stored"] as const)(
     }),
 );
 
-it.live(
+it.effect(
   "retains a stored fallback that arrives after the fresh read fails",
   () =>
     Effect.gen(function* () {
@@ -134,7 +133,6 @@ it.live(
       const card = yield* displays.open;
       card.demand(request);
       yield* Fiber.join(settled);
-      yield* Effect.promise(() => yieldToMain());
       yield* Deferred.succeed(fallback, {
         kind: "available",
         provenance: "cache",

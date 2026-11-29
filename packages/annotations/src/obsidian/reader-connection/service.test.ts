@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Context, Effect, Exit, Layer, Scope } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect";
 import type { App, PaneType, PluginManifest, TFile, View } from "obsidian";
 import { Events, Scope as ObsidianScope, WorkspaceLeaf } from "obsidian";
 import type { MockInstance } from "vitest";
@@ -82,9 +82,14 @@ function fakeSource() {
 function fakeApi(viewType = "zotlit-pdf") {
   const closeListeners = new Set<() => void>();
   const removals: ReturnType<typeof vi.fn>[] = [];
+  const extended = Deferred.makeUnsafe<void>();
+  const retired = Deferred.makeUnsafe<void>();
   const addExtension = vi.fn<ReaderApi["addExtension"]>(() => {
-    const remove = vi.fn();
+    const remove = vi.fn(() => {
+      Deferred.doneUnsafe(retired, Effect.void);
+    });
     removals.push(remove);
+    Deferred.doneUnsafe(extended, Effect.void);
     return remove;
   });
   const open = vi.fn<ReaderApi["open"]>(async () => "opened");
@@ -109,6 +114,8 @@ function fakeApi(viewType = "zotlit-pdf") {
     addExtension,
     open,
     removals,
+    extended: Deferred.await(extended),
+    retired: Deferred.await(retired),
     close: () => {
       for (const listener of closeListeners) listener();
     },
@@ -161,7 +168,6 @@ it.effect("is absent when the source answers absent", () =>
     const reader = fakeSource();
     const { connection } = yield* buildWith(reader.source);
     reader.handlers!.onAbsent();
-    yield* settle;
     expect(yield* connection.current).toEqual({ status: "absent" });
   }),
 );
@@ -182,9 +188,9 @@ it.effect("connects after accept: adds the editor extension", () =>
   Effect.gen(function* () {
     const reader = fakeSource();
     const { connection } = yield* buildWith(reader.source);
-    const { api, addExtension } = fakeApi("reader-view");
+    const { api, addExtension, extended } = fakeApi("reader-view");
     reader.handlers!.onAccept(api);
-    yield* settle;
+    yield* extended;
     expect(yield* connection.current).toEqual({ status: "connected", api });
     expect(addExtension).toHaveBeenCalledOnce();
     expect(addExtension.mock.calls[0]![0].id).toBe("zotlit-annotation-editor");
@@ -197,9 +203,9 @@ it.effect("goes absent on the api's close: retires the extension handle", () =>
     const { connection } = yield* buildWith(reader.source);
     const first = fakeApi();
     reader.handlers!.onAccept(first.api);
-    yield* settle;
+    yield* first.extended;
     first.close();
-    yield* settle;
+    yield* first.retired;
     expect(yield* connection.current).toEqual({ status: "absent" });
     expect(first.removals).toHaveLength(1);
     expect(first.removals[0]).toHaveBeenCalledOnce();
@@ -212,12 +218,12 @@ it.effect("connects again on a second accept", () =>
     const { connection } = yield* buildWith(reader.source);
     const first = fakeApi();
     reader.handlers!.onAccept(first.api);
-    yield* settle;
+    yield* first.extended;
     first.close();
-    yield* settle;
+    yield* first.retired;
     const second = fakeApi();
     reader.handlers!.onAccept(second.api);
-    yield* settle;
+    yield* second.extended;
     expect(yield* connection.current).toEqual({
       status: "connected",
       api: second.api,
@@ -234,7 +240,7 @@ it.effect(
       const { scope } = yield* buildWith(reader.source);
       const first = fakeApi();
       reader.handlers!.onAccept(first.api);
-      yield* settle;
+      yield* first.extended;
       yield* Scope.close(scope, Exit.void);
       expect(reader.handlers).toBeNull();
       expect(first.removals[0]).toHaveBeenCalledOnce();
@@ -247,9 +253,9 @@ it.effect(
     Effect.gen(function* () {
       const reader = fakeSource();
       const { editor } = yield* buildWith(reader.source);
-      const { api, addExtension } = fakeApi();
+      const { api, addExtension, extended } = fakeApi();
       reader.handlers!.onAccept(api);
-      yield* settle;
+      yield* extended;
       const extension = addExtension.mock.calls[0]![0];
       const open = pdfReader();
       open.openDocument();

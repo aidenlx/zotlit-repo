@@ -1,7 +1,7 @@
 import type { GroupLibrary } from "#__fixtures__/annotation-repository.ts";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
@@ -97,18 +97,18 @@ function recordIn(
   );
 }
 
-async function importFromPdf(
+const importFromPdf = Effect.fnUntraced(function* (
   harness: Awaited<ReturnType<typeof writable>>,
   key: string,
-): Promise<void> {
+) {
+  const changed = yield* nextChangeOf(harness.service);
   markExternal(harness.client, key);
   harness.dbEvents.emit("changed");
-  await vi.waitFor(async () => {
-    const list = await harness.repository.read("RGRPDF24");
-    expect(list?.source.kind).toBe("zotero-local-api");
-    expect(locksOf(list)[key]).toEqual({ reason: "external" });
-  });
-}
+  yield* changed;
+  const list = yield* harness.service.read("RGRPDF24");
+  expect(list?.source.kind).toBe("zotero-local-api");
+  expect(locksOf(list)[key]).toEqual({ reason: "external" });
+});
 
 it.effect("locks an External Annotation under the Zotero DB source", () =>
   Effect.gen(function* () {
@@ -187,7 +187,7 @@ it.effect(
         expectedLocks(),
       );
 
-      yield* Effect.promise(() => importFromPdf(harness, "PUPR5FG5"));
+      yield* importFromPdf(harness, "PUPR5FG5");
 
       expect(
         locksOf((yield* harness.service.peek("RGRPDF24"))?.value ?? null),
@@ -244,7 +244,7 @@ it.effect(
       yield* service.editTags("PUPR5FG5", ["review"]);
       const sent = requests.length;
 
-      yield* Effect.promise(() => importFromPdf(harness, "PUPR5FG5"));
+      yield* importFromPdf(harness, "PUPR5FG5");
       yield* adjustLayerClock("30 seconds");
 
       expect(yield* service.submitTextField("comment", "PUPR5FG5")).toEqual(
@@ -319,7 +319,7 @@ it.effect(
       const conflict = yield* service.patchColor("PUPR5FG5", "#ff6666");
       expect(conflict.kind).toBe("conflict");
 
-      yield* Effect.promise(() => importFromPdf(harness, "PUPR5FG5"));
+      yield* importFromPdf(harness, "PUPR5FG5");
       const sent = requests.length;
 
       expect(yield* service.retryWrite("PUPR5FG5")).toEqual(LOCKED);
@@ -351,19 +351,15 @@ it.effect(
       freshnessSignal(serverEvents);
       yield* lost;
 
+      const drawn = yield* nextChangeOf(service);
       markExternal(client, "K3JRFLFQ");
       dbEvents.emit("changed");
 
-      yield* Effect.promise(() =>
-        vi.waitFor(async () => {
-          const held = await repository.read("RGRPDF24");
-          expect(held?.source.kind).toBe("zotero-local-api");
-          expect(colorOf(held, "PUPR5FG5")).toBe("#ff6666");
-          expect(locksOf(held)).toEqual(
-            expectedLocks({ K3JRFLFQ: "external" }),
-          );
-        }),
-      );
+      yield* drawn;
+      const held = yield* Effect.promise(() => repository.read("RGRPDF24"));
+      expect(held?.source.kind).toBe("zotero-local-api");
+      expect(colorOf(held, "PUPR5FG5")).toBe("#ff6666");
+      expect(locksOf(held)).toEqual(expectedLocks({ K3JRFLFQ: "external" }));
     }),
 );
 
@@ -384,7 +380,7 @@ it.effect(
         kind: "stepped",
       });
 
-      yield* Effect.promise(() => importFromPdf(harness, "K3JRFLFQ"));
+      yield* importFromPdf(harness, "K3JRFLFQ");
       const sent = requests.length;
 
       expect(yield* service.undo("RGRPDF24")).toEqual(LOCKED_STEP);
@@ -424,7 +420,7 @@ it.effect(
         "typed before the import",
       );
 
-      yield* Effect.promise(() => importFromPdf(harness, "PUPR5FG5"));
+      yield* importFromPdf(harness, "PUPR5FG5");
       const sent = requests.length;
 
       expect(yield* service.canUndo("RGRPDF24")).toBe(false);
@@ -817,18 +813,18 @@ it.effect(
       yield* service.editTags(key, ["review"]);
       const sent = requests.length;
 
+      const synced = yield* nextChangeOf(service);
       client.$client.exec(
         `insert into settings (setting, key, value) values ('account', 'userID', ${ME});`,
       );
       dbEvents.emit("changed");
-      yield* Effect.promise(() =>
-        vi.waitFor(async () => {
-          const list = await repository.read(GROUP_ATTACHMENT);
-          expect(groupLocks(list).PUPR5FG5).toEqual({
-            reason: "another-user",
-          });
-        }),
+      yield* synced;
+      const list = yield* Effect.promise(() =>
+        repository.read(GROUP_ATTACHMENT),
       );
+      expect(groupLocks(list).PUPR5FG5).toEqual({
+        reason: "another-user",
+      });
 
       expect(yield* service.submitTextField("comment", key)).toEqual(
         ANOTHER_USER_LOCKED,
@@ -857,20 +853,16 @@ it.effect(
           groupID: GROUP_ID,
         })),
       );
-      const { repository, service, requests, client, dbEvents } =
-        yield* Effect.promise(() =>
+      const { service, requests, client, dbEvents } = yield* Effect.promise(
+        () =>
           setup(stack, zotero.answers, {
             key: REMEMBERED_KEY,
             group: SYNCED,
           }),
-        );
-      yield* service.read(GROUP_ATTACHMENT);
-      yield* Effect.promise(() =>
-        vi.waitFor(async () =>
-          expect((await repository.read(GROUP_ATTACHMENT))?.source.kind).toBe(
-            "zotero-local-api",
-          ),
-        ),
+      );
+      yield* switchServiceToLocalApi(service, GROUP_ATTACHMENT);
+      expect((yield* service.read(GROUP_ATTACHMENT))?.source.kind).toBe(
+        "zotero-local-api",
       );
       yield* service.openHistory(GROUP_ATTACHMENT);
       const sent = requests.length;
@@ -915,33 +907,33 @@ it.effect(
     }),
 );
 
-async function groupHistory(stack: AsyncDisposableStack) {
+const groupHistory = Effect.fnUntraced(function* (stack: AsyncDisposableStack) {
   const zotero = zoteroLibrary(
     ROUGIER_ANNOTATIONS.map((annotation) => ({
       ...annotation,
       groupID: GROUP_ID,
     })),
   );
-  const { repository, service } = await setup(stack, zotero.answers, {
-    key: REMEMBERED_KEY,
-    group: SYNCED,
-  });
-  await repository.read(GROUP_ATTACHMENT);
-  await vi.waitFor(async () =>
-    expect((await repository.read(GROUP_ATTACHMENT))?.source.kind).toBe(
-      "zotero-local-api",
-    ),
+  const { service } = yield* Effect.promise(() =>
+    setup(stack, zotero.answers, {
+      key: REMEMBERED_KEY,
+      group: SYNCED,
+    }),
   );
-  repository.openHistory(GROUP_ATTACHMENT);
+  yield* switchServiceToLocalApi(service, GROUP_ATTACHMENT);
+  expect((yield* service.read(GROUP_ATTACHMENT))?.source.kind).toBe(
+    "zotero-local-api",
+  );
+  yield* service.openHistory(GROUP_ATTACHMENT);
   return service;
-}
+});
 
 it.effect(
   "counts only another user's Annotations as restored with the user as creator",
   () =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
-      const service = yield* Effect.promise(() => groupHistory(stack));
+      const service = yield* groupHistory(stack);
 
       expect(
         yield* service.deleteAnnotations([
@@ -963,7 +955,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const stack = yield* scopedStack;
-      const service = yield* Effect.promise(() => groupHistory(stack));
+      const service = yield* groupHistory(stack);
 
       expect(yield* service.deleteAnnotation(inGroup("K3JRFLFQ"))).toEqual({
         kind: "idle",

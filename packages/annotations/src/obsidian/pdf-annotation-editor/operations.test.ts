@@ -85,8 +85,9 @@ it.effect(
         ),
       );
       yield* Deferred.await(started);
-      const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void));
-      yield* Effect.yieldNow;
+      const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void), {
+        startImmediately: true,
+      });
       yield* Deferred.succeed(answer, undefined);
       yield* Fiber.join(closing);
       yield* Fiber.await(create);

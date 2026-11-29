@@ -1,14 +1,26 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { DatabaseAnnotationSource } from "#obsidian/annotation-repository/service.ts";
 import { it } from "@effect/vitest";
-import { Cause, Context, Effect, Exit, Fiber, FileSystem, Layer } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Layer,
+  Queue,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, vi } from "vitest";
 
-import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import {
+  capturedLogQueue,
+  captureLogRecords,
+} from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import type { CapturedLogs } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ConnectHandlers } from "@zotlit/reader-api";
@@ -130,6 +142,20 @@ const fixture = Effect.fnUntraced(function* () {
   };
 });
 
+const queueEntry = Effect.fnUntraced(function* (
+  records: Effect.Success<typeof capturedLogQueue>,
+  key: string,
+) {
+  while (true) {
+    const record = yield* Queue.take(records);
+    if (
+      record.rawMessage === "Excerpt job entering the PDF queue" &&
+      record.properties.key === key
+    )
+      return record;
+  }
+});
+
 const storedExcerptWithBlockedRenders = Effect.fnUntraced(function* (
   count: number,
 ) {
@@ -230,17 +256,16 @@ describe("Excerpt Image resolution", () => {
         );
         yield* Effect.promise(() => started.promise);
 
+        const waitingRequest = {
+          ...request,
+          annotation: { ...request.annotation, key: "WAITING" },
+        };
+        const records = yield* capturedLogQueue;
         const waiting = yield* service
-          .resolve({
-            ...request,
-            annotation: { ...request.annotation, key: "WAITING" },
-          })
+          .resolve(waitingRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.promise(() =>
-          vi.waitFor(() =>
-            expect(service.queueDiagnostics).toMatchObject({ awaiting: 1 }),
-          ),
-        );
+        yield* queueEntry(records, yield* service.key(waitingRequest));
+        expect(service.queueDiagnostics).toMatchObject({ awaiting: 1 });
         yield* Fiber.interrupt(waiting);
         yield* assertRejected(waiting, { name: "AbortError" });
         expect(service.queueDiagnostics).toMatchObject({
@@ -512,22 +537,22 @@ describe("Excerpt Image resolution", () => {
           .resolve(inkRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
         yield* Effect.promise(() => started.promise);
+        const thirdRequest: ExcerptRequest = {
+          ...inkRequest,
+          annotation: { ...inkRequest.annotation, color: "#0000ff" },
+        };
+        const records = yield* capturedLogQueue;
         const second = yield* service
           .resolve(secondRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
         const third = yield* service
-          .resolve({
-            ...inkRequest,
-            annotation: { ...inkRequest.annotation, color: "#0000ff" },
-          })
+          .resolve(thirdRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.promise(() =>
-          vi.waitFor(() => expect(service.queueDiagnostics.queued).toBe(1)),
-        );
+        yield* queueEntry(records, yield* service.key(thirdRequest));
+        expect(service.queueDiagnostics.queued).toBe(1);
         secondCheck.resolve();
-        yield* Effect.promise(() =>
-          vi.waitFor(() => expect(service.queueDiagnostics.queued).toBe(2)),
-        );
+        yield* queueEntry(records, secondKey);
+        expect(service.queueDiagnostics.queued).toBe(2);
         old.resolve(rendered);
         for (const fiber of [first, second, third]) {
           expect(yield* Fiber.join(fiber)).toMatchObject({
@@ -747,15 +772,16 @@ describe("Excerpt Image resolution", () => {
           .pipe(Effect.forkChild({ startImmediately: true }));
         yield* Effect.promise(() => started.promise);
 
+        const cancelledRequest = { ...request, attachmentKey: "SECOND" };
+        const records = yield* capturedLogQueue;
         const cancelled = yield* service
-          .resolve({ ...request, attachmentKey: "SECOND" })
+          .resolve(cancelledRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
         const rejection = assertRejected(cancelled, {
           name: "AbortError",
         });
-        yield* Effect.promise(() =>
-          vi.waitFor(() => expect(service.queueDiagnostics.queued).toBe(1)),
-        );
+        yield* queueEntry(records, yield* service.key(cancelledRequest));
+        expect(service.queueDiagnostics.queued).toBe(1);
         yield* Fiber.interrupt(cancelled);
         yield* rejection;
         const last = yield* service
@@ -1028,19 +1054,13 @@ describe("Excerpt Image resolution", () => {
           ...request,
           annotation: { ...request.annotation, key: "WAITING-A" },
         };
+        const records = yield* capturedLogQueue;
         const first = yield* service
           .resolve(firstRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.promise(() =>
-          vi.waitFor(() =>
-            expect(
-              logs.records.find(
-                (record) =>
-                  record.properties.key ===
-                  excerptKey(firstRequest, fakeReaderEngine),
-              ),
-            ).toBeDefined(),
-          ),
+        const firstRecord = yield* queueEntry(
+          records,
+          excerptKey(firstRequest, fakeReaderEngine),
         );
         const secondRequest = {
           ...request,
@@ -1049,27 +1069,10 @@ describe("Excerpt Image resolution", () => {
         const second = yield* service
           .resolve(secondRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.promise(() =>
-          vi.waitFor(() =>
-            expect(
-              logs.records.find(
-                (record) =>
-                  record.properties.key ===
-                  excerptKey(secondRequest, fakeReaderEngine),
-              ),
-            ).toBeDefined(),
-          ),
+        const secondRecord = yield* queueEntry(
+          records,
+          excerptKey(secondRequest, fakeReaderEngine),
         );
-        const firstRecord = logs.records.find(
-          (record) =>
-            record.properties.key ===
-            excerptKey(firstRequest, fakeReaderEngine),
-        )!;
-        const secondRecord = logs.records.find(
-          (record) =>
-            record.properties.key ===
-            excerptKey(secondRequest, fakeReaderEngine),
-        )!;
         expect(firstRecord.properties).toMatchObject({
           admitted: 128,
           awaiting: 0,
@@ -1535,12 +1538,9 @@ describe("Excerpt latest references", () => {
         const current = yield* service
           .resolve(saved)
           .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.promise(() =>
-          vi.waitFor(() =>
-            expect(references.get(record)?.fingerprint).toBe(
-              excerptFingerprint(saved.annotation),
-            ),
-          ),
+        yield* Fiber.join(current);
+        expect(references.get(record)?.fingerprint).toBe(
+          excerptFingerprint(saved.annotation),
         );
 
         gate.resolve();
@@ -1550,7 +1550,6 @@ describe("Excerpt latest references", () => {
             bytes: generated,
           });
         });
-        yield* Fiber.join(current);
         expect(references.get(record)?.fingerprint).toBe(
           excerptFingerprint(saved.annotation),
         );
@@ -1765,6 +1764,7 @@ it.effect("keeps capacity waits open beyond a preflight deadline", () =>
       ),
     );
     const service = Context.get(context, ExcerptImages);
+    const records = yield* capturedLogQueue;
     const fibers = yield* Effect.forEach(
       Array.from({ length: 129 }, (_, index) => index),
       (index) =>
@@ -1776,9 +1776,14 @@ it.effect("keeps capacity waits open beyond a preflight deadline", () =>
           .pipe(Effect.forkChild({ startImmediately: true })),
     );
     yield* Effect.promise(() => started.promise);
-    yield* Effect.promise(() =>
-      vi.waitFor(() => expect(service.queueDiagnostics.awaiting).toBe(1)),
+    yield* queueEntry(
+      records,
+      yield* service.key({
+        ...request,
+        annotation: { ...request.annotation, key: "ANNOT128" },
+      }),
     );
+    expect(service.queueDiagnostics.awaiting).toBe(1);
     yield* TestClock.adjust(20_000);
     first.resolve(rendered);
     yield* Effect.promise(() => secondStarted.promise);

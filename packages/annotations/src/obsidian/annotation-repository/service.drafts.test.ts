@@ -62,6 +62,26 @@ const firstAnnotation = Effect.fnUntraced(function* (
   return found;
 });
 
+function sends() {
+  const values: string[] = [];
+  const waiters: { count: number; reached: () => void }[] = [];
+  return {
+    values,
+    push(value: string) {
+      values.push(value);
+      for (const waiter of waiters)
+        if (values.length >= waiter.count) waiter.reached();
+    },
+    reached: (count: number) =>
+      Effect.promise(() => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        waiters.push({ count, reached: resolve });
+        if (values.length >= count) resolve();
+        return promise;
+      }),
+  };
+}
+
 it.effect(
   "names comment drafts by Zotero database as well as Annotation key",
   () =>
@@ -555,13 +575,16 @@ it.effect(
       const first = new Promise<Response>((resolve) => {
         answerFirst = resolve;
       });
-      const submitted: string[] = [];
+      const submissions = sends();
+      const submitted = submissions.values;
       let writes = 0;
       let version = 20;
       const { service, adjustLayerClock } = yield* Effect.promise(() =>
         writable(stack, {
           write: (request) => {
-            submitted.push(JSON.parse(request.body ?? "{}").annotationComment);
+            submissions.push(
+              JSON.parse(request.body ?? "{}").annotationComment,
+            );
             return writes++ === 0 ? first : writeAccepted();
           },
           item: () => {
@@ -578,18 +601,16 @@ it.effect(
 
       yield* service.editTextField("comment", "PUPR5FG5", "first");
       yield* adjustLayerClock("1000 millis");
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(submitted).toEqual(["first"])),
-      );
+      yield* submissions.reached(1);
+      expect(submitted).toEqual(["first"]);
       yield* service.editTextField("comment", "PUPR5FG5", "second");
       yield* service.editTextField("comment", "PUPR5FG5", "latest");
       yield* adjustLayerClock("10000 millis");
       expect(submitted).toEqual(["first"]);
 
       answerFirst(writeAccepted());
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(submitted).toEqual(["first", "latest"])),
-      );
+      yield* submissions.reached(2);
+      expect(submitted).toEqual(["first", "latest"]);
       yield* settledDraft(service, "comment");
     }),
 );
@@ -600,13 +621,16 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const first = Promise.withResolvers<Response>();
-      const submitted: string[] = [];
+      const submissions = sends();
+      const submitted = submissions.values;
       let writes = 0;
       let version = 20;
       const { service, adjustLayerClock } = yield* Effect.promise(() =>
         writable(stack, {
           write: (request) => {
-            submitted.push(JSON.parse(request.body ?? "{}").annotationComment);
+            submissions.push(
+              JSON.parse(request.body ?? "{}").annotationComment,
+            );
             return writes++ === 0 ? first.promise : writeAccepted();
           },
           item: () =>
@@ -621,15 +645,13 @@ it.effect(
 
       yield* service.editTextField("comment", "PUPR5FG5", "temporary");
       yield* adjustLayerClock("1000 millis");
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(submitted).toEqual(["temporary"])),
-      );
+      yield* submissions.reached(1);
+      expect(submitted).toEqual(["temporary"]);
       yield* service.editTextField("comment", "PUPR5FG5", "");
       first.resolve(writeAccepted());
 
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(submitted).toEqual(["temporary", ""])),
-      );
+      yield* submissions.reached(2);
+      expect(submitted).toEqual(["temporary", ""]);
       yield* settledDraft(service, "comment");
     }),
 );
@@ -720,13 +742,16 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const first = Promise.withResolvers<Response>();
-      const submitted: string[] = [];
+      const submissions = sends();
+      const submitted = submissions.values;
       let version = 20;
       const { service, localApiService } = yield* Effect.promise(() =>
         writable(stack, {
           authorize: () => authorized({ remember: true }),
           write: (request) => {
-            submitted.push(JSON.parse(request.body ?? "{}").annotationComment);
+            submissions.push(
+              JSON.parse(request.body ?? "{}").annotationComment,
+            );
             return submitted.length === 1 ? first.promise : writeAccepted();
           },
           item: () =>
@@ -746,9 +771,8 @@ it.effect(
         service.submitTextField("comment", "PUPR5FG5"),
         { startImmediately: true },
       );
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(submitted).toEqual(["Held words"])),
-      );
+      yield* submissions.reached(1);
+      expect(submitted).toEqual(["Held words"]);
       yield* service.editTextField(
         "comment",
         "PUPR5FG5",
@@ -757,11 +781,8 @@ it.effect(
       first.resolve(writeAccepted());
       expect(yield* Fiber.join(saving)).toEqual({ kind: "idle" });
 
-      yield* Effect.promise(() =>
-        vi.waitFor(() =>
-          expect(submitted).toEqual(["Held words", "Held words, and more"]),
-        ),
-      );
+      yield* submissions.reached(2);
+      expect(submitted).toEqual(["Held words", "Held words, and more"]);
       yield* settledDraft(service, "comment");
     }),
 );
@@ -1467,13 +1488,14 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const first = Promise.withResolvers<Response>();
-      const sent: string[] = [];
+      const sending = sends();
+      const sent = sending.values;
       const stored = () =>
         afterWrite("PUPR5FG5", { comment: sent.at(-1) ?? "" });
       const { service } = yield* Effect.promise(() =>
         writable(stack, {
           write: (request) => {
-            sent.push(
+            sending.push(
               String(JSON.parse(request.body ?? "{}").annotationComment),
             );
             return sent.length === 1 ? first.promise : writeAccepted();
@@ -1502,9 +1524,8 @@ it.effect(
         service.submitTextField("comment", "PUPR5FG5"),
         { startImmediately: true },
       );
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(sent).toEqual(["first"])),
-      );
+      yield* sending.reached(1);
+      expect(sent).toEqual(["first"]);
       yield* service.editTextField("comment", "PUPR5FG5", "second");
       yield* Effect.forkChild(service.submitTextField("comment", "PUPR5FG5"), {
         startImmediately: true,
@@ -1533,11 +1554,12 @@ it.effect(
         vi.unstubAllGlobals();
       });
       const first = Promise.withResolvers<Response>();
-      const sent: string[] = [];
+      const sending = sends();
+      const sent = sending.values;
       const { service } = yield* Effect.promise(() =>
         writable(stack, {
           write: (request) => {
-            sent.push(
+            sending.push(
               String(JSON.parse(request.body ?? "{}").annotationComment),
             );
             return sent.length === 1 ? first.promise : writeAccepted();
@@ -1549,9 +1571,8 @@ it.effect(
       yield* Effect.forkChild(service.submitTextField("comment", "PUPR5FG5"), {
         startImmediately: true,
       });
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(sent).toEqual(["first"])),
-      );
+      yield* sending.reached(1);
+      expect(sent).toEqual(["first"]);
       yield* service.editTextField("comment", "PUPR5FG5", "second");
       const queued = yield* Effect.forkChild(
         service.submitTextField("comment", "PUPR5FG5"),
@@ -1570,11 +1591,12 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const first = Promise.withResolvers<Response>();
-      const sent: string[] = [];
+      const sending = sends();
+      const sent = sending.values;
       const { service } = yield* Effect.promise(() =>
         writable(stack, {
           write: (request) => {
-            sent.push(
+            sending.push(
               String(JSON.parse(request.body ?? "{}").annotationComment),
             );
             return first.promise;
@@ -1587,9 +1609,8 @@ it.effect(
         service.submitTextField("comment", "PUPR5FG5"),
         { startImmediately: true },
       );
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(sent).toEqual(["first"])),
-      );
+      yield* sending.reached(1);
+      expect(sent).toEqual(["first"]);
       yield* service.editTextField("comment", "PUPR5FG5", "second");
       const queued = yield* Effect.forkChild(
         service.submitTextField("comment", "PUPR5FG5"),
@@ -1634,12 +1655,14 @@ it.effect("draws nothing while an automatic comment save is in flight", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
     const answer = Promise.withResolvers<Response>();
+    const sending = Promise.withResolvers<void>();
     let saved = "";
     const { service, repository, adjustLayerClock } = yield* Effect.promise(
       () =>
         writable(stack, {
           write: (request) => {
             saved = String(JSON.parse(request.body ?? "{}").annotationComment);
+            sending.resolve();
             return answer.promise;
           },
           item: () =>
@@ -1676,7 +1699,8 @@ it.effect("draws nothing while an automatic comment save is in flight", () =>
     );
 
     yield* adjustLayerClock("1 second");
-    yield* Effect.promise(() => vi.waitFor(() => expect(saved).toBe("typed")));
+    yield* Effect.promise(() => sending.promise);
+    expect(saved).toBe("typed");
     frames.push(drawn());
     answer.resolve(writeAccepted());
     yield* settledDraft(service, "comment");
@@ -2312,9 +2336,8 @@ it.effect(
       const saved = yield* Effect.forkChild(service.submitTags("PUPR5FG5"), {
         startImmediately: true,
       });
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(zotero.patches).toHaveLength(1)),
-      );
+      yield* Effect.promise(() => zotero.patched(1));
+      expect(zotero.patches).toHaveLength(1);
 
       expect((yield* service.tagDraftFor("PUPR5FG5"))?.state).toEqual({
         kind: "pending",

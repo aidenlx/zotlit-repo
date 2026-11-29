@@ -1,8 +1,10 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import { it } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, FileSystem, Layer } from "effect";
+import { Context, Effect, Exit, Fiber, FileSystem, Layer, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, vi } from "vitest";
+
+import { capturedLogQueue } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import { ExcerptOutcomeScope } from "./outcome-scope.ts";
 import type { ExcerptEntry, ExcerptRequest } from "./service.ts";
@@ -328,13 +330,22 @@ describe("Excerpt outcome scope", () => {
           ...request,
           annotation: { ...request.annotation, key: "SECOND" },
         };
+        const records = yield* capturedLogQueue;
         const next = queued
           ? yield* operation.resolve(nextRequest).pipe(Effect.forkChild)
           : undefined;
-        if (next)
-          yield* Effect.promise(() =>
-            vi.waitFor(() => expect(service.queueDiagnostics.queued).toBe(1)),
-          );
+        if (next) {
+          const key = yield* service.key(nextRequest);
+          while (true) {
+            const record = yield* Queue.take(records);
+            if (
+              record.rawMessage === "Excerpt job entering the PDF queue" &&
+              record.properties.key === key
+            )
+              break;
+          }
+          expect(service.queueDiagnostics.queued).toBe(1);
+        }
         yield* TestClock.adjust(5_000);
         expect(Exit.isFailure(yield* Fiber.join(first))).toBe(true);
         expect(

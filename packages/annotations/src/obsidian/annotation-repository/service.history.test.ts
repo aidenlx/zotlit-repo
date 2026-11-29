@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 
 import {
   annotationItem,
@@ -2018,9 +2018,8 @@ it.effect(
       const undone = yield* Effect.forkChild(service.undo("RGRPDF24"), {
         startImmediately: true,
       });
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(zotero.patches).toHaveLength(2)),
-      );
+      yield* Effect.promise(() => zotero.patched(2));
+      expect(zotero.patches).toHaveLength(2);
 
       const mutation = yield* service.mutationFor("PUPR5FG5");
       expect(mutation).toEqual({ kind: "pending", write: "tags" });

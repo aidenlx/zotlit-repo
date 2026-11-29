@@ -1,6 +1,6 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Cause, DateTime, Effect, Exit, Fiber } from "effect";
+import { Cause, DateTime, Deferred, Effect, Exit, Fiber } from "effect";
 import { mkdtemp, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +32,17 @@ async function pdfFile(bytes: Uint8Array): Promise<string> {
   const path = join(folder, "paper.pdf");
   await writeFile(path, bytes);
   return path;
+}
+
+function entering<A>(answer: Promise<A>) {
+  const entered = Deferred.makeUnsafe<void>();
+  return {
+    entered: Deferred.await(entered),
+    answer: () => {
+      Deferred.doneUnsafe(entered, Effect.void);
+      return answer;
+    },
+  };
 }
 
 function readerDocument(options: {
@@ -285,16 +296,16 @@ it.effect(
         bytes: new Uint8Array([1, 2, 3, 4]),
       });
       const reading = Promise.withResolvers<ExcerptCropPage | null>();
-      reader.page.mockImplementation(() => reading.promise);
+      const page = entering(reading.promise);
+      reader.page.mockImplementation(page.answer);
 
       const pending = yield* borrowedExcerptPage({
         readers: reader.readers,
         path,
         pageIndex: 0,
       }).pipe(Effect.forkChild);
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(reader.page).toHaveBeenCalledTimes(1)),
-      );
+      yield* page.entered;
+      expect(reader.page).toHaveBeenCalledTimes(1);
       reader.current.mockReturnValue(false);
       reading.resolve(reader.answered);
 
@@ -312,16 +323,16 @@ it.effect("stops waiting on a borrowed document read that never settles", () =>
       bytes: new Uint8Array([1, 2, 3, 4]),
     });
     const reading = Promise.withResolvers<Uint8Array | null>();
-    reader.bytes.mockImplementation(() => reading.promise);
+    const bytes = entering(reading.promise);
+    reader.bytes.mockImplementation(bytes.answer);
 
     const pending = yield* borrowedExcerptPage({
       readers: reader.readers,
       path,
       pageIndex: 0,
     }).pipe(Effect.forkChild);
-    yield* Effect.promise(() =>
-      vi.waitFor(() => expect(reader.bytes).toHaveBeenCalledTimes(1)),
-    );
+    yield* bytes.entered;
+    expect(reader.bytes).toHaveBeenCalledTimes(1);
     yield* Fiber.interrupt(pending);
 
     const exit = yield* Fiber.await(pending);
@@ -352,16 +363,16 @@ it.effect("stops waiting on a borrowed page read that never settles", () =>
       page: answered,
     });
     const reading = Promise.withResolvers<ExcerptCropPage | null>();
-    reader.page.mockImplementation(() => reading.promise);
+    const page = entering(reading.promise);
+    reader.page.mockImplementation(page.answer);
 
     const pending = yield* borrowedExcerptPage({
       readers: reader.readers,
       path,
       pageIndex: 0,
     }).pipe(Effect.forkChild);
-    yield* Effect.promise(() =>
-      vi.waitFor(() => expect(reader.page).toHaveBeenCalledTimes(1)),
-    );
+    yield* page.entered;
+    expect(reader.page).toHaveBeenCalledTimes(1);
     yield* Fiber.interrupt(pending);
     const exit = yield* Fiber.await(pending);
     expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(

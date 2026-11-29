@@ -1061,11 +1061,19 @@ it.effect("runs a color and delete on one Annotation one at a time", () =>
     const stack = yield* scopedStack;
     const colorAnswer = Promise.withResolvers<Response>();
     const deleteAnswer = Promise.withResolvers<Response>();
+    const colorSent = Promise.withResolvers<void>();
+    const deleteSent = Promise.withResolvers<void>();
     let writes = 0;
     const { service, requests } = yield* Effect.promise(() =>
       writable(stack, {
-        write: () =>
-          writes++ === 0 ? colorAnswer.promise : deleteAnswer.promise,
+        write: () => {
+          if (writes++ === 0) {
+            colorSent.resolve();
+            return colorAnswer.promise;
+          }
+          deleteSent.resolve();
+          return deleteAnswer.promise;
+        },
         item: () =>
           annotationItem(
             afterWrite("PUPR5FG5", { color: "#ff6666", version: 20 }),
@@ -1082,24 +1090,18 @@ it.effect("runs a color and delete on one Annotation one at a time", () =>
       service.deleteAnnotation("PUPR5FG5"),
       { startImmediately: true },
     );
-    yield* Effect.promise(() =>
-      vi.waitFor(() =>
-        expect(
-          requests
-            .slice(sent)
-            .filter(({ method }) => method === "PATCH" || method === "DELETE"),
-        ).toMatchObject([{ method: "PATCH" }]),
-      ),
-    );
+    yield* Effect.promise(() => colorSent.promise);
+    expect(
+      requests
+        .slice(sent)
+        .filter(({ method }) => method === "PATCH" || method === "DELETE"),
+    ).toMatchObject([{ method: "PATCH" }]);
 
     colorAnswer.resolve(writeAccepted());
-    yield* Effect.promise(() =>
-      vi.waitFor(() =>
-        expect(
-          requests.slice(sent).filter(({ method }) => method === "DELETE"),
-        ).toHaveLength(1),
-      ),
-    );
+    yield* Effect.promise(() => deleteSent.promise);
+    expect(
+      requests.slice(sent).filter(({ method }) => method === "DELETE"),
+    ).toHaveLength(1);
     deleteAnswer.resolve(writeAccepted());
 
     expect(yield* Fiber.join(color)).toEqual({ kind: "idle" });
@@ -1113,9 +1115,13 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const first = Promise.withResolvers<Response>();
+      const sending = Promise.withResolvers<void>();
       const { repository, service, requests } = yield* Effect.promise(() =>
         writable(stack, {
-          write: () => first.promise,
+          write: () => {
+            sending.resolve();
+            return first.promise;
+          },
           item: () =>
             annotationItem(
               afterWrite("PUPR5FG5", { color: "#ff6666", version: 20 }),
@@ -1132,13 +1138,10 @@ it.effect(
         service.patchComment("PUPR5FG5", "do not send"),
         { startImmediately: true },
       );
-      yield* Effect.promise(() =>
-        vi.waitFor(() =>
-          expect(
-            requests.slice(sent).filter(({ method }) => method === "PATCH"),
-          ).toHaveLength(1),
-        ),
-      );
+      yield* Effect.promise(() => sending.promise);
+      expect(
+        requests.slice(sent).filter(({ method }) => method === "PATCH"),
+      ).toHaveLength(1);
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
       first.resolve(writeAccepted());
 
