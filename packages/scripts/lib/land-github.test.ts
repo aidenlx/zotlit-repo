@@ -206,10 +206,17 @@ const workflow = (
     repo = REPO,
     status = "completed",
     branch = "feat/a",
-  }: { repo?: string; status?: string; branch?: string } = {},
+    conclusion = status === "completed" ? "success" : null,
+  }: {
+    repo?: string;
+    status?: string;
+    branch?: string;
+    conclusion?: string | null;
+  } = {},
 ) => ({
   id,
   status,
+  conclusion,
   html_url: `https://github.com/${REPO}/actions/runs/${id}`,
   head_branch: branch,
   head_repository: { full_name: repo },
@@ -344,6 +351,17 @@ describe("readCheck", () => {
       conclusion: "failure",
       url: `https://github.com/${REPO}/actions/runs/1/job/2`,
     });
+  });
+
+  it("fails a completed run whose own conclusion is not success, though the gate job of an earlier attempt passed", async () => {
+    expect(
+      await readCheck({
+        [RUNS]: { workflow_runs: [workflow(10, { conclusion: "cancelled" })] },
+        [`api repos/${REPO}/actions/runs/10/jobs`]: {
+          jobs: [shard(1, "success"), gate("success")],
+        },
+      }),
+    ).toMatchObject({ status: "completed", conclusion: "cancelled" });
   });
 
   it("names the check's own log when every shard passed", async () => {

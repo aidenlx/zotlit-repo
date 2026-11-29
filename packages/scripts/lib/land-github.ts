@@ -228,7 +228,8 @@ export function ghLandGitHub(
       return {
         id: gate.id,
         status: gate.status,
-        conclusion: gate.conclusion,
+        conclusion:
+          gate.conclusion === "success" ? workflow.conclusion : gate.conclusion,
         url: (failed ?? gate).html_url,
         ...(failed ? { failedJobId: failed.id } : {}),
         ...(longest?.started_at
@@ -277,6 +278,7 @@ interface GitHubJob {
 interface GitHubWorkflowRun {
   id: number;
   status: CiCheck["status"];
+  conclusion: CiCheck["conclusion"];
   html_url: string;
   head_branch: string | null;
   head_repository: { full_name: string } | null;
