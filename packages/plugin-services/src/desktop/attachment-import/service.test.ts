@@ -6,6 +6,8 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readdir,
+  readFile,
   realpath,
   rm,
   symlink,
@@ -13,21 +15,14 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect } from "vitest";
 
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 
 import type { AttachmentImportFixtureOptions } from "./__fixtures__.ts";
 import { attachmentImportFixture } from "./__fixtures__.ts";
-import { copyAttachments } from "./copy-attachments.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
-
-vi.mock("./copy-attachments.ts", () => ({
-  copyAttachments: vi.fn((items: readonly unknown[]) =>
-    Effect.succeed({ copied: items.length, skipped: 0, missing: 0 }),
-  ),
-}));
 
 const TEMP_FOLDS_CASE = (() => {
   const probe = mkdtempSync(join(tmpdir(), "zotlit-case-probe-"));
@@ -44,12 +39,15 @@ let storageDir: string;
 let cacheDir: string;
 let baseDir: string;
 let outsideDir: string;
+let vaultDir: string;
+let attachmentsDir: string;
 
 function makeService(options: Partial<AttachmentImportFixtureOptions> = {}) {
   return attachmentImportFixture({
     defaults: platformDefaults,
     dataDir,
     baseAttachmentPath: null,
+    basePath: vaultDir,
     ...options,
   });
 }
@@ -58,10 +56,21 @@ function makeFile(dir: string, name: string) {
   return Effect.promise(async () => {
     const path = join(dir, name);
     await mkdir(join(path, ".."), { recursive: true });
-    await writeFile(path, "bytes");
+    await writeFile(path, name);
     return path;
   });
 }
+
+const imported = Effect.promise(async () =>
+  Object.fromEntries(
+    await Promise.all(
+      (await readdir(attachmentsDir)).map(
+        async (name) =>
+          [name, await readFile(join(attachmentsDir, name), "utf8")] as const,
+      ),
+    ),
+  ),
+);
 
 const NOTHING = {
   copied: 0,
@@ -72,7 +81,6 @@ const NOTHING = {
 };
 
 beforeEach(async () => {
-  vi.clearAllMocks();
   dataDir = await realpath(
     await mkdtemp(join(tmpdir(), "zotlit-attachment-import-")),
   );
@@ -80,8 +88,12 @@ beforeEach(async () => {
   cacheDir = join(dataDir, "cache");
   baseDir = join(dataDir, "base");
   outsideDir = join(dataDir, "outside");
+  vaultDir = join(dataDir, "vault");
+  attachmentsDir = join(vaultDir, "Attachments");
   await Promise.all(
-    [storageDir, cacheDir, baseDir, outsideDir].map((dir) => mkdir(dir)),
+    [storageDir, cacheDir, baseDir, outsideDir, attachmentsDir].map((dir) =>
+      mkdir(dir, { recursive: true }),
+    ),
   );
 });
 
@@ -103,7 +115,7 @@ describe("AttachmentImport", () => {
         })(),
       ).toBe(`[ANNOT.png](file://${image})`);
       expect(yield* batch.flush).toEqual(NOTHING);
-      expect(copyAttachments).toHaveBeenCalledWith([]);
+      expect(yield* imported).toEqual({});
     }),
   );
 
@@ -122,7 +134,7 @@ describe("AttachmentImport", () => {
           })(),
         ).toBe(`[elsewhere.pdf](file://${outside})`);
         expect(yield* batch.flush).toEqual({ ...NOTHING, blocked: 1 });
-        expect(copyAttachments).toHaveBeenCalledWith([]);
+        expect(yield* imported).toEqual({});
       }),
   );
 
@@ -193,20 +205,11 @@ describe("AttachmentImport", () => {
         })();
 
         expect(yield* batch.flush).toEqual({ ...NOTHING, copied: 3 });
-        expect(copyAttachments).toHaveBeenCalledWith([
-          {
-            source: { kind: "path", path: stored },
-            dest: "/vault/Attachments/IMG-image.png",
-          },
-          {
-            source: { kind: "path", path: cached },
-            dest: "/vault/Attachments/ANNOT.png",
-          },
-          {
-            source: { kind: "handle", handle: expect.anything() },
-            dest: "/vault/Attachments/paper.pdf",
-          },
-        ]);
+        expect(yield* imported).toEqual({
+          "IMG-image.png": "IMG12345/image.png",
+          "ANNOT.png": "library/ANNOT.png",
+          "paper.pdf": "papers/paper.pdf",
+        });
       }),
   );
 
@@ -362,7 +365,9 @@ describe("AttachmentImport", () => {
 
         yield* batch.flush;
         expect(yield* batch.flush).toEqual(NOTHING);
-        expect(copyAttachments).toHaveBeenLastCalledWith([]);
+        expect(yield* imported).toEqual({
+          "IMG-image.png": "IMG12345/image.png",
+        });
       }),
   );
 
@@ -377,7 +382,7 @@ describe("AttachmentImport", () => {
           await mkdir(join(realDataDir, "storage", "IMG12345"), {
             recursive: true,
           });
-          await writeFile(stored, "bytes");
+          await writeFile(stored, "through the link");
           await symlink(realDataDir, linkedDataDir);
         });
 
@@ -396,12 +401,9 @@ describe("AttachmentImport", () => {
         })();
 
         expect(yield* batch.flush).toMatchObject({ copied: 1 });
-        expect(copyAttachments).toHaveBeenCalledWith([
-          {
-            source: { kind: "path", path: stored },
-            dest: "/vault/Attachments/IMG-image.png",
-          },
-        ]);
+        expect(yield* imported).toEqual({
+          "IMG-image.png": "through the link",
+        });
       }),
   );
 
@@ -416,7 +418,7 @@ describe("AttachmentImport", () => {
         vaultName: "IMG-image.png",
       });
       expect(yield* batch.flush).toEqual(NOTHING);
-      expect(copyAttachments).toHaveBeenCalledWith([]);
+      expect(yield* imported).toEqual({});
     }),
   );
 
@@ -427,6 +429,7 @@ describe("AttachmentImport", () => {
         const { service, vault } = yield* makeService({
           folderPath: "NewFolder",
         });
+        yield* Effect.promise(() => mkdir(join(vaultDir, "NewFolder")));
         const batch = yield* service.prepare("Notes/A.md");
         const stored = yield* makeFile(storageDir, "IMG12345/image.png");
 
@@ -438,7 +441,7 @@ describe("AttachmentImport", () => {
         expect(vault.folders.has("NewFolder")).toBe(false);
 
         link();
-        yield* batch.flush;
+        expect(yield* batch.flush).toMatchObject({ copied: 1 });
         expect(vault.folders.has("NewFolder")).toBe(true);
       }),
   );
@@ -464,7 +467,10 @@ describe("AttachmentImport", () => {
           _tag: "VaultFolderBlockedError",
           path: "Taken",
         });
-        expect(copyAttachments).not.toHaveBeenCalled();
+        expect(yield* Effect.promise(() => readdir(vaultDir))).toEqual([
+          "Attachments",
+        ]);
+        expect(yield* imported).toEqual({});
       }),
   );
 
@@ -480,14 +486,12 @@ describe("AttachmentImport", () => {
           source: batch.decide(stored, "storage"),
           vaultName: "../../../../etc/passwd",
         })();
-        yield* batch.flush;
+        expect(yield* batch.flush).toMatchObject({ copied: 1 });
 
-        expect(copyAttachments).toHaveBeenCalledTimes(1);
-        const [items] = vi.mocked(copyAttachments).mock.calls[0]!;
-        expect(items).toHaveLength(1);
-        const { dest } = items[0]!;
-        expect(dest.startsWith("/vault/Attachments/")).toBe(true);
-        expect(dest.slice("/vault/Attachments/".length)).not.toContain("/");
+        expect(Object.values(yield* imported)).toEqual(["IMG12345/evil.png"]);
+        expect(yield* Effect.promise(() => readdir(vaultDir))).toEqual([
+          "Attachments",
+        ]);
       }),
   );
 
@@ -504,12 +508,9 @@ describe("AttachmentImport", () => {
       link();
       link();
       expect(yield* batch.flush).toEqual({ ...NOTHING, copied: 1 });
-      expect(copyAttachments).toHaveBeenCalledWith([
-        {
-          source: { kind: "path", path: stored },
-          dest: "/vault/Attachments/IMG-image.png",
-        },
-      ]);
+      expect(yield* imported).toEqual({
+        "IMG-image.png": "IMG12345/image.png",
+      });
     }),
   );
 
@@ -526,7 +527,7 @@ describe("AttachmentImport", () => {
       yield* batch.discard;
 
       expect(yield* batch.flush).toEqual(NOTHING);
-      expect(copyAttachments).toHaveBeenCalledWith([]);
+      expect(yield* imported).toEqual({});
     }),
   );
 });

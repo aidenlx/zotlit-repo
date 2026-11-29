@@ -1,5 +1,12 @@
 import { Effect, PlatformError } from "effect";
-import { appendFile, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,12 +16,10 @@ import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/n
 import { ZOTERO_DB_READ_PARENT_DIRNAME } from "@zotlit/plugin-kernel/constants.ts";
 import { nodeFileSystemCall } from "@zotlit/plugin-kernel/errno.ts";
 
-import type { ReadParentPlan } from "./read-parent.ts";
-import { planReadParents } from "./read-parent.ts";
 import type { PreparedRead } from "./read-source.ts";
 import { prepareRead } from "./read-source.ts";
 
-vi.mock("./read-parent.ts", () => ({ planReadParents: vi.fn() }));
+const otherVolume = vi.hoisted(() => ({ path: "" }));
 const mkdirFault = vi.hoisted(() => ({ path: "" }));
 const statSignal = vi.hoisted(() => ({
   path: "",
@@ -26,6 +31,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return {
     ...actual,
     async stat(...args: Parameters<typeof actual.stat>) {
+      if (String(args[0]) === otherVolume.path) {
+        const stats = await actual.stat(args[0], { bigint: true });
+        return Object.assign(stats, { dev: stats.dev + 1n });
+      }
       if (String(args[0]) === statSignal.path) {
         statSignal.calls += 1;
         try {
@@ -39,7 +48,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-const planMock = vi.mocked(planReadParents);
 const journalMagic = Buffer.from([
   0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7,
 ]);
@@ -70,17 +78,23 @@ beforeEach(async () => {
       "node:fs/promises",
     );
   copyFile = realCopyFile;
+  otherVolume.path = "";
   mkdirFault.path = "";
   statSignal.path = "";
   statSignal.calls = 0;
   statSignal.run = (_call) => {};
   dir = await mkdtemp(join(tmpdir(), "zotlit-read-parent-place-"));
+  const temp = join(dir, "temp");
+  await mkdir(temp);
+  for (const name of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(name, temp);
   source = join(dir, "zotero.sqlite");
   using sqlite = new DatabaseSync(source);
   sqlite.exec("CREATE TABLE fixture (value TEXT NOT NULL)");
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
+  otherVolume.path = "";
   mkdirFault.path = "";
   statSignal.path = "";
   statSignal.calls = 0;
@@ -88,11 +102,8 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function plan(...parents: string[]): void {
-  planMock.mockReturnValue({
-    parents: parents as ReadParentPlan["parents"],
-    reason: "cross-volume",
-  });
+function onAnotherVolume(): void {
+  otherVolume.path = dirname(source);
 }
 
 function inspectPrepared<A>(
@@ -113,18 +124,22 @@ function runPrepared(preparation: ReturnType<typeof prepareRead>) {
 }
 
 describe("prepareRead placement", () => {
-  it("creates the snapshot inside the parent the plan prefers", async () => {
+  it("creates the snapshot beside a database on another volume", async () => {
     const diverted = join(dir, ZOTERO_DB_READ_PARENT_DIRNAME);
-    plan(diverted, tmpdir());
+    onAnotherVolume();
 
     await inspectPrepared(prepareRead("copy", source), (prepared) =>
       expect(dirname(dirname(prepared.path))).toBe(diverted),
     );
   });
 
-  it("names the snapshot dir with this process and the owner it is given", async () => {
-    plan(tmpdir());
+  it("creates the snapshot in the temp folder for a database on its volume", async () => {
+    await inspectPrepared(prepareRead("copy", source), (prepared) =>
+      expect(dirname(dirname(prepared.path))).toBe(tmpdir()),
+    );
+  });
 
+  it("names the snapshot dir with this process and the owner it is given", async () => {
     await inspectPrepared(
       prepareRead("copy", source, { owner: "0123456789ab" }),
       (prepared) =>
@@ -135,8 +150,7 @@ describe("prepareRead placement", () => {
   });
 
   it("propagates a failure that is not the parent's, leaving it untried", async () => {
-    const fallback = join(dir, "fallback");
-    plan(join(dir, ZOTERO_DB_READ_PARENT_DIRNAME), fallback);
+    onAnotherVolume();
     await rm(source);
 
     await expect(
@@ -145,12 +159,12 @@ describe("prepareRead placement", () => {
       _tag: "DbUnavailable",
       message: expect.stringContaining("ENOENT"),
     });
-    await expect(readdir(fallback)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readdir(tmpdir())).toEqual([]);
   });
 
   it("falls back when the preferred parent runs out of space mid-copy", async () => {
     const diverted = join(dir, ZOTERO_DB_READ_PARENT_DIRNAME);
-    plan(diverted, tmpdir());
+    onAnotherVolume();
     const real = copyFile;
     copyFile = async (from, to, mode) => {
       if (String(to).startsWith(diverted)) {
@@ -166,7 +180,7 @@ describe("prepareRead placement", () => {
 
   it("falls back to the next parent when the preferred one refuses writes", async () => {
     const preferred = join(dir, ZOTERO_DB_READ_PARENT_DIRNAME);
-    plan(preferred, tmpdir());
+    onAnotherVolume();
     mkdirFault.path = preferred;
 
     await inspectPrepared(prepareRead("copy", source), (prepared) =>
@@ -177,8 +191,7 @@ describe("prepareRead placement", () => {
 
 describe("prepareRead consistency guard", () => {
   it("rejects a stable snapshot that fails integrity validation and removes it", async () => {
-    const parent = join(dir, "snapshots");
-    plan(parent);
+    const parent = tmpdir();
     {
       using sqlite = new DatabaseSync(source, { defensive: false });
       sqlite.exec(`
@@ -208,7 +221,6 @@ describe("prepareRead consistency guard", () => {
       CREATE TABLE entries (value TEXT NOT NULL);
       INSERT INTO entries VALUES ('committed');
     `);
-    plan(tmpdir());
 
     const journal = await readFile(`${source}-journal`);
     expect(journal.byteLength).toBeGreaterThan(512);
@@ -224,7 +236,6 @@ describe("prepareRead consistency guard", () => {
   });
 
   it("retries when the acquired main file differs from the stable source", async () => {
-    plan(tmpdir());
     const real = copyFile;
     let corrupted = false;
     copyFile = async (from, to, mode) => {
@@ -255,7 +266,6 @@ describe("prepareRead consistency guard", () => {
       BEGIN IMMEDIATE;
       UPDATE entries SET value = 'uncommitted', padding = randomblob(4096);
     `);
-    plan(tmpdir());
     expect(
       (await readFile(`${source}-journal`)).subarray(
         0,
@@ -284,7 +294,6 @@ describe("prepareRead consistency guard", () => {
       CREATE TABLE entries (value TEXT NOT NULL);
       INSERT INTO entries VALUES ('committed');
     `);
-    plan(tmpdir());
     statSignal.path = `${source}-journal`;
     statSignal.run = (call) => {
       if (call === 2) {
@@ -313,7 +322,6 @@ describe("prepareRead consistency guard", () => {
       CREATE TABLE entries (value TEXT NOT NULL);
       INSERT INTO entries VALUES ('one');
     `);
-    plan(tmpdir());
     const real = copyFile;
     let commitInjected = false;
     copyFile = async (from, to, mode) => {
@@ -342,7 +350,6 @@ describe("prepareRead consistency guard", () => {
       PRAGMA wal_checkpoint(TRUNCATE);
       INSERT INTO entries VALUES ('one');
     `);
-    plan(tmpdir());
     const real = copyFile;
     let resetInjected = false;
     copyFile = async (from, to, mode) => {
@@ -374,7 +381,6 @@ describe("prepareRead consistency guard", () => {
       PRAGMA wal_checkpoint(TRUNCATE);
       INSERT INTO entries VALUES ('committed in WAL');
     `);
-    plan(tmpdir());
     const before = {
       main: await readFile(source),
       wal: await readFile(`${source}-wal`),

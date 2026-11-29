@@ -5,13 +5,13 @@ import { afterEach } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ObsidianOpenableAttachment } from "@zotlit/annotations/core/attachment-open/resolve.ts";
-import { openAttachments } from "@zotlit/annotations/desktop/attachment-open/open-attachments.ts";
 import type { LiteratureNoteAttachmentsHandle } from "@zotlit/annotations/obsidian/attachment-open/handle.ts";
 import { makeItem } from "@zotlit/db/item-fixture";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { DEFAULT_LITERATURE_NOTE_PROFILE } from "@zotlit/notes/obsidian/profile/settings.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import { Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -29,17 +29,10 @@ import { defaults } from "#__fixtures__/settings.ts";
 const literatureNoteAttachments =
   vi.fn<LiteratureNoteAttachmentsHandle["literatureNoteAttachments"]>();
 
-vi.mock(
-  "@zotlit/annotations/desktop/attachment-open/open-attachments.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/annotations/desktop/attachment-open/open-attachments.ts")
-    >()),
-    openAttachments: vi.fn(),
-  }),
-);
-
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  Notice.instances.length = 0;
+});
 let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
   await cleanup.disposeAsync();
@@ -228,7 +221,7 @@ describe("QuickSwitchModal PDF chord", () => {
   }
 
   it("resolves the Item's Attachments instead of its note on Shift+Enter", async () => {
-    const { deps, modal } = pdfDeps();
+    const { modal, open } = pdfDeps();
     const attachments = [openable("ATCH1")];
     literatureNoteAttachments.mockResolvedValue({
       attachments,
@@ -240,21 +233,22 @@ describe("QuickSwitchModal PDF chord", () => {
     } as KeyboardEvent);
 
     expect(literatureNoteAttachments).toHaveBeenCalledWith("PAPER234");
-    expect(openAttachments).toHaveBeenCalledExactlyOnceWith(attachments, {
-      reader: expect.anything(),
-      app: deps.app,
-    });
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      { kind: "attachment", attachmentKey: "ATCH1" },
+      false,
+    );
   });
 
   it("opens nothing, and shows no notice, when unload ends the lookup", async () => {
-    const { modal } = pdfDeps();
+    const { modal, open } = pdfDeps();
     literatureNoteAttachments.mockResolvedValue(undefined);
 
     await modal.onChooseSuggestion(searchHit("PAPER234"), {
       shiftKey: true,
     } as KeyboardEvent);
 
-    expect(openAttachments).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(Notice.instances).toEqual([]);
   });
 
   it("honors Mod+Shift+Enter's new-pane request, however many Attachments resolve", async () => {
@@ -271,8 +265,6 @@ describe("QuickSwitchModal PDF chord", () => {
       metaKey: true,
     } as KeyboardEvent);
 
-    const { reader } = vi.mocked(openAttachments).mock.calls[0]![1];
-    void reader.open(opened, false);
     expect(open).toHaveBeenCalledExactlyOnceWith(
       { kind: "attachment", attachmentKey: "ATCH1" },
       true,

@@ -22,10 +22,6 @@ import { stubbedReads } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { makeNotesHost } from "#__fixtures__/query-view/notes-host.ts";
 import { openTextFileView } from "#__fixtures__/query-view/open-text-view.ts";
 
-vi.mock("#desktop/annot-view/register.ts", () => ({
-  activateAnnotView: vi.fn(),
-}));
-
 let owned = new AsyncDisposableStack();
 afterEach(async () => {
   await owned.disposeAsync();

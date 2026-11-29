@@ -1,5 +1,6 @@
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
 import type { LiteratureNoteAttachmentsHandle } from "#obsidian/attachment-open/handle.ts";
+import { Effect } from "effect";
 import type {
   App,
   CachedMetadata,
@@ -10,7 +11,11 @@ import type {
 import { TFile } from "obsidian";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import {
+  Menu,
+  Notice,
+  SuggestModal,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -20,18 +25,13 @@ import {
   openGesture,
   pdfPickerReader,
 } from "./actions.ts";
-import { openAttachments } from "./open-attachments.ts";
 import type { TargetOpener } from "./open-target.ts";
 
 import { openOpener } from "#__fixtures__/attachment-open.ts";
 
-vi.mock("./open-attachments.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./open-attachments.ts")>()),
-  openAttachments: vi.fn(),
-}));
-
 beforeEach(() => {
-  vi.mocked(openAttachments).mockReset();
+  Menu.instances.length = 0;
+  Notice.instances.length = 0;
 });
 
 const OPENABLE_FIXTURE: ObsidianOpenableAttachment[] = [
@@ -40,6 +40,12 @@ const OPENABLE_FIXTURE: ObsidianOpenableAttachment[] = [
     label: "Doe 2024.pdf",
     openPath: "file:/data/storage/ATCH2345/Doe 2024.pdf",
     absolutePath: "/data/storage/ATCH2345/Doe 2024.pdf",
+  },
+  {
+    indexedKey: "ATCH6789",
+    label: "Doe 2024 (supplement).pdf",
+    openPath: "file:/data/storage/ATCH6789/Doe 2024 (supplement).pdf",
+    absolutePath: "/data/storage/ATCH6789/Doe 2024 (supplement).pdf",
   },
 ];
 
@@ -119,26 +125,34 @@ describe("open-pdf command", () => {
 
   it("opens the resolved Attachments through the Suggest modal picker once run", async () => {
     const file = new TFile();
+    using shown = vi.spyOn(SuggestModal.prototype, "open");
+    const open = vi.fn<TargetOpener["Service"]["open"]>(() =>
+      Effect.succeed({ kind: "reader" }),
+    );
 
     const app = appWith(file, { frontmatter: { "zotero-key": "ABCD2345" } });
-    const deps = lookupDeps(fixtureAttachments, { app });
+    const deps = lookupDeps(fixtureAttachments, { app, opener: { open } });
 
     const command = register(deps);
     expect(command.checkCallback?.(true)).toBe(true);
     command.checkCallback?.(false);
 
-    await vi.waitFor(() =>
-      expect(openAttachments).toHaveBeenCalledExactlyOnceWith(
-        OPENABLE_FIXTURE,
-        {
-          reader: expect.anything(),
-          app,
-        },
-      ),
+    await vi.waitFor(() => expect(shown).toHaveBeenCalledOnce());
+    const picker = shown.mock
+      .contexts[0] as SuggestModal<ObsidianOpenableAttachment>;
+    expect(picker.app).toBe(app);
+    expect(picker.getSuggestions("")).toEqual(OPENABLE_FIXTURE);
+    expect(Menu.instances).toEqual([]);
+    expect(open).not.toHaveBeenCalled();
+
+    picker.onChooseSuggestion(OPENABLE_FIXTURE[1]!, {} as KeyboardEvent);
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      { kind: "attachment", attachmentKey: "ATCH6789" },
+      false,
     );
   });
 
-  it("calls openAttachments with an empty list when nothing resolves, deferring the notice to the reader", async () => {
+  it("names the missing PDF when nothing resolves", async () => {
     const file = new TFile();
 
     const app = appWith(file, { frontmatter: { "zotero-key": "ZZZZ2345" } });
@@ -148,10 +162,9 @@ describe("open-pdf command", () => {
     command.checkCallback?.(false);
 
     await vi.waitFor(() =>
-      expect(openAttachments).toHaveBeenCalledExactlyOnceWith([], {
-        reader: expect.anything(),
-        app,
-      }),
+      expect(Notice.instances.map((notice) => notice.message)).toEqual([
+        m.notice_no_pdf_attachment(),
+      ]),
     );
   });
 });

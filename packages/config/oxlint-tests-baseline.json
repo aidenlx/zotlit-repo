@@ -9,15 +9,12 @@
     "zotlit-tests/no-source-text"
   ],
   "packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/query-views/src/obsidian/query-view/obsidian-private/metadata-type-manager.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/query-views/src/obsidian/query-view/obsidian-private/property-values.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/obsidian-kit/src/pointer-drag.test.ts": [
@@ -28,19 +25,15 @@
     "zotlit-tests/no-source-text"
   ],
   "packages/plugin-services/src/desktop/attachment-import/service.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/annotations/src/desktop/attachment-open/actions.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/annotations/src/desktop/attachment-open/menu.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/plugin-services/src/obsidian/chinese-segmenter/service.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/desktop/citation-popover/content.test.ts": [
@@ -86,7 +79,6 @@
     "zotlit-tests/no-source-text"
   ],
   "packages/zotero-reads/src/desktop/read-source.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/graph-citations/groups.test.ts": [
@@ -186,7 +178,6 @@
     "zotlit-tests/no-markup-assertion"
   ],
   "packages/annotations/src/obsidian/pdf-annotation-editor/selection.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion",
     "zotlit-tests/no-source-text"
   ],
@@ -231,9 +222,6 @@
     "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion"
   ],
-  "packages/library-view/src/desktop/welcome/settings-resources.test.ts": [
-    "zotlit-tests/no-internal-mock"
-  ],
   "packages/annotations/src/desktop/annot-view/AnnotView.test.ts": [
     "zotlit-tests/no-markup-assertion"
   ],
@@ -269,14 +257,12 @@
     "zotlit-tests/no-markup-assertion"
   ],
   "packages/query-views/src/desktop/query-view/table-notes.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/query-views/src/desktop/query-view/view.test.ts": [
     "zotlit-tests/no-markup-assertion"
   ],
   "packages/library-view/src/desktop/quick-switch/modal.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/desktop/references/References.test.ts": [
@@ -326,7 +312,6 @@
     "zotlit-tests/no-source-text"
   ],
   "apps/zotero/scripts/vite-fluent-plugin.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "apps/zotero/src/notify/freshness.test.ts": [

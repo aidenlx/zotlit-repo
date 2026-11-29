@@ -1,6 +1,7 @@
 import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
 import type { Settings } from "#obsidian/settings/service.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import type { FileSystem } from "effect";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { join } from "node:path";
 
@@ -47,6 +48,7 @@ export function layerAttachmentImportOver(options: {
   readonly pref: Pick<ZoteroPref["Service"], "current" | "changes">;
   readonly host: HostSources;
   readonly basePath: string;
+  readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
 }): Layer.Layer<AttachmentImport> {
   return layerAttachmentImport.pipe(
     Layer.provide(
@@ -59,7 +61,7 @@ export function layerAttachmentImportOver(options: {
         layerHost(options.host),
         layerTestObsidianEnv(),
         layerTestVaultDisk({ basePath: options.basePath }),
-        NodeFileSystem.layer,
+        options.fileSystem ?? NodeFileSystem.layer,
       ),
     ),
   );
@@ -71,6 +73,7 @@ export interface AttachmentImportFixtureOptions extends ZoteroLocation {
   readonly folderPath?: string | null;
   readonly basePath?: string;
   readonly storage?: MemoryDeviceStorage;
+  readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
 }
 
 export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
@@ -99,6 +102,7 @@ export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
           fileManager: new MemoryFileManager(),
         },
         basePath: options.basePath ?? "/vault",
+        ...(options.fileSystem ? { fileSystem: options.fileSystem } : {}),
       }),
     );
     return {

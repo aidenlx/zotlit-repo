@@ -1,22 +1,18 @@
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
+import { Effect } from "effect";
 import type { App, Menu as ObsidianMenu, MenuItem, Workspace } from "obsidian";
 import { TFile } from "obsidian";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { Menu, Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { MenuItem as MockMenuItem } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import { fileMenuHandler as handlerFor } from "@zotlit/plugin-services/__fixtures__/file-menu.ts";
 
 import type { AttachmentOpenDeps } from "./actions.ts";
 import { attachmentOpenFileMenu } from "./menu.ts";
-import { openAttachments } from "./open-attachments.ts";
 import type { TargetOpener } from "./open-target.ts";
-
-vi.mock("./open-attachments.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./open-attachments.ts")>()),
-  openAttachments: vi.fn(),
-}));
 
 let resolved: ObsidianOpenableAttachment[] = [];
 
@@ -60,7 +56,8 @@ function obsidianMenuItem(item: MockMenuItem): MenuItem {
 
 beforeEach(() => {
   resolved = [];
-  vi.mocked(openAttachments).mockReset();
+  Menu.instances.length = 0;
+  Notice.instances.length = 0;
 });
 
 function fileMenuHandler(
@@ -132,19 +129,25 @@ describe("Literature Note attachment-open file menu", () => {
       },
     ];
     resolved = openable;
+    const open = vi.fn<TargetOpener["Service"]["open"]>(() =>
+      Effect.succeed({ kind: "reader" }),
+    );
 
     const menu = new Menu();
-    fileMenuHandler()(obsidianMenu(menu), markdownFile(), "more-options");
+    fileMenuHandler({ opener: { open } })(
+      obsidianMenu(menu),
+      markdownFile(),
+      "more-options",
+    );
     menu.items[0]!.click();
 
     await vi.waitFor(() =>
-      expect(openAttachments).toHaveBeenCalledExactlyOnceWith(openable, {
-        reader: expect.anything(),
-        host: expect.anything(),
-        event: expect.anything(),
-        anchor: undefined,
-      }),
+      expect(open).toHaveBeenCalledExactlyOnceWith(
+        { kind: "attachment", attachmentKey: "ATCH1" },
+        false,
+      ),
     );
+    expect(Menu.instances).toEqual([menu]);
   });
 
   it("stays off a note that carries no item key", () => {
@@ -154,7 +157,7 @@ describe("Literature Note attachment-open file menu", () => {
     expect(menu.items).toHaveLength(0);
   });
 
-  it("calls openAttachments with an empty list when the note has no PDF Attachment", async () => {
+  it("names the missing PDF when the note has no PDF Attachment", async () => {
     resolved = [];
 
     const menu = new Menu();
@@ -162,20 +165,13 @@ describe("Literature Note attachment-open file menu", () => {
     menu.items[0]!.click();
 
     await vi.waitFor(() =>
-      expect(openAttachments).toHaveBeenCalledExactlyOnceWith([], {
-        reader: expect.anything(),
-        host: expect.anything(),
-        event: expect.anything(),
-        anchor: undefined,
-      }),
+      expect(Notice.instances.map((notice) => notice.message)).toEqual([
+        m.notice_no_pdf_attachment(),
+      ]),
     );
   });
 
   it("shows the picker at the button's own box for a keyboard click, after the async Attachment lookup", async () => {
-    const actual = await vi.importActual<
-      typeof import("./open-attachments.ts")
-    >("./open-attachments.ts");
-    vi.mocked(openAttachments).mockImplementation(actual.openAttachments);
     resolved = [
       {
         indexedKey: "ATCH1",
@@ -191,7 +187,6 @@ describe("Literature Note attachment-open file menu", () => {
       },
     ];
 
-    Menu.instances.length = 0;
     const menu = new Menu();
     fileMenuHandler()(obsidianMenu(menu), markdownFile(), "more-options");
 
