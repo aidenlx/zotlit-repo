@@ -94,7 +94,12 @@ export function annotationCssProblems(
   source: string,
 ): { line: number; reason: string }[] {
   const problems: { line: number; reason: string }[] = [];
-  postcss.parse(source).walkDecls((declaration) => {
+  const root = postcss.parse(source);
+  root.walkAtRules("apply", (rule) => {
+    for (const reason of classProblems(rule.params.split(whitespace)))
+      problems.push({ line: rule.source?.start?.line ?? 1, reason });
+  });
+  root.walkDecls((declaration) => {
     const property = declaration.prop.toLowerCase();
     const value = declaration.value.toLowerCase().trim();
     const add = (reason: string) =>

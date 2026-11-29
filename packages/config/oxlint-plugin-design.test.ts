@@ -40,6 +40,11 @@ tester.run("annotation-view", annotationDesign, {
       code: 'import "./invalid.css"',
       errors: Array.from({ length: 8 }, () => ({ messageId: "design" })),
     },
+    {
+      filename: join(import.meta.dirname, "__fixtures__/design/register.ts"),
+      code: 'import "./apply.css"',
+      errors: design,
+    },
   ].map((test) =>
     typeof test === "string" ? { code: test, errors: design } : test,
   ),
