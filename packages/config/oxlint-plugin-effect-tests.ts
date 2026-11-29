@@ -16,8 +16,10 @@ const isViTimer = (name: string) => /Timers|SystemTime/.test(name);
 const VI = new Set(["vi"]);
 const EXPECT = new Set(["expect"]);
 const VI_POLLS = new Set(["waitFor", "waitUntil"]);
-const POLL_FIXTURE = "/plugin-kernel/src/__fixtures__/eventually.ts";
-const FIXTURE_POLLS = new Set(["eventually", "until", "waitFor"]);
+const TEST_CLOCK = new Set(["TestClock"]);
+const DURATION = new Set(["Duration"]);
+const ZERO_DURATION =
+  /^\s*0+(?:\.0+)?\s*(?:(?:nano|micro|milli)s?|seconds?|minutes?|hours?|days?|weeks?)?\s*$/u;
 
 const EFFECT_NAMESPACE_MODULES = new Set(["effect"]);
 const EFFECT_MODULES = new Set([
@@ -74,14 +76,36 @@ function isEffectRun(callee: AstNode | undefined, names: RunNames): boolean {
   );
 }
 
+const TEST_MODULES = new Set(["vitest", "@effect/vitest"]);
+
+function collectTestNames(
+  node: AstNode & {
+    readonly source?: { readonly value?: unknown };
+    readonly specifiers?: readonly ImportSpecifier[];
+  },
+  names: Set<string>,
+): void {
+  if (!TEST_MODULES.has(node.source?.value as string)) return;
+  for (const specifier of node.specifiers ?? []) {
+    const imported = specifier.imported?.name ?? specifier.imported?.value;
+    if (
+      specifier.type === "ImportSpecifier" &&
+      typeof imported === "string" &&
+      TEST_FUNCTIONS.has(imported)
+    )
+      names.add(specifier.local.name);
+  }
+}
+
 function caseKind(
   callee: AstNode | undefined,
+  names: ReadonlySet<string> = TEST_FUNCTIONS,
 ): "plain" | "effect" | "live" | undefined {
   let node = callee;
   let kind: "plain" | "effect" | "live" = "plain";
   while (node) {
     if (node.type === "Identifier")
-      return TEST_FUNCTIONS.has(node.name as string) ? kind : undefined;
+      return names.has(node.name as string) ? kind : undefined;
     if (node.type === "MemberExpression") {
       const name = node.property?.name as string;
       if (name === "live") kind = "live";
@@ -93,10 +117,13 @@ function caseKind(
   return undefined;
 }
 
-function enclosingCase(node: AstNode): ReturnType<typeof caseKind> {
+function enclosingCase(
+  node: AstNode,
+  names?: ReadonlySet<string>,
+): ReturnType<typeof caseKind> {
   for (let child = node, parent = node.parent; parent;) {
     if (parent.type === "CallExpression" && parent.arguments?.includes(child)) {
-      const kind = caseKind(parent.callee);
+      const kind = caseKind(parent.callee, names);
       if (kind) return kind;
     }
     child = parent;
@@ -139,14 +166,44 @@ function isRealTimer(callee: AstNode | undefined): boolean {
   );
 }
 
-function isPoll(
-  callee: AstNode | undefined,
-  fixturePolls: ReadonlySet<string>,
-): boolean {
+function isZeroAdjust(node: AstNode): boolean {
+  if (!isMemberOf(node.callee, TEST_CLOCK, (name) => name === "adjust"))
+    return false;
+  const duration = node.arguments?.[0];
+  if (duration?.type === "Literal")
+    return (
+      duration.value === 0 ||
+      (typeof duration.value === "string" && ZERO_DURATION.test(duration.value))
+    );
+  return isMemberOf(duration, DURATION, (name) => name === "zero");
+}
+
+const VI_ADVANCES = new Set([
+  "advanceTimersByTime",
+  "advanceTimersByTimeAsync",
+]);
+
+function isEmptyBlock(node: unknown): boolean {
+  const block = node as { readonly type?: string; readonly body?: unknown[] };
+  return block?.type === "BlockStatement" && block.body?.length === 0;
+}
+
+function isFakeTimerFlush(node: AstNode): boolean {
+  const first = node.arguments?.[0];
+  if (isMemberOf(node.callee, VI, (name) => VI_ADVANCES.has(name)))
+    return first?.type === "Literal" && first.value === 0;
+  return (
+    isMemberOf(node.callee, VI, (name) => name === "waitFor") &&
+    (first?.type === "ArrowFunctionExpression" ||
+      first?.type === "FunctionExpression") &&
+    isEmptyBlock((first as { readonly body?: unknown }).body)
+  );
+}
+
+function isPoll(callee: AstNode | undefined): boolean {
   return (
     isMemberOf(callee, VI, (name) => VI_POLLS.has(name)) ||
-    isMemberOf(callee, EXPECT, (name) => name === "poll") ||
-    (callee?.type === "Identifier" && fixturePolls.has(callee.name as string))
+    isMemberOf(callee, EXPECT, (name) => name === "poll")
   );
 }
 
@@ -155,38 +212,34 @@ export const noRealTimerInEffectTest: Rule = {
     type: "problem",
     docs: {
       description:
-        "Require the TestClock for time and a signal for completion inside an it.effect case: no real timer, no vi.waitFor, vi.waitUntil or expect.poll, and no poll helper from the plugin-kernel eventually fixture.",
+        "Require the TestClock for time and a signal for completion inside an it.effect case: no real timer, no vi.waitFor, vi.waitUntil or expect.poll, and no zero TestClock.adjust, zero fake-timer advance or empty vi.waitFor in a test file.",
     },
     messages: {
       timer:
         "An it.effect case runs on the TestClock: sleep with Effect.sleep and advance with TestClock.adjust, or await a Queue or Deferred the code signals. Real external async belongs in it.live.",
       poll: "An it.effect case waits on a signal: take a Deferred, Queue, Latch or SubscriptionRef that the fake offers, then assert. Real external async belongs in it.live.",
+      timerFlush:
+        "A zero timer advance or an empty vi.waitFor flushes the scheduler instead of waiting for completion: await the promise or event the operation signals, or advance the fake timers past the deadline the code armed.",
+      flush:
+        "A zero TestClock.adjust flushes the scheduler instead of waiting for completion: take the Deferred, Queue, Latch or SubscriptionRef the operation signals, or advance the clock past the sleep the fake armed.",
     },
     schema: [],
   },
   create(context) {
-    const fixturePolls = new Set<string>();
+    const cases = new Set(TEST_FUNCTIONS);
     return {
       ImportDeclaration(node) {
-        if (node.importKind === "type") return;
-        const path = resolveSource(node.source.value, context.filename);
-        if (!path.endsWith(POLL_FIXTURE)) return;
-        for (const specifier of node.specifiers as readonly ImportSpecifier[]) {
-          const imported =
-            specifier.imported?.name ?? specifier.imported?.value;
-          if (
-            specifier.type === "ImportSpecifier" &&
-            typeof imported === "string" &&
-            FIXTURE_POLLS.has(imported)
-          )
-            fixturePolls.add(specifier.local.name);
-        }
+        collectTestNames(node, cases);
       },
       CallExpression(node) {
-        if (enclosingCase(node) !== "effect") return;
+        if (isZeroAdjust(node))
+          return context.report({ node, messageId: "flush" });
+        if (isFakeTimerFlush(node))
+          return context.report({ node, messageId: "timerFlush" });
+        if (enclosingCase(node, cases) !== "effect") return;
         if (isRealTimer(node.callee))
           context.report({ node, messageId: "timer" });
-        else if (isPoll(node.callee, fixturePolls))
+        else if (isPoll(node.callee))
           context.report({ node, messageId: "poll" });
       },
     };

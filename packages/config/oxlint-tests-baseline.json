@@ -380,8 +380,5 @@
   "skills/zotlit-query/evals/run.test.mjs": [
     "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
-  ],
-  "packages/citations/src/obsidian/citation-index/service.test.ts": [
-    "zotlit-effect-tests/no-real-timer-in-effect-test"
   ]
 }

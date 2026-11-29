@@ -69,10 +69,7 @@ tester.run("no-effect-run-in-test", noEffectRunInTest, {
 
 const timer = [{ messageId: "timer" }];
 const poll = [{ messageId: "poll" }];
-const kernelTest = join(
-  import.meta.dirname,
-  "../../../../packages/plugin-kernel/src/probe.test.ts",
-);
+const flush = [{ messageId: "flush" }];
 const appTest = join(import.meta.dirname, "probe.test.ts");
 
 tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
@@ -85,13 +82,11 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
     'it("shows", async () => { await vi.waitFor(() => expect(row).toBeDefined()); })',
     'it("shows", async () => { await expect.poll(() => rows.length).toBe(1); })',
     {
-      code: 'import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";\nit("shows", async () => { await waitFor(() => expect(row).toBeDefined()); })',
-      filename: appTest,
-    },
-    {
       code: 'import { waitFor } from "./wait.ts";\nit.effect("waits", () => Effect.promise(() => waitFor(check)))',
       filename: appTest,
     },
+    'it.effect("expires", () => Effect.gen(function* () { yield* TestClock.adjust("1 millis"); yield* TestClock.adjust(500); }))',
+    'it("expires", async () => { await vi.advanceTimersByTimeAsync(1); await vi.waitFor(() => expect(row).toBeDefined()); })',
   ],
   invalid: [
     {
@@ -131,19 +126,32 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
       errors: poll,
     },
     {
-      code: 'import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";\nit.effect("waits", () => eventually(() => expect(row).toBeDefined()))',
-      filename: appTest,
-      errors: poll,
+      code: 'import { it as effectIt } from "@effect/vitest";\neffectIt.effect("waits", () => Effect.promise(() => delay(50)))',
+      errors: timer,
     },
     {
-      code: 'import { until as settle } from "./__fixtures__/eventually.ts";\nit.effect("waits", () => settle(() => ready))',
-      filename: kernelTest,
-      errors: poll,
+      code: 'it.effect("flushes", () => Effect.gen(function* () { yield* TestClock.adjust("0 millis"); }))',
+      errors: flush,
     },
     {
-      code: 'import { waitFor } from "#__fixtures__/eventually.ts";\nit.effect("waits", () => Effect.promise(() => waitFor(check)))',
-      filename: kernelTest,
-      errors: poll,
+      code: 'it.effect("flushes", () => Effect.gen(function* () { yield* TestClock.adjust(0); }))',
+      errors: flush,
+    },
+    {
+      code: 'it("flushes", async () => { await vi.advanceTimersByTimeAsync(0); })',
+      errors: [{ messageId: "timerFlush" }],
+    },
+    {
+      code: 'it("flushes", async () => { vi.advanceTimersByTime(0); })',
+      errors: [{ messageId: "timerFlush" }],
+    },
+    {
+      code: 'it("flushes", async () => { await vi.waitFor(() => {}); })',
+      errors: [{ messageId: "timerFlush" }],
+    },
+    {
+      code: 'const settle = TestClock.adjust(Duration.zero);\nit.effect("flushes", () => settle)',
+      errors: flush,
     },
   ],
 });
