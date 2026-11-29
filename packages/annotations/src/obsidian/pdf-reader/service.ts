@@ -13,6 +13,7 @@ import type { AttachmentResolution } from "@zotlit/plugin-services/obsidian/atta
 
 import type { ViewStateHost } from "./viewer.ts";
 import {
+  embedsInReader,
   OBSIDIAN_PDF_VIEW_TYPE,
   registerViewerRouting,
   viewerOf,
@@ -85,14 +86,27 @@ export const layerZotlitPdfReader: Layer.Layer<
     yield* whileConnected(connection, connectionScopes, (api) =>
       Effect.andThen(
         attachments.warm,
-        Effect.acquireDisposable(
-          Effect.sync(() =>
-            registerViewerRouting(
-              WorkspaceLeaf.prototype as unknown as ViewStateHost,
-              { viewType: api.viewType, attachmentOf },
+        Effect.all([
+          Effect.acquireDisposable(
+            Effect.sync(() =>
+              registerViewerRouting(
+                WorkspaceLeaf.prototype as unknown as ViewStateHost,
+                { viewType: api.viewType, attachmentOf },
+              ),
             ),
           ),
-        ),
+          Effect.acquireRelease(
+            Effect.sync(() =>
+              api.routeEmbeds((file, subpath) =>
+                embedsInReader(
+                  subpath,
+                  bridge.runSync(attachments.resolveFile(file)),
+                ),
+              ),
+            ),
+            (stop) => Effect.sync(stop),
+          ),
+        ]),
       ),
     );
     return ZotlitPdfReader.of({

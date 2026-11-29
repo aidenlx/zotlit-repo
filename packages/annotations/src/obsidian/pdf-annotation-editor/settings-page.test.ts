@@ -51,6 +51,7 @@ function readerApi(major: number): ReaderApi {
     readerVersion: "2.0.0",
     addExtension: () => () => {},
     onClose: () => () => {},
+    routeEmbeds: () => () => {},
   });
 }
 

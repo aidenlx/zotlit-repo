@@ -15,7 +15,7 @@ The rule follows the research task: a Zotero attachment is the PDF a researcher 
 ## Consequences
 
 - "Open all PDFs" off now means: Zotero attachments open in ZotLit Reader in a tab or a window, and other PDFs open in Obsidian's PDF viewer. The setting description, the "Read PDFs in ZotLit Reader" page and the glossary say so.
-- Embeds, hover previews and canvas cards go through Obsidian's embed registry, not `setViewState`, so they still follow the setting alone.
+- Embeds, hover previews and canvas cards go through Obsidian's embed registry, not `setViewState`. ZotLit gives the Reader an embed route through the Reader API (`routeEmbeds`, version 1.4): while the setting is off, the Reader's embed creator shows the embeds that the route chooses and hands the rest to Obsidian's creator. The route uses the same viewer policy without the wait, so an embed that shows while the path index is still pending stays in Obsidian's embed.
 - The attachment answer comes from `AttachmentResolver.resolveFile`, the one place that maps a file to its path, prefers the Attachment an open names, and reports `openable`. While the path index is still pending, the policy waits for it for at most two seconds and then answers by what it has. ZotLit warms the index when the Reader connects, so the wait occurs only for an open in the first moments after start-up.
 - A request for any view type other than `pdf` passes the patch with no lookup and no wait.
 - While the Reader is incompatible and its takeover is on, ZotLit's fallback used to land in the Reader's view with no ZotLit tools, under a notice that names Obsidian's PDF view. The fallback now names Obsidian's view, so the notice is true.

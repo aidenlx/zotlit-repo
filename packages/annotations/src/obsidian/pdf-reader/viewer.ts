@@ -34,6 +34,19 @@ export function viewerOf(
     : "obsidian";
 }
 
+export function embedsInReader(
+  subpath: string,
+  attachment: AttachmentResolution,
+): boolean {
+  return (
+    viewerOf(true, {
+      kind: "file",
+      anchored: anchorIn(subpath) !== null,
+      attachment,
+    }) === "reader"
+  );
+}
+
 export function anchorIn(subpath: string): ParsedAnnotationSubpath | null {
   if (
     !(

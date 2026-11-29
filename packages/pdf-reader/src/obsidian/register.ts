@@ -6,7 +6,7 @@ import type {
   ReaderHost,
 } from "#/core/index.ts";
 import type { ObsidianHostContext } from "#/obsidian/layer.ts";
-import type { TakeoverState } from "#/obsidian/takeover.ts";
+import type { EmbedRoute, TakeoverState } from "#/obsidian/takeover.ts";
 import type { PaneType, Plugin, TFile, View } from "obsidian";
 
 import type { ReaderApi } from "@zotlit/reader-api";
@@ -46,6 +46,7 @@ export interface PdfReaderRegistration {
   readerOf(view: View | null | undefined): PdfReader | null;
   addExtension(extension: ReaderExtension<ObsidianHostContext>): () => void;
   onClose(listener: () => void): () => void;
+  routeEmbeds(route: EmbedRoute): () => void;
   readonly api: ReaderApi;
 }
 
@@ -130,6 +131,7 @@ export function registerPdfReader(
     readerOf: (view) => (ours(view) ? view.reader : null),
     addExtension: (extension) => layer.addExtension(extension),
     onClose: (listener) => layer.onClose(listener),
+    routeEmbeds: (route) => takeover.routeEmbeds(route),
   };
   return {
     ...registration,

@@ -15,6 +15,7 @@ import { raiseWindow } from "./reader-gestures.ts";
 import { READER_VIEW_TYPE } from "./reader-handle.ts";
 
 const EXCERPT_PDF = "attachments/excerpt-acceptance/excerpt-rendering.pdf";
+const READER_ONLY_PDF = "attachments/pdf-reader/chrome.pdf";
 
 interface Registries {
   readonly viewRegistry: { typeByExtension: Record<string, string> };
@@ -63,14 +64,37 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
     });
 
-    it("opens an Attachment in the reader from ZotLit and from the file explorer while Open all PDFs is off and on, and keeps PDFs in ZotLit Reader when ZotLit turns off with it on (E-18, forum topic 107)", async () => {
+    it("opens an Attachment in the reader from ZotLit, from the file explorer and in an embed while Open all PDFs is off and on, and keeps PDFs in ZotLit Reader when ZotLit turns off with it on (E-18, forum topic 107)", async () => {
       const routed = await obRun(
         run.vaultId,
-        async ({ app, zotlit, page }, { path, attachmentKey }) => {
+        async ({ app, zotlit, page }, { path, attachmentKey, otherPath }) => {
           await using cleanup = new AsyncDisposableStack();
           const services = () => zotlit.services;
           const registries = app as unknown as Registries;
           const coreEmbed = registries.embedRegistry.embedByExtension.pdf;
+          const embedOf = (target: string) => {
+            const creator = registries.embedRegistry.embedByExtension.pdf as (
+              context: object,
+              file: unknown,
+              subpath: string,
+            ) => object | null;
+            const shown = creator(
+              {
+                app,
+                containerEl: document.createElement("div"),
+                linktext: target,
+                sourcePath: "",
+                depth: 0,
+              },
+              app.vault.getFileByPath(target),
+              "",
+            );
+            return shown !== null && "kind" in shown ? "reader" : "obsidian";
+          };
+          const embeds = () => ({
+            attachment: embedOf(path),
+            other: embedOf(otherPath),
+          });
           page.annotationLinkTools(services).restoreLedger(cleanup);
           const { viewType } = page.reader;
           const detachAll = () => {
@@ -113,8 +137,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               opener: outcome.kind,
               openerView: opened?.view.getViewType() ?? null,
               readerReady: reader?.state.get().status ?? null,
-              coreEmbed:
-                registries.embedRegistry.embedByExtension.pdf === coreEmbed,
+              embeds: embeds(),
             };
           };
 
@@ -127,8 +150,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await page.reader.setTakeover(false);
           const offAgain = {
             mapped: registries.viewRegistry.typeByExtension.pdf ?? null,
-            coreEmbed:
-              registries.embedRegistry.embedByExtension.pdf === coreEmbed,
+            embeds: embeds(),
           };
           await page.reader.setTakeover(true);
 
@@ -159,6 +181,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         {
           path: annotationAttachment.path!,
           attachmentKey: annotationAttachment.key,
+          otherPath: READER_ONLY_PDF,
         },
         { timeoutMs: 120_000 },
       );
@@ -168,16 +191,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           opener: "reader",
           openerView: READER_VIEW_TYPE,
           readerReady: "ready",
-          coreEmbed: true,
+          embeds: { attachment: "reader", other: "obsidian" },
         },
         on: {
           explorer: READER_VIEW_TYPE,
           opener: "reader",
           openerView: READER_VIEW_TYPE,
           readerReady: "ready",
-          coreEmbed: false,
+          embeds: { attachment: "reader", other: "reader" },
         },
-        offAgain: { mapped: "pdf", coreEmbed: true },
+        offAgain: {
+          mapped: "pdf",
+          embeds: { attachment: "reader", other: "obsidian" },
+        },
         disabled: { mapped: READER_VIEW_TYPE, coreEmbed: false },
       });
     }, 180_000);

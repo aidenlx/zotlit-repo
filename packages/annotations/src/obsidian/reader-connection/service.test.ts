@@ -116,6 +116,7 @@ function fakeApi(viewType = "zotlit-pdf") {
         closeListeners.delete(listener);
       };
     },
+    routeEmbeds: () => () => {},
   };
   return {
     api,

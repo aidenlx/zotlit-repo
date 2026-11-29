@@ -50,6 +50,7 @@ const readerOver = Effect.fnUntraced(function* (prime: boolean) {
   let handlers: ConnectHandlers | null = null;
   const scope = yield* Scope.make();
   const rounds = yield* Queue.unbounded<string>();
+  const routes = new Set<Parameters<ReaderApi["routeEmbeds"]>[0]>();
   yield* Layer.build(
     layerZotlitPdfReader.pipe(
       Layer.provideMerge(
@@ -92,13 +93,19 @@ const readerOver = Effect.fnUntraced(function* (prime: boolean) {
       stubService<ReaderApi>("ReaderApi", {
         viewType: READER,
         onClose: () => () => {},
+        routeEmbeds: (route) => {
+          routes.add(route);
+          return () => {
+            routes.delete(route);
+          };
+        },
       }),
     );
     yield* Queue.take(rounds).pipe(
       Effect.repeat({ until: (status) => status === "connected" }),
     );
   });
-  return { connect, close: Scope.close(scope, Exit.void) };
+  return { connect, routes, close: Scope.close(scope, Exit.void) };
 });
 
 const shownAs = (file: string) =>
@@ -143,4 +150,23 @@ it.effect("stops choosing the view when its layer closes", () =>
 
     expect(yield* shownAs(ZOTERO_PDF)).toBe("pdf");
   }),
+);
+
+it.effect(
+  "shows an embed, hover preview or canvas card of a Zotero attachment in the reader while it is connected, and of another PDF in Obsidian's view",
+  () =>
+    Effect.gen(function* () {
+      const reader = yield* readerOver(true);
+      expect(reader.routes.size).toBe(0);
+
+      yield* reader.connect();
+      const [route] = reader.routes;
+
+      expect(route?.(fileAt(ZOTERO_PDF), "#page=2")).toBe(true);
+      expect(route?.(fileAt(OTHER_PDF), "")).toBe(false);
+      expect(route?.(fileAt(OTHER_PDF), "#zt-annotation=PUPR5FG5")).toBe(true);
+
+      yield* reader.close;
+      expect(reader.routes.size).toBe(0);
+    }),
 );

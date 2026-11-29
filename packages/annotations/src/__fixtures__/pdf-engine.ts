@@ -33,6 +33,7 @@ export function fakeReaderApi(
     readerOf: () => null,
     loadDocument: (source, options) => engine.load(source, options),
     onClose: () => () => {},
+    routeEmbeds: () => () => {},
   };
 }
 
