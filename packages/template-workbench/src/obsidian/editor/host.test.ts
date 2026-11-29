@@ -1,5 +1,6 @@
 import type { WorkbenchSuggesterRequest } from "#obsidian/workbench-ui/suggester.ts";
 // @vitest-environment happy-dom
+import { completionStatus } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Fiber } from "effect";
@@ -12,6 +13,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { createTemplateWorkbenchHost } from "./host.tsx";
 
+import { editorStates } from "#core/language/__fixtures__.ts";
 import { liquidTemplate } from "#core/language/index.ts";
 import {
   NO_MATCH_DATA,
@@ -88,6 +90,7 @@ describe("Template Workbench typing popup", () => {
     };
     input.style.overflow = "hidden";
     document.body.append(input);
+    const states = editorStates();
     const view = new EditorView({
       state: EditorState.create({
         doc: "{{ zt.",
@@ -101,6 +104,7 @@ describe("Template Workbench typing popup", () => {
             }),
             input,
           ),
+          states.extension,
         ],
       }),
       parent: input,
@@ -111,11 +115,9 @@ describe("Template Workbench typing popup", () => {
         selection: { anchor: 7 },
         userEvent: "input.type",
       });
-      const popup = await vi.waitFor(() => {
-        const found = document.body.querySelector(".cm-tooltip-autocomplete");
-        if (!found) throw new Error("no popup yet");
-        return found;
-      });
+      await states.when(view, (state) => completionStatus(state) === "active");
+      const popup = document.body.querySelector(".cm-tooltip-autocomplete")!;
+      expect(popup).not.toBeNull();
       expect(input.contains(popup)).toBe(false);
       expect(popup.textContent).toContain("Item title.");
       const destination = document.implementation.createHTMLDocument();

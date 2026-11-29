@@ -2,7 +2,7 @@ import type { WorkbenchDocumentKind } from "#core/document/index.ts";
 import { Effect, Queue } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { fakeHost, TEST_RUNTIME } from "./__fixtures__/test-host.tsx";
 import { createWorkbenchEditor } from "./editor.tsx";
@@ -26,6 +26,7 @@ import {
   showPreview,
 } from "./panel-layout.ts";
 
+import { whenAtom } from "#__fixtures__/atoms.ts";
 import { WorkbenchDocumentController } from "#core/document/controller.ts";
 import { DEFAULT_PROFILE_SOURCE } from "#core/render/default-profile.ts";
 import {
@@ -284,8 +285,10 @@ describe("the annotation result", () => {
     registry.update(model.choices, chooseAnnotation(SAMPLE_ANNOTATIONS[1]!.id));
     registry.set(model.scheduler.run, undefined);
     (await started(host)).answer({});
-    await vi.waitFor(() =>
-      expect(registry.get(model.scheduler.state).result).not.toBeNull(),
+    await whenAtom(
+      registry,
+      model.scheduler.state,
+      ({ result }) => result !== null,
     );
     expect(registry.get(model.annotationResult)).toBe(
       registry.get(model.scheduler.state).result,

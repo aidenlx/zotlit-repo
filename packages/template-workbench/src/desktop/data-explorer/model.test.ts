@@ -5,7 +5,6 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TemplateDataLoadResult } from "@zotlit/notes/desktop/template/data.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 
 import {
   setCollapsedSections,
@@ -179,7 +178,7 @@ describe("Explorer sample data", () => {
       read.mockReturnValue(pending.promise);
       using session = host.openSession();
       session.setTarget(real, "annotation", "ANNA2345");
-      await waitFor(() => expect(read).toHaveBeenCalledOnce());
+      await host.whenRead(1);
       session.setTarget(paper, "annotation", "example:note");
       await session.ready();
       if (outcome === "resolve")
@@ -262,7 +261,7 @@ describe("when the Explorer reads its data again", () => {
     await session.ready();
     expect(session.state().data?.title).toBe("Before");
     host.changeZotero();
-    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await host.whenRead(2);
     await session.ready();
     expect(read).toHaveBeenLastCalledWith(real.id, "note");
     expect(session.state()).toMatchObject({
@@ -273,20 +272,46 @@ describe("when the Explorer reads its data again", () => {
   });
 });
 
+it("signals each counted read only once it has happened", async () => {
+  const pending = Promise.withResolvers<TemplateDataLoadResult>();
+  read.mockReturnValue(pending.promise);
+  using session = host.openSession();
+  let second = false;
+  void host.whenRead(2).then(() => {
+    second = true;
+  });
+  session.setTarget(real, "note");
+  await host.whenRead(1);
+  expect(read).toHaveBeenCalledOnce();
+  expect(second).toBe(false);
+  session.refresh();
+  await host.whenRead(2);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(second).toBe(true);
+  await host.whenCancelled(1);
+  expect(host.cancelled).toEqual([real.id]);
+  pending.resolve({ kind: "data", data: { title: "Real paper" } });
+  await session.until(({ status }) => status === "ready");
+  await session.ready();
+  expect(session.state().data?.title).toBe("Real paper");
+});
+
 it("updates permitted snippet actions in open Explorers and stops watching after the last leaf closes", async () => {
   const first = host.openSession();
   const second = host.openSession();
   first.apply(setFilter("title"));
-  await waitFor(() => expect(first.state().engines).toEqual(["liquid"]));
-  await waitFor(() => expect(host.permissionSubscribers()).toBe(1));
+  expect(first.state().engines).toEqual(["liquid"]);
+  await host.whenPermissionSubscribers((count) => count === 1);
   host.setJavascriptEnabled(true);
-  await waitFor(() => expect(first.state().engines).toEqual(["liquid", "eta"]));
+  await first.until(({ engines }) => engines.length === 2);
+  expect(first.state().engines).toEqual(["liquid", "eta"]);
   expect(second.state().engines).toEqual(["liquid", "eta"]);
   expect(first.state().navigation.filterQuery).toBe("title");
   expect(second.state().navigation.filterQuery).toBe("");
   first[Symbol.dispose]();
   host.setJavascriptEnabled(false);
-  await waitFor(() => expect(second.state().engines).toEqual(["liquid"]));
+  await second.until(({ engines }) => engines.length === 1);
+  expect(second.state().engines).toEqual(["liquid"]);
   second[Symbol.dispose]();
-  await waitFor(() => expect(host.permissionSubscribers()).toBe(0));
+  await host.whenPermissionSubscribers((count) => count === 0);
 });

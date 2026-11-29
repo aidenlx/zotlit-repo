@@ -33,8 +33,10 @@ it.each([
   "renders identical %s text with its own source path",
   async (surface, sourcePath) => {
     const markdown = "Identical note and highlight";
+    const rendered = Promise.withResolvers<void>();
     renderer.render.mockImplementation(async (_app, text, target) => {
       target.textContent = text;
+      rendered.resolve();
     });
     const container = document.createElement("div");
     document.body.append(container);
@@ -64,11 +66,8 @@ it.each([
         container,
       );
     });
-    await vi.waitFor(() =>
-      expect(
-        container.querySelector("[data-zotlit-preview-pending]"),
-      ).toBeNull(),
-    );
+    await act(() => rendered.promise);
+    expect(container.querySelector("[data-zotlit-preview-pending]")).toBeNull();
     expect(renderer.render).toHaveBeenCalledWith(
       expect.anything(),
       markdown,
@@ -82,6 +81,7 @@ it.each([
 it("keeps managed Markdown free of extra borders and unloads children when replaced or closed", async () => {
   const unloaded = vi.fn();
   const calls: string[] = [];
+  let rendered = Promise.withResolvers<void>();
   class RenderChild extends Component {
     override onunload() {
       unloaded();
@@ -101,6 +101,7 @@ it("keeps managed Markdown free of extra borders and unloads children when repla
         paragraph.textContent = line;
         target.append(paragraph);
       }
+      rendered.resolve();
     },
   );
   const container = document.createElement("div");
@@ -117,12 +118,9 @@ it("keeps managed Markdown free of extra borders and unloads children when repla
       container,
     );
   });
-  await vi.waitFor(() =>
-    expect(container.textContent).toBe("OutsideManaged textAfter"),
-  );
-  await vi.waitFor(() =>
-    expect(container.querySelector("[data-zotlit-preview-pending]")).toBeNull(),
-  );
+  await act(() => rendered.promise);
+  expect(container.textContent).toBe("OutsideManaged textAfter");
+  expect(container.querySelector("[data-zotlit-preview-pending]")).toBeNull();
   expect(
     [...container.querySelectorAll("p")].map((element) => element.className),
   ).toEqual(["", "", ""]);
@@ -130,6 +128,7 @@ it("keeps managed Markdown free of extra borders and unloads children when repla
   expect(container.textContent).toBe("OutsideManaged textAfter");
   expect(container.querySelector("p")?.className).toBe("");
   const firstChildren = calls.length;
+  rendered = Promise.withResolvers<void>();
   await act(async () => {
     render(
       h(PreviewMarkdown, {
@@ -140,7 +139,8 @@ it("keeps managed Markdown free of extra borders and unloads children when repla
       container,
     );
   });
-  await vi.waitFor(() => expect(container.textContent).toBe("Replacement"));
+  await act(() => rendered.promise);
+  expect(container.textContent).toBe("Replacement");
   expect(unloaded).toHaveBeenCalledTimes(firstChildren);
   await act(async () => {
     render(null, container);
@@ -195,12 +195,14 @@ it("shows a placeholder instead of a blank sheet when there is nothing to previe
 });
 
 it("shows the placeholder when the source renders to nothing, as an empty Managed Region does", async () => {
+  const rendered = Promise.withResolvers<void>();
   renderer.render.mockImplementation(
     async (
       ...args: Parameters<typeof import("obsidian").MarkdownRenderer.render>
     ) => {
       const [, , target] = args;
       target.append(document.createElement("p"));
+      rendered.resolve();
     },
   );
   const container = document.createElement("div");
@@ -215,9 +217,8 @@ it("shows the placeholder when the source renders to nothing, as an empty Manage
       container,
     );
   });
-  await vi.waitFor(() =>
-    expect(container.textContent).toContain("No content to preview"),
-  );
+  await act(() => rendered.promise);
+  expect(container.textContent).toContain("No content to preview");
   expect(
     container.querySelector<HTMLElement>("[data-zotlit-preview-pending]"),
   ).toBeNull();

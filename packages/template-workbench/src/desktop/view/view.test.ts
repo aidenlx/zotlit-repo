@@ -6,7 +6,6 @@ import { it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Queue } from "effect";
 import { Stream } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import { TestClock } from "effect/testing";
 import type { App, ViewState, WorkspaceLeaf } from "obsidian";
 import { SuggestModal, TFile } from "obsidian";
 import { act } from "preact/test-utils";
@@ -52,6 +51,7 @@ import {
   unpackedPartialNotices,
 } from "./view.tsx";
 
+import { whenAtom } from "#__fixtures__/atoms.ts";
 import {
   chooseSample,
   makeWorkbenchHost,
@@ -542,6 +542,20 @@ describe("TemplateWorkbenchView", () => {
     }),
   );
 
+  it.effect("signals closing before the close waits for running work", () =>
+    Effect.gen(function* () {
+      const h = yield* originHarness();
+      let closingSeen = false;
+      const seen = h.view.closing.then(() => {
+        closingSeen = true;
+      });
+      expect(closingSeen).toBe(false);
+      yield* Effect.promise(() => h.view.close());
+      yield* Effect.promise(() => seen);
+      expect(closingSeen).toBe(true);
+    }),
+  );
+
   it.effect("waits for the note's write when the leaf closes during it", () =>
     Effect.gen(function* () {
       const h = yield* originHarness();
@@ -556,14 +570,16 @@ describe("TemplateWorkbenchView", () => {
       });
       yield* writing.entered;
       expect(h.updateNote).toHaveBeenCalledOnce();
-      let closed = false;
+      const order: string[] = [];
+      void write.promise.then(() => order.push("written"));
       const closing = h.view.close().then(() => {
-        closed = true;
+        order.push("closed");
       });
-      yield* TestClock.adjust("10 millis");
-      expect(closed).toBe(false);
+      yield* Effect.promise(() => h.view.closing);
+      expect(order).toEqual([]);
       write.resolve({ bodyUpdated: true, duplicateRegionCount: 0 });
       yield* Effect.promise(() => closing);
+      expect(order).toEqual(["written", "closed"]);
       yield* Fiber.await(updating);
     }),
   );
@@ -584,14 +600,16 @@ describe("TemplateWorkbenchView", () => {
         );
         yield* saving.entered;
         expect(save).toHaveBeenCalledOnce();
-        let closed = false;
+        const order: string[] = [];
+        void saved.promise.then(() => order.push("saved"));
         const closing = h.view.close().then(() => {
-          closed = true;
+          order.push("closed");
         });
-        yield* TestClock.adjust("10 millis");
-        expect(closed).toBe(false);
+        yield* Effect.promise(() => h.view.closing);
+        expect(order).toEqual([]);
         saved.resolve();
         yield* Effect.promise(() => closing);
+        expect(order).toEqual(["saved", "closed"]);
         expect(Exit.isSuccess(yield* Fiber.await(updating))).toBe(false);
         expect(h.updateNote).not.toHaveBeenCalled();
       }),
@@ -741,8 +759,10 @@ describe("TemplateWorkbenchView", () => {
       const attempt = renderState(view).attempt;
       await act(async () => {
         runRender(view);
-        await vi.waitFor(() =>
-          expect(renderState(view).attempt).toBeGreaterThan(attempt),
+        await whenAtom(
+          view.registry,
+          view.workbench.scheduler.state,
+          (state) => state.attempt > attempt,
         );
       });
     };
@@ -823,8 +843,10 @@ describe("TemplateWorkbenchView", () => {
     const attempt = renderState(view).attempt;
     await act(async () => {
       runRender(view);
-      await vi.waitFor(() =>
-        expect(renderState(view).attempt).toBeGreaterThan(attempt),
+      await whenAtom(
+        view.registry,
+        view.workbench.scheduler.state,
+        (state) => state.attempt > attempt,
       );
     });
     expect(view.contentEl.textContent).toContain(
@@ -864,8 +886,10 @@ describe("TemplateWorkbenchView", () => {
     const attempt = renderState(view).attempt;
     await act(async () => {
       runRender(view);
-      await vi.waitFor(() =>
-        expect(renderState(view).attempt).toBeGreaterThan(attempt),
+      await whenAtom(
+        view.registry,
+        view.workbench.scheduler.state,
+        (state) => state.attempt > attempt,
       );
     });
     expect(view.contentEl.textContent).not.toContain(
@@ -1428,8 +1452,10 @@ An annotation.
     )!;
     await act(async () => {
       customize.click();
-      await vi.waitFor(() =>
-        expect(view.registry.get(view.model.customization)).toBe("failed"),
+      await whenAtom(
+        view.registry,
+        view.model.customization,
+        (customization) => customization === "failed",
       );
     });
     expect(view.contentEl.querySelectorAll('[role="alert"]')).toHaveLength(1);
@@ -3056,9 +3082,8 @@ An annotation.
     });
     const menu = rightClick(editor);
     expect(menu?.items.map((item) => item.title)).toEqual(MENU_TITLES);
-    await act(async () => {
+    await act(() => {
       menu!.items.at(-1)!.click();
-      await Promise.resolve();
     });
   }
 
@@ -3188,11 +3213,12 @@ An annotation.
   it("keeps a changed template rather than writing the call", async () => {
     await using cleanup = new AsyncDisposableStack();
     const prompt = Promise.withResolvers<string | null>();
+    const answered = Promise.withResolvers<void>();
     vi.mocked(createSharedPartialEffect).mockReturnValueOnce(
       Effect.promise((signal) => {
         signal.throwIfAborted();
         return prompt.promise;
-      }),
+      }).pipe(Effect.ensuring(Effect.sync(answered.resolve))),
     );
     const { view, editor } = await openProfile("liquid");
     cleanup.defer(() => act(async () => view.close()));
@@ -3201,9 +3227,8 @@ An annotation.
       editor.focus();
       editor.dispatch({ selection: { anchor: 0, head: SELECTION.length } });
     });
-    await act(async () => {
+    await act(() => {
       rightClick(editor)!.items.at(-1)!.click();
-      await Promise.resolve();
     });
 
     await act(() => {
@@ -3214,8 +3239,7 @@ An annotation.
     });
     await act(async () => {
       prompt.resolve("authors");
-      await prompt.promise;
-      await Promise.resolve();
+      await answered.promise;
     });
 
     expect(view.getViewData()).toBe(
@@ -3244,13 +3268,14 @@ An annotation.
 
     const menu = rightClick(editor);
     expect(menu?.items.map((item) => item.title)).toEqual(MENU_TITLES);
-    await act(async () => {
+    await act(() => {
       menu!.items[0]!.click();
-      await Promise.resolve();
     });
 
     expect(writeText).toHaveBeenCalledExactlyOnceWith(SELECTION);
-    expect(view.getViewData()).toBe(EXTRACT_SOURCE.replace(SELECTION, ""));
+    await vi.waitFor(() =>
+      expect(view.getViewData()).toBe(EXTRACT_SOURCE.replace(SELECTION, "")),
+    );
     expect(createSharedPartialEffect).not.toHaveBeenCalled();
   });
 
@@ -3843,8 +3868,10 @@ describe("the side panels of the Template Workbench View", () => {
     const attempt = renderState(view).attempt;
     await act(async () => {
       run.click();
-      await vi.waitFor(() =>
-        expect(renderState(view).attempt).toBeGreaterThan(attempt),
+      await whenAtom(
+        view.registry,
+        view.workbench.scheduler.state,
+        (state) => state.attempt > attempt,
       );
     });
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
@@ -3910,12 +3937,24 @@ describe("the Fields panel of the Template Workbench View", () => {
           button.getAttribute("aria-label") ===
           m.template_data_explorer_back_to_note_root(),
       );
-    await vi.waitFor(() =>
-      expect(fields(view)?.textContent).toContain(paper.item.title),
+    await act(() =>
+      whenAtom(
+        view.registry,
+        view.fields.state,
+        (state) => state.status === "ready" && state.root === "note",
+      ),
     );
+    expect(fields(view)?.textContent).toContain(paper.item.title);
     expect(back()).toBeUndefined();
     await act(async () => view.change.setRoot("annotation"));
-    await vi.waitFor(() => expect(back()).toBeDefined());
+    await act(() =>
+      whenAtom(
+        view.registry,
+        view.fields.state,
+        (state) => state.status === "ready" && state.root === "annotation",
+      ),
+    );
+    expect(back()).toBeDefined();
     await act(async () => back()!.click());
     expect(back()).toBeUndefined();
     expect(viewState(view).root).toBe("annotation");
@@ -3937,9 +3976,14 @@ describe("the Fields panel of the Template Workbench View", () => {
     await act(async () => openFields(view));
     await act(async () => chooseSample(view, SAMPLE_ITEMS[1]!));
     await act(async () => view.change.setRoot("annotation"));
-    await vi.waitFor(() =>
-      expect(fields(view)?.textContent).toContain("CNPAN26A"),
+    await act(() =>
+      whenAtom(
+        view.registry,
+        view.fields.state,
+        (state) => state.status === "ready" && state.root === "annotation",
+      ),
     );
+    expect(fields(view)?.textContent).toContain("CNPAN26A");
     const { current } = view.registry.get(view.workbench.examples);
     await act(async () =>
       view.registry.update(view.workbench.choices, (picks) => ({
@@ -3947,9 +3991,15 @@ describe("the Fields panel of the Template Workbench View", () => {
         annotationId: current[1]!.id,
       })),
     );
-    await vi.waitFor(() =>
-      expect(fields(view)?.textContent).toContain("CNPVL26A"),
+    await act(() =>
+      whenAtom(
+        view.registry,
+        view.fields.state,
+        (state) =>
+          state.status === "ready" && state.annotationId === current[1]!.id,
+      ),
     );
+    expect(fields(view)?.textContent).toContain("CNPVL26A");
     expect(fields(view)?.textContent).not.toContain("CNPAN26A");
     await act(async () => view.close());
   });
@@ -3975,7 +4025,14 @@ describe("the Fields panel of the Template Workbench View", () => {
       }));
       chooseSample(view, SAMPLE_ITEMS[0]!);
     });
-    await vi.waitFor(() => expect(data()!["citations"]).toHaveLength(1));
+    await whenAtom(
+      view.registry,
+      view.fields.state,
+      (state) =>
+        Array.isArray(state.data?.["citations"]) &&
+        state.data["citations"].length === 1,
+    );
+    expect(data()!["citations"]).toHaveLength(1);
     expect(data()).toMatchObject({ variant: "alt" });
     await act(async () => view.close());
   });
@@ -3986,12 +4043,15 @@ describe("the Fields panel of the Template Workbench View", () => {
     await act(async () =>
       setViewItem(view, { id: "sample:missing", title: null }),
     );
-    await vi.waitFor(() =>
-      expect(view.registry.get(view.fields.state)).toMatchObject({
-        status: "error",
-        error: m.workbench_example_missing_item(),
-      }),
+    await whenAtom(
+      view.registry,
+      view.fields.state,
+      (state) => state.status === "error",
     );
+    expect(view.registry.get(view.fields.state)).toMatchObject({
+      status: "error",
+      error: m.workbench_example_missing_item(),
+    });
     await act(async () => view.close());
   });
 
@@ -4020,16 +4080,28 @@ describe("the Fields panel of the Template Workbench View", () => {
             button.getAttribute("aria-label") ===
             m.template_data_explorer_back_to_note_root(),
         );
-      await vi.waitFor(() => expect(back()).toBeDefined());
+      await act(() =>
+        whenAtom(
+          view.registry,
+          view.fields.state,
+          (state) => state.status === "ready" && state.root === "annotation",
+        ),
+      );
+      expect(back()).toBeDefined();
       const exportEntry = () => {
         const menu = new Menu();
         view.onPaneMenu(menu as never, "more-options");
         return menuEntries(menu).find((item) => item.icon === "file-json");
       };
-      await vi.waitFor(() =>
-        expect(exportEntry()?.title).toBe(
+      await whenAtom(
+        view.registry,
+        view.workbench.examples,
+        () =>
+          view.templateDataExportLabel() ===
           m.template_data_explorer_export_selected_paper(),
-        ),
+      );
+      expect(exportEntry()?.title).toBe(
+        m.template_data_explorer_export_selected_paper(),
       );
       await act(async () => back()!.click());
       expect(viewState(view).root).toBe("annotation");

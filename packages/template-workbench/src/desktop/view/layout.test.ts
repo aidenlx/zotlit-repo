@@ -67,8 +67,7 @@ function setup() {
     return view;
   };
   const moveLeafToPopout = vi.fn((moved: WorkspaceLeaf) =>
-    Effect.gen(function* () {
-      yield* Effect.yieldNow;
+    Effect.sync(() => {
       (moved as unknown as { moveTo(next: Container): void }).moveTo(
         container(),
       );

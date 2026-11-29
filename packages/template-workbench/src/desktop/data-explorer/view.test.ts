@@ -13,7 +13,6 @@ import type { TemplateDataLoadResult } from "@zotlit/notes/desktop/template/data
 // @vitest-environment happy-dom
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import type { ItemView as MockItemView } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -106,6 +105,7 @@ it("shows its own Item, offers no field insertion, and stops its Zotero reads on
     await act(async () =>
       view.setState({ itemIndexedKey: "PAPER001" }, { history: false }),
     );
+    await explorerHost.whenRead(1);
     await vi.waitFor(() =>
       expect(view.contentEl.textContent).toContain("Native paper"),
     );
@@ -120,15 +120,14 @@ it("shows its own Item, offers no field insertion, and stops its Zotero reads on
     ).toBe(false);
     const reads = read.mock.calls.length;
     await act(async () => explorerHost.changeZotero());
-    await act(() =>
-      waitFor(() => expect(read).toHaveBeenCalledTimes(reads + 1)),
-    );
+    await act(() => explorerHost.whenRead(reads + 1));
+    expect(read).toHaveBeenCalledTimes(reads + 1);
     expect(read).toHaveBeenLastCalledWith("PAPER001", "note");
   } finally {
     await act(async () => view.close());
     view.contentEl.remove();
   }
-  await waitFor(() => expect(explorerHost.zoteroSubscribers()).toBe(0));
+  await explorerHost.whenZoteroSubscribers((count) => count === 0);
 });
 
 it("restores independent Explorer navigation after delayed data and keeps search out of workspace saves", async () => {
@@ -235,18 +234,12 @@ it("closes an open Item chooser when a newer choice starts", async () => {
   const { app, leaf } = host();
   const chooserOpened = Promise.withResolvers<void>();
   const answer = Deferred.makeUnsafe<WorkbenchItemChoice | null>();
-  let chooserClosed = false;
+  const chooserClosed = Promise.withResolvers<void>();
   vi.mocked(workbenchItemChoice).mockReturnValueOnce(
     Effect.suspend(() => {
       chooserOpened.resolve();
       return Deferred.await(answer);
-    }).pipe(
-      Effect.onInterrupt(() =>
-        Effect.sync(() => {
-          chooserClosed = true;
-        }),
-      ),
-    ),
+    }).pipe(Effect.onInterrupt(() => Effect.sync(chooserClosed.resolve))),
   );
   const searchDismissed = Promise.withResolvers<void>();
   vi.mocked(workbenchItemSearch).mockReturnValueOnce(
@@ -271,5 +264,5 @@ it("closes an open Item chooser when a newer choice starts", async () => {
   )!;
   await act(async () => search.click());
   await searchDismissed.promise;
-  await vi.waitFor(() => expect(chooserClosed).toBe(true));
+  await chooserClosed.promise;
 });

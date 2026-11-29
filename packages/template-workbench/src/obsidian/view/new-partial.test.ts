@@ -75,9 +75,17 @@ const createSharedPartial = (
   options: CreateSharedPartialOptions = {},
 ) => partialFlow(app, template, options).result;
 
+let opened = Promise.withResolvers<Modal>();
+const openModal = Object.getOwnPropertyDescriptor(Modal.prototype, "open")!
+  .value as (this: Modal) => void;
+vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
+  openModal.call(this);
+  opened.resolve(this);
+});
+
 async function prompt(): Promise<Modal> {
-  await vi.waitFor(() => expect(Modal.instances).toHaveLength(1));
-  const modal = Modal.instances[0]!;
+  const modal = await opened.promise;
+  expect(Modal.instances).toEqual([modal]);
   modal.onOpen();
   return modal;
 }
@@ -98,6 +106,7 @@ function button(modal: Modal, text: string): ButtonComponent {
 
 beforeEach(() => {
   Modal.instances.length = 0;
+  opened = Promise.withResolvers<Modal>();
   vi.mocked(openTemplateWorkbench).mockClear();
 });
 
@@ -144,6 +153,7 @@ it.each([
 
   modal.onClose();
   await expect(flow).resolves.toBeNull();
+  expect(template.createPartial).not.toHaveBeenCalled();
 });
 
 it("leaves the workspace alone when the caller opens nothing", async () => {
@@ -181,7 +191,7 @@ it("closes the name prompt when its Workbench closes", async () => {
   const flow = partialFlow(app, template);
   const modal = await prompt();
   await flow.close();
-  await vi.waitFor(() => expect(modal.isOpen).toBe(false));
+  expect(modal.isOpen).toBe(false);
   expect(template.createPartial).not.toHaveBeenCalled();
   expect(Exit.hasInterrupts(await flow.exit)).toBe(true);
 });

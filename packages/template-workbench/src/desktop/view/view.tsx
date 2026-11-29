@@ -391,6 +391,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   );
   #unsubscribe: (() => void) | null = null;
   #closed = false;
+  readonly #closing = Promise.withResolvers<void>();
   #loads = 0;
   #partialChoiceFile: string | null = null;
   get #defaultDraft(): boolean {
@@ -1605,8 +1606,13 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
       this.#unsubscribe = null;
       this.#release?.();
       this.#release = null;
+      this.#closing.resolve();
       await stopped;
     }
+  }
+
+  get closing(): Promise<void> {
+    return this.#closing.promise;
   }
 
   templateDataTarget(): TemplateDataExportTarget | null {

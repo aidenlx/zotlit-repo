@@ -9,7 +9,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { documentFocus } from "./__fixtures__.ts";
+import { documentFocus, editorStates } from "./__fixtures__.ts";
 import type { FieldPopupKeys } from "./field-popup.ts";
 import { fieldPopupKeyHost } from "./field-popup.ts";
 import type { ExpressionVocabulary } from "./filter-expression-completion.ts";
@@ -22,16 +22,20 @@ const VOCABULARY: ExpressionVocabulary = {
   formulas: [],
 };
 
-afterEach(() => document.body.replaceChildren());
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
 
 function editor(doc: string, extension: Extension) {
   const focus = documentFocus();
+  const states = editorStates();
   const view = new EditorView({
     parent: document.body,
     state: EditorState.create({
       doc,
       selection: { anchor: doc.length },
-      extensions: extension,
+      extensions: [extension, states.extension],
     }),
   });
   view.focus();
@@ -40,12 +44,13 @@ function editor(doc: string, extension: Extension) {
     text: () => view.state.doc.toString(),
     listOpen: () => selectedCompletionIndex(view.state) !== null,
     async open() {
+      vi.useFakeTimers({ toFake: ["Date"] });
       startCompletion(view);
-      await vi.waitFor(() => {
-        if (selectedCompletionIndex(view.state) === null)
-          throw new Error("no list yet");
-      });
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await states.when(
+        view,
+        (state) => selectedCompletionIndex(state) !== null,
+      );
+      vi.advanceTimersByTime(75);
     },
     press(key: string, init: KeyboardEventInit = {}) {
       const event = new KeyboardEvent("keydown", {
@@ -70,6 +75,28 @@ const COMPLETION = [
   filterExpressionCompletion(() => VOCABULARY),
 ];
 const ACCEPTED = "title";
+
+describe("the editor state signal", () => {
+  it("resolves at the first update that holds, and at once when it already holds", async () => {
+    const states = editorStates();
+    const view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({ doc: "a", extensions: states.extension }),
+    });
+    using _view = { [Symbol.dispose]: () => view.destroy() };
+    await states.when(view, (state) => state.doc.length === 1);
+    const checked: number[] = [];
+    const longer = states.when(view, (state) => {
+      checked.push(state.doc.length);
+      return state.doc.length === 3;
+    });
+    view.dispatch({ changes: { from: 1, insert: "b" } });
+    view.dispatch({ changes: { from: 2, insert: "c" } });
+    view.dispatch({ changes: { from: 3, insert: "d" } });
+    await longer;
+    expect(checked).toEqual([1, 2, 3]);
+  });
+});
 
 describe("Expression Completion", () => {
   it.each(["Tab", "Enter"])("takes the selected option on %s", async (key) => {

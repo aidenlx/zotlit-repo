@@ -20,7 +20,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TemplateDataLoadResult } from "@zotlit/notes/desktop/template/data.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { answerOf, makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
@@ -131,19 +130,19 @@ describe("independent Explorer", () => {
     );
     const session = host.openSession();
     show(session);
-    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    await host.whenRead(1);
     show(session, { item: { id: "PAPER235", title: "Other" } });
     await session.ready();
     resolveOld({ kind: "data", data: { title: "Obsolete" } });
     await session.ready();
     expect(session.state().data?.title).toBe("Current");
     show(session);
-    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await host.whenRead(3);
+    expect(read).toHaveBeenCalledTimes(3);
     expect(host.cancelled).toEqual(["PAPER234"]);
     session[Symbol.dispose]();
-    await waitFor(() =>
-      expect(host.cancelled).toEqual(["PAPER234", "PAPER234"]),
-    );
+    await host.whenCancelled(2);
+    expect(host.cancelled).toEqual(["PAPER234", "PAPER234"]);
   });
   it("distinguishes no Item, load failure, valid empty data, and a retry", async () => {
     using session = host.openSession();
@@ -269,7 +268,8 @@ describe("independent Explorer", () => {
           ),
         ),
       );
-    const interrupted = vi.fn();
+    const stopped = Promise.withResolvers<void>();
+    const interrupted = vi.fn(stopped.resolve);
     recent = Effect.never.pipe(
       Effect.onInterrupt(() => Effect.sync(interrupted)),
     );
@@ -278,9 +278,11 @@ describe("independent Explorer", () => {
 
     await act(async () => root.unmount());
 
-    await waitFor(() => expect(interrupted).toHaveBeenCalledOnce());
+    await stopped.promise;
+    expect(interrupted).toHaveBeenCalledOnce();
   });
   it("lists the recent Items the host reads", async () => {
+    const listed = Promise.withResolvers<void>();
     recent = Effect.succeed([
       stubService<SearchHit>("SearchHit", {
         item: stubService<SearchHit["item"]>("Item", {
@@ -291,7 +293,7 @@ describe("independent Explorer", () => {
           fields: { itemType: "book", title: "Recent paper" },
         }),
       }),
-    ]);
+    ]).pipe(Effect.tap(() => Effect.sync(listed.resolve)));
     using session = host.openSession();
     using cleanup = new DisposableStack();
     const container = cleanup.adopt(document.createElement("div"), (element) =>
@@ -331,7 +333,8 @@ describe("independent Explorer", () => {
         ),
       ),
     );
-    await waitFor(() =>
+    await listed.promise;
+    await vi.waitFor(() =>
       expect(container.textContent).toContain("Recent paper"),
     );
   });
@@ -484,7 +487,7 @@ it("discards annotation choices loaded for a superseded Item", async () => {
     root: "annotation",
     annotationId: SAMPLE_ANNOTATIONS[0]!.id,
   });
-  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  await host.whenRead(1);
   show(session, {
     item: { id: "PAPER235", title: "Next paper" },
     root: "annotation",

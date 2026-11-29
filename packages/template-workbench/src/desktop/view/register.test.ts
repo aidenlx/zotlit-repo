@@ -150,7 +150,10 @@ function setup() {
   file.path = "templates/zotlit-profile.paper.md";
   file.basename = "zotlit-profile.paper";
   file.extension = "md";
-  const setViewState = vi.fn(async () => {});
+  const viewStateSet = Promise.withResolvers<void>();
+  const setViewState = vi.fn(async (_state: ViewState) => {
+    viewStateSet.resolve();
+  });
   const focusWindow = vi.fn();
   const container = stubService<App["workspace"]["rootSplit"]>(
     "WorkspaceContainer",
@@ -250,6 +253,7 @@ function setup() {
     },
     registerView,
     setViewState,
+    viewStateSet: viewStateSet.promise,
     focusWindow,
   };
 }
@@ -450,9 +454,11 @@ Annotation`);
     Object.assign(leaf, { view: workbench });
     vi.mocked(findWorkbenchLayout).mockReturnValue(Effect.succeed(workbench));
     const firstApplied = Promise.withResolvers<void>();
+    const firstEntered = Promise.withResolvers<void>();
     const applied: unknown[] = [];
     let working = false;
     const setViewState = vi.fn(async ({ state }: ViewState) => {
+      firstEntered.resolve();
       if (working) return;
       working = true;
       try {
@@ -489,7 +495,7 @@ Annotation`);
         { concurrency: "unbounded" },
       ),
     );
-    await vi.waitFor(() => expect(setViewState).toHaveBeenCalled());
+    await firstEntered.promise;
     firstApplied.resolve();
     await launches;
     expect(applied).toEqual(["RUGIER24", "WTTTNB26"]);
@@ -561,14 +567,19 @@ Annotation`);
     async (target) => {
       const { app, getLeaf, openPopoutLeaf, file, leaf, focusWindow } = setup();
       const reveal = Promise.withResolvers<void>();
+      const revealing = Promise.withResolvers<void>();
       const revealLeaf = vi
         .spyOn(app.workspace, "revealLeaf")
-        .mockReturnValue(reveal.promise);
+        .mockImplementation(() => {
+          revealing.resolve();
+          return reveal.promise;
+        });
       const opening = launch(
         app,
         openTemplateWorkbench(target === "file" ? file : builtInDefault),
       );
-      await vi.waitFor(() => expect(revealLeaf).toHaveBeenCalledWith(leaf));
+      await revealing.promise;
+      expect(revealLeaf).toHaveBeenCalledWith(leaf);
       expect(focusWindow).not.toHaveBeenCalled();
 
       reveal.resolve();
@@ -633,7 +644,15 @@ Annotation`);
     "opens the %s from the command and the file menu, with no Profile flow",
     async (_kind, path, basename) => {
       setMockPlatform({ isDesktopApp: true });
-      const { file, deps, plugin, commands, fileMenu, setViewState } = setup();
+      const {
+        file,
+        deps,
+        plugin,
+        commands,
+        fileMenu,
+        setViewState,
+        viewStateSet,
+      } = setup();
       file.path = path;
       file.basename = basename;
       register(plugin, deps);
@@ -643,13 +662,12 @@ Annotation`);
       )!;
       expect(command.checkCallback?.(true)).toBe(true);
       expect(command.checkCallback?.(false)).toBe(true);
-      await vi.waitFor(() =>
-        expect(setViewState).toHaveBeenCalledWith(
-          expect.objectContaining({
-            type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-            state: expect.objectContaining({ file: file.path }),
-          }),
-        ),
+      await viewStateSet;
+      expect(setViewState).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: TEMPLATE_WORKBENCH_VIEW_TYPE,
+          state: expect.objectContaining({ file: file.path }),
+        }),
       );
       expect(fileMenu().items.map(({ title }) => title)).toEqual([
         m.template_workbench_open_layout(),
@@ -658,8 +676,15 @@ Annotation`);
   );
   it("opens a Profile from its file menu in the Workbench, with no Customize flow", async () => {
     setMockPlatform({ isDesktopApp: true });
-    const { file, deps, plugin, fileMenu, openPopoutLeaf, setViewState } =
-      setup();
+    const {
+      file,
+      deps,
+      plugin,
+      fileMenu,
+      openPopoutLeaf,
+      setViewState,
+      viewStateSet,
+    } = setup();
     deps.profile = {
       ...deps.profile,
       defaultDocumentPath: Effect.succeed(file.path),
@@ -670,13 +695,12 @@ Annotation`);
       .items.find((item) => item.title === m.template_workbench_open_layout())!
       .click();
 
-    await vi.waitFor(() =>
-      expect(setViewState).toHaveBeenCalledWith({
-        type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-        state: { file: file.path },
-        active: true,
-      }),
-    );
+    await viewStateSet;
+    expect(setViewState).toHaveBeenCalledWith({
+      type: TEMPLATE_WORKBENCH_VIEW_TYPE,
+      state: { file: file.path },
+      active: true,
+    });
     expect(openPopoutLeaf).toHaveBeenCalledOnce();
   });
   it("reveals the active editor's Workbench window from Open template workbench", async () => {
@@ -699,11 +723,14 @@ Annotation`);
       getActiveViewOfType: () => editor,
     });
     vi.mocked(findWorkbenchLayout).mockReturnValue(Effect.succeed(editor));
+    const laidOut = Promise.withResolvers<void>();
+    vi.mocked(openWorkbenchLayout).mockImplementationOnce(() =>
+      Effect.sync(laidOut.resolve),
+    );
     expect(command.checkCallback!(true)).toBe(true);
     command.checkCallback!(false);
-    await vi.waitFor(() =>
-      expect(openWorkbenchLayout).toHaveBeenCalledWith(editor),
-    );
+    await laidOut.promise;
+    expect(openWorkbenchLayout).toHaveBeenCalledWith(editor);
     expect(openPopoutLeaf).not.toHaveBeenCalled();
   });
   it("opens the built-in Default draft's own window from Open template workbench", async () => {
@@ -721,13 +748,16 @@ Annotation`);
       getActiveViewOfType: () => draft,
     });
     vi.mocked(findWorkbenchLayout).mockReturnValue(Effect.succeed(draft));
+    const laidOut = Promise.withResolvers<void>();
+    vi.mocked(openWorkbenchLayout).mockImplementationOnce(() =>
+      Effect.sync(laidOut.resolve),
+    );
     const command = commands.find(
       (entry) => entry.id === "open-template-workbench",
     )!;
     expect(command.checkCallback!(false)).toBe(true);
-    await vi.waitFor(() =>
-      expect(openWorkbenchLayout).toHaveBeenCalledWith(draft),
-    );
+    await laidOut.promise;
+    expect(openWorkbenchLayout).toHaveBeenCalledWith(draft);
   });
   it.each(["command", "file menu"])(
     "opens a Markdown view's Profile from the %s in a Workbench window, leaving the Markdown view in place",
@@ -751,7 +781,10 @@ Annotation`);
       });
       Object.assign(leaf, { view: markdownView });
       app.workspace.activeLeaf = leaf;
-      const popoutState = vi.fn(async () => {});
+      const popoutSet = Promise.withResolvers<void>();
+      const popoutState = vi.fn(async (_state: ViewState) => {
+        popoutSet.resolve();
+      });
       const popout = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
         updateHeader: vi.fn(),
         setViewState: popoutState,
@@ -775,13 +808,12 @@ Annotation`);
           )!
           .click();
 
-      await vi.waitFor(() =>
-        expect(popoutState).toHaveBeenCalledWith({
-          type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-          state: { file: file.path },
-          active: true,
-        }),
-      );
+      await popoutSet.promise;
+      expect(popoutState).toHaveBeenCalledWith({
+        type: TEMPLATE_WORKBENCH_VIEW_TYPE,
+        state: { file: file.path },
+        active: true,
+      });
       expect(setViewState).not.toHaveBeenCalled();
     },
   );
@@ -796,6 +828,7 @@ Annotation`);
       commands,
       openPopoutLeaf,
       setViewState,
+      viewStateSet,
     } = setup();
     const markdownView = Object.assign(new MarkdownView(leaf), { file, leaf });
     Object.assign(leaf, { view: markdownView });
@@ -806,13 +839,12 @@ Annotation`);
       .find((entry) => entry.id === "open-template-workbench")!
       .checkCallback?.(false);
 
-    await vi.waitFor(() =>
-      expect(setViewState).toHaveBeenCalledWith({
-        type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-        state: { file: file.path },
-        active: true,
-      }),
-    );
+    await viewStateSet;
+    expect(setViewState).toHaveBeenCalledWith({
+      type: TEMPLATE_WORKBENCH_VIEW_TYPE,
+      state: { file: file.path },
+      active: true,
+    });
     expect(openPopoutLeaf).not.toHaveBeenCalled();
   });
   it.each(["command", "file menu"])(
@@ -833,6 +865,7 @@ Annotation`);
       file.path = "Literature/Figures.md";
       file.basename = "Figures";
       Object.assign(deps, { app });
+      const noted = Promise.withResolvers<void>();
       vi.spyOn(app.vault, "getFileByPath").mockImplementation((path) =>
         path === file.path ? file : null,
       );
@@ -852,6 +885,12 @@ Annotation`);
         }),
       });
       setOriginatingNote.mockClear();
+      setOriginatingNote.mockImplementationOnce(() =>
+        Effect.sync(() => {
+          noted.resolve();
+          return null;
+        }),
+      );
       register(plugin, deps);
       if (surface === "command")
         commands
@@ -863,21 +902,18 @@ Annotation`);
             (item) => item.title === m.template_workbench_open_layout(),
           )!
           .click();
-      await vi.waitFor(() =>
-        expect(setViewState).toHaveBeenCalledWith({
-          type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-          state: {
-            defaultDraft: true,
-            file: null,
-            itemIndexedKey: "PAPER234",
-          },
-          active: true,
-        }),
-      );
+      await noted.promise;
+      expect(setViewState).toHaveBeenCalledWith({
+        type: TEMPLATE_WORKBENCH_VIEW_TYPE,
+        state: {
+          defaultDraft: true,
+          file: null,
+          itemIndexedKey: "PAPER234",
+        },
+        active: true,
+      });
       expect(openPopoutLeaf).toHaveBeenCalledOnce();
-      await vi.waitFor(() =>
-        expect(setOriginatingNote).toHaveBeenCalledWith(file),
-      );
+      expect(setOriginatingNote).toHaveBeenCalledWith(file);
       expect(customizeDefault).toHaveBeenCalledOnce();
     },
   );
@@ -902,12 +938,20 @@ Annotation`);
       >),
     );
     const notifier = testNotifier();
-    register(plugin, deps, notifier.service);
+    const shown = Promise.withResolvers<void>();
+    register(plugin, deps, {
+      ...notifier.service,
+      show: (message, options) =>
+        Effect.tap(notifier.service.show(message, options), () =>
+          Effect.sync(shown.resolve),
+        ),
+    });
     const command = commands.find(
       (entry) => entry.id === "open-template-workbench",
     )!;
     expect(command.checkCallback?.(false)).toBe(true);
-    await vi.waitFor(() => expect(notifier.notices).toHaveLength(1));
+    await shown.promise;
+    expect(notifier.notices).toHaveLength(1);
     expect(setViewState).not.toHaveBeenCalled();
   });
   it.each([
