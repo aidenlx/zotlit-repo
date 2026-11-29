@@ -1,8 +1,13 @@
+import { ok } from "node:assert/strict";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { appPathRule, undeclaredEnvRule } from "./oxlint-plugin-build.ts";
+import {
+  appPathRule,
+  buildModules,
+  undeclaredEnvRule,
+} from "./oxlint-plugin-build.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -86,6 +91,7 @@ const packageFile = join(workspace, "packages/kit/src/module.ts");
 tester.run("no-app-path", appPathRule({ root: workspace }), {
   valid: [
     { filename: packageFile, code: 'import "./own.css";' },
+    { filename: packageFile, code: 'import "./comment.css";' },
     {
       filename: packageFile,
       code: 'import { theme } from "@zotlit/kit/theme.ts";',
@@ -116,5 +122,22 @@ tester.run("no-app-path", appPathRule({ root: workspace }), {
       code: 'import "./host.css";',
       errors: [{ messageId: "stylesheet" }],
     },
+    {
+      filename: packageFile,
+      code: 'import "./url.css";',
+      errors: [{ messageId: "stylesheet" }],
+    },
+    {
+      filename: packageFile,
+      code: 'import "./plugin.css";',
+      errors: [{ messageId: "stylesheet" }],
+    },
   ],
+});
+
+void describe("buildModules", () => {
+  void it("follows a dynamic import", () => {
+    const dynamic = join(import.meta.dirname, "__fixtures__/build/dynamic");
+    ok(buildModules(join(dynamic, "entry.ts")).has(join(dynamic, "loaded.ts")));
+  });
 });

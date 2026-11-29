@@ -1,9 +1,11 @@
+import { regex } from "arkregex";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, matchesGlob, resolve, sep } from "node:path";
 import type { Expression } from "oxc-parser";
-import { parseSync } from "oxc-parser";
+import { parseSync, Visitor as ProgramVisitor } from "oxc-parser";
 import type { RuleTester } from "oxlint/plugins-dev";
+import postcss from "postcss";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
@@ -82,6 +84,12 @@ export function buildModules(entry: string): Set<string> {
           : []
         : [],
     );
+    new ProgramVisitor({
+      ImportExpression(node) {
+        const specifier = staticString(node.source);
+        if (specifier !== undefined) imports.push(specifier);
+      },
+    }).visit(parsed.program);
     for (const specifier of imports) {
       if (
         !(
@@ -208,12 +216,31 @@ export function undeclaredEnvRule(policy: BuildPolicy): Rule {
   };
 }
 
+const STYLESHEET_AT_RULES = new Set([
+  "import",
+  "reference",
+  "source",
+  "plugin",
+  "config",
+]);
+const stylesheetParam = regex(
+  "^(?:not\\s+)?(?:url\\(\\s*)?([\"']?)(?<path>[^\"'()\\s]+)\\1",
+);
+
+function stylesheetPaths(css: string): string[] {
+  const paths: string[] = [];
+  postcss.parse(css).walkAtRules((rule) => {
+    if (!STYLESHEET_AT_RULES.has(rule.name)) return;
+    const path = stylesheetParam.exec(rule.params)?.groups.path;
+    if (path) paths.push(path);
+  });
+  return paths;
+}
+
 export function appPathRule({ root }: { root: string }): Rule {
   const packages = join(root, "packages") + sep;
   const apps = join(root, "apps") + sep;
   const inApps = (path: string) => path.startsWith(apps);
-  const STYLESHEET_PATH =
-    /@(?:import|reference|source)\s+(?:url\()?["']([^"']+)["']/g;
   return {
     meta: {
       type: "problem",
@@ -244,14 +271,12 @@ export function appPathRule({ root }: { root: string }): Rule {
           return;
         }
         if (!target.endsWith(".css") || !existsSync(target)) return;
-        for (const [, path] of readFileSync(target, "utf8").matchAll(
-          STYLESHEET_PATH,
-        )) {
-          if (path!.startsWith(".") && inApps(resolve(dirname(target), path!)))
+        for (const path of stylesheetPaths(readFileSync(target, "utf8"))) {
+          if (path.startsWith(".") && inApps(resolve(dirname(target), path)))
             context.report({
               node: node as never,
               messageId: "stylesheet",
-              data: { path: path! },
+              data: { path },
             });
         }
       };
