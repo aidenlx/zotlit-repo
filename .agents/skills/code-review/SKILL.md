@@ -10,7 +10,7 @@ Review of the diff between `HEAD` and a fixed point the user supplies, along sep
 - **Reuse**: does the code use an established library, a platform API or a pattern the repo already has, where one does the job?
 - **Security**: only when the diff touches the risky surface (step 4).
 
-The axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings.
+The axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings. Start every sub-agent with a fresh context window.
 
 The issue tracker should have been provided to you. If `docs/agents/issue-tracker.md` is missing, tell the user to run `/setup-matt-pocock-skills`.
 
