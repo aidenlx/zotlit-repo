@@ -165,6 +165,57 @@ describe("checkZone", () => {
     ]);
   });
 
+  it("reports each file that imports one platform module", async () => {
+    await using ws = await workspace({
+      feature: {
+        files: {
+          "src/core/a.ts":
+            'import type { App } from "obsidian";\nexport type A = App;\n',
+          "src/core/b.ts":
+            'import type { App } from "obsidian";\nexport type B = App;\n',
+        },
+      },
+    });
+    const report = await checkZone(ws.root, "host-free");
+    const rule =
+      "A host-free file loads in a renderer on each host, where the obsidian module is absent.";
+    expect(report.violations).toEqual([
+      {
+        file: "packages/feature/src/core/a.ts",
+        rule,
+        chain: ["packages/feature/src/core/a.ts", "obsidian"],
+      },
+      {
+        file: "packages/feature/src/core/b.ts",
+        rule,
+        chain: ["packages/feature/src/core/b.ts", "obsidian"],
+      },
+    ]);
+  });
+
+  it("reports each file that imports one file of a higher zone", async () => {
+    await using ws = await workspace({
+      feature: {
+        files: {
+          "src/core/a.ts": 'import "../obsidian/view.ts";\n',
+          "src/core/b.ts": 'import "../obsidian/view.ts";\n',
+          "src/obsidian/view.ts": "export const view = 1;\n",
+        },
+      },
+    });
+    const report = await checkZone(ws.root, "host-free");
+    expect(report.violations.map(({ chain }) => chain)).toEqual([
+      [
+        "packages/feature/src/core/a.ts",
+        "packages/feature/src/obsidian/view.ts",
+      ],
+      [
+        "packages/feature/src/core/b.ts",
+        "packages/feature/src/obsidian/view.ts",
+      ],
+    ]);
+  });
+
   it("reports Electron that the package cannot resolve", async () => {
     await using ws = await workspace({
       feature: {

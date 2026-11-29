@@ -398,7 +398,15 @@ async function checkClosure(
 
   for (const file of queue) {
     const target = targets.get(file);
-    if (target) report(chainTo(file), target.rule);
+    if (!target) continue;
+    const importers = [...(program.importers.get(file) ?? [])]
+      .filter((importer) => parent.has(importer) && !targets.has(importer))
+      .toSorted();
+    if (parent.get(file) === undefined || importers.length === 0)
+      report(chainTo(file), target.rule);
+    else
+      for (const importer of importers)
+        report([...chainTo(importer), target.label], target.rule);
   }
 
   const { title, typeCheck } = ZONES[zone];
