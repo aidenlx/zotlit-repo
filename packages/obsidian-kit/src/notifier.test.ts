@@ -222,9 +222,8 @@ describe("reportOutcome", () => {
       const notifier = testNotifier();
       const fiber = yield* reportOutcome(Effect.never, copy).pipe(
         Effect.provide(notifier.layer),
-        Effect.forkChild,
+        Effect.forkChild({ startImmediately: true }),
       );
-      yield* Effect.yieldNow;
       yield* Fiber.interrupt(fiber);
       const exit = yield* Fiber.await(fiber);
       expect(Exit.hasInterrupts(exit)).toBe(true);
