@@ -20,7 +20,7 @@ import type {
   WorkspaceLeaf,
 } from "obsidian";
 import { act } from "preact/test-utils";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
@@ -85,40 +85,16 @@ import { ReferencesView } from "@zotlit/citations/desktop/references/view.tsx";
 
 import { settleOn } from "./settle.ts";
 import {
+  answerExportModal,
+  answerZotero,
   citedWorks,
   clipboardListeners,
   clipboardWrites,
+  collectClipboardWrite,
   exportRun,
   resetCitationSurfaceMocks,
 } from "./citation-surface-mocks.ts";
 import type { CitedWork } from "./citation-surface-mocks.ts";
-
-vi.mock("@zotlit/citations/desktop/pandoc-export/modal.ts", async () => ({
-  openPandocExportModal: (await import("./citation-surface-mocks.ts"))
-    .answerExportModal,
-}));
-
-vi.mock("@zotlit/citations/desktop/pandoc/bibliography.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@zotlit/citations/desktop/pandoc/bibliography.ts")>()),
-  fetchBibliography: (await import("./citation-surface-mocks.ts"))
-    .fetchCitedBibliography,
-}));
-
-vi.mock("@zotlit/plugin-kernel/clipboard.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@zotlit/plugin-kernel/clipboard.ts")>()),
-  writeClipboardRichText: (await import("./citation-surface-mocks.ts"))
-    .collectClipboardWrite,
-}));
-
-
-vi.mock("@zotlit/obsidian-kit/components/obsidian/icon-button.tsx", async (importOriginal) => {
-  const { createElement } = await import("react");
-  return {
-    ...(await importOriginal<typeof import("@zotlit/obsidian-kit/components/obsidian/icon-button.tsx")>()),
-    IconButton: ({ icon, ...props }: { icon: string }) =>
-      createElement("button", { ...props, "data-icon": icon }),
-  };
-});
 
 export const TIMEOUT = 60_000;
 
@@ -458,6 +434,7 @@ export async function openCitationVault({
       app: sidebarApp(harness),
       openSettings: () => undefined,
       openStyleSettings: () => undefined,
+      writeClipboard: collectClipboardWrite,
     },
   );
   document.body.append(view.contentEl);
@@ -487,7 +464,8 @@ export async function openCitationVault({
     view.contentEl.querySelector<HTMLElement>(
       "[data-references-copy-bibliography]",
     )!;
-  const copyOffered = (): boolean => !copyAction().hasAttribute("disabled");
+  const copyOffered = (): boolean =>
+    copyAction().getAttribute("aria-disabled") === null;
 
   const showPopover = (citekey: string = CITATION_KEY): OpenPopover => {
     const parent: HoverParent = { hoverPopover: null };
@@ -716,13 +694,9 @@ function exportAdapter({
       ),
       Context.add(PandocEngine, pandocEngineHandle(engine).binary),
       Context.add(PluginSettings, settings),
-      Context.add(
-        ZoteroHttp,
-        fakeFetchClient(() => {
-          throw new Error("No Zotero in this fixture");
-        }),
-      ),
+      Context.add(ZoteroHttp, fakeFetchClient(answerZotero)),
     ),
+    openModal: answerExportModal,
   };
 }
 

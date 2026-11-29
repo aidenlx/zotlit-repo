@@ -1,5 +1,8 @@
 import type { RuleTester } from "oxlint/plugins-dev";
 
+import { resolveSource } from "./oxlint-ast.ts";
+import { isHostClass } from "./oxlint-host-classes.ts";
+
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 type CallNode = Parameters<NonNullable<Visitor["CallExpression"]>>[0];
@@ -118,7 +121,9 @@ function selectorText(node: AnyNode | undefined): string {
 function isClassSelector(text: string): boolean {
   if (/\[\s*class\s*[\]~*^$|=]/.test(text)) return true;
   const bare = text.replaceAll(/"[^"]*"|'[^']*'|\[[^\]]*\]/g, "");
-  return /\.[\w\\-]/.test(bare);
+  return [...bare.matchAll(/\.((?:\\.|[\w-])+)/g)].some(
+    ([, name = ""]) => !isHostClass(name.replaceAll("\\", "")),
+  );
 }
 
 function isClassQuery(node: CallNode): boolean {
@@ -133,11 +138,12 @@ export const noMarkupAssertion: Rule = {
   meta: {
     type: "suggestion",
     docs: {
-      description: "Assert behavior in unit tests, not classes or markup.",
+      description:
+        "Rejects an assertion in a unit test on an element's classes: classList, className, the class attribute, and a selector by a class that Obsidian or CodeMirror does not own.",
     },
     messages: {
       markup:
-        "Assert what the element does or says (text, role, state, data attribute), not its classes; markup belongs in an *.e2e.ts test (policies/testing-strategy.md).",
+        "Assert what the element does or says (text, role, state, data attribute), not its classes; find it by role or data attribute, or by a class that Obsidian or CodeMirror owns. Markup belongs in an *.e2e.ts test (policies/testing-strategy.md).",
     },
     schema: [],
   },
@@ -244,6 +250,7 @@ const fixtureDirectories = new Set([
   "test-fixtures",
   "__snapshots__",
 ]);
+const outputDirectories = new Set([".scratch"]);
 
 function isSourceFile(path: string): boolean {
   const name = path.split("/").at(-1) ?? "";
@@ -255,45 +262,208 @@ function isSourceFile(path: string): boolean {
   );
 }
 
+interface PathRead {
+  repository: boolean;
+  parts: string[];
+}
+
+const UNTRACED: PathRead = { repository: false, parts: [] };
+const pathCalls = new Set([
+  "join",
+  "resolve",
+  "normalize",
+  "dirname",
+  "fileURLToPath",
+]);
+const modulePaths = new Set(["dirname", "filename", "url"]);
+const moduleGlobals = new Set(["__dirname", "__filename"]);
+const rootHelpers = new Set(["getWorkspaceRoot", "getPackageRoot"]);
+const ROOT_HELPER_MODULE = "/scripts/lib/package-roots.ts";
+const RAW_QUERY = "?raw";
+const shippedInput =
+  /\/packages\/templates\/defaults\/[^/]+\.(?:eta|liquid)$|\.css$/;
+const rootedElsewhere = /^(?:[/\\]|[a-z][a-z\d+.-]*:)/i;
+
+function resolvesModule(callee: CallNode["callee"]): boolean {
+  return (
+    callee.type === "MemberExpression" &&
+    (callee.object.type === "MetaProperty" ||
+      (callee.object.type === "Identifier" && callee.object.name === "require"))
+  );
+}
+
+function isSourceRead({ repository, parts }: PathRead): boolean {
+  if (!repository) return false;
+  const paths = parts.map((part) => part.replaceAll("\\", "/"));
+  return (
+    paths.some(isSourceFile) &&
+    !paths.some((path) =>
+      path
+        .split("/")
+        .some(
+          (directory) =>
+            fixtureDirectories.has(directory) ||
+            outputDirectories.has(directory),
+        ),
+    )
+  );
+}
+
 export const noSourceText: Rule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Test behavior instead of reading source files as text.",
+      description:
+        "Rejects a test that reads a repository source file as text: a read by a path that starts in the repository, and a ?raw import of a file other than a shipped default template or a stylesheet.",
     },
     schema: [],
     messages: {
       sourceText:
-        "Test the behavior a file produces, or enforce its static rules with lint or types; use fixtures for test data (policies/testing-strategy.md).",
+        "Test the behavior a file produces, or enforce its static rules with lint or types; use fixtures for test data, or a ?raw import of a shipped default template or stylesheet (policies/testing-strategy.md).",
     },
   },
   create(context) {
+    const declared = (
+      node: Extract<AnyNode, { type: "Identifier" }>,
+    ): AnyNode | undefined => {
+      for (
+        let scope = context.sourceCode.getScope(node);
+        scope;
+        scope = scope.upper!
+      ) {
+        const variable = scope.set.get(node.name);
+        if (variable) return variable.defs[0]?.node;
+      }
+      return undefined;
+    };
+    const isRootHelper = (callee: CallNode["callee"]): boolean => {
+      if (callee.type !== "Identifier") return false;
+      const specifier = declared(callee);
+      return (
+        specifier?.type === "ImportSpecifier" &&
+        specifier.imported.type === "Identifier" &&
+        rootHelpers.has(specifier.imported.name) &&
+        specifier.parent.type === "ImportDeclaration" &&
+        resolveSource(specifier.parent.source.value, context.filename).endsWith(
+          ROOT_HELPER_MODULE,
+        )
+      );
+    };
+    const trace = (
+      node: AnyNode | undefined,
+      seen = new Set<AnyNode>(),
+    ): PathRead => {
+      if (!node || seen.has(node)) return UNTRACED;
+      seen.add(node);
+      const all = (nodes: readonly (AnyNode | null)[]) =>
+        nodes.flatMap((each) => trace(each ?? undefined, seen).parts);
+      switch (node.type) {
+        case "Literal":
+          return typeof node.value === "string"
+            ? {
+                repository: !rootedElsewhere.test(node.value),
+                parts: [node.value],
+              }
+            : UNTRACED;
+        case "TemplateLiteral": {
+          const head = node.quasis[0]?.value;
+          const text = head?.cooked ?? head?.raw ?? "";
+          const first = node.expressions[0];
+          const start = text === "" && first ? trace(first, seen) : undefined;
+          return {
+            repository: start?.repository ?? !rootedElsewhere.test(text),
+            parts: [
+              ...node.quasis.map((part) => part.value.cooked ?? part.value.raw),
+              ...(start?.parts ?? []),
+              ...all(node.expressions.slice(start ? 1 : 0)),
+            ],
+          };
+        }
+        case "BinaryExpression": {
+          if (node.operator !== "+") return UNTRACED;
+          const left = trace(node.left, seen);
+          return {
+            repository: left.repository,
+            parts: [...left.parts, ...trace(node.right, seen).parts],
+          };
+        }
+        case "MemberExpression":
+          return node.object.type === "MetaProperty" &&
+            modulePaths.has(staticName(node) ?? "")
+            ? { repository: true, parts: [] }
+            : UNTRACED;
+        case "Identifier": {
+          if (moduleGlobals.has(node.name))
+            return { repository: true, parts: [] };
+          const declaration = declared(node);
+          return declaration?.type === "VariableDeclarator" &&
+            declaration.id.type === "Identifier" &&
+            declaration.parent.type === "VariableDeclaration" &&
+            declaration.parent.kind === "const"
+            ? trace(declaration.init ?? undefined, seen)
+            : UNTRACED;
+        }
+        case "AwaitExpression":
+          return trace(node.argument, seen);
+        case "TSAsExpression":
+        case "TSSatisfiesExpression":
+        case "TSNonNullExpression":
+          return trace(node.expression, seen);
+        case "NewExpression": {
+          if (node.callee.type !== "Identifier" || node.callee.name !== "URL")
+            return UNTRACED;
+          const [target, base] = node.arguments;
+          const from = trace(base ?? target, seen);
+          return {
+            repository: from.repository,
+            parts: [...from.parts, ...(base ? all([target ?? null]) : [])],
+          };
+        }
+        case "CallExpression": {
+          const [first, ...rest] = node.arguments;
+          if (isRootHelper(node.callee))
+            return { repository: trace(first, seen).repository, parts: [] };
+          if (
+            node.callee.type === "MemberExpression" &&
+            node.callee.object.type === "Identifier" &&
+            node.callee.object.name === "process" &&
+            staticName(node.callee) === "cwd"
+          )
+            return { repository: true, parts: [] };
+          if (
+            !pathCalls.has(calledName(node) ?? "") ||
+            resolvesModule(node.callee)
+          )
+            return UNTRACED;
+          const start = trace(first, seen);
+          return {
+            repository: start.repository,
+            parts: [...start.parts, ...all(rest)],
+          };
+        }
+        default:
+          return UNTRACED;
+      }
+    };
+    const reads = (node: AnyNode | undefined): PathRead[] =>
+      node?.type === "ConditionalExpression"
+        ? [...reads(node.consequent), ...reads(node.alternate)]
+        : [trace(node)];
     return {
       CallExpression(node) {
-        const { callee } = node;
-        const name =
-          callee.type === "Identifier"
-            ? callee.name
-            : callee.type === "MemberExpression"
-              ? staticName(callee)
-              : undefined;
+        const name = calledName(node);
         if (name !== "readFile" && name !== "readFileSync") return;
-        const fragments = pathFragments(node.arguments[0]).map((part) =>
-          part.replaceAll("\\", "/"),
-        );
-        if (
-          fragments.some((part) =>
-            part
-              .split("/")
-              .some((directory) => fixtureDirectories.has(directory)),
-          )
-        )
-          return;
-        if (fragments.some((part) => isSourceFile(part)))
+        if (reads(node.arguments[0]).some(isSourceRead))
           context.report({ node, messageId: "sourceText" });
       },
       ImportDeclaration(node) {
-        if (node.source.value.endsWith("?raw"))
+        const source = node.source.value;
+        if (
+          source.endsWith(RAW_QUERY) &&
+          !shippedInput.test(
+            resolveSource(source.slice(0, -RAW_QUERY.length), context.filename),
+          )
+        )
           context.report({ node, messageId: "sourceText" });
       },
     };

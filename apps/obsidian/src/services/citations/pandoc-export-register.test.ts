@@ -32,6 +32,7 @@ import {
 
 import { nodeFileSystem } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
 import { scanNote } from "@zotlit/citations/core/citation-index/scan-note.ts";
+import { openPandocExportModal } from "@zotlit/citations/desktop/pandoc-export/modal.ts";
 import {
   exportWithCitations,
   registerPandocExport,
@@ -308,6 +309,7 @@ function openVault({
     vault: { basePath, vaultName: "Research" },
     bridge,
     context,
+    openModal: openPandocExportModal,
   };
   registerPandocExport(
     stubService<Pick<Plugin, "addCommand">>("Plugin", {

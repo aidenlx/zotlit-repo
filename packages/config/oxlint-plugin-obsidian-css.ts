@@ -1,23 +1,16 @@
 import type { RuleTester } from "oxlint/plugins-dev";
 
+import {
+  isObsidianClass,
+  widgetPrefixes,
+  wordClasses,
+} from "./oxlint-host-classes.ts";
+
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 type Node =
   | Parameters<NonNullable<Visitor["Literal"]>>[0]
   | Parameters<NonNullable<Visitor["TemplateElement"]>>[0];
-
-function isObsidianClass(name: string): boolean {
-  return (
-    name === "clickable-icon" ||
-    name === "mod-cta" ||
-    name === "mod-warning" ||
-    name.startsWith("setting-item")
-  );
-}
-
-const wordClasses = new Set(["dropdown", "slider"]);
-
-const widgetPrefixes = ["bases-", "metadata-", "multi-select-"];
 
 const classListCalls = new Set(["cn", "cva"]);
 

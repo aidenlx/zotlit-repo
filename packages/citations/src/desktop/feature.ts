@@ -26,6 +26,7 @@ import {
   citationPresentationFileMenu,
   registerCitationPresentation,
 } from "./citation-presentation/register.ts";
+import { openPandocExportModal } from "./pandoc-export/modal.ts";
 import type { PandocExportServices } from "./pandoc-export/register.ts";
 import { registerPandocExport } from "./pandoc-export/register.ts";
 import { pandocIntegrationDefinition } from "./pandoc/integration-settings-row.ts";
@@ -121,6 +122,7 @@ export const citations = extendFeature(obsidianCitations, {
       workspace,
       context: read(Effect.context<PandocExportServices>()),
       bridge,
+      openModal: openPandocExportModal,
     });
     const presentation = {
       workspace,

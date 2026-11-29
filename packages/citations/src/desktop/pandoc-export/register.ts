@@ -10,6 +10,7 @@ import type { App, Plugin, TFile } from "obsidian";
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { Library } from "@zotlit/db";
 import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
+import type { ClosableModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { isNoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { withProgress } from "@zotlit/obsidian-kit/notifier.ts";
@@ -34,8 +35,7 @@ import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { PandocExportChoices } from "./modal.ts";
-import { openPandocExportModal } from "./modal.ts";
+import type { PandocExportChoices, PandocExportModalOptions } from "./modal.ts";
 import type { ExportProblem } from "./notices.ts";
 import { engineMissingMessage, exportFailureMessage } from "./notices.ts";
 
@@ -79,6 +79,11 @@ export interface PandocExportDeps {
     Pick<ObsidianEnv["Service"], "vaultName">;
   bridge: Pick<EffectBridge, "runSync" | "runPromiseExit">;
   context: Context.Context<PandocExportServices>;
+  openModal: (
+    app: App,
+    options: PandocExportModalOptions,
+    resolve: (choices: PandocExportChoices | null) => void,
+  ) => ClosableModal;
 }
 
 export function registerPandocExport(
@@ -232,7 +237,7 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
   );
 
   const choices = yield* awaitModal<PandocExportChoices | null>((resolve) =>
-    openPandocExportModal(
+    deps.openModal(
       app,
       {
         dataDir: pref.dataDir,

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { GraphData } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +13,7 @@ import {
   readNodeColors,
   stampNodeColors,
 } from "./node-color.ts";
+import stylesheet from "./style.css?raw";
 
 // @vitest-environment happy-dom
 import {
@@ -40,10 +39,7 @@ function additions(): GraphCitationAdditions {
 describe("readNodeColors", () => {
   it("exposes light and dark defaults through an overridable theme property", () => {
     const style = document.createElement("style");
-    style.textContent = readFileSync(
-      join(import.meta.dirname, "style.css"),
-      "utf8",
-    );
+    style.textContent = stylesheet;
     document.head.append(style);
     expect(new GraphNodeColors().literatureNoteGroupColor()).toEqual({
       a: 1,

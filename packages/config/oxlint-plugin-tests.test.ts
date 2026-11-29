@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
@@ -92,6 +93,20 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
     `const editor = EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
      expect(editor.state.doc.toString()).toBe("{{ title }}");`,
     'expect(EditorView.findFromDOM(root.querySelector(".cm-editor")!)?.state.doc.length).toBe(0)',
+    'expect(view.contentEl.querySelectorAll(".cm-editor")).toHaveLength(2)',
+    'expect(host.querySelector("blockquote .cm-content")?.textContent).toBe("A")',
+    'expect(el.querySelector(".suggestion-title > span")?.textContent).toBe("A")',
+    'expect(popup.querySelector("button.mod-cta")).not.toBeNull()',
+    'expect(container.querySelector(".pane-empty")?.textContent).toBe("None")',
+    'expect(container.querySelector(".metadata-container")).toBeNull()',
+    'expect(el.querySelector(".setting-item-name")?.textContent).toBe("Folder")',
+    'expect(document.querySelectorAll(".popover.hover-popover")).toHaveLength(1)',
+    `const button = root.querySelector<HTMLElement>(".mod-cta")!;
+     button.click();
+     expect(button.textContent).toBe("Saved");`,
+    `await vi.waitFor(() =>
+       expect(view.dom.querySelector(".cm-underline")?.textContent).toBe("@b"),
+     );`,
   ],
   invalid: [
     'expect(el.classList.contains("is-active")).toBe(true)',
@@ -115,13 +130,22 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
      expect(first?.textContent).toBe("A");`,
     `const classes = el.className;
      expect(classes).toBe("suggestion-item mod-complex");`,
-    `const button = root.querySelector<HTMLElement>(".mod-cta")!;
+    `const button = root.querySelector<HTMLElement>(".zt-save")!;
      button.click();
      expect(button.textContent).toBe("Saved");`,
     'expect(Array.from(root.querySelectorAll(".row"), (row) => row.textContent)).toEqual(["A"])',
     `await vi.waitFor(() =>
-       expect(view.dom.querySelector(".cm-unresolved")?.textContent).toBe("@b"),
+       expect(view.dom.querySelector(".zt-citation-key-unresolved")?.textContent).toBe("@b"),
      );`,
+    'expect(host.querySelector("blockquote .zt-annot-draft")).toBeNull()',
+    'expect(host.querySelector(".cm-content .zt-citation")).toBeNull()',
+    'expect(host.querySelector(".popover.zt-citation-popover")).toBeNull()',
+    'expect(el.querySelector(".zt\\\\:hidden")).toBeNull()',
+    "expect(el.querySelector(`.${themeHook.templateHover}`)).toBeNull()",
+    'expect(el.querySelector(".mod-cta." + STATE)).toBeNull()',
+    'expect(load(html).querySelectorAll("span.citation")).toHaveLength(1)',
+    'expect(el.classList.contains("mod-cta")).toBe(true)',
+    'expect(el.closest(`[class~="cm-editor"]`)).not.toBeNull()',
     `const classes = rows.map((row) => {
        return row.className;
      });
@@ -129,30 +153,100 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
   ].map((code) => ({ code, errors: [{ messageId: "markup" }] })),
 });
 
+const scriptsTest = join(
+  import.meta.dirname,
+  "../scripts/lib/turbo-root-deps.test.ts",
+);
+
+const templates = join(import.meta.dirname, "../templates");
+
 tester.run("no-source-text", noSourceText, {
   valid: [
     'readFile("./fixtures/source.ts", "utf8")',
-    'readFileSync(join(root, "__fixtures__", "tsconfig.json"))',
+    'readFileSync(join(import.meta.dirname, "__fixtures__", "tsconfig.json"))',
     'readFile(new URL("./test-fixtures/config.yml", import.meta.url))',
     'readFileSync("./__snapshots__/output.md")',
     'readFile("./data.json")',
     'readFile("ts")',
     "readFile(runtimePath)",
     'import data from "./data.json"',
+    'readFile("/tmp/zotlit/source.ts")',
+    'readFile(new URL("file:///tmp/zotlit/source.ts"))',
+    'readFile(join(layout.vaultDir, "literatures", "note.md"), "utf8")',
+    `const outputDirectory = await createTemporaryDirectory();
+     readFile(join(outputDirectory, "catalog.ts"), "utf8");`,
+    `const root = await mkdtemp(join(tmpdir(), "zotlit-"));
+     readFile(\`\${root}/Literature/Paper.md\`, "utf8");`,
+    `const built = await build(import.meta.dirname);
+     readFile(join(built, "main.js"), "utf8");`,
+    `function read(root: string) { return readFile(join(root, "main.js")); }`,
+    `let root = import.meta.dirname;
+     readFile(join(root, "view.tsx"));`,
+    `const repo = resolve(import.meta.dirname, "../../..");
+     readFile(join(repo, ".scratch", "evals", runId, "summary.md"), "utf8");`,
+    `const root = await mkdtemp(join(import.meta.dirname, ".scratch/run-"));
+     readFile(join(root, "collections.ts"));`,
+    `import { getWorkspaceRoot } from "./roots.ts";
+     const root = await getWorkspaceRoot(import.meta.dirname);
+     readFileSync(join(root, "package.json"), "utf8");`,
+    `const name = "view.tsx";
+     readFile(join(directory, name));`,
+    'readFileSync(new URL("../package.json", import.meta.resolve("jieba-wasm/web")))',
+    'readFileSync(require.resolve("jieba-wasm/package.json"))',
+    'import style from "./style.css?raw"',
+    {
+      code: 'import citation from "#defaults/citation.eta?raw"',
+      filename: join(templates, "src/citation.test.ts"),
+    },
+    {
+      code: 'import citation from "@zotlit/templates/defaults/citation.liquid?raw"',
+      filename: join(templates, "../notes/src/note-parser.test.ts"),
+    },
   ],
   invalid: [
     'readFile("./source.ts", "utf8")',
-    'fs.readFileSync(join(root, "src", "view.tsx"))',
+    'readFile("README.md")',
+    'fs.readFileSync(join(import.meta.dirname, "src", "view.tsx"))',
     'fs.promises.readFile(new URL("../turbo.json", import.meta.url))',
-    "readFile(`${root}/README.md`)",
-    'readFile(root + "/tsconfig.lib.json")',
-    'readFile(join(root, "package.json"))',
+    "readFile(`${import.meta.dirname}/README.md`)",
+    'readFile(import.meta.dirname + "/tsconfig.lib.json")',
+    'readFile(join(__dirname, "package.json"))',
+    'readFile(join(process.cwd(), "package.json"))',
+    'readFile(join(dirname(fileURLToPath(import.meta.url)), "style.css"))',
+    'readFile(path.resolve(import.meta.dirname, "..", "oxlint.base.ts"))',
     'readFile("./fixtures-not/source.ts")',
     ...["mts", "cts", "js", "mjs", "cjs", "yml", "yaml", "mdx", "css"].map(
       (extension) => `readFile("./file.${extension}")`,
     ),
+    `const root = resolve(import.meta.dirname, "../..");
+     const manifest = join(root, "package.json");
+     readFileSync(manifest, "utf8");`,
+    `const name = "view.tsx";
+     readFile(join(import.meta.dirname, name));`,
+    `const root = (await findRoot()) as string;
+     readFile(flag ? join(root, "main.js") : join(import.meta.dirname, "main.ts"));`,
+    {
+      code: `import { getWorkspaceRoot } from "./package-roots.ts";
+       const root = await getWorkspaceRoot(import.meta.dirname);
+       readFileSync(join(root, "packages/scripts", "package.json"), "utf8");`,
+      filename: scriptsTest,
+    },
+    {
+      code: `import { getPackageRoot } from "@zotlit/scripts/package-roots";
+       readFile(join(getPackageRoot(import.meta.filename), "content.config.ts"));`,
+      filename: scriptsTest,
+    },
     'import source from "./source.ts?raw"',
-  ].map((code) => ({ code, errors: [{ messageId: "sourceText" }] })),
+    'import mark from "./mark.svg?raw"',
+    'import defaults from "./zotlit.yaml?raw"',
+    {
+      code: 'import note from "./defaults/note.eta?raw"',
+      filename: scriptsTest,
+    },
+  ].map((test) => ({
+    ...(typeof test === "string" ? { code: test } : test),
+    errors: [{ messageId: "sourceText" }],
+  })),
 });
 
 tester.run("no-internal-mock", noInternalMock, {

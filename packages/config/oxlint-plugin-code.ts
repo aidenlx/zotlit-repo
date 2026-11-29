@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DummyRuleMap, OxlintOverride } from "oxlint";
 
+import { obsidianHostClasses } from "./oxlint-host-classes.ts";
 import {
   datePattern,
   fileSystemAdapterPath,
@@ -31,21 +32,6 @@ export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-keyboard.ts"),
   plugin("oxlint-plugin-obsidian.ts"),
   shadcnLintPlugin,
-];
-
-const obsidianHostClasses = [
-  "pane-empty",
-  "internal-link",
-  "external-link",
-  "markdown-rendered",
-  "markdown-source-view",
-  "mod-cm6",
-  "cm-s-obsidian",
-  "suggestion-content",
-  "suggestion-title",
-  "suggestion-note",
-  "table-drag-target",
-  "mod-col",
 ];
 
 export const pluginCodeSettings = {

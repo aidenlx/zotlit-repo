@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
 
 import { ReferencesView } from "./view.tsx";
 
@@ -69,6 +70,7 @@ it("refreshes an Annotation Citation's parent in References after a database cha
     registry: host.registry,
     openSettings: () => {},
     openStyleSettings: () => {},
+    writeClipboard: writeClipboardRichText,
   });
   try {
     document.body.append(view.contentEl);

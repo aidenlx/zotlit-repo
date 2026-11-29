@@ -36,7 +36,75 @@ const disabledSeverity = regex(
   "^\\s*(?:\\[\\s*)?(?:['\"](?:off|allow)['\"]|0\\b)",
 );
 
-export type Baseline = Record<string, string[]>;
+export type Baseline = Record<string, Record<string, number>>;
+
+export type FindingCounts = Map<string, Map<string, number>>;
+
+const BASELINE_SWITCH = "ZOTLIT_TEST_BASELINE";
+const ruleCode = regex("^(.+)\\((.+)\\)$");
+
+function addFinding(counts: FindingCounts, file: string, name: string) {
+  const rules = counts.get(file) ?? new Map<string, number>();
+  rules.set(name, (rules.get(name) ?? 0) + 1);
+  counts.set(file, rules);
+}
+
+export function countFindings(report: string): FindingCounts {
+  const { diagnostics } = JSON.parse(report) as {
+    diagnostics: { code?: string; filename: string }[];
+  };
+  const counts: FindingCounts = new Map();
+  for (const { code, filename } of diagnostics) {
+    const [, plugin, name] = ruleCode.exec(code ?? "") ?? [];
+    if (plugin && name) addFinding(counts, filename, `${plugin}/${name}`);
+  }
+  return counts;
+}
+
+async function lintFindings(
+  root: string,
+  files: string[],
+): Promise<FindingCounts> {
+  if (files.length === 0) return new Map();
+  const lint = await $({
+    cwd: root,
+    quiet: true,
+    nothrow: true,
+    env: { ...process.env, [BASELINE_SWITCH]: "off" },
+  })`pnpm exec oxlint --format json ${files}`;
+  try {
+    return countFindings(lint.stdout);
+  } catch {
+    throw new Error(
+      `oxlint gave no report for the baseline files:\n${lint.stderr || lint.stdout}`,
+    );
+  }
+}
+
+export function baselineDriftErrors(
+  baseline: Baseline,
+  counts: FindingCounts,
+): string[] {
+  const errors: string[] = [];
+  for (const [listed, files] of Object.entries(baseline))
+    for (const [file, allowed] of Object.entries(files)) {
+      const found = counts.get(file)?.get(listed) ?? 0;
+      const finding = found === 1 ? "finding" : "findings";
+      if (found === 0)
+        errors.push(
+          `${baselineFile}: ${file} no longer breaches ${listed}. Remove its line.`,
+        );
+      else if (found > allowed)
+        errors.push(
+          `${file}: ${found} ${finding} of ${listed}, above its baseline of ${allowed}. Fix the new findings; the baseline count only goes down.`,
+        );
+      else if (found < allowed)
+        errors.push(
+          `${baselineFile}: ${file} has ${found} ${finding} of ${listed}, below its baseline of ${allowed}. Set its count to ${found}.`,
+        );
+    }
+  return errors;
+}
 
 export interface VitestProject {
   config: string;
@@ -87,7 +155,7 @@ export function domTestErrors(
   const errors: string[] = [];
   const exempt = (file: string) =>
     domWorkspaces.has(workspaceOf(file)) ||
-    baseline[file]?.includes(domBaselineRule);
+    baseline[domBaselineRule]?.[file] !== undefined;
   for (const { config, name, environment } of projects)
     if (environment && domEnvironment.test(environment) && !exempt(config))
       errors.push(
@@ -107,11 +175,49 @@ const flatBaselineRules = [
   "zotlit-tests/no-source-text",
 ];
 
-function parseBaseline(source: string): Baseline {
-  const parsed = JSON.parse(source) as Baseline | string[];
-  return Array.isArray(parsed)
+export function parseBaseline(source: string): Baseline {
+  const parsed = JSON.parse(source) as
+    | Baseline
+    | Record<string, string[]>
+    | string[];
+  const byFile = Array.isArray(parsed)
     ? Object.fromEntries(parsed.map((file) => [file, flatBaselineRules]))
     : parsed;
+  const baseline: Baseline = {};
+  for (const [key, value] of Object.entries(byFile))
+    if (Array.isArray(value))
+      for (const listed of value)
+        (baseline[listed] ??= {})[key] = Number.POSITIVE_INFINITY;
+    else baseline[key] = value;
+  return baseline;
+}
+
+export function baselineGrowthErrors(
+  baseline: Baseline,
+  allowed: Baseline,
+  movedFrom: ReadonlyMap<string, string>,
+): { errors: string[]; newRules: string[] } {
+  const errors: string[] = [];
+  const newRules: string[] = [];
+  for (const [listed, files] of Object.entries(baseline)) {
+    const known = allowed[listed];
+    if (!known) {
+      newRules.push(listed);
+      continue;
+    }
+    for (const [file, count] of Object.entries(files)) {
+      const before = known[file] ?? known[movedFrom.get(file) ?? ""];
+      if (before === undefined)
+        errors.push(
+          `${baselineFile}: added baseline entry ${file} (${listed})`,
+        );
+      else if (count > before)
+        errors.push(
+          `${baselineFile}: raised the count of ${file} (${listed}) from ${before} to ${count}`,
+        );
+    }
+  }
+  return { errors, newRules };
 }
 
 async function renamesSince(
@@ -149,21 +255,13 @@ export async function checkTestPolicy(
       })`git show ${base}:${baselineFile}`
     : undefined;
   if (previous?.exitCode === 0) {
-    const allowed = parseBaseline(previous.stdout);
-    const movedFrom = await renamesSince(root, base!);
-    const knownRules = new Set(Object.values(allowed).flat());
-    const newRules = new Set<string>();
-    for (const [file, rules] of Object.entries(baseline))
-      for (const exempt of rules)
-        if (!knownRules.has(exempt)) newRules.add(exempt);
-        else if (
-          !allowed[file]?.includes(exempt) &&
-          !allowed[movedFrom.get(file) ?? ""]?.includes(exempt)
-        )
-          errors.push(
-            `${baselineFile}: added baseline entry ${file} (${exempt})`,
-          );
-    for (const adopted of newRules)
+    const growth = baselineGrowthErrors(
+      baseline,
+      parseBaseline(previous.stdout),
+      await renamesSince(root, base!),
+    );
+    errors.push(...growth.errors);
+    for (const adopted of growth.newRules)
       console.log(
         `check-test-gates: ${adopted} is new to the baseline; skipping its growth check.`,
       );
@@ -172,9 +270,21 @@ export async function checkTestPolicy(
       `check-test-gates: ${base ? "no baseline at the merge base" : "no merge base"}; skipping baseline growth check.`,
     );
   }
-  for (const file of Object.keys(baseline))
-    if (!existsSync(join(root, file)))
-      errors.push(`${baselineFile}: missing file ${file}`);
+  const listed = new Set(Object.values(baseline).flatMap(Object.keys));
+  const missing = new Set(
+    [...listed].filter((file) => !existsSync(join(root, file))),
+  );
+  for (const file of missing)
+    errors.push(`${baselineFile}: missing file ${file}`);
+  const present: Baseline = {};
+  for (const [name, files] of Object.entries(baseline))
+    present[name] = Object.fromEntries(
+      Object.entries(files).filter(([file]) => !missing.has(file)),
+    );
+  const counts = await lintFindings(
+    root,
+    [...listed].filter((file) => !missing.has(file)),
+  );
 
   const tracked = new Set(
     execFileSync("git", ["ls-files", "-z"], {
@@ -239,5 +349,12 @@ export async function checkTestPolicy(
     }
   }
   errors.push(...domTestErrors({ projects, directives, files }, baseline));
+  for (const { file, environment } of directives)
+    if (domEnvironment.test(environment))
+      addFinding(counts, file, domBaselineRule);
+  for (const { config, environment } of projects)
+    if (environment && domEnvironment.test(environment))
+      addFinding(counts, config, domBaselineRule);
+  errors.push(...baselineDriftErrors(present, counts));
   return errors;
 }

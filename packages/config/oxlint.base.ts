@@ -132,29 +132,24 @@ const EFFECT_TESTS_CONFIGS = new Set([
 ]);
 
 export function testBaselineOverrides(directory?: string) {
+  if (process.env.ZOTLIT_TEST_BASELINE === "off") return [];
   const prefix = directory ? `${directory}/` : "";
-  const filesByRule = new Map<string, string[]>();
-  for (const [file, rules] of Object.entries(
-    testBaseline as Record<string, string[]>,
+  const overrides: OxlintOverride[] = [];
+  for (const [rule, counts] of Object.entries(
+    testBaseline as Record<string, Record<string, number>>,
   )) {
-    if (!file.startsWith(prefix)) continue;
-    for (const rule of rules) {
-      if (rule.startsWith("test-policy/")) continue;
-      if (
-        rule.startsWith("zotlit-effect-tests/") &&
-        !EFFECT_TESTS_CONFIGS.has(directory ?? "")
-      )
-        continue;
-      filesByRule.set(rule, [
-        ...(filesByRule.get(rule) ?? []),
-        file.slice(prefix.length),
-      ]);
-    }
+    if (rule.startsWith("test-policy/")) continue;
+    if (
+      rule.startsWith("zotlit-effect-tests/") &&
+      !EFFECT_TESTS_CONFIGS.has(directory ?? "")
+    )
+      continue;
+    const files = Object.keys(counts)
+      .filter((file) => file.startsWith(prefix))
+      .map((file) => file.slice(prefix.length));
+    if (files.length > 0) overrides.push({ files, rules: { [rule]: "off" } });
   }
-  return [...filesByRule].map(([rule, files]) => ({
-    files,
-    rules: { [rule]: "off" as const },
-  }));
+  return overrides;
 }
 
 const effectRecommendedErrors = Object.keys(recommended.rules ?? {}).map(
@@ -340,6 +335,11 @@ export default defineConfig({
         "zotlit-tests/no-internal-mock": "error",
         "zotlit-tests/no-test-output": "error",
       },
+    },
+    {
+      files: ["**/__fixtures__/**", "**/__fixtures__.ts"],
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
+      rules: { "zotlit-tests/no-internal-mock": "error" },
     },
     {
       files: ["**/*.{test,spec}.{ts,tsx}", "**/*.e2e.ts"],

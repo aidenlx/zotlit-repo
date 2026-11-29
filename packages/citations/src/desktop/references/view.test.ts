@@ -13,6 +13,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
 import { FIELD_CITATION_STYLE } from "@zotlit/plugin-kernel/constants.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
@@ -238,6 +239,7 @@ beforeEach(async () => {
     registry: host.registry,
     openSettings: () => undefined,
     openStyleSettings: () => undefined,
+    writeClipboard: writeClipboardRichText,
   });
   document.body.append(view.contentEl);
   await act(async () => {
