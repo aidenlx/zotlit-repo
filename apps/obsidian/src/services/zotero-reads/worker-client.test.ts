@@ -358,7 +358,7 @@ it.live(
       const asked = yield* Effect.forkChild(reads.ItemQuery({ job }), {
         startImmediately: true,
       });
-      yield* Effect.sleep("50 millis");
+      yield* Stream.runDrain(reads.NoteRefs({ itemIDs: [] }));
       expect(worker.events).toEqual(["configure /library-b/zotero.sqlite"]);
       yield* Deferred.succeed(held, undefined);
       yield* Fiber.join(asked);
@@ -440,7 +440,7 @@ it.live(
       const asked = yield* Effect.forkChild(reads.SourceIdentity({}), {
         startImmediately: true,
       });
-      yield* Effect.sleep("50 millis");
+      yield* Stream.runDrain(reads.NoteRefs({ itemIDs: [] }));
       expect(worker.events).toEqual(["configure /library-b/zotero.sqlite"]);
       yield* Deferred.succeed(held, undefined);
       yield* Fiber.join(asked);

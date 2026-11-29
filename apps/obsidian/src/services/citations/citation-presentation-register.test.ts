@@ -7,7 +7,7 @@ import type {
   MenuItem,
   Plugin,
 } from "obsidian";
-import { describe, expect, vi } from "vitest";
+import { describe, expect } from "vitest";
 
 import {
   citationPresentationFileMenu,
@@ -64,9 +64,20 @@ const setup = Effect.fn("citationPresentationTest")(function* (
   });
   const scope = yield* Scope.make();
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
-  const bridge = yield* scopedBridge.pipe(
+  const scoped = yield* scopedBridge.pipe(
     Effect.provideService(Scope.Scope, scope),
   );
+  const runs: Promise<unknown>[] = [];
+  const bridge: CitationPresentationDeps["bridge"] = {
+    runSync: scoped.runSync,
+    runPromiseExit: (effect, options) => {
+      const started = Promise.withResolvers<unknown>();
+      runs.push(started.promise);
+      const run = scoped.runPromiseExit(effect, options);
+      started.resolve(run);
+      return run;
+    },
+  };
   const { pref } = yield* zoteroPrefFixture(() => Effect.succeed(""), {
     profileDir: "/profile",
     dataDir: "/zotero",
@@ -115,6 +126,8 @@ const setup = Effect.fn("citationPresentationTest")(function* (
     deps,
     scope,
     notifier,
+    listed: Effect.promise(() => runs.at(-1)!),
+    finished: Effect.promise(() => Promise.all(runs)),
     offered: () => palette.checkCallback?.(true),
     perform: () => palette.checkCallback?.(false),
     menu: (source = "more-options") => {
@@ -186,9 +199,6 @@ function dialog() {
   };
 }
 
-const waitFor = (assertion: () => void) =>
-  Effect.promise(() => vi.waitFor(assertion));
-
 describe("Set citation presentation", () => {
   it.effect("is offered only for an active Markdown note", () =>
     Effect.gen(function* () {
@@ -230,22 +240,20 @@ describe("Set citation presentation", () => {
         const opened = dialog();
         expect(opened.style.getValue()).toBe("");
         expect(opened.language.getValue()).toBe("");
-        yield* waitFor(() =>
-          expect(
-            opened.style.options.some((option) => option.value === STYLE),
-          ).toBe(true),
-        );
+        yield* vault.listed;
+        expect(
+          opened.style.options.some((option) => option.value === STYLE),
+        ).toBe(true);
         expect(opened.style.options[0]?.label).toBe(
           m.citation_presentation_style_inherited({ style: "Test style" }),
         );
         opened.style.choose(STYLE);
         opened.language.setValue("de-DE");
         opened.confirm();
-        yield* waitFor(() =>
-          expect(
-            vault.host.metadataCache.getFileCache(vault.file)?.frontmatter,
-          ).toEqual({ title: "Draft", lang: "de-DE", "zotlit-csl": STYLE }),
-        );
+        yield* vault.finished;
+        expect(
+          vault.host.metadataCache.getFileCache(vault.file)?.frontmatter,
+        ).toEqual({ title: "Draft", lang: "de-DE", "zotlit-csl": STYLE });
         expect(vault.notifier.notices).toEqual([]);
       }),
   );
@@ -296,7 +304,7 @@ describe("Set citation presentation", () => {
         const pending = vault.open();
         dialog().language.setValue("de-DE");
         dialog().confirm();
-        yield* waitFor(() => expect(view.saving).toBe(true));
+        expect(view.saving).toBe(true);
         expect(view.getViewData()).toContain("lang: de-DE");
         const closing = yield* Scope.close(vault.scope, Exit.void).pipe(
           Effect.forkChild({ startImmediately: true }),
@@ -343,11 +351,10 @@ describe("Set citation presentation", () => {
       item.click();
       dialog().language.setValue("fr-FR");
       dialog().confirm();
-      yield* waitFor(() =>
-        expect(
-          vault.host.metadataCache.getFileCache(vault.file)?.frontmatter?.lang,
-        ).toBe("fr-FR"),
-      );
+      yield* vault.finished;
+      expect(
+        vault.host.metadataCache.getFileCache(vault.file)?.frontmatter?.lang,
+      ).toBe("fr-FR");
       vault.file.extension = "canvas";
       expect(vault.menu().items).toHaveLength(0);
     }),

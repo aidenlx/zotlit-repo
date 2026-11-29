@@ -1,8 +1,18 @@
 import { it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Layer, Stream } from "effect";
+import type { Context } from "effect";
+import {
+  Clock,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+import { TestClock } from "effect/testing";
 import type { TFile } from "obsidian";
 import { TFolder } from "obsidian";
-import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 import { stringify as stringifyYaml } from "yaml";
 
 import { getLibraries } from "@zotlit/db";
@@ -57,18 +67,6 @@ vi.mock("@zotlit/db", async (importOriginal) => {
   };
 });
 
-beforeEach(() =>
-  vi.useFakeTimers({
-    toFake: [
-      "setTimeout",
-      "clearTimeout",
-      "setInterval",
-      "clearInterval",
-      "Date",
-    ],
-  }),
-);
-afterEach(() => vi.useRealTimers());
 const books = "Bk3Qn7XvT2Lp" as ProfileId;
 const papers = "Rz9Wm4YfH6Kd" as ProfileId;
 const manual = "Mn4Vb8GhJ2Rt" as ProfileId;
@@ -188,10 +186,46 @@ ${stringifyYaml({
 Annotation`;
 }
 
+const sleepCounts = new WeakMap<
+  Clock.Clock,
+  SubscriptionRef.SubscriptionRef<number>
+>();
+
+function sleepsOf(clock: Clock.Clock) {
+  const known = sleepCounts.get(clock);
+  if (known) return known;
+  const sleeps = Effect.runSync(SubscriptionRef.make(0));
+  const sleep = clock.sleep.bind(clock);
+  vi.spyOn(clock, "sleep").mockImplementation((duration) =>
+    Effect.andThen(
+      SubscriptionRef.update(sleeps, (count) => count + 1),
+      sleep(duration),
+    ),
+  );
+  sleepCounts.set(clock, sleeps);
+  return sleeps;
+}
+
+const debounced = (change: () => void) =>
+  Effect.gen(function* () {
+    const sleeps = sleepsOf(yield* Clock.Clock);
+    const armed = SubscriptionRef.getUnsafe(sleeps) + 1;
+    change();
+    yield* SubscriptionRef.changes(sleeps).pipe(
+      Stream.filter((count) => count >= armed),
+      Stream.take(1),
+      Stream.runDrain,
+    );
+    yield* TestClock.adjust(500);
+  });
+
 async function harness(
   matches: Partial<Record<ProfileId, MatchTree | undefined>> = {},
   extraFiles: Record<string, string> = {},
-  { sliceSize }: { sliceSize?: number } = {},
+  {
+    sliceSize,
+    context,
+  }: { sliceSize?: number; context?: Context.Context<never> } = {},
 ) {
   await using stack = new AsyncDisposableStack();
   const client = createClient(":memory:");
@@ -229,6 +263,7 @@ async function harness(
         ...extraFiles,
       },
       readsEvents,
+      context,
     ),
   );
   const { app, vault, profile, settings, runtime } = fixture;
@@ -369,48 +404,51 @@ async function harness(
       }
       await vi.advanceTimersByTimeAsync(0);
     },
-    async editMatch(id: ProfileId, match?: MatchTree) {
-      vault.modifyFile(
-        `templates/zotlit-profile.${id}.md`,
-        profileDocument(id, match),
-      );
-      await vi.advanceTimersByTimeAsync(500);
-      expect(
-        await fixture.bridge.runPromise(
-          fixture.template.waitUntilSettled(5000),
-        ),
-      ).toBe("settled");
-    },
-    async deleteProfile(id: ProfileId) {
-      vault.deleteFile(`templates/zotlit-profile.${id}.md`);
-      await vi.advanceTimersByTimeAsync(500);
-    },
+    editMatch: (id: ProfileId, match?: MatchTree) =>
+      Effect.gen(function* () {
+        yield* debounced(() =>
+          vault.modifyFile(
+            `templates/zotlit-profile.${id}.md`,
+            profileDocument(id, match),
+          ),
+        );
+        expect(yield* fixture.template.waitUntilSettled(5000)).toBe("settled");
+      }),
+    deleteProfile: (id: ProfileId) =>
+      debounced(() => vault.deleteFile(`templates/zotlit-profile.${id}.md`)),
     [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
   };
 }
 
-const acquire = <H extends AsyncDisposable>(open: () => Promise<H>) =>
-  Effect.acquireDisposable(Effect.promise(() => open()));
+const acquire = <H extends AsyncDisposable>(
+  open: (context: Context.Context<never>) => Promise<H>,
+) =>
+  Effect.flatMap(Effect.context<never>(), (context) =>
+    Effect.acquireDisposable(Effect.promise(() => open(context))),
+  );
+
+const acquireHarness = (
+  matches?: Parameters<typeof harness>[0],
+  extraFiles?: Parameters<typeof harness>[1],
+) => acquire((context) => harness(matches, extraFiles, { context }));
 
 describe("Profile document matches at creation preparation", () => {
   it.effect(
     "reads the Library, exact Tag names, and full Collection paths from relational rows",
     () =>
       Effect.gen(function* () {
-        const empty = yield* acquire(() => harness());
+        const empty = yield* acquireHarness();
         expect(yield* empty.select(personalBook)).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: false,
         });
-        const f = yield* acquire(() =>
-          harness({
-            [books]:
-              'library == "personal" && itemType == "book" && tags.containsAll("Read", "READ") && collections.contains("Project/Drafts") && collections.contains("Other")',
-            [papers]:
-              'library == "group:118" && tags.isEmpty() && collections.contains("Project")',
-          }),
-        );
+        const f = yield* acquireHarness({
+          [books]:
+            'library == "personal" && itemType == "book" && tags.containsAll("Read", "READ") && collections.contains("Project/Drafts") && collections.contains("Other")',
+          [papers]:
+            'library == "group:118" && tags.isEmpty() && collections.contains("Project")',
+        });
         expect(yield* f.select(personalBook)).toMatchObject({
           selector: books,
           source: "match",
@@ -426,14 +464,12 @@ describe("Profile document matches at creation preparation", () => {
     "selects each Item independently, exposes overlap candidates, and lets manual and explicit inputs win",
     () =>
       Effect.gen(function* () {
-        const f = yield* acquire(() =>
-          harness({
-            [books]:
-              'library == "personal" && tags.contains("Read") && collections.within("Project")',
-            [papers]: 'library == "group:118"',
-            [manual]: undefined,
-          }),
-        );
+        const f = yield* acquireHarness({
+          [books]:
+            'library == "personal" && tags.contains("Read") && collections.within("Project")',
+          [papers]: 'library == "group:118"',
+          [manual]: undefined,
+        });
         const plans = yield* f.feature.planCreations(
           [personalBook, groupBook, article].map(
             ({ indexedKey }) => indexedKey,
@@ -460,7 +496,7 @@ describe("Profile document matches at creation preparation", () => {
             ?.previews.find((preview) => preview.selector === selector)?.path;
         expect(pathOf(personalBook, books)).toBe("Reading/BOOK0001.md");
         expect(pathOf(groupBook, papers)).toBe("Papers/BOOK0002.md");
-        yield* Effect.promise(() => f.editMatch(papers, 'itemType == "book"'));
+        yield* f.editMatch(papers, 'itemType == "book"');
         const overlap = yield* f.select(personalBook);
         expect(overlap).toMatchObject({
           source: "bound",
@@ -479,9 +515,7 @@ describe("Profile document matches at creation preparation", () => {
         expect(
           yield* f.select(personalBook, { headless: books, asked: "default" }),
         ).toEqual({ selector: "default", source: "asked", shouldAsk: true });
-        yield* Effect.promise(() =>
-          f.editMatch(manual, 'library == "group:999"'),
-        );
+        yield* f.editMatch(manual, 'library == "group:999"');
         expect(
           yield* f.select(personalBook, { asked: manual, headless: papers }),
         ).toEqual({ selector: manual, source: "asked", shouldAsk: true });
@@ -513,14 +547,14 @@ describe("Profile document matches at creation preparation", () => {
       unknownKey,
     ];
 
-    async function batchHarness() {
+    async function batchHarness(context: Context.Context<never>) {
       const f = await harness(
         {
           [books]: 'tags.contains("Read")',
           [papers]: 'library == "group:118"',
         },
         {},
-        { sliceSize: 4 },
+        { sliceSize: 4, context },
       );
       for (const { itemID, key } of shared) {
         f.client.$client.exec(
@@ -537,7 +571,7 @@ describe("Profile document matches at creation preparation", () => {
 
     it.effect("selects each Item's Profile from one Match query", () =>
       Effect.gen(function* () {
-        const f = yield* acquire(() => batchHarness());
+        const f = yield* acquire(batchHarness);
         const run = vi.spyOn(f.query, "run");
 
         const plans = yield* f.feature.planCreations(keys);
@@ -579,7 +613,7 @@ describe("Profile document matches at creation preparation", () => {
       "reserves each path across slices and resolves each document once",
       () =>
         Effect.gen(function* () {
-          const f = yield* acquire(() => batchHarness());
+          const f = yield* acquire(batchHarness);
           const documents = vi.spyOn(f.template, "getLiteratureNoteTemplate");
           yield* f.feature.planCreations([shared[0]!.indexedKey]);
           const perPlan = documents.mock.calls.length;
@@ -604,7 +638,7 @@ describe("Profile document matches at creation preparation", () => {
 
     it.effect("ends an interrupted plan before it reads", () =>
       Effect.gen(function* () {
-        const f = yield* acquire(() => batchHarness());
+        const f = yield* acquire(batchHarness);
         const run = vi.spyOn(f.query, "run");
         const plan = yield* f.feature
           .planCreations(keys)
@@ -622,13 +656,11 @@ describe("Profile document matches at creation preparation", () => {
     "distinguishes absent, catch-all, and evaluable empty-any registry states",
     () =>
       Effect.gen(function* () {
-        const f = yield* acquire(() =>
-          harness({
-            [books]: undefined,
-            [papers]: { and: [] },
-            [manual]: { or: [] },
-          }),
-        );
+        const f = yield* acquireHarness({
+          [books]: undefined,
+          [papers]: { and: [] },
+          [manual]: { or: [] },
+        });
         expect(
           f.profile.bridge
             .runSync(f.profile.profiles)
@@ -642,13 +674,13 @@ describe("Profile document matches at creation preparation", () => {
           selector: papers,
           source: "match",
         });
-        yield* Effect.promise(() => f.editMatch(papers, "true"));
+        yield* f.editMatch(papers, "true");
         expect(
           f.profile.bridge
             .runSync(f.profile.profiles)
             .find(({ id }) => id === papers)?.match.state,
         ).toBe("all");
-        yield* Effect.promise(() => f.editMatch(papers, undefined));
+        yield* f.editMatch(papers, undefined);
         expect(yield* f.select(article)).toEqual({
           selector: "default",
           source: "bound",
@@ -664,12 +696,10 @@ describe("Profile document matches at creation preparation", () => {
     "keeps the document with %s active, shows its diagnostic, and skips it for every Item",
     ([, match]) =>
       Effect.gen(function* () {
-        const f = yield* acquire(() =>
-          harness({
-            [books]: { or: ["true", match] },
-            [papers]: 'library == "group:118"',
-          }),
-        );
+        const f = yield* acquireHarness({
+          [books]: { or: ["true", match] },
+          [papers]: 'library == "group:118"',
+        });
         const entry = f.profile.bridge
           .runSync(f.profile.profiles)
           .find(({ id }) => id === books)!;
@@ -701,7 +731,7 @@ describe("Profile document matches at creation preparation", () => {
     'shelfMark == "A1"',
   ])("reads %s as a Match that holds for no Item", (match) =>
     Effect.gen(function* () {
-      const f = yield* acquire(() => harness({ [books]: match }));
+      const f = yield* acquireHarness({ [books]: match });
       expect(f.profile.bridge.runSync(f.profile.profiles)[0]?.match.state).toBe(
         "evaluable",
       );
@@ -715,7 +745,7 @@ describe("Profile document matches at creation preparation", () => {
 
   it.effect("tests any Item field", () =>
     Effect.gen(function* () {
-      const f = yield* acquire(() => harness({ [books]: 'key == "BKPA2222"' }));
+      const f = yield* acquireHarness({ [books]: 'key == "BKPA2222"' });
       expect(yield* f.select(personalBook)).toMatchObject({
         selector: books,
         source: "match",
@@ -726,12 +756,10 @@ describe("Profile document matches at creation preparation", () => {
 
   it.effect("asks for the Profile when ZotLit Query cannot read the Item", () =>
     Effect.gen(function* () {
-      const f = yield* acquire(() =>
-        harness({
-          [books]: "true",
-          [papers]: 'itemType == "book"',
-        }),
-      );
+      const f = yield* acquireHarness({
+        [books]: "true",
+        [papers]: 'itemType == "book"',
+      });
       expect(yield* f.select(personalBook)).toMatchObject({
         shouldAsk: true,
         problem: { kind: "overlap" },
@@ -751,25 +779,23 @@ describe("Profile document matches at creation preparation", () => {
     "excludes Default with match, failed manifests, and colliding documents from selection",
     () =>
       Effect.gen(function* () {
-        const f = yield* acquire(() =>
-          harness(
-            { [books]: "true" },
-            {
-              "templates/zotlit-profile.default.md": profileDocument(
-                "default",
-                "true",
-              ),
-              "templates/zotlit-profile.duplicate.md": profileDocument(
-                books,
-                "true",
-              ),
-              "templates/zotlit-profile.invalid.md": profileDocument(
-                papers,
-                "true",
-                "unknown: true",
-              ),
-            },
-          ),
+        const f = yield* acquireHarness(
+          { [books]: "true" },
+          {
+            "templates/zotlit-profile.default.md": profileDocument(
+              "default",
+              "true",
+            ),
+            "templates/zotlit-profile.duplicate.md": profileDocument(
+              books,
+              "true",
+            ),
+            "templates/zotlit-profile.invalid.md": profileDocument(
+              papers,
+              "true",
+              "unknown: true",
+            ),
+          },
         );
         expect(f.profile.bridge.runSync(f.profile.profiles)).toEqual([]);
         expect(
@@ -803,24 +829,20 @@ describe("Profile document matches at creation preparation", () => {
     "uses Collection paths in both Libraries and separates descendant from direct filing",
     () =>
       Effect.gen(function* () {
-        const f = yield* acquire(() =>
-          harness({ [books]: 'collections.within("Project")' }),
-        );
+        const f = yield* acquireHarness({
+          [books]: 'collections.within("Project")',
+        });
         for (const item of [personalBook, groupBook, article])
           expect(yield* f.select(item)).toMatchObject({
             selector: books,
             source: "match",
           });
-        yield* Effect.promise(() =>
-          f.editMatch(books, 'collections.contains("Project")'),
-        );
+        yield* f.editMatch(books, 'collections.contains("Project")');
         expect(yield* f.select(personalBook)).toMatchObject({
           source: "bound",
         });
         expect(yield* f.select(article)).toMatchObject({ selector: books });
-        yield* Effect.promise(() =>
-          f.editMatch(books, 'collections.contains("Other")'),
-        );
+        yield* f.editMatch(books, 'collections.contains("Other")');
         expect(yield* f.select(personalBook)).toMatchObject({
           selector: books,
         });
@@ -832,18 +854,16 @@ describe("Profile document matches at creation preparation", () => {
     "uses renamed and trashed Collections as current facts; unknown paths stay evaluable nonmatches",
     () =>
       Effect.gen(function* () {
-        const f = yield* acquire(() =>
-          harness({ [books]: 'collections.within("Gone")' }),
-        );
+        const f = yield* acquireHarness({
+          [books]: 'collections.within("Gone")',
+        });
         expect(
           f.profile.bridge.runSync(f.profile.profiles)[0]?.match.state,
         ).toBe("evaluable");
         expect(yield* f.select(personalBook)).toMatchObject({
           source: "bound",
         });
-        yield* Effect.promise(() =>
-          f.editMatch(books, 'collections.contains("Project/Drafts")'),
-        );
+        yield* f.editMatch(books, 'collections.contains("Project/Drafts")');
         f.client.$client.exec(
           "update collections set collectionName = 'Manuscripts' where collectionID = 101",
         );
@@ -856,9 +876,7 @@ describe("Profile document matches at creation preparation", () => {
             f.bridge.runSync(f.libraryScope.libraries),
           ).map(({ path }) => path.join("/")),
         ).toContain("Project/Manuscripts");
-        yield* Effect.promise(() =>
-          f.editMatch(books, 'collections.within("Project")'),
-        );
+        yield* f.editMatch(books, 'collections.within("Project")');
         f.client.$client.exec(
           "insert into deletedCollections (collectionID) values (100)",
         );
@@ -876,12 +894,10 @@ describe("Profile document matches at creation preparation", () => {
     "creates with the Profile selected by exact manual or automatic Tag names",
     ([item, match]) =>
       Effect.gen(function* () {
-        const f = yield* acquire(() =>
-          harness({
-            [books]: match,
-            [papers]: 'tags.contains("read")',
-          }),
-        );
+        const f = yield* acquireHarness({
+          [books]: match,
+          [papers]: 'tags.contains("read")',
+        });
         const selection = yield* f.select(item);
         expect(selection).toMatchObject({ selector: books, source: "match" });
         const preview = (yield* f.previews(item)).find(
@@ -901,25 +917,22 @@ describe("Profile document matches at creation preparation", () => {
     "expresses precedence through disjoint alternatives and exclusions",
     () =>
       Effect.gen(function* () {
-        const f = yield* acquire(() =>
-          harness({
-            [papers]: {
-              and: [
-                'library == "personal"',
-                {
-                  or: [
-                    'collections.within("Project")',
-                    'tags.contains("auto-tag")',
-                  ],
-                },
-                'itemType != "book"',
-              ],
-            },
-            [books]: '!(tags.contains("Read") || itemType == "journalArticle")',
-            [manual]:
-              'tags.contains("READ") && !collections.contains("Project")',
-          }),
-        );
+        const f = yield* acquireHarness({
+          [papers]: {
+            and: [
+              'library == "personal"',
+              {
+                or: [
+                  'collections.within("Project")',
+                  'tags.contains("auto-tag")',
+                ],
+              },
+              'itemType != "book"',
+            ],
+          },
+          [books]: '!(tags.contains("Read") || itemType == "journalArticle")',
+          [manual]: 'tags.contains("READ") && !collections.contains("Project")',
+        });
         const selections = yield* Effect.forEach(
           [article, groupBook, personalBook],
           (item) => f.select(item),
@@ -936,19 +949,17 @@ describe("Profile document matches at creation preparation", () => {
     "freezes the preview across match and Item edits, and keeps existing note membership",
     () =>
       Effect.gen(function* () {
-        const f = yield* acquire(() =>
-          harness({
-            [books]: 'tags.contains("Read") && collections.contains("Other")',
-            [papers]: 'itemType == "journalArticle"',
-          }),
-        );
+        const f = yield* acquireHarness({
+          [books]: 'tags.contains("Read") && collections.contains("Other")',
+          [papers]: 'itemType == "journalArticle"',
+        });
         const selection = yield* f.select(personalBook);
         const preview = (yield* f.previews(personalBook)).find(
           ({ selector }) => selector === selection.selector,
         )!;
         expect(preview.path).toBe("Reading/BOOK0001.md");
-        yield* Effect.promise(() => f.editMatch(books, 'itemType == "thesis"'));
-        yield* Effect.promise(() => f.editMatch(papers, 'itemType == "book"'));
+        yield* f.editMatch(books, 'itemType == "thesis"');
+        yield* f.editMatch(papers, 'itemType == "book"');
         f.client.$client.exec(
           "delete from itemTags where itemID = 1; delete from collectionItems where itemID = 1",
         );
@@ -983,11 +994,11 @@ describe("Profile document matches at creation preparation", () => {
 
   it.effect("stops a prepared write if its Profile document disappears", () =>
     Effect.gen(function* () {
-      const f = yield* acquire(() => harness({ [books]: "true" }));
+      const f = yield* acquireHarness({ [books]: "true" });
       const preview = (yield* f.previews(personalBook)).find(
         ({ selector }) => selector === books,
       )!;
-      yield* Effect.promise(() => f.deleteProfile(books));
+      yield* f.deleteProfile(books);
       expect(yield* preview.create()).toMatchObject({
         outcome: "refused",
         diagnostic: { code: "unknown-literature-note-profile" },

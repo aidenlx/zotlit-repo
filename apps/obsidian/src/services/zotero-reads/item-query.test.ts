@@ -203,8 +203,8 @@ describe("ZoteroReads ItemQuery", () => {
             yield* acquired(2);
             const waiting = yield* Effect.forkChild(
               reads.ItemQuery({ job: viewJobOf("waiting") }),
+              { startImmediately: true },
             );
-            yield* Effect.yieldNow;
             expect(borrows()).toBe(2);
             yield* reads.CancelItemQuery({ id: "waiting" });
             const cancelled = yield* Fiber.join(waiting);

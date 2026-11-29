@@ -174,7 +174,25 @@ function openVault({
   const notifier = testNotifier();
   const runtime = ManagedRuntime.make(notifier.layer);
   runtimes.push(runtime);
-  const bridge = effectBridge(runtime);
+  const base = effectBridge(runtime);
+  const runs: Promise<unknown>[] = [];
+  const bridge: typeof base = {
+    ...base,
+    runPromiseExit: (effect, options) => {
+      const started = Promise.withResolvers<unknown>();
+      runs.push(started.promise);
+      const run = base.runPromiseExit(effect, options);
+      started.resolve(run);
+      return run;
+    },
+  };
+  const opened = Promise.withResolvers<unknown>();
+  const open = Object.getOwnPropertyDescriptor(Modal.prototype, "open")!
+    .value as (this: Modal) => void;
+  vi.spyOn(Modal.prototype, "open").mockImplementation(function (this: Modal) {
+    open.call(this);
+    opened.resolve(runs.at(-1)!);
+  });
   const context = Context.make(
     ZoteroPref,
     stubService<ZoteroPref["Service"]>("ZoteroPref", {
@@ -319,13 +337,14 @@ function openVault({
   }
 
   async function dialog(outcome: Promise<PandocExportOutcome> | null) {
-    await vi.waitFor(() => expect(Modal.instances).toHaveLength(1));
+    await opened.promise;
+    expect(Modal.instances).toHaveLength(1);
     const modal = Modal.instances.at(-1)!;
     const rows = settingsOf(modal.contentEl);
     const [format, style] = rows
       .flatMap((row) => row.components)
       .filter((component) => component instanceof DropdownComponent);
-    await vi.waitFor(() => expect(style!.options.length).toBeGreaterThan(1));
+    expect(style!.options.length).toBeGreaterThan(1);
     return {
       format: format!,
       style: style!,

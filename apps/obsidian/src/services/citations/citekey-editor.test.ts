@@ -215,7 +215,11 @@ describe("CitekeyEditor note creation", () => {
       const choice = Promise.withResolvers<
         LiteratureNoteProfileChoice | undefined
       >();
-      pickerAnswers(() => choice.promise);
+      const asked = Promise.withResolvers<void>();
+      pickerAnswers(() => {
+        asked.resolve();
+        return choice.promise;
+      });
       const { planCreations, create } = planning();
       const { editor, workspace } = yield* openEditor({
         resolutions: { paper2024: { kind: "unique", item: paper } },
@@ -226,12 +230,9 @@ describe("CitekeyEditor note creation", () => {
       const opening = yield* editor
         .openCitekey("paper2024", "tab")
         .pipe(Effect.forkScoped);
-      yield* Effect.promise(async () => {
-        await expect.poll(() => planCreations.mock.calls).toHaveLength(1);
-        await expect
-          .poll(() => vi.mocked(openLiteratureNoteProfile).mock.calls)
-          .toHaveLength(1);
-      });
+      yield* Effect.promise(() => asked.promise);
+      expect(planCreations.mock.calls).toHaveLength(1);
+      expect(vi.mocked(openLiteratureNoteProfile).mock.calls).toHaveLength(1);
       expect(planCreations.mock.calls[0]?.[0]).toEqual(["PAPER234"]);
       expect(create).not.toHaveBeenCalled();
       expect(workspace.opened).toEqual([]);
