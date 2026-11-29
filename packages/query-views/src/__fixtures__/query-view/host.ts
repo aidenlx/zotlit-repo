@@ -62,7 +62,7 @@ export async function makeQueryHost<R = never>(
 ) {
   const stack = new AsyncDisposableStack();
   let libraryRevision = 0;
-  let querySubscribers = 0;
+  const querySubscribed = Promise.withResolvers<void>();
   const runtime = buildRuntime(
     Layer.mergeAll(
       unread,
@@ -101,16 +101,13 @@ export async function makeQueryHost<R = never>(
         changed: Stream.callback<void>((queue) =>
           Effect.acquireRelease(
             Effect.sync(() => {
-              querySubscribers += 1;
+              querySubscribed.resolve();
               return deps.query.on("changed", () => {
                 Queue.offerUnsafe(queue, undefined);
               });
             }),
             (off) =>
-              Effect.sync(() => {
-                querySubscribers -= 1;
-                off();
-              }),
+              Effect.sync(off),
           ),
         ),
       }),
@@ -194,7 +191,7 @@ export async function makeQueryHost<R = never>(
   const registry = makeViewRegistry(await runtime.context(), { idleTTL: 0 });
   return {
     registry,
-    querySubscribers: () => querySubscribers,
+    querySubscribed: querySubscribed.promise,
     async [Symbol.asyncDispose]() {
       registry.dispose();
       await stack.disposeAsync();

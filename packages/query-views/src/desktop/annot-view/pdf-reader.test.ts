@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import type { App, Workspace, WorkspaceLeaf } from "obsidian";
 import { TFile } from "obsidian";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import type { ObsidianOpenableAttachment } from "@zotlit/annotations/core/attachment-open/resolve.ts";
 import { ZotlitPdfReader } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
@@ -25,6 +25,7 @@ const ATTACHMENT: ObsidianOpenableAttachment = {
 function appWithSidebar() {
   const sidebar = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
   const revealed: WorkspaceLeaf[] = [];
+  const reveal = Promise.withResolvers<void>();
   const app = stubService<App>("App", {
     workspace: stubService<Workspace>("Workspace", {
       getLeaf: () =>
@@ -34,11 +35,12 @@ function appWithSidebar() {
       getLeavesOfType: (type) => (type === ANNOT_VIEW_TYPE ? [sidebar] : []),
       revealLeaf: (leaf) => {
         revealed.push(leaf);
+        reveal.resolve();
         return Promise.resolve();
       },
     }),
   });
-  return { app, sidebar, revealed };
+  return { app, sidebar, revealed, revealing: reveal.promise };
 }
 
 describe("pdfReader", () => {
@@ -72,11 +74,12 @@ describe("pdfReader", () => {
   }
 
   it("brings the annotation view forward beside the PDF by default", async () => {
-    const { app, sidebar, revealed } = appWithSidebar();
+    const { app, sidebar, revealed, revealing } = appWithSidebar();
 
     await openWith(app);
 
-    await vi.waitFor(() => expect(revealed).toStrictEqual([sidebar]));
+    await revealing;
+    expect(revealed).toStrictEqual([sidebar]);
   });
 
   it("leaves the sidebar alone once the user turns the reveal off", async () => {

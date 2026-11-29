@@ -3,7 +3,6 @@ import type {
   QueryViewOutcome,
   QueryViewRequest,
 } from "#worker/item-query/query-view.ts";
-import { delay } from "@std/async";
 import { Stream } from "effect";
 import type {
   App,
@@ -26,7 +25,8 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { registerQueryBlock } from "./block.ts";
 import { createQueryFileEmbed } from "./embed.ts";
-import type { QueryView, QueryViewDeps } from "./view.tsx";
+import type { QueryViewDeps } from "./view.tsx";
+import { QueryView } from "./view.tsx";
 
 // @vitest-environment happy-dom
 import { makeQueryHost } from "#__fixtures__/query-view/host.ts";
@@ -131,9 +131,12 @@ async function setup(kind: HostKind, file = FILE) {
     }) as unknown as App["workspace"],
   });
   const cardFocus = new QueryCardFocus(app);
-  const run = vi.fn((_request: QueryViewRequest, _signal: AbortSignal) =>
-    Promise.resolve(EMPTY),
-  );
+  const runs: (() => void)[] = [];
+  const run = vi.fn((_request: QueryViewRequest, _signal: AbortSignal) => {
+    for (const ran of runs.splice(0)) ran();
+    return Promise.resolve(EMPTY);
+  });
+  const nextRun = () => new Promise<void>((resolve) => runs.push(resolve));
   const runtime = testRuntime();
   const screen = {
     far: false,
@@ -272,7 +275,18 @@ async function setup(kind: HostKind, file = FILE) {
     cleanup.defer(() => act(unload));
     return { el, view: viewOf(el), unload };
   }
-  return { host, run, show, hold, block, scopes, cardFocus, screen, viewOf };
+  return {
+    host,
+    run,
+    nextRun,
+    show,
+    hold,
+    block,
+    scopes,
+    cardFocus,
+    screen,
+    viewOf,
+  };
 }
 
 describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
@@ -285,25 +299,25 @@ describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
   });
 
   it("runs again when the note's `zotero-key` changes, and for nothing else", async () => {
-    const { hold, run, host } = await setup(kind);
+    const { hold, run, host, nextRun } = await setup(kind);
     await hold("notes/Lab.md");
     const edit = async (path: string, text: string) => {
+      const ran = nextRun();
       await act(async () => {
         host.vault.modifyFile(path, text);
-        await delay(0);
       });
+      return ran;
     };
     const runs = run.mock.calls.length;
 
-    await edit("notes/Lab.md", `${NOTE("RUGIER24")}More text\n`);
-    await edit("notes/Plain.md", NOTE("OTHERK34"));
-    expect(run).toHaveBeenCalledTimes(runs);
+    void edit("notes/Lab.md", `${NOTE("RUGIER24")}More text\n`);
+    void edit("notes/Plain.md", NOTE("OTHERK34"));
 
-    await edit("notes/Lab.md", NOTE("SMITHJ25"));
+    await act(() => edit("notes/Lab.md", NOTE("SMITHJ25")));
     expect(run).toHaveBeenCalledTimes(runs + 1);
     expect(run.mock.calls.at(-1)![0].context).toEqual({ item: "SMITHJ25" });
 
-    await edit("notes/Lab.md", "No properties\n");
+    await act(() => edit("notes/Lab.md", "No properties\n"));
     expect(run).toHaveBeenCalledTimes(runs + 2);
     expect(run.mock.calls.at(-1)![0].context).toBeUndefined();
   });
@@ -320,9 +334,17 @@ describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
     void view.settled.then(() => {
       settled = true;
     });
+    const contextChanged = Promise.withResolvers<void>();
+    using spy = vi
+      .spyOn(QueryView.prototype, "contextChanged")
+      .mockImplementation(function (this: QueryView) {
+        spy.mockRestore();
+        this.contextChanged();
+        contextChanged.resolve();
+      });
     await act(async () => {
       host.vault.modifyFile("notes/Lab.md", NOTE("SMITHJ25"));
-      await delay(50);
+      await contextChanged.promise;
     });
     expect(run).not.toHaveBeenCalled();
     expect(view.state.getState().phase).toBe("waiting");
@@ -344,7 +366,6 @@ describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
     const { show, run } = await setup(kind);
     const answer = Promise.withResolvers<QueryViewOutcome>();
     run.mockReturnValueOnce(answer.promise);
-    void delay(50).then(() => answer.resolve(EMPTY));
     let shown: Promise<Held> | undefined;
     let phase: string | undefined;
     await act(async () => {
@@ -352,7 +373,9 @@ describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
       const el = document.body.lastElementChild as HTMLElement;
       const view = (el as HTMLElement & { zotlitQueryView: QueryView })
         .zotlitQueryView;
-      await view.settled;
+      const settled = view.settled;
+      answer.resolve(EMPTY);
+      await settled;
       phase = view.state.getState().phase;
       await shown;
     });
@@ -363,7 +386,11 @@ describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
     const { show, run, screen } = await setup(kind);
     screen.far = true;
     const answer = Promise.withResolvers<QueryViewOutcome>();
-    run.mockReturnValueOnce(answer.promise);
+    const asked = Promise.withResolvers<void>();
+    run.mockImplementationOnce(() => {
+      asked.resolve();
+      return answer.promise;
+    });
     const print = document.body.createDiv({ cls: "print" });
     let printed = false;
     let held: Promise<Held> | undefined;
@@ -372,16 +399,15 @@ describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
       void held.then(() => {
         printed = true;
       });
-      await delay(50);
     });
+    await asked.promise;
     expect(run).toHaveBeenCalled();
     expect(printed).toBe(false);
 
-    await act(async () => {
+    await act(() => {
       answer.resolve(EMPTY);
-      await delay(50);
     });
-    await delay(0);
+    await held;
     expect(printed).toBe(true);
     const { el } = await held!;
     expect(el.querySelector("[data-query-empty]")).not.toBeNull();
@@ -391,12 +417,10 @@ describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
     async function printed(shown: () => Promise<unknown>): Promise<boolean> {
       let done = false;
       await act(async () => {
-        void shown().then(() => {
+        await shown().then(() => {
           done = true;
         });
-        await delay(50);
       });
-      await delay(0);
       return done;
     }
 
@@ -419,7 +443,11 @@ describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
     it("as it unloads once its rows land, before its Layout draws them", async () => {
       const { show, run, viewOf } = await setup(kind, TABLE);
       const answer = Promise.withResolvers<QueryViewOutcome>();
-      run.mockReturnValueOnce(answer.promise);
+      const asked = Promise.withResolvers<void>();
+      run.mockImplementationOnce(() => {
+        asked.resolve();
+        return answer.promise;
+      });
       const print = document.body.createDiv({ cls: "print" });
       let el: HTMLElement | undefined;
       const done = await printed(async () => {
@@ -428,7 +456,7 @@ describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
         const stop = viewOf(el).state.subscribe((state) => {
           if (state.phase === "ready") shown.unload();
         });
-        await delay(10);
+        await asked.promise;
         answer.resolve(ITEMS);
         await shown;
         stop();
@@ -542,7 +570,7 @@ describe("a Query Block that leaves the page", () => {
         onPage = false;
         await act(async () => {
           held.unload();
-          await delay(0);
+          await held.view.flush();
         });
       },
     };

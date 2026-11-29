@@ -6,7 +6,7 @@ import type {
   QueryViewRequest,
   QueryViewRow,
 } from "#worker/item-query/query-view.ts";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import type { App } from "obsidian";
 import { Scope } from "obsidian";
 import { act } from "preact/test-utils";
@@ -39,8 +39,8 @@ import {
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
+import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { testEvents } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -67,6 +67,7 @@ import {
 } from "./view.tsx";
 
 // @vitest-environment happy-dom
+import { untilAtom } from "#__fixtures__/atom-until.ts";
 import { makeQueryHost } from "#__fixtures__/query-view/host.ts";
 import { fakeQuery, requested } from "#__fixtures__/query-view/query-run.ts";
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
@@ -252,6 +253,7 @@ async function mount(
   );
   const notesChanged = emitter();
   const activity = emitter();
+  const wrote = Promise.withResolvers<void>();
   const literatureNotes = {
     find: (itemKey: string) => {
       const path = notes[itemKey];
@@ -283,6 +285,7 @@ async function mount(
       return path !== undefined && (managed[path]?.includes(name) ?? false);
     },
     written: [] as VaultWrite[],
+    wrote: wrote.promise,
     write: vi.fn(({ itemKey, name, value, host }: VaultEdit) =>
       Effect.sync((): VaultWrite => {
         let path = host?.itemKey === itemKey ? host.path : notes[itemKey];
@@ -298,7 +301,10 @@ async function mount(
         return "written";
       }).pipe(
         Effect.tap((answer) =>
-          Effect.sync(() => literatureNotes.written.push(answer)),
+          Effect.sync(() => {
+            literatureNotes.written.push(answer);
+            wrote.resolve();
+          }),
         ),
       ),
     ),
@@ -405,10 +411,22 @@ async function mount(
     opener: stubService<QueryViewDeps["opener"]>("TargetOpener", readers),
   });
   const notifier = testNotifier();
+  const notice = Promise.withResolvers<void>();
   const queryHost = cleanup.use(
     await makeQueryHost(layerUnreadViewServices, deps, {
       annotations: annotationsApi,
-      services: notifier.layer,
+      services: Layer.effect(
+        Notifier,
+        Effect.map(Notifier, (service) =>
+          Notifier.of({
+            ...service,
+            show: (message, options) =>
+              service
+                .show(message, options)
+                .pipe(Effect.tap(() => Effect.sync(notice.resolve))),
+          }),
+        ),
+      ).pipe(Layer.provide(notifier.layer)),
     }),
   );
   deps.registry = queryHost.registry;
@@ -443,11 +461,9 @@ async function mount(
   view.load();
   await act(() => view.render(el));
   cleanup.defer(() => act(() => view.unload()));
-  await waitFor(() => expect(reads.subscribers("changed")).toBeGreaterThan(0));
-  await waitFor(() =>
-    expect(libraryScope.subscribers("libraries-changed")).toBeGreaterThan(0),
-  );
-  await waitFor(() => expect(queryHost.querySubscribers()).toBeGreaterThan(0));
+  await reads.whenSubscribers("changed", (count) => count > 0);
+  await libraryScope.whenSubscribers("libraries-changed", (count) => count > 0);
+  await queryHost.querySubscribed;
   const settle = () =>
     act(async () => {
       await view.settled;
@@ -458,12 +474,15 @@ async function mount(
     app: deps.app as unknown as { scopes: Scope[] },
     scope,
     notices: notifier.notices,
+    noticed: notice.promise,
     run,
     changeUses: async () => {
       const before = view.registry.get(queryRevisionAtom);
       activity.emit("changed");
-      await waitFor(() =>
-        expect(view.registry.get(queryRevisionAtom)).toBeGreaterThan(before),
+      await untilAtom(
+        view.registry,
+        queryRevisionAtom,
+        (revision) => revision > before,
       );
     },
     reads: {
@@ -471,8 +490,10 @@ async function mount(
       emit: async (...args: Parameters<typeof reads.emit>) => {
         const before = view.registry.get(zoteroRevisionAtom);
         reads.emit(...args);
-        await waitFor(() =>
-          expect(view.registry.get(zoteroRevisionAtom)).toBeGreaterThan(before),
+        await untilAtom(
+          view.registry,
+          zoteroRevisionAtom,
+          (revision) => revision > before,
         );
       },
     },
@@ -481,10 +502,10 @@ async function mount(
       emit: async (...args: Parameters<typeof libraryScope.emit>) => {
         const before = view.registry.get(libraryAvailabilityRevisionAtom);
         libraryScope.emit(...args);
-        await waitFor(() =>
-          expect(
-            view.registry.get(libraryAvailabilityRevisionAtom),
-          ).toBeGreaterThan(before),
+        await untilAtom(
+          view.registry,
+          libraryAvailabilityRevisionAtom,
+          (revision) => revision > before,
         );
       },
     },
@@ -1713,19 +1734,22 @@ it("offers the Tags and Collections of the Libraries the view reads", async () =
   await act(() => view.setText(FILE));
   await settle();
   await openPopover(el, "filter");
-  await waitFor(() =>
-    expect(view.registry.get(filterValuesAtom)).toMatchObject({
-      _tag: "Success",
-      value: {
-        tags: ["figure", "group", "method"],
-        collections: ["Thesis/Methods"],
-        libraries: [
-          { id: "personal", name: null },
-          { id: "group:4815", name: "Lab" },
-        ],
-      },
-    }),
+  await untilAtom(
+    view.registry,
+    filterValuesAtom,
+    (values) => values._tag === "Success",
   );
+  expect(view.registry.get(filterValuesAtom)).toMatchObject({
+    _tag: "Success",
+    value: {
+      tags: ["figure", "group", "method"],
+      collections: ["Thesis/Methods"],
+      libraries: [
+        { id: "personal", name: null },
+        { id: "group:4815", name: "Lab" },
+      ],
+    },
+  });
 });
 
 it("counts every match, and says how many of them the limit shows", async () => {
@@ -4683,9 +4707,8 @@ ${filters}
           host: null,
         });
         expect(vaultCells(el)[1]).toEqual(["value", "to read"]);
-        await waitFor(() =>
-          expect(literatureNotes.written).toEqual(["created"]),
-        );
+        await literatureNotes.wrote;
+        expect(literatureNotes.written).toEqual(["created"]);
       });
 
       it("keeps the row with no note when the Profile prompt is cancelled", async () => {
@@ -4697,9 +4720,8 @@ ${filters}
         await type("to read");
         await press("Enter");
 
-        await waitFor(() =>
-          expect(literatureNotes.written).toEqual(["cancelled"]),
-        );
+        await literatureNotes.wrote;
+        expect(literatureNotes.written).toEqual(["cancelled"]);
         expect(vaultCells(el)[1]).toEqual([
           "no-note",
           m.query_view_vault_no_note(),
@@ -6254,15 +6276,19 @@ ${sort}`;
 it("stops the read of a row's children when the row collapses, and a note creation when the view closes", async () => {
   const started: AbortSignal[] = [];
   const cancelled: AbortSignal[] = [];
+  const reading = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
   const { view, el, settle, literatureNotes } = await mount([], undefined, {
     queryRead: (request, signal) =>
       request.from === "attachments"
         ? new Promise<QueryViewOutcome>((resolve) => {
             started.push(signal);
+            reading.resolve();
             signal.addEventListener(
               "abort",
               () => {
                 cancelled.push(signal);
+                aborted.resolve();
                 resolve({ kind: "cancelled" });
               },
               { once: true },
@@ -6280,22 +6306,20 @@ it("stops the read of a row's children when the row collapses, and a note creati
   const expander = () =>
     el.querySelector<HTMLElement>('[data-query-expand="item:ITEMAAAA"]')!;
   await act(() => expander().click());
-  await waitFor(() => expect(started).toHaveLength(1));
+  await reading.promise;
+  expect(started).toHaveLength(1);
   await act(() => expander().click());
-  await waitFor(() => expect(cancelled).toEqual(started));
+  await aborted.promise;
+  expect(cancelled).toEqual(started);
 
   let creating = false;
-  let stopped = false;
+  const stopped = Promise.withResolvers<void>();
   literatureNotes.create.mockImplementationOnce(() =>
     Effect.sync(() => {
       creating = true;
     }).pipe(
       Effect.andThen(Effect.never),
-      Effect.onInterrupt(() =>
-        Effect.sync(() => {
-          stopped = true;
-        }),
-      ),
+      Effect.onInterrupt(() => Effect.sync(stopped.resolve)),
     ),
   );
   await act(() =>
@@ -6305,11 +6329,11 @@ it("stops the read of a row's children when the row collapses, and a note creati
   );
   expect(creating).toBe(true);
   await act(() => view.unload());
-  await waitFor(() => expect(stopped).toBe(true));
+  await stopped.promise;
 });
 
 it("shows a notice when a row's Literature Note cannot be created", async () => {
-  const { view, el, settle, literatureNotes, notices } = await mount([
+  const { view, el, settle, literatureNotes, notices, noticed } = await mount([
     result([itemRow("ITEMBBBB", "Deep learning")]),
   ]);
   await act(() => view.setText(TABLE_FILE));
@@ -6322,24 +6346,27 @@ it("shows a notice when a row's Literature Note cannot be created", async () => 
       .querySelector<HTMLElement>('[data-query-create-note="ITEMBBBB"]')!
       .click(),
   );
-  await waitFor(() =>
-    expect(notices.map(({ messages }) => messages[0])).toContain(
-      m.notice_create_note_failed(),
-    ),
+  await noticed;
+  expect(notices.map(({ messages }) => messages[0])).toContain(
+    m.notice_create_note_failed(),
   );
 });
 
 it("interrupts a query read when its host closes", async () => {
   const started: AbortSignal[] = [];
   const cancelled: AbortSignal[] = [];
+  const reading = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
   const { view } = await mount([], undefined, {
     queryRead: (_request, signal) =>
       new Promise<QueryViewOutcome>((resolve) => {
         started.push(signal);
+        reading.resolve();
         signal.addEventListener(
           "abort",
           () => {
             cancelled.push(signal);
+            aborted.resolve();
             resolve({ kind: "cancelled" });
           },
           { once: true },
@@ -6347,9 +6374,11 @@ it("interrupts a query read when its host closes", async () => {
       }),
   });
   await act(() => view.setText(FILE));
-  await waitFor(() => expect(started).toHaveLength(1));
+  await reading.promise;
+  expect(started).toHaveLength(1);
   await act(() => view.unload());
-  await waitFor(() => expect(cancelled).toEqual(started));
+  await aborted.promise;
+  expect(cancelled).toEqual(started);
 });
 
 it.each(["items", "annotations"] as const)(

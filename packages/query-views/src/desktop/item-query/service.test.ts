@@ -3,7 +3,7 @@ import type {
   QueryJob,
   QueryTypedJob,
 } from "#worker/item-query/worker-protocol.ts";
-import { describe, expect, it, vi } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import {
   Cause,
   Context,
@@ -227,9 +227,7 @@ const files = (directory: string) => Effect.promise(() => readdir(directory));
 const temporary = (names: readonly string[]) =>
   names.filter((name) => name.endsWith(".zotlit-partial"));
 const readText = (path: string) => Effect.promise(() => readFile(path, "utf8"));
-const nextTurn = Effect.promise(
-  () => new Promise((resolve) => setTimeout(resolve, 0)),
-);
+const nextTurn = Effect.sleep("1 millis");
 
 const bulk = {
   library: `group:${BULK_LIBRARY.groupID}`,
@@ -1119,7 +1117,7 @@ describe("Item Query worker jobs", () => {
       }),
   );
 
-  it.effect(
+  it.live(
     "settles each race of completion and cancel with one outcome and a free ID",
     () =>
       Effect.gen(function* () {
@@ -1731,7 +1729,7 @@ describe("QueryHandle", () => {
 
   async function handleOver(scenario: ScenarioDatabase<NodeDatabaseClient>) {
     await using stack = new AsyncDisposableStack();
-    const { state, wrap } = counter();
+    const { state, entered, wrap } = counter();
     const reads = stack.use(
       inProcessReadsService(sharedClientOpener(scenario.db), {
         wrap,
@@ -1750,6 +1748,7 @@ describe("QueryHandle", () => {
     return {
       handle,
       jobs: () => state.jobs,
+      entered: (n: number) => Effect.runPromise(reach(entered, n)),
       leases: () => state.leases,
       [Symbol.asyncDispose]: () => owned.disposeAsync(),
     };
@@ -1768,7 +1767,8 @@ describe("QueryHandle", () => {
     const running = h.handle.run(request, cancel.signal);
     const other = h.handle.run({ ...request, limit: 100 }, signal());
     const waiting = h.handle.run({ ...request, limit: 1 }, queued.signal);
-    await vi.waitFor(() => expect(h.jobs()).toHaveLength(3), { interval: 1 });
+    await h.entered(3);
+    expect(h.jobs()).toHaveLength(3);
     queued.abort();
     cancel.abort();
 

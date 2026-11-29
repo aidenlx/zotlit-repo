@@ -1,4 +1,5 @@
 import type { NotesHostDeps as LiteratureNotesDeps } from "#__fixtures__/query-view/notes-host.ts";
+import type { LiteratureNotes } from "#desktop/query-view/table-notes.ts";
 import { Stream } from "effect";
 import { Effect } from "effect";
 import type { App, EventRef, TFile } from "obsidian";
@@ -30,6 +31,37 @@ afterEach(async () => {
   await owned.disposeAsync();
   owned = new AsyncDisposableStack();
 });
+
+function signalled() {
+  const called = Promise.withResolvers<void>();
+  return Object.assign(
+    vi.fn(() => called.resolve()),
+    { called: called.promise },
+  );
+}
+
+function nextChange(notes: LiteratureNotes): Promise<void> {
+  return new Promise((resolve) => {
+    const off = notes.on("frontmatter-changed", () => {
+      off();
+      resolve();
+    });
+  });
+}
+
+function untilChange(
+  notes: LiteratureNotes,
+  holds: () => boolean,
+): Promise<void> {
+  return new Promise((resolve) => {
+    if (holds()) return resolve();
+    const off = notes.on("frontmatter-changed", () => {
+      if (!holds()) return;
+      off();
+      resolve();
+    });
+  });
+}
 
 const lit = (
   itemKey: string,
@@ -209,12 +241,12 @@ describe("literatureNotes vault properties", () => {
       { "A.md": lit("ITEMAAAA", { status: "unread" }) },
       { scanned: false },
     );
-    const listener = vi.fn();
+    const listener = signalled();
     const off = notes.on("changed", listener);
     expect(notes.propertyNames()).toEqual([]);
 
     startup(host);
-    await vi.waitFor(() => expect(listener).toHaveBeenCalled());
+    await listener.called;
     off();
 
     expect(listener).toHaveBeenCalledOnce();
@@ -262,12 +294,14 @@ describe("literatureNotes vault properties", () => {
     expect(getCache).toHaveBeenCalledTimes(1);
 
     const seen: string[] = [];
-    const off = notes.on("frontmatter-changed", () =>
-      seen.push(notes.propertyType("pages")),
-    );
+    const pushed = Promise.withResolvers<void>();
+    const off = notes.on("frontmatter-changed", () => {
+      seen.push(notes.propertyType("pages"));
+      pushed.resolve();
+    });
 
     await write("A.md", lit("ITEMAAAA", { pages: "twelve" }));
-    await vi.waitFor(() => expect(seen).not.toEqual([]));
+    await pushed.promise;
     off();
 
     expect(seen).toEqual(["text"]);
@@ -275,12 +309,12 @@ describe("literatureNotes vault properties", () => {
 
   it("reads the notes again when a Literature Note is added", async () => {
     const { notes, write } = await setup({});
-    const listener = vi.fn();
+    const listener = signalled();
     const off = notes.on("changed", listener);
 
     expect(notes.propertyType("pages")).toBe("text");
     await write("A.md", lit("ITEMAAAA", { pages: 12 }));
-    await vi.waitFor(() => expect(listener).toHaveBeenCalled());
+    await listener.called;
 
     expect(notes.propertyType("pages")).toBe("number");
     off();
@@ -308,11 +342,11 @@ describe("literatureNotes vault properties", () => {
     const { notes, write } = await setup({
       "A.md": lit("ITEMAAAA", { status: "unread" }),
     });
-    const listener = vi.fn();
+    const listener = signalled();
     const off = notes.on("frontmatter-changed", listener);
 
     await write("A.md", lit("ITEMAAAA", { status: "reading" }));
-    await vi.waitFor(() => expect(listener).toHaveBeenCalled());
+    await listener.called;
     off();
     await write("A.md", lit("ITEMAAAA", { status: "read" }));
 
@@ -579,19 +613,19 @@ describe("literatureNotes vault property writes", () => {
       },
       { replaced: { "A.md": ["status"] } },
     );
-    const listener = vi.fn();
+    const listener = signalled();
     const off = notes.on("frontmatter-changed", listener);
 
     expect(notes.managed("ITEMAAAA", "status", null)).toBe(false);
-    await vi.waitFor(() => expect(listener).toHaveBeenCalled());
+    await listener.called;
     off();
 
     expect(notes.managed("ITEMAAAA", "status", null)).toBe(true);
     expect(notes.managed("ITEMAAAA", "rating", null)).toBe(false);
+    const readB = nextChange(notes);
     notes.managed("ITEMBBBB", "status", null);
-    await vi.waitFor(() =>
-      expect(notes.managed("ITEMBBBB", "status", null)).toBe(false),
-    );
+    await readB;
+    expect(notes.managed("ITEMBBBB", "status", null)).toBe(false);
     expect(notes.managed("ITEMDDDD", "status", null)).toBe(false);
   });
 
@@ -603,8 +637,8 @@ describe("literatureNotes vault property writes", () => {
     const shown = vi.fn(() => notes.managed("ITEMAAAA", "status", null));
     const off = notes.on("frontmatter-changed", shown);
     owned.defer(off);
-    notes.managed("ITEMAAAA", "status", null);
-    await vi.waitFor(() => expect(shown).toHaveReturnedWith(true));
+    await untilChange(notes, () => notes.managed("ITEMAAAA", "status", null));
+    expect(shown).toHaveReturnedWith(true);
 
     const started = Promise.withResolvers<void>();
     const completed = Promise.withResolvers<Set<string>>();
@@ -619,8 +653,10 @@ describe("literatureNotes vault property writes", () => {
     expect(notes.managed("ITEMAAAA", "status", null)).toBe(false);
     await started.promise;
     shown.mockClear();
+    const settled = nextChange(notes);
     completed.resolve(new Set(["status"]));
-    await vi.waitFor(() => expect(shown).toHaveReturnedWith(true));
+    await settled;
+    expect(shown).toHaveReturnedWith(true);
     expect(shown).toHaveBeenCalledTimes(1);
   });
 
@@ -634,9 +670,6 @@ describe("literatureNotes vault property writes", () => {
     );
     const read = async (itemKey: string) => {
       notes.managed(itemKey, "status", null);
-      await vi.waitFor(() =>
-        expect(replacedKeys.mock.results.at(-1)?.value).toBeDefined(),
-      );
       await replacedKeys.mock.results.at(-1)!.value;
     };
     await read("ITEMAAAA");
@@ -646,14 +679,12 @@ describe("literatureNotes vault property writes", () => {
     expect(replacedKeys).toHaveBeenCalledTimes(2);
 
     replaced["A.md"] = [];
-    const told = vi.fn();
-    const off = notes.on("frontmatter-changed", told);
+    const told = nextChange(notes);
     await host.vault.modify(
       host.file("A.md"),
       "---\nzotero-key: ITEMAAAA\nzotlit-profile: other\n---\n",
     );
-    await vi.waitFor(() => expect(told).toHaveBeenCalled());
-    off();
+    await told;
     await read("ITEMAAAA");
 
     expect(notes.managed("ITEMAAAA", "status", null)).toBe(false);
@@ -668,18 +699,16 @@ describe("literatureNotes vault property writes", () => {
         { "A.md": "---\nzotero-key: ITEMAAAA\n---\n" },
         { replaced: { "A.md": [] } },
       );
+      const first = nextChange(notes);
       notes.managed("ITEMAAAA", "status", null);
-      await vi.waitFor(() => {});
-      const listener = vi.fn();
+      await first;
+      const listener = signalled();
       const off = notes.on("frontmatter-changed", listener);
 
       replaced["A.md"] = ["status"];
       changed(of);
-      await vi.waitFor(() => expect(listener).toHaveBeenCalled());
-      notes.managed("ITEMAAAA", "status", null);
-      await vi.waitFor(() =>
-        expect(notes.managed("ITEMAAAA", "status", null)).toBe(true),
-      );
+      await listener.called;
+      await untilChange(notes, () => notes.managed("ITEMAAAA", "status", null));
       off();
     },
   );
@@ -694,9 +723,6 @@ describe("literatureNotes vault property writes", () => {
     );
     const host = { path: "A (copy).md", itemKey: "ITEMAAAA" };
 
-    notes.managed("ITEMAAAA", "status", host);
-    await vi.waitFor(() =>
-      expect(notes.managed("ITEMAAAA", "status", host)).toBe(true),
-    );
+    await untilChange(notes, () => notes.managed("ITEMAAAA", "status", host));
   });
 });

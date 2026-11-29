@@ -22,12 +22,7 @@ import { answerStream } from "#worker/item-query/job.ts";
 
 const CHUNK = 256 * 1024;
 
-const readerTurn = Effect.promise(
-  () =>
-    new Promise<void>((resolve) => {
-      setTimeout(resolve);
-    }),
-);
+const readerTurn = Effect.sleep("1 millis");
 
 const IDENTITY = {
   vault: { name: "Research", path: "/vaults/research" },

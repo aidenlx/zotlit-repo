@@ -370,14 +370,16 @@ describe("saving an edit", () => {
 
   it("writes one save at a time, in the order of the edits, and shows the result of the last", async () => {
     const writes: { text: string; settle: (ok: boolean) => void }[] = [];
+    let wrote = Promise.withResolvers<void>();
     const { document, failed } = open(FILE, {
       save: (text) =>
-        new Promise<void>((resolve, reject) =>
+        new Promise<void>((resolve, reject) => {
           writes.push({
             text,
             settle: (ok) => (ok ? resolve() : reject(new Error("disk full"))),
-          }),
-        ),
+          });
+          wrote.resolve();
+        }),
     });
     const limits = () =>
       writes.map(({ text }) => text.match(/limit: (\d+)/)?.[1]);
@@ -385,8 +387,10 @@ describe("saving an edit", () => {
     document.editView({ limit: 6 });
     expect(limits()).toEqual(["5"]);
     const flushed = document.flush();
+    wrote = Promise.withResolvers<void>();
     writes[0]!.settle(false);
-    await vi.waitFor(() => expect(limits()).toEqual(["5", "6"]));
+    await wrote.promise;
+    expect(limits()).toEqual(["5", "6"]);
     writes[1]!.settle(true);
     await flushed;
     expect(failed).toEqual([false]);

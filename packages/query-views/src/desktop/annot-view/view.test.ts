@@ -32,7 +32,6 @@ import {
   testEvents,
   testEvent,
 } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -47,6 +46,7 @@ import { DEFAULT_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-sco
 import type { AnnotViewDeps } from "./view.tsx";
 import { AnnotationView } from "./view.tsx";
 
+import { untilAtom } from "#__fixtures__/atom-until.ts";
 import { makeQueryHost } from "#__fixtures__/query-view/host.ts";
 import { noLiteratureNotes } from "#__fixtures__/query-view/literature-notes.ts";
 import { requested } from "#__fixtures__/query-view/query-run.ts";
@@ -409,14 +409,14 @@ async function openSidebar(
       await view.read;
     });
   await act(() =>
-    waitFor(() =>
-      expect(deps.registry.get(activeNoteAtom).key).toBe(
-        deferNoteKey ? null : (activeNoteKey ?? null),
-      ),
+    untilAtom(
+      deps.registry,
+      activeNoteAtom,
+      (note) => note.key === (deferNoteKey ? null : (activeNoteKey ?? null)),
     ),
   );
   await settle();
-  await waitFor(() => expect(reads.subscribers("changed")).toBeGreaterThan(1));
+  await reads.whenSubscribers("changed", (count) => count > 1);
   return {
     view,
     app,
@@ -432,8 +432,10 @@ async function openSidebar(
       emit: async (...args: Parameters<typeof reads.emit>) => {
         const before = deps.registry.get(zoteroRevisionAtom);
         reads.emit(...args);
-        await waitFor(() =>
-          expect(deps.registry.get(zoteroRevisionAtom)).toBeGreaterThan(before),
+        await untilAtom(
+          deps.registry,
+          zoteroRevisionAtom,
+          (revision) => revision > before,
         );
       },
     },
@@ -514,7 +516,7 @@ it("shows the annotation cards when the active note key arrives after the view o
     }),
   );
   await act(() =>
-    waitFor(() => expect(registry.get(activeNoteAtom).key).toBe("ITEMAAAA")),
+    untilAtom(registry, activeNoteAtom, (note) => note.key === "ITEMAAAA"),
   );
   await settle();
 

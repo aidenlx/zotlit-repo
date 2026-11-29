@@ -4,6 +4,7 @@ import type { TFile } from "obsidian";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { untilAtom } from "#__fixtures__/atom-until.ts";
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -27,7 +28,6 @@ import type {
   VaultEdit,
   VaultWrite,
 } from "#desktop/query-view/table-notes.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 
 export interface NotesHostDeps {
   runtime: SubscriptionRuntime;
@@ -132,10 +132,7 @@ export async function makeNotesHost(deps: NotesHostDeps) {
   );
   const registry = makeViewRegistry(await runtime.context(), { idleTTL: 0 });
   stack.defer(registry.mount(noteIndexSnapshotAtom));
-  await waitFor(() => {
-    if (!registry.get(noteIndexSnapshotAtom).ready)
-      throw new Error("Note Index snapshot pending");
-  });
+  await untilAtom(registry, noteIndexSnapshotAtom, (snapshot) => snapshot.ready);
   const notes = literatureNotes({
     app: deps.app,
     registry,
