@@ -14,6 +14,10 @@ const REAL_TIMERS = new Set([
 const REAL_TIME_HOSTS = new Set(["globalThis", "window", "activeWindow"]);
 const isViTimer = (name: string) => /Timers|SystemTime/.test(name);
 const VI = new Set(["vi"]);
+const EXPECT = new Set(["expect"]);
+const VI_POLLS = new Set(["waitFor", "waitUntil"]);
+const POLL_FIXTURE = "/plugin-kernel/src/__fixtures__/eventually.ts";
+const FIXTURE_POLLS = new Set(["eventually", "until", "waitFor"]);
 
 const EFFECT_NAMESPACE_MODULES = new Set(["effect"]);
 const EFFECT_MODULES = new Set([
@@ -135,23 +139,55 @@ function isRealTimer(callee: AstNode | undefined): boolean {
   );
 }
 
+function isPoll(
+  callee: AstNode | undefined,
+  fixturePolls: ReadonlySet<string>,
+): boolean {
+  return (
+    isMemberOf(callee, VI, (name) => VI_POLLS.has(name)) ||
+    isMemberOf(callee, EXPECT, (name) => name === "poll") ||
+    (callee?.type === "Identifier" && fixturePolls.has(callee.name as string))
+  );
+}
+
 export const noRealTimerInEffectTest: Rule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Require the TestClock for time inside an it.effect case.",
+      description:
+        "Require the TestClock for time and a signal for completion inside an it.effect case: no real timer, no vi.waitFor, vi.waitUntil or expect.poll, and no poll helper from the plugin-kernel eventually fixture.",
     },
     messages: {
       timer:
         "An it.effect case runs on the TestClock: sleep with Effect.sleep and advance with TestClock.adjust, or await a Queue or Deferred the code signals. Real external async belongs in it.live.",
+      poll: "An it.effect case waits on a signal: take a Deferred, Queue, Latch or SubscriptionRef that the fake offers, then assert. Real external async belongs in it.live.",
     },
     schema: [],
   },
   create(context) {
+    const fixturePolls = new Set<string>();
     return {
+      ImportDeclaration(node) {
+        if (node.importKind === "type") return;
+        const path = resolveSource(node.source.value, context.filename);
+        if (!path.endsWith(POLL_FIXTURE)) return;
+        for (const specifier of node.specifiers as readonly ImportSpecifier[]) {
+          const imported =
+            specifier.imported?.name ?? specifier.imported?.value;
+          if (
+            specifier.type === "ImportSpecifier" &&
+            typeof imported === "string" &&
+            FIXTURE_POLLS.has(imported)
+          )
+            fixturePolls.add(specifier.local.name);
+        }
+      },
       CallExpression(node) {
-        if (isRealTimer(node.callee) && enclosingCase(node) === "effect")
+        if (enclosingCase(node) !== "effect") return;
+        if (isRealTimer(node.callee))
           context.report({ node, messageId: "timer" });
+        else if (isPoll(node.callee, fixturePolls))
+          context.report({ node, messageId: "poll" });
       },
     };
   },

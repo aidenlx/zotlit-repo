@@ -68,6 +68,12 @@ tester.run("no-effect-run-in-test", noEffectRunInTest, {
 });
 
 const timer = [{ messageId: "timer" }];
+const poll = [{ messageId: "poll" }];
+const kernelTest = join(
+  import.meta.dirname,
+  "../../../../packages/plugin-kernel/src/probe.test.ts",
+);
+const appTest = join(import.meta.dirname, "probe.test.ts");
 
 tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
   valid: [
@@ -76,6 +82,16 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
     'it.live("waits", () => Effect.promise(() => delay(50)))',
     'it.effect.live("waits", () => Effect.promise(() => new Promise((r) => setTimeout(r, 5))))',
     "const wait = () => delay(5);",
+    'it("shows", async () => { await vi.waitFor(() => expect(row).toBeDefined()); })',
+    'it("shows", async () => { await expect.poll(() => rows.length).toBe(1); })',
+    {
+      code: 'import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";\nit("shows", async () => { await waitFor(() => expect(row).toBeDefined()); })',
+      filename: appTest,
+    },
+    {
+      code: 'import { waitFor } from "./wait.ts";\nit.effect("waits", () => Effect.promise(() => waitFor(check)))',
+      filename: appTest,
+    },
   ],
   invalid: [
     {
@@ -101,6 +117,33 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
     {
       code: 'layer(Probe)("probe", (it) => { it.effect("waits", () => Effect.promise(() => delay(5))); })',
       errors: timer,
+    },
+    {
+      code: 'it.effect("waits", () => Effect.promise(() => vi.waitFor(() => expect(row).toBeDefined())))',
+      errors: poll,
+    },
+    {
+      code: 'it.effect("waits", () => Effect.promise(() => vi.waitUntil(() => ready)))',
+      errors: poll,
+    },
+    {
+      code: 'it.effect("waits", () => Effect.promise(() => expect.poll(() => rows.length).toBe(1)))',
+      errors: poll,
+    },
+    {
+      code: 'import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";\nit.effect("waits", () => eventually(() => expect(row).toBeDefined()))',
+      filename: appTest,
+      errors: poll,
+    },
+    {
+      code: 'import { until as settle } from "./__fixtures__/eventually.ts";\nit.effect("waits", () => settle(() => ready))',
+      filename: kernelTest,
+      errors: poll,
+    },
+    {
+      code: 'import { waitFor } from "#__fixtures__/eventually.ts";\nit.effect("waits", () => Effect.promise(() => waitFor(check)))',
+      filename: kernelTest,
+      errors: poll,
     },
   ],
 });
