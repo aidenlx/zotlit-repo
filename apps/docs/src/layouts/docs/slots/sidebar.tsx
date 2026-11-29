@@ -95,7 +95,7 @@ export function Sidebar({
         <div className="flex flex-col gap-3 p-4 pb-2">
           <div className="flex">
             {slots.navTitle && (
-              <slots.navTitle className="me-auto inline-flex items-center gap-2.5 text-[0.9375rem] font-medium" />
+              <slots.navTitle className="me-auto inline-flex items-center gap-2.5 text-meta font-medium" />
             )}
             {nav?.children}
             {collapsible && (
@@ -301,7 +301,7 @@ function SidebarDrawer({
       <Base.SidebarDrawerOverlay className="fixed inset-0 z-40 backdrop-blur-xs data-[state=closed]:animate-fd-fade-out data-[state=open]:animate-fd-fade-in" />
       <Base.SidebarDrawerContent
         className={cn(
-          "fixed inset-y-0 inset-e-0 z-40 flex w-[85%] max-w-95 flex-col border-s bg-fd-background text-[0.9375rem] shadow-lg data-[state=closed]:animate-fd-sidebar-out data-[state=open]:animate-fd-sidebar-in",
+          "fixed inset-y-0 inset-e-0 z-40 flex w-[85%] max-w-95 flex-col border-s bg-fd-background text-meta shadow-lg data-[state=closed]:animate-fd-sidebar-out data-[state=open]:animate-fd-sidebar-in",
           className,
         )}
         {...props}
@@ -312,8 +312,7 @@ function SidebarDrawer({
   );
 }
 
-const linksVoice =
-  "font-mono text-[0.72rem] font-medium tracking-[0.08em] text-fd-muted-foreground uppercase";
+const linksVoice = "label-voice-sm font-medium text-fd-muted-foreground";
 
 function SidebarSeparator({
   className,
@@ -355,8 +354,8 @@ function SidebarItem({
       className={cn(
         itemVariants({ variant: "link", highlight: depth >= 1 }),
         depth === 0
-          ? "font-mono text-[0.72rem] font-semibold tracking-widest text-fd-primary uppercase"
-          : "text-[0.84rem] text-[color-mix(in_oklab,var(--color-fd-foreground)_82%,var(--color-fd-muted-foreground))]",
+          ? "label-voice text-label-sm font-semibold text-fd-primary"
+          : "text-label-lg text-near-ink",
         className,
       )}
       style={{
@@ -418,7 +417,7 @@ function SidebarFolderTrigger({
       className={(state) =>
         cn(
           itemVariants({ variant: collapsible ? "button" : null }),
-          "w-full font-mono text-[0.72rem] font-semibold tracking-widest text-fd-primary uppercase [&_svg]:text-fd-muted-foreground",
+          "w-full label-voice text-label-sm font-semibold text-fd-primary [&_svg]:text-fd-muted-foreground",
           typeof className === "function" ? className(state) : className,
         )
       }
@@ -448,7 +447,7 @@ function SidebarFolderLink({
     <Base.SidebarFolderLink
       className={cn(
         itemVariants({ variant: "link", highlight: depth > 1 }),
-        "w-full font-mono text-[0.72rem] font-semibold tracking-widest text-fd-primary uppercase [&_svg]:text-fd-muted-foreground",
+        "w-full label-voice text-label-sm font-semibold text-fd-primary [&_svg]:text-fd-muted-foreground",
         className,
       )}
       style={{
@@ -559,7 +558,7 @@ function SidebarTabsDropdown({
               </div>
               <div>
                 <p className="text-sm leading-none font-medium">{item.title}</p>
-                <p className="mt-1 text-[0.8125rem] text-fd-muted-foreground empty:hidden">
+                <p className="mt-1 text-label-lg text-fd-muted-foreground empty:hidden">
                   {item.description}
                 </p>
               </div>

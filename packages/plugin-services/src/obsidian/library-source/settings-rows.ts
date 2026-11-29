@@ -3,6 +3,7 @@ import type {
   SettingsKey,
   SettingTabContext,
 } from "#obsidian/setting-tab/context.ts";
+import { cx } from "class-variance-authority";
 import { Effect, Option, Stream } from "effect";
 import type {
   ButtonComponent,
@@ -170,8 +171,8 @@ function renderStatusRow(setting: Setting, ctx: SettingTabContext): () => void {
     accepted.textContent = account
       ? m.settings_online_key_accepted({ username: account })
       : "";
-    acceptedBreak.classList.toggle("zt:hidden", !account);
-    accepted.classList.toggle("zt:hidden", !account);
+    acceptedBreak.classList.toggle(cx("zt:hidden"), !account);
+    accepted.classList.toggle(cx("zt:hidden"), !account);
     text.classList.toggle("mod-warning", isProblem(status));
     button?.setDisabled(!actions.syncNow);
   };

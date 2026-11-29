@@ -8,6 +8,7 @@ import {
   frameDialog,
   note,
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { isUserStop } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -45,7 +46,7 @@ export class ProfileDestinationModal extends Modal {
     this.setTitle(m.settings_profile_add());
     note(this.contentEl, { text: m.settings_profile_destination_desc() });
     const controls = this.contentEl.createDiv({
-      cls: "zt:flex zt:flex-col zt:gap-4",
+      cls: cn("zt:flex zt:flex-col zt:gap-4"),
     });
     const name = new TextComponent(
       field(controls, m.settings_profile_name_name()),

@@ -21,13 +21,13 @@ import { Maximize, Minimize, Pause, Play, RotateCcw } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { secondaryButtonClass } from "@/components/learn/action-classes.ts";
 import {
   askTurn,
   endTurn,
   holdTurn,
   takeTurn,
 } from "@/components/recording-turn.ts";
+import { buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import * as m from "@/paraglide/messages.js";
 import { getLocale } from "@/paraglide/runtime.js";
@@ -56,8 +56,10 @@ export interface RecordingPlayerProps {
 
 const videoSrc = (path: string) => __MEDIA_URLS__[path] ?? path;
 
-const buttonClass =
-  "group/button grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-fd-foreground transition-[background-color,scale] duration-150 ease-out hover:bg-fd-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring motion-safe:active:scale-[0.96]";
+const buttonClass = cn(
+  buttonVariants({ variant: "ghost", size: "icon" }),
+  "group/button grid shrink-0 place-items-center text-fd-foreground",
+);
 
 const iconClass =
   "col-start-1 row-start-1 size-4 motion-safe:transition-opacity motion-safe:duration-150";
@@ -225,8 +227,8 @@ export default function RecordingPlayer({
                   void video.current?.play().catch(() => {});
                 }}
                 className={cn(
-                  secondaryButtonClass,
-                  "@max-[20rem]:size-11 @max-[20rem]:justify-center @max-[20rem]:px-0",
+                  buttonVariants({ variant: "secondary-on-card" }),
+                  "@max-[20rem]:size-11 @max-[20rem]:px-0",
                 )}
               >
                 <RotateCcw aria-hidden strokeWidth={2.25} className="size-4" />
@@ -272,7 +274,7 @@ export default function RecordingPlayer({
                     </TimeSlider.Track>
                     <TimeSlider.Thumb className="absolute left-(--media-slider-fill) size-3.5 -translate-x-1/2 rounded-full border-2 border-fd-card bg-(--media-accent-color) shadow-ring group-data-dragging/slider:left-(--media-slider-pointer) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring" />
                   </TimeSlider.Root>
-                  <Time.Group className="shrink-0 px-1 font-mono text-[0.6875rem] text-fd-muted-foreground tabular-nums @max-[18rem]:hidden">
+                  <Time.Group className="shrink-0 px-1 font-mono text-label-sm text-fd-muted-foreground tabular-nums @max-[18rem]:hidden">
                     <Time.Value type="current" />
                     <Time.Separator className="mx-1" />
                     <Time.Value type="duration" />

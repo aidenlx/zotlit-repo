@@ -1,10 +1,12 @@
+import { cx } from "class-variance-authority";
+
 export function saveFile(data: Blob, filename: string): void {
   const url = URL.createObjectURL(data);
 
   const link = createEl("a");
   link.href = url;
   link.download = filename;
-  link.classList.add("zt:hidden");
+  link.classList.add(cx("zt:hidden"));
 
   document.body.appendChild(link);
   link.click();

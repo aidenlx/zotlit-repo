@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -51,10 +51,12 @@ import {
   toggleNode,
 } from "#core/data-tree/index.ts";
 
-const dataExplorerHeader =
-  "zt-workbench-sidebar-control zt:items-center zt:justify-between zt:gap-x-2 zt:px-3";
-const dataExplorerBody =
-  "zt:min-h-18 zt:flex-1 zt:overflow-auto zt:overscroll-contain zt:px-2 zt:pb-3";
+const dataExplorerHeader = cn(
+  "zt-workbench-sidebar-control zt:items-center zt:justify-between zt:gap-x-2 zt:px-3",
+);
+const dataExplorerBody = cn(
+  "zt:min-h-18 zt:flex-1 zt:overflow-auto zt:overscroll-contain zt:px-2 zt:pb-3",
+);
 
 interface FieldInsertRequest {
   readonly keepOpen?: boolean;
@@ -445,7 +447,7 @@ export function DataExplorer({
       }
       {...sectionsTooltip}
       data-part="sections-toggle"
-      className={iconButton({ className: "zt:shrink-0" })}
+      className={cn(iconButton(), "zt:shrink-0")}
     >
       <Icon name={allCollapsed ? "chevrons-up-down" : "chevrons-down-up"} />
     </button>

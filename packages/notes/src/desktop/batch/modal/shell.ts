@@ -91,7 +91,7 @@ export class BatchModal extends Modal {
   #renderShell(): HTMLElement {
     const { contentEl } = this;
     contentEl.empty();
-    return contentEl.createDiv({ cls: "zt:flex zt:flex-col zt:h-[60vh]" });
+    return contentEl.createDiv({ cls: cn("zt:flex zt:flex-col zt:h-[60vh]") });
   }
 
   #renderFooter(): HTMLElement {
@@ -108,10 +108,10 @@ export class BatchModal extends Modal {
     const shell = this.#renderShell();
     shell.createEl("p", {
       text: this.#options.text.confirmIntro(manifest.counts),
-      cls: "zt:shrink-0 zt:mb-3 zt:text-(--text-normal)",
+      cls: cn("zt:shrink-0 zt:mb-3 zt:text-(--text-normal)"),
     });
     const body = shell.createDiv({
-      cls: "zt:flex-1 zt:min-h-0 zt:overflow-y-auto",
+      cls: cn("zt:flex-1 zt:min-h-0 zt:overflow-y-auto"),
     });
     let runButton: ButtonComponent | undefined;
     manifest.renderList(body, {
@@ -158,7 +158,7 @@ export class BatchModal extends Modal {
       false,
     );
     this.#countEl = headline.createDiv({
-      cls: "zt:text-sm zt:tabular-nums zt:text-(--text-muted)",
+      cls: cn("zt:text-sm zt:tabular-nums zt:text-(--text-muted)"),
     });
     this.#setBar(0, this.#options.total);
 
@@ -172,14 +172,18 @@ export class BatchModal extends Modal {
       this.#options.text.progressLabel,
     );
     const counts = headline.createDiv({
-      cls: "zt:flex zt:gap-3 zt:text-sm zt:tabular-nums zt:text-(--text-muted)",
+      cls: cn(
+        "zt:flex zt:gap-3 zt:text-sm zt:tabular-nums zt:text-(--text-muted)",
+      ),
     });
     this.#countEl = counts.createSpan();
-    this.#failedEl = counts.createSpan({ cls: "zt:text-(--text-error)" });
+    this.#failedEl = counts.createSpan({ cls: cn("zt:text-(--text-error)") });
     this.#updateProgress();
 
     const warning = shell.createDiv({
-      cls: "zt:shrink-0 zt:flex zt:items-center zt:gap-2 zt:mb-2 zt:text-xs zt:text-(--text-warning)",
+      cls: cn(
+        "zt:shrink-0 zt:flex zt:items-center zt:gap-2 zt:mb-2 zt:text-xs zt:text-(--text-warning)",
+      ),
     });
     setIcon(warning.createSpan({ cls: ICON_CLS }), "triangle-alert");
     warning.createSpan({
@@ -202,7 +206,7 @@ export class BatchModal extends Modal {
 
   #renderFailedPanel(parent: HTMLElement): void {
     const details = parent.createEl("details", {
-      cls: "zt:shrink-0 zt:mb-2 zt:max-h-32 zt:overflow-y-auto",
+      cls: cn("zt:shrink-0 zt:mb-2 zt:max-h-32 zt:overflow-y-auto"),
       attr: { open: "" },
     });
     details.toggle(false);
@@ -211,7 +215,7 @@ export class BatchModal extends Modal {
       cls: cn(SECTION_SUMMARY_CLS, "zt:text-(--text-error)"),
     });
     this.#failedPanelList = details.createEl("ul", {
-      cls: "zt:m-0 zt:list-none zt:p-0",
+      cls: cn("zt:m-0 zt:list-none zt:p-0"),
     });
   }
 
@@ -233,14 +237,16 @@ export class BatchModal extends Modal {
     animate = true,
   ): HTMLElement {
     const headline = shell.createDiv({
-      cls: "zt:shrink-0 zt:flex zt:flex-col zt:gap-2 zt:py-2",
+      cls: cn("zt:shrink-0 zt:flex zt:flex-col zt:gap-2 zt:py-2"),
     });
     headline.createEl("p", {
       text: label,
-      cls: "zt:m-0 zt:text-base zt:font-medium zt:text-(--text-normal)",
+      cls: cn("zt:m-0 zt:text-base zt:font-medium zt:text-(--text-normal)"),
     });
     const track = headline.createDiv({
-      cls: "zt:h-2 zt:w-full zt:rounded-full zt:overflow-hidden zt:bg-(--background-modifier-border)",
+      cls: cn(
+        "zt:h-2 zt:w-full zt:rounded-full zt:overflow-hidden zt:bg-(--background-modifier-border)",
+      ),
     });
     this.#barFill = track.createDiv({
       cls: cn(
@@ -253,7 +259,7 @@ export class BatchModal extends Modal {
 
   #renderDisclosure(parent: HTMLElement, open: boolean): HTMLElement {
     const details = parent.createEl("details", {
-      cls: "zt:flex-1 zt:min-h-0 zt:overflow-y-auto",
+      cls: cn("zt:flex-1 zt:min-h-0 zt:overflow-y-auto"),
       attr: open ? { open: "" } : {},
     });
     const showText =
@@ -261,7 +267,7 @@ export class BatchModal extends Modal {
     const hideText =
       this.#options.text.detailsHide ?? m.batch_update_details_hide();
     const summary = details.createEl("summary", {
-      cls: "zt:cursor-pointer zt:text-sm zt:text-(--text-muted) zt:py-1",
+      cls: cn("zt:cursor-pointer zt:text-sm zt:text-(--text-muted) zt:py-1"),
       text: open ? hideText : showText,
     });
     details.addEventListener("toggle", () => {
@@ -353,7 +359,7 @@ export class BatchModal extends Modal {
     const shell = this.#renderShell();
     shell.createEl("p", {
       text: summary,
-      cls: "zt:shrink-0 zt:mb-1 zt:text-base zt:text-(--text-normal)",
+      cls: cn("zt:shrink-0 zt:mb-1 zt:text-base zt:text-(--text-normal)"),
     });
 
     const details = this.#renderDisclosure(shell, this.#failures.length > 0);

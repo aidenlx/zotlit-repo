@@ -142,6 +142,29 @@
     "//#lint:agent-guides": {
       "outputLogs": "errors-only"
     },
+    "//#lint:design": {
+      "inputs": [
+        "packages/scripts/scripts/design-warnings.ts",
+        "apps/docs/DESIGN.md",
+        "apps/docs/registry.json",
+        "apps/docs/package.json",
+        "apps/docs/src/components/**",
+        "packages/obsidian-kit/DESIGN.md",
+        "packages/obsidian-kit/registry.json",
+        "packages/obsidian-kit/package.json",
+        "packages/obsidian-kit/src/components/**"
+      ],
+      "outputLogs": "errors-only"
+    },
+    "//#lint:styles": {
+      "inputs": [
+        "packages/scripts/scripts/check-styles.ts",
+        "apps/*/src/**",
+        "packages/*/src/**",
+        "packages/*/build/**"
+      ],
+      "outputLogs": "errors-only"
+    },
     "//#lint:unused": {
       "dependsOn": ["//#lint:repo:deps"],
       "outputLogs": "errors-only"

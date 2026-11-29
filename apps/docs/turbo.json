@@ -49,6 +49,11 @@
       "inputs": ["wrangler.jsonc", "worker-configuration.d.ts"],
       "outputLogs": "errors-only"
     },
+    "generate:design-tokens": {
+      "inputs": ["DESIGN.md", "package.json"],
+      "outputs": ["src/design-tokens.css"],
+      "outputLogs": "errors-only"
+    },
     "generate:query-functions": {
       "dependsOn": ["transit", "@zotlit/item-query#generate:schema"],
       "inputs": [

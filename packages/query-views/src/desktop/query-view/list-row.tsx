@@ -1,6 +1,8 @@
 import type { ListMetrics, RowText } from "#core/query-view/list-heights.ts";
 import { Fragment, useMemo, useState } from "react";
 
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
+
 import type { DrawnEntry } from "./items-window.tsx";
 import type { ListLayoutOptions } from "./list-layout.tsx";
 import type { GroupEntry, RecordCells } from "./record-rows.tsx";
@@ -73,7 +75,7 @@ export function drawListRow(
   return {
     props: {
       value: markers === "number" ? at + 1 : undefined,
-      className: "zt:py-(--list-spacing)",
+      className: cn("zt:py-(--list-spacing)"),
       [ROW]: record.row.indexedKey,
     },
     children: indentProperties ? (

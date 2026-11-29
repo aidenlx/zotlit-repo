@@ -1,7 +1,16 @@
 # Tailwind-first
 
 Styling is a `zt:` utility on the element that needs it. `/obsidian-css` carries the
-tokens, the native wrappers, and the `.zt-root` preflight.
+tokens, the native wrappers, and the `.zt-root` preflight. The class lint (`shadcn/*` in
+`packages/config/oxlint-plugin-code.ts`) holds the tokens and the kit variants, and
+`pnpm lint:styles` holds the stylesheet imports and the merger's token list.
+
+- A feature draws a control with the kit (`packages/obsidian-kit/registry.json`). The
+  reviewer checks each new element that draws its own border, background, or focus ring:
+  when the kit has that look, the feature uses the kit; when a second feature draws the
+  same look, the look moves into the kit with a registry item.
+- For a judgement the lint cannot make (spacing rhythm, emphasis, motion), review with
+  `/interface-review` and take the reference values from `packages/obsidian-kit/DESIGN.md`.
 
 - `style` carries data; the class list carries declarations. A runtime value is a `--zt-*`
   custom property a utility reads back (`zt:border-s-(--zt-annot-color)`), a finite state is

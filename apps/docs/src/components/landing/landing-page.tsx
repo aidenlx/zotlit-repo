@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 
-import { textLinkClass } from "@/components/learn/action-classes.ts";
 import { Message } from "@/components/message.tsx";
-import { cn } from "@/lib/cn.ts";
+import { TextLink } from "@/components/ui/link.tsx";
 import { m } from "@/paraglide/messages.js";
 import { localizeHref } from "@/paraglide/runtime.js";
 
@@ -22,7 +21,7 @@ function Trust() {
       <ul className="mx-auto grid max-w-6xl gap-8 px-4 sm:grid-cols-2 sm:px-8">
         {TRUST.map(([lead, line]) => (
           <li key={lead()}>
-            <p className="font-serif text-xl font-medium text-balance zh:leading-[1.3] zh:tracking-normal zh:wrap-anywhere zh:break-keep">
+            <p className="font-serif text-xl font-medium text-balance zh:leading-han-title zh:tracking-normal zh:wrap-anywhere zh:break-keep">
               {lead()}
             </p>
             <p className="mt-2 text-base text-pretty text-fd-muted-foreground">
@@ -44,12 +43,12 @@ function Closing() {
       <div className="mx-auto flex max-w-3xl flex-col items-center px-4 sm:px-8">
         <h2
           id="landing-close-title"
-          className="font-serif text-3xl leading-[1.2] font-medium text-balance sm:text-5xl sm:leading-[1.15] zh:leading-[1.3] zh:tracking-normal zh:wrap-anywhere zh:break-keep"
+          className="font-serif text-3xl leading-title font-medium text-balance sm:text-5xl sm:leading-display zh:leading-han-title zh:tracking-normal zh:wrap-anywhere zh:break-keep"
         >
           {m.docs_home_close_title()}
         </h2>
         <Actions className="mt-8" />
-        <p className="mt-8 text-[0.9375rem] text-pretty text-fd-muted-foreground">
+        <p className="mt-8 text-meta text-pretty text-fd-muted-foreground">
           <Message
             text={m.docs_home_close_switch({
               compare: "{compare}",
@@ -82,15 +81,9 @@ function Closing() {
 
 function AnswerLink({ path, children }: { path: string; children: string }) {
   return (
-    <a
-      href={localizeHref(path)}
-      className={cn(
-        textLinkClass,
-        "font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary",
-      )}
-    >
+    <TextLink href={localizeHref(path)} className="font-medium">
       {children}
-    </a>
+    </TextLink>
   );
 }
 

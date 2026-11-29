@@ -1,7 +1,14 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import type { KeyboardEvent, PointerEvent, ReactNode, RefObject } from "react";
+import type {
+  CSSProperties,
+  KeyboardEvent,
+  PointerEvent,
+  ReactNode,
+  RefObject,
+} from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { paneDivider } from "@zotlit/plugin-kernel/pane-divider.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
@@ -29,9 +36,10 @@ import {
   resizePanel,
 } from "./panel-layout.ts";
 
-const panelsPanel =
-  "zt:flex zt:min-h-0 zt:shrink-0 zt:flex-col zt:overflow-auto zt:data-[state=fields]:w-(--zt-panel-width) zt:data-[state=preview]:w-(--zt-panel-width) zt:data-[state=below]:h-(--zt-panel-height)";
-const panelsStatus = "zt:sr-only";
+const panelsPanel = cn(
+  "zt:flex zt:min-h-0 zt:shrink-0 zt:flex-col zt:overflow-auto zt:data-[state=fields]:w-(--zt-panel-width) zt:data-[state=preview]:w-(--zt-panel-width) zt:data-[state=below]:h-(--zt-panel-height)",
+);
+const panelsStatus = cn("zt:sr-only");
 const panelsEdge = paneDivider({ flow: "inline", edge: "end" });
 const panelsSplit = paneDivider({ flow: "inline", edge: "bottom" });
 
@@ -289,7 +297,15 @@ function Panel({
           ? name.attrs
           : { "aria-labelledby": labelledBy })}
         data-panel={side}
-        style={{ [property]: `${sizing.pixels(panels, size)}px` }}
+        style={
+          vertical
+            ? ({
+                "--zt-panel-height": `${sizing.pixels(panels, size)}px`,
+              } as CSSProperties)
+            : ({
+                "--zt-panel-width": `${sizing.pixels(panels, size)}px`,
+              } as CSSProperties)
+        }
         data-part="panel"
         data-state={below ? "below" : side}
         className={panelsPanel}

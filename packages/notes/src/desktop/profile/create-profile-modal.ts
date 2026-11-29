@@ -23,6 +23,7 @@ import {
   twoColumns,
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
@@ -99,7 +100,7 @@ export class CreateProfileModal extends Modal {
       },
     );
     const differences = controls.createDiv({
-      cls: "zt:flex zt:flex-col zt:gap-4 zt:pt-2",
+      cls: cn("zt:flex zt:flex-col zt:gap-4 zt:pt-2"),
     });
     heading(differences, m.settings_profile_create_differences());
     new TextComponent(field(differences, m.settings_profile_folder_name()))

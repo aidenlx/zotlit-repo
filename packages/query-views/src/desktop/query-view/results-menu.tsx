@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { GhostButton } from "@zotlit/obsidian-kit/components/ghost-button.tsx";
 import { PinnedPopover } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import { saveFile } from "@zotlit/obsidian-kit/file-save.ts";
@@ -20,15 +21,11 @@ import { useQueryViewState } from "./model.ts";
 import { toCSV, toHTML, toTSV } from "./table.ts";
 import type { QueryView } from "./view.tsx";
 
-import {
-  ToolbarButtonContent,
-  toolbarButtonClass,
-} from "#obsidian/query-view/toolbar-button.tsx";
+import { ToolbarButtonContent } from "#obsidian/query-view/toolbar-button.tsx";
 import {
   PopoverAction,
   PopoverActions,
   PopoverSection,
-  toolbarPopoverClass,
 } from "#obsidian/query-view/toolbar-popover.tsx";
 
 export async function copyResults(view: QueryView): Promise<void> {
@@ -137,35 +134,30 @@ export function ResultsMenu({ view }: { view: QueryView }) {
   if (!current) return null;
   return (
     <>
-      <button
+      <GhostButton
         ref={button}
-        type="button"
         onClick={() => handle.current?.toggle()}
         aria-expanded={open}
         data-query-results=""
-        data-active={
-          view.setByResearcher(current).limit !== undefined ? "" : undefined
-        }
-        data-open={open ? "" : undefined}
-        className={cn(toolbarButtonClass, "zt:me-auto zt:shrink")}
+        active={view.setByResearcher(current).limit !== undefined}
+        open={open}
+        hook={themeHook.queryToolbarButton}
+        className="zt:me-auto zt:shrink"
       >
         <ToolbarButtonContent
           label={<CountText view={view} />}
           keepLabel
-          labelClassName="zt:text-xs"
+          labelClassName={cn("zt:text-xs")}
         />
-      </button>
+      </GhostButton>
       <PinnedPopover
         ref={popup}
         anchor={button}
         handle={handle}
         data-query-results-popup=""
         onOpenChange={setOpen}
-        className={cn(
-          themeHook.chooser,
-          toolbarPopoverClass,
-          "zt:max-w-80 zt:min-w-60",
-        )}
+        variant="chooser-menu"
+        className="zt:flex zt:max-h-[min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:max-w-80 zt:min-w-60 zt:flex-col"
       >
         {open && (
           <>

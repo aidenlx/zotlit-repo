@@ -43,6 +43,10 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
       paths: ["apps/docs/content/docs/reference/functions-and-methods.mdx"],
     },
     {
+      task: "@zotlit/docs#generate:design-tokens",
+      paths: ["apps/docs/src/design-tokens.css"],
+    },
+    {
       task: "@zotlit/zotero-compat#generate:client-data",
       paths: [
         "packages/zotero-compat/src/isbn-ranges.ts",

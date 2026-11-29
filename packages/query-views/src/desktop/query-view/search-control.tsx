@@ -68,7 +68,7 @@ export function SearchRow({ view, bar }: { view: QueryView; bar: SearchBar }) {
   return (
     <div
       className={cn(
-        "zt:flex zt:shrink-0 zt:items-center zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:py-(--size-2-2) zt:ps-[var(--zt-query-toolbar-inset-start,var(--size-2-1))] zt:pe-[var(--zt-query-toolbar-inset-end,var(--size-2-1))] zt:in-[.print]:hidden",
+        "zt:flex zt:shrink-0 zt:items-center zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:py-(--size-2-2) zt:ps-(--zt-query-toolbar-inset-start,var(--size-2-1)) zt:pe-(--zt-query-toolbar-inset-end,var(--size-2-1)) zt:in-[.print]:hidden",
         "zt:[--background-modifier-form-field-hover:transparent] zt:[--background-modifier-form-field:transparent] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-shadow:none]",
       )}
     >

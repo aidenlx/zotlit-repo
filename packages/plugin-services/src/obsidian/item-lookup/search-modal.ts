@@ -1,4 +1,5 @@
 import type { PluginSettings } from "#obsidian/settings/service.ts";
+import { cx } from "class-variance-authority";
 import type { Effect } from "effect";
 import type { App } from "obsidian";
 import { SuggestModal } from "obsidian";
@@ -28,8 +29,8 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
   #session: SearchSession | null = null;
   readonly #answer = new CurrentAnswer<SearchHit>(this.resultContainerEl);
   readonly #firstAnswer = new FirstAnswerGate({
-    hide: () => this.containerEl.addClass("zt:opacity-0"),
-    reveal: () => this.containerEl.removeClass("zt:opacity-0"),
+    hide: () => this.containerEl.addClass(cx("zt:opacity-0")),
+    reveal: () => this.containerEl.removeClass(cx("zt:opacity-0")),
     showLoading: () =>
       this.resultContainerEl.createDiv({
         cls: "suggestion-empty",

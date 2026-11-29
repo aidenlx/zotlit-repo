@@ -252,16 +252,16 @@ function metaParts<TType extends ItemFields["itemType"]>(
     { item: makeItem(options), matches: [], library: null, cited: false },
     el,
   );
-  const metaEl = el.querySelector(".meta");
+  const metaEl = el.querySelector("[data-hit-meta]");
   if (!metaEl) return null;
   return Object.fromEntries(
     (
       [
-        ["authorYear", ".author-year"],
-        ["publication", ".publication"],
-        ["volume", ".volume"],
-        ["issue", ".issue"],
-        ["pages", ".pages"],
+        ["authorYear", '[data-hit-part="author-year"]'],
+        ["publication", '[data-hit-part="publication"]'],
+        ["volume", '[data-hit-part="volume"]'],
+        ["issue", '[data-hit-part="issue"]'],
+        ["pages", '[data-hit-part="pages"]'],
       ] as const
     ).flatMap(([name, selector]) => {
       const text = metaEl.querySelector(selector)?.textContent;

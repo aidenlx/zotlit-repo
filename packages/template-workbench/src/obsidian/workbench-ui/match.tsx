@@ -20,7 +20,12 @@ import { useWorkbenchModel } from "./editor.tsx";
 import { ExampleActions } from "./example-state.tsx";
 import { schemaLocale } from "./explorer-sections.ts";
 import type { WorkbenchMatchResult } from "./host.tsx";
-import { workbenchRows, templateWorkbenchButton } from "./look.ts";
+import {
+  matchRowGroup,
+  matchRowHandle,
+  templateWorkbenchButton,
+  workbenchRow,
+} from "./look.ts";
 import type {
   ConditionGroup,
   ConditionPath,
@@ -71,19 +76,20 @@ const matchPane = cn(
   "zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]",
   "zt:[&>p]:text-xs zt:[&>p]:leading-normal zt:[&>p]:text-pretty zt:[&>p]:text-muted-foreground",
 );
-const matchActions = "zt:flex zt:flex-wrap zt:items-center zt:gap-2";
+const matchActions = cn("zt:flex zt:flex-wrap zt:items-center zt:gap-2");
 const matchGroup = cn(
   "zt:flex zt:w-full zt:min-w-0 zt:flex-1 zt:flex-col zt:gap-2 zt:data-[state=nested]:rounded-md zt:data-[state=nested]:border zt:data-[state=nested]:border-border zt:data-[state=nested]:bg-card zt:data-[state=nested]:p-2 zt:[&>[data-part=actions]:first-child]:justify-between",
-  workbenchRows.group(),
+  matchRowGroup,
 );
-const matchIconButton = iconButton({
-  className:
-    "zt:shrink-0 zt:aria-disabled:cursor-default zt:aria-disabled:opacity-50",
-});
-const matchRow = workbenchRows.row();
-const matchHandle = workbenchRows.handle();
-const matchConjunction =
-  "zt:flex zt:min-h-(--input-height) zt:items-center zt:justify-end zt:text-end zt:text-sm zt:text-muted-foreground zt:[overflow-wrap:anywhere]";
+const matchIconButton = cn(
+  iconButton(),
+  "zt:shrink-0 zt:aria-disabled:cursor-default zt:aria-disabled:opacity-50",
+);
+const matchRow = workbenchRow;
+const matchHandle = matchRowHandle;
+const matchConjunction = cn(
+  "zt:flex zt:min-h-(--input-height) zt:items-center zt:justify-end zt:text-end zt:text-sm zt:text-muted-foreground zt:[overflow-wrap:anywhere]",
+);
 const matchButton = templateWorkbenchButton;
 const matchStatement = cn(
   "zt:flex zt:min-w-0 zt:items-start zt:overflow-hidden zt:rounded-md zt:bg-input zt:ring-1 zt:ring-border-hover zt:focus-within:ring-2 zt:focus-within:ring-border-focus",
@@ -91,8 +97,9 @@ const matchStatement = cn(
   "zt:[&_[data-part=wrapper]>select]:[field-sizing:content] zt:[&_[data-part=wrapper]>select]:w-full zt:[&:has([aria-invalid=true])]:ring-(--background-modifier-error)",
   "zt:[&>[data-part=actions]]:h-(--input-height) zt:[&>[data-part=actions]]:shrink-0 zt:[&>[data-part=actions]]:flex-nowrap zt:[&>[data-part=actions]]:gap-0 zt:[&>[data-part=actions]]:px-0.5",
 );
-const matchFields =
-  "zt:flex zt:min-w-0 zt:flex-1 zt:flex-wrap zt:items-stretch zt:overflow-hidden";
+const matchFields = cn(
+  "zt:flex zt:min-w-0 zt:flex-1 zt:flex-wrap zt:items-stretch zt:overflow-hidden",
+);
 const matchValue = cn(
   "zt:-ms-px zt:-mt-px zt:flex zt:max-w-full zt:min-w-0 zt:grow zt:basis-[min-content] zt:items-start zt:border-s zt:border-t zt:border-border zt:empty:hidden",
   "zt:[&>:is([data-part=input],div[data-part=control])]:w-[12ch] zt:[&>:not([data-part=actions],datalist)]:flex-auto",

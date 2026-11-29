@@ -7,6 +7,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 
 import { isPageNumber } from "@zotlit/db";
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { selectionControl } from "@zotlit/obsidian-kit/components/obsidian/selection-control.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
@@ -177,14 +178,16 @@ export function AnnotationPane({
   return (
     <>
       {problem && (
-        <p
+        <Notice
+          size="xs"
+          tone="error"
+          announce="status"
           id={problemId}
-          role="status"
+          className="zt:mb-2"
           data-part="problem"
-          className="zt:mb-2 zt:text-xs zt:text-(--text-error)"
         >
           {problem}
-        </p>
+        </Notice>
       )}
       <div data-part="pane" className="zt:flex zt:min-w-0 zt:flex-col zt:gap-3">
         <SliceEditor

@@ -11,6 +11,7 @@ import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
 import type { FocusScope } from "@zotlit/obsidian-kit/focus-scope.ts";
 import { DEFAULT_PROFILE } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 export interface LiteratureNoteProfileChoice {
@@ -49,10 +50,11 @@ interface ProfilePickerOptions {
   styles?: readonly InstalledCslStyle[];
 }
 
-const PROFILE_BADGE_CLASS =
-  "zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:text-xs zt:leading-tight zt:whitespace-nowrap zt:text-muted-foreground";
+const PROFILE_BADGE_CLASS = cn(
+  "zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:text-xs zt:leading-tight zt:whitespace-nowrap zt:text-muted-foreground",
+);
 
-const PROFILE_NOTE_CLASS = "zt:text-xs zt:leading-tight";
+const PROFILE_NOTE_CLASS = cn("zt:text-xs zt:leading-tight");
 
 export function openLiteratureNoteProfile(
   app: App,
@@ -106,7 +108,7 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
       this.resultContainerEl.before(
         this.modalEl.createDiv({
           text: options.problem,
-          cls: "zt:px-6 zt:py-2 zt:text-sm zt:text-(--text-warning)",
+          cls: cn("zt:px-6 zt:py-2 zt:text-sm zt:text-(--text-warning)"),
           attr: { role: "status" },
         }),
       );
@@ -138,7 +140,7 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
       el.addClass("mod-complex");
       el.createDiv({
         text: choice.label,
-        cls: "suggestion-content zt:min-w-0",
+        cls: cn("suggestion-content zt:min-w-0"),
       });
       const button = el.createDiv("suggestion-aux").createEl("button", {
         text: m.profile_import_from_text_file(),
@@ -205,10 +207,10 @@ export function renderProfileChoice(
   choice: LiteratureNoteProfileChoice,
   el: HTMLElement,
 ): void {
-  el.classList.add("zt:flex", "zt:flex-col", "zt:gap-0.5");
+  el.classList.add(cn("zt:flex"), cn("zt:flex-col"), cn("zt:gap-0.5"));
   const label = el.createDiv({
     text: choice.label,
-    cls: "zt:flex zt:flex-wrap zt:items-center zt:gap-x-2 zt:gap-y-1",
+    cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-x-2 zt:gap-y-1"),
   });
   if (choice.preselected)
     label.createSpan({
@@ -234,24 +236,27 @@ export function renderProfileChoice(
   if (choice.problem)
     el.createDiv({
       text: choice.problem,
-      cls: `${PROFILE_NOTE_CLASS} zt:text-(--text-warning)`,
+      cls: cn(PROFILE_NOTE_CLASS, "zt:text-(--text-warning)"),
     });
   if (choice.detail)
     el.createDiv({
       text: choice.detail,
-      cls: `${PROFILE_NOTE_CLASS} zt:text-muted-foreground`,
+      cls: cn(PROFILE_NOTE_CLASS, "zt:text-muted-foreground"),
     });
   if (choice.path)
     el.createDiv({
       text: choice.path,
-      cls: `${PROFILE_NOTE_CLASS} zt:font-mono zt:whitespace-pre-line zt:text-muted-foreground`,
+      cls: cn(
+        PROFILE_NOTE_CLASS,
+        "zt:font-mono zt:whitespace-pre-line zt:text-muted-foreground",
+      ),
     });
   if (choice.unavailable) {
     el.setAttribute("aria-disabled", "true");
     el.addClass("mod-downranked");
     el.createDiv({
       text: choice.unavailable,
-      cls: `${PROFILE_NOTE_CLASS} zt:text-destructive`,
+      cls: cn(PROFILE_NOTE_CLASS, "zt:text-destructive"),
     });
   }
 }

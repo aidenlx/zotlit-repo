@@ -7,6 +7,6 @@ export default defineConfig({
   ignorePatterns: [...baseConfig.ignorePatterns],
   sortTailwindcss: {
     stylesheet: "./src/zt-main.css",
-    functions: ["cn", "tv"],
+    functions: ["cn", "cva", "cx"],
   },
 });

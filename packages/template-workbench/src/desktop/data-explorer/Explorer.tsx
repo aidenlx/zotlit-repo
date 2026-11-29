@@ -8,6 +8,7 @@ import { useContext } from "react";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { selectionControl } from "@zotlit/obsidian-kit/components/obsidian/selection-control.ts";
+import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
@@ -32,11 +33,13 @@ import {
 } from "#obsidian/workbench-ui/index.tsx";
 import {
   templateWorkbenchButton,
-  selectionBar,
+  selectionBarCaption,
+  selectionBarRow,
+  selectionBarTrigger,
   selectionHint,
 } from "#obsidian/workbench-ui/look.ts";
 
-const sidebarBar = selectionBar({ placement: "sidebar" });
+const sidebarBarRow = selectionBarRow({ placement: "sidebar" });
 
 export function Explorer({
   explorer,
@@ -101,28 +104,30 @@ export function Explorer({
           {m.workbench_loading_item()}
         </p>
       ) : status === "error" && !showAnnotationSelector ? (
-        <div
+        <PaneMessage
+          align="start"
           role="alert"
-          className="pane-empty zt:flex zt:min-w-0 zt:flex-col zt:items-start zt:gap-1.5 zt:p-3"
+          actions={
+            <>
+              <button
+                className={templateWorkbenchButton}
+                onClick={() => actions.onRefresh()}
+              >
+                {m.workbench_example_retry()}
+              </button>
+              <button
+                className={templateWorkbenchButton}
+                onClick={() => actions.onChooseItem()}
+              >
+                {m.template_data_explorer_choose_item()}
+              </button>
+            </>
+          }
         >
           <p className={selectionHint}>
             {error ?? m.workbench_example_missing_item()}
           </p>
-          <div className="zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-2">
-            <button
-              className={templateWorkbenchButton}
-              onClick={() => actions.onRefresh()}
-            >
-              {m.workbench_example_retry()}
-            </button>
-            <button
-              className={templateWorkbenchButton}
-              onClick={() => actions.onChooseItem()}
-            >
-              {m.template_data_explorer_choose_item()}
-            </button>
-          </div>
-        </div>
+        </PaneMessage>
       ) : status === "no-item" ? (
         root === "annotation" ? (
           <AnnotationSelectionList
@@ -144,10 +149,10 @@ export function Explorer({
               }
             >
               {placement === "sidebar" && (
-                <div className={sidebarBar.row({ className: "zt:flex-1" })}>
-                  {name && <p className={sidebarBar.caption()}>{name}</p>}
+                <div className={cn(sidebarBarRow, "zt:flex-1")}>
+                  {name && <p className={selectionBarCaption}>{name}</p>}
                   <button
-                    className={sidebarBar.trigger()}
+                    className={selectionBarTrigger}
                     aria-label={
                       root === "annotation"
                         ? m.workbench_choose_annotation()
@@ -216,20 +221,22 @@ export function Explorer({
               {m.workbench_loading_item()}
             </p>
           ) : status === "error" ? (
-            <div
+            <PaneMessage
+              align="start"
               role="alert"
-              className="pane-empty zt:flex zt:min-w-0 zt:flex-col zt:items-start zt:gap-1.5 zt:p-3"
+              actions={
+                <button
+                  className={templateWorkbenchButton}
+                  onClick={() => actions.onRefresh()}
+                >
+                  {m.workbench_example_retry()}
+                </button>
+              }
             >
               <p className={selectionHint}>
                 {error ?? m.workbench_example_missing_item()}
               </p>
-              <button
-                className={templateWorkbenchButton}
-                onClick={() => actions.onRefresh()}
-              >
-                {m.workbench_example_retry()}
-              </button>
-            </div>
+            </PaneMessage>
           ) : (
             <DataExplorer
               {...explorer}

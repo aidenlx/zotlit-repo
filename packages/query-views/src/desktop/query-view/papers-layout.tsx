@@ -41,6 +41,8 @@ import type { QueryView } from "./view.tsx";
 import { useItemRow } from "#core/query-view/item-rows.ts";
 import { ExpanderSpace } from "#obsidian/query-view/expander-space.tsx";
 
+import "./papers-layout.css";
+
 export const PAPERS_LAYOUT: QueryLayout = {
   type: "papers",
   datasets: ["items"],
@@ -64,8 +66,9 @@ export const PAPERS_FIELDS: readonly string[] = [
   ...TABLE_FIELDS,
 ];
 
-const MARK_SLOT =
-  "zt:flex zt:w-(--icon-xs) zt:shrink-0 zt:items-center zt:justify-center";
+const MARK_SLOT = cn(
+  "zt:flex zt:w-(--icon-xs) zt:shrink-0 zt:items-center zt:justify-center",
+);
 
 const SHOWN_CREATORS = 3;
 
@@ -156,12 +159,9 @@ function useNotePath(notes: LiteratureNotes, itemKey: string): string | null {
 const ESTIMATES = { heading: HEADING_ESTIMATE, row: 46, line: 32 };
 
 const GHOST = cn(
-  "zt:bg-repeat-y zt:[--zt-ghost:var(--background-modifier-hover)]",
+  "zt-query-papers-ghost zt:bg-repeat-y zt:[--zt-ghost:var(--background-modifier-hover)]",
   "zt:[--zt-ghost-meta:calc(var(--font-ui-smaller)*var(--line-height-tight))] zt:[--zt-ghost-pad:var(--size-2-3)] zt:[--zt-ghost-title:calc(var(--font-ui-small)*var(--line-height-tight))]",
   "zt:[--zt-ghost-icon:calc(var(--size-4-1)+var(--icon-xs)+3*var(--size-2-3))] zt:[--zt-ghost-text:calc(var(--zt-ghost-icon)+var(--icon-s)+var(--size-2-3))]",
-  "zt:bg-[image:linear-gradient(to_bottom,transparent_calc(var(--zt-ghost-pad)+(var(--zt-ghost-title)-var(--icon-s))/2),var(--zt-ghost)_0_calc(var(--zt-ghost-pad)+(var(--zt-ghost-title)+var(--icon-s))/2),transparent_0),linear-gradient(to_bottom,transparent_calc(var(--zt-ghost-pad)+var(--zt-ghost-title)/2-0.35*var(--font-ui-small)),var(--zt-ghost)_0_calc(var(--zt-ghost-pad)+var(--zt-ghost-title)/2+0.35*var(--font-ui-small)),transparent_0),linear-gradient(to_bottom,transparent_calc(var(--zt-ghost-pad)+var(--zt-ghost-title)+var(--zt-ghost-meta)/2-0.35*var(--font-ui-smaller)),var(--zt-ghost)_0_calc(var(--zt-ghost-pad)+var(--zt-ghost-title)+var(--zt-ghost-meta)/2+0.35*var(--font-ui-smaller)),transparent_0),linear-gradient(to_bottom,transparent_calc(100%-var(--border-width)),var(--background-modifier-border)_0)]",
-  "zt:bg-size-[var(--icon-s)_var(--zt-virtual-row),min(55%,24rem)_var(--zt-virtual-row),min(35%,16rem)_var(--zt-virtual-row),100%_var(--zt-virtual-row)]",
-  "zt:bg-position-[var(--zt-ghost-icon)_0,var(--zt-ghost-text)_0,var(--zt-ghost-text)_0,0_0]",
 );
 
 export function PapersLayout({ view }: { view: QueryView }) {
@@ -198,7 +198,7 @@ export function PapersLayout({ view }: { view: QueryView }) {
     const { row } = entry.record;
     return {
       props: {
-        className: "zt:border-b-(length:--border-width) zt:border-border",
+        className: cn("zt:border-b-(length:--border-width) zt:border-border"),
         "data-query-papers-row": row.indexedKey,
       },
       children: (
@@ -220,14 +220,15 @@ export function PapersLayout({ view }: { view: QueryView }) {
       entries={windowEntries}
       estimates={ESTIMATES}
       box={{
-        className:
+        className: cn(
           "zt:px-1 zt:pb-11 zt:not-in-[.zt-query-note]:scroll-gutter zt:in-[.zt-query-note]:pb-2",
+        ),
         "data-query-layout": "papers",
       }}
       flow={{
         kind: "list",
         as: "ul",
-        props: { className: "zt:m-0 zt:list-none zt:p-0" },
+        props: { className: cn("zt:m-0 zt:list-none zt:p-0") },
         ghost: GHOST,
       }}
       draw={draw}
@@ -270,7 +271,7 @@ function PaperRow({
       <div
         {...row}
         {...(gestures && { role: "group", "aria-labelledby": titleId })}
-        className="zt:flex zt:items-start zt:gap-1.5 zt:rounded-sm zt:px-1 zt:py-1.5 zt:outline-hidden zt:hover:bg-(--background-modifier-hover) zt:focus-visible:shadow-[inset_0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)] zt:data-revealed:animate-row-flash zt:data-selected:bg-(--nav-item-background-selected)"
+        className="zt:flex zt:items-start zt:gap-1.5 zt:rounded-sm zt:px-1 zt:py-1.5 zt:outline-hidden zt:hover:bg-(--background-modifier-hover) zt:focus-visible:shadow-focus-inset zt:data-revealed:animate-row-flash zt:data-selected:bg-(--nav-item-background-selected)"
       >
         <FirstLine className="zt:text-sm">
           <Expander
@@ -345,13 +346,9 @@ function PaperRow({
   );
 }
 
-const indent = (depth: number) =>
-  ({
-    "--zt-indent": `calc(${depth} * var(--size-4-5))`,
-  }) as CSSProperties;
-
-const CHILD_ROW =
-  "zt:flex zt:min-w-0 zt:items-center zt:gap-1.5 zt:rounded-sm zt:py-0.5 zt:ps-(--zt-indent) zt:pe-1 zt:text-xs zt:hover:bg-(--background-modifier-hover)";
+const CHILD_ROW = cn(
+  "zt:flex zt:min-w-0 zt:items-center zt:gap-1.5 zt:rounded-sm zt:py-0.5 zt:ps-(--zt-indent) zt:pe-1 zt:text-xs zt:hover:bg-(--background-modifier-hover)",
+);
 
 function ChildRows({
   parent,
@@ -367,7 +364,9 @@ function ChildRows({
       <li
         key={id(child)}
         className={cn(CHILD_ROW, "zt:text-muted-foreground")}
-        style={indent(depth)}
+        style={
+          { "--zt-indent": `calc(${depth} * var(--size-4-5))` } as CSSProperties
+        }
         data-query-table-status="loading"
       >
         <ExpanderSpace />
@@ -387,7 +386,9 @@ function ChildRows({
     return (
       <li
         className={cn(CHILD_ROW, "zt:text-muted-foreground")}
-        style={indent(depth)}
+        style={
+          { "--zt-indent": `calc(${depth} * var(--size-4-5))` } as CSSProperties
+        }
         data-query-table-status={state.phase}
       >
         {m.query_view_table_children_failed()}
@@ -404,7 +405,11 @@ function ChildRows({
       <Fragment key={id(record)}>
         <li
           className={CHILD_ROW}
-          style={indent(depth)}
+          style={
+            {
+              "--zt-indent": `calc(${depth} * var(--size-4-5))`,
+            } as CSSProperties
+          }
           data-query-papers-child={record.kind}
           data-query-key={record.key}
         >
@@ -445,7 +450,7 @@ function LiteratureNoteRow({
   return (
     <li
       className={CHILD_ROW}
-      style={indent(1)}
+      style={{ "--zt-indent": "calc(1 * var(--size-4-5))" } as CSSProperties}
       data-query-papers-child="literature-note"
     >
       <ExpanderSpace />

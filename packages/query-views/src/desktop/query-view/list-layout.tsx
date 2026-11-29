@@ -187,7 +187,7 @@ export function ListLayout({ view }: { view: QueryView }) {
         metrics && [Math.round(metrics.width), metrics.font],
       ])}
       box={{
-        className: "zt:px-3 zt:pt-2 zt:pb-11 zt:in-[.zt-query-note]:pb-2",
+        className: cn("zt:px-3 zt:pt-2 zt:pb-11 zt:in-[.zt-query-note]:pb-2"),
         "data-query-layout": "list",
       }}
       boxRef={setBox}

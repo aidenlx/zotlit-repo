@@ -6,6 +6,7 @@ import type { InstalledCslStyle } from "@zotlit/citations/core/pandoc/csl-style.
 import { normalizeFolderPath } from "@zotlit/obsidian-kit/ensure-folder.ts";
 import { DEFAULT_PROFILE } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { profilePreviewChoice, renderProfileChoice } from "./profile-picker.ts";
@@ -22,7 +23,12 @@ export function openProfileDeletion(
 ): ConfirmationModal {
   const { plan } = options;
   const modal = new ConfirmationModal(app);
-  modal.contentEl.addClasses(["zt-root", "zt:flex", "zt:flex-col", "zt:gap-4"]);
+  modal.contentEl.addClasses([
+    "zt-root",
+    cn("zt:flex"),
+    cn("zt:flex-col"),
+    cn("zt:gap-4"),
+  ]);
   modal.setTitle(
     m.settings_profile_delete_confirm_title({ label: plan.source.label }),
   );
@@ -51,22 +57,26 @@ export function openProfileDeletion(
   );
   if (count) {
     const group = modal.contentEl.createEl("fieldset", {
-      cls: "zt:flex zt:flex-col zt:gap-2",
+      cls: cn("zt:flex zt:flex-col zt:gap-2"),
     });
     group.createEl("legend", {
       text: m.settings_profile_delete_target(),
-      cls: "zt:mb-2 zt:text-sm zt:leading-(--line-height-tight) zt:font-semibold",
+      cls: cn(
+        "zt:mb-2 zt:text-sm zt:leading-(--line-height-tight) zt:font-semibold",
+      ),
     });
     const rows = plan.targets.map((entry) => {
       const label = group.createEl("label", {
-        cls: "zt:flex zt:items-start zt:gap-2 zt:rounded-md zt:border zt:border-border zt:p-2 zt:has-checked:border-border-hover zt:has-checked:bg-muted",
+        cls: cn(
+          "zt:flex zt:items-start zt:gap-2 zt:rounded-md zt:border zt:border-border zt:p-2 zt:has-checked:border-border-hover zt:has-checked:bg-muted",
+        ),
       });
       const radio = label.createEl("input", {
         type: "radio",
         attr: { name: "zotlit-delete-profile-target" },
       });
       radio.checked = entry === target;
-      const content = label.createDiv({ cls: "zt:min-w-0" });
+      const content = label.createDiv({ cls: cn("zt:min-w-0") });
       const profile = entry.profile;
       const choice = profilePreviewChoice(
         {
@@ -83,10 +93,10 @@ export function openProfileDeletion(
     });
     modal.contentEl.createEl("p", {
       text: m.modal_profile_switch_effects(),
-      cls: "zt:text-pretty",
+      cls: cn("zt:text-pretty"),
     });
     const moveLabel = modal.contentEl.createEl("label", {
-      cls: "zt:flex zt:items-center zt:gap-2",
+      cls: cn("zt:flex zt:items-center zt:gap-2"),
     });
     const checkbox = moveLabel.createEl("input", { type: "checkbox" });
     const caption = moveLabel.createSpan();
@@ -157,8 +167,8 @@ export function openProfileDeletion(
 
 function paragraphs(texts: string[]): DocumentFragment {
   const fragment = createFragment();
-  const stack = fragment.createDiv({ cls: "zt:flex zt:flex-col zt:gap-2" });
+  const stack = fragment.createDiv({ cls: cn("zt:flex zt:flex-col zt:gap-2") });
   for (const text of texts)
-    stack.createEl("p", { text, cls: "zt:text-pretty" });
+    stack.createEl("p", { text, cls: cn("zt:text-pretty") });
   return fragment;
 }

@@ -11,7 +11,7 @@ import { m } from "@/paraglide/messages.js";
 
 import { demoMotion } from "./demo-motion.ts";
 import { LessonLink, LoopToggle } from "./parts.tsx";
-import { DemoWindow, FINAL, Trail, makeFlip } from "./table-window.tsx";
+import { DemoWindow, FINAL, Trail, makeFlip } from "./replica/table-window.tsx";
 
 const TIMELINE: readonly (readonly [number, number])[] = [
   [2000, 1],
@@ -177,7 +177,7 @@ export function TableDemo() {
         <div className="max-w-2xl">
           <h2
             id="landing-table-title"
-            className="font-serif text-3xl leading-[1.2] font-medium text-balance sm:text-5xl sm:leading-[1.15] zh:leading-[1.3] zh:tracking-normal zh:wrap-anywhere zh:break-keep"
+            className="font-serif text-3xl leading-title font-medium text-balance sm:text-5xl sm:leading-display zh:leading-han-title zh:tracking-normal zh:wrap-anywhere zh:break-keep"
           >
             {m.docs_home_table_title()}
           </h2>

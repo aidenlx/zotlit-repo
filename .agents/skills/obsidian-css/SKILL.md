@@ -1,11 +1,13 @@
 ---
 name: obsidian-css
-description: "Style Obsidian plugin UI Tailwind-first with native components. Use when writing or reviewing any styled React/JSX or CSS in apps/obsidian/ — picking colors, spacing, typography, borders, radius, shadows, dark-mode tokens, the `zt:` prefix, `.zt-root` preflight setup, component wrapper selection, or deciding between a utility, a native element, and a stylesheet."
+description: "Style Obsidian plugin UI Tailwind-first with native components. Use when writing or reviewing any styled React/JSX or CSS of the plugin UI, in apps/obsidian/ or a feature package — picking colors, spacing, typography, borders, radius, shadows, dark-mode tokens, the `zt:` prefix, `.zt-root` preflight setup, component wrapper selection, or deciding between a utility, a native element, and a stylesheet."
 ---
 
 # Obsidian Plugin CSS & Tailwind Style Guide
 
 Plugin UI should feel like part of Obsidian under whatever theme the user installed. Theme authors get that by **overriding** Obsidian's CSS variables; plugin authors get it by **consuming** them — through Tailwind tokens that are backed by those variables.
+
+The visual decisions are in [`packages/obsidian-kit/DESIGN.md`](../../../packages/obsidian-kit/DESIGN.md) and the kit components in [`registry.json`](../../../packages/obsidian-kit/registry.json) beside it; read both before you draw a control. `pnpm lint:files <paths>` checks the classes with `@shadcn/lint`: each finding names the token or the kit variant to use.
 
 ## Tailwind-first
 
@@ -13,18 +15,16 @@ Use `zt:`-prefixed utilities on the styled element. Feature stylesheets sit besi
 
 - **The `zt:` prefix is on every utility** — `zt:flex`, `zt:gap-2`, `zt:bg-background`, `zt:rounded-md` — and variants chain after it: `zt:hover:opacity-100`, `zt:@md:columns-2`. Tailwind v4's `prefix()` scopes the compiled selectors so they never collide with another plugin's output. The `@theme` variables in `packages/obsidian-kit/src/theme.css` keep their authored names (no prefix).
 - **No token for an Obsidian variable** → reference it directly with the arbitrary-variable syntax — `zt:bg-(--modal-background)`, `zt:p-(--size-4-3)` — or extend `packages/obsidian-kit/src/theme.css` following the existing pattern.
-- **Merge with `cn()`** from `@zotlit/obsidian-kit/utils.ts` (prefix-aware `twMerge`), and compose variants with `tv` from `@zotlit/plugin-kernel/tw.ts` rather than `tailwind-variants` directly.
+- **Variants are `cva`, merged with `cn()`.** `cn` from `@zotlit/obsidian-kit/utils.ts` knows the `zt:` prefix and the theme tokens; `cva` only joins, so the call site merges: `cn(look({ variant }), className)`. `zotlit-css/class-in-cn` keeps every class string inside a `cn(…)` or `cva(…)` call, where the class lint reads it. A file that the Reader plugin loads (the kit's root modules, `plugin-services`) uses `cx` from `class-variance-authority`, which joins and adds no merger to that bundle.
 - **Obsidian's control classes stay in the wrappers.** `clickable-icon`, `mod-cta`, `setting-item*` and the like reach a component only through `packages/obsidian-kit/src/components/obsidian/`; a control or layout of your own is `zt:` utilities over Obsidian's variables (`zt:rounded-(--clickable-icon-radius)`, `zt:text-(--icon-color)`). In a React tree a form row is JSX — a label, the wrapper's control, utilities — rather than `new Setting`. The `zotlit-css` lint rules hold `.tsx` files to both.
 - **`packages/pdf-reader` uses `zpr:`, not `zt:`.** The reader core runs outside Obsidian too, so its chrome draws with `zpr:` utilities over `--zpr-*` tokens (each defaults to an Obsidian variable) under a `.zpr-root` preflight, and its icon buttons are bare `<button data-zpr-control>` elements that `src/core/styles/obsidian-reset.css` returns to the layered utilities with `all: revert-layer`. `build/build-css.ts`, run by the `@zotlit/pdf-reader#generate` task, compiles it to `src/generated/styles.css`, which the package exports as `@zotlit/pdf-reader/styles.css`.
 
 ## The three rules
 
-1. **Tokens, never literals.** A `#hex`, an `rgb(…)`, or an `8px` looks right in the default theme and breaks in every other one. Semantic tokens also already track light/dark and the user's accent, so manual dark-mode variants are dead weight.
+1. **Tokens.** Each colour, size and radius is a token, so it follows the user's theme, the scheme and the accent with no variant of your own. The class lint names the token for a literal it refuses.
 
    ```tsx
-   <div className="zt:bg-[#2a2a2a] zt:text-[#ddd] zt:p-[8px_12px]" />   // bad
-   <div className="zt:bg-white dark:zt:bg-[#1e1e1e]" />                  // bad
-   <div className="zt:bg-background zt:text-foreground zt:px-3 zt:py-2" /> // good
+   <div className="zt:bg-background zt:text-foreground zt:px-3 zt:py-2" />
    ```
 
 2. **Native elements bare.** Obsidian fully styles `<button>`, `<input>` (every type), `<textarea>`, `<select>`, and the toggle — background, border, padding, radius, height, focus and disabled states. Utilities on them cover layout only (`zt:flex`, `zt:w-full`, `zt:mt-2`); appearance utilities fight Obsidian and drift across releases.
@@ -41,10 +41,9 @@ Use `zt:`-prefixed utilities on the styled element. Feature stylesheets sit besi
 1. **A native component exists** → the React wrapper from `packages/obsidian-kit/src/components/obsidian/`, or the imperative `obsidian` class in DOM-built UI (see **Native components**). **A control that draws its own appearance is the exception** — a chip whose whole look is the caller's utilities, where the wrapper's supply, Obsidian's button box and its `mod-*` variants, is exactly what the chip takes back off. Build the bare element and record there why the wrapper would add nothing; `packages/obsidian-kit/src/components/chooser.tsx`'s `Trigger` is the recorded case.
 2. **The value is only known at runtime** → the declaration stays in the class list and `style` carries the datum alone (see **Runtime values**).
 3. **Color** → a semantic token (`zt:text-muted`, `zt:bg-background`, `zt:text-accent-foreground`), never a raw palette one. For an RGB overlay, pair the `-rgb` variant: `rgba(var(--color-red-rgb), 0.2)`.
-4. **Spacing / size** → Tailwind's default scale (`zt:gap-2`, `zt:p-3`). Obsidian's `--size-4-N` are fixed 4px multiples no theme overrides, so they map 1:1.
-5. **Radius** → `zt:rounded-sm/md/lg/xl` (`--radius-s/m/l/xl`). **Typography** → `zt:text-xs/sm/base/lg`.
-6. **A modal body can outgrow the window** → `mod-scrollable-content` on `modalEl` plus a `.modal-button-container`; read [`modal-layout.md`](modal-layout.md).
-7. **A component variable exists** (`--modal-background`, `--button-radius`, `--tab-text-color`) → arbitrary-variable syntax, or extend `packages/obsidian-kit/src/theme.css`.
+4. **Spacing, radius, type** → the scales in `DESIGN.md` (Layout, Shapes, Typography).
+5. **A modal body can outgrow the window** → `mod-scrollable-content` on `modalEl` plus a `.modal-button-container`; read [`modal-layout.md`](modal-layout.md).
+6. **A component variable exists** (`--modal-background`, `--button-radius`, `--tab-text-color`) → arbitrary-variable syntax, or extend `packages/obsidian-kit/src/theme.css`.
 
 `references/foundations.md` is where to look first when you don't know which variable to use.
 
@@ -109,7 +108,7 @@ That same cascade means Obsidian's own unlayered bare-element rules survive insi
 
 ## Native components
 
-- **React** — wrappers in `packages/obsidian-kit/src/components/obsidian/` for anything needing modifier-class logic: `Button`, `IconButton`, `Toggle`, `Dropdown` (+ `DropdownItem`, `DropdownGroup`), `Slider`, `Color`, `Icon`, `SearchInput`. Read the source for each API.
+- **React** — the kit: [`registry.json`](../../../packages/obsidian-kit/registry.json) lists each component with its job. The wrappers of Obsidian's own controls are in `packages/obsidian-kit/src/components/obsidian/`. Read the source for each API.
 - **Bare in JSX** — `<input type="text/search/email/password/number/date/datetime-local">`, `<input type="checkbox">`, `<input type="radio">`, `<textarea>`. Obsidian's preflight styles these fully, so they take no wrapper. Reach for `AutosizeTextarea` from `react-textarea-autosize` when a textarea should grow with its content.
 - **Imperative DOM** (setting tabs, API-built modals) — `ButtonComponent`, `ToggleComponent`, `TextComponent`, `TextAreaComponent`, `DropdownComponent`, `ColorComponent`, `SliderComponent` from the `obsidian` module.
 - **Tooltips** are `aria-label`, spread through `tooltipAttrs`; `packages/obsidian-kit/src/utils.ts` owns the helper.

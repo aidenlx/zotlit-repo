@@ -14,4 +14,10 @@ The package is the Obsidian zone (`zotlit.layer` in `package.json`, [ADR 0117](.
 
 ## Styles
 
-Components draw with `zt:` utilities. `src/theme.css` owns the Tailwind theme: the layer order, the `zt` prefix, the `@theme` tokens, the utilities and the `.zt-root` preflight. A host's stylesheet imports it and names each package's `src/` in an `@source` line, so Tailwind sees its classes; a package stylesheet that needs the theme takes it with `@reference "@zotlit/obsidian-kit/theme.css"`.
+[`DESIGN.md`](DESIGN.md) holds the visual decisions of the plugin UI and [`registry.json`](registry.json) lists the kit. `src/theme.css` owns the Tailwind theme: the layer order, the `zt` prefix, the `@theme` tokens, the utilities and the `.zt-root` preflight. A host's stylesheet imports it and names each package's `src/` in an `@source` line, so Tailwind sees its classes; a package stylesheet that needs the theme takes it with `@reference "@zotlit/obsidian-kit/theme.css"`.
+
+- **Draw with the kit.** A feature takes its controls from the registry. `pnpm lint:files <paths>` names the token or the kit variant for each class it refuses.
+- **Add a component** when a second feature needs the same look. Model it on [`components/obsidian/icon-button.tsx`](src/components/obsidian/icon-button.tsx): one `cva` per part with each variant named by its job, merged at the call site as `cn(look({ variant }), className)`, and each state a `data-*` attribute. Give it an item in `registry.json` and a line in `DESIGN.md` → Components; `pnpm lint:design` checks both files.
+- **Add a token** to `src/theme.css` as an alias of an Obsidian variable. `pnpm lint:styles` fails until `cn` in `@zotlit/plugin-kernel/tw.ts` knows it, and until each new stylesheet has an importer.
+- **Compare** the plugin UI before and after a change to classes or kit components with `pnpm ui-diff <base-ref-or-worktree>`; `--help` lists the scenes and exit codes.
+- **Audit** the features against `DESIGN.md` with the source-code mode of `npx skills use google-labs-code/stitch-skills --skill 'stitch::extract-design-md'`.

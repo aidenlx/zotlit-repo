@@ -13,7 +13,7 @@ import { cn } from "#utils.ts";
 
 export interface IconProps extends Omit<
   SVGAttributes<SVGSVGElement>,
-  "children"
+  "children" | "style"
 > {
   name: IconName;
   size?: IconSize | number | (string & Record<never, never>);
@@ -34,7 +34,6 @@ export function Icon({
   size,
   strokeWidth,
   className,
-  style,
   ...rest
 }: IconProps) {
   const ref = useRef<SVGSVGElement>(null);
@@ -73,15 +72,16 @@ export function Icon({
     [name],
   );
 
-  const cssVars: CSSProperties & Record<`--${string}`, string | number> = {};
+  let iconSize: string | undefined;
+  let iconStroke: string | number | undefined;
   if (typeof size === "string" && ICON_SIZES.has(size)) {
-    cssVars["--icon-size"] = `var(--icon-${size})`;
-    cssVars["--icon-stroke"] = `var(--icon-${size}-stroke-width)`;
+    iconSize = `var(--icon-${size})`;
+    iconStroke = `var(--icon-${size}-stroke-width)`;
   } else if (size !== undefined) {
-    cssVars["--icon-size"] = typeof size === "number" ? `${size}px` : size;
+    iconSize = typeof size === "number" ? `${size}px` : size;
   }
   if (strokeWidth !== undefined) {
-    cssVars["--icon-stroke"] = strokeWidth;
+    iconStroke = strokeWidth;
   }
 
   const decorative =
@@ -93,7 +93,12 @@ export function Icon({
       {...(decorative ? { "aria-hidden": true } : { role: "img" })}
       {...rest}
       className={cn(iconClass, className)}
-      style={{ ...cssVars, ...style }}
+      style={
+        {
+          "--icon-size": iconSize,
+          "--icon-stroke": iconStroke,
+        } as CSSProperties
+      }
     />
   );
 }

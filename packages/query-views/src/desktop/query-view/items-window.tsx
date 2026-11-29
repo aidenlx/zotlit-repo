@@ -1,5 +1,10 @@
 import type { VirtualRows } from "#obsidian/query-view/virtual-rows.ts";
-import type { HTMLAttributes, LiHTMLAttributes, ReactNode } from "react";
+import type {
+  CSSProperties,
+  HTMLAttributes,
+  LiHTMLAttributes,
+  ReactNode,
+} from "react";
 import {
   Fragment,
   useCallback,
@@ -19,9 +24,10 @@ import {
   ListSpacer,
   TABLE_GHOST,
   TableSpacer,
-  placeholderRow,
 } from "#core/query-view/virtual-spacers.tsx";
 import { useVirtualRows } from "#obsidian/query-view/virtual-rows.ts";
+
+import "./items-window.css";
 
 export interface WindowEntry {
   readonly key: string;
@@ -62,14 +68,17 @@ interface MountedRows extends VirtualRows {
   readonly box: (el: HTMLElement | null) => void;
 }
 
-const BOX = "zt:min-h-0 zt:flex-1 zt:overflow-auto zt:[overflow-anchor:none]";
+const BOX = cn(
+  "zt:min-h-0 zt:flex-1 zt:overflow-auto zt:[overflow-anchor:none]",
+);
 
-const HOLD = "zt:box-content zt:h-(--zt-virtual-size) zt:overflow-y-clip";
+const HOLD = cn("zt:box-content zt:h-(--zt-virtual-size) zt:overflow-y-clip");
 
-const OUTLINES = "zt:bg-origin-content zt:bg-clip-content";
+const OUTLINES = cn("zt:bg-origin-content zt:bg-clip-content");
 
-const SURFACE =
-  "zt:bg-background zt:in-[.mod-sidedock]:bg-(--background-secondary) zt:in-[.callout]:bg-[image:linear-gradient(color-mix(in_oklch,var(--callout-color)_10%,transparent),color-mix(in_oklch,var(--callout-color)_10%,transparent))]";
+const SURFACE = cn(
+  "zt:bg-background zt:in-[.mod-sidedock]:bg-(--background-secondary) zt-query-callout-tint",
+);
 
 export function ItemsWindow({
   view,
@@ -187,15 +196,17 @@ export function ItemsWindow({
           flow.kind === "list" ? flow.ghost : TABLE_GHOST,
         ],
       )}
-      style={{
-        ...placeholderRow(learned.get("row") ?? estimates.row),
-        ...(flow.kind === "table" && {
-          "--zt-table-header-height": `${header}px`,
-        }),
-        ...(size !== null && {
-          "--zt-virtual-size": `${flow.kind === "table" ? header + size : size}px`,
-        }),
-      }}
+      style={
+        {
+          "--zt-virtual-row": `${learned.get("row") ?? estimates.row}px`,
+          "--zt-table-header-height":
+            flow.kind === "table" ? `${header}px` : undefined,
+          "--zt-virtual-size":
+            size === null
+              ? undefined
+              : `${flow.kind === "table" ? header + size : size}px`,
+        } as CSSProperties
+      }
     >
       {list}
     </div>

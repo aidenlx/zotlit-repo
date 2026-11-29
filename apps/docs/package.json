@@ -21,7 +21,9 @@
     "upload:media": "node scripts/upload-media.ts",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "generate:design-tokens": "designmd export --format css-tailwind DESIGN.md > src/design-tokens.css",
+    "lint:design": "designmd lint DESIGN.md | node ../../packages/scripts/scripts/design-warnings.ts && shadcn registry validate ./registry.json"
   },
   "dependencies": {
     "@base-ui/react": "catalog:",
@@ -43,8 +45,7 @@
     "@videojs/react": "10.3.0",
     "@zotlit/item-query": "workspace:*",
     "arkregex": "catalog:",
-    "class-variance-authority": "^0.7.1",
-    "cmdk": "1.1.1",
+    "class-variance-authority": "catalog:",
     "cn": "catalog:",
     "feed": "^6.0.0",
     "fumadocs-core": "16.17.6",
@@ -65,6 +66,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.64.0",
+    "@google/design.md": "0.4.0",
     "@tailwindcss/vite": "catalog:",
     "@tanstack/devtools-vite": "^0.8.5",
     "@types/hast": "3.0.5",

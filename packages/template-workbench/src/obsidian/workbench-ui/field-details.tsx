@@ -5,7 +5,8 @@ import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { surface as surfaceClass } from "@zotlit/obsidian-kit/components/surface.tsx";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 import { composing } from "@zotlit/ui";
@@ -18,21 +19,28 @@ import type { ViewSize } from "./panel-layout.ts";
 
 import { formatPath, isList, listItemValues } from "#core/data-tree/index.ts";
 
-const fieldDetailsDetailsBar =
-  "zt:h-48 zt:max-h-1/2 zt:overflow-y-auto zt:border-t zt:border-border zt:bg-(--background-primary)";
-const fieldDetailsDetails =
-  "zt:flex zt:flex-col zt:gap-3 zt:p-3 zt:text-sm zt:data-[state=bar]:gap-2 zt:data-[state=bar]:p-2 zt:data-[state=popover]:max-h-(--zt-pinned-max-height) zt:data-[state=popover]:w-72 zt:data-[state=popover]:overflow-y-auto zt:data-[state=popover]:rounded-(--radius-m) zt:data-[state=popover]:border zt:data-[state=popover]:border-border zt:data-[state=popover]:bg-(--background-primary) zt:data-[state=popover]:shadow-(--shadow-l)";
-const fieldDetailsValues =
-  "zt:in-data-[state=bar]:order-2 zt:flex zt:max-h-40 zt:flex-col zt:gap-1 zt:overflow-auto zt:rounded-(--radius-s) zt:border zt:border-border zt:p-2 zt:text-green";
-const fieldDetailsValue =
-  "zt:in-data-[state=bar]:order-2 zt:max-h-40 zt:overflow-auto zt:rounded-(--radius-s) zt:border zt:border-border zt:p-2 zt:whitespace-pre-wrap zt:[overflow-wrap:anywhere] zt:text-green zt:data-[state=empty]:text-muted-foreground zt:data-[state=empty]:italic";
-const fieldDetailsItem =
-  "zt:flex zt:flex-col zt:gap-0.5 zt:in-data-[state=bar]:data-[state=path]:order-3";
-const fieldDetailsLabel = "zt:text-xs zt:text-muted-foreground";
-const fieldDetailsResult =
-  "zt:flex zt:gap-1.5 zt:whitespace-pre-line zt:[overflow-wrap:anywhere] zt:text-green zt:data-[state=empty]:text-muted-foreground zt:data-[state=empty]:italic";
-const fieldDetailsActions =
-  "zt:flex zt:flex-wrap zt:gap-2 zt:in-data-[state=bar]:order-4 zt:in-data-[state=bar]:sticky zt:in-data-[state=bar]:bottom-0 zt:in-data-[state=bar]:-mx-2 zt:in-data-[state=bar]:bg-(--background-primary) zt:in-data-[state=bar]:px-2 zt:in-data-[state=bar]:py-2";
+const fieldDetailsDetailsBar = cn(
+  "zt:h-48 zt:max-h-1/2 zt:overflow-y-auto zt:border-t zt:border-border zt:bg-(--background-primary)",
+);
+const fieldDetailsDetails = cn(
+  "zt:flex zt:flex-col zt:gap-3 zt:p-3 zt:text-sm zt:data-[state=bar]:gap-2 zt:data-[state=bar]:p-2 zt:data-[state=popover]:max-h-(--zt-pinned-max-height) zt:data-[state=popover]:w-72 zt:data-[state=popover]:overflow-y-auto",
+);
+const fieldDetailsValues = cn(
+  "zt:in-data-[state=bar]:order-2 zt:flex zt:max-h-40 zt:flex-col zt:gap-1 zt:overflow-auto zt:rounded-(--radius-s) zt:border zt:border-border zt:p-2 zt:text-green",
+);
+const fieldDetailsValue = cn(
+  "zt:in-data-[state=bar]:order-2 zt:max-h-40 zt:overflow-auto zt:rounded-(--radius-s) zt:border zt:border-border zt:p-2 zt:whitespace-pre-wrap zt:[overflow-wrap:anywhere] zt:text-green zt:data-[state=empty]:text-muted-foreground zt:data-[state=empty]:italic",
+);
+const fieldDetailsItem = cn(
+  "zt:flex zt:flex-col zt:gap-0.5 zt:in-data-[state=bar]:data-[state=path]:order-3",
+);
+const fieldDetailsLabel = cn("zt:text-xs zt:text-muted-foreground");
+const fieldDetailsResult = cn(
+  "zt:flex zt:gap-1.5 zt:whitespace-pre-line zt:[overflow-wrap:anywhere] zt:text-green zt:data-[state=empty]:text-muted-foreground zt:data-[state=empty]:italic",
+);
+const fieldDetailsActions = cn(
+  "zt:flex zt:flex-wrap zt:gap-2 zt:in-data-[state=bar]:order-4 zt:in-data-[state=bar]:sticky zt:in-data-[state=bar]:bottom-0 zt:in-data-[state=bar]:-mx-2 zt:in-data-[state=bar]:bg-(--background-primary) zt:in-data-[state=bar]:px-2 zt:in-data-[state=bar]:py-2",
+);
 
 export const DETAILS_BESIDE_MIN = 600;
 
@@ -163,7 +171,10 @@ function DetailsBody({
       aria-labelledby={titleId}
       data-part="details"
       data-state={state}
-      className={fieldDetailsDetails}
+      className={cn(
+        fieldDetailsDetails,
+        state === "popover" && surfaceClass({ variant: "panel" }),
+      )}
       onKeyDown={(event) => {
         if (event.key === "Tab") {
           const controls = [
@@ -207,7 +218,7 @@ function DetailsBody({
           onClick={onClose}
           {...closeTooltip}
           data-part="close"
-          className={iconButton({ className: "zt:shrink-0" })}
+          className={cn(iconButton(), "zt:shrink-0")}
         >
           <Icon name="x" />
         </button>

@@ -8,11 +8,12 @@ import {
 import type { ReactNode } from "react";
 import { Children, isValidElement, use, useId, useState } from "react";
 
+import { Button } from "@/components/ui/button.tsx";
+import { TextLink } from "@/components/ui/link.tsx";
 import { cn } from "@/lib/cn.ts";
 import * as m from "@/paraglide/messages.js";
 import { localizeHref } from "@/paraglide/runtime.js";
 
-import { metaClass, secondaryButtonClass } from "./action-classes.ts";
 import type { LessonState, LessonStepMeta } from "./lesson-state.ts";
 import { LessonContext, nextOpenStep } from "./lesson-state.ts";
 import { stepMedia, StepPicture } from "./step-picture.tsx";
@@ -20,39 +21,32 @@ import { stepMedia, StepPicture } from "./step-picture.tsx";
 export const preHydration = {
   body: "[html[data-lesson-js]_[data-lesson]:not([data-ready])_&]:hidden [html[data-lesson-js]_[data-lesson]:not([data-ready])_:target>&]:grid",
   target:
-    "[html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:my-3 [html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:rounded-[14px] [html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:border-transparent [html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:bg-fd-card [html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:p-4 [html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:shadow-ring",
+    "[html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:my-3 [html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:rounded-card [html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:border-transparent [html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:bg-fd-card [html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:p-4 [html[data-lesson-js]_[data-lesson]:not([data-ready])_&:target]:shadow-ring",
   scripted:
     "[html:not([data-lesson-js])_[data-lesson]:not([data-ready])_&]:hidden",
   unscripted: "[html[data-lesson-js]_[data-lesson]:not([data-ready])_&]:hidden",
 };
 
 export const labelClass =
-  "font-mono text-[0.6875rem] leading-[1.25] font-medium tracking-[0.08em] text-fd-muted-foreground uppercase";
+  "label-voice text-label-sm leading-tight font-medium text-fd-muted-foreground";
 
-export { metaClass } from "./action-classes.ts";
+export const bodyClass = "text-reading leading-reading";
 
-export const bodyClass = "text-[1.0625rem] leading-[1.55]";
+export const titleClass = "text-xl leading-tight";
 
-export const titleClass = "text-[1.25rem] leading-[1.25]";
-
-export const sectionClass = "text-[1.75rem] leading-[1.2] tracking-[-0.01em]";
+export const sectionClass = "text-[1.75rem] leading-title tracking-[-0.01em]";
 
 export const displayClass =
-  "text-[2.125rem] leading-[1.12] tracking-[-0.01em] text-balance min-[561px]:text-[2.375rem] zh:leading-[1.3] zh:tracking-normal zh:break-keep zh:wrap-anywhere";
+  "text-[2.125rem] leading-display tracking-[-0.01em] text-balance min-[561px]:text-[2.375rem] zh:leading-han-title zh:tracking-normal zh:break-keep zh:wrap-anywhere";
 
 const marksClass =
-  "[&_code]:rounded-sm [&_code]:bg-fd-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.9375rem] [&_strong]:font-semibold";
+  "[&_code]:rounded-sm [&_code]:bg-fd-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-meta [&_strong]:font-semibold";
 
 const captionClass = cn(
   bodyClass,
   marksClass,
   "[&_a]:rounded-sm [&_a]:font-medium [&_a]:text-fd-primary [&_a]:underline [&_a]:decoration-fd-primary/40 [&_a]:underline-offset-4 [&_a]:hover:decoration-fd-primary [&_a]:focus-visible:outline-2 [&_a]:focus-visible:outline-offset-2 [&_a]:focus-visible:outline-fd-ring [&_p+p]:mt-3 [&>:not(:first-child)]:mt-3",
-  "[&_.not-prose_*]:text-[length:inherit] [&_.not-prose_.font-serif]:text-[1.25rem] [&_.not-prose_button]:text-[0.6875rem] [&_.not-prose.inline-flex]:text-[0.9375rem]",
-);
-
-export const buttonClass = cn(
-  metaClass,
-  "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[10px] bg-fd-foreground px-5 py-2.5 font-semibold text-fd-background transition-[background-color,scale] duration-150 hover:bg-fd-foreground/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring motion-safe:active:scale-[0.96]",
+  "[&_.not-prose_*]:text-size-inherit [&_.not-prose_.font-serif]:text-xl [&_.not-prose_button]:text-label-sm [&_.not-prose.inline-flex]:text-meta",
 );
 
 export const focusClass =
@@ -73,7 +67,7 @@ export function Check({ children }: { children: ReactNode }) {
   return (
     <div
       className={cn(
-        "rounded-[10px] bg-check-bg px-3.5 py-3 text-check",
+        "rounded-control bg-check-bg px-3.5 py-3 text-check",
         bodyClass,
         marksClass,
       )}
@@ -109,7 +103,7 @@ export function Figure({ children }: { children: ReactNode }) {
       className={cn(
         bodyClass,
         marksClass,
-        "[&_table]:my-0 [&_table]:w-full [&_table]:border-collapse [&_td]:border-t [&_td]:border-fd-border [&_td]:py-2.5 [&_td]:pe-2.5 [&_td]:align-top [&_th]:pe-2.5 [&_th]:pb-2 [&_th]:text-start [&_th]:text-[0.9375rem] [&_th]:font-semibold [&_th]:text-fd-muted-foreground [&>div]:my-0 [&>div]:overflow-x-auto [&>div]:rounded-none [&>div]:border-0 [&>div]:bg-transparent",
+        "[&_table]:my-0 [&_table]:w-full [&_table]:border-collapse [&_td]:border-t [&_td]:border-fd-border [&_td]:py-2.5 [&_td]:pe-2.5 [&_td]:align-top [&_th]:pe-2.5 [&_th]:pb-2 [&_th]:text-start [&_th]:text-meta [&_th]:font-semibold [&_th]:text-fd-muted-foreground [&>div]:my-0 [&>div]:overflow-x-auto [&>div]:rounded-none [&>div]:border-0 [&>div]:bg-transparent",
       )}
     >
       {children}
@@ -175,7 +169,7 @@ export function Step({ n, children }: { n: number; children: ReactNode }) {
       className={cn(
         "scroll-mt-[calc(var(--fd-banner-height,0px)+5rem)]",
         live?.open === n
-          ? "my-3 rounded-[14px] border border-transparent bg-fd-card p-4 shadow-ring"
+          ? "my-3 rounded-card border border-transparent bg-fd-card p-4 shadow-ring"
           : "border-b border-fd-border px-1 py-3",
         live === null && preHydration.target,
       )}
@@ -198,7 +192,7 @@ export function Step({ n, children }: { n: number; children: ReactNode }) {
               title: meta.title,
             })}
             className={cn(
-              "peer size-7 cursor-pointer appearance-none rounded-lg bg-fd-card shadow-[inset_0_0_0_1.5px_var(--color-fd-muted-foreground)] transition-[background-color,box-shadow] duration-150 checked:bg-check-label checked:shadow-none hover:shadow-[inset_0_0_0_1.5px_var(--color-fd-foreground)] checked:hover:shadow-none",
+              "peer size-7 cursor-pointer appearance-none rounded-lg bg-fd-card shadow-check transition-[background-color,box-shadow] duration-150 checked:bg-check-label checked:shadow-none hover:shadow-check-hover checked:hover:shadow-none",
               focusClass,
             )}
           />
@@ -288,12 +282,7 @@ function TickAction({
   return (
     <>
       {live.ticks.has(n) && (
-        <span
-          className={cn(
-            metaClass,
-            "inline-flex items-center gap-1.5 font-semibold text-check-label",
-          )}
-        >
+        <span className="inline-flex items-center gap-1.5 text-meta leading-meta font-semibold text-check-label">
           <CircleCheck aria-hidden strokeWidth={2.25} className="size-[18px]" />
           {m.docs_learn_ticked()}
         </span>
@@ -314,31 +303,29 @@ export function TickButton({
 }) {
   if (!live.ticks.has(n)) {
     return (
-      <button
-        type="button"
+      <Button
+        variant="ink"
         onClick={() => focusPart(live.tick(n, true), total)}
-        className={buttonClass}
       >
         <CheckIcon aria-hidden strokeWidth={3} className="size-4" />
         {m.docs_learn_tick_step({ number: n })}
-      </button>
+      </Button>
     );
   }
   const next = nextOpenStep(live.ticks, n, total) ?? total + 1;
   return (
-    <button
-      type="button"
+    <Button
+      variant="secondary-on-card"
       onClick={() => {
         live.go(next);
         focusPart(next, total);
       }}
-      className={secondaryButtonClass}
     >
       {next > total
         ? m.docs_learn_see_end()
         : m.docs_learn_go_to_step({ number: next })}
       <ArrowDown aria-hidden strokeWidth={2.25} className="size-4" />
-    </button>
+    </Button>
   );
 }
 
@@ -369,8 +356,7 @@ function StepFixes({
           aria-controls={panel}
           onClick={() => setOpen(!open)}
           className={cn(
-            metaClass,
-            "inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-sm text-fd-muted-foreground underline decoration-1 underline-offset-4 transition-colors duration-150 hover:text-fd-foreground",
+            "inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-sm text-meta leading-meta text-fd-muted-foreground underline decoration-1 underline-offset-4 transition-colors duration-150 hover:text-fd-foreground",
             focusClass,
           )}
         >
@@ -389,7 +375,7 @@ function StepFixes({
         id={panel}
         hidden={ready && !open}
         className={cn(
-          "grid gap-3 rounded-[10px] bg-fd-accent p-3.5 motion-safe:animate-lesson-in",
+          "grid gap-3 rounded-control bg-fd-accent p-3.5 motion-safe:animate-lesson-in",
           preHydration.unscripted,
         )}
       >
@@ -398,14 +384,11 @@ function StepFixes({
         </h3>
         {children}
         <p className={bodyClass}>
-          <a
-            href={localizeHref("/community")}
-            className="font-medium text-fd-primary underline decoration-fd-primary/40 underline-offset-[3px] hover:decoration-fd-primary"
-          >
+          <TextLink href={localizeHref("/community")} className="font-medium">
             {children.length > 0
               ? m.docs_learn_ask_none_of_these()
               : m.docs_learn_ask()}
-          </a>
+          </TextLink>
         </p>
       </div>
     </div>

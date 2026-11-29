@@ -177,13 +177,11 @@ function minColumnWidth(el: HTMLElement): number {
 const isRTL = (el: HTMLElement) =>
   el.win.getComputedStyle(el).direction === "rtl";
 
-const SIZED =
-  "zt:w-(--zt-column-width) zt:min-w-(--zt-column-width) zt:max-w-(--zt-column-width)";
+const SIZED = cn(
+  "zt:w-(--zt-column-width) zt:min-w-(--zt-column-width) zt:max-w-(--zt-column-width)",
+);
 
 const COLUMN_WIDTH = "--zt-column-width";
-
-const widthStyle = (width: number) =>
-  ({ [COLUMN_WIDTH]: `${width}px` }) as CSSProperties;
 
 function markSized(th: HTMLTableCellElement, sized: boolean): void {
   if (sized) th.dataset.sized = "";
@@ -200,10 +198,11 @@ function showWidth(th: HTMLTableCellElement, width: number): void {
   th.style.setProperty(COLUMN_WIDTH, `${width}px`);
 }
 
-const LABEL = "zt:flex zt:w-0 zt:min-w-full zt:items-center zt:gap-1";
+const LABEL = cn("zt:flex zt:w-0 zt:min-w-full zt:items-center zt:gap-1");
 
-const DROP_LINE =
-  "table-drag-target mod-col zt-column-drop-line zt:start-(--zt-drop-x) zt:top-(--zt-drop-top) zt:h-(--zt-drop-height) zt:transition-all zt:duration-75 zt:ease-in";
+const DROP_LINE = cn(
+  "table-drag-target mod-col zt-column-drop-line zt:start-(--zt-drop-x) zt:top-(--zt-drop-top) zt:h-(--zt-drop-height) zt:transition-all zt:duration-75 zt:ease-in",
+);
 
 export function TableHeader({
   view,
@@ -514,7 +513,12 @@ export function TableHeader({
               SIZED,
               editable && MOVABLE,
             )}
-            style={width === undefined ? undefined : widthStyle(width)}
+            style={
+              {
+                "--zt-column-width":
+                  width === undefined ? undefined : `${width}px`,
+              } as CSSProperties
+            }
             data-sized={sizedMark(sizes, property.path)}
             data-query-column={property.path}
             data-query-formula-issue={property.issue ?? undefined}
@@ -620,17 +624,20 @@ export function TableHeader({
   );
 }
 
-const SORTED_LABEL = "zt:[mask-image:var(--bases-table-header-sort-mask)]";
+const SORTED_LABEL = cn("zt:[mask-image:var(--bases-table-header-sort-mask)]");
 
-const SORTED_NAME = "zt:pe-(--size-4-4)";
+const SORTED_NAME = cn("zt:pe-(--size-4-4)");
 
-const SORT_MARK =
-  "zt:pointer-events-none zt:absolute zt:-top-px zt:end-0 zt:flex zt:h-full zt:items-center zt:pt-(--size-2-1) zt:pe-(--size-2-3) zt:text-muted-foreground";
+const SORT_MARK = cn(
+  "zt:pointer-events-none zt:absolute zt:-top-px zt:end-0 zt:flex zt:h-full zt:items-center zt:pt-(--size-2-1) zt:pe-(--size-2-3) zt:text-muted-foreground",
+);
 
-const MOVABLE =
-  "zt:cursor-grab zt:hover:text-foreground zt:data-dragging:opacity-50";
+const MOVABLE = cn(
+  "zt:cursor-grab zt:hover:text-foreground zt:data-dragging:opacity-50",
+);
 
 const RESIZING = "zt-is-resizing-column";
 
-const RESIZER =
-  "zt:absolute zt:-end-px zt:inset-y-0 zt:z-(--layer-cover) zt:w-2 zt:cursor-col-resize zt:touch-none zt:after:absolute zt:after:inset-y-1 zt:after:end-px zt:after:w-0.5 zt:after:rounded-full zt:hover:after:bg-(--interactive-accent) zt:[&.is-active]:after:inset-y-0 zt:[&.is-active]:after:bg-(--interactive-accent)";
+const RESIZER = cn(
+  "zt:absolute zt:-end-px zt:inset-y-0 zt:z-(--layer-cover) zt:w-2 zt:cursor-col-resize zt:touch-none zt:after:absolute zt:after:inset-y-1 zt:after:end-px zt:after:w-0.5 zt:after:rounded-full zt:hover:after:bg-(--interactive-accent) zt:[&.is-active]:after:inset-y-0 zt:[&.is-active]:after:bg-(--interactive-accent)",
+);

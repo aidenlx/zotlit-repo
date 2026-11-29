@@ -41,7 +41,7 @@ export function ExcerptText({
   return <p ref={ref} className={cn(EXCERPT_TEXT_CLASS, className)} />;
 }
 
-const EXCERPT_TEXT_CLASS = "zt:select-text";
+const EXCERPT_TEXT_CLASS = cn("zt:select-text");
 
 export function appendExcerptText(
   parent: HTMLElement,
@@ -98,11 +98,10 @@ export function ExcerptPicture({
     return <span>{m.annot_view_image_unavailable()}</span>;
   return (
     <img
-      className={cn("zt:max-w-full", className)}
-      style={{
-        width: "var(--zt-excerpt-image-width, auto)",
-        height: "var(--zt-excerpt-image-height, auto)",
-      }}
+      className={cn(
+        "zt:h-[var(--zt-excerpt-image-height,auto)] zt:w-[var(--zt-excerpt-image-width,auto)] zt:max-w-full",
+        className,
+      )}
       src={url}
       onError={() => {
         setUndecodable(display.image);

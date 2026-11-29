@@ -7,6 +7,7 @@ import type {
   SettingsKey,
   SettingTabContext,
 } from "#obsidian/setting-tab/context.ts";
+import { cx } from "class-variance-authority";
 import { Effect, Stream } from "effect";
 import { join } from "node:path";
 import type {
@@ -149,8 +150,8 @@ function renderDatabaseFileRow(
   desc.append(pathCode);
   const statusBr = createEl("br");
   const statusSpan = createSpan();
-  statusBr.classList.add("zt:hidden");
-  statusSpan.classList.add("zt:hidden");
+  statusBr.classList.add(cx("zt:hidden"));
+  statusSpan.classList.add(cx("zt:hidden"));
   desc.append(statusBr, statusSpan);
 
   let refreshButton: ExtraButtonComponent | undefined;
@@ -175,8 +176,8 @@ function renderDatabaseFileRow(
       !status.refreshing &&
       status.state !== "loading" &&
       (status.state === "degraded" || status.refreshFailed);
-    statusBr.classList.toggle("zt:hidden", !text);
-    statusSpan.classList.toggle("zt:hidden", !text);
+    statusBr.classList.toggle(cx("zt:hidden"), !text);
+    statusSpan.classList.toggle(cx("zt:hidden"), !text);
     statusSpan.textContent = text;
     statusSpan.classList.toggle("mod-warning", Boolean(text) && isError);
     statusSpan.ariaLabel = text ? (status.errorMessage ?? "") : null;
@@ -375,8 +376,8 @@ function renderProfileDirRow(
   desc.append(pathCode);
   const statusBr = createEl("br");
   const statusSpan = createSpan();
-  statusBr.classList.add("zt:hidden");
-  statusSpan.classList.add("zt:hidden");
+  statusBr.classList.add(cx("zt:hidden"));
+  statusSpan.classList.add(cx("zt:hidden"));
   desc.append(statusBr, statusSpan);
 
   let dropdown: DropdownComponent | undefined;
@@ -444,13 +445,13 @@ function renderProfileDirRow(
           ? m.settings_db_profile_status_degraded()
           : "";
     if (text) {
-      statusBr.classList.remove("zt:hidden");
-      statusSpan.classList.remove("zt:hidden");
+      statusBr.classList.remove(cx("zt:hidden"));
+      statusSpan.classList.remove(cx("zt:hidden"));
       statusSpan.textContent = text;
       statusSpan.classList.toggle("mod-warning", state === "degraded");
     } else {
-      statusBr.classList.add("zt:hidden");
-      statusSpan.classList.add("zt:hidden");
+      statusBr.classList.add(cx("zt:hidden"));
+      statusSpan.classList.add(cx("zt:hidden"));
       statusSpan.textContent = "";
       statusSpan.classList.remove("mod-warning");
     }

@@ -17,6 +17,7 @@ import {
   NOTE_CLASS,
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
@@ -94,7 +95,7 @@ class SaveQueryFileModal extends Modal {
     this.modalEl.addClass("zt-save-query-file-modal");
     this.setTitle(m.annot_view_save_title());
     const body = this.contentEl.createDiv({
-      cls: "zt:flex zt:flex-col zt:gap-4",
+      cls: cn("zt:flex zt:flex-col zt:gap-4"),
     });
     let name = untitledName(
       this.#name.replaceAll(new RegExp(FORBIDDEN, "g"), " ").trim() ||
@@ -123,11 +124,11 @@ class SaveQueryFileModal extends Modal {
 
     if (this.#askRecords) {
       const group = body.createEl("fieldset", {
-        cls: "zt:flex zt:flex-col zt:gap-2",
+        cls: cn("zt:flex zt:flex-col zt:gap-2"),
       });
       group.createEl("legend", {
         text: m.annot_view_save_records_label(),
-        cls: "zt:mb-2 zt:text-sm zt:leading-(--line-height-tight)",
+        cls: cn("zt:mb-2 zt:text-sm zt:leading-(--line-height-tight)"),
       });
       const choices: [SavedRecords, string, string?][] = [
         ["this-item", m.annot_view_save_records_this_item()],
@@ -139,7 +140,7 @@ class SaveQueryFileModal extends Modal {
       ];
       for (const [value, label, hint] of choices) {
         const row = group.createEl("label", {
-          cls: "zt:flex zt:items-start zt:gap-2",
+          cls: cn("zt:flex zt:items-start zt:gap-2"),
         });
         const radio = row.createEl("input", {
           type: "radio",
@@ -153,8 +154,10 @@ class SaveQueryFileModal extends Modal {
         radio.addEventListener("change", () => {
           if (radio.checked) records = value;
         });
-        const text = row.createDiv({ cls: "zt:min-w-0 zt:flex zt:flex-col" });
-        text.createSpan({ text: label, cls: "zt:text-sm" });
+        const text = row.createDiv({
+          cls: cn("zt:min-w-0 zt:flex zt:flex-col"),
+        });
+        text.createSpan({ text: label, cls: cn("zt:text-sm") });
         if (hint) text.createSpan({ text: hint, cls: NOTE_CLASS });
       }
     }

@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
@@ -195,8 +195,9 @@ function onActivate(act: () => void) {
   };
 }
 
-const CHIP =
-  "zt:inline-flex zt:max-w-full zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:border-(length:--border-width) zt:border-(--interactive-accent)/40 zt:bg-(--interactive-accent)/12 zt:py-(--size-2-1) zt:ps-(--size-4-2) zt:pe-(--size-2-2) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:outline-hidden zt:hover:bg-(--interactive-accent)/22 zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)]";
+const CHIP = cn(
+  "zt:inline-flex zt:max-w-full zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:border-(length:--border-width) zt:border-(--interactive-accent)/40 zt:bg-(--interactive-accent)/12 zt:py-(--size-2-1) zt:ps-(--size-4-2) zt:pe-(--size-2-2) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:outline-hidden zt:hover:bg-(--interactive-accent)/22 zt:focus-visible:shadow-focus",
+);
 
 function FilterChip({
   hook,

@@ -2,6 +2,7 @@ import type { App, MarkdownPostProcessor, TFile } from "obsidian";
 import { parseLinktext, setIcon } from "obsidian";
 
 import { isDraftMarkdown } from "@zotlit/obsidian-kit/reading-view.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 function embeddedNote(
@@ -37,14 +38,15 @@ function placeholder(
   note: { path: string; subpath: string; file: TFile | null },
 ): HTMLElement {
   const box = doc.createElement("div");
-  box.className =
-    "zt:my-2 zt:flex zt:flex-col zt:gap-1 zt:rounded-md zt:border-(length:--border-width) zt:border-solid zt:border-(--background-modifier-border) zt:px-3 zt:py-2 zt:text-sm zt:text-muted-foreground";
+  box.className = cn(
+    "zt:my-2 zt:flex zt:flex-col zt:gap-1 zt:rounded-md zt:border-(length:--border-width) zt:border-solid zt:border-(--background-modifier-border) zt:px-3 zt:py-2 zt:text-sm zt:text-muted-foreground",
+  );
   box.dataset["previewEmbed"] = note.file === null ? "missing" : "found";
   const header = box.createDiv({
-    cls: "zt:flex zt:flex-wrap zt:items-center zt:gap-x-2",
+    cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-x-2"),
   });
   setIcon(
-    header.createSpan({ cls: "zt:flex zt:shrink-0 zt:text-faint" }),
+    header.createSpan({ cls: cn("zt:flex zt:shrink-0 zt:text-faint") }),
     note.file === null ? "file-question" : "file-text",
   );
   const name = note.file?.basename ?? (note.path || linktext);
@@ -52,7 +54,7 @@ function placeholder(
     ? `${name} › ${note.subpath.replace(/^#\^?/, "").replaceAll("#", " › ")}`
     : name;
   header.createSpan({
-    cls: "zt:[font-weight:var(--font-medium)] zt:text-foreground",
+    cls: cn("zt:font-medium zt:text-foreground"),
     text: target,
   });
   header.createSpan({ text: m.note_preview_embed_label() });

@@ -49,7 +49,6 @@ class MatchInputSuggest extends AbstractInputSuggest<WorkbenchSuggesterOption> {
   }
 
   override renderSuggestion(option: WorkbenchSuggesterOption, el: HTMLElement) {
-    el.addClass("zt-template-workbench-suggestion");
     if (!option.hint) {
       el.addClass("mod-nowrap");
       renderMatches(

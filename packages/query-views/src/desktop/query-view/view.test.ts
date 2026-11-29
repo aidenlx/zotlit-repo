@@ -733,7 +733,9 @@ it("shows a reader text, not the error of the run, when the query read throws", 
 });
 
 function rowsHidden(el: HTMLElement): boolean {
-  return el.querySelector(".annots-container")?.closest("[hidden]") != null;
+  return (
+    el.querySelector("[data-annot-view-list]")?.closest("[hidden]") != null
+  );
 }
 
 it("keeps the note of a failed run inline above the last good rows", async () => {

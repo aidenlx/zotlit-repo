@@ -113,12 +113,14 @@ function TagSection({
       {shownTagNames(annotation, draft).map((tag) => (
         <span
           key={tag}
-          className={tagChipVariants({
-            state: "resting",
-            density: "dense",
-            truncate: true,
-            class: "zt:cursor-default",
-          })}
+          className={cn(
+            tagChipVariants({
+              state: "resting",
+              density: "dense",
+              truncate: true,
+            }),
+            "zt:cursor-default",
+          )}
         >
           {tag}
         </span>

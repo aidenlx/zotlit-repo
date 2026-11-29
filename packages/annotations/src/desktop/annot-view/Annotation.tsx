@@ -96,7 +96,7 @@ import {
 import { isTextField } from "#obsidian/annotation-repository/write.ts";
 import { inTextEntry } from "#obsidian/pdf-annotation-editor/capability-affordance.ts";
 
-const BLOCKED_VERB_DIM = "zt:data-blocked:opacity-50";
+const BLOCKED_VERB_DIM = cn("zt:data-blocked:opacity-50");
 
 interface AnnotationProps {
   annot: AnnotationRecord;
@@ -161,7 +161,7 @@ export function Annotation({
 
   return (
     <div
-      className="zt-annot-card zt:group zt:overflow-hidden zt:rounded-md zt:bg-background zt:px-3 zt:py-2 zt:text-xs zt:leading-(--line-height-tight) zt:shadow-[0_0_0_1px_var(--background-modifier-border)] zt:hover:shadow-[0_0_0_1px_var(--background-modifier-border-hover)] zt:focus-visible:ring-(length:--input-border-width-focus) zt:focus-visible:ring-border-focus zt:data-selected:bg-primary/10 zt:data-selected:ring-1 zt:data-selected:ring-primary zt:data-selected:focus-visible:ring-(length:--input-border-width-focus) zt:motion-safe:transition-[background-color,box-shadow] zt:motion-safe:duration-(--anim-duration-fast)"
+      className="zt-annot-card zt:group zt:overflow-hidden zt:rounded-md zt:bg-background zt:px-3 zt:py-2 zt:text-xs zt:leading-(--line-height-tight) zt:shadow-outline zt:hover:shadow-outline-hover zt:focus-visible:ring-(length:--input-border-width-focus) zt:focus-visible:ring-border-focus zt:data-selected:bg-primary/10 zt:data-selected:ring-1 zt:data-selected:ring-primary zt:data-selected:focus-visible:ring-(length:--input-border-width-focus) zt:motion-safe:transition-[background-color,box-shadow] zt:motion-safe:duration-(--anim-duration-fast)"
       style={{ "--zt-annot-color": annot.color } as React.CSSProperties}
       data-annot-color={annot.color ?? undefined}
       data-zotero-annotation-key={annot.key}

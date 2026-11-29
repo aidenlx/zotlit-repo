@@ -1,11 +1,12 @@
 import "./selection-control.css";
-import { tv } from "@zotlit/plugin-kernel/tw.ts";
+import { cva } from "class-variance-authority";
 
 import { cn } from "#utils.ts";
 
-const captionIcon = "zt:[--icon-size:var(--icon-xs)] zt:[--icon-stroke:1.5]";
-export const selectionControl = tv({
-  base: "clickable-icon",
+const captionIcon = cn(
+  "zt:[--icon-size:var(--icon-xs)] zt:[--icon-stroke:1.5]",
+);
+export const selectionControl = cva("clickable-icon", {
   variants: {
     kind: {
       icon: cn("zt:shrink-0", captionIcon),

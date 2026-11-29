@@ -63,14 +63,18 @@ export class HierarchyManifest implements BatchManifest {
       );
       summary.createSpan({
         text: node.label,
-        cls: "zt:truncate zt:text-sm zt:font-medium zt:text-(--text-normal)",
+        cls: cn(
+          "zt:truncate zt:text-sm zt:font-medium zt:text-(--text-normal)",
+        ),
         attr: { "aria-label": node.label },
       });
       if (node.profileChoice)
         profileChoiceControl(summary, node.profileChoice, controls);
       summary.createSpan({
         text: `(${node.children.length})`,
-        cls: "zt:shrink-0 zt:text-xs zt:tabular-nums zt:text-(--text-muted)",
+        cls: cn(
+          "zt:shrink-0 zt:text-xs zt:tabular-nums zt:text-(--text-muted)",
+        ),
       });
     }
     this.#renderUpToDate(parent);
@@ -83,7 +87,7 @@ export class HierarchyManifest implements BatchManifest {
       header: this.#options.upToDateHeader({ count: items.length }),
       items,
       icon: "check",
-      colorCls: "zt:text-(--text-muted)",
+      colorCls: cn("zt:text-(--text-muted)"),
     });
   }
 

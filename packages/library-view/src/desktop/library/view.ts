@@ -12,6 +12,7 @@ import {
   Workspace,
   workspaceTrigger,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import {
@@ -94,12 +95,13 @@ import { scopeForLibrary } from "./tree-model.ts";
 import { ZOTLIT_MARK_ICON } from "#core/library/icon.ts";
 import { WelcomeBanner } from "#desktop/welcome/banner.tsx";
 import { DetailsToggle } from "#obsidian/library/details-toggle.tsx";
+import "./style.css";
+
 import {
   makeLibraryModel,
   patchSelection,
   waitForRead,
 } from "#obsidian/library/model.ts";
-import "./style.css";
 
 export const LIBRARY_VIEW_TYPE = "zotlit-library";
 
@@ -199,7 +201,7 @@ export class LibraryView extends ItemView {
     this.welcome = new WelcomeBanner(
       deps.welcome,
       { searchLibrary: () => this.search.focus() },
-      this.contentEl.createDiv({ cls: "zt:shrink-0" }),
+      this.contentEl.createDiv({ cls: cn("zt:shrink-0") }),
     );
     this.#storage = new LibraryViewStorage(
       deps.registry,
@@ -409,36 +411,46 @@ export class LibraryView extends ItemView {
     this.#release ??= this.#hold();
     this.registerDomEvent(this.contentEl, "dragover", refuseItemDrop);
     const column = this.contentEl.createDiv({
-      cls: "zt:@container/column zt:flex zt:h-full zt:flex-col zt:overflow-y-auto",
+      cls: cn(
+        "zt:@container/column zt:flex zt:h-full zt:flex-col zt:overflow-y-auto",
+      ),
       attr: { "data-library-column": "" },
     });
     this.#columnEl = column;
     column.append(this.welcome.el);
     const shell = column.createDiv({
-      cls: "zt:group zt:@container/library zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:@max-4xl/column:not-data-zotero-missing:has-[[data-library-card]:not([hidden])]:min-h-[min(36rem,100%)]",
+      cls: cn(
+        "zt:group zt:@container/library zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:@max-4xl/column:not-data-zotero-missing:has-[[data-library-card]:not([hidden])]:min-h-[min(36rem,100%)]",
+      ),
       attr: { "data-library-shell": "" },
     });
     const frame = shell.createDiv({
-      cls: "zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:@max-4xl:flex-col",
+      cls: cn("zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:@max-4xl:flex-col"),
     });
     const top = frame.createDiv({
-      cls: "zt:relative zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1",
+      cls: cn("zt:relative zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1"),
     });
     const treePane = top.createDiv({
-      cls: "zt:relative zt:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:shrink-0 zt:flex-col zt:@max-xl:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:@xl:flex zt:@xl:group-data-tree-collapsed:hidden zt:@max-xl:group-data-tree-open:flex zt:@max-xl:absolute zt:@max-xl:inset-y-0 zt:@max-xl:start-0 zt:@max-xl:max-w-[85%] zt:@max-xl:z-(--layer-popover) zt:@max-xl:shadow-(--shadow-s)",
+      cls: cn(
+        "zt:relative zt:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:shrink-0 zt:flex-col zt:@max-xl:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:@xl:flex zt:@xl:group-data-tree-collapsed:hidden zt:@max-xl:group-data-tree-open:flex zt:@max-xl:absolute zt:@max-xl:inset-y-0 zt:@max-xl:start-0 zt:@max-xl:max-w-[85%] zt:@max-xl:z-(--layer-popover) zt:@max-xl:shadow-(--shadow-s)",
+      ),
       attr: { "data-library-tree": "" },
     });
     const treeEl = treePane.createDiv({
-      cls: "zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:scroll-gutter",
+      cls: cn("zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:scroll-gutter"),
     });
     const main = top.createDiv({
-      cls: "zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col",
+      cls: cn("zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col"),
     });
-    const hidden = "zt:group-data-zotero-missing:hidden";
-    const cardEl = frame.createDiv({ cls: `zt:contents ${hidden}` }).createDiv({
-      cls: "zt:@container/card zt:relative zt:hidden zt:w-[var(--zt-library-card-width,24rem)] zt:shrink-0 zt:flex-col zt:min-h-0 zt:bg-(--background-primary) zt:[&:not([hidden])]:flex zt:@max-4xl:w-auto zt:@max-4xl:h-[var(--zt-library-card-height,16rem)]",
-      attr: { "data-library-card": "", hidden: "" },
-    });
+    const hidden = cn("zt:group-data-zotero-missing:hidden");
+    const cardEl = frame
+      .createDiv({ cls: cn("zt:contents", hidden) })
+      .createDiv({
+        cls: cn(
+          "zt:@container/card zt:relative zt:hidden zt:w-[var(--zt-library-card-width,24rem)] zt:shrink-0 zt:flex-col zt:min-h-0 zt:bg-(--background-primary) zt:[&:not([hidden])]:flex zt:@max-4xl:w-auto zt:@max-4xl:h-[var(--zt-library-card-height,16rem)]",
+        ),
+        attr: { "data-library-card": "", hidden: "" },
+      });
     this.#cardEl = cardEl;
     const collapseCard = (collapsed: boolean) => {
       if (collapsed) cardEl.hidden = true;
@@ -453,7 +465,7 @@ export class LibraryView extends ItemView {
         property: "--zt-library-card-width",
         fallback: CARD_WIDTH_DEFAULT,
         min: CARD_WIDTH_MIN,
-        cls: "zt:@max-4xl/library:hidden",
+        cls: cn("zt:@max-4xl/library:hidden"),
         hint: m.library_view_card_resize_hint(),
         attr: "data-library-card-resizer",
       },
@@ -489,7 +501,7 @@ export class LibraryView extends ItemView {
         property: "--zt-library-card-height",
         fallback: CARD_HEIGHT_DEFAULT,
         min: CARD_HEIGHT_MIN,
-        cls: "zt:@4xl/library:hidden",
+        cls: cn("zt:@4xl/library:hidden"),
         hint: m.library_view_card_resize_hint(),
         attr: "data-library-card-height-resizer",
       },
@@ -525,7 +537,7 @@ export class LibraryView extends ItemView {
         property: "--zt-library-tree-width",
         fallback: TREE_WIDTH_DEFAULT,
         min: TREE_WIDTH_MIN,
-        cls: "zt:@max-xl:hidden",
+        cls: cn("zt:@max-xl:hidden"),
         hint: m.library_view_tree_resize_hint(),
         attr: "data-library-tree-resizer",
       },
@@ -557,26 +569,28 @@ export class LibraryView extends ItemView {
       },
     );
     const cardBody = cardEl.createDiv({
-      cls: "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col",
+      cls: cn("zt:flex zt:min-h-0 zt:flex-1 zt:flex-col"),
     });
     const searchRow = main.createDiv({
-      cls: "zt:flex zt:items-center zt:gap-(--size-2-2) zt:ps-(--zt-query-toolbar-inset-start) zt:pe-(--zt-query-toolbar-inset-end) zt:pt-(--size-4-2)",
+      cls: cn(
+        "zt:flex zt:items-center zt:gap-(--size-2-2) zt:ps-(--zt-query-toolbar-inset-start) zt:pe-(--zt-query-toolbar-inset-end) zt:pt-(--size-4-2)",
+      ),
       attr: { "data-library-search-row": "" },
     });
-    const toggleEl = searchRow.createDiv({ cls: "zt:contents" });
+    const toggleEl = searchRow.createDiv({ cls: cn("zt:contents") });
     const searchEl = searchRow.createDiv({
-      cls: `zt:min-w-0 zt:flex-1 ${hidden}`,
+      cls: cn("zt:min-w-0 zt:flex-1", hidden),
     });
     this.#details = new DetailsToggle(
-      searchRow.createDiv({ cls: `zt:flex ${hidden}` }),
+      searchRow.createDiv({ cls: cn("zt:flex", hidden) }),
       () => this.#setDetails(this.#storage.document().cardClosed === true),
     );
     const note = main.createDiv();
     const header = main.createDiv();
     const list = main.createDiv({
-      cls: "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col",
+      cls: cn("zt:flex zt:min-h-0 zt:flex-1 zt:flex-col"),
     });
-    const shown = "zt:hidden zt:group-data-zotero-missing:block";
+    const shown = cn("zt:hidden zt:group-data-zotero-missing:block");
     this.#parts.push(
       new ZoteroNotFound(
         {
@@ -587,7 +601,9 @@ export class LibraryView extends ItemView {
           shell,
           tree: treeEl.createDiv({ cls: shown }),
           list: list.createDiv({
-            cls: "zt:hidden zt:min-h-0 zt:flex-1 zt:flex-col zt:group-data-zotero-missing:flex",
+            cls: cn(
+              "zt:hidden zt:min-h-0 zt:flex-1 zt:flex-col zt:group-data-zotero-missing:flex",
+            ),
           }),
           note,
         },
@@ -632,7 +648,7 @@ export class LibraryView extends ItemView {
     this.query.load();
     this.query.render(
       list.createDiv({
-        cls: `zt:flex zt:min-h-0 zt:flex-1 zt:flex-col ${hidden}`,
+        cls: cn("zt:flex zt:min-h-0 zt:flex-1 zt:flex-col", hidden),
       }),
     );
     this.card.load();

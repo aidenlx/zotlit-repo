@@ -11,6 +11,7 @@ import type { IconName } from "obsidian";
 import type { ReactNode } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { ITEM_TYPES } from "@zotlit/zotero-types/item-types";
@@ -35,10 +36,12 @@ import {
   withOperator,
 } from "#core/filter-fields/fields.ts";
 
-const matchControl =
-  "zt:min-w-0 zt:max-w-full zt:[div&]:flex zt:[div&]:flex-col zt:[span&]:px-2 zt:[span&]:pb-1 zt:[span&]:text-xs zt:[span&]:leading-normal zt:[span&]:text-muted-foreground";
-const matchInput =
-  "zt:min-h-(--input-height) zt:min-w-0 zt:w-full zt:flex-auto zt:shrink-0";
+const matchControl = cn(
+  "zt:min-w-0 zt:max-w-full zt:[div&]:flex zt:[div&]:flex-col",
+);
+const matchInput = cn(
+  "zt:min-h-(--input-height) zt:min-w-0 zt:w-full zt:flex-auto zt:shrink-0",
+);
 
 export interface FilterValues {
   readonly tags: readonly string[];

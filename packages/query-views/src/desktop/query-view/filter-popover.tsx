@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { foldFilterTree } from "@zotlit/filter-expression";
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
+import { ghostButton } from "@zotlit/obsidian-kit/components/ghost-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
@@ -34,7 +35,11 @@ import type {
   MatchFilter,
   MatchLook,
 } from "@zotlit/template-workbench/obsidian/workbench-ui/index.tsx";
-import { matchRows } from "@zotlit/template-workbench/obsidian/workbench-ui/look.ts";
+import {
+  matchRowGroup,
+  matchRowHandle,
+  matchRowLayout,
+} from "@zotlit/template-workbench/obsidian/workbench-ui/look.ts";
 import { matchPredicate } from "@zotlit/template-workbench/obsidian/workbench-ui/match.look.ts";
 import type { MatchTree } from "@zotlit/templates/facade";
 
@@ -52,7 +57,6 @@ import { fieldLabel, useViewProperties } from "./view-properties.ts";
 import type { QueryView } from "./view.tsx";
 
 import { allViewsDataset, vaultProperty } from "#core/query-view/query-file.ts";
-import { toolbarButtonLook } from "#obsidian/query-view/toolbar-button.tsx";
 import {
   PopoverHeader,
   PopoverSection,
@@ -99,9 +103,9 @@ function samePath(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((value, at) => value === b[at]);
 }
 
-const filterRows = matchRows({ look: "filter" });
+const filterRow = matchRowLayout({ look: "filter" });
 const filterLook: MatchLook = {
-  button: cn("zt-query-popover-action", toolbarButtonLook),
+  button: ghostButton({ variant: "toolbar" }),
   fieldset: cn(
     "zt:m-0 zt:flex zt:min-w-0 zt:flex-col zt:border-0 zt:p-0 zt:text-sm",
     "zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]",
@@ -109,7 +113,7 @@ const filterLook: MatchLook = {
   group: cn(
     "zt:flex zt:w-full zt:min-w-0 zt:flex-col zt:gap-(--size-2-3)",
     "zt:data-[state=nested]:rounded-md zt:data-[state=nested]:border-(length:--table-border-width) zt:data-[state=nested]:border-(--table-border-color) zt:data-[state=nested]:bg-(--background-primary-alt) zt:data-[state=nested]:p-(--size-2-3)",
-    filterRows.group(),
+    matchRowGroup,
   ),
   actions: cn(
     "zt:flex zt:flex-wrap zt:items-center",
@@ -117,14 +121,17 @@ const filterLook: MatchLook = {
     "zt:data-[state=header]:[--dropdown-background-hover:var(--background-modifier-hover)] zt:data-[state=header]:[--dropdown-background:transparent] zt:data-[state=header]:[--input-shadow:none]",
     "zt:data-[state=footer]:pt-(--size-2-2)",
   ),
-  rows: "zt:m-0 zt:flex zt:list-none zt:flex-col zt:gap-(--size-2-3) zt:p-0",
-  row: filterRows.row(),
-  handle: filterRows.handle(),
-  conjunction:
+  rows: cn(
+    "zt:m-0 zt:flex zt:list-none zt:flex-col zt:gap-(--size-2-3) zt:p-0",
+  ),
+  row: filterRow,
+  handle: matchRowHandle,
+  conjunction: cn(
     "zt:flex zt:min-h-(--input-height) zt:items-center zt:justify-end zt:text-end zt:text-sm zt:[overflow-wrap:anywhere]",
+  ),
   statement: cn(
     "zt:flex zt:min-w-0 zt:items-start zt:overflow-hidden zt:rounded-(--metadata-property-radius) zt:bg-input zt:[corner-shape:var(--metadata-property-corner-shape)]",
-    "zt:shadow-[0_0_0_var(--border-width)_var(--background-modifier-border-hover)] zt:focus-within:shadow-(--metadata-property-box-shadow-focus) zt:data-[state=error]:shadow-[0_0_0_var(--border-width)_var(--background-modifier-error)] zt:[&:has([aria-invalid=true])]:shadow-[0_0_0_var(--border-width)_var(--background-modifier-error)]",
+    "zt:shadow-outline-hover zt:focus-within:shadow-(--metadata-property-box-shadow-focus) zt:data-[state=error]:shadow-outline-error zt:[&:has([aria-invalid=true])]:shadow-outline-error",
     "zt:[--dropdown-background-hover:var(--background-modifier-form-field-hover)] zt:[--dropdown-background:var(--background-modifier-form-field)] zt:[--input-border-width-focus:0px] zt:[--input-border-width:0px] zt:[--input-radius:0px] zt:[--input-shadow:none]",
     "zt:[&_[data-part=wrapper]>select]:[field-sizing:content] zt:[&_[data-part=wrapper]>select]:w-full",
     "zt:[&>[data-part=actions]]:h-(--input-height) zt:[&>[data-part=actions]]:shrink-0 zt:[&>[data-part=actions]]:flex-nowrap zt:[&>[data-part=actions]]:px-(--size-2-1)",
@@ -134,10 +141,12 @@ const filterLook: MatchLook = {
     "zt:[&>[role=combobox]~[data-part=wrapper]]:border-s-(length:--border-width)",
     "zt:[&>[role=combobox]:first-of-type]:max-w-[14em]",
   ),
-  "kind-icon":
+  "kind-icon": cn(
     "zt:flex zt:shrink-0 zt:items-center zt:self-stretch zt:ps-(--size-4-2) zt:text-(--icon-color)",
-  error:
+  ),
+  error: cn(
     "zt:pt-(--size-4-1) zt:text-xs zt:leading-normal zt:text-pretty zt:text-(--text-error)",
+  ),
 };
 
 export interface FilterEditorProps {
@@ -288,7 +297,7 @@ function FoldSection({
         onToggle={(event) => setOpen(event.currentTarget.open)}
         className="zt:group/fold"
       >
-        <summary className="zt:cursor-(--cursor) zt:list-none zt:rounded-sm zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)] zt:focus-visible:outline-none zt:[&::-webkit-details-marker]:hidden">
+        <summary className="zt:cursor-(--cursor) zt:list-none zt:rounded-sm zt:focus-visible:shadow-focus zt:focus-visible:outline-none zt:[&::-webkit-details-marker]:hidden">
           <PopoverHeader>
             <Icon
               name="right-triangle"

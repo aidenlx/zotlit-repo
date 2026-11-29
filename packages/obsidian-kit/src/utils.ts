@@ -1,13 +1,7 @@
-import type { ClassValue } from "cn";
-import { clsx } from "cn";
 import type { TooltipOptions } from "obsidian";
 import type { KeyboardEvent, MouseEvent } from "react";
 
-import { twMerge } from "@zotlit/plugin-kernel/tw.ts";
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+export { cn } from "@zotlit/plugin-kernel/tw.ts";
 
 export interface TooltipAttrs {
   "aria-label": string;

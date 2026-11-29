@@ -1,9 +1,6 @@
 .view-content.zt-query-view {
   padding: 0;
   padding-bottom: max(var(--safe-area-inset-bottom), var(--size-4-8));
-}
-
-.view-content.zt-query-view {
   --zt-query-toolbar-inset-start: var(--size-4-2);
   --zt-query-toolbar-inset-end: var(--size-4-2);
 }

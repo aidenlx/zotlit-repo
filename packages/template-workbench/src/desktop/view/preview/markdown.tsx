@@ -13,6 +13,7 @@ import {
 } from "@zotlit/citations/obsidian/citekey-reading/render.ts";
 import { renderCitationRuns } from "@zotlit/citations/obsidian/wikilink-reading/render.ts";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
@@ -206,11 +207,7 @@ export function PreviewMarkdown({
   );
 }
 function EmptyNote() {
-  return (
-    <p className="zt:my-6 zt:text-center zt:text-sm zt:text-muted-foreground">
-      {m.workbench_result_empty()}
-    </p>
-  );
+  return <PaneMessage size="compact">{m.workbench_result_empty()}</PaneMessage>;
 }
 function compact(value: string): string {
   let text = "";

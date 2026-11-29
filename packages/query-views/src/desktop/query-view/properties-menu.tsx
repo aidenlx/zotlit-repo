@@ -34,12 +34,9 @@ import {
   vaultName,
   vaultProperty,
 } from "#core/query-view/query-file.ts";
-import {
-  ToolbarButtonContent,
-  toolbarButtonClass,
-} from "#obsidian/query-view/toolbar-button.tsx";
+import { ToolbarButtonContent } from "#obsidian/query-view/toolbar-button.tsx";
 
-const NEW_FORMULA_PAGE = "zt:new-formula";
+const NEW_FORMULA_PAGE = "new-formula";
 
 function reordered(
   order: readonly string[],
@@ -68,7 +65,7 @@ export function PropertiesMenu({ view }: { view: QueryView }) {
   return (
     <Chooser value={order} onValueChange={setOrder}>
       <Chooser.Trigger
-        className={toolbarButtonClass}
+        look="toolbar"
         aria-label={m.query_view_properties()}
         data-query-properties=""
       >
@@ -253,16 +250,17 @@ function PropertyList({
               id={row.id}
               data-query-properties-action={row.id}
               leading={
-                <RowIcon
-                  className="zt:text-(--icon-color)"
-                  name={
-                    row.id === "hide-all"
-                      ? "eye-off"
-                      : row.id === "add-formula"
-                        ? "square-function"
-                        : "plus"
-                  }
-                />
+                <span className="zt:flex zt:shrink-0 zt:text-(--icon-color)">
+                  <RowIcon
+                    name={
+                      row.id === "hide-all"
+                        ? "eye-off"
+                        : row.id === "add-formula"
+                          ? "square-function"
+                          : "plus"
+                    }
+                  />
+                </span>
               }
             >
               {row.label}
@@ -278,10 +276,7 @@ function PropertyList({
             data-query-property={row.value}
             data-hidden={shown ? undefined : ""}
             draggable={shown}
-            className={cn(
-              "zt:data-hidden:text-(--text-faint) zt:data-hidden:[--icon-color:var(--text-faint)]",
-              dragging === row.value && "zt:opacity-50",
-            )}
+            data-dragging={dragging === row.value ? "" : undefined}
             onDragStart={(event) => {
               setDragging(row.value);
               event.dataTransfer?.setData("text/plain", row.value);

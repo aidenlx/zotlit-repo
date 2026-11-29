@@ -14,7 +14,7 @@ import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { TagsInput, useTagsInput, useUniqueId } from "@zotlit/ui";
 import { composing } from "@zotlit/ui";
@@ -73,13 +73,14 @@ export function TagEditor({
             key={name}
             value={name}
             data-auto={auto.has(name) ? "" : undefined}
-            className={tagChipVariants({
-              state: "resting",
-              density: "dense",
-              truncate: true,
-              class:
-                "zt:flex zt:cursor-default zt:items-center zt:gap-0.5 zt:pe-0.5",
-            })}
+            className={cn(
+              tagChipVariants({
+                state: "resting",
+                density: "dense",
+                truncate: true,
+              }),
+              "zt:flex zt:cursor-default zt:items-center zt:gap-0.5 zt:pe-0.5",
+            )}
           >
             {auto.has(name) && (
               <span
@@ -94,7 +95,7 @@ export function TagEditor({
             )}
             <TagsInput.ItemText className="zt:block zt:truncate" />
             <TagsInput.ItemRemove
-              className={iconButton({ className: "zt-annot-tag-remove" })}
+              className={cn(iconButton(), "zt-annot-tag-remove")}
               disabled={saving}
               {...tooltipAttrs(m.annot_view_card_tag_remove({ name }))}
             >

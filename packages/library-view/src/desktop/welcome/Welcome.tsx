@@ -42,15 +42,15 @@ type StepState = "done" | "checking" | "warn" | "todo";
 function markClass(state: StepState, open: boolean): string {
   switch (state) {
     case "done":
-      return "zt:border-green zt:text-green";
+      return cn("zt:border-green zt:text-green");
     case "warn":
-      return "zt:border-warning zt:text-warning";
+      return cn("zt:border-warning zt:text-warning");
     case "checking":
-      return "zt:border-link zt:text-link";
+      return cn("zt:border-link zt:text-link");
     case "todo":
       return open
-        ? "zt:border-primary zt:text-link"
-        : "zt:border-border zt:text-muted-foreground";
+        ? cn("zt:border-primary zt:text-link")
+        : cn("zt:border-border zt:text-muted-foreground");
   }
 }
 
@@ -78,10 +78,11 @@ const BADGE_TEXT = {
   "get-started": m.welcome_badge,
 } satisfies Record<ReturnType<typeof bannerBadge>, () => string>;
 
-const COLUMN =
-  "zt:col-start-1 zt:w-full zt:min-w-0 zt:@min-[760px]:mx-auto zt:@min-[760px]:max-w-[40rem]";
+const COLUMN = cn(
+  "zt:col-start-1 zt:w-full zt:min-w-0 zt:@min-[760px]:mx-auto zt:@min-[760px]:max-w-[40rem]",
+);
 
-const HANGING = "zt:-mx-[calc(--spacing(3)+1px)] zt:border zt:px-3";
+const HANGING = cn("zt:-mx-[calc(--spacing(3)+1px)] zt:border zt:px-3");
 
 function Header({ titleId }: { titleId: string }) {
   const badge = BADGE_TEXT[useWelcomeState(bannerBadge)]();
@@ -142,11 +143,6 @@ const MARK_ICON: Record<Exclude<StepState, "todo">, IconName> = {
   checking: "loader",
 };
 
-const ACCENT_SURFACE = {
-  background: "hsla(var(--interactive-accent-hsl), 0.07)",
-  borderColor: "hsla(var(--interactive-accent-hsl), 0.35)",
-};
-
 function StepRow({
   step,
   number,
@@ -163,8 +159,8 @@ function StepRow({
       className={cn(
         HANGING,
         "zt:flex zt:flex-col zt:gap-0.5 zt:rounded-lg zt:border-transparent zt:py-1.5",
+        open && "zt-library-welcome-accent",
       )}
-      style={open ? ACCENT_SURFACE : undefined}
     >
       <div className="zt:flex zt:min-h-7 zt:items-center zt:gap-2">
         <span
@@ -417,8 +413,6 @@ function FoldedChecklist({ connect }: { connect: boolean }) {
   );
 }
 
-const LINK_COLOR = { color: "var(--text-normal)" };
-
 function useOpenExternal(url: string) {
   const actions = useWelcomeActions();
   return (e: { preventDefault(): void }) => {
@@ -427,8 +421,9 @@ function useOpenExternal(url: string) {
   };
 }
 
-const FOCUS_RING =
-  "zt:focus-visible:ring-2 zt:focus-visible:ring-(--interactive-accent)";
+const FOCUS_RING = cn(
+  "zt:focus-visible:ring-2 zt:focus-visible:ring-(--interactive-accent)",
+);
 
 function HelpTile({
   icon,
@@ -452,9 +447,8 @@ function HelpTile({
       aria-labelledby={titleId}
       aria-describedby={subtitleId}
       data-welcome-help-tile=""
-      style={{ ...LINK_COLOR, textDecoration: "none" }}
       className={cn(
-        "zt:grid zt:min-w-0 zt:cursor-pointer zt:grid-cols-[auto_minmax(0,1fr)] zt:items-center zt:gap-x-2 zt:gap-y-0.5 zt:rounded-lg zt:border zt:bg-background zt:px-2.5 zt:py-1.5 zt:transition-colors zt:hover:border-(--background-modifier-border-hover) zt:hover:bg-(--background-modifier-hover)",
+        "zt-library-welcome-tile zt:grid zt:min-w-0 zt:cursor-pointer zt:grid-cols-[auto_minmax(0,1fr)] zt:items-center zt:gap-x-2 zt:gap-y-0.5 zt:rounded-lg zt:border zt:bg-background zt:px-2.5 zt:py-1.5 zt:transition-colors zt:hover:border-(--background-modifier-border-hover) zt:hover:bg-(--background-modifier-hover)",
         FOCUS_RING,
         primary
           ? "zt:col-span-2 zt:gap-x-2.5 zt:border-primary zt:hover:border-primary"
@@ -463,7 +457,7 @@ function HelpTile({
     >
       <span
         className={cn(
-          "zt:flex zt:items-center zt:justify-center zt:rounded-md zt:bg-[hsla(var(--interactive-accent-hsl),0.14)] zt:text-link",
+          "zt:flex zt:items-center zt:justify-center zt:rounded-md zt-library-welcome-icon-tint zt:text-link",
           primary ? "zt:row-span-2 zt:size-8" : "zt:size-6",
         )}
       >
@@ -490,9 +484,8 @@ function TextLink({ url, children }: { url: string; children: ReactNode }) {
     <a
       href={url}
       onClick={useOpenExternal(url)}
-      style={{ ...LINK_COLOR, textDecorationLine: "underline" }}
       className={cn(
-        "zt:inline-flex zt:cursor-pointer zt:items-center zt:gap-1 zt:rounded-sm zt:decoration-(--text-muted) zt:underline-offset-2 zt:hover:decoration-(--text-normal)",
+        "zt-library-welcome-link zt:inline-flex zt:cursor-pointer zt:items-center zt:gap-1 zt:rounded-sm zt:decoration-(--text-muted) zt:underline-offset-2 zt:hover:decoration-(--text-normal)",
         FOCUS_RING,
       )}
     >
@@ -584,8 +577,8 @@ function Callout({
         HANGING,
         "zt:flex zt:flex-col zt:gap-0.5 zt:rounded-lg zt:py-2",
         tone === "muted" && "zt:border-border zt:bg-background",
+        tone === "accent" && "zt-library-welcome-accent",
       )}
-      style={tone === "accent" ? ACCENT_SURFACE : undefined}
     >
       <div className="zt:flex zt:min-h-7 zt:flex-wrap zt:items-center zt:justify-between zt:gap-x-3 zt:gap-y-1.5">
         <StepHeading className="zt:min-w-0">{title}</StepHeading>
@@ -601,7 +594,7 @@ function Callout({
 function HowItWorks({ children }: { children: ReactNode }) {
   return (
     <details className="zt:group/how zt:mt-1">
-      <summary className="zt:inline-flex zt:cursor-(--cursor) zt:list-none zt:items-center zt:gap-1 zt:rounded-sm zt:text-xs zt:text-(--text-normal) zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)] zt:focus-visible:outline-none zt:[&::-webkit-details-marker]:hidden">
+      <summary className="zt:inline-flex zt:cursor-(--cursor) zt:list-none zt:items-center zt:gap-1 zt:rounded-sm zt:text-xs zt:text-(--text-normal) zt:focus-visible:shadow-focus zt:focus-visible:outline-none zt:[&::-webkit-details-marker]:hidden">
         <Icon
           name="right-triangle"
           size="xs"

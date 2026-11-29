@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { useReleaseSnapshot } from "@/components/release-snapshot.tsx";
+import { TextLink } from "@/components/ui/link.tsx";
 import type { ReleaseChannel } from "@/lib/github-releases.ts";
 import { formatReleaseInstant } from "@/lib/shared.ts";
 import * as m from "@/paraglide/messages.js";
@@ -14,7 +15,7 @@ const channelLabels: Record<ReleaseChannel, () => string> = {
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline gap-2.5">
-      <span className="shrink-0 font-mono text-xs font-medium tracking-[0.08em] text-fd-muted-foreground uppercase">
+      <span className="shrink-0 label-voice text-xs font-medium text-fd-muted-foreground">
         {label}
       </span>
       <span
@@ -49,13 +50,14 @@ export function VersionLedger({ app, channel }: VersionLedgerProps) {
   return (
     <div className="not-prose mb-4 flex flex-col gap-1 text-sm text-fd-foreground tabular-nums">
       <Row label={label}>
-        <a
+        <TextLink
+          variant="action"
           href={ledger.notesUrl}
           rel="noreferrer noopener"
-          className="font-mono text-[0.8125rem] font-medium text-fd-primary hover:underline"
+          className="font-mono text-label-lg"
         >
           {ledger.version}
-        </a>
+        </TextLink>
         {ledger.publishedAt && (
           <span className="text-fd-muted-foreground">
             {" "}

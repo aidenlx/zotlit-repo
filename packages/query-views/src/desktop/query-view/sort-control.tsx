@@ -63,10 +63,11 @@ export function propertySelectOption(option: PropertyOption): SelectOption {
   };
 }
 
-export const sortRowsClass =
-  "zt:flex zt:flex-col zt:gap-(--size-2-3) zt:px-(--size-4-1) zt:pt-(--size-4-1) zt:pb-(--size-4-2)";
+export const sortRowsClass = cn(
+  "zt:flex zt:flex-col zt:gap-(--size-2-3) zt:px-(--size-4-1) zt:pt-(--size-4-1) zt:pb-(--size-4-2)",
+);
 
-export const sortRowClass = "zt:flex zt:items-center zt:gap-(--size-4-1)";
+export const sortRowClass = cn("zt:flex zt:items-center zt:gap-(--size-4-1)");
 
 export function JoinedSelects({
   property,
@@ -109,7 +110,7 @@ export function RemoveButton({
   return (
     <button
       type="button"
-      className={iconButton({ className: "zt:shrink-0" })}
+      className={cn(iconButton(), "zt:shrink-0")}
       aria-label={label}
       disabled={disabled}
       onClick={onClick}

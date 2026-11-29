@@ -9,6 +9,7 @@ import type {
 
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SettingsKey,
@@ -151,7 +152,7 @@ function renderCitationTextRow(setting: Setting, ctx: SettingTabContext): void {
   }
   if (status.inertPath) {
     const inert = createDiv();
-    inert.className = "zt:mt-2 zt:text-(--text-warning)";
+    inert.className = cn("zt:mt-2 zt:text-(--text-warning)");
     inert.textContent = m.settings_template_inert_eta({
       path: status.inertPath,
     });

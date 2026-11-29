@@ -63,8 +63,9 @@ export function CardsLayoutFields({
   );
 }
 
-const CARD_LINE =
-  "zt:truncate zt:leading-6 zt:empty:before:text-faint zt:empty:before:content-['—']";
+const CARD_LINE = cn(
+  "zt:truncate zt:leading-6 zt:empty:before:text-faint zt:empty:before:content-['—']",
+);
 
 export function CardsLayout({ view }: { view: QueryView }) {
   const { properties, groups } = useRecordGroups(view);
@@ -101,7 +102,7 @@ export function CardsLayout({ view }: { view: QueryView }) {
                   <div
                     key={`${row.indexedKey}\n${index}`}
                     role="listitem"
-                    className="zt:flex zt:min-w-0 zt:flex-col zt:gap-2 zt:rounded-md zt:bg-background zt:px-2 zt:pt-2 zt:pb-0.5 zt:shadow-[0_0_0_1px_var(--background-modifier-border)]"
+                    className="zt:flex zt:min-w-0 zt:flex-col zt:gap-2 zt:rounded-md zt:bg-background zt:px-2 zt:pt-2 zt:pb-0.5 zt:shadow-outline"
                     data-query-row={row.indexedKey}
                   >
                     {properties.length > 0 && (

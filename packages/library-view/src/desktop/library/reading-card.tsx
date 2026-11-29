@@ -19,12 +19,15 @@ import {
 import { AnnotList } from "@zotlit/annotations/desktop/annot-view/AnnotView.tsx";
 import type { TargetOpenGesture } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
 import { viewTargetOpener } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
+import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
+import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import {
   FirstLine,
   Icon,
 } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { itemTypeIcon } from "@zotlit/obsidian-kit/item-type-icon.ts";
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
@@ -222,8 +225,9 @@ const FILE_ICONS: Readonly<Record<string, string>> = {
   image: "image",
 };
 
-const LABEL =
-  "zt:m-0 zt:text-xs zt:font-(--font-medium) zt:text-muted-foreground";
+const LABEL = cn(
+  "zt:m-0 zt:text-xs zt:font-(--font-medium) zt:text-muted-foreground",
+);
 
 function Part({
   name,
@@ -275,40 +279,6 @@ function Fields({ fields, id }: { fields: readonly CardField[]; id?: string }) {
   );
 }
 
-function Disclosure({
-  name,
-  open,
-  controls,
-  onToggle,
-  className,
-  children,
-}: {
-  name: string;
-  open: boolean;
-  controls: string;
-  onToggle: () => void;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      aria-controls={controls}
-      data-library-card-toggle={name}
-      onClick={onToggle}
-      className={cn(
-        "zt-library-card-toggle zt:inline-flex zt:cursor-(--cursor) zt:items-center zt:gap-0.5 zt:rounded-(--radius-s) zt:text-xs zt:text-(--text-accent) zt:hover:underline",
-        FOCUS_RING,
-        className,
-      )}
-    >
-      {children}
-      <Icon name={open ? "chevron-down" : "chevron-right"} size="xs" />
-    </button>
-  );
-}
-
 function Abstract({ abstract }: { abstract: string }) {
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
@@ -342,18 +312,18 @@ function Abstract({ abstract }: { abstract: string }) {
         {abstract}
       </p>
       {(long || open) && (
-        <button
-          type="button"
-          aria-expanded={open}
+        <Disclosure
+          variant="link"
+          className="zt:self-start"
+          open={open}
+          onOpenChange={setOpen}
           aria-controls={id}
           data-library-card-toggle="abstract"
-          onClick={() => setOpen(!open)}
-          className="zt-library-card-toggle zt:cursor-(--cursor) zt:self-start zt:rounded-(--radius-s) zt:text-(length:--font-ui-small) zt:text-(--text-accent) zt:hover:underline zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)] zt:focus-visible:outline-none"
         >
           {open
             ? m.library_view_card_show_less()
             : m.library_view_card_show_more()}
-        </button>
+        </Disclosure>
       )}
     </Part>
   );
@@ -361,11 +331,11 @@ function Abstract({ abstract }: { abstract: string }) {
 
 const ABSTRACT_LINES_LENGTH = 180;
 
-const CHIP =
-  "zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:bg-(--background-modifier-hover) zt:px-(--size-4-2) zt:py-0.5 zt:text-xs zt:text-(--text-normal)";
+const CHIP = cn(
+  "zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:bg-(--background-modifier-hover) zt:px-(--size-4-2) zt:py-0.5 zt:text-xs zt:text-(--text-normal)",
+);
 
-const FOCUS_RING =
-  "zt:outline-hidden zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)]";
+const FOCUS_RING = cn("zt:outline-hidden zt:focus-visible:shadow-focus");
 
 function InfoLine({
   name,
@@ -467,7 +437,7 @@ function CardBody({ card }: { card: ReadingCard }) {
           <div className="zt:flex zt:min-h-(--icon-size) zt:items-center zt:gap-(--size-2-2) zt:pe-(--size-4-8)">
             {item?.type && (
               <div
-                className="zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-1.5 zt:text-xs zt:font-(--font-medium) zt:tracking-[0.06em] zt:text-muted-foreground zt:uppercase"
+                className="zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-1.5 zt:text-xs zt:font-(--font-medium) zt-library-card-type zt:text-muted-foreground zt:uppercase"
                 data-library-card-part="type"
               >
                 <Icon
@@ -484,7 +454,7 @@ function CardBody({ card }: { card: ReadingCard }) {
             role="heading"
             aria-level={2}
             id={titleId}
-            className="zt:m-0 zt:mt-(--size-2-3) zt:font-(family-name:--zt-font-display) zt:text-base zt:leading-[1.3] zt:font-(--font-semibold) zt:text-balance zt:break-words zt:text-(--text-normal) zt:select-text"
+            className="zt:m-0 zt:mt-(--size-2-3) zt:font-(family-name:--zt-font-display) zt-library-card-title zt:text-base zt:font-(--font-semibold) zt:text-balance zt:break-words zt:text-(--text-normal) zt:select-text"
             data-library-card-title=""
           >
             {item?.title}
@@ -737,12 +707,13 @@ function CardBody({ card }: { card: ReadingCard }) {
                       )}
                       {item.fields.length > 0 && (
                         <Disclosure
-                          name="fields"
+                          variant="link"
                           open={disclosures.allFields}
-                          controls={fieldsId}
-                          onToggle={() =>
-                            card.disclose("allFields", !disclosures.allFields)
+                          onOpenChange={(next) =>
+                            card.disclose("allFields", next)
                           }
+                          aria-controls={fieldsId}
+                          data-library-card-toggle="fields"
                         >
                           {m.library_view_card_all_fields()}
                         </Disclosure>
@@ -781,13 +752,12 @@ function NoPaper({ stats: atom }: { stats: TreeModel["stats"] }) {
     ? READING_STATE_FACETS.filter((name) => stats[name] > 0)
     : [];
   return (
-    <div
-      className="zt:flex zt:h-full zt:flex-col zt:items-center zt:justify-center zt:gap-(--size-2-2) zt:p-(--size-4-4) zt:text-center"
+    <PaneMessage
+      size="compact"
+      className="zt:h-full zt:justify-center"
       data-library-card-empty=""
+      title={m.library_view_card_empty()}
     >
-      <p className="zt:m-0 zt:text-(length:--font-ui-small) zt:text-(--text-muted)">
-        {m.library_view_card_empty()}
-      </p>
       {shown.length > 0 && (
         <p
           className="zt:m-0 zt:text-xs zt:text-(--text-faint) zt:tabular-nums"
@@ -803,7 +773,7 @@ function NoPaper({ stats: atom }: { stats: TreeModel["stats"] }) {
           ))}
         </p>
       )}
-    </div>
+    </PaneMessage>
   );
 }
 
@@ -850,10 +820,7 @@ function Annotations({
                   data-library-card-colour={color}
                   style={{ "--zt-annot-color": color } as CSSProperties}
                 >
-                  <span
-                    aria-hidden="true"
-                    className="zt:size-2.5 zt:rounded-[2px] zt:bg-(--zt-annot-color)"
-                  />
+                  <ColorDot variant="swatch" aria-hidden="true" />
                   <span className="zt:sr-only">{`${annotationColorLabel(color)}: `}</span>
                   {count}
                 </li>
@@ -874,7 +841,7 @@ function Annotations({
                     quote.color || "var(--background-modifier-border)",
                 } as CSSProperties
               }
-              className="zt:border-s-[3px] zt:border-(--zt-annot-color) zt:ps-(--size-4-2) zt:text-(length:--font-ui-small)"
+              className="zt:border-s-3 zt:border-(--zt-annot-color) zt:ps-(--size-4-2) zt:text-(length:--font-ui-small)"
             >
               {quote.kind === "image" ? (
                 <p className="zt:m-0 zt:text-muted-foreground">
@@ -916,11 +883,12 @@ function Annotations({
         </ul>
       )}
       <Disclosure
-        name="annotations"
+        variant="link"
+        className="zt:self-start"
         open={open}
-        controls={cardsId}
-        onToggle={() => card.disclose("annotations", !open)}
-        className="zt:self-start zt:text-(length:--font-ui-small)"
+        onOpenChange={() => card.disclose("annotations", !open)}
+        aria-controls={cardsId}
+        data-library-card-toggle="annotations"
       >
         {open
           ? m.library_view_card_hide_annotations()

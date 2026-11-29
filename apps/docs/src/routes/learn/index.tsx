@@ -5,10 +5,8 @@ import { useMemo } from "react";
 
 import {
   bodyClass,
-  buttonClass,
   displayClass,
   focusClass,
-  metaClass,
   sectionClass,
   titleClass,
 } from "@/components/learn/lesson-mdx.tsx";
@@ -19,6 +17,7 @@ import {
 import type { LessonProgress } from "@/components/learn/lesson-state.ts";
 import { DoneBadge } from "@/components/learn/lesson-view.tsx";
 import { StepPicture } from "@/components/learn/step-picture.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { localeInput } from "@/lib/i18n.ts";
 import { pageHead } from "@/lib/seo.ts";
@@ -101,27 +100,27 @@ function Course() {
           {m.docs_learn_lede()}
         </p>
         {allDone ? (
-          <p
-            className={cn(
-              metaClass,
-              "flex items-center gap-2 text-check-label",
-            )}
-          >
+          <p className="flex items-center gap-2 text-meta leading-meta text-check-label">
             <Check aria-hidden strokeWidth={2.25} className="size-4" />
             {m.docs_learn_course_done()}
           </p>
         ) : (
           next && (
             <div>
-              <Link
-                to="/learn/$lesson"
-                params={{ lesson: next.lesson.slug }}
-                hash={next.hash}
-                className={buttonClass}
+              <Button
+                variant="ink"
+                nativeButton={false}
+                render={
+                  <Link
+                    to="/learn/$lesson"
+                    params={{ lesson: next.lesson.slug }}
+                    hash={next.hash}
+                  />
+                }
               >
                 {m.docs_learn_continue_course({ number: next.lesson.lesson })}
                 <ArrowRight aria-hidden strokeWidth={2.25} className="size-4" />
-              </Link>
+              </Button>
             </div>
           )
         )}
@@ -164,8 +163,7 @@ function Meta({
   return (
     <p
       className={cn(
-        metaClass,
-        "flex flex-wrap items-center gap-x-2 gap-y-1 text-fd-muted-foreground",
+        "flex flex-wrap items-center gap-x-2 gap-y-1 text-meta leading-meta text-fd-muted-foreground",
         className,
       )}
     >
@@ -194,7 +192,7 @@ function StartHere({
     return (
       <section
         aria-labelledby="learn-start"
-        className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] bg-check-bg px-4 py-3"
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card bg-check-bg px-4 py-3"
       >
         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-check-label text-fd-background">
           <Check aria-hidden strokeWidth={3} className="size-4" />
@@ -210,8 +208,7 @@ function StartHere({
           to="/learn/$lesson"
           params={{ lesson: lesson.slug }}
           className={cn(
-            metaClass,
-            "rounded-sm py-1.5 font-semibold text-check underline decoration-1 underline-offset-4",
+            "rounded-sm py-1.5 text-meta leading-meta font-semibold text-check underline decoration-1 underline-offset-4",
             focusClass,
           )}
         >
@@ -225,7 +222,7 @@ function StartHere({
   return (
     <section
       aria-labelledby="learn-start"
-      className="relative grid items-center gap-5 overflow-hidden rounded-[14px] border border-transparent bg-fd-card p-4 shadow-ring min-[561px]:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] min-[561px]:p-5"
+      className="relative grid items-center gap-5 overflow-hidden rounded-card border border-transparent bg-fd-card p-4 shadow-ring min-[561px]:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] min-[561px]:p-5"
     >
       <span aria-hidden className="absolute inset-y-0 start-0 w-1 bg-fd-ring" />
       <div className="grid min-w-0 gap-2 ps-1.5">
@@ -249,16 +246,18 @@ function StartHere({
         </h2>
         <Meta lesson={lesson} progress={progress} />
         <div className="mt-1">
-          <Link
-            to="/learn/$lesson"
-            params={{ lesson: lesson.slug }}
-            className={buttonClass}
+          <Button
+            variant="ink"
+            nativeButton={false}
+            render={
+              <Link to="/learn/$lesson" params={{ lesson: lesson.slug }} />
+            }
           >
             {ticked > 0
               ? m.docs_learn_continue_course({ number: lesson.lesson })
               : m.docs_learn_start_course()}
             <ArrowRight aria-hidden strokeWidth={2.25} className="size-4" />
-          </Link>
+          </Button>
         </div>
       </div>
       <StepPicture
@@ -280,7 +279,7 @@ function ChoreCard({
   progress: LessonProgress | undefined;
 }) {
   return (
-    <div className="relative grid h-full gap-4 rounded-[14px] border border-transparent bg-fd-card p-4 shadow-ring transition-shadow duration-150 hover:shadow-ring-hover min-[561px]:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] min-[561px]:items-start min-[561px]:p-5 xl:grid-cols-1 xl:content-start">
+    <div className="relative grid h-full gap-4 rounded-card border border-transparent bg-fd-card p-4 shadow-ring transition-shadow duration-150 hover:shadow-ring-hover min-[561px]:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] min-[561px]:items-start min-[561px]:p-5 xl:grid-cols-1 xl:content-start">
       <div className="grid min-w-0 gap-2">
         <p className={cn(titleClass, "font-serif font-medium text-balance")}>
           {m.docs_learn_chore_quote({ chore: lesson.chore })}
@@ -290,7 +289,7 @@ function ChoreCard({
             to="/learn/$lesson"
             params={{ lesson: lesson.slug }}
             className={cn(
-              "rounded-sm after:absolute after:inset-0 after:rounded-[14px] after:content-['']",
+              "rounded-sm after:absolute after:inset-0 after:rounded-card after:content-['']",
               focusClass,
             )}
           >

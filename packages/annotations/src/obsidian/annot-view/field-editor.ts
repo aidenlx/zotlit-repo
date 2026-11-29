@@ -22,6 +22,7 @@ import {
   menuSections,
   raiseMenu,
 } from "@zotlit/obsidian-kit/menu-events.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
@@ -93,7 +94,7 @@ export function createFieldEditor(opts: FieldEditorOptions): FieldEditor {
   };
 
   const label = opts.parent.createSpan({
-    cls: "zt:sr-only",
+    cls: cn("zt:sr-only"),
     text: opts.wording.label,
     attr: { id: `zt-field-editor-label-${++labelSerial}` },
   });
@@ -445,7 +446,7 @@ const FORMAT_MARKS: Record<CommentFormat, Decoration> = {
   sub: Decoration.mark({ tagName: "sub" }),
   sup: Decoration.mark({ tagName: "sup" }),
 };
-const SHOWN_TAG = Decoration.mark({ class: "zt:text-faint" });
+const SHOWN_TAG = Decoration.mark({ class: cn("zt:text-faint") });
 const HIDDEN_TAG = Decoration.replace({});
 
 const commentDecorations: Extension = EditorView.decorations.compute(

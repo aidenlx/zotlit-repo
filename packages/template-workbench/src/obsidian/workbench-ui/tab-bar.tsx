@@ -14,8 +14,9 @@ import type { WorkbenchTab } from "./tabs.ts";
 import { TABS, tabDocs, tabLabel, tabLede } from "./tabs.ts";
 import { useRetention } from "./visited.ts";
 
-const tabBarTabBar =
-  "zt:flex zt:shrink-0 zt:flex-wrap zt:gap-1 zt:border-b zt:border-border zt:px-3 zt:py-2";
+const tabBarTabBar = cn(
+  "zt:flex zt:shrink-0 zt:flex-wrap zt:gap-1 zt:border-b zt:border-border zt:px-3 zt:py-2",
+);
 const tabPanelDocsLink = "external-link";
 const tabPanelDescription = cn(
   "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
@@ -130,9 +131,10 @@ export function TabBar({
             }}
             data-part="tab"
             data-state={active ? "active" : "inactive"}
-            className={iconButton({
-              className: "zt:disabled:opacity-50 zt:shrink-0 zt:text-sm",
-            })}
+            className={cn(
+              iconButton(),
+              "zt:disabled:opacity-50 zt:shrink-0 zt:text-sm",
+            )}
           >
             {tabLabel(id)}
           </button>

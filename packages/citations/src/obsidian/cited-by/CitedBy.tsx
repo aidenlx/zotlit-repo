@@ -8,9 +8,11 @@ import { Keymap, prepareSimpleSearch } from "obsidian";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { SearchInput } from "@zotlit/obsidian-kit/components/obsidian/search-input.tsx";
+import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
 import { showInLibraryCommand } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
@@ -297,12 +299,9 @@ function SearchFilter() {
 
 function EmptyState({ children }: { children: ReactNode }) {
   return (
-    <div
-      className="zt:mx-auto zt:my-2 zt:px-4 zt:py-6 zt:text-center zt:text-sm zt:text-faint"
-      data-cited-by-empty
-    >
+    <PaneMessage size="compact" data-cited-by-empty>
       {children}
-    </div>
+    </PaneMessage>
   );
 }
 
@@ -348,16 +347,19 @@ function citedByStatuses(
 
 function StatusStrip({ statuses }: { statuses: readonly CitedByStatus[] }) {
   return (
-    <div
-      className="zt:sticky zt:top-0 zt:z-1 zt:flex zt:flex-col zt:gap-1 zt:bg-muted zt:p-3 zt:ps-6 zt:text-sm zt:leading-snug"
-      role="status"
+    <Notice
+      variant="callout"
+      tone="warning"
+      className="zt:sticky zt:top-0 zt:z-1"
     >
-      {statuses.map(({ key, message, warning }) => (
-        <div className={cn(warning && "zt:text-(--text-warning)")} key={key}>
-          {message}
-        </div>
-      ))}
-    </div>
+      <div className="zt:flex zt:flex-col zt:gap-1">
+        {statuses.map(({ key, message, warning }) => (
+          <div className={cn(warning && "zt:text-(--text-warning)")} key={key}>
+            {message}
+          </div>
+        ))}
+      </div>
+    </Notice>
   );
 }
 
@@ -451,7 +453,7 @@ function CitedBySource({
       </div>
       {!collapsed && (
         <ul
-          className="zt:mt-1 zt:mb-2 zt:overflow-hidden zt:rounded-(--radius-s) zt:bg-(--search-result-background) zt:text-xs zt:leading-(--line-height-tight) zt:text-(--text-muted) zt:shadow-[0_0_0_var(--border-width)_var(--background-modifier-border)] zt:empty:hidden"
+          className="zt:mt-1 zt:mb-2 zt:overflow-hidden zt:rounded-(--radius-s) zt:bg-(--search-result-background) zt:text-xs zt:leading-(--line-height-tight) zt:text-(--text-muted) zt:shadow-outline zt:empty:hidden"
           data-cited-by-cards
         >
           {preview.status === "unavailable" && (
@@ -511,7 +513,7 @@ function OccurrenceCard({
       className={cn(
         "zt:group zt:relative zt:w-full zt:cursor-clickable zt:border-b-(length:--border-width) zt:border-(--background-modifier-border) zt:py-2 zt:ps-3 zt:pe-5 zt:whitespace-pre-wrap zt:[unicode-bidi:plaintext] zt:last:border-b-0",
         "zt:hover:bg-(--text-selection) zt:hover:text-(--text-normal)",
-        "zt:focus-visible:rounded-sm zt:focus-visible:bg-(--text-selection) zt:focus-visible:text-(--text-normal) zt:focus-visible:shadow-[inset_0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)]",
+        "zt:focus-visible:rounded-sm zt:focus-visible:bg-(--text-selection) zt:focus-visible:text-(--text-normal) zt:focus-visible:shadow-focus-inset",
         context.status === "unavailable" &&
           "zt:text-(--text-error) zt:hover:text-(--text-error) zt:focus-visible:text-(--text-error)",
       )}
@@ -587,7 +589,7 @@ function ExpandContext({
   return (
     <span
       className={cn(
-        "zt:absolute zt:end-0.5 zt:z-1 zt:flex zt:cursor-clickable zt:rounded-sm zt:px-[3px] zt:py-px zt:text-faint zt:opacity-0 zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--text-normal)",
+        "zt:absolute zt:end-0.5 zt:z-1 zt:flex zt:cursor-clickable zt:rounded-sm zt:px-0.75 zt:py-px zt:text-faint zt:opacity-0 zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--text-normal)",
         "zt:pointer-events-none zt:group-focus-within:pointer-events-auto zt:group-focus-within:opacity-100 zt:group-hover:pointer-events-auto zt:group-hover:opacity-100",
         before ? "zt:top-0.5" : "zt:bottom-0.5",
       )}

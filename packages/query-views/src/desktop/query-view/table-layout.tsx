@@ -23,6 +23,8 @@ import { zoteroUri } from "@zotlit/annotations/desktop/attachment-open/open-targ
 import type { OpenTarget } from "@zotlit/annotations/desktop/attachment-open/open-target.ts";
 import { useAnnotStore } from "@zotlit/annotations/obsidian/annot-view/store.ts";
 import { isPageNumber } from "@zotlit/db";
+import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
+import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
@@ -181,13 +183,11 @@ export const TABLE_CHILD_SOURCES: readonly TableChildSource[] = [
     })),
     render: ({ key, values }, { parent, link }) => (
       <>
-        <span
-          className="zt:inline-block zt:size-2.5 zt:shrink-0 zt:rounded-full zt:bg-(--zt-annot-color)"
-          style={
-            {
-              "--zt-annot-color": text(values.color) || undefined,
-            } as CSSProperties
-          }
+        <ColorDot
+          variant="dot"
+          channel="annot"
+          color={text(values.color) || undefined}
+          className="zt:shrink-0"
         />
         {link(
           {
@@ -258,8 +258,9 @@ export type ChildState =
 export const id = (record: Pick<TableRecord, "kind" | "key">) =>
   `${record.kind}:${record.key}`;
 
-export const LOADING_TEXT =
-  "zt:truncate zt:animate-in zt:fade-in zt:fill-mode-backwards zt:delay-150";
+export const LOADING_TEXT = cn(
+  "zt:truncate zt:animate-in zt:fade-in zt:fill-mode-backwards zt:delay-150",
+);
 
 export function useChildren(view: QueryView) {
   const { query } = view.tableDeps;
@@ -334,23 +335,17 @@ export function Expander({
   onToggle: () => void;
   holdsMore?: boolean;
 }) {
-  const chevron = (
-    <Icon name={open ? "chevron-down" : "chevron-right"} size="xs" />
-  );
   if (!holdsMore && !expandable(record)) return <ExpanderSpace />;
   return (
-    <button
-      type="button"
-      className={iconButton({ className: "zt:shrink-0" })}
-      aria-expanded={open}
+    <Disclosure
+      open={open}
+      onOpenChange={onToggle}
+      className="zt:shrink-0"
       aria-label={
         open ? m.query_view_table_collapse() : m.query_view_table_expand()
       }
       data-query-expand={id(record)}
-      onClick={onToggle}
-    >
-      {chevron}
-    </button>
+    />
   );
 }
 
@@ -385,7 +380,7 @@ function NoteCell({
   return (
     <button
       type="button"
-      className={iconButton({ className: "zt:gap-1" })}
+      className={cn(iconButton(), "zt:gap-1")}
       disabled={creating}
       data-query-create-note={itemKey}
       onClick={() => {
@@ -457,14 +452,12 @@ export function ReaderLink({
   );
 }
 
-const indent = (depth: number) =>
-  ({ "--zt-indent": `calc(${depth - 1} * var(--size-4-5))` }) as CSSProperties;
-
-const CELL =
-  "zt:h-(--bases-table-row-height) zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:px-2 zt:py-1 zt:whitespace-nowrap";
+const CELL = cn(
+  "zt:h-(--bases-table-row-height) zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:px-2 zt:py-1 zt:whitespace-nowrap",
+);
 const GUTTER = cn(CELL, "zt:w-0 zt:py-0 zt:ps-1 zt:pe-0");
-const FILLER = "zt:p-0";
-const CLIP = "zt:max-w-0 zt:overflow-hidden zt:text-ellipsis";
+const FILLER = cn("zt:p-0");
+const CLIP = cn("zt:max-w-0 zt:overflow-hidden zt:text-ellipsis");
 const FIRST = cn("zt:ps-1", CLIP);
 const FIRST_HEADER = cn(
   FIRST,
@@ -475,12 +468,13 @@ const LATER_HEADER = cn(
   LATER,
   "zt:[--zt-column-width:calc(var(--bases-table-column-max-width)*0.5px)]",
 );
-const LINE = "zt:block zt:w-0 zt:min-w-full zt:truncate";
-const VAULT = "zt:relative zt:p-0 zt:overflow-visible";
+const LINE = cn("zt:block zt:w-0 zt:min-w-full zt:truncate");
+const VAULT = cn("zt:relative zt:p-0 zt:overflow-visible");
 const SPANNING = cn(CELL, CLIP);
-const ROW = "zt:hover:bg-(--table-row-background-hover)";
-const HEADER =
-  "zt:sticky zt:top-0 zt:z-(--layer-cover) zt:bg-background zt:py-0 zt:font-(--font-weight) zt:whitespace-nowrap zt:text-muted-foreground zt:in-[.mod-sidedock]:bg-(--background-secondary) zt:in-[.callout]:bg-[image:linear-gradient(color-mix(in_oklch,var(--callout-color)_10%,transparent),color-mix(in_oklch,var(--callout-color)_10%,transparent))]";
+const ROW = cn("zt:hover:bg-(--table-row-background-hover)");
+const HEADER = cn(
+  "zt:sticky zt:top-0 zt:z-(--layer-cover) zt:bg-background zt:py-0 zt:font-(--font-weight) zt:whitespace-nowrap zt:text-muted-foreground zt:in-[.mod-sidedock]:bg-(--background-secondary) zt-query-callout-tint",
+);
 
 const childSpan = (columns: number) => columns + 1;
 
@@ -511,7 +505,11 @@ function ChildRows({
         >
           <span
             className="zt:flex zt:min-w-0 zt:items-center zt:gap-1.5 zt:ps-(--zt-indent)"
-            style={indent(depth)}
+            style={
+              {
+                "--zt-indent": `calc(${depth - 1} * var(--size-4-5))`,
+              } as CSSProperties
+            }
           >
             <ExpanderSpace />
             <Icon
@@ -534,7 +532,11 @@ function ChildRows({
         <td className={GUTTER} />
         <td
           colSpan={childSpan(columns)}
-          style={indent(depth)}
+          style={
+            {
+              "--zt-indent": `calc(${depth - 1} * var(--size-4-5))`,
+            } as CSSProperties
+          }
           className={cn(SPANNING, "zt:ps-(--zt-indent) zt:text-(--text-muted)")}
         >
           {m.query_view_table_children_failed()}
@@ -598,7 +600,11 @@ function ChildRow({
         <td colSpan={childSpan(columns)} className={cn(SPANNING, "zt:ps-1")}>
           <span
             className="zt:flex zt:min-w-0 zt:items-center zt:gap-1.5 zt:ps-(--zt-indent)"
-            style={indent(depth)}
+            style={
+              {
+                "--zt-indent": `calc(${depth - 1} * var(--size-4-5))`,
+              } as CSSProperties
+            }
           >
             <Expander
               record={record}
@@ -712,13 +718,14 @@ export function TableLayout({ view }: { view: QueryView }) {
       entries={entries}
       estimates={ESTIMATES}
       shape={JSON.stringify([columns.map(({ path }) => path), sizes ?? null])}
-      box={{ className: "zt-table-scroller zt:relative" }}
+      box={{ className: cn("zt-table-scroller zt:relative") }}
       boxRef={setScroller}
       flow={{
         kind: "table",
         props: {
-          className:
+          className: cn(
             "zt:min-w-full zt:border-separate zt:border-spacing-0 zt:text-(length:--bases-table-font-size)",
+          ),
           "data-query-table": "",
         },
         head: properties && (
@@ -776,7 +783,7 @@ function ItemRow({
         className={cn(
           ROW,
           "zt:data-revealed:animate-row-flash zt:data-selected:bg-(--nav-item-background-selected)",
-          "zt:outline-hidden zt:focus-visible:shadow-[inset_0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)]",
+          "zt:outline-hidden zt:focus-visible:shadow-focus-inset",
         )}
         data-query-table-row="item"
         data-query-key={record.key}

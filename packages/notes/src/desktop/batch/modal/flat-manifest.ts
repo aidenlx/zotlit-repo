@@ -1,3 +1,5 @@
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
+
 import type { BatchRow } from "./dom.ts";
 import {
   listGroup,
@@ -59,7 +61,7 @@ export class FlatManifest implements BatchManifest {
     this.#rows.unmount();
     if (this.#options.profileChoices?.length) {
       const choices = parent.createDiv({
-        cls: "zt:mb-6 zt:flex zt:flex-col zt:gap-4",
+        cls: cn("zt:mb-6 zt:flex zt:flex-col zt:gap-4"),
       });
       for (const choice of this.#options.profileChoices)
         profileChoiceControl(choices, choice, controls);
@@ -82,7 +84,7 @@ export class FlatManifest implements BatchManifest {
       }),
       items: this.#options.notFound,
       icon: "minus",
-      colorCls: "zt:text-(--text-muted)",
+      colorCls: cn("zt:text-(--text-muted)"),
     });
   }
 
@@ -92,7 +94,7 @@ export class FlatManifest implements BatchManifest {
         header: this.#options.keptHeader({ count: this.#options.kept.length }),
         items: this.#options.kept,
         icon: "minus",
-        colorCls: "zt:text-(--text-muted)",
+        colorCls: cn("zt:text-(--text-muted)"),
       });
     }
     const items = this.#options.upToDate;
@@ -101,7 +103,7 @@ export class FlatManifest implements BatchManifest {
       header: this.#options.upToDateHeader({ count: items.length }),
       items,
       icon: "check",
-      colorCls: "zt:text-(--text-muted)",
+      colorCls: cn("zt:text-(--text-muted)"),
     });
   }
 
@@ -134,7 +136,7 @@ export class FlatManifest implements BatchManifest {
       }),
       items: this.#options.notFound,
       icon: "minus",
-      colorCls: "zt:text-(--text-muted)",
+      colorCls: cn("zt:text-(--text-muted)"),
     });
     if (this.#options.skippedHeader) {
       const skipped = this.#options.tasks.filter(

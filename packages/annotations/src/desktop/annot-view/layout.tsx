@@ -1046,7 +1046,7 @@ export class AnnotationsLayout extends Component {
     if (node === this.#el || this.#host.onList?.(node) === true) return true;
     return (
       this.#el?.contains(node) === true &&
-      node.matches(`${CARD_SELECTOR}, .annots-container, [role="grid"]`)
+      node.matches(`${CARD_SELECTOR}, [data-annot-view-list], [role="grid"]`)
     );
   }
 

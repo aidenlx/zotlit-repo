@@ -2,6 +2,7 @@ import { useHydrated, useLocation } from "@tanstack/react-router";
 import { ArrowUpRight, X } from "lucide-react";
 import { useState } from "react";
 
+import { TextLink } from "@/components/ui/link.tsx";
 import { cn } from "@/lib/cn.ts";
 import { legacyArrival } from "@/lib/legacy-arrival.ts";
 import { zotlitLegacyUrl } from "@/lib/shared.ts";
@@ -20,27 +21,23 @@ export function RedirectNotice({ className }: { className?: string }) {
     <div
       className={cn(
         "not-prose relative flex flex-col gap-2 border border-fd-border bg-fd-card",
-        "px-4 py-3 pe-10 text-[0.9rem] leading-snug text-fd-foreground",
+        "px-4 py-3 pe-10 text-sm leading-snug text-fd-foreground",
         className,
       )}
     >
       <p className="text-fd-muted-foreground">{m.docs_redirect_v1_notice()}</p>
-      <a
+      <TextLink
         href={`${zotlitLegacyUrl}${isZh ? "/zh-CN" : ""}${v1Src}`}
         target="_blank"
         rel="noreferrer noopener"
         lang={isZh ? "zh-CN" : undefined}
-        className={cn(
-          "inline-flex w-fit items-center gap-1 font-medium text-fd-primary",
-          "underline decoration-fd-primary/40 underline-offset-[3px]",
-          "transition-[text-decoration-color] hover:decoration-fd-primary",
-        )}
+        className="inline-flex w-fit items-center font-medium"
       >
         {isZh
           ? m.docs_redirect_original_page({}, { locale: "zh-CN" })
           : m.docs_redirect_original_page()}
-        <ArrowUpRight aria-hidden className="size-[1.05em]" />
-      </a>
+        <ArrowUpRight aria-hidden className="ms-1 size-[1.05em]" />
+      </TextLink>
       <button
         type="button"
         aria-label={m.docs_dismiss_notice(

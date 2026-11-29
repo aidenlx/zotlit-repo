@@ -1,5 +1,6 @@
 import type { RenderDiagnostic } from "#core/render/result.ts";
 import { useAtomSet } from "@effect/atom-react";
+import type { CSSProperties } from "react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type {
@@ -7,8 +8,8 @@ import type {
   WorkbenchReportContext,
 } from "@zotlit/notes/core/template/render-report.ts";
 import { formatRenderReport } from "@zotlit/notes/core/template/render-report.ts";
+import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { selectionControl } from "@zotlit/obsidian-kit/components/obsidian/selection-control.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { paneDivider } from "@zotlit/plugin-kernel/pane-divider.ts";
@@ -34,38 +35,49 @@ import { WorkbenchOption, WorkbenchSelect } from "./select.tsx";
 
 import { captureProblemReport } from "#core/render/problem-report.ts";
 
-const problemsFooterProblemsReport =
-  "zt:mt-1 zt:max-h-56 zt:overflow-auto zt:rounded-md zt:border zt:border-border zt:bg-(--background-secondary) zt:p-2 zt:font-mono zt:whitespace-pre zt:select-text";
+const problemsFooterProblemsReport = cn(
+  "zt:mt-1 zt:max-h-56 zt:overflow-auto zt:rounded-md zt:border zt:border-border zt:bg-(--background-secondary) zt:p-2 zt:font-mono zt:whitespace-pre zt:select-text",
+);
 const problemsFooterProblemsCopy = templateWorkbenchButton;
-const problemsFooterProblemsCommunity =
-  "zt:self-center zt:underline zt:underline-offset-2";
-const problemsFooterProblems =
-  "zt:relative zt:flex zt:min-h-0 zt:flex-col zt:gap-2 zt:border-t zt:border-border zt:data-[state=open]:border-t-0 zt:p-3 zt:text-xs zt:leading-normal zt:data-[error]:border-s-2 zt:data-[error]:border-s-(--text-error)";
+const problemsFooterProblemsCommunity = cn(
+  "zt:self-center zt:underline zt:underline-offset-2",
+);
+const problemsFooterProblems = cn(
+  "zt:relative zt:flex zt:min-h-0 zt:flex-col zt:gap-2 zt:border-t zt:border-border zt:data-[state=open]:border-t-0 zt:data-[state=open]:flex-[var(--zt-problems-flex)] zt:p-3 zt:text-xs zt:leading-normal zt:data-[error]:border-s-2 zt:data-[error]:border-s-(--text-error)",
+);
 const problemsFooterProblemsResize = cn(
   paneDivider({ flow: "overlay", edge: "top" }),
   "zt:in-data-[error]:-start-0.5",
 );
-const problemsFooterProblemsText =
-  "zt:min-w-0 zt:text-pretty zt:font-medium zt:text-foreground";
-const problemsFooterProblemsCount =
-  "zt:shrink-0 zt:rounded-sm zt:bg-(--background-modifier-error)/10 zt:text-foreground zt:px-1.5 zt:font-medium zt:tabular-nums zt:whitespace-nowrap";
-const problemsFooterProblemsAnnouncement = "zt:sr-only";
-const problemsFooterProblemsSpace =
-  "zt:ms-auto zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-2 zt:[&>*]:max-w-full zt:[&>*]:min-w-0";
-const problemsFooterProblemsToggle = selectionControl({ kind: "icon" });
-const problemsFooterProblemsBody =
-  "zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col zt:gap-1";
+const problemsFooterProblemsText = cn(
+  "zt:min-w-0 zt:text-pretty zt:font-medium zt:text-foreground",
+);
+const problemsFooterProblemsCount = cn(
+  "zt:shrink-0 zt:rounded-sm zt:bg-(--background-modifier-error)/10 zt:text-foreground zt:px-1.5 zt:font-medium zt:tabular-nums zt:whitespace-nowrap",
+);
+const problemsFooterProblemsAnnouncement = cn("zt:sr-only");
+const problemsFooterProblemsSpace = cn(
+  "zt:ms-auto zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-2 zt:[&>*]:max-w-full zt:[&>*]:min-w-0",
+);
+const problemsFooterProblemsBody = cn(
+  "zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col zt:gap-1",
+);
 const problemsFooterProblemsScroll = cn(
   "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:gap-1 zt:overflow-y-auto zt:overscroll-contain zt:pb-1",
-  "zt:focus-visible:shadow-[inset_0_0_0_2px_var(--background-modifier-border-focus)]",
+  "zt:focus-visible:shadow-focus-inset",
 );
-const problemsFooterProblemsSelect = "zt:min-w-0 zt:max-w-full zt:self-start";
-const problemsFooterProblemsObject =
-  "zt:font-semibold zt:[overflow-wrap:anywhere]";
-const problemsFooterProblemsLocation =
-  "zt:text-pretty zt:text-muted-foreground zt:[overflow-wrap:anywhere]";
-const problemsFooterProblemsControls =
-  "zt:flex zt:min-w-0 zt:shrink-0 zt:flex-wrap zt:border-t zt:border-border zt:pt-2 zt:items-center zt:gap-2 zt:[&>*]:max-w-full zt:[&>*]:min-w-0";
+const problemsFooterProblemsSelect = cn(
+  "zt:min-w-0 zt:max-w-full zt:self-start",
+);
+const problemsFooterProblemsObject = cn(
+  "zt:font-semibold zt:[overflow-wrap:anywhere]",
+);
+const problemsFooterProblemsLocation = cn(
+  "zt:text-pretty zt:text-muted-foreground zt:[overflow-wrap:anywhere]",
+);
+const problemsFooterProblemsControls = cn(
+  "zt:flex zt:min-w-0 zt:shrink-0 zt:flex-wrap zt:border-t zt:border-border zt:pt-2 zt:items-center zt:gap-2 zt:[&>*]:max-w-full zt:[&>*]:min-w-0",
+);
 const problemsFooterProblemsOpen = templateWorkbenchButton;
 const problemsFooterProblemsNext = templateWorkbenchButton;
 
@@ -337,7 +349,11 @@ export function ProblemsFooter({
   return (
     <section
       ref={panel}
-      style={open ? { flex: `0 0 ${size}%` } : undefined}
+      style={
+        open
+          ? ({ "--zt-problems-flex": `0 0 ${size}%` } as CSSProperties)
+          : undefined
+      }
       data-error={diagnoses.length > 0 || undefined}
       aria-labelledby={headingId}
       data-part="problems"
@@ -452,22 +468,18 @@ export function ProblemsFooter({
           {problems.announcement}
         </p>
         <div data-part="problems-space" className={problemsFooterProblemsSpace}>
-          <button
-            type="button"
+          <Disclosure
+            open={open}
+            onOpenChange={toggleOpen}
             aria-label={
               open ? m.workbench_problems_return() : m.workbench_problem_show()
             }
             title={
               open ? m.workbench_problems_return() : m.workbench_problem_show()
             }
-            aria-expanded={open}
             aria-controls={open ? bodyId : undefined}
-            onClick={toggleOpen}
             data-part="problems-toggle"
-            className={problemsFooterProblemsToggle}
-          >
-            <Icon name={open ? "chevron-down" : "chevron-up"} />
-          </button>
+          />
         </div>
       </div>
       {open && selected && explanation && (

@@ -30,6 +30,7 @@ const scriptExtensions = new Set([
 const yamlExtensions = new Set([".yaml", ".yml"]);
 const jsonExtensions = new Set([".json", ".jsonc", ".jsonl"]);
 const upstreamOrGenerated = [
+  ".agents/skills/shadcn/",
   "apps/docs/worker-configuration.d.ts",
   "packages/db/src/replica/layout.generated.ts",
   "packages/filter-expression/src/generated/",

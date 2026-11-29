@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@effect/tsgo": "catalog:",
+    "@shadcn/lint": "0.2.5",
     "@types/node": "catalog:",
     "arkregex": "catalog:",
     "jsonc-parser": "catalog:",

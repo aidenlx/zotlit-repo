@@ -36,6 +36,12 @@ On desktop, make every Obsidian CLI call through `packages/scripts/scripts/obsid
 and prints its output, and it always sees the end of a reply — the binary can miss it on macOS
 and wait until killed.
 
+**UI comparison** — when a change touches plugin UI classes or kit components, run
+`pnpm ui-diff <base-ref-or-worktree>` and read its report: it captures every scene of both builds
+in a separate Obsidian and lists each screenshot and computed-style difference. A claim about how a
+control renders needs a capture or a computed style from a running app; `pnpm ui-diff --help` has
+the steps, scenes and exit codes.
+
 **DevTools** — when the CLI cannot show it (DOM and CSS internals, network, profiles,
 breakpoints, popout or settings windows, the main process), follow [devtools.md](devtools.md).
 

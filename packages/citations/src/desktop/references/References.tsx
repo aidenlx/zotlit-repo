@@ -7,8 +7,10 @@ import { useAtomValue } from "@effect/atom-react";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
 
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
+import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -72,12 +74,9 @@ export function References() {
           </Banner>
         )}
         {entries.length === 0 ? (
-          <div
-            className="zt:mx-auto zt:my-2 zt:px-4 zt:py-6 zt:text-center zt:text-sm zt:text-faint"
-            data-references-empty
-          >
+          <PaneMessage size="compact" data-references-empty>
             {dbReady ? m.references_empty() : m.references_db_unavailable()}
-          </div>
+          </PaneMessage>
         ) : (
           <ul
             className={cn(
@@ -189,10 +188,11 @@ function copyBlockedReason(reason: ReferencesCopyBlock): string {
   }
 }
 
-const revealOnHover =
-  "zt:opacity-0 zt:transition-opacity zt:delay-0 zt:duration-150 zt:group-focus-within:opacity-100 zt:group-hover:opacity-100 zt:group-hover:delay-100";
+const revealOnHover = cn(
+  "zt:opacity-0 zt:transition-opacity zt:delay-0 zt:duration-150 zt:group-focus-within:opacity-100 zt:group-hover:opacity-100 zt:group-hover:delay-100",
+);
 
-const compactIconButton = "zt:p-1 zt:[--icon-size:var(--icon-xs)]";
+const compactIconButton = cn("zt:p-1 zt:[--icon-size:var(--icon-xs)]");
 
 function Reference({
   entry,
@@ -278,7 +278,7 @@ function Reference({
         {occurrenceCount > 1 && (
           <span
             aria-hidden
-            className="zt:pointer-events-none zt:absolute zt:top-0 zt:left-0 zt:text-[0.625rem] zt:leading-none zt:text-muted-foreground zt:tabular-nums"
+            className="zt:pointer-events-none zt:absolute zt:top-0 zt:left-0 zt-references-occurrence-count zt:leading-none zt:text-muted-foreground zt:tabular-nums"
           >
             {occurrenceCount}
           </span>
@@ -406,7 +406,9 @@ function ReferenceBody({
   entry: ReferenceEntry;
   pending: boolean;
 }) {
-  const textClass = "zt:font-content zt:text-sm zt:leading-snug zt:break-words";
+  const textClass = cn(
+    "zt:font-content zt:text-sm zt:leading-snug zt:break-words",
+  );
   switch (entry.kind) {
     case "rendered":
       return (
@@ -560,23 +562,28 @@ function Banner({
   children: ReactNode;
 }) {
   return (
-    <div
-      className="zt:relative zt:flex zt:shrink-0 zt:flex-col zt:gap-2 zt:bg-muted zt:p-3 zt:ps-6 zt:text-sm zt:leading-snug"
+    <Notice
+      variant="callout"
+      tone="warning"
+      announce="none"
+      className="zt:relative zt:shrink-0"
       data-references-banner
     >
-      <div>
-        <div
-          className={cn(
-            "zt:font-medium",
-            onDismiss && "zt:pe-6",
-            tone === "warning" && "zt:text-warning",
-          )}
-        >
-          {title}
+      <div className="zt:flex zt:flex-col zt:gap-2">
+        <div>
+          <div
+            className={cn(
+              "zt:font-medium",
+              onDismiss && "zt:pe-6",
+              tone === "warning" && "zt:text-warning",
+            )}
+          >
+            {title}
+          </div>
+          {children}
         </div>
-        {children}
+        {action && <div className="zt:flex zt:justify-end">{action}</div>}
       </div>
-      {action && <div className="zt:flex zt:justify-end">{action}</div>}
       {onDismiss && (
         <IconButton
           className={cn("zt:absolute zt:end-2 zt:top-2", compactIconButton)}
@@ -585,6 +592,6 @@ function Banner({
           {...tooltipAttrs(m.references_engine_hint_dismiss())}
         />
       )}
-    </div>
+    </Notice>
   );
 }

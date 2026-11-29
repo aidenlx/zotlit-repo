@@ -166,8 +166,9 @@ export function VaultCellContent({ value }: { value: VaultValue }) {
   );
 }
 
-const REST =
-  "zt:flex zt:h-(--bases-table-row-height) zt:w-0 zt:min-w-full zt:items-center zt:overflow-hidden zt:whitespace-nowrap";
+const REST = cn(
+  "zt:flex zt:h-(--bases-table-row-height) zt:w-0 zt:min-w-full zt:items-center zt:overflow-hidden zt:whitespace-nowrap",
+);
 
 function VaultPreview({
   props: { notes, itemKey, host },

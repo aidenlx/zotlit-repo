@@ -6,6 +6,7 @@ import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
+  pluginCodeSettings,
   pluginTestImports,
   runtimeImports,
   withPatterns,
@@ -70,6 +71,7 @@ const SERVICES = [
 
 export default defineConfig({
   extends: [baseConfig],
+  settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [

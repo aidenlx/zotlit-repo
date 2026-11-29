@@ -80,6 +80,20 @@
   --shadow-sm: var(--shadow-xs);
   --shadow-md: var(--shadow-s);
   --shadow-lg: var(--shadow-l);
+  --shadow-outline: 0 0 0 var(--border-width) var(--background-modifier-border);
+  --shadow-outline-hover: 0 0 0 var(--border-width)
+    var(--background-modifier-border-hover);
+  --shadow-outline-error: 0 0 0 var(--border-width)
+    var(--background-modifier-error);
+  --shadow-focus: 0 0 0 var(--input-border-width-focus)
+    var(--background-modifier-border-focus);
+  --shadow-focus-inset: inset 0 0 0 var(--input-border-width-focus)
+    var(--background-modifier-border-focus);
+
+  --font-weight-normal: var(--font-normal);
+  --font-weight-medium: var(--font-medium);
+  --font-weight-semibold: var(--font-semibold);
+  --font-weight-bold: var(--font-bold);
 
   --cursor-clickable: var(--cursor);
   --cursor-link: var(--cursor-link);

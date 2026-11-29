@@ -5,6 +5,7 @@ import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
+  pluginCodeSettings,
   pluginTestImports,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
@@ -13,6 +14,7 @@ const SERVICES = ["src/*/release/**"];
 
 export default defineConfig({
   extends: [baseConfig],
+  settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [

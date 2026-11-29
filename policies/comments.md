@@ -23,7 +23,7 @@ Use an ADR for an intentional constraint or trade-off. Use an issue when the imp
 
 ## Run the ratchet
 
-The repository lint runs `pnpm comments check` and rejects new or edited comments in JavaScript, TypeScript, CSS, YAML, JSON, JSONC, and JSONL, including JSDoc and tool directives. The parser distinguishes comments from strings and YAML block scalars. Review embedded scripts and other formats with the syntax rules of their language. The [check source](../packages/config/no-comments.ts) lists generated and upstream paths it excludes.
+The repository lint runs `pnpm comments check` and rejects new or edited comments in JavaScript, TypeScript, CSS, YAML, JSON, JSONC, and JSONL, including JSDoc and tool directives. The parser distinguishes comments from strings and YAML block scalars. Review embedded scripts and other formats with the syntax rules of their language. The [check source](../packages/config/no-comments.ts) lists generated and upstream paths it excludes. A new DOM test takes its environment from its name: `*.dom.test.ts(x)` runs in the `dom` project of the package's Vitest config, as in [`packages/obsidian-kit/vitest.config.ts`](../packages/obsidian-kit/vitest.config.ts).
 
 The [baseline](../packages/config/comment-baseline.json) allows existing comments by file, comment text with normalized line endings, and occurrence count. It carries both unreviewed comments and comments retained for a specific requirement. Prune it after each batch to retire the deleted comments.
 

@@ -105,7 +105,7 @@ function ChangelogIndex() {
         <h1 className="mb-2.5 text-4xl font-medium">
           {m.docs_nav_changelog()}
         </h1>
-        <p className="mb-6 max-w-[60ch] text-[16.5px] text-fd-muted-foreground italic">
+        <p className="mb-6 max-w-[60ch] text-reading text-fd-muted-foreground italic">
           {m.docs_changelog_intro()}
         </p>
       </header>
@@ -121,12 +121,12 @@ function ChangelogIndex() {
               className="grid grid-cols-1 gap-2 border-b border-fd-border/60 py-6 last:border-b-0 md:grid-cols-[190px_1fr] md:gap-6.5"
             >
               <div className="text-left md:text-right">
-                <time className="mb-2 block font-mono text-xs font-medium tracking-widest text-fd-muted-foreground uppercase">
+                <time className="mb-2 block label-voice text-xs font-medium text-fd-muted-foreground">
                   {formatReleaseDate(release.date, { locale: getLocale() })}
                 </time>
                 <span
                   className={cn(
-                    "inline-block border px-2.5 py-0.5 font-mono text-xs tracking-[0.04em] text-fd-primary",
+                    "inline-block border px-2.5 py-0.5 font-mono text-xs tracking-wide text-fd-primary",
                     i === 0 ? "border-fd-primary" : "border-fd-border",
                   )}
                 >
@@ -149,7 +149,7 @@ function ChangelogIndex() {
                 <div
                   className={cn(
                     changelogProseRoles,
-                    "mt-2.5 prose-h2:mt-6 prose-h2:mb-2.5 prose-h2:text-xs prose-h2:tracking-[0.16em] prose-h2:before:mr-2 prose-h2:before:h-3 prose-h3:mt-4 prose-h3:mb-1 prose-h3:text-base prose-p:my-1 prose-ol:my-1 prose-ul:my-1 prose-li:my-0.5 prose-li:leading-[1.55]",
+                    "mt-2.5 prose-h2:mt-6 prose-h2:mb-2.5 prose-h2:text-xs prose-h2:tracking-label prose-h2:before:mr-2 prose-h2:before:h-3 prose-h3:mt-4 prose-h3:mb-1 prose-h3:text-base prose-p:my-1 prose-ol:my-1 prose-ul:my-1 prose-li:my-0.5 prose-li:leading-reading",
                   )}
                 >
                   <ReleaseBody Body={Body} version={release.version} />

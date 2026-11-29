@@ -22,7 +22,7 @@ export type AnnotationPopoverContentProps =
       excerpt: ExcerptDisplayDemand | null;
     };
 
-const blockClass = "zt:flex zt:flex-col zt:gap-2 zt:px-3 zt:py-2";
+const blockClass = cn("zt:flex zt:flex-col zt:gap-2 zt:px-3 zt:py-2");
 
 export function AnnotationPopoverContent(props: AnnotationPopoverContentProps) {
   if (props.kind === "unavailable") {

@@ -21,10 +21,7 @@ import { layoutOf, layoutsFor } from "./layouts.ts";
 import { useQueryViewState } from "./model.ts";
 import type { QueryView } from "./view.tsx";
 
-import {
-  ToolbarButtonContent,
-  toolbarButtonClass,
-} from "#obsidian/query-view/toolbar-button.tsx";
+import { ToolbarButtonContent } from "#obsidian/query-view/toolbar-button.tsx";
 
 const VIEW_ROW_DRAG_TYPE = "application/x-zotlit-query-view";
 
@@ -109,7 +106,8 @@ function LayoutSwitch({ view }: { view: QueryView }) {
       }}
     >
       <Chooser.Trigger
-        className={cn(toolbarButtonClass, "zt:shrink zt:text-foreground")}
+        look="toolbar-current"
+        className="zt:shrink"
         aria-label={m.query_view_layout()}
         data-query-view-menu=""
       >
@@ -130,7 +128,7 @@ function LayoutSwitch({ view }: { view: QueryView }) {
                 layoutsFor(current).find((layout) => layout.type === row.value)
                   ?.icon
               }
-              className="zt:data-selected:[font-weight:var(--font-medium)]"
+              emphasizeSelected
               data-query-view-layout-option={row.value}
             >
               {row.label}
@@ -150,7 +148,8 @@ function ViewMenuTrigger({ view }: { view: QueryView }) {
   if (!shown) return null;
   return (
     <Chooser.Trigger
-      className={cn(toolbarButtonClass, "zt:shrink zt:text-foreground")}
+      look="toolbar-current"
+      className="zt:shrink"
       aria-label={m.query_view_views()}
       data-query-view-menu=""
       onContextMenu={(event) => {
@@ -224,7 +223,7 @@ function ViewList({ view }: { view: QueryView }) {
             key={row.value}
             value={row.value}
             icon={layoutOf(views[index]!)?.icon ?? "table"}
-            className="zt:data-selected:[font-weight:var(--font-medium)]"
+            emphasizeSelected
             end={
               <button
                 type="button"

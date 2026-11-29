@@ -42,7 +42,12 @@ import { copiedText } from "#obsidian/annot-view/copied-text.ts";
 import { commentFrameClass } from "#obsidian/annot-view/editor-sheet.ts";
 import "./style.css";
 
-const ROW_CLASSES = ["zt:flex", "zt:items-center", "zt:gap-0.5", "zt:p-1"];
+const ROW_CLASSES = [
+  cn("zt:flex"),
+  cn("zt:items-center"),
+  cn("zt:gap-0.5"),
+  cn("zt:p-1"),
+];
 
 export type MarkPopupVerbId = "color" | "tags" | "copy" | "delete" | "reveal";
 
@@ -178,7 +183,7 @@ export function MarkPopupVerbs({
   );
 }
 
-const TINTED = "zt:[&_svg]:text-(--zt-verb-color)";
+const TINTED = cn("zt:[&_svg]:text-(--zt-verb-color)");
 
 export interface MarkPopupControlProps {
   id: string;

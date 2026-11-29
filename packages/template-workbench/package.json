@@ -51,6 +51,7 @@
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "arkregex": "catalog:",
+    "class-variance-authority": "catalog:",
     "diff": "catalog:",
     "effect": "catalog:",
     "jsonc-parser": "^3.3.1",

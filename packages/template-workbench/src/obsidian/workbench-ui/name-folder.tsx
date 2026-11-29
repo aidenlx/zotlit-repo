@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 
 import { citationStyleLabel } from "@zotlit/citations/core/pandoc/citation-style.ts";
+import { Field } from "@zotlit/obsidian-kit/components/field.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { Toggle } from "@zotlit/obsidian-kit/components/obsidian/toggle.tsx";
@@ -31,14 +32,17 @@ const nameFolderPathRow = cn(
   "zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5",
   "zt:py-2",
 );
-const nameFolderBindingLabel = "zt:font-medium";
+const nameFolderBindingLabel = cn("zt:font-medium");
 const nameFolderFilenameEditor = editorBox;
-const nameFolderHelp =
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty";
-const nameFolderMuted =
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty";
-const nameFolderSecondary =
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty";
+const nameFolderHelp = cn(
+  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
+);
+const nameFolderMuted = cn(
+  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
+);
+const nameFolderSecondary = cn(
+  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
+);
 const nameFolderIdentityFields = cn(
   "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
   "zt:pt-3",
@@ -47,8 +51,8 @@ const nameFolderAdvancedFields = cn(
   "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
   "zt:gap-6 zt:pt-3",
 );
-const nameFolderFields = "zt:flex zt:min-w-0 zt:flex-col zt:gap-3";
-const nameFolderReadonlyInput = "zt:w-full zt:min-w-0";
+const nameFolderFields = cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-3");
+const nameFolderReadonlyInput = cn("zt:w-full zt:min-w-0");
 const nameFolderConfirmation = cn(
   "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
   "zt:rounded-md zt:bg-card zt:p-3",
@@ -403,14 +407,17 @@ export function NameFolderPane({
               data-part="identity-fields"
               className={nameFolderIdentityFields}
             >
-              <Field label={m.workbench_name_field_name()}>
+              <Field data-part="field" label={m.workbench_name_field_name()}>
                 <TextValue
                   field="name"
                   value={manifest.name}
                   onCommit={(value) => write("name", value)}
                 />
               </Field>
-              <Field label={m.workbench_name_field_description()}>
+              <Field
+                data-part="field"
+                label={m.workbench_name_field_description()}
+              >
                 <TextValue
                   field="description"
                   value={manifest.description ?? ""}
@@ -418,14 +425,14 @@ export function NameFolderPane({
                   onCommit={(value) => write("description", value)}
                 />
               </Field>
-              <Field label={m.workbench_name_field_version()}>
+              <Field data-part="field" label={m.workbench_name_field_version()}>
                 <TextValue
                   field="version"
                   value={manifest.version}
                   onCommit={(value) => write("version", value)}
                 />
               </Field>
-              <Field label={m.workbench_name_field_author()}>
+              <Field data-part="field" label={m.workbench_name_field_author()}>
                 <TextValue
                   field="author"
                   value={manifest.author ?? ""}
@@ -456,7 +463,7 @@ export function NameFolderPane({
                 <LanguageGroup language={manifest.language} onWrite={write} />
 
                 <div data-part="fields" className={nameFolderFields}>
-                  <Field label={m.workbench_name_field_id()}>
+                  <Field data-part="field" label={m.workbench_name_field_id()}>
                     <input
                       type="text"
                       readOnly
@@ -468,7 +475,10 @@ export function NameFolderPane({
                   <p data-part="help" className={nameFolderHelp}>
                     {m.workbench_name_id_note()}
                   </p>
-                  <Field label={m.workbench_name_field_contract()}>
+                  <Field
+                    data-part="field"
+                    label={m.workbench_name_field_contract()}
+                  >
                     <input
                       type="text"
                       readOnly
@@ -477,7 +487,10 @@ export function NameFolderPane({
                       className={nameFolderReadonlyInput}
                     />
                   </Field>
-                  <Field label={m.workbench_name_field_min_app_version()}>
+                  <Field
+                    data-part="field"
+                    label={m.workbench_name_field_min_app_version()}
+                  >
                     <input
                       type="text"
                       readOnly
@@ -491,7 +504,10 @@ export function NameFolderPane({
                   </p>
                 </div>
                 <div data-part="fields" className={nameFolderFields}>
-                  <Field label={m.workbench_name_field_sample_item_type()}>
+                  <Field
+                    data-part="field"
+                    label={m.workbench_name_field_sample_item_type()}
+                  >
                     <TextValue
                       field="sampleItemType"
                       value={manifest.sampleItemType ?? ""}
@@ -530,11 +546,7 @@ function Group({
       data-part="group"
       className="zt:flex zt:min-w-0 zt:flex-col zt:gap-3"
     >
-      <h3
-        id={headingId}
-        data-part="heading"
-        className="zt-template-workbench-heading"
-      >
+      <h3 id={headingId} data-part="heading">
         {heading}
       </h3>
       {lede && (
@@ -544,18 +556,6 @@ function Group({
       )}
       {children}
     </section>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label
-      data-part="field"
-      className="zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5"
-    >
-      {label}
-      {children}
-    </label>
   );
 }
 
@@ -704,7 +704,7 @@ function BindingRow({
           <button
             type="button"
             data-part="reset-button"
-            className={iconButton({ className: "zt:ms-auto" })}
+            className={cn(iconButton(), "zt:ms-auto")}
             disabled={readOnly}
             {...tooltipAttrs(m.workbench_name_use_default())}
             onClick={() => onWrite(undefined)}
@@ -808,7 +808,7 @@ function LanguageGroup({
       heading={m.workbench_name_language_heading()}
       lede={m.workbench_name_language_lede()}
     >
-      <Field label={m.workbench_name_language_heading()}>
+      <Field data-part="field" label={m.workbench_name_language_heading()}>
         <WorkbenchSelect
           disabled={readOnly}
           id={fieldId(prefix, "language")}

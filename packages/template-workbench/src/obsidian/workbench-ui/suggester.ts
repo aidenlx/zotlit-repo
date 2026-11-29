@@ -9,6 +9,7 @@ import {
 } from "obsidian";
 
 import { awaitModal, openModalIn } from "@zotlit/obsidian-kit/effect-modal.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
@@ -139,18 +140,20 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
         option.icon,
       );
     const content = el.createDiv({
-      cls: "suggestion-content zt:min-w-0 zt:gap-0.5",
+      cls: cn("suggestion-content zt:min-w-0 zt:gap-0.5"),
     });
     renderMatches(
       content.createDiv({
-        cls: "suggestion-title zt:truncate zt:text-sm zt:leading-tight zt:font-medium",
+        cls: cn(
+          "suggestion-title zt:truncate zt:text-sm zt:leading-tight zt:font-medium",
+        ),
       }),
       option.label,
       this.#search(option.label)?.matches ?? null,
     );
     if (option.hint || option.group) {
       const note = content.createDiv({
-        cls: "suggestion-note zt:leading-tight",
+        cls: cn("suggestion-note zt:leading-tight"),
       });
       if (option.hint)
         renderMatches(
@@ -159,10 +162,14 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
           this.#search(option.hint)?.matches ?? null,
         );
       if (option.group)
-        appendInlineFlair(note, option.group, option.hint ? "zt:ms-1.5" : "");
+        appendInlineFlair(
+          note,
+          option.group,
+          option.hint ? cn("zt:ms-1.5") : "",
+        );
     }
     for (const match of el.querySelectorAll(".suggestion-highlight")) {
-      match.classList.add("zt:text-accent-foreground");
+      match.classList.add(cn("zt:text-accent-foreground"));
     }
     if (option.id === this.#request.selected) {
       el.setAttribute("aria-current", "true");

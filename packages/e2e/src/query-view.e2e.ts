@@ -1533,7 +1533,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   ),
                 ].some(shown),
                 clipped: [
-                  ...view.querySelectorAll<HTMLElement>(".annots-container"),
+                  ...view.querySelectorAll<HTMLElement>(
+                    "[data-annot-view-list]",
+                  ),
                 ].some((list) => list.scrollHeight > list.clientHeight + 1),
                 blank:
                   view.offsetHeight -

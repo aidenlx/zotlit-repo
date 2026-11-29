@@ -8,6 +8,7 @@ import {
   menuSections,
   raiseMenu,
 } from "@zotlit/obsidian-kit/menu-events.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
@@ -75,9 +76,9 @@ export interface CitationNavigation extends CitationHover {
 export type CitationClickAffordance = "open" | "edit" | "none";
 
 const CLICK_CURSOR_CLASSES = [
-  "zt:data-[zt-click=open]:cursor-link",
-  "zt:data-[zt-click=edit]:cursor-text",
-  "zt:data-[zt-click=none]:cursor-text",
+  cn("zt:data-[zt-click=open]:cursor-link"),
+  cn("zt:data-[zt-click=edit]:cursor-text"),
+  cn("zt:data-[zt-click=none]:cursor-text"),
 ];
 
 export function markCitationClick(

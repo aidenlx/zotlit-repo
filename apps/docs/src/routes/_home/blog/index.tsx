@@ -47,7 +47,7 @@ function BlogIndex() {
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col px-6 font-serif">
       <header className="pt-14 pb-2">
         <h1 className="mb-2.5 text-4xl font-medium">{m.docs_nav_blog()}</h1>
-        <p className="mb-6 max-w-[60ch] text-[16.5px] text-fd-muted-foreground italic">
+        <p className="mb-6 max-w-[60ch] text-reading text-fd-muted-foreground italic">
           {m.docs_blog_intro()}
         </p>
       </header>
@@ -59,10 +59,10 @@ function BlogIndex() {
             className="grid grid-cols-1 gap-2 border-b border-fd-border/60 py-6 last:border-b-0 md:grid-cols-[190px_1fr] md:gap-6.5"
           >
             <div className="text-left md:text-right">
-              <time className="block font-mono text-xs font-medium tracking-widest text-fd-muted-foreground uppercase zh:tracking-normal">
+              <time className="block label-voice text-xs font-medium text-fd-muted-foreground">
                 {formatReleaseDate(post.date, { locale: getLocale() })}
               </time>
-              <p className="text-[14.5px] text-fd-muted-foreground italic">
+              <p className="text-meta text-fd-muted-foreground italic">
                 {m.docs_blog_author({ author: post.author })}
               </p>
             </div>
@@ -85,7 +85,7 @@ function BlogIndex() {
                 <Link
                   to="/blog/$slug"
                   params={{ slug: post.slug }}
-                  className="font-mono text-xs font-semibold tracking-[0.12em] text-fd-primary uppercase hover:underline"
+                  className="label-voice text-xs font-semibold text-fd-primary hover:underline"
                 >
                   {m.docs_blog_read_post()}
                 </Link>

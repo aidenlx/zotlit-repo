@@ -33,13 +33,6 @@
   --pill-background-hover: var(--tag-background-hover);
   --pill-border-color: var(--tag-border-color);
 }
-.view-content.suggestion-item.zt-template-workbench-suggestion {
-  min-height: var(--size-4-6);
-  margin-bottom: 0;
-  padding: var(--size-4-1) var(--size-4-2);
-  font-size: var(--font-ui-small);
-  line-height: var(--line-height-tight);
-}
 .view-content.zt-template-workbench
   .cm-editor.zt-template-workbench-code
   .cm-scroller {
@@ -220,14 +213,6 @@
   > *
   > :last-child {
   margin-bottom: 0;
-}
-
-.view-content.zt-template-workbench-heading {
-  margin: 0;
-  font-family: var(--font-interface);
-  font-size: var(--font-ui-medium);
-  font-weight: var(--font-semibold);
-  line-height: 1.4;
 }
 
 .view-content.zt-template-workbench [data-part="row-toggle"] {

@@ -132,7 +132,7 @@ function renderFlow(nodes: Inlines, context: Context): ReactNode[] {
           break;
         case "SmallCaps":
           add(
-            <span key={key++} className="zt:[font-variant:small-caps]">
+            <span key={key++} className="zt-citations-small-caps">
               {renderFlow(inline.c, context)}
             </span>,
           );

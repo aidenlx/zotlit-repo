@@ -13,6 +13,7 @@ import {
   pageLocator,
 } from "@zotlit/annotations/desktop/annot-view/excerpt-parts.tsx";
 import type { CommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { CurrentAnswer } from "@zotlit/plugin-services/obsidian/item-lookup/current-answer.ts";
@@ -169,19 +170,21 @@ export function renderAnnotationHit(
   el: HTMLElement,
   renderComment: CommentRenderer,
 ): () => void {
-  el.addClass("zt:flex", "zt:gap-2");
+  el.addClass(cn("zt:flex"), cn("zt:gap-2"));
   const swatch = el.createDiv({
-    cls: "zt:mt-1 zt:w-1 zt:shrink-0 zt:self-stretch zt:rounded-sm zt:bg-(--zt-annot-color)",
+    cls: cn(
+      "zt:mt-1 zt:w-1 zt:shrink-0 zt:self-stretch zt:rounded-sm zt:bg-(--zt-annot-color)",
+    ),
   });
   if (hit.color) swatch.style.setProperty("--zt-annot-color", hit.color);
-  const body = el.createDiv({ cls: "zt:min-w-0 zt:flex-1" });
-  if (hit.text) appendExcerptText(body, hit.text, "zt:m-0 zt:line-clamp-3");
+  const body = el.createDiv({ cls: cn("zt:min-w-0 zt:flex-1") });
+  if (hit.text) appendExcerptText(body, hit.text, cn("zt:m-0 zt:line-clamp-3"));
   const cleanup = hit.comment
     ? renderComment(
         body.createDiv({
           cls: hit.text
-            ? "zt:line-clamp-2 zt:text-sm zt:text-muted-foreground"
-            : "zt:line-clamp-3",
+            ? cn("zt:line-clamp-2 zt:text-sm zt:text-muted-foreground")
+            : cn("zt:line-clamp-3"),
         }),
         hit.comment,
       )
@@ -198,7 +201,7 @@ export function renderAnnotationHit(
   ].filter((part): part is string => !!part);
   if (meta.length > 0)
     body.createDiv({
-      cls: "zt:truncate zt:text-xs zt:text-faint",
+      cls: cn("zt:truncate zt:text-xs zt:text-faint"),
       text: meta.join(" · "),
     });
   return cleanup;

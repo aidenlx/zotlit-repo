@@ -1,9 +1,10 @@
 import type { CapabilityAffordance } from "#obsidian/annotation-repository/capability-copy.ts";
 import { setIcon } from "obsidian";
 
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 
-const LAYOUT_CLASSES = ["zt:flex", "zt:items-center", "zt:gap-1"];
+const LAYOUT_CLASSES = [cn("zt:flex"), cn("zt:items-center"), cn("zt:gap-1")];
 
 const EDIT_GESTURE_KEYS = new Set([
   "h",
@@ -35,7 +36,7 @@ export function renderCapabilityAffordance(
       cls: [
         themeHook.pdfCapability,
         ...LAYOUT_CLASSES,
-        "zt:text-muted-foreground",
+        cn("zt:text-muted-foreground"),
       ],
       attr: { role: "status" },
     });
@@ -53,14 +54,14 @@ export function renderCapabilityAffordance(
       .forEach((child) => child.remove());
     setIcon(node, icon);
   }
-  if (spinning) node.querySelector("svg")?.classList.add("zt:animate-spin");
+  if (spinning) node.querySelector("svg")?.classList.add(cn("zt:animate-spin"));
   node.createSpan({
     text: label,
     attr: { "data-zt-capability-label": "" },
   });
   if (countdown !== null) {
     node.createSpan({
-      cls: "zt:text-xs zt:tabular-nums",
+      cls: cn("zt:text-xs zt:tabular-nums"),
       text: String(countdown),
       attr: { "data-zt-capability-countdown": "" },
     });

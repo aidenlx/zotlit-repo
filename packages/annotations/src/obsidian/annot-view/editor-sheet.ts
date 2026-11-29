@@ -1,7 +1,7 @@
 import type { App } from "obsidian";
 import { setIcon } from "obsidian";
 
-import { claimClick } from "@zotlit/obsidian-kit/utils.ts";
+import { claimClick, cn } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -19,21 +19,25 @@ import { tagChipVariants } from "#core/annot-view/tag-chip.ts";
 
 export type EditorSurface = "card" | "excerpt" | "popup";
 
-const FIELD =
-  "zt-annot-comment-editor zt:relative zt:bg-(--background-modifier-hover) zt:text-foreground zt:before:pointer-events-none zt:before:absolute zt:before:inset-y-1 zt:before:start-0 zt:before:w-px zt:before:bg-(--interactive-accent)";
+const FIELD = cn(
+  "zt-annot-comment-editor zt:relative zt:bg-(--background-modifier-hover) zt:text-foreground zt:before:pointer-events-none zt:before:absolute zt:before:inset-y-1 zt:before:start-0 zt:before:w-px zt:before:bg-(--interactive-accent)",
+);
 
-const FIELD_ENTER =
-  "zt:motion-safe:transition-[background-color] zt:motion-safe:duration-150 zt:starting:bg-transparent";
+const FIELD_ENTER = cn(
+  "zt:motion-safe:transition-[background-color] zt:motion-safe:duration-150 zt:starting:bg-transparent",
+);
 
-const EDITABLE =
-  "zt:cursor-text zt:hover:bg-(--background-modifier-hover) zt:motion-safe:transition-[background-color] zt:motion-safe:duration-150";
+const EDITABLE = cn(
+  "zt:cursor-text zt:hover:bg-(--background-modifier-hover) zt:motion-safe:transition-[background-color] zt:motion-safe:duration-150",
+);
 
-const POPUP_TEXT = "zt:px-1.5 zt:py-1 zt:text-sm";
+const POPUP_TEXT = cn("zt:px-1.5 zt:py-1 zt:text-sm");
 
-const CARD_BOX =
-  "zt:-mx-1.5 zt:-my-1 zt:rounded-(--input-radius) zt:px-1.5 zt:py-1";
+const CARD_BOX = cn(
+  "zt:-mx-1.5 zt:-my-1 zt:rounded-(--input-radius) zt:px-1.5 zt:py-1",
+);
 
-const POPUP_WIDTH = "zt:w-0 zt:min-w-[max(100%,12em)]";
+const POPUP_WIDTH = cn("zt:w-0 zt:min-w-[max(100%,12em)]");
 
 const SURFACE: Record<
   EditorSurface,
@@ -49,26 +53,26 @@ const SURFACE: Record<
   card: {
     sheet: "",
     inset: "",
-    field: `${CARD_BOX} zt:text-xs ${FIELD_ENTER}`,
-    view: `${CARD_BOX} zt:text-xs`,
+    field: cn(CARD_BOX, "zt:text-xs", FIELD_ENTER),
+    view: cn(CARD_BOX, "zt:text-xs"),
     viewFrame: "",
-    panel: "zt:-mx-3 zt:px-3 zt:py-1.5",
+    panel: cn("zt:-mx-3 zt:px-3 zt:py-1.5"),
   },
   excerpt: {
     sheet: "",
     inset: "",
-    field: `${CARD_BOX} zt:text-xs ${FIELD_ENTER}`,
-    view: `${CARD_BOX} zt:text-xs`,
+    field: cn(CARD_BOX, "zt:text-xs", FIELD_ENTER),
+    view: cn(CARD_BOX, "zt:text-xs"),
     viewFrame: "",
-    panel: "zt:-ms-2 zt:-me-3 zt:ps-2 zt:pe-3 zt:py-1.5",
+    panel: cn("zt:-ms-2 zt:-me-3 zt:ps-2 zt:pe-3 zt:py-1.5"),
   },
   popup: {
     sheet: themeHook.pdfCommentSheet,
-    inset: "zt:px-1.5 zt:pb-1.5",
-    field: `zt:rounded-(--radius-s) ${POPUP_TEXT} ${FIELD_ENTER}`,
-    view: `zt:rounded-(--radius-s) ${POPUP_TEXT}`,
+    inset: cn("zt:px-1.5 zt:pb-1.5"),
+    field: cn("zt:rounded-(--radius-s)", POPUP_TEXT, FIELD_ENTER),
+    view: cn("zt:rounded-(--radius-s)", POPUP_TEXT),
     viewFrame: POPUP_WIDTH,
-    panel: `${POPUP_WIDTH} zt:rounded-(--radius-s) zt:px-2 zt:py-1.5`,
+    panel: cn(POPUP_WIDTH, "zt:rounded-(--radius-s) zt:px-2 zt:py-1.5"),
   },
 };
 
@@ -76,7 +80,11 @@ export function commentViewClass(
   surface: EditorSurface,
   editable = false,
 ): string {
-  return `markdown-rendered zt-annot-comment zt:overflow-x-auto zt:break-words zt:text-foreground zt:select-text ${SURFACE[surface].view}${editable ? ` ${EDITABLE}` : ""}`;
+  return cn(
+    "markdown-rendered zt-annot-comment zt:overflow-x-auto zt:break-words zt:text-foreground zt:select-text",
+    SURFACE[surface].view,
+    editable ? ` ${EDITABLE}` : "",
+  );
 }
 
 export function commentFrameClass(surface: EditorSurface): string {
@@ -153,10 +161,12 @@ export function renderEditorSheet(
   sheet.addClasses(`${look.sheet} ${look.inset}`.split(" ").filter(Boolean));
   const frame = sheet.createDiv({ cls: `${FIELD} ${look.field}` });
   const footer = sheet.createDiv({
-    cls: "zt:flex zt:flex-wrap zt:items-center zt:gap-2",
+    cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-2"),
   });
   const hint = footer.createSpan({
-    cls: "zt:min-w-0 zt:grow zt:basis-[12em] zt:empty:basis-0 zt:text-xs zt:text-pretty zt:text-muted-foreground",
+    cls: cn(
+      "zt:min-w-0 zt:grow zt:basis-[12em] zt:empty:basis-0 zt:text-xs zt:text-pretty zt:text-muted-foreground",
+    ),
     attr: { role: "status" },
   });
   const save = footer.createEl("button", {
@@ -198,7 +208,7 @@ export function renderEditorSheet(
     save.toggle(saves);
     save.disabled = next.saveDisabled;
     footer.toggleClass(
-      "zt:mt-1.5",
+      cn("zt:mt-1.5"),
       Boolean(next.hint) || saves || commit !== undefined,
     );
   };
@@ -259,13 +269,13 @@ function panel(
   const look = SURFACE[surface];
   parent.addClasses(look.inset.split(" ").filter(Boolean));
   const box = parent.createDiv({
-    cls: `${hook} zt:flex zt:flex-col zt:gap-1 zt:bg-popover ${look.panel}`,
+    cls: cn(hook, "zt:flex zt:flex-col zt:gap-1 zt:bg-popover", look.panel),
   });
   const head = box.createDiv({
-    cls: "zt:flex zt:items-center zt:gap-1 zt:font-medium",
+    cls: cn("zt:flex zt:items-center zt:gap-1 zt:font-medium"),
   });
   const glyph = head.createSpan({
-    cls: "zt:flex zt:[--icon-size:14px]",
+    cls: cn("zt:flex zt:[--icon-size:14px]"),
   });
   setIcon(glyph, icon);
   head.createSpan({ text: title });
@@ -282,7 +292,7 @@ function buttons(
     run: () => void;
   }[],
 ): void {
-  const row = box.createDiv({ cls: `zt:flex zt:flex-wrap zt:gap-2 ${cls}` });
+  const row = box.createDiv({ cls: cn("zt:flex zt:flex-wrap zt:gap-2", cls) });
   for (const { label, primary, enabled, run } of list) {
     const button = row.createEl("button", {
       text: label,
@@ -330,7 +340,11 @@ export function renderHeldDraftPanel(
     title: held.title,
   });
   const text = box.createDiv({
-    cls: `zt:break-words zt:whitespace-pre-wrap zt:select-text${entry ? " zt:-mx-1 zt:rounded-(--radius-s) zt:px-1" : ""}${entry && !entry.disabled && !entry.blocked ? ` ${EDITABLE}` : ""}`,
+    cls: cn(
+      "zt:break-words zt:whitespace-pre-wrap zt:select-text",
+      entry ? " zt:-mx-1 zt:rounded-(--radius-s) zt:px-1" : "",
+      entry && !entry.disabled && !entry.blocked ? ` ${EDITABLE}` : "",
+    ),
     text: held.text,
   });
   if (entry) {
@@ -360,18 +374,20 @@ export function renderHeldTagsPanel(
     icon: "tags",
     title: m.annot_view_tags_draft(),
   });
-  const chips = box.createDiv({ cls: "zt:flex zt:flex-wrap zt:gap-1" });
+  const chips = box.createDiv({ cls: cn("zt:flex zt:flex-wrap zt:gap-1") });
   for (const name of held.names) {
     chips
       .createSpan({
-        cls: tagChipVariants({
-          state: "resting",
-          density: "dense",
-          truncate: true,
-          class: "zt:cursor-[inherit]",
-        }),
+        cls: cn(
+          tagChipVariants({
+            state: "resting",
+            density: "dense",
+            truncate: true,
+          }),
+          "zt:cursor-[inherit]",
+        ),
       })
-      .createSpan({ cls: "zt:block zt:truncate", text: name });
+      .createSpan({ cls: cn("zt:block zt:truncate"), text: name });
   }
   heldReasonAndVerbs(box, held, actions);
 }
@@ -383,14 +399,14 @@ function heldReasonAndVerbs(
 ): void {
   if (held.reason !== null) {
     box.createDiv({
-      cls: "zt:leading-normal zt:text-pretty zt:text-muted-foreground",
+      cls: cn("zt:leading-normal zt:text-pretty zt:text-muted-foreground"),
       attr: { role: "status" },
       text: held.reason,
     });
   }
   buttons(
     box,
-    "zt:mt-1",
+    cn("zt:mt-1"),
     held.actions.map((action) => ({
       ...action,
       run: () => actions[HELD_DRAFT_VERB[action.kind]](),
@@ -418,19 +434,22 @@ export function renderConflictPanel(
     title: conflict.title,
   });
   if (conflict.prompt !== null) {
-    box.createDiv({ cls: "zt:text-muted-foreground", text: conflict.prompt });
+    box.createDiv({
+      cls: cn("zt:text-muted-foreground"),
+      text: conflict.prompt,
+    });
   }
   for (const { label, value } of conflict.values) {
-    const line = box.createDiv({ cls: "zt:flex zt:gap-1" });
+    const line = box.createDiv({ cls: cn("zt:flex zt:gap-1") });
     line.createSpan({
-      cls: "zt:shrink-0 zt:text-muted-foreground",
+      cls: cn("zt:shrink-0 zt:text-muted-foreground"),
       text: label,
     });
-    line.createSpan({ cls: "zt:min-w-0 zt:break-words", text: value });
+    line.createSpan({ cls: cn("zt:min-w-0 zt:break-words"), text: value });
   }
   buttons(
     box,
-    "zt:mt-2",
+    cn("zt:mt-2"),
     conflict.actions.map(({ kind, label }) => ({
       label,
       primary: false,

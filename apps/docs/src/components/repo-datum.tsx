@@ -51,12 +51,12 @@ export function RepoDatum({
       target="_blank"
       rel="noreferrer noopener"
       className={cn(
-        "group inline-flex items-center gap-2.5 border-l-2 border-fd-primary py-[3px] pl-3 no-underline",
+        "group inline-flex items-center gap-2.5 border-l-2 border-fd-primary py-0.75 pl-3 no-underline",
         className,
       )}
     >
       <GithubMark className="size-[15px] shrink-0 text-fd-primary" />
-      <span className="font-mono text-[13px] tracking-[0.01em] text-fd-muted-foreground tabular-nums transition-colors group-hover:text-fd-foreground">
+      <span className="font-mono text-label-lg text-fd-muted-foreground tabular-nums transition-colors group-hover:text-fd-foreground">
         <span className="underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-fd-border">
           {gitConfig.user}/{gitConfig.repo}
         </span>

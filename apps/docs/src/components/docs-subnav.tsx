@@ -8,7 +8,7 @@ export function DocsSubnav(props: ComponentProps<"header">) {
     <Header
       {...props}
       className={cn(
-        "after:absolute after:inset-x-0 after:-bottom-1 after:border-b-[3px] after:border-fd-border after:content-['']",
+        "after:absolute after:inset-x-0 after:-bottom-1 after:border-b-3 after:border-fd-border after:content-['']",
         props.className,
       )}
     />

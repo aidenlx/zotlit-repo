@@ -33,7 +33,7 @@ import * as m from "@/paraglide/messages.js";
 export const navItemVariants = cva("[&_svg]:size-4", {
   variants: {
     variant: {
-      main: "inline-flex items-center gap-1 p-2 font-mono text-[0.8125rem] font-medium uppercase tracking-[0.11em] zh:tracking-normal text-fd-muted-foreground transition-colors hover:text-fd-accent-foreground data-[active=true]:text-fd-primary",
+      main: "inline-flex items-center gap-1 p-2 label-voice text-label-lg font-medium text-fd-muted-foreground transition-colors hover:text-fd-accent-foreground data-[active=true]:text-fd-primary",
       button: buttonVariants({
         color: "secondary",
         className: "gap-1.5",
@@ -165,7 +165,7 @@ export function Header({ ref, ...props }: ComponentProps<"header">) {
           className={cn(
             "sticky top-0 z-40 h-14",
             !open &&
-              "after:absolute after:inset-x-0 after:-bottom-1 after:border-b-[3px] after:border-fd-border after:content-['']",
+              "after:absolute after:inset-x-0 after:-bottom-1 after:border-b-3 after:border-fd-border after:content-['']",
             props.className,
           )}
         >

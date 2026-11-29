@@ -48,11 +48,12 @@ const triggerClass = cn(
   "zt:ps-(--size-4-2) zt:pe-(--size-2-3) zt:text-start zt:text-sm zt:leading-(--line-height-tight) zt:font-(--input-font-weight) zt:text-foreground",
   "zt:cursor-(--cursor) zt:rounded-(--input-radius) zt:bg-(--dropdown-background) zt:shadow-(--input-shadow) zt:[corner-shape:var(--corner-shape)]",
   "zt:not-aria-disabled:hover:bg-(--dropdown-background-hover) zt:not-aria-disabled:hover:shadow-(--input-shadow-hover) zt:data-open:bg-(--dropdown-background-hover)",
-  "zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)] zt:focus-visible:outline-none",
+  "zt:focus-visible:shadow-focus zt:focus-visible:outline-none",
 );
 
-const glyphClass =
-  "zt:flex zt:min-w-(--icon-s) zt:shrink-0 zt:items-center zt:text-(--icon-color) zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]";
+const glyphClass = cn(
+  "zt:flex zt:min-w-(--icon-s) zt:shrink-0 zt:items-center zt:text-(--icon-color) zt:[--icon-size:var(--icon-s)] zt:[--icon-stroke:var(--icon-s-stroke-width)]",
+);
 
 export function Select({
   value,

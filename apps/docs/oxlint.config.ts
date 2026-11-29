@@ -7,11 +7,40 @@ import baseConfig, {
   parentImportPattern,
   testBaselineOverrides,
 } from "@zotlit/config/oxlint";
+import { shadcnLintPlugin } from "@zotlit/config/oxlint-plugin-code";
+
+const drawings = [
+  "src/components/landing/replica/**",
+  "src/components/logo.tsx",
+  "src/lib/og-card.tsx",
+];
 
 export default defineConfig({
   extends: [baseConfig],
   plugins: [...(baseConfig.plugins ?? []), "nextjs"],
+  jsPlugins: [...(baseConfig.jsPlugins ?? []), shadcnLintPlugin],
+  settings: {
+    shadcn: {
+      themeImports: ["^fumadocs-ui/", "^shadcn/"],
+      note: "The tokens and rules are in apps/docs/DESIGN.md; the components are in apps/docs/registry.json.",
+    },
+  },
   rules: {
+    "shadcn/no-restyle": [
+      "error",
+      {
+        allow: ["layout"],
+        contracts: [{ pattern: "^TextLink$", allow: ["layout", "typography"] }],
+      },
+    ],
+    "shadcn/no-raw-colors": "error",
+    "shadcn/no-arbitrary-values": [
+      "error",
+      { allow: ["layout", "transition-*"] },
+    ],
+    "shadcn/no-inline-styles": "error",
+    "shadcn/no-unknown-classes": ["error", { allow: ["not-prose"] }],
+    "shadcn/require-static-classes": "error",
     "nextjs/google-font-display": "off",
     "nextjs/google-font-preconnect": "off",
     "nextjs/inline-script-id": "off",
@@ -43,6 +72,30 @@ export default defineConfig({
   },
   overrides: [
     nodeAllowed(["**/*"]),
+    {
+      files: ["src/components/ui/**"],
+      rules: {
+        "shadcn/no-restyle": "off",
+        "shadcn/no-arbitrary-values": "off",
+        "shadcn/require-static-classes": "off",
+      },
+    },
+    {
+      files: drawings,
+      rules: {
+        "shadcn/no-arbitrary-values": "off",
+        "shadcn/no-inline-styles": "off",
+        "shadcn/no-raw-colors": "off",
+      },
+    },
+    {
+      files: [
+        "src/layouts/**",
+        "src/components/banner.tsx",
+        "src/components/language-banner.tsx",
+      ],
+      rules: { "shadcn/no-inline-styles": "off" },
+    },
     ...testBaselineOverrides("apps/docs"),
     {
       files: ["src/**"],

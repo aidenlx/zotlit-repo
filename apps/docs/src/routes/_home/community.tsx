@@ -44,10 +44,10 @@ function Community() {
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 font-serif">
       <header className="max-w-2xl pt-16 pb-2">
-        <p className="mb-4 font-mono text-xs font-semibold tracking-[0.2em] text-fd-primary uppercase">
+        <p className="mb-4 label-voice text-xs font-semibold text-fd-primary">
           {m.docs_nav_community()}
         </p>
-        <h1 className="mb-3 text-4xl leading-[1.16] font-medium text-balance lg:text-[44px]">
+        <h1 className="mb-3 text-4xl leading-display font-medium text-balance lg:text-display">
           {m.docs_community_heading()}
         </h1>
         <p className="max-w-[46ch] text-lg text-fd-muted-foreground italic">
@@ -64,21 +64,23 @@ function Community() {
               href={href}
               target="_blank"
               rel="noreferrer noopener"
-              className="group relative flex min-h-63 flex-col border border-fd-border bg-fd-card p-7 no-underline shadow-[6px_6px_0_0_var(--color-fd-border)] transition-all hover:-translate-x-0.5 hover:-translate-y-0.5 hover:border-fd-primary hover:shadow-[6px_6px_0_0_var(--color-fd-primary)]"
+              className="group relative flex min-h-63 flex-col border border-fd-border bg-fd-card p-7 no-underline shadow-stamp transition-all hover:-translate-x-0.5 hover:-translate-y-0.5 hover:border-fd-primary hover:shadow-stamp-hover"
             >
               <span
                 aria-hidden
                 className="absolute -top-1.75 right-7.5 h-9.5 w-5 bg-fd-primary [clip-path:polygon(0_0,100%_0,100%_100%,50%_74%,0_100%)]"
               />
               <Mark className="size-7 shrink-0 text-fd-primary" />
-              <span className="mt-4 font-mono text-xs font-semibold tracking-[0.12em] text-fd-muted-foreground uppercase">
+              <span className="mt-4 label-voice text-xs font-semibold text-fd-muted-foreground">
                 {label}
               </span>
-              <h2 className="mt-1 text-[1.6rem] font-medium">{title}</h2>
+              <h2 className="mt-1 text-2xl leading-normal font-medium">
+                {title}
+              </h2>
               <p className="mt-2.5 leading-relaxed text-fd-muted-foreground">
                 {description}
               </p>
-              <span className="mt-auto inline-flex items-center gap-2 pt-6 font-mono text-xs font-semibold tracking-[0.12em] text-fd-primary uppercase">
+              <span className="mt-auto inline-flex items-center gap-2 pt-6 label-voice text-xs font-semibold text-fd-primary">
                 {cta}
                 <span
                   aria-hidden

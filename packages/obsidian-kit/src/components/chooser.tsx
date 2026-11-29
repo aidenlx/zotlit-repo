@@ -1,3 +1,4 @@
+import { cva } from "class-variance-authority";
 import type { IconName } from "obsidian";
 import { Scope, prepareFuzzySearch } from "obsidian";
 import type {
@@ -41,10 +42,14 @@ import {
   movedHighlight,
   rehomedHighlight,
 } from "./chooser-logic.ts";
+import { Field } from "./field.tsx";
 import type { PinnedPopoverHandle } from "./pinned-popover.tsx";
 import { PinnedPopover } from "./pinned-popover.tsx";
+import { surface } from "./surface.tsx";
+import { toolbarButtonLook } from "./toolbar-look.ts";
 
 import { useObsidianApp } from "#app-context.ts";
+import { iconButton } from "#components/obsidian/icon-button.tsx";
 import { Icon } from "#components/obsidian/icon.tsx";
 import { SearchInput } from "#components/obsidian/search-input.tsx";
 import { registerKeymap } from "#disposables.ts";
@@ -445,18 +450,35 @@ function ChooserSession({ children }: { children: ReactNode }) {
   );
 }
 
+const FILTER_LOOK = cn(
+  iconButton(),
+  "zt:inline-flex zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--clickable-icon-radius) zt:px-1.5 zt:py-1 zt:text-muted-foreground zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:ring-2 zt:focus-visible:ring-border-focus zt:focus-visible:outline-none zt:data-open:bg-muted zt:data-open:text-foreground zt:aria-disabled:bg-transparent zt:aria-disabled:text-muted-foreground",
+);
+
+const trigger = cva("", {
+  variants: {
+    look: {
+      toolbar: `${themeHook.queryToolbarButton} ${toolbarButtonLook}`,
+      "toolbar-current": `${themeHook.queryToolbarButton} ${cn(toolbarButtonLook, "zt:text-foreground")}`,
+      filter: FILTER_LOOK,
+    },
+  },
+});
+
 export interface ChooserTriggerProps extends Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
   "type"
 > {
   ref?: Ref<HTMLButtonElement>;
   blocked?: boolean;
+  look?: "toolbar" | "toolbar-current" | "filter";
 }
 
 function Trigger({
   className,
   ref,
   blocked,
+  look,
   onClick,
   ...rest
 }: ChooserTriggerProps) {
@@ -487,6 +509,7 @@ function Trigger({
         themeHook.chooserTrigger,
         "zt:group",
         "zt:aria-disabled:cursor-default zt:aria-disabled:opacity-50",
+        trigger({ look }),
         className,
       )}
     />
@@ -544,8 +567,7 @@ function Popup({
       className={cn(
         themeHook.chooser,
         "zt:flex zt:[max-height:min(--spacing(75),calc(100vh_-_--spacing(2)))] zt:max-w-80 zt:min-w-50 zt:flex-col",
-        "zt:border-(length:--menu-border-width) zt:border-(--menu-border-color) zt:bg-(--menu-background) zt:text-foreground zt:shadow-(--menu-shadow)",
-        "zt:rounded-(--menu-radius) zt:[corner-shape:var(--menu-corner-shape)]",
+        surface({ variant: "menu" }),
         className,
       )}
     >
@@ -716,7 +738,7 @@ function Separator() {
     <div
       role="presentation"
       aria-hidden
-      className="zt:my-1 zt:h-[var(--menu-divider-width,1px)] zt:bg-[var(--menu-divider-color,var(--background-modifier-border))]"
+      className="zt:my-1 zt:h-[var(--menu-divider-width,1px)] zt:bg-(--menu-divider-color,var(--background-modifier-border))"
     />
   );
 }
@@ -807,9 +829,16 @@ export interface ChooserItemProps
   value: string;
   icon?: IconName;
   end?: ReactNode;
+  emphasizeSelected?: boolean;
 }
 
-function Item({ value, icon, ...rest }: ChooserItemProps) {
+function Item({
+  value,
+  icon,
+  emphasizeSelected,
+  className,
+  ...rest
+}: ChooserItemProps) {
   const { selected } = useChooser();
   const ticked = selected.includes(value);
 
@@ -820,6 +849,11 @@ function Item({ value, icon, ...rest }: ChooserItemProps) {
       icon={icon ?? (ticked ? "check" : undefined)}
       data-selected={ticked ? "" : undefined}
       {...rest}
+      className={cn(
+        "zt:data-hidden:text-(--text-faint) zt:data-hidden:[--icon-color:var(--text-faint)] zt:data-dragging:opacity-50",
+        emphasizeSelected && "zt:data-selected:font-medium",
+        className,
+      )}
     />
   );
 }
@@ -914,11 +948,13 @@ function PageGone() {
   return null;
 }
 
-export const chooserIconButton =
-  "zt-chooser-icon zt:flex zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:justify-center zt:rounded-(--clickable-icon-radius) zt:[corner-shape:var(--corner-shape)] zt:px-(--size-2-3) zt:py-(--size-2-2) zt:text-(--icon-color) zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--icon-color-hover) zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)] zt:focus-visible:outline-none zt:[&_svg]:opacity-(--icon-opacity) zt:hover:[&_svg]:opacity-(--icon-opacity-hover)";
+export const chooserIconButton = cn(
+  "zt-chooser-icon zt:flex zt:shrink-0 zt:cursor-(--cursor) zt:items-center zt:justify-center zt:rounded-(--clickable-icon-radius) zt:[corner-shape:var(--corner-shape)] zt:px-(--size-2-3) zt:py-(--size-2-2) zt:text-(--icon-color) zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--icon-color-hover) zt:focus-visible:shadow-focus zt:focus-visible:outline-none zt:[&_svg]:opacity-(--icon-opacity) zt:hover:[&_svg]:opacity-(--icon-opacity-hover)",
+);
 
-const PAGE_TITLE =
-  "zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-(--size-4-1) zt:rounded-(--radius-s) zt:p-(--size-2-2) zt:text-(length:--font-ui-small) zt:[font-weight:var(--font-medium)] zt:text-foreground";
+const PAGE_TITLE = cn(
+  "zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-(--size-4-1) zt:rounded-(--radius-s) zt:p-(--size-2-2) zt:text-(length:--font-ui-small) zt:font-medium zt:text-foreground",
+);
 
 export interface ChooserPageHeaderProps {
   title: string;
@@ -1008,37 +1044,16 @@ function PageField({
   after,
   children,
 }: ChooserPageFieldProps) {
-  const Field = inline ? "div" : "label";
   return (
     <Field
-      className={cn(
-        "zt:flex zt:gap-(--size-2-2)",
-        inline ? "zt:items-center zt:justify-between" : "zt:flex-col",
-      )}
+      layout={inline ? "inline" : "stacked"}
+      label={label}
+      hint={invalid ? undefined : description}
+      error={invalid ? description : undefined}
+      labelId={labelId}
+      after={after}
     >
-      <span className="zt:flex zt:min-w-0 zt:flex-col zt:gap-0.5">
-        <span id={labelId} className="zt:text-foreground">
-          {label}
-        </span>
-        {description && (
-          <span
-            className={cn(
-              "zt:text-xs",
-              invalid ? "zt:text-(--text-error)" : "zt:text-muted-foreground",
-            )}
-          >
-            {description}
-          </span>
-        )}
-      </span>
-      {inline ? (
-        children
-      ) : (
-        <span className="zt:flex zt:min-h-(--input-height) zt:items-center zt:*:min-w-0 zt:*:flex-1">
-          {children}
-        </span>
-      )}
-      {after}
+      {children}
     </Field>
   );
 }
@@ -1083,8 +1098,7 @@ function PageMenu({ label, items }: ChooserPageMenuProps) {
         aria-labelledby={`${id}-button`}
         className={cn(
           "zt:flex zt:min-w-45 zt:flex-col zt:p-(--size-4-1)",
-          "zt:border-(length:--menu-border-width) zt:border-(--menu-border-color) zt:bg-(--menu-background) zt:text-foreground zt:shadow-(--menu-shadow)",
-          "zt:rounded-(--menu-radius) zt:[corner-shape:var(--menu-corner-shape)]",
+          surface({ variant: "menu" }),
         )}
       >
         {items.map((item, index) => (

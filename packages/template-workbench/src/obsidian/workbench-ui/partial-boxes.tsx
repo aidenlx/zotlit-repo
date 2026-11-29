@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -37,9 +38,10 @@ const notePanePartialProblem = cn(
 );
 const notePaneAnnotationToggle = chipIcon;
 const notePaneAnnotationEdit = chipIcon;
-const notePaneAnnotationPreview =
-  "zt:mx-2 zt:my-1 zt:cursor-default zt:rounded-md zt:border zt:border-border zt:bg-background zt:p-2 zt:font-sans zt:text-sm zt:whitespace-normal zt:select-text";
-const notePanePending = "zt:text-xs zt:text-muted-foreground";
+const notePaneAnnotationPreview = cn(
+  "zt:mx-2 zt:my-1 zt:cursor-default zt:rounded-md zt:border zt:border-border zt:bg-background zt:p-2 zt:font-sans zt:text-sm zt:whitespace-normal zt:select-text",
+);
+const notePanePending = cn("zt:text-xs zt:text-muted-foreground");
 
 function failureMessage(cause: Cause.Cause<unknown>): string {
   const failure = Cause.squash(cause);
@@ -257,12 +259,16 @@ function PartialPreview({
       className={notePaneAnnotationPreview}
     >
       {state?.kind === "error" && (
-        <p
+        <Notice
+          variant="callout"
+          size="xs"
+          tone="error"
+          announce="none"
+          className="zt:mb-2"
           data-part="annotation-problem"
-          className="zt:mb-2 zt:border-s-2 zt:border-(--text-error) zt:ps-2 zt:text-xs zt:text-muted-foreground"
         >
           {state.message}
-        </p>
+        </Notice>
       )}
       {state?.kind === "text" && Markdown ? (
         <Suspense

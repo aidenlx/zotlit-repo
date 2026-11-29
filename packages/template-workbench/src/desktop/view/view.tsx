@@ -79,6 +79,7 @@ import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import type { PartialUnpackOutcome } from "@zotlit/notes/obsidian/template/service.ts";
 import type { ArrivingProblem } from "@zotlit/notes/obsidian/template/workbench-recovery.ts";
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { communityUrl, docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
@@ -2681,59 +2682,65 @@ function EditorContent({
   const content = (
     <div className="zt:@container-[size]/workbench-editor zt:flex zt:h-full zt:min-w-0 zt:flex-col zt:text-sm">
       {originatingNote && (
-        <div
+        <Notice
+          variant="callout"
+          tone="info"
+          size="xs"
+          announce="none"
+          className="zt:mx-3 zt:mb-2 zt:min-w-0"
           data-part="originating-note"
-          className={originatingNoteNotice.root}
         >
-          <div className={originatingNoteNotice.guidance}>
-            <p className={originatingNoteNotice.scope}>
-              {(tab === "annotation"
-                ? m.template_workbench_shared_annotation
-                : m.template_workbench_shared_template)({
-                name: view.profileLabel ?? m.settings_profile_default_name(),
-              })}
-            </p>
-            <p className={originatingNoteNotice.behavior}>
-              {m.template_workbench_auto_save_scope()}
-            </p>
-          </div>
-          <div className={originatingNoteNotice.action}>
-            <span className={originatingNoteNotice.note}>
-              <Icon name="file-text" aria-hidden="true" />
-              <span className={originatingNoteNotice["note-name"]}>
-                {originatingNote.basename}
-              </span>
-            </span>
-            <button
-              className={originatingNoteNotice.button}
-              disabled={updatingNote}
-              onClick={() => view.startNoteUpdate()}
-            >
-              <span className={originatingNoteNotice.labels}>
-                <span
-                  className={
-                    updatingNote
-                      ? originatingNoteNotice["label-hidden"]
-                      : undefined
-                  }
-                  aria-hidden={updatingNote}
-                >
-                  {m.template_workbench_update_this_note()}
-                </span>
-                <span
-                  className={
-                    !updatingNote
-                      ? originatingNoteNotice["label-hidden"]
-                      : undefined
-                  }
-                  aria-hidden={!updatingNote}
-                >
-                  {m.notice_updating_note()}
+          <div className="zt:flex zt:min-w-0 zt:flex-col zt:gap-2">
+            <div className={originatingNoteNotice.guidance}>
+              <p className={originatingNoteNotice.scope}>
+                {(tab === "annotation"
+                  ? m.template_workbench_shared_annotation
+                  : m.template_workbench_shared_template)({
+                  name: view.profileLabel ?? m.settings_profile_default_name(),
+                })}
+              </p>
+              <p className={originatingNoteNotice.behavior}>
+                {m.template_workbench_auto_save_scope()}
+              </p>
+            </div>
+            <div className={originatingNoteNotice.action}>
+              <span className={originatingNoteNotice.note}>
+                <Icon name="file-text" aria-hidden="true" />
+                <span className={originatingNoteNotice["note-name"]}>
+                  {originatingNote.basename}
                 </span>
               </span>
-            </button>
+              <button
+                className={originatingNoteNotice.button}
+                disabled={updatingNote}
+                onClick={() => view.startNoteUpdate()}
+              >
+                <span className={originatingNoteNotice.labels}>
+                  <span
+                    className={
+                      updatingNote
+                        ? originatingNoteNotice["label-hidden"]
+                        : undefined
+                    }
+                    aria-hidden={updatingNote}
+                  >
+                    {m.template_workbench_update_this_note()}
+                  </span>
+                  <span
+                    className={
+                      !updatingNote
+                        ? originatingNoteNotice["label-hidden"]
+                        : undefined
+                    }
+                    aria-hidden={!updatingNote}
+                  >
+                    {m.notice_updating_note()}
+                  </span>
+                </span>
+              </button>
+            </div>
           </div>
-        </div>
+        </Notice>
       )}
       {isDefaultDraft && (
         <p

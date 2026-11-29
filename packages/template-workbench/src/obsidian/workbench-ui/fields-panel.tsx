@@ -11,6 +11,7 @@ import {
 
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { surface } from "@zotlit/obsidian-kit/components/surface.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -23,13 +24,13 @@ import type { FieldsPlacement } from "./panel-layout.ts";
 
 const fieldsPanelPanel = cn(
   "zt:flex zt:h-full zt:min-w-0 zt:flex-col zt:text-foreground",
-  "zt:data-[state=popover]:w-80 zt:data-[state=popover]:max-w-full zt:data-[state=popover]:rounded-(--radius-m) zt:data-[state=popover]:border zt:data-[state=popover]:border-border zt:data-[state=popover]:bg-(--background-secondary) zt:data-[state=popover]:shadow-(--shadow-l) zt:data-[state=popover]:[--zt-pane-ground:var(--background-secondary)]",
+  "zt:data-[state=popover]:w-80 zt:data-[state=popover]:max-w-full",
   "zt:data-[state=popover]:transition-[translate,opacity] zt:data-[state=popover]:duration-150 zt:data-[state=popover]:ease-out zt:motion-reduce:transition-none zt:data-[state=popover]:starting:translate-x-2 zt:data-[state=popover]:starting:opacity-0",
 );
-const fieldsPanelPin = iconButton({
-  className:
-    "zt:shrink-0 zt:aria-disabled:cursor-not-allowed zt:aria-disabled:opacity-50",
-});
+const fieldsPanelPin = cn(
+  iconButton(),
+  "zt:shrink-0 zt:aria-disabled:cursor-not-allowed zt:aria-disabled:opacity-50",
+);
 
 interface FieldsPanelContent {
   readonly label: string;
@@ -149,7 +150,10 @@ function FieldsPanelBody({
       ref={panel}
       data-part="panel"
       data-state={placement}
-      className={fieldsPanelPanel}
+      className={cn(
+        fieldsPanelPanel,
+        placement === "popover" && surface({ variant: "panel" }),
+      )}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         if (composing(event)) return;
@@ -195,7 +199,7 @@ function FieldsPanelBody({
             onClick={() => setState("closed")}
             {...closeTooltip}
             data-part="close"
-            className={iconButton({ className: "zt:shrink-0" })}
+            className={cn(iconButton(), "zt:shrink-0")}
           >
             <Icon name="x" />
           </button>

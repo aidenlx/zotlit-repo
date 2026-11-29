@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { DummyRuleMap, OxlintOverride } from "oxlint";
 
 import {
@@ -11,6 +12,10 @@ import {
 } from "./oxlint.base.ts";
 
 const plugin = (name: string) => join(import.meta.dirname, name);
+
+export const shadcnLintPlugin = fileURLToPath(
+  import.meta.resolve("@shadcn/lint"),
+);
 
 export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-design.ts"),
@@ -25,7 +30,30 @@ export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-effect-style.ts"),
   plugin("oxlint-plugin-keyboard.ts"),
   plugin("oxlint-plugin-obsidian.ts"),
+  shadcnLintPlugin,
 ];
+
+const obsidianHostClasses = [
+  "pane-empty",
+  "internal-link",
+  "external-link",
+  "markdown-rendered",
+  "markdown-source-view",
+  "mod-cm6",
+  "cm-s-obsidian",
+  "suggestion-content",
+  "suggestion-title",
+  "suggestion-note",
+  "table-drag-target",
+  "mod-col",
+];
+
+export const pluginCodeSettings = {
+  shadcn: {
+    ignoreImports: ["^@zotlit/obsidian-kit/components/obsidian/icon"],
+    note: "The rules are in packages/obsidian-kit/DESIGN.md; the components are in packages/obsidian-kit/registry.json.",
+  },
+};
 
 type ImportPath = {
   name: string;
@@ -184,6 +212,22 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "zotlit-services/no-plain-service-adapters": "error",
     "zotlit-services/cli-command-registration": "error",
     "zotlit-effect-style/no-tacit": "error",
+    "shadcn/no-restyle": ["error", { allow: ["layout"] }],
+    "shadcn/no-raw-colors": "error",
+    "shadcn/no-arbitrary-values": [
+      "error",
+      {
+        allow: ["layout", "transition-*", "*-[calc(*", "[--*"],
+      },
+    ],
+    "shadcn/no-inline-styles": "error",
+    "shadcn/no-unknown-classes": [
+      "error",
+      {
+        allow: ["zt-*", ...obsidianHostClasses],
+      },
+    ],
+    "shadcn/require-static-classes": "error",
     "no-restricted-imports": ["error", imports],
   };
 }
@@ -396,6 +440,17 @@ export function pluginCodeOverrides({
         "zotlit-css/no-obsidian-class": "error",
         "zotlit-css/no-setting-in-react": "error",
       },
+    },
+    {
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.test.{ts,tsx}",
+        "**/*.browser-test.ts",
+        "**/__fixtures__/**",
+        "**/__fixtures__.{ts,tsx}",
+        "**/__mocks__/**",
+      ],
+      rules: { "zotlit-css/class-in-cn": "error" },
     },
     {
       files: [

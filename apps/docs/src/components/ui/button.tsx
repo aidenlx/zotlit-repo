@@ -5,27 +5,30 @@ import { cva } from "class-variance-authority";
 import { cn } from "@/lib/cn.ts";
 
 export const buttonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md border border-transparent text-sm font-medium disabled:cursor-default disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 border border-transparent transition-[background-color,box-shadow,scale] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring motion-safe:active:scale-96 disabled:cursor-default disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-fd-primary text-fd-primary-foreground",
+        primary:
+          "bg-fd-primary text-fd-primary-foreground hover:bg-fd-primary/90",
+        ink: "bg-fd-foreground text-fd-background hover:bg-fd-foreground/90",
+        secondary:
+          "bg-fd-card text-fd-foreground shadow-ring hover:shadow-ring-hover",
+        "secondary-on-card":
+          "bg-fd-background text-fd-foreground shadow-ring hover:shadow-ring-hover",
         outline:
           "border-fd-border bg-fd-card hover:bg-fd-muted aria-expanded:bg-fd-muted",
         ghost: "hover:bg-fd-muted aria-expanded:bg-fd-muted",
       },
       size: {
-        default: "min-h-10 px-3 py-2",
-        sm: "min-h-9 px-2.5 py-1.5",
-        xs: "min-h-8 gap-1.5 px-2 py-1 text-xs [&_svg]:size-3.5",
-        "2xs": "min-h-7 gap-1.5 px-2 py-0.5 text-xs [&_svg]:size-3.5",
-        icon: "size-10",
-        "icon-sm": "size-8 [&_svg]:size-3.5",
-        "icon-xs": "size-7 [&_svg]:size-3.5",
-        "icon-2xs": "size-6 rounded-sm [&_svg]:size-3.5",
+        default:
+          "min-h-11 rounded-control px-5 py-2.5 text-meta leading-meta font-semibold",
+        sm: "min-h-9 rounded-md px-2.5 py-1.5 text-sm font-medium",
+        icon: "size-9 rounded-full",
+        "icon-sm": "size-8 rounded-md [&_svg]:size-3.5",
       },
     },
-    defaultVariants: { variant: "default", size: "default" },
+    defaultVariants: { variant: "primary", size: "default" },
   },
 );
 

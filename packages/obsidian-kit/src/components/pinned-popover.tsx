@@ -1,3 +1,4 @@
+import { cva } from "class-variance-authority";
 import type { App, HoverParent, Modifier } from "obsidian";
 import { PopoverState, Scope } from "obsidian";
 import type { HTMLAttributes, Ref, RefObject } from "react";
@@ -12,11 +13,15 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { composing } from "@zotlit/ui";
+
+import { surface } from "./surface.tsx";
 
 import { useObsidianApp } from "#app-context.ts";
 import { HoverPopover } from "#hover-popover.ts";
 import { observeResize } from "#observe-resize.ts";
+import { cn } from "#utils.ts";
 
 import "./pinned-popover.css";
 
@@ -45,8 +50,20 @@ export interface PinnedPopoverProps extends Omit<
   initialFocus?: boolean;
   pageKeys?: readonly PageKey[];
   onOpenChange?: (open: boolean) => void;
+  variant?: "menu" | "chooser-menu";
   ref?: Ref<HTMLDivElement>;
 }
+
+const MENU_SURFACE = surface({ variant: "menu", blur: true });
+
+const popover = cva("", {
+  variants: {
+    variant: {
+      menu: MENU_SURFACE,
+      "chooser-menu": `${themeHook.chooser} ${MENU_SURFACE}`,
+    },
+  },
+});
 
 export const PINNED_POPOVER_BODY = "zt-pinned-popover-body";
 
@@ -207,8 +224,10 @@ export function PinnedPopover({
   initialFocus = true,
   pageKeys = NO_PAGE_KEYS,
   onOpenChange,
+  variant,
   ref,
   children,
+  className,
   ...rest
 }: PinnedPopoverProps) {
   const app = useObsidianApp();
@@ -218,7 +237,7 @@ export function PinnedPopover({
   const [body] = useState(() => {
     const box = document.createElement("div");
     box.className = inset
-      ? `${PINNED_POPOVER_BODY} zt:h-full`
+      ? cn(PINNED_POPOVER_BODY, "zt:h-full")
       : PINNED_POPOVER_BODY;
     return box;
   });
@@ -290,7 +309,11 @@ export function PinnedPopover({
 
   return createPortal(
     <EnclosingPopover.Provider value={node}>
-      <div ref={ref} {...rest}>
+      <div
+        ref={ref}
+        {...rest}
+        className={cn(popover({ variant }), className) || undefined}
+      >
         {mounted && <Fragment key={mounted.round}>{children}</Fragment>}
       </div>
     </EnclosingPopover.Provider>,

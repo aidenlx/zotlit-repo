@@ -40,7 +40,11 @@ import type { HistorySurface } from "@zotlit/annotations/obsidian/annotation-rep
 import type { HistoryDirection } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { nameDictionary } from "@zotlit/item-query";
 import type { NameDictionary, QueryContext } from "@zotlit/item-query";
-import { PaneState } from "@zotlit/obsidian-kit/components/pane-state.tsx";
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
+import {
+  PaneMessage,
+  PaneState,
+} from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
 import {
@@ -48,6 +52,7 @@ import {
   readerDiagnostic,
   readerText,
 } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type {
   ViewRegistryHandle,
   ViewServices,
@@ -942,17 +947,20 @@ function Problems({ view }: { view: QueryView }) {
   return (
     <>
       {hint !== null && (
-        <p
-          className="zt:mx-3 zt:mt-2 zt:mb-0 zt:text-sm zt:text-(--text-muted)"
+        <Notice
+          tone="info"
+          announce="none"
+          className="zt:mx-3 zt:mt-2 zt:mb-0"
           data-query-context-hint=""
         >
           {hint}
-        </p>
+        </Notice>
       )}
       {problems.length > 0 && (
-        <div
-          className="zt:mx-3 zt:mt-2 zt:rounded-sm zt:border-(length:--border-width) zt:border-(--background-modifier-error) zt:p-2 zt:text-sm"
-          role="alert"
+        <Notice
+          variant="outline"
+          tone="error"
+          className="zt:mx-3 zt:mt-2"
           data-query-problems=""
         >
           {problems.map((problem) => (
@@ -960,37 +968,40 @@ function Problems({ view }: { view: QueryView }) {
               {problem}
             </p>
           ))}
-        </div>
+        </Notice>
       )}
       {phase === "failed" && marked && (
-        <p
-          className="zt:mx-3 zt:mt-2 zt:mb-0 zt:text-sm zt:text-(--text-error)"
-          role="alert"
+        <Notice
+          tone="error"
+          className="zt:mx-3 zt:mt-2 zt:mb-0"
           data-query-filter-error=""
         >
           {m.query_view_filter_error()}
-        </p>
+        </Notice>
       )}
       {phase === "failed" && !marked && diagnostic && reader !== undefined && (
-        <div
-          className="zt:mx-3 zt:mt-2 zt:rounded-sm zt:border-(length:--border-width) zt:border-(--background-modifier-error) zt:p-2 zt:text-sm"
-          role="alert"
+        <Notice
+          variant="outline"
+          tone="error"
+          className="zt:mx-3 zt:mt-2"
           data-query-diagnostic={diagnostic.code}
         >
           <p className="zt:m-0 zt:font-semibold">{m.query_view_failed()}</p>
           <DiagnosticText reader={reader} />
-        </div>
+        </Notice>
       )}
       {unresolved.length > 0 && (
-        <p
-          className="zt:mx-3 zt:mt-2 zt:mb-0 zt:text-sm zt:text-(--text-warning)"
+        <Notice
+          tone="warning"
+          announce="none"
+          className="zt:mx-3 zt:mt-2 zt:mb-0"
           data-query-unresolved={unresolved.length}
         >
           {m.query_view_unresolved({
             count: unresolved.length,
             keys: unresolved.join(", "),
           })}
-        </p>
+        </Notice>
       )}
     </>
   );
@@ -1078,13 +1089,15 @@ function Warnings({ view }: { view: QueryView }) {
   return (
     <>
       {warnings.map((warning) => (
-        <p
+        <Notice
           key={warning.message}
-          className="zt:mx-3 zt:mt-2 zt:mb-0 zt:text-sm zt:text-(--text-warning)"
+          tone="warning"
+          announce="none"
+          className="zt:mx-3 zt:mt-2 zt:mb-0"
           data-query-warning={warning.code}
         >
           {readerWarningText(warning)}
-        </p>
+        </Notice>
       ))}
     </>
   );
@@ -1107,7 +1120,7 @@ function NoResults({ view }: { view: QueryView }) {
   const Empty = view.empty;
   const sentence = datasetSpec(dataset).empty();
   return (
-    <div className="pane-empty zt:p-2" data-query-empty="">
+    <PaneMessage data-query-empty="">
       {Empty ? (
         <Empty fallback={sentence} />
       ) : (
@@ -1120,7 +1133,7 @@ function NoResults({ view }: { view: QueryView }) {
           )}
         </>
       )}
-    </div>
+    </PaneMessage>
   );
 }
 
@@ -1213,7 +1226,7 @@ function OpenFileButton({ view }: { view: QueryView }) {
     <ToolbarButton
       icon="external-link"
       label={m.query_view_open_file()}
-      labelClassName="zt:sr-only"
+      labelClassName={cn("zt:sr-only")}
       data-query-open-file=""
       onClick={(event) => openFile(event.nativeEvent)}
     />
@@ -1312,7 +1325,7 @@ function QueryViewBody({ view }: { view: QueryView }) {
     <div className="zt:flex zt:h-full zt:min-h-0 zt:grow zt:flex-col zt:in-[.print]:h-auto zt:not-in-[.print]:in-[.zt-query-note]:max-h-[var(--zt-query-note-max-height,500px)]">
       {!view.hostsToolbar && (
         <div
-          className="zt:@container zt:flex zt:min-h-(--size-4-10) zt:shrink-0 zt:flex-nowrap zt:items-center zt:gap-(--size-2-2) zt:overflow-hidden zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:ps-[var(--zt-query-toolbar-inset-start,var(--size-2-1))] zt:pe-[var(--zt-query-toolbar-inset-end,var(--size-2-1))] zt:in-[.is-mobile]:min-h-(--touch-size-l) zt:in-[.print]:hidden"
+          className="zt:@container zt:flex zt:min-h-(--size-4-10) zt:shrink-0 zt:flex-nowrap zt:items-center zt:gap-(--size-2-2) zt:overflow-hidden zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:ps-(--zt-query-toolbar-inset-start,var(--size-2-1)) zt:pe-(--zt-query-toolbar-inset-end,var(--size-2-1)) zt:in-[.is-mobile]:min-h-(--touch-size-l) zt:in-[.print]:hidden"
           role="toolbar"
           aria-labelledby={toolbarName}
         >

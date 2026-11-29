@@ -7,6 +7,7 @@ import { setIcon } from "obsidian";
 
 import { foldFilterTree } from "@zotlit/filter-expression";
 import type { FilterTree } from "@zotlit/filter-expression";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { layoutOf } from "./layouts.ts";
@@ -59,18 +60,20 @@ export function renderPreviewPlaceholder(
 ): void {
   el.empty();
   const box = el.createDiv({
-    cls: "zt:flex zt:flex-col zt:gap-1.5 zt:rounded-md zt:border-(length:--border-width) zt:border-solid zt:border-(--background-modifier-border) zt:px-3 zt:py-2 zt:text-sm zt:text-muted-foreground",
+    cls: cn(
+      "zt:flex zt:flex-col zt:gap-1.5 zt:rounded-md zt:border-(length:--border-width) zt:border-solid zt:border-(--background-modifier-border) zt:px-3 zt:py-2 zt:text-sm zt:text-muted-foreground",
+    ),
     attr: { "data-query-placeholder": "" },
   });
   const header = box.createDiv({
-    cls: "zt:flex zt:flex-wrap zt:items-center zt:gap-x-2",
+    cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-x-2"),
   });
   setIcon(
-    header.createSpan({ cls: "zt:flex zt:shrink-0 zt:text-faint" }),
+    header.createSpan({ cls: cn("zt:flex zt:shrink-0 zt:text-faint") }),
     "list-filter",
   );
   header.createSpan({
-    cls: "zt:[font-weight:var(--font-medium)] zt:text-foreground",
+    cls: cn("zt:font-medium zt:text-foreground"),
     text: name ?? m.query_view_placeholder(),
   });
   header.createSpan({ text: m.query_view_placeholder_desc() });
@@ -80,17 +83,17 @@ export function renderPreviewPlaceholder(
     viewName === null
       ? file.views
       : file.views.filter((view) => view.name === viewName);
-  const list = box.createDiv({ cls: "zt:flex zt:flex-col zt:gap-1" });
+  const list = box.createDiv({ cls: cn("zt:flex zt:flex-col zt:gap-1") });
   for (const view of views) {
     const row = list.createDiv({
-      cls: "zt:flex zt:flex-wrap zt:items-center zt:gap-x-2",
+      cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-x-2"),
       attr: { "data-query-placeholder-view": view.name },
     });
     setIcon(
-      row.createSpan({ cls: "zt:flex zt:shrink-0 zt:text-faint" }),
+      row.createSpan({ cls: cn("zt:flex zt:shrink-0 zt:text-faint") }),
       layoutOf(view)?.icon ?? "list",
     );
-    row.createSpan({ cls: "zt:text-foreground", text: view.name });
+    row.createSpan({ cls: cn("zt:text-foreground"), text: view.name });
     row.createSpan({ text: viewSummary(file, view) });
   }
 
@@ -102,11 +105,11 @@ export function renderPreviewPlaceholder(
     problems.push(m.query_view_placeholder_no_view({ name: viewName }));
   for (const problem of problems) {
     const row = box.createDiv({
-      cls: "zt:flex zt:items-start zt:gap-2 zt:text-destructive",
+      cls: cn("zt:flex zt:items-start zt:gap-2 zt:text-destructive"),
       attr: { "data-query-placeholder-problem": "" },
     });
     setIcon(
-      row.createSpan({ cls: "zt:flex zt:shrink-0 zt:pt-0.5" }),
+      row.createSpan({ cls: cn("zt:flex zt:shrink-0 zt:pt-0.5") }),
       "alert-triangle",
     );
     row.createSpan({ text: problem });

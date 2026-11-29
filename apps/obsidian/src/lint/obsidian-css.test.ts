@@ -2,6 +2,7 @@ import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
 import {
+  classInCn,
   noObsidianClass,
   noSettingInReact,
 } from "../../../../packages/config/oxlint-plugin-obsidian-css.ts";
@@ -24,7 +25,7 @@ tester.run("no-obsidian-class", noObsidianClass, {
     "import { Toggle } from './setting-items'",
     'getLogger(["obsidian-private", "metadata-type-manager"])',
     'const view = "bases-table"',
-    'tv({ base: "zt:flex", variants: { cta: { true: "zt:text-accent" } } })',
+    'cva("zt:flex", { variants: { cta: { true: "zt:text-accent" } } })',
   ],
   invalid: [
     {
@@ -70,7 +71,7 @@ tester.run("no-obsidian-class", noObsidianClass, {
       ],
     },
     {
-      code: 'tv({ slots: { chip: "multi-select-pill" } })',
+      code: 'cva("zt:flex", { variants: { kind: { pill: "multi-select-pill" } } })',
       errors: [
         { messageId: "obsidianClass", data: { name: "multi-select-pill" } },
       ],
@@ -80,10 +81,76 @@ tester.run("no-obsidian-class", noObsidianClass, {
       errors: [{ messageId: "obsidianClass", data: { name: "dropdown" } }],
     },
     {
-      code: 'tv({ slots: { remove: "clickable-icon" } })',
+      code: 'cva(["zt:flex", "clickable-icon"])',
       errors: [
         { messageId: "obsidianClass", data: { name: "clickable-icon" } },
       ],
+    },
+  ],
+});
+
+tester.run("class-in-cn", classInCn, {
+  valid: [
+    'const look = cn("zt:flex zt:p-2")',
+    'const look = cn(["zt:flex", open && "zt:p-2"])',
+    'const look = cn(base, open ? "zt:p-2" : undefined)',
+    'const look = cva("zt:flex", { variants: { kind: { pill: "zt:rounded-full" } } })',
+    'const look = { row: cn("zt:flex"), cell: cn("zt:p-2") }',
+    "cn(`zt:flex ${extra}`)",
+    '<div className="zt:flex zt:p-2" />',
+    '<div className={open ? "zt:flex" : "zt:hidden"} />',
+    "<div className={`zt:flex ${extra}`} />",
+    'const name = "zotlit"',
+    "const tag = \"{% include 'cite', zt: zt %}\"",
+    'const key = "data-zt-click"',
+    'const path = "src/zt:flex"',
+  ],
+  invalid: [
+    {
+      code: 'const look = "zt:flex zt:p-2"',
+      errors: [{ messageId: "classOutsideCn" }],
+    },
+    {
+      code: 'const look = { row: "zt:flex", cell: "zt:p-2" }',
+      errors: [
+        { messageId: "classOutsideCn" },
+        { messageId: "classOutsideCn" },
+      ],
+    },
+    {
+      code: 'const look: Record<string, string> = { a: "zt:flex" }',
+      errors: [{ messageId: "classOutsideCn" }],
+    },
+    {
+      code: 'const look = "clickable zt:flex"',
+      errors: [{ messageId: "classOutsideCn" }],
+    },
+    {
+      code: "const look = `zt:flex ${extra}`",
+      errors: [{ messageId: "classOutsideCn" }],
+    },
+    {
+      code: 'el.createDiv({ cls: "zt:flex" })',
+      errors: [{ messageId: "classOutsideCn" }],
+    },
+    {
+      code: 'el.addClass(open ? "zt:flex" : "zt:hidden")',
+      errors: [
+        { messageId: "classOutsideCn" },
+        { messageId: "classOutsideCn" },
+      ],
+    },
+    {
+      code: '<Row size="zt:p-2" />',
+      errors: [{ messageId: "classOutsideCn" }],
+    },
+    {
+      code: 'merge("zt:flex")',
+      errors: [{ messageId: "classOutsideCn" }],
+    },
+    {
+      code: 'cn()("zt:flex")',
+      errors: [{ messageId: "classOutsideCn" }],
     },
   ],
 });

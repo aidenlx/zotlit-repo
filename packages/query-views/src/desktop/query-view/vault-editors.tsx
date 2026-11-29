@@ -390,8 +390,9 @@ function useValueSuggest(
   }, [app, field, suggests, tags]);
 }
 
-export const LINE =
-  "zt:px-2 zt:py-[calc((var(--bases-table-row-height)-1lh)/2)]";
+export const LINE = cn(
+  "zt:px-2 zt:py-[calc((var(--bases-table-row-height)-1lh)/2)]",
+);
 
 export const CHIPS = cn(LINE, "zt:leading-(--bases-table-row-height)");
 
@@ -400,7 +401,7 @@ export const FIELD = cn(
   LINE,
 );
 
-export const ONE_LINE = "zt:h-(--bases-table-row-height)";
+export const ONE_LINE = cn("zt:h-(--bases-table-row-height)");
 
 export interface VaultEditorProps {
   readonly type: VaultPropertyType;
@@ -821,11 +822,13 @@ function holdMenuKeys(
   menu.addChild(hold);
 }
 
-export const PILL =
-  "zt:me-(--size-2-2) zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-(--size-2-1) zt:rounded-(--radius-s) zt:bg-(--background-modifier-hover) zt:px-(--size-2-2) zt:py-px zt:leading-(--line-height-tight) zt:outline-none zt:focus-visible:ring-1 zt:focus-visible:ring-(--background-modifier-border-focus)";
+export const PILL = cn(
+  "zt:me-(--size-2-2) zt:inline-flex zt:max-w-full zt:min-w-0 zt:items-center zt:gap-(--size-2-1) zt:rounded-(--radius-s) zt:bg-(--background-modifier-hover) zt:px-(--size-2-2) zt:py-px zt:leading-(--line-height-tight) zt:outline-none zt:focus-visible:ring-1 zt:focus-visible:ring-(--background-modifier-border-focus)",
+);
 
-export const TAG =
-  "zt:border-(length:--tag-border-width) zt:border-(--tag-border-color) zt:bg-(--tag-background) zt:px-(--tag-padding-x) zt:py-(--tag-padding-y) zt:leading-none zt:font-(--tag-weight) zt:text-(color:--tag-color) zt:hover:bg-(--tag-background-hover) zt:rounded-(--tag-radius)";
+export const TAG = cn(
+  "zt:border-(length:--tag-border-width) zt:border-(--tag-border-color) zt:bg-(--tag-background) zt:px-(--tag-padding-x) zt:py-(--tag-padding-y) zt:leading-none zt:font-(--tag-weight) zt:text-(color:--tag-color) zt:hover:bg-(--tag-background-hover) zt:rounded-(--tag-radius)",
+);
 
 function useTruncated(el: RefObject<HTMLElement | null>, text: string) {
   const [truncated, setTruncated] = useState(false);

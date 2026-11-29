@@ -3,8 +3,8 @@ import { useEffect, useRef } from "react";
 import { Message } from "@/components/message.tsx";
 import { m } from "@/paraglide/messages.js";
 
-import { Desk, DeskSpread, DeskStack } from "./desk.tsx";
 import { Actions, Highlighter } from "./parts.tsx";
+import { Desk, DeskSpread, DeskStack } from "./replica/desk.tsx";
 
 export function Hero() {
   const ref = useRef<HTMLElement>(null);
@@ -56,11 +56,11 @@ export function Hero() {
       className="relative overflow-hidden [--desk-s:1] min-[1280px]:max-[1360px]:[--desk-s:0.88] min-[1360px]:max-[1440px]:[--desk-s:0.94] min-[1800px]:[--desk-s:1.08] xl:flex xl:min-h-[max(720px,min(calc(100svh-56px-var(--fd-banner-height,0px)),calc(832px*var(--desk-s))))] xl:flex-col"
     >
       <Desk />
-      <div className="relative z-20 mx-auto flex max-w-[640px] flex-col items-center px-4 pt-9 text-center sm:px-8 xl:w-full xl:max-w-none xl:flex-1 xl:justify-center xl:px-0 xl:pt-0 xl:pb-[170px]">
+      <div className="relative z-20 mx-auto flex max-w-[640px] flex-col items-center px-4 pt-9 text-center sm:px-8 xl:w-full xl:max-w-none xl:flex-1 xl:justify-center xl:px-0 xl:pt-0 xl:pb-42.5">
         <div className="flex w-full max-w-[640px] flex-col items-center xl:[zoom:var(--desk-s)]">
           <h1
             id="landing-title"
-            className="font-serif text-[2.6rem] leading-[1.12] font-medium tracking-[-0.02em] text-balance text-fd-foreground sm:text-6xl zh:leading-[1.3] zh:tracking-normal zh:wrap-anywhere zh:break-keep"
+            className="font-serif text-display leading-display font-medium tracking-display text-balance text-fd-foreground sm:text-6xl zh:leading-han-title zh:tracking-normal zh:wrap-anywhere zh:break-keep"
           >
             <Message
               text={m.docs_home_title({ mark: "{mark}" })}

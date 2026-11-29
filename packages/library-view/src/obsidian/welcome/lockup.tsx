@@ -16,8 +16,8 @@ function lockupPaths() {
 }
 
 const INK_FILL = {
-  ink: "zt:fill-(--zt-brand-ink)",
-  accent: "zt:fill-(--zt-brand-accent)",
+  ink: cn("zt:fill-(--zt-brand-ink)"),
+  accent: cn("zt:fill-(--zt-brand-accent)"),
 };
 
 export function ZotLitLockup({ className }: { className?: string }) {

@@ -9,6 +9,7 @@ import {
   useToggleGroupCollapsed,
 } from "@zotlit/annotations/obsidian/annot-view/store.ts";
 import { errorCell, valueText } from "@zotlit/item-query";
+import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 
@@ -22,7 +23,6 @@ import { useViewProperties } from "./view-properties.ts";
 import type { QueryView } from "./view.tsx";
 
 import { vaultName } from "#core/query-view/query-file.ts";
-import "./record-rows.css";
 
 export interface ShownRecord {
   readonly row: QueryViewRow;
@@ -159,19 +159,13 @@ export function RecordGroupHeading({ group }: { group: RecordGroup }) {
       data-collapsed={group.collapsed ? "" : undefined}
       className="zt:mt-2 zt:first:mt-0"
     >
-      <button
-        type="button"
-        aria-expanded={!group.collapsed}
-        className="zt-query-group-toggle zt:flex zt:max-w-full zt:min-w-0 zt:cursor-(--cursor) zt:items-baseline zt:gap-(--size-4-1) zt:rounded-(--clickable-icon-radius) zt:px-(--size-2-2) zt:text-(length:--font-smaller) zt:leading-7.5 zt:font-(--font-semibold) zt:text-(--text-normal) zt:hover:bg-(--background-modifier-hover) zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)] zt:focus-visible:outline-none"
-        onClick={() => toggle(key)}
+      <Disclosure
+        variant="heading"
+        open={!group.collapsed}
+        onOpenChange={() => toggle(key)}
       >
-        <Icon
-          name={group.collapsed ? "chevron-right" : "chevron-down"}
-          size="xs"
-          className="zt:shrink-0 zt:self-center zt:text-(--collapse-icon-color)"
-        />
         <span className="zt:truncate">{group.label}</span>
-      </button>
+      </Disclosure>
     </div>
   );
 }

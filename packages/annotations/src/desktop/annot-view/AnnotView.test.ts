@@ -114,7 +114,7 @@ async function mountList({
 
 function cardGrid(host: HTMLElement): HTMLElement {
   const grid = host.querySelector<HTMLElement>(
-    '.annots-container > [role="grid"]',
+    '[data-annot-view-list] > [role="grid"]',
   );
   if (!grid) throw new Error("no card grid");
   return grid;

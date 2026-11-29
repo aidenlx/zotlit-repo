@@ -204,14 +204,17 @@ function serialLabel(block: CitationPopoverBlock, pending: boolean): ReactNode {
   );
 }
 
-const blockClass =
-  "zt-citation-popover-block zt:flex zt:flex-col zt:gap-1 zt:border-t zt:border-border zt:px-3 zt:py-2 zt:first:border-t-0";
+const blockClass = cn(
+  "zt-citation-popover-block zt:flex zt:flex-col zt:gap-1 zt:border-t zt:border-border zt:px-3 zt:py-2 zt:first:border-t-0",
+);
 
-const entryTextClass =
-  "zt:font-content zt:text-sm zt:leading-snug zt:break-words";
+const entryTextClass = cn(
+  "zt:font-content zt:text-sm zt:leading-snug zt:break-words",
+);
 
-const gutterClass =
-  "zt:min-w-5 zt:text-right zt:text-xs zt:text-muted-foreground zt:tabular-nums";
+const gutterClass = cn(
+  "zt:min-w-5 zt:text-right zt:text-xs zt:text-muted-foreground zt:tabular-nums",
+);
 
 const NO_ENTRY = "⚠";
 
@@ -295,7 +298,7 @@ function EntryActions({
   );
 }
 
-const compactIconButton = "zt:p-1 zt:[--icon-size:var(--icon-xs)]";
+const compactIconButton = cn("zt:p-1 zt:[--icon-size:var(--icon-xs)]");
 
 function EntryAction({
   icon,
