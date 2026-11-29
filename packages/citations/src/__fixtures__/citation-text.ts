@@ -9,7 +9,7 @@ import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
-import { scanNote } from "#core/citation-index/scan-note.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
 import type {
   Citation,

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { CITATION_FRAGMENT_FIXTURES } from "./__fixtures__/citation-fragments.ts";
 import type { CitationLocatorLabel } from "./citation-fragment.ts";
 import { citationRunItem, parseCitationFragment } from "./citation-fragment.ts";
+
+import { CITATION_FRAGMENT_FIXTURES } from "#__fixtures__/citation-fragments.ts";
 
 describe("parseCitationFragment", () => {
   for (const fixture of CITATION_FRAGMENT_FIXTURES) {

@@ -4,7 +4,7 @@ import type { RpcMessage } from "effect/rpc";
 import { RpcClient, RpcClientError } from "effect/rpc";
 import { Worker } from "effect/workers";
 
-import { CitationParseRpc } from "./rpc.ts";
+import { CitationParseRpc } from "#worker/citation-parse/rpc.ts";
 
 const singleWorkerProtocol = RpcClient.Protocol.make(
   Effect.fnUntraced(function* (writeResponse, clientIds) {

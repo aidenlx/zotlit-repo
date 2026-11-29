@@ -1,3 +1,5 @@
+import type { CitationRunItem } from "#worker/citation-fragment.ts";
+
 import {
   formatPandocCitation,
   PandocCitationError,
@@ -8,9 +10,9 @@ import type {
   PandocCitationItem,
 } from "@zotlit/templates/pandoc-citation";
 
-import type { CitationRunItem } from "./citation-fragment.ts";
-import { citationRunItem } from "./citation-fragment.ts";
 import type { CitationSource } from "./citation-source.ts";
+
+import { citationRunItem } from "#worker/citation-fragment.ts";
 
 const FRAGMENT_PREFIX = "cite:";
 

@@ -20,9 +20,9 @@ import { SEARCH_DEBOUNCE } from "./CitedBy.tsx";
 import { CitedByView } from "./view.tsx";
 
 import { makeCitedByHost } from "#__fixtures__/cited-by.ts";
-import { scanNote } from "#core/citation-index/scan-note.ts";
 import { activeCitedByAtom } from "#obsidian/citation-index/atoms.ts";
 import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 class TestCitedByView extends CitedByView {
   open(): Promise<void> {

@@ -52,12 +52,12 @@ import { CitationLookup } from "./lookup-service.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 export type { CitationLookupObservation } from "./lookup-service.ts";
 
-import type { AnnotationOccurrence } from "#core/citation-index/scan-note.ts";
 import type {
   CitekeyRecord,
   CitekeyStore,
   FileScan,
 } from "#core/citation-index/store.ts";
+import type { AnnotationOccurrence } from "#worker/citation-index/scan-note.ts";
 
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
@@ -107,7 +107,7 @@ export {
   type CitekeyStore,
   type FileScan,
 } from "#core/citation-index/store.ts";
-export type { AnnotationOccurrence } from "#core/citation-index/scan-note.ts";
+export type { AnnotationOccurrence } from "#worker/citation-index/scan-note.ts";
 
 type CitationRecord = Pick<
   FileScan,

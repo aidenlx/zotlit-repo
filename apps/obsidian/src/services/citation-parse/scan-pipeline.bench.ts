@@ -9,8 +9,8 @@ import { scanCitekeyOccurrences } from "@zotlit/citations/__fixtures__/citation-
 import { effectTestParseClient } from "@zotlit/citations/__fixtures__/citation-index/parse-client.ts";
 import { syntheticNote } from "@zotlit/citations/__fixtures__/citation-index/scan-pipeline-note.ts";
 import { createCitationIndexHarness } from "@zotlit/citations/__fixtures__/citation-index/test-harness.ts";
-import { scanNote } from "@zotlit/citations/core/citation-index/scan-note.ts";
 import type { ParseReply } from "@zotlit/citations/core/citation-parse/client.ts";
+import { scanNote } from "@zotlit/citations/worker/citation-index/scan-note.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 

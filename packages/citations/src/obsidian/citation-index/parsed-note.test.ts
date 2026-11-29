@@ -8,8 +8,8 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 
 import { readParsedNote } from "./parsed-note.ts";
 
-import { scanNote } from "#core/citation-index/scan-note.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 function note(path: string, mtime: number): TFile {
   const file = new TFile();

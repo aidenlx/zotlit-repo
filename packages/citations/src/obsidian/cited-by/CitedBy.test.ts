@@ -54,10 +54,10 @@ import {
   KEY_A,
 } from "#__fixtures__/citation-index/test-harness.ts";
 import { makeCitedByHost } from "#__fixtures__/cited-by.ts";
-import { scanNote } from "#core/citation-index/scan-note.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 import { activeCitedByAtom } from "#obsidian/citation-index/atoms.ts";
 import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 const body = "A reason cites @doe2024 here.\n";
 const start = body.indexOf("@doe2024");

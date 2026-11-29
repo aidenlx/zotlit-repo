@@ -29,7 +29,7 @@ This decision keeps the export's own membership contract, which ADR-0022 leaves 
 
 ## Citation Fragment validation in Live Preview
 
-The Lua filter in `packages/citations/src/core/pandoc/filter/zotlit-cite.lua` and the TypeScript parser in `packages/plugin-kernel/src/citation-fragment.ts` apply the same validation rules in the same order. A rejected value gets the same reason in both paths. Live Preview leaves the link as raw text when export would reject it.
+The Lua filter in `packages/citations/src/core/pandoc/filter/zotlit-cite.lua` and the TypeScript parser in `packages/plugin-kernel/src/worker/citation-fragment.ts` apply the same validation rules in the same order. A rejected value gets the same reason in both paths. Live Preview leaves the link as raw text when export would reject it.
 
 Both parsers percent-decode each value byte by byte, then validate UTF-8. This gives malformed escapes and invalid UTF-8 distinct errors. Each parameter is recorded only after its value passes validation, so duplicate checks mirror the Lua filter's `seen` table. Both parsers check whitespace, line breaks and controls on code points, as the amendment "one code-point contract for Citation Fragments" states. [Unicode validation](https://github.com/aidenlx/zotlit-repo/issues/41)
 

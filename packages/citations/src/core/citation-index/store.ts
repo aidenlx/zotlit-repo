@@ -1,7 +1,6 @@
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import type { DBSchema } from "idb";
 import { openDB } from "idb";
-
-import type { NoteScanRecord } from "./scan-note.ts";
 
 export const SCANNER_REVISION = 1;
 

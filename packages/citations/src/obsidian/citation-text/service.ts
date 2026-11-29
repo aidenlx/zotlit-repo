@@ -1,4 +1,3 @@
-import type { NoteScanRecord } from "#core/citation-index/scan-note.ts";
 import type { OpenDocuments } from "#core/citation-text/open-documents.ts";
 import type {
   Citation,
@@ -6,6 +5,7 @@ import type {
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
 import type { RenderPresentation } from "#obsidian/pandoc/render-cache.ts";
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import { QueryObserver } from "@tanstack/query-core";
 import {
   Cause,

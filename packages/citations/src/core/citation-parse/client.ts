@@ -1,4 +1,4 @@
-import type { NoteScanRecord } from "#core/citation-index/scan-note.ts";
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import type { Effect } from "effect";
 import { Schema } from "effect";
 

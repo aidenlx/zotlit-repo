@@ -95,7 +95,7 @@ export function citationParseRoot(
   return {
     id: "virtual:citation-parse-worker",
     entry: fileURLToPath(
-      new URL("../src/services/citation-parse/worker.ts", import.meta.url),
+      new URL("../src/worker/citation-parse-root.ts", import.meta.url),
     ),
     runtime: RUNTIMES.webWorker,
     config: {

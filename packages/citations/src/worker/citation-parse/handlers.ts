@@ -2,7 +2,7 @@ import { Effect } from "effect";
 
 import { CitationParseRpc, ParseError } from "./rpc.ts";
 
-import { scanNote } from "#core/citation-index/scan-note.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 export const layerParseHandlers = CitationParseRpc.toLayer({
   Parse: ({ path, generation, text, indexOnly }) =>

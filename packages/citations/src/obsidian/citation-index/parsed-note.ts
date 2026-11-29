@@ -1,5 +1,5 @@
-import type { NoteScanRecord } from "#core/citation-index/scan-note.ts";
 import type { FileScan } from "#core/citation-index/store.ts";
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import { Effect } from "effect";
 import type { TFile } from "obsidian";
 

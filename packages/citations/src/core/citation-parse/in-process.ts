@@ -7,8 +7,9 @@ import { makeInMemoryRpcProtocols } from "@zotlit/plugin-kernel/worker/effect-rp
 
 import type { ParseClient } from "./client.ts";
 import { decodeParseReply, ParseFailed } from "./client.ts";
-import { layerParseHandlers } from "./handlers.ts";
-import { CitationParseRpc } from "./rpc.ts";
+
+import { layerParseHandlers } from "#worker/citation-parse/handlers.ts";
+import { CitationParseRpc } from "#worker/citation-parse/rpc.ts";
 
 export type ParseRpcClient = RpcClient.RpcClient<
   RpcGroup.Rpcs<typeof CitationParseRpc>,

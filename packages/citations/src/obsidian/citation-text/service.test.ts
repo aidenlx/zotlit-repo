@@ -77,11 +77,11 @@ import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
 import { bibliographyRenderFixture } from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-import { scanNote } from "#core/citation-index/scan-note.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 // @vitest-environment happy-dom
 import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 const NOTE = Object.assign(new TFile(), { path: "note.md" });
 

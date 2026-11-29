@@ -78,7 +78,7 @@ export async function scanWorkerBundle<Reply>(): Promise<{
       effectEntryCheck("renderer"),
       embeddedWorker({
         id: "virtual:scan-worker",
-        entry: resolve(packageRoot, "src/services/citation-parse/worker.ts"),
+        entry: resolve(packageRoot, "src/worker/citation-parse-root.ts"),
         runtime: RUNTIMES.desktopWorker,
         config: {
           define,

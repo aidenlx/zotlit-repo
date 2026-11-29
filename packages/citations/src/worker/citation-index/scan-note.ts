@@ -3,7 +3,7 @@ import { InlineContext, parser } from "@lezer/markdown";
 import { regex } from "arkregex";
 import { decodeHTMLStrict } from "entities/decode";
 
-import { parseCitationFragment } from "@zotlit/plugin-kernel/citation-fragment.ts";
+import { parseCitationFragment } from "@zotlit/plugin-kernel/worker/citation-fragment.ts";
 import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
 import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 
