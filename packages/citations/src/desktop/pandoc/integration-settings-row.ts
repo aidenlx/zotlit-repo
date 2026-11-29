@@ -12,7 +12,7 @@ import type {
   SettingTabContext,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
-import { renderPandocIntegrationBackupNotice } from "./integration-backup-notice.ts";
+import { showPandocIntegrationBackupNotice } from "./integration-backup-notice.ts";
 import {
   pandocIntegrationFiles,
   renderPandocGuide,
@@ -119,10 +119,7 @@ async function selectAndSave(ctx: SettingTabContext): Promise<void> {
             }),
           );
           if (result.backups.length > 0) {
-            new BaseNotice(
-              renderPandocIntegrationBackupNotice(result.backups),
-              0,
-            );
+            showPandocIntegrationBackupNotice(result.backups);
           } else {
             new BaseNotice(
               result.restored

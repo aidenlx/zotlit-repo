@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 
 import { requireElectron } from "@zotlit/obsidian-desktop/require.ts";
-import { noticeList } from "@zotlit/obsidian-kit/notice.ts";
+import { BaseNotice, noticeList } from "@zotlit/obsidian-kit/notice.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import * as toast from "@zotlit/obsidian-kit/toast.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -31,16 +31,23 @@ export function openBackupFolder(backups: readonly string[]): Promise<void> {
   return done;
 }
 
-export function renderPandocIntegrationBackupNotice(
+export function showPandocIntegrationBackupNotice(
   backups: readonly string[],
-): NoticeContent {
+): BaseNotice {
+  return new BaseNotice(backupNotice(backups), 0);
+}
+
+function backupNotice(backups: readonly string[]): NoticeContent {
   return {
     title: m.notice_pandoc_integration_restore_failed(),
     lines: noticeList(m.notice_pandoc_integration_backups_kept(), backups),
     actions: [
       {
         label: m.notice_pandoc_integration_copy_backup_path(),
-        run: () => void copyBackupFolderPath(backups),
+        run: () => {
+          void copyBackupFolderPath(backups);
+          showPandocIntegrationBackupNotice(backups);
+        },
       },
       {
         label: m.notice_pandoc_integration_open_backup_folder(),
