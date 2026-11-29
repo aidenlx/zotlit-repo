@@ -61,6 +61,31 @@ export interface ModuleProgram extends AstNode {
   readonly body?: readonly ModuleStatement[];
 }
 
+export function importedLocals(
+  statement: ModuleStatement,
+  isSource: (source: string) => boolean,
+  imported: string,
+): string[] {
+  const source = statement.source?.value;
+  if (
+    statement.type !== "ImportDeclaration" ||
+    statement.importKind === "type" ||
+    typeof source !== "string" ||
+    !isSource(source)
+  )
+    return [];
+  return (statement.specifiers ?? []).flatMap((specifier) => {
+    const name = specifier.imported?.name ?? specifier.imported?.value;
+    const local = (specifier as { local?: AstNode }).local?.name;
+    return specifier.type === "ImportSpecifier" &&
+      specifier.importKind !== "type" &&
+      name === imported &&
+      typeof local === "string"
+      ? [local]
+      : [];
+  });
+}
+
 export function hasSource(node: ModuleStatement): boolean {
   return (
     node.type === "ImportDeclaration" ||

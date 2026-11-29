@@ -153,6 +153,18 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
       code: 'const settle = TestClock.adjust(Duration.zero);\nit.effect("flushes", () => settle)',
       errors: flush,
     },
+    {
+      code: 'import { vi as v } from "vitest";\nit.effect("waits", () => Effect.promise(() => v.waitFor(() => ready)))',
+      errors: poll,
+    },
+    {
+      code: 'import { expect as check } from "vitest";\nit.effect("waits", () => Effect.promise(() => check.poll(() => rows.length).toBe(1)))',
+      errors: poll,
+    },
+    {
+      code: 'import { TestClock as Clock } from "effect/testing";\nimport { Duration as Span } from "effect";\nit.effect("flushes", () => Clock.adjust(Span.zero))',
+      errors: flush,
+    },
   ],
 });
 
@@ -169,6 +181,10 @@ tester.run("no-notice-mock", noNoticeMock, {
       errors: mock,
     },
     { code: 'vi.mock("@zotlit/obsidian-kit/toast.ts")', errors: mock },
+    {
+      code: 'import { vi as v } from "vitest";\nv.mock("@zotlit/obsidian-kit/notice.ts")',
+      errors: mock,
+    },
     { code: 'vi.doMock("@zotlit/obsidian-kit/notice.ts")', errors: mock },
   ],
 });

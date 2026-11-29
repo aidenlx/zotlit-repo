@@ -1,5 +1,5 @@
 import type { AstNode, Rule } from "./oxlint-ast.ts";
-import { isMemberOf, resolveSource } from "./oxlint-ast.ts";
+import { importedLocals, isMemberOf, resolveSource } from "./oxlint-ast.ts";
 
 const TEST_FUNCTIONS = new Set(["it", "test"]);
 const EFFECT_TESTERS = new Set(["effect", "live", "layer", "prop"]);
@@ -13,11 +13,7 @@ const REAL_TIMERS = new Set([
 ]);
 const REAL_TIME_HOSTS = new Set(["globalThis", "window", "activeWindow"]);
 const isViTimer = (name: string) => /Timers|SystemTime/.test(name);
-const VI = new Set(["vi"]);
-const EXPECT = new Set(["expect"]);
 const VI_POLLS = new Set(["waitFor", "waitUntil"]);
-const TEST_CLOCK = new Set(["TestClock"]);
-const DURATION = new Set(["Duration"]);
 const ZERO_DURATION =
   /^\s*0+(?:\.0+)?\s*(?:(?:nano|micro|milli)s?|seconds?|minutes?|hours?|days?|weeks?)?\s*$/u;
 
@@ -158,16 +154,49 @@ export const noEffectRunInTest: Rule = {
   },
 };
 
-function isRealTimer(callee: AstNode | undefined): boolean {
+interface TestNames {
+  readonly vi: Set<string>;
+  readonly expect: Set<string>;
+  readonly TestClock: Set<string>;
+  readonly Duration: Set<string>;
+}
+
+const testNames = (): TestNames => ({
+  vi: new Set(["vi"]),
+  expect: new Set(["expect"]),
+  TestClock: new Set(["TestClock"]),
+  Duration: new Set(["Duration"]),
+});
+
+const isEffectSource = (source: string) =>
+  source === "effect" || source.startsWith("effect/");
+
+function collectTestHelpers(
+  node: Parameters<typeof importedLocals>[0],
+  names: TestNames,
+): void {
+  for (const name of ["vi", "expect"] as const)
+    for (const local of importedLocals(
+      node,
+      (source) => TEST_MODULES.has(source),
+      name,
+    ))
+      names[name].add(local);
+  for (const name of ["TestClock", "Duration"] as const)
+    for (const local of importedLocals(node, isEffectSource, name))
+      names[name].add(local);
+}
+
+function isRealTimer(callee: AstNode | undefined, names: TestNames): boolean {
   return (
     (callee?.type === "Identifier" && REAL_TIMERS.has(callee.name as string)) ||
     isMemberOf(callee, REAL_TIME_HOSTS, (name) => REAL_TIMERS.has(name)) ||
-    isMemberOf(callee, VI, isViTimer)
+    isMemberOf(callee, names.vi, isViTimer)
   );
 }
 
-function isZeroAdjust(node: AstNode): boolean {
-  if (!isMemberOf(node.callee, TEST_CLOCK, (name) => name === "adjust"))
+function isZeroAdjust(node: AstNode, names: TestNames): boolean {
+  if (!isMemberOf(node.callee, names.TestClock, (name) => name === "adjust"))
     return false;
   const duration = node.arguments?.[0];
   if (duration?.type === "Literal")
@@ -175,7 +204,7 @@ function isZeroAdjust(node: AstNode): boolean {
       duration.value === 0 ||
       (typeof duration.value === "string" && ZERO_DURATION.test(duration.value))
     );
-  return isMemberOf(duration, DURATION, (name) => name === "zero");
+  return isMemberOf(duration, names.Duration, (name) => name === "zero");
 }
 
 const VI_ADVANCES = new Set([
@@ -188,22 +217,22 @@ function isEmptyBlock(node: unknown): boolean {
   return block?.type === "BlockStatement" && block.body?.length === 0;
 }
 
-function isFakeTimerFlush(node: AstNode): boolean {
+function isFakeTimerFlush(node: AstNode, names: TestNames): boolean {
   const first = node.arguments?.[0];
-  if (isMemberOf(node.callee, VI, (name) => VI_ADVANCES.has(name)))
+  if (isMemberOf(node.callee, names.vi, (name) => VI_ADVANCES.has(name)))
     return first?.type === "Literal" && first.value === 0;
   return (
-    isMemberOf(node.callee, VI, (name) => name === "waitFor") &&
+    isMemberOf(node.callee, names.vi, (name) => name === "waitFor") &&
     (first?.type === "ArrowFunctionExpression" ||
       first?.type === "FunctionExpression") &&
     isEmptyBlock((first as { readonly body?: unknown }).body)
   );
 }
 
-function isPoll(callee: AstNode | undefined): boolean {
+function isPoll(callee: AstNode | undefined, names: TestNames): boolean {
   return (
-    isMemberOf(callee, VI, (name) => VI_POLLS.has(name)) ||
-    isMemberOf(callee, EXPECT, (name) => name === "poll")
+    isMemberOf(callee, names.vi, (name) => VI_POLLS.has(name)) ||
+    isMemberOf(callee, names.expect, (name) => name === "poll")
   );
 }
 
@@ -227,19 +256,21 @@ export const noRealTimerInEffectTest: Rule = {
   },
   create(context) {
     const cases = new Set(TEST_FUNCTIONS);
+    const names = testNames();
     return {
       ImportDeclaration(node) {
         collectTestNames(node, cases);
+        collectTestHelpers(node, names);
       },
       CallExpression(node) {
-        if (isZeroAdjust(node))
+        if (isZeroAdjust(node, names))
           return context.report({ node, messageId: "flush" });
-        if (isFakeTimerFlush(node))
+        if (isFakeTimerFlush(node, names))
           return context.report({ node, messageId: "timerFlush" });
         if (enclosingCase(node, cases) !== "effect") return;
-        if (isRealTimer(node.callee))
+        if (isRealTimer(node.callee, names))
           context.report({ node, messageId: "timer" });
-        else if (isPoll(node.callee))
+        else if (isPoll(node.callee, names))
           context.report({ node, messageId: "poll" });
       },
     };
@@ -509,13 +540,17 @@ export const noNoticeMock: Rule = {
     schema: [],
   },
   create(context) {
+    const names = testNames();
     return {
+      ImportDeclaration(node) {
+        collectTestHelpers(node, names);
+      },
       CallExpression(node) {
         const source = node.arguments?.[0] as AstNode | undefined;
         if (
           isMemberOf(
             node.callee,
-            VI,
+            names.vi,
             (name) => name === "mock" || name === "doMock",
           ) &&
           source?.type === "Literal" &&
