@@ -86,6 +86,16 @@ describe("the fake Zotero Web API", () => {
     expect((await get(`/groups/${GROUP.id}/deleted?since=12`)).response.status).toBe(409);
   });
 
+  it("lists a collection in the trash with deleted: true among the other collections without includeTrashed, as the dataserver's collection search does", async () => {
+    const { get, group } = openApi();
+    const [collection] = COLLECTIONS;
+    group.putCollection({ ...collection!.data, deleted: true });
+    const listed = await get(`/groups/${GROUP.id}/collections`);
+    expect((listed.body as WebApiCollection[]).find((entry) => entry.key === collection!.key)?.data.deleted).toBe(true);
+    const versions = await get(`/groups/${GROUP.id}/collections?format=versions&since=12`);
+    expect(versions.body).toEqual({ [collection!.key]: 13 });
+  });
+
   it("answers 304 to If-Modified-Since-Version on an unchanged library", async () => {
     const { get } = openApi();
     const unchanged = await get(`/groups/${GROUP.id}/settings?since=12`, {

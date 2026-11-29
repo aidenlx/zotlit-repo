@@ -498,6 +498,98 @@ describe("downloadReplica", () => {
   );
 
   it.effect(
+    "brings a collection that the client moved to the trash, which the server lists with deleted: true among the other collections, to the replica's trash and back out of it on restore",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          harness.api.user.putCollection({
+            key: "TRASHCOL",
+            name: "Collection to trash",
+            parentCollection: false,
+          });
+          yield* syncAndApply(harness);
+          const trashedCollections = () =>
+            harness.replica.db.all(
+              sql`select c.key from deletedCollections d join collections c using (collectionID) where c.libraryID = 1 and c.key = 'TRASHCOL'`,
+            );
+          expect(trashedCollections()).toEqual([]);
+          harness.api.user.putCollection({
+            key: "TRASHCOL",
+            name: "Collection to trash",
+            parentCollection: false,
+            deleted: true,
+          });
+          harness.api.clearRequests();
+
+          yield* syncAndApply(harness);
+
+          expect(fetchedKeys(harness.api.requests)).toEqual(["TRASHCOL"]);
+          expect(trashedCollections()).toEqual([{ key: "TRASHCOL" }]);
+          expect(libraryVersions(harness.replica.db).user).toBe(
+            harness.api.user.version,
+          );
+
+          harness.api.user.putCollection({
+            key: "TRASHCOL",
+            name: "Collection to trash",
+            parentCollection: false,
+          });
+          yield* syncAndApply(harness);
+          expect(trashedCollections()).toEqual([]);
+          expect(
+            harness.replica.db.all(
+              sql`select key from collections where libraryID = 1 and key = 'TRASHCOL'`,
+            ),
+          ).toEqual([{ key: "TRASHCOL" }]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "stores a linked-file attachment of the personal library with the path that the server sends in place of a filename, md5 and mtime",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          yield* syncAndApply(harness);
+          const parent = firstItem(harness, "user");
+          harness.api.user.putItem({
+            key: "LINKFILE",
+            ...FIXED_DATES,
+            itemType: "attachment",
+            parentItem: parent.key,
+            linkMode: "linked_file",
+            title: "Linked PDF",
+            accessDate: "",
+            url: "",
+            note: "",
+            contentType: "application/pdf",
+            charset: "",
+            path: "/Users/researcher/Papers/Linked paper.pdf",
+            tags: [],
+            relations: {},
+          });
+
+          yield* syncAndApply(harness);
+
+          expect(
+            harness.replica.db.all(
+              sql`select a.linkMode, a.contentType, a.path, p.key as parent from itemAttachments a join items i using (itemID) join items p on p.itemID = a.parentItemID where i.libraryID = 1 and i.key = 'LINKFILE'`,
+            ),
+          ).toEqual([
+            {
+              linkMode: 2,
+              contentType: "application/pdf",
+              path: "/Users/researcher/Papers/Linked paper.pdf",
+              parent: parent.key,
+            },
+          ]);
+        }),
+      ),
+  );
+
+  it.effect(
     "syncs through a browser fetch that shows only the response headers the real API exposes to another origin",
     () =>
       Effect.scoped(
