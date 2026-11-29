@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 // @vitest-environment happy-dom
-import { Effect, Exit, Fiber, Layer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import type { App, Command } from "obsidian";
 import { TFile } from "obsidian";
 
@@ -118,12 +118,19 @@ it.effect("fails with the Template failure and opens nothing", () =>
 it.effect("opens nothing once interrupted", () =>
   Effect.gen(function* () {
     const { opened } = workspaceApp();
+    const entered = yield* Deferred.make<void>();
 
     const fiber = yield* openCitationTemplate().pipe(
-      Effect.provide(servicesOver(Effect.never)),
+      Effect.provide(
+        servicesOver(
+          Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Effect.never),
+          ),
+        ),
+      ),
       Effect.forkChild,
     );
-    yield* Effect.yieldNow;
+    yield* Deferred.await(entered);
     yield* Fiber.interrupt(fiber);
     const exit = yield* Fiber.await(fiber);
 

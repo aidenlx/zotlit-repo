@@ -5,7 +5,7 @@ import type {
   ProfileImportOptions,
 } from "#obsidian/profile/service.ts";
 import { it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 // @vitest-environment happy-dom
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,7 +21,6 @@ import {
   controlsOf,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { until } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -353,15 +352,24 @@ const importerFixture = Effect.fnUntraced(function* (
       }),
     ),
   );
+  const consented = yield* Deferred.make<void>();
   const opened = yield* spy(() =>
     vi.spyOn(Modal.prototype, "open").mockImplementation(function (
       this: Modal,
     ) {
       this.contentEl = document.createElement("div");
+      Deferred.doneUnsafe(consented, Effect.void);
     }),
   );
+  const suggested = yield* Deferred.make<void>();
+  const suggest = Reflect.get(SuggestModal.prototype, "open");
   const suggestions = yield* spy(() =>
-    vi.spyOn(SuggestModal.prototype, "open"),
+    vi.spyOn(SuggestModal.prototype, "open").mockImplementation(function (
+      this: SuggestModal<unknown>,
+    ) {
+      suggest.call(this);
+      Deferred.doneUnsafe(suggested, Effect.void);
+    }),
   );
   const plan: ProfileImport = {
     ...f.plan,
@@ -427,7 +435,9 @@ const importerFixture = Effect.fnUntraced(function* (
     prepareImport,
     resolveLibraries,
     opened,
+    consented,
     suggestions,
+    suggested,
   };
 });
 
@@ -437,7 +447,8 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* importerFixture();
       const pending = yield* f.run();
-      yield* until(() => f.suggestions.mock.calls.length === 1);
+      yield* Deferred.await(f.suggested);
+      expect(f.suggestions).toHaveBeenCalledOnce();
       expect(f.clipboard).not.toHaveBeenCalled();
       expect(f.showOpenDialog).not.toHaveBeenCalled();
       expect(f.resolveLibraries).not.toHaveBeenCalled();
@@ -457,7 +468,8 @@ it.effect(
       ).toEqual([m.profile_import_clipboard(), m.profile_import_file()]);
       picker.onClose();
       picker.onChooseSuggestion("clipboard", new MouseEvent("click"));
-      yield* until(() => f.opened.mock.calls.length === 1);
+      yield* Deferred.await(f.consented);
+      expect(f.opened).toHaveBeenCalledOnce();
       expect(f.clipboard).toHaveBeenCalledOnce();
       expect(f.prepareImport).toHaveBeenCalledWith("CLIPBOARD SOURCE", {});
       expect(f.resolveLibraries).toHaveBeenCalledOnce();
@@ -474,7 +486,8 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* importerFixture();
       const pending = yield* f.run();
-      yield* until(() => f.suggestions.mock.calls.length === 1);
+      yield* Deferred.await(f.suggested);
+      expect(f.suggestions).toHaveBeenCalledOnce();
       (f.suggestions.mock.instances[0] as SuggestModal<unknown>).onClose();
       expect(yield* Fiber.join(pending)).toBeUndefined();
       expect(f.clipboard).not.toHaveBeenCalled();
@@ -493,7 +506,8 @@ it.effect(
         Effect.sync(() => vi.spyOn(SuggestModal.prototype, "close")),
       );
       const pending = yield* f.run();
-      yield* until(() => f.suggestions.mock.calls.length === 1);
+      yield* Deferred.await(f.suggested);
+      expect(f.suggestions).toHaveBeenCalledOnce();
       yield* Fiber.interrupt(pending);
       expect(closed).toHaveBeenCalledOnce();
       expect(f.clipboard).not.toHaveBeenCalled();
@@ -509,14 +523,20 @@ it.effect(
       const logs = yield* Effect.acquireDisposable(
         Effect.sync(() => captureLogRecords()),
       );
-      f.save.mockImplementationOnce(() => new Promise(() => {}));
+      const saving = yield* Deferred.make<void>();
+      f.save.mockImplementationOnce(() => {
+        Deferred.doneUnsafe(saving, Effect.void);
+        return new Promise(() => {});
+      });
       using buttons = observeButtons();
       const pending = yield* f.run({ source: "clipboard" });
-      yield* until(() => f.opened.mock.calls.length === 1);
+      yield* Deferred.await(f.consented);
+      expect(f.opened).toHaveBeenCalledOnce();
       const modal = f.opened.mock.instances[0] as ImportProfileModal;
       modal.onOpen();
       const saved: unknown = buttons.click(m.profile_import_replace());
-      yield* until(() => f.save.mock.calls.length === 1);
+      yield* Deferred.await(saving);
+      expect(f.save).toHaveBeenCalledOnce();
       yield* Fiber.interrupt(pending);
       yield* Effect.promise(async () => {
         await saved;
@@ -541,7 +561,8 @@ it.effect.each([
     Effect.gen(function* () {
       const f = yield* importerFixture("replace");
       const pending = yield* f.run({ source });
-      yield* until(() => f.opened.mock.calls.length === 1);
+      yield* Deferred.await(f.consented);
+      expect(f.opened).toHaveBeenCalledOnce();
       expect(f.suggestions).not.toHaveBeenCalled();
       expect(f.resolveLibraries).not.toHaveBeenCalled();
       expect(f.prepareImport).toHaveBeenCalledWith(text, {});
@@ -572,7 +593,8 @@ it.effect.each(["empty", "read-error", "file-cancel"] as const)(
       expect(f.opened).not.toHaveBeenCalled();
       expect(f.save).not.toHaveBeenCalled();
       const retry = yield* f.run({ source });
-      yield* until(() => f.opened.mock.calls.length === 1);
+      yield* Deferred.await(f.consented);
+      expect(f.opened).toHaveBeenCalledOnce();
       (f.opened.mock.instances[0] as ImportProfileModal).onClose();
       expect(yield* Fiber.join(retry)).toBeUndefined();
     }),

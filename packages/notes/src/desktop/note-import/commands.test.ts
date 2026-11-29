@@ -1,5 +1,14 @@
 import { it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, Layer, Option, Stream } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Stream,
+} from "effect";
 import type { App } from "obsidian";
 import { describe, expect } from "vitest";
 
@@ -80,11 +89,19 @@ describe("Import all notes", () => {
 
   it.effect("gives no outcome when it is interrupted", () =>
     Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
       const fiber = yield* importAllNotes(ports, app).pipe(
-        Effect.provide(servicesWith("ready", Effect.never)),
+        Effect.provide(
+          servicesWith(
+            "ready",
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Effect.never),
+            ),
+          ),
+        ),
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* Effect.yieldNow;
+      yield* Deferred.await(entered);
       yield* Fiber.interrupt(fiber);
       const exit = yield* Fiber.await(fiber);
       expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(
@@ -118,11 +135,19 @@ describe("Import child notes", () => {
 
   it.effect("gives no outcome when it is interrupted", () =>
     Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
       const fiber = yield* importChildNotes(ports, app, "ABCD2345").pipe(
-        Effect.provide(servicesWith("ready", Effect.never)),
+        Effect.provide(
+          servicesWith(
+            "ready",
+            Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Effect.never),
+            ),
+          ),
+        ),
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* Effect.yieldNow;
+      yield* Deferred.await(entered);
       yield* Fiber.interrupt(fiber);
       const exit = yield* Fiber.await(fiber);
       expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(

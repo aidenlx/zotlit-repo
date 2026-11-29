@@ -16,7 +16,6 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { until } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
@@ -45,6 +44,36 @@ const BOOKS: LiteratureNoteProfile = {
 const spy = <A extends Disposable>(acquire: () => A) =>
   Effect.acquireDisposable(Effect.sync(acquire));
 
+const opening = Effect.gen(function* () {
+  const shown = yield* Deferred.make<void>();
+  const open = Reflect.get(Modal.prototype, "open");
+  const opened = yield* spy(() =>
+    vi.spyOn(Modal.prototype, "open").mockImplementation(function (
+      this: Modal,
+    ) {
+      open.call(this);
+      Deferred.doneUnsafe(shown, Effect.void);
+    }),
+  );
+  return { opened, shown };
+});
+
+const addEnabled = Effect.gen(function* () {
+  const enabled = yield* Deferred.make<void>();
+  const setDisabled = Reflect.get(ButtonComponent.prototype, "setDisabled");
+  yield* spy(() =>
+    vi
+      .spyOn(ButtonComponent.prototype, "setDisabled")
+      .mockImplementation(function (this: ButtonComponent, disabled: boolean) {
+        setDisabled.call(this, disabled);
+        if (!disabled && this.text === m.settings_profile_add())
+          Deferred.doneUnsafe(enabled, Effect.void);
+        return this;
+      }),
+  );
+  return enabled;
+});
+
 function footerButton(modal: Modal, label: string): ButtonComponent {
   const footer = modal.modalEl.querySelector<HTMLElement>(
     ".modal-button-container",
@@ -61,7 +90,8 @@ it.effect(
   "closes Add profile when its Scope ends during the save, and the started write finishes",
   () =>
     Effect.gen(function* () {
-      const opened = yield* spy(() => vi.spyOn(Modal.prototype, "open"));
+      const { shown } = yield* opening;
+      const enabled = yield* addEnabled;
       const gate = yield* Deferred.make<void>();
       let written = false;
       const write = yield* Effect.forkChild(
@@ -74,7 +104,7 @@ it.effect(
           ),
         ),
       );
-      let started = false;
+      const started = yield* Deferred.make<void>();
       const reader = profileReader();
       const services = Layer.mergeAll(
         Layer.mock(Profile, {
@@ -86,10 +116,9 @@ it.effect(
               source: "",
               inherited: [],
               create: () =>
-                Effect.suspend(() => {
-                  started = true;
-                  return Fiber.join(write);
-                }),
+                Deferred.succeed(started, undefined).pipe(
+                  Effect.andThen(Fiber.join(write)),
+                ),
             }),
         }),
         Layer.mock(Template, {}),
@@ -109,15 +138,14 @@ it.effect(
         Effect.provide(services),
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* until(() => opened.mock.calls.length === 1);
+      yield* Deferred.await(shown);
       const modal = Modal.instances.at(-1)!;
       expect(modal).toBeInstanceOf(ProfileDestinationModal);
       modal.onOpen();
       const add = footerButton(modal, m.settings_profile_add());
-      yield* until(() => {
-        add.click();
-        return started;
-      });
+      yield* Deferred.await(enabled);
+      add.click();
+      yield* Deferred.await(started);
       yield* Fiber.interrupt(pending);
       expect(modal.isOpen).toBe(false);
       expect(written).toBe(false);
@@ -129,7 +157,7 @@ it.effect(
 
 it.effect("keeps Share open until it closes, and an interrupt closes it", () =>
   Effect.gen(function* () {
-    const opened = yield* spy(() => vi.spyOn(Modal.prototype, "open"));
+    const { shown } = yield* opening;
     const f = yield* Effect.acquireDisposable(
       Effect.promise(() => profileServiceFixture()),
     );
@@ -139,7 +167,7 @@ it.effect("keeps Share open until it closes, and an interrupt closes it", () =>
       Effect.provide(Layer.merge(testNotifier().layer, NodeFileSystem.layer)),
       Effect.forkChild({ startImmediately: true }),
     );
-    yield* until(() => opened.mock.calls.length === 1);
+    yield* Deferred.await(shown);
     const modal = Modal.instances.at(-1)!;
     expect(modal).toBeInstanceOf(ShareProfileModal);
     yield* Fiber.interrupt(pending);
@@ -148,9 +176,17 @@ it.effect("keeps Share open until it closes, and an interrupt closes it", () =>
 );
 
 const savingDestination = Effect.gen(function* () {
-  const opened = yield* spy(() => vi.spyOn(Modal.prototype, "open"));
-  const tested = yield* spy(() => vi.spyOn(AbortError, "test"));
-  let started = false;
+  const { shown } = yield* opening;
+  const enabled = yield* addEnabled;
+  const checked = yield* Deferred.make<void>();
+  const test = AbortError.test.bind(AbortError);
+  const tested = yield* spy(() =>
+    vi.spyOn(AbortError, "test").mockImplementation((value) => {
+      Deferred.doneUnsafe(checked, Effect.void);
+      return test(value);
+    }),
+  );
+  const started = yield* Deferred.make<void>();
   const reader = profileReader();
   const services = Layer.mergeAll(
     Layer.mock(Profile, {
@@ -161,10 +197,9 @@ const savingDestination = Effect.gen(function* () {
           source: "",
           inherited: [],
           create: () =>
-            Effect.suspend(() => {
-              started = true;
-              return Effect.never;
-            }),
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Effect.never),
+            ),
         }),
     }),
     Layer.mock(Template, {}),
@@ -184,19 +219,18 @@ const savingDestination = Effect.gen(function* () {
     Effect.provide(services),
     Effect.forkChild({ startImmediately: true }),
   );
-  yield* until(() => opened.mock.calls.length === 1);
+  yield* Deferred.await(shown);
   const modal = Modal.instances.at(-1)!;
   modal.onOpen();
   const add = footerButton(modal, m.settings_profile_add());
-  yield* until(() => {
-    add.click();
-    return started;
-  });
+  yield* Deferred.await(enabled);
+  add.click();
+  yield* Deferred.await(started);
   return {
     pending,
     modal,
     reason: Effect.gen(function* () {
-      yield* until(() => tested.mock.calls.length > 0);
+      yield* Deferred.await(checked);
       return tested.mock.calls[0]![0];
     }),
   };

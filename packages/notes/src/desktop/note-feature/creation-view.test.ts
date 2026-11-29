@@ -132,7 +132,6 @@ const run = Effect.fnUntraced(function* (
     ITEM,
     options,
   ).pipe(Effect.provideContext(context));
-  yield* Effect.yieldNow;
   return created;
 });
 
@@ -454,15 +453,17 @@ it.effect("imports from the contextual picker without creating a note", () =>
 it.effect("closes the picker when the creation is interrupted", () =>
   Effect.gen(function* () {
     const close = vi.fn();
-    vi.mocked(openLiteratureNoteProfile).mockImplementation(() => ({
-      close,
-    }));
+    const shown = yield* Deferred.make<void>();
+    vi.mocked(openLiteratureNoteProfile).mockImplementation(() => {
+      Deferred.doneUnsafe(shown, Effect.void);
+      return { close };
+    });
     const harness = creation(
       { selector: "default", source: "bound", shouldAsk: true },
       [booksPreview()],
     );
     const fiber = yield* start(harness);
-    yield* Effect.yieldNow;
+    yield* Deferred.await(shown);
     expect(openLiteratureNoteProfile).toHaveBeenCalled();
     expect(yield* interruptedWithin(fiber)).toBe(true);
     expect(close).toHaveBeenCalledOnce();

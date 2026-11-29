@@ -1,6 +1,6 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer } from "effect";
 // @vitest-environment happy-dom
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,7 +20,6 @@ import type {
   ProfileId,
   ProfileSelector,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { until } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { TemplateFacade } from "@zotlit/templates/facade";
@@ -391,20 +390,33 @@ const sharing = Effect.fnUntraced(function* (
   const clipboard = yield* spy(() =>
     vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(),
   );
-  const showSaveDialog = vi.fn(() => answer(folder));
+  const asked = yield* Deferred.make<void>();
+  const showSaveDialog = vi.fn((): ReturnType<typeof answer> => {
+    Deferred.doneUnsafe(asked, Effect.void);
+    return answer(folder);
+  });
   yield* spy(() =>
     vi
       .spyOn(nativeDialog, "requireDialog")
       .mockReturnValue(dialogWith(showSaveDialog)),
   );
-  const opened = yield* spy(() => vi.spyOn(Modal.prototype, "open"));
+  const shown = yield* Deferred.make<void>();
+  const open = Reflect.get(Modal.prototype, "open");
+  yield* spy(() =>
+    vi.spyOn(Modal.prototype, "open").mockImplementation(function (
+      this: Modal,
+    ) {
+      open.call(this);
+      Deferred.doneUnsafe(shown, Effect.void);
+    }),
+  );
   const services = yield* Effect.promise(() => f.runtime.context());
   const pending = yield* shareProfile(f.app, id).pipe(
     Effect.provideContext(services),
     Effect.provide(Layer.merge(testNotifier().layer, NodeFileSystem.layer)),
     Effect.forkChild({ startImmediately: true }),
   );
-  yield* until(() => opened.mock.calls.length === 1);
+  yield* Deferred.await(shown);
   const modal = Modal.instances.at(-1)!;
   expect(modal).toBeInstanceOf(ShareProfileModal);
   const controls = yield* spy(() => observeControls(modal.contentEl));
@@ -415,6 +427,7 @@ const sharing = Effect.fnUntraced(function* (
     pending,
     clipboard,
     showSaveDialog,
+    asked,
     folder,
   };
 });
@@ -451,7 +464,8 @@ effectIt.effect("cancels a save without writing", () =>
   Effect.gen(function* () {
     const s = yield* sharing();
     yield* press(s, m.profile_share_save());
-    yield* until(() => s.showSaveDialog.mock.calls.length === 1);
+    yield* Deferred.await(s.asked);
+    expect(s.showSaveDialog).toHaveBeenCalledOnce();
     s.modal.onClose();
     yield* Fiber.join(s.pending);
     expect(yield* Effect.promise(() => readdir(s.folder))).toEqual([]);
@@ -468,7 +482,8 @@ effectIt.effect(
       }>();
       const s = yield* sharing(() => selection.promise);
       yield* press(s, m.profile_share_save());
-      yield* until(() => s.showSaveDialog.mock.calls.length === 1);
+      yield* Deferred.await(s.asked);
+      expect(s.showSaveDialog).toHaveBeenCalledOnce();
       s.modal.onClose();
       selection.resolve({
         canceled: false,

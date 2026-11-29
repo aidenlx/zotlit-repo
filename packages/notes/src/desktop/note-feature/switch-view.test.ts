@@ -310,7 +310,6 @@ it.effect(
       const interrupting = yield* Fiber.interrupt(task).pipe(
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* Effect.yieldNow;
       expect(finished).toBe(false);
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(interrupting);
