@@ -1640,6 +1640,82 @@ describe.skipIf(!reachable)("Library View long lists", () => {
     120_000,
   );
 
+  it.each(
+    (["list", "papers"] as const).flatMap((layout) =>
+      NOTE_MODES.map((mode) => [layout, mode] as const),
+    ),
+  )(
+    "draws the rows of a long %s embed in a callout in %s in the callout's tint",
+    async (layout, mode) => {
+      const queryPath = `Long callout ${layout}.zotquery`;
+      const notePath = `Long callout ${layout}.md`;
+      await using cleanup = new AsyncDisposableStack();
+      await createFiles(cleanup, {
+        [queryPath]: [
+          "views:",
+          `  - type: ${layout}`,
+          "    name: All",
+          "    from: items",
+          '    filters: library == "personal"',
+          "",
+        ].join("\n"),
+        [notePath]: [
+          "# Callout",
+          "",
+          `> [!note] A ${layout}`,
+          `> ![[${queryPath}]]`,
+          "",
+        ].join("\n"),
+      });
+      await obRun(
+        vaultId,
+        async ({ app }, { notePath, mode }) => {
+          const leaf = app.workspace.getLeaf("tab");
+          await leaf.openFile(app.vault.getFileByPath(notePath)!, {
+            state: { mode },
+          });
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+        },
+        { notePath, mode },
+      );
+      const row = await obRunUntil(
+        vaultId,
+        ({ app }, { notePath, root, box, rowSelector }) => {
+          const leaf = app.workspace
+            .getLeavesOfType("markdown")
+            .find((l) => (l.view as MarkdownView).file?.path === notePath)!;
+          const scroller = leaf.view.containerEl.querySelector<HTMLElement>(
+            `${root} .callout :is(${box})`,
+          );
+          const li = scroller
+            ?.querySelector<HTMLElement>(rowSelector)
+            ?.closest<HTMLElement>("li");
+          if (!scroller || !li) return null;
+          const style = getComputedStyle(li);
+          return {
+            windowed:
+              scroller.style.getPropertyValue("--zt-virtual-size") !== "",
+            color: style.backgroundColor,
+            tint: style.backgroundImage,
+          };
+        },
+        {
+          notePath,
+          root: MODE_ROOT[mode],
+          box: EMBED_BOX,
+          rowSelector: ROWS[layout],
+        },
+        {
+          what: `the callout's ${layout} rows drawn in a window`,
+          ready: (r) => r !== null && r.windowed,
+        },
+      );
+      expect(row!.color).toMatch(/^rgb\(/);
+      expect(row!.tint).toContain("linear-gradient");
+    },
+    120_000,
+  );
+
   const NOTE_SCROLLER = {
     preview: ".markdown-preview-view",
     source: ".markdown-source-view .cm-scroller",
