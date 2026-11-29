@@ -3421,7 +3421,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         const colorsOf = (keys: readonly string[]) =>
           Promise.all(keys.map((key) => annotationColor(api, serverID, key)));
 
-        async function expectOneUndoReturnsBoth(
+        async function bothGreenAndSettled(
           made: readonly string[],
         ): Promise<void> {
           expect(
@@ -3445,6 +3445,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               what: "the grouped annotations to have no write in flight before undo",
             },
           );
+        }
+
+        async function expectOneUndoReturnsBoth(
+          made: readonly string[],
+        ): Promise<void> {
+          await bothGreenAndSettled(made);
           expect(await undoKey()).toEqual({ handled: true });
           await stepSettled();
           expect(
@@ -3571,6 +3577,74 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               ),
             ).toEqual({ handled: true });
             await expectOneUndoReturnsBoth(made);
+          });
+        }, 120000);
+
+        it("undoes the part of a group recolour Zotero still holds when Zotero deletes the other, and counts it in the notice", async () => {
+          await withGroupOfTwo(async (made) => {
+            expect(await pressKey("3", {})).toEqual({ prevented: true });
+            await bothGreenAndSettled(made);
+
+            await using cleanup = new AsyncDisposableStack();
+            cleanup.defer(() => restoreWriteOutcomeProbe(vaultId!));
+            await installSecondPatchGate(vaultId!);
+            await clearNotices(vaultId!);
+
+            expect(await undoKey()).toEqual({ handled: true });
+            const heldPath = await obRunUntil(
+              vaultId!,
+              async ({ page: pageHelpers }) => {
+                return pageHelpers.scratch.__zotlitWriteOutcomeProbe!.heldPath;
+              },
+              undefined,
+              {
+                ready: (value) => typeof value === "string",
+                what: "the second undo write of the group to reach the held write gate",
+              },
+            );
+            const deleted = made.find((key) => heldPath!.endsWith(`/${key}`))!;
+            const kept = made.find((key) => key !== deleted)!;
+            await eraseAnnotations(rdp, [deleted]);
+            await obRun(
+              vaultId!,
+              async ({ page: pageHelpers }) => {
+                return (
+                  pageHelpers.scratch.__zotlitWriteOutcomeProbe!.release!(),
+                  true
+                );
+              },
+              undefined,
+            );
+            await stepSettled();
+
+            const notice = m.annot_history_partial_undo({
+              done: 1,
+              total: 2,
+              failure: m.annot_view_write_failed({
+                reason: m.annot_view_write_reason_deleted(),
+              }),
+            });
+            await obRunUntil(
+              vaultId!,
+              async (_context) => {
+                return [
+                  ...document.querySelectorAll<HTMLElement>(".notice"),
+                ].map((node) => node.textContent);
+              },
+              undefined,
+              {
+                ready: (shown) => shown.some((text) => text.includes(notice)),
+                what: "the notice that counts the one undone Annotation of two",
+              },
+            );
+            const firstColor = made[0] === kept ? "#a28ae5" : "#ff6666";
+            expect(
+              await waitFor(
+                async () =>
+                  (await annotationColor(api, serverID, kept)) === firstColor,
+              ),
+              "the Annotation Zotero still holds returned to its first colour",
+            ).toBe(true);
           });
         }, 120000);
 
@@ -3752,6 +3826,44 @@ async function installHeldWriteProbe(vaultId: string): Promise<void> {
           probe.calls += 1;
           probe.reached = true;
           await gate.promise;
+          return await services.bridge.runPromise(
+            probe.authorizedSend(...args),
+          );
+        });
+    },
+    { effectPath },
+  );
+}
+
+async function installSecondPatchGate(vaultId: string): Promise<void> {
+  await obRun(
+    vaultId,
+    async (
+      { zotlit, page: pageHelpers },
+      { effectPath }: { effectPath: string },
+    ) => {
+      const { Effect } = require(effectPath) as Pick<
+        typeof import("@zotlit/plugin-kernel/effect.ts"),
+        "Effect"
+      >;
+      const services = zotlit.services;
+      const api = services.zoteroLocalApi;
+      const gate = Promise.withResolvers<void>();
+      const probe: PairedWriteProbe = {
+        api,
+        authorizedSend: api.authorizedSend.bind(api),
+        listAnnotations: api.listAnnotations.bind(api),
+        calls: 0,
+        release: gate.resolve,
+      };
+      pageHelpers.scratch.__zotlitWriteOutcomeProbe = probe;
+      api.authorizedSend = (...args) =>
+        Effect.promise(async () => {
+          if (args[1].method === "PATCH") probe.calls += 1;
+          if (probe.calls === 2 && probe.heldPath === undefined) {
+            probe.heldPath = args[0];
+            await gate.promise;
+          }
           return await services.bridge.runPromise(
             probe.authorizedSend(...args),
           );

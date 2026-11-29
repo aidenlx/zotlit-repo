@@ -10,6 +10,7 @@ export interface PairedWriteProbe {
   calls: number;
   failRead?: boolean;
   reached?: boolean;
+  heldPath?: string;
   release?: () => void;
   outcome?: { kind: MutationState["kind"] } | null;
   pending?: Promise<void>;
