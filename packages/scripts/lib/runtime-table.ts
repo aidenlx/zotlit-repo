@@ -87,9 +87,4 @@ export const RUNTIMES = {
     modules: [],
     conditions: BROWSER_CONDITIONS,
   },
-  obsidianModule: {
-    title: "the obsidian module alone",
-    modules: ["obsidian"],
-    conditions: BROWSER_CONDITIONS,
-  },
 } as const satisfies Record<string, Runtime>;

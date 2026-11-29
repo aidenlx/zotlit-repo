@@ -15,6 +15,7 @@ import {
   bundleFile,
 } from "./bundle-gate.ts";
 import { RUNTIMES } from "./runtime-table.ts";
+import { OBSIDIAN_MODULE_ONLY } from "./shell/plugins.ts";
 import { bundledPlugin, CONTAINER_PLUGIN } from "./shell/profiles.ts";
 
 const scratch = await mkdtemp(join(tmpdir(), "zt-bundle-gate-"));
@@ -51,7 +52,7 @@ describe("checkBundle", () => {
       {
         profile: bundledPlugin({ resources: "Language Packs" }),
         budget,
-        runtime: RUNTIMES.obsidianModule,
+        runtime: OBSIDIAN_MODULE_ONLY,
         developmentOnly: ["zotlit-zotero-web-api-url"],
       },
       dir,
@@ -75,7 +76,7 @@ describe("checkBundle", () => {
       {
         profile: bundledPlugin({ resources: "Language Packs" }),
         budget,
-        runtime: RUNTIMES.obsidianModule,
+        runtime: OBSIDIAN_MODULE_ONLY,
       },
       dir,
     );
@@ -105,7 +106,7 @@ describe("checkBundle", () => {
       {
         profile: CONTAINER_PLUGIN,
         budget: { mainJsBytes: 100_000, stylesCssBytes: 0 },
-        runtime: RUNTIMES.obsidianModule,
+        runtime: OBSIDIAN_MODULE_ONLY,
       },
       dir,
     );
@@ -121,7 +122,7 @@ describe("checkBundle", () => {
     );
     const report = await checkBundle(
       "no-pack",
-      { profile: CONTAINER_PLUGIN, budget, runtime: RUNTIMES.obsidianModule },
+      { profile: CONTAINER_PLUGIN, budget, runtime: OBSIDIAN_MODULE_ONLY },
       dir,
     );
     expect(report.failures).toEqual([

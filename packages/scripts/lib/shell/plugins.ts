@@ -22,6 +22,12 @@ export interface PublishedPlugin {
   readonly developmentOnly?: readonly string[];
 }
 
+export const OBSIDIAN_MODULE_ONLY: Runtime = {
+  title: "the obsidian module alone",
+  modules: ["obsidian"],
+  conditions: RUNTIMES.mobileRenderer.conditions,
+};
+
 export interface PluginBudget {
   readonly mainJsBytes: number;
   readonly stylesCssBytes: number;
@@ -75,7 +81,7 @@ export const PUBLISHED_PLUGINS = {
       startupDailyMs: 30,
       startupUpdateMs: 50,
     },
-    runtime: RUNTIMES.obsidianModule,
+    runtime: OBSIDIAN_MODULE_ONLY,
   },
   resources: {
     profile: CONTAINER_PLUGIN,
@@ -89,7 +95,7 @@ export const PUBLISHED_PLUGINS = {
       mainJsBytes: 26_200_000,
       stylesCssBytes: 0,
     },
-    runtime: RUNTIMES.obsidianModule,
+    runtime: OBSIDIAN_MODULE_ONLY,
   },
 } as const satisfies Record<string, PublishedPlugin>;
 

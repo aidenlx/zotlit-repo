@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { PLATFORM_MODULES, RUNTIMES } from "./runtime-table.ts";
+import { PUBLISHED_PLUGINS } from "./shell/plugins.ts";
 import { HOST_MODULES } from "./shell/templates/scripts/build.mjs";
 
 describe("RUNTIMES", () => {
@@ -23,8 +24,14 @@ describe("RUNTIMES", () => {
     );
   });
 
-  it("gives the Reader and Resource Pack only the obsidian module", () => {
-    expect(RUNTIMES.obsidianModule.modules).toEqual(["obsidian"]);
+  it("lets the Reader and Resource Pack load on the Obsidian Mobile renderer", () => {
+    for (const plugin of [
+      PUBLISHED_PLUGINS.reader,
+      PUBLISHED_PLUGINS.resources,
+    ])
+      expect(RUNTIMES.mobileRenderer.modules).toEqual(
+        expect.arrayContaining([...plugin.runtime.modules]),
+      );
   });
 
   it("gives the desktop Worker no module of the Obsidian renderer", () => {
