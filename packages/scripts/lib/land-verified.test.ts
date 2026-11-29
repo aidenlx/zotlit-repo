@@ -90,7 +90,7 @@ it.each([
       `#!/bin/sh
 case "$2" in
   */pulls/3) echo "$PR" ;;
-  */record-pr.yml/runs*) echo '{"workflow_runs":[{"id":1,"status":"completed","head_branch":"task","head_repository":{"full_name":"owner/repo"}}]}' ;;
+  */record-pr.yml/runs*) echo '{"workflow_runs":[{"id":1,"status":"completed","conclusion":"success","head_branch":"task","head_repository":{"full_name":"owner/repo"}}]}' ;;
   */runs/1/jobs*) echo "$JOBS" ;;
   *) exit 1 ;;
 esac
