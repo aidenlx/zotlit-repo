@@ -2,6 +2,7 @@ import type { WorkbenchHostDeps } from "#__fixtures__/view.ts";
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Queue, Stream, SubscriptionRef } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { App } from "obsidian";
 import { TFile } from "obsidian";
@@ -15,7 +16,6 @@ import {
   templateRevisionAtom,
 } from "@zotlit/notes/obsidian/template/atoms.ts";
 import type { MetadataEvent } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
@@ -37,6 +37,28 @@ import {
   setAdvanced,
   setTab,
 } from "#obsidian/workbench-ui/index.tsx";
+
+const reach = <A>(
+  registry: AtomRegistry.AtomRegistry,
+  atom: Atom.Atom<A>,
+  done: (value: A) => boolean,
+) =>
+  Effect.acquireUseRelease(
+    Effect.gen(function* () {
+      const values = yield* Queue.unbounded<A>();
+      const release = registry.subscribe(
+        atom,
+        (value) => Queue.offerUnsafe(values, value),
+        { immediate: true },
+      );
+      return { values, release };
+    }),
+    ({ values }) =>
+      Effect.gen(function* () {
+        while (!done(yield* Queue.take(values)));
+      }),
+    ({ release }) => Effect.sync(release),
+  );
 
 const FIRST = "FIRST234";
 const LATER = "LATER234";
@@ -362,12 +384,12 @@ it.effect(
         }),
       });
       const release = host.registry.mount(partialDocumentsAtom);
-      const ready = () =>
-        waitFor(() => {
-          const result = host.registry.get(partialDocumentsAtom);
-          expect(AsyncResult.isSuccess(result) && !result.waiting).toBe(true);
-        });
-      yield* Effect.promise(() => ready());
+      const ready = reach(
+        host.registry,
+        partialDocumentsAtom,
+        (result) => AsyncResult.isSuccess(result) && !result.waiting,
+      );
+      yield* ready;
       const count = read.mock.calls.length;
       const model = makeTemplateWorkbenchModel();
       const releaseModel = holdTemplateWorkbenchModel(host.registry, model);
@@ -375,12 +397,13 @@ it.effect(
       expect(read).toHaveBeenCalledTimes(count);
       const before = host.registry.get(templateRevisionAtom);
       yield* SubscriptionRef.set(revision, 1);
-      yield* Effect.promise(() =>
-        waitFor(() =>
-          expect(host.registry.get(templateRevisionAtom)).toBe(before + 1),
-        ),
+      yield* reach(
+        host.registry,
+        templateRevisionAtom,
+        (current) => current >= before + 1,
       );
-      yield* Effect.promise(() => ready());
+      expect(host.registry.get(templateRevisionAtom)).toBe(before + 1);
+      yield* ready;
       expect(read).toHaveBeenCalledTimes(count + 1);
       releaseModel();
       release();
@@ -411,10 +434,10 @@ it.effect("keeps default bindings stable when another setting changes", () =>
       () => import("@zotlit/notes/obsidian/template/atoms.ts"),
     );
     const releaseFolder = host.registry.mount(templateFolderAtom);
-    yield* Effect.promise(() =>
-      waitFor(() =>
-        expect(host.registry.get(templateFolderAtom)).toBe("other-templates"),
-      ),
+    yield* reach(
+      host.registry,
+      templateFolderAtom,
+      (folder) => folder === "other-templates",
     );
     expect(host.registry.get(defaultBindingsAtom)).toBe(before);
     expect(values).toEqual([before]);
@@ -429,10 +452,17 @@ it.effect("reads a note's Profile again when its metadata changes", () =>
     const events = yield* SubscriptionRef.make<MetadataEvent>({
       _tag: "resolved",
     });
+    const reads = yield* SubscriptionRef.make(0);
     const profileOf = vi.fn<
       NonNullable<WorkbenchHostDeps["profile"]>["profileOf"]
     >(() =>
-      Effect.succeed({ ok: false, stamped: { stamp: "old", id: undefined } }),
+      Effect.as(
+        SubscriptionRef.update(reads, (count) => count + 1),
+        {
+          ok: false,
+          stamped: { stamp: "old", id: undefined },
+        },
+      ),
     );
     const host = makeWorkbenchHost(
       {
@@ -450,11 +480,7 @@ it.effect("reads a note's Profile again when its metadata changes", () =>
     );
     const atom = fileProfileAtom(file.path);
     const release = host.registry.mount(atom);
-    yield* Effect.promise(() =>
-      waitFor(() =>
-        expect(AsyncResult.isSuccess(host.registry.get(atom))).toBe(true),
-      ),
-    );
+    yield* reach(host.registry, atom, AsyncResult.isSuccess);
     const count = profileOf.mock.calls.length;
     yield* SubscriptionRef.set(events, {
       _tag: "changed",
@@ -462,9 +488,12 @@ it.effect("reads a note's Profile again when its metadata changes", () =>
       data: "",
       cache: {},
     });
-    yield* Effect.promise(() =>
-      waitFor(() => expect(profileOf).toHaveBeenCalledTimes(count + 1)),
+    yield* SubscriptionRef.changes(reads).pipe(
+      Stream.filter((read) => read >= count + 1),
+      Stream.take(1),
+      Stream.runDrain,
     );
+    expect(profileOf).toHaveBeenCalledTimes(count + 1);
     release();
   }),
 );

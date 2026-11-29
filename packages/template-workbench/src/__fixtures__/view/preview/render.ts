@@ -52,7 +52,7 @@ interface PreviewHostDeps extends TemplateDataDeps {
   pandocEngine: { status: PandocEngineStatus };
   openCitationEngineSettings: () => void;
 }
-import { Stream } from "effect";
+import { Option, Queue, Stream } from "effect";
 import { buildSettings } from "@zotlit/notes/__fixtures__/settings.ts";
 import { inProcessParseClient } from "@zotlit/citations/core/citation-parse/in-process.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
@@ -217,7 +217,8 @@ export async function createRenderFixture(options: { existing?: string; javascri
   });
   const zoteroReads = inProcessReadsService(sharedClientOpener(client));
   await Effect.runPromise(zoteroReads.reads.Libraries({}));
-  await vi.waitFor(() => expect(zoteroReads.bridge.runSync(zoteroReads.current).state).toBe("ready"));
+  const opened = await Effect.runPromise(Stream.runHead(Stream.filter(zoteroReads.changes, (current) => current.state !== "loading")));
+  expect(Option.getOrThrow(opened).state).toBe("ready");
   const notesOf = (key: string) => (file && key === "MAIN2345" ? [file] : []);
   const handles = new AsyncDisposableStack();
   const templateData = templateDataHandle(handles, {
@@ -245,6 +246,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
     openCitationEngineSettings: vi.fn<() => void>(),
   } satisfies PreviewHostDeps;
   const cancelled: number[] = [];
+  const cancels = Effect.runSync(Queue.unbounded<void>());
   const service = zoteroReads.runtime.runSync(ZoteroReads);
   const template = templates.runtime.runSync(Template);
   const runtime = buildRuntime(Layer.mergeAll(
@@ -254,7 +256,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
     Layer.mock(NoteIndex, { getNotesByItemKey: (key) => Effect.sync(() => deps.noteIndex.getNotesByItemKey(key)), getImportedNoteByNoteKey: () => Effect.succeed([]), whenIndexed: Effect.void }),
     Layer.mock(ZoteroPref, { current: Effect.succeed(stubService<ZoteroPref["Service"]["current"] extends Effect.Effect<infer A, unknown, unknown> ? A : never>("ZoteroPrefSnapshot", { dataDir: "/Zotero", baseAttachmentPath: null })) }),
     Layer.succeed(ZoteroReads, { ...service,
-      snapshot: Effect.map(Effect.acquireDisposable(Effect.promise((signal) => { signal.addEventListener("abort", () => cancelled.push(cancelled.length + 1)); return deps.zoteroReads.acquireRead(); }).pipe(Effect.interruptible)), (lease) => lease.reads),
+      snapshot: Effect.map(Effect.acquireDisposable(Effect.promise((signal) => { signal.addEventListener("abort", () => { cancelled.push(cancelled.length + 1); Queue.offerUnsafe(cancels, undefined); }); return deps.zoteroReads.acquireRead(); }).pipe(Effect.interruptible)), (lease) => lease.reads),
       events: Stream.suspend(() => deps.zoteroReads.events),
     }),
     Layer.succeed(Template, { ...template,
@@ -281,7 +283,7 @@ export async function createRenderFixture(options: { existing?: string; javascri
   const previewDeps = Object.assign(deps, { registry });
   const writes = { create: vi.spyOn(vault, "create"), process: vi.spyOn(vault, "process"), modify: vi.spyOn(vault, "modifyFile") };
   const snapshot = exportItemSnapshot(client, { key: "MAIN2345", library: { type: "personal" } }, { provenance: { kind: "connected", installationId: "fixture", vault: "preview" }, revision: snapshotRevision });
-  return { cancelled, deps: previewDeps, settings, templates, client, snapshot, host, vault, zoteroReads, renderCitations, writes, async [Symbol.asyncDispose]() { await handles.disposeAsync(); await templates[Symbol.asyncDispose](); await settings[Symbol.asyncDispose](); await zoteroReads[Symbol.asyncDispose](); sqlite.close(); } };
+  return { cancelled, cancel: Queue.take(cancels), deps: previewDeps, settings, templates, client, snapshot, host, vault, zoteroReads, renderCitations, writes, async [Symbol.asyncDispose]() { await handles.disposeAsync(); await templates[Symbol.asyncDispose](); await settings[Symbol.asyncDispose](); await zoteroReads[Symbol.asyncDispose](); sqlite.close(); } };
 }
 
 export function renderPreviewTemplate(deps: PreviewRenderDeps, request: RenderRequest): Promise<PreviewRenderResult> {

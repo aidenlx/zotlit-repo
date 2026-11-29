@@ -1,7 +1,7 @@
 import type { CustomizeRequest } from "#desktop/view/customize.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Effect, Layer, Queue } from "effect";
+import { Deferred, Effect, Exit, Layer, Queue } from "effect";
 import type {
   App,
   Modal as ObsidianModal,
@@ -37,10 +37,6 @@ import type { Setting } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import {
-  eventually,
-  until,
-} from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -381,6 +377,21 @@ it.effect(
     }),
 );
 
+const opening = (prototype: { open: () => void }) =>
+  Effect.acquireDisposable(
+    Effect.sync(() => {
+      const opened = Deferred.makeUnsafe<void>();
+      const open = prototype.open;
+      const spy = vi.spyOn(prototype, "open").mockImplementation(function (
+        this: unknown,
+      ) {
+        open.call(this);
+        Deferred.doneUnsafe(opened, Exit.void);
+      });
+      return Object.assign(spy, { opened: Deferred.await(opened) });
+    }),
+  );
+
 it.effect(
   "collects a destination before creating a Profile and cancels without a write",
   () =>
@@ -408,8 +419,10 @@ it.effect(
         m.settings_profile_other_heading(),
       );
       const before = Modal.instances.length;
+      const shown = yield* opening(Modal.prototype);
       profiles.addItem!.action(document.createElement("div"));
-      yield* until(() => Modal.instances.length > before);
+      yield* shown.opened;
+      expect(Modal.instances).toHaveLength(before + 1);
       const modal = Modal.instances.at(-1)!;
       modal.onOpen();
       expect(modal.title).toBe(m.settings_profile_add());
@@ -429,7 +442,7 @@ it.effect(
 
 it.effect("asks the import flow for its own source", () =>
   Effect.gen(function* () {
-    using opened = vi.spyOn(SuggestModal.prototype, "open");
+    const opened = yield* opening(SuggestModal.prototype);
     const { ctx } = yield* tabOver();
     const profiles = list(
       profilesPage(ctx),
@@ -440,7 +453,8 @@ it.effect("asks the import flow for its own source", () =>
     profiles.extraButtons![0]!(button as unknown as ObsidianExtraButton);
     expect(button.tooltip).toBe(m.command_import_profile_name());
     button.click();
-    yield* eventually(() => expect(opened).toHaveBeenCalledOnce());
+    yield* opened.opened;
+    expect(opened).toHaveBeenCalledOnce();
   }),
 );
 

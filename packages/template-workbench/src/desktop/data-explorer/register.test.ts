@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber } from "effect";
 import type { WorkspaceLeaf } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
@@ -158,7 +158,9 @@ it.effect("opens one Explorer when two opens run at once", () =>
   Effect.gen(function* () {
     const leaves: WorkspaceLeaf[] = [];
     const loaded = Promise.withResolvers<void>();
+    const asked = Deferred.makeUnsafe<void>();
     const getRightLeaf = vi.fn(() => {
+      Deferred.doneUnsafe(asked, Exit.void);
       const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
         group: null,
         pinned: false,
@@ -176,9 +178,7 @@ it.effect("opens one Explorer when two opens run at once", () =>
         workspace({ leaves: () => leaves, getRightLeaf, revealLeaf: vi.fn() }),
       ),
     );
-    yield* Effect.promise(() =>
-      vi.waitFor(() => expect(getRightLeaf).toHaveBeenCalled()),
-    );
+    yield* Deferred.await(asked);
     loaded.resolve();
     yield* Fiber.join(opens);
     expect(getRightLeaf).toHaveBeenCalledOnce();

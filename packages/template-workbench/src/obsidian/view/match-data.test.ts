@@ -1,10 +1,9 @@
 import type { WorkbenchHostDeps } from "#__fixtures__/view.ts";
 import { expect, it } from "@effect/vitest";
-import { Effect, Exit, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber, Queue } from "effect";
 import { vi } from "vitest";
 
 import { scopedViewRunner } from "@zotlit/obsidian-kit/__fixtures__/view-runner.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { createMatchData } from "./match-data.ts";
@@ -16,7 +15,11 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const started = Promise.withResolvers<AbortSignal>();
+      const aborted = Deferred.makeUnsafe<void>();
       const customFieldNames = vi.fn((signal: AbortSignal) => {
+        signal.addEventListener("abort", () =>
+          Deferred.doneUnsafe(aborted, Exit.void),
+        );
         started.resolve(signal);
         return new Promise<never>(() => {});
       });
@@ -31,9 +34,8 @@ it.effect(
       const running = yield* Effect.promise(() => started.promise);
       yield* Fiber.interrupt(fiber);
       expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
-      yield* Effect.promise(() =>
-        waitFor(() => expect(running.aborted).toBe(true)),
-      );
+      yield* Deferred.await(aborted);
+      expect(running.aborted).toBe(true);
       expect(customFieldNames).toHaveBeenCalledOnce();
     }),
 );
@@ -41,10 +43,12 @@ it.effect(
 it.effect("stops every concurrent read when its view closes", () =>
   Effect.gen(function* () {
     const signals: AbortSignal[] = [];
+    const entered = yield* Queue.unbounded<void>();
     const host = makeWorkbenchHost({
       query: stubService<NonNullable<WorkbenchHostDeps["query"]>>("Query", {
         customFieldNames: (signal) => {
           signals.push(signal);
+          Queue.offerUnsafe(entered, undefined);
           return new Promise<never>(() => {});
         },
       }),
@@ -55,7 +59,9 @@ it.effect("stops every concurrent read when its view closes", () =>
       runner.run(data.customFields),
       runner.run(data.customFields),
     ];
-    yield* Effect.promise(() => waitFor(() => expect(signals).toHaveLength(2)));
+    yield* Queue.take(entered);
+    yield* Queue.take(entered);
+    expect(signals).toHaveLength(2);
     yield* Effect.promise(() => runner[Symbol.asyncDispose]());
     for (const fiber of fibers)
       expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);

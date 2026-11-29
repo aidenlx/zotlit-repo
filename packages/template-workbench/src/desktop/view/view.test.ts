@@ -3,7 +3,7 @@ import type { DisplayNode } from "#core/data-tree/index.ts";
 import { forceParsing } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Queue } from "effect";
 import { Stream } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import { TestClock } from "effect/testing";
@@ -122,8 +122,53 @@ A stable note.
 An annotation.
 `;
 
-const waitFor = (assertion: () => void) =>
-  Effect.promise(() => vi.waitFor(assertion));
+const entered = <A>(answer: A) => {
+  const signal = Deferred.makeUnsafe<void>();
+  return {
+    entered: Deferred.await(signal),
+    answer: () => {
+      Deferred.doneUnsafe(signal, Exit.void);
+      return answer;
+    },
+  };
+};
+
+const watchModal = (method: "open" | "close") =>
+  Effect.acquireDisposable(
+    Effect.sync(() => {
+      const calls = Effect.runSync(Queue.unbounded<unknown>());
+      const original = SuggestModal.prototype[method];
+      const spy = vi
+        .spyOn(SuggestModal.prototype, method)
+        .mockImplementation(function (this: SuggestModal<unknown>) {
+          original.call(this);
+          Queue.offerUnsafe(calls, this);
+        });
+      return Object.assign(spy, { next: Queue.take(calls) });
+    }),
+  );
+
+const reach = <A>(
+  registry: TemplateWorkbenchView["registry"],
+  atom: Atom.Atom<A>,
+  done: (value: A) => boolean,
+) =>
+  Effect.acquireUseRelease(
+    Effect.gen(function* () {
+      const values = yield* Queue.unbounded<A>();
+      const release = registry.subscribe(
+        atom,
+        (value) => Queue.offerUnsafe(values, value),
+        { immediate: true },
+      );
+      return { values, release };
+    }),
+    ({ values }) =>
+      Effect.gen(function* () {
+        while (!done(yield* Queue.take(values)));
+      }),
+    ({ release }) => Effect.sync(release),
+  );
 
 class TestTemplateWorkbenchView extends TemplateWorkbenchView {
   open() {
@@ -299,7 +344,7 @@ describe("TemplateWorkbenchView", () => {
       Effect.gen(function* () {
         const h = yield* originHarness();
         const earlierRead = Promise.withResolvers<void>();
-        h.profileOf.mockImplementationOnce(() =>
+        const read = entered(
           Effect.promise(() => earlierRead.promise).pipe(
             Effect.as({
               ok: true as const,
@@ -307,6 +352,7 @@ describe("TemplateWorkbenchView", () => {
             }),
           ),
         );
+        h.profileOf.mockImplementationOnce(read.answer);
         const later = Object.assign(new TFile(), {
           path: "Literature/Later.md",
           basename: "Later",
@@ -315,7 +361,8 @@ describe("TemplateWorkbenchView", () => {
           h.view.setOriginatingNote(h.file),
           { startImmediately: true },
         );
-        yield* waitFor(() => expect(h.profileOf).toHaveBeenCalledTimes(2));
+        yield* read.entered;
+        expect(h.profileOf).toHaveBeenCalledTimes(2);
         yield* h.view.setOriginatingNote(later);
         expect(h.view.originatingNote).toBe(later);
         earlierRead.resolve();
@@ -330,9 +377,10 @@ describe("TemplateWorkbenchView", () => {
       Effect.gen(function* () {
         const h = yield* originHarness();
         const saved = Promise.withResolvers<void>();
+        const saving = entered(saved.promise);
         using save = vi
           .spyOn(MockTextFileView.prototype, "save")
-          .mockReturnValue(saved.promise);
+          .mockImplementation(saving.answer);
         const other = Object.assign(new TFile(), { path: "Other.md" });
         using _activeFile = vi
           .spyOn(h.app.workspace, "getActiveFile")
@@ -345,7 +393,8 @@ describe("TemplateWorkbenchView", () => {
         const again = yield* Effect.forkChild(h.view.updateOriginatingNote(), {
           startImmediately: true,
         });
-        yield* waitFor(() => expect(save).toHaveBeenCalledOnce());
+        yield* saving.entered;
+        expect(save).toHaveBeenCalledOnce();
         expect(h.view.registry.get(h.view.model.updating)).toBe(true);
         expect(h.updateNote).not.toHaveBeenCalled();
         saved.resolve();
@@ -416,12 +465,14 @@ describe("TemplateWorkbenchView", () => {
       Effect.gen(function* () {
         const h = yield* originHarness();
         const compilation = Promise.withResolvers<"settled">();
-        h.waitUntilSettled.mockReturnValue(compilation.promise);
+        const compiling = entered(compilation.promise);
+        h.waitUntilSettled.mockImplementation(compiling.answer);
         const updating = yield* Effect.forkChild(
           h.view.updateOriginatingNote(),
           { startImmediately: true },
         );
-        yield* waitFor(() => expect(h.waitUntilSettled).toHaveBeenCalledOnce());
+        yield* compiling.entered;
+        expect(h.waitUntilSettled).toHaveBeenCalledOnce();
         h.getFileByPath.mockReturnValue(
           change === "deleted"
             ? null!
@@ -474,11 +525,13 @@ describe("TemplateWorkbenchView", () => {
     Effect.gen(function* () {
       const h = yield* originHarness();
       const waiting = Promise.withResolvers<"settled">();
-      h.waitUntilSettled.mockReturnValueOnce(waiting.promise);
+      const compiling = entered(waiting.promise);
+      h.waitUntilSettled.mockImplementationOnce(compiling.answer);
       const stopping = yield* Effect.forkChild(h.view.updateOriginatingNote(), {
         startImmediately: true,
       });
-      yield* waitFor(() => expect(h.waitUntilSettled).toHaveBeenCalledOnce());
+      yield* compiling.entered;
+      expect(h.waitUntilSettled).toHaveBeenCalledOnce();
       yield* Effect.promise(() => h.view.close());
       const exit = yield* Fiber.await(stopping);
       expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(
@@ -496,11 +549,13 @@ describe("TemplateWorkbenchView", () => {
         bodyUpdated: boolean;
         duplicateRegionCount: number;
       }>();
-      h.updateNote.mockReturnValueOnce(write.promise);
+      const writing = entered(write.promise);
+      h.updateNote.mockImplementationOnce(writing.answer);
       const updating = yield* Effect.forkChild(h.view.updateOriginatingNote(), {
         startImmediately: true,
       });
-      yield* waitFor(() => expect(h.updateNote).toHaveBeenCalledOnce());
+      yield* writing.entered;
+      expect(h.updateNote).toHaveBeenCalledOnce();
       let closed = false;
       const closing = h.view.close().then(() => {
         closed = true;
@@ -519,14 +574,16 @@ describe("TemplateWorkbenchView", () => {
       Effect.gen(function* () {
         const h = yield* originHarness();
         const saved = Promise.withResolvers<void>();
+        const saving = entered(saved.promise);
         using save = vi
           .spyOn(MockTextFileView.prototype, "save")
-          .mockReturnValueOnce(saved.promise);
+          .mockImplementationOnce(saving.answer);
         const updating = yield* Effect.forkChild(
           h.view.updateOriginatingNote(),
           { startImmediately: true },
         );
-        yield* waitFor(() => expect(save).toHaveBeenCalledOnce());
+        yield* saving.entered;
+        expect(save).toHaveBeenCalledOnce();
         let closed = false;
         const closing = h.view.close().then(() => {
           closed = true;
@@ -1177,9 +1234,8 @@ An annotation.
           file: TFile;
           created: boolean;
         }>();
-        const materializeDefault = vi.fn(() =>
-          Effect.promise(() => pending.promise),
-        );
+        const materializing = entered(Effect.promise(() => pending.promise));
+        const materializeDefault = vi.fn(materializing.answer);
         const { view, requestSave } = setup({
           runtime: testRuntime(),
           profile: stubService<NonNullable<TemplateWorkbenchDeps["profile"]>>(
@@ -1212,9 +1268,8 @@ An annotation.
         const again = yield* Effect.forkChild(view.customizeDefault(), {
           startImmediately: true,
         });
-        yield* waitFor(() =>
-          expect(materializeDefault).toHaveBeenCalledExactlyOnceWith(),
-        );
+        yield* materializing.entered;
+        expect(materializeDefault).toHaveBeenCalledExactlyOnceWith();
         controller.setManifestKey("name", "Pending attempt");
         pending.resolve({ file, created: true });
         yield* Fiber.join(creating);
@@ -3272,6 +3327,8 @@ describe("Template Workbench Item choice", () => {
   function heldReads() {
     const started: string[] = [];
     const interrupted: string[] = [];
+    const starts = Effect.runSync(Queue.unbounded<void>());
+    const stops = Effect.runSync(Queue.unbounded<void>());
     const zoteroReads = stubService<TemplateWorkbenchDeps["zoteroReads"]>(
       "ZoteroReads",
       {
@@ -3283,13 +3340,23 @@ describe("Template Workbench Item choice", () => {
               Effect.callback<never>(() => {
                 const key = indexedKeys[0]!;
                 started.push(key);
-                return Effect.sync(() => interrupted.push(key));
+                Queue.offerUnsafe(starts, undefined);
+                return Effect.sync(() => {
+                  interrupted.push(key);
+                  Queue.offerUnsafe(stops, undefined);
+                });
               }),
           },
         ),
       },
     );
-    return { zoteroReads, started, interrupted };
+    return {
+      zoteroReads,
+      started,
+      interrupted,
+      start: Queue.take(starts),
+      stop: Queue.take(stops),
+    };
   }
 
   it.effect(
@@ -3305,12 +3372,14 @@ describe("Template Workbench Item choice", () => {
           view.selectItem({ id: FIRST, title: "First" }),
           { startImmediately: true },
         );
-        yield* waitFor(() => expect(reads.started).toEqual([FIRST]));
+        yield* reads.start;
+        expect(reads.started).toEqual([FIRST]);
         yield* Effect.forkChild(
           view.selectItem({ id: LATER, title: "Later" }),
           { startImmediately: true },
         );
-        yield* waitFor(() => expect(reads.started).toEqual([FIRST, LATER]));
+        yield* reads.start;
+        expect(reads.started).toEqual([FIRST, LATER]);
         expect(yield* Fiber.join(first)).toBe(false);
         expect(reads.interrupted).toEqual([FIRST]);
       }),
@@ -3336,9 +3405,11 @@ describe("Template Workbench Item choice", () => {
       const extracting = yield* Effect.forkChild(view.extractPartial("venue"), {
         startImmediately: true,
       });
-      yield* waitFor(() => expect(reads.started).toEqual([FIRST]));
+      yield* reads.start;
+      expect(reads.started).toEqual([FIRST]);
       yield* Effect.promise(() => view.close());
-      yield* waitFor(() => expect(reads.interrupted).toEqual([FIRST]));
+      yield* reads.stop;
+      expect(reads.interrupted).toEqual([FIRST]);
       expect(prompts).toEqual(["closed"]);
       const extracted = yield* Fiber.await(extracting);
       expect(
@@ -3423,12 +3494,13 @@ describe("Template Workbench Item choice", () => {
             },
           ),
         });
-        using open = vi.spyOn(SuggestModal.prototype, "open");
+        const open = yield* watchModal("open");
 
         const chosen = yield* Effect.forkChild(view.chooseItem(), {
           startImmediately: true,
         });
-        yield* waitFor(() => expect(open).toHaveBeenCalledOnce());
+        yield* open.next;
+        expect(open).toHaveBeenCalledOnce();
         const modal = open.mock.contexts[0] as SuggestModal<{ id: string }>;
         const rows = yield* Effect.promise(async () =>
           modal.getSuggestions(""),
@@ -3446,8 +3518,10 @@ describe("Template Workbench Item choice", () => {
 
         expect(yield* Fiber.join(chosen)).toBe(true);
         expect(viewState(view).item).toMatchObject({ id: LATER });
-        yield* waitFor(() =>
-          expect(view.registry.get(view.model.read).status).toBe("ready"),
+        yield* reach(
+          view.registry,
+          view.model.read,
+          (read) => read.status === "ready",
         );
         expect(view.registry.get(view.model.title)).toContain("Later paper");
       }),
@@ -3470,12 +3544,13 @@ describe("Template Workbench Item choice", () => {
             },
           ),
         });
-        using open = vi.spyOn(SuggestModal.prototype, "open");
-        using close = vi.spyOn(SuggestModal.prototype, "close");
+        const open = yield* watchModal("open");
+        const close = yield* watchModal("close");
         const chosen = yield* Effect.forkChild(view.chooseItem(), {
           startImmediately: true,
         });
-        yield* waitFor(() => expect(open).toHaveBeenCalledOnce());
+        yield* open.next;
+        expect(open).toHaveBeenCalledOnce();
         const chooser = open.mock.contexts[0] as SuggestModal<{ id: string }>;
         chooser.selectSuggestion(
           (yield* Effect.promise(async () => chooser.getSuggestions(""))).find(
@@ -3483,10 +3558,12 @@ describe("Template Workbench Item choice", () => {
           )!,
           new KeyboardEvent("keydown", { key: "Enter" }),
         );
-        yield* waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+        yield* open.next;
+        expect(open).toHaveBeenCalledTimes(2);
         const picker = open.mock.contexts[1];
         yield* Effect.promise(() => view.close());
-        yield* waitFor(() => expect(close.mock.contexts).toContain(picker));
+        while ((yield* close.next) !== picker);
+        expect(close.mock.contexts).toContain(picker);
         const exit = yield* Fiber.await(chosen);
         expect(
           Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
