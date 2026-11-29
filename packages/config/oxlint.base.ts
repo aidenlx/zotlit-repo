@@ -306,9 +306,31 @@ export default defineConfig({
       rules: { "zotlit-services/timer-in-effect": "error" },
     },
     {
+      files: ["**/*.{ts,tsx,mts}"],
+      excludeFiles: ["**/*.test.{ts,tsx}"],
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
+      rules: {
+        "zotlit-services/effect-native-resources": "error",
+        "zotlit-services/no-legacy-service": "error",
+      },
+    },
+    {
       files: ["**/*.test.{ts,tsx}"],
       jsPlugins: [join(import.meta.dirname, "oxlint-plugin-effect-tests.ts")],
-      rules: { "zotlit-effect-tests/no-real-timer-in-effect-test": "error" },
+      rules: {
+        "zotlit-effect-tests/no-effect-run-in-test": "error",
+        "zotlit-effect-tests/no-real-timer-in-effect-test": "error",
+      },
+    },
+    {
+      files: ["**/*.{ts,tsx,mts}"],
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-effect-tests.ts")],
+      rules: { "zotlit-effect-tests/service-stub": "error" },
+    },
+    {
+      files: ["**/*.test.{ts,tsx}", "**/__fixtures__.ts", "**/__fixtures__/**"],
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-effect-tests.ts")],
+      rules: { "zotlit-effect-tests/typed-fake": "error" },
     },
     {
       files: ["**/*.test.{ts,tsx,mts,mjs,js}"],

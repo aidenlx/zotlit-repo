@@ -139,7 +139,7 @@ export const noEffectRunInTest: Rule = {
       description: "Require it.effect for a test that runs Effect code.",
     },
     messages: {
-      run: "Write this case with it.effect from @effect/vitest and yield* the Effect; it runs with the plugin's runtime services and TestClock.",
+      run: "Write this case with it.effect from @effect/vitest and yield* the Effect; it runs on the TestClock. A case on real external async is an it.live case.",
     },
     schema: [],
   },
@@ -274,7 +274,7 @@ export const serviceStub: Rule = {
         'Build a fake service with stubService, not `as Tag["Service"]`.',
     },
     messages: {
-      stub: 'Build the fake with stubService<Tag["Service"]>("Tag", { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts: it checks each member and names a missing one when read.',
+      stub: 'Build the fake with stubService<Tag["Service"]>("Tag", { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts: it checks each member and names a missing one when read. A package below @zotlit/plugin-kernel builds it with Tag.of({ … }) or Layer.mock(Tag, { … }).',
     },
     schema: [],
   },
@@ -385,10 +385,25 @@ export const typedFake: Rule = {
         "Build this fake with stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts, or Layer.mock(Tag, { … }) where a layer takes it: typecheck holds each member to the real shape.",
       never:
         "`as never` hides the fake's type: build it with stubService<T>(name, { … }), Layer.mock(Tag, { … }) or a typed value, so typecheck holds it to the real shape.",
+      serviceTyped:
+        "Give this fake its real type: `{ … } satisfies Partial<T> as T`, a typed factory of the package, or Layer.mock(Tag, { … }) where a layer takes it. Typecheck then holds each member to the real shape.",
+      hostTyped:
+        "Type this Obsidian fake: a capability test layer (layerHostApp, Memory…) for Effect code, `{ … } satisfies Partial<T> as T` or a typed factory of the package for an object with members, or a type annotation for plain data.",
+      neverTyped:
+        "`as never` hides the fake's type: write `{ … } satisfies Partial<T> as T`, a typed factory of the package or a typed value, so typecheck holds each member to the real shape.",
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: { stubService: { type: "boolean" } },
+        additionalProperties: false,
+      },
+    ],
   },
   create(context) {
+    const { stubService = false } = (context.options[0] ?? {}) as {
+      stubService?: boolean;
+    };
     const names = { layer: new Set<string>(), effect: new Set<string>() };
     const host = new Set<string>();
     return {
@@ -449,16 +464,27 @@ export const typedFake: Rule = {
         )
           return context.report({ node, messageId: "layer" });
         if (castValue(cast.expression)?.type !== "ObjectExpression") return;
+        if (!stubService && cast.expression?.type === "TSSatisfiesExpression")
+          return;
         const referenced = typeNames(target);
         if (referenced.some((name) => host.has(name)))
-          return context.report({ node, messageId: "host" });
+          return context.report({
+            node,
+            messageId: stubService ? "host" : "hostTyped",
+          });
         if (
           hasServiceIndex(target) ||
           referenced.some((name) => name.endsWith("Deps"))
         )
-          return context.report({ node, messageId: "service" });
+          return context.report({
+            node,
+            messageId: stubService ? "service" : "serviceTyped",
+          });
         if (target?.type === "TSNeverKeyword")
-          context.report({ node, messageId: "never" });
+          context.report({
+            node,
+            messageId: stubService ? "never" : "neverTyped",
+          });
       },
     };
   },

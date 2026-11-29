@@ -1,5 +1,5 @@
-import { Cause, Clock, Effect, Exit } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Cause, Clock, Effect, Exit, Scheduler } from "effect";
 
 import {
   BULK_TAG,
@@ -897,22 +897,27 @@ describe("collectQuery(ITEMS) on the layout of the Zotero database", () => {
 });
 
 describe("collectQuery(ITEMS) under a scheduler", () => {
-  it("pauses between operations and gives the result of the exported scheduler", async () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const request: ItemQueryRequest = { libraries: [personal], limit: 4 };
+  it.live(
+    "pauses between operations and gives the result of the exported scheduler",
+    () =>
+      Effect.gen(function* () {
+        const scenario = yield* Effect.acquireDisposable(
+          Effect.sync(() => openScenarioDatabase(connectClient)),
+        );
+        const request: ItemQueryRequest = { libraries: [personal], limit: 4 };
 
-    const stepped = await run(scenario, request);
-    const production = await Effect.runPromiseExit(
-      Effect.provideService(collectQuery(ITEMS, request), ItemQueryDatabase, {
-        client: scenario.db,
+        const stepped = yield* Effect.promise(() => run(scenario, request));
+        const production = yield* collectQuery(ITEMS, request).pipe(
+          Effect.provideService(ItemQueryDatabase, { client: scenario.db }),
+          Effect.provideService(Scheduler.Scheduler, new ItemQueryScheduler()),
+          Effect.exit,
+        );
+
+        expect(stepped.pauses).toBeGreaterThan(0);
+        expect(Exit.isSuccess(production)).toBe(true);
+        expect(stepped.exit).toEqual(production);
       }),
-      { scheduler: new ItemQueryScheduler() },
-    );
-
-    expect(stepped.pauses).toBeGreaterThan(0);
-    expect(Exit.isSuccess(production)).toBe(true);
-    expect(stepped.exit).toEqual(production);
-  });
+  );
 });
 
 describe("collectQuery(ITEMS) sort", () => {

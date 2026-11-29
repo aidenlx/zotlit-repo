@@ -1,6 +1,6 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
+import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit } from "effect";
-import { describe, expect, it } from "vitest";
 
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import {
@@ -8,6 +8,7 @@ import {
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
 
+import { scenarioDatabase } from "./__fixtures__.ts";
 import type { StatementRun } from "./index.ts";
 import {
   ItemQueryDatabase,
@@ -31,98 +32,105 @@ function observe<A, E>(
   effect: Effect.Effect<A, E, ItemQueryDatabase>,
 ) {
   const runs: StatementRun[] = [];
-  const exit = Effect.runSyncExit(
-    effect.pipe(
-      Effect.provideService(ItemQueryStatementObserver, (run) => {
-        runs.push(run);
-      }),
-      Effect.provideService(ItemQueryDatabase, { client: scenario.db }),
-    ),
+  return effect.pipe(
+    Effect.provideService(ItemQueryStatementObserver, (run) => {
+      runs.push(run);
+    }),
+    Effect.provideService(ItemQueryDatabase, { client: scenario.db }),
+    Effect.map((value) => ({ value, runs })),
   );
-  if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
-  return { value: exit.value, runs };
 }
 
 describe("ItemQueryStatementObserver", () => {
-  it("reports each statement with its reader and the rows it read", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const { value, runs } = observe(
-      scenario,
-      readScanPage({ libraryID: personal.libraryID, afterItemID: 0, size: 4 }),
-    );
-
-    expect(runs.map((run) => run.reader)).toEqual([
-      "layout",
-      "layout",
-      "scan-page",
-    ]);
-    expect(runs.at(-1)!.rows).toBe(value);
-    expect(runs.at(-1)!.rows).toHaveLength(4);
-    expect(runs.at(-1)!.params).toMatchObject({ limit: 4 });
-  });
-
-  it("names the reader of every statement", () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const { runs } = observe(
-      scenario,
-      Effect.gen(function* () {
-        const { libraryID } = personal;
-        const page = yield* readScanPage({ libraryID, afterItemID: 0 });
-        const itemIDs = page.map((row) => row.itemID);
-        yield* readLibraryRowCount(libraryID);
-        yield* readCandidateSet({
-          libraryID,
-          leaf: { kind: "key", key: page[0]!.key },
-          limit: 2,
-        });
-        yield* readUniverseRows({ libraryID, itemIDs });
-        const vocabulary = yield* readFieldVocabulary;
-        const collectionPaths = yield* readCollectionPaths(personal);
-        yield* readHydrateChunk({
-          vocabulary,
-          itemIDs,
-          fields: { builtIn: ["title"], custom: [] },
-          relations: ["creators", "tags", "collections"],
-          collectionPaths,
-        });
-        yield* readItemAttachments(itemIDs);
-      }),
-    );
-
-    expect(runs.map((run) => run.reader)).toEqual([
-      "layout",
-      "layout",
-      "scan-page",
-      "library-row-count",
-      "candidate-set",
-      "universe-rows",
-      "field-vocabulary",
-      "field-vocabulary",
-      "collection-paths",
-      "hydrate-chunk",
-      "hydrate-chunk",
-      "hydrate-chunk",
-      "hydrate-chunk",
-      "item-attachments",
-    ]);
-  });
-
-  it("reports nothing for a statement that fails", () => {
-    const closed = openScenarioDatabase(connectClient);
-    const client = closed.db;
-    closed.close();
-    const runs: StatementRun[] = [];
-
-    const exit = Effect.runSyncExit(
-      readScanPage({ libraryID: personal.libraryID, afterItemID: 0 }).pipe(
-        Effect.provideService(ItemQueryStatementObserver, (run) => {
-          runs.push(run);
+  it.effect("reports each statement with its reader and the rows it read", () =>
+    Effect.gen(function* () {
+      const scenario = yield* scenarioDatabase();
+      const { value, runs } = yield* observe(
+        scenario,
+        readScanPage({
+          libraryID: personal.libraryID,
+          afterItemID: 0,
+          size: 4,
         }),
-        Effect.provideService(ItemQueryDatabase, { client }),
-      ),
-    );
+      );
 
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect(runs).toEqual([]);
-  });
+      expect(runs.map((run) => run.reader)).toEqual([
+        "layout",
+        "layout",
+        "scan-page",
+      ]);
+      expect(runs.at(-1)!.rows).toBe(value);
+      expect(runs.at(-1)!.rows).toHaveLength(4);
+      expect(runs.at(-1)!.params).toMatchObject({ limit: 4 });
+    }),
+  );
+
+  it.effect("names the reader of every statement", () =>
+    Effect.gen(function* () {
+      const scenario = yield* scenarioDatabase();
+      const { runs } = yield* observe(
+        scenario,
+        Effect.gen(function* () {
+          const { libraryID } = personal;
+          const page = yield* readScanPage({ libraryID, afterItemID: 0 });
+          const itemIDs = page.map((row) => row.itemID);
+          yield* readLibraryRowCount(libraryID);
+          yield* readCandidateSet({
+            libraryID,
+            leaf: { kind: "key", key: page[0]!.key },
+            limit: 2,
+          });
+          yield* readUniverseRows({ libraryID, itemIDs });
+          const vocabulary = yield* readFieldVocabulary;
+          const collectionPaths = yield* readCollectionPaths(personal);
+          yield* readHydrateChunk({
+            vocabulary,
+            itemIDs,
+            fields: { builtIn: ["title"], custom: [] },
+            relations: ["creators", "tags", "collections"],
+            collectionPaths,
+          });
+          yield* readItemAttachments(itemIDs);
+        }),
+      );
+
+      expect(runs.map((run) => run.reader)).toEqual([
+        "layout",
+        "layout",
+        "scan-page",
+        "library-row-count",
+        "candidate-set",
+        "universe-rows",
+        "field-vocabulary",
+        "field-vocabulary",
+        "collection-paths",
+        "hydrate-chunk",
+        "hydrate-chunk",
+        "hydrate-chunk",
+        "hydrate-chunk",
+        "item-attachments",
+      ]);
+    }),
+  );
+
+  it.effect("reports nothing for a statement that fails", () =>
+    Effect.gen(function* () {
+      const closed = openScenarioDatabase(connectClient);
+      const client = closed.db;
+      closed.close();
+      const runs: StatementRun[] = [];
+
+      const exit = yield* Effect.exit(
+        readScanPage({ libraryID: personal.libraryID, afterItemID: 0 }).pipe(
+          Effect.provideService(ItemQueryStatementObserver, (run) => {
+            runs.push(run);
+          }),
+          Effect.provideService(ItemQueryDatabase, { client }),
+        ),
+      );
+
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(runs).toEqual([]);
+    }),
+  );
 });

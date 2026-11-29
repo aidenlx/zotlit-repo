@@ -1,7 +1,7 @@
+import { describe, expect, it } from "@effect/vitest";
 import type { Layer } from "effect";
 import { Effect, Exit, Fiber, Stream } from "effect";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
 
 import {
   getIndexedItemIDsByLibrary,
@@ -19,52 +19,52 @@ import type { Segmenter, SegmenterUnavailable } from "./segmenter.ts";
 import { layerSegmenterJieba, layerSegmenterNone } from "./segmenter.ts";
 
 describe("item search engine", () => {
-  it("ranks empty searches by Last Activity and request Uses before the limit", async () => {
-    const items = [
-      {
-        ...item({
-          key: "A",
-          title: "Paper",
-          dateModified: "2026-01-01T00:00:00Z",
-        }),
-        lastActivity: 10,
-      },
-      { ...item({ key: "B", title: "Paper" }), lastActivity: 30 },
-      { ...item({ key: "C", title: "Paper" }), lastActivity: 20 },
-    ];
-    const index = await buildEngineIndex(Stream.make(items), {
-      libraries: LIBRARIES,
-    }).pipe(Effect.provide(layerSegmenterNone), Effect.runPromise);
-    expect(
-      keys(await Effect.runPromise(searchEngineIndex(index, "", { limit: 2 }))),
-    ).toEqual(["B", "C"]);
-    expect(
-      keys(
-        await Effect.runPromise(
-          searchEngineIndex(index, "Paper", {
-            limit: 2,
-            uses: { C: 50 },
-          }),
-        ),
-      ),
-    ).toEqual(["A", "B"]);
+  it.effect(
+    "ranks empty searches by Last Activity and request Uses before the limit",
+    () =>
+      Effect.gen(function* () {
+        const items = [
+          {
+            ...item({
+              key: "A",
+              title: "Paper",
+              dateModified: "2026-01-01T00:00:00Z",
+            }),
+            lastActivity: 10,
+          },
+          { ...item({ key: "B", title: "Paper" }), lastActivity: 30 },
+          { ...item({ key: "C", title: "Paper" }), lastActivity: 20 },
+        ];
+        const index = yield* buildEngineIndex(Stream.make(items), {
+          libraries: LIBRARIES,
+        }).pipe(Effect.provide(layerSegmenterNone));
+        expect(keys(yield* searchEngineIndex(index, "", { limit: 2 }))).toEqual(
+          ["B", "C"],
+        );
+        expect(
+          keys(
+            yield* searchEngineIndex(index, "Paper", {
+              limit: 2,
+              uses: { C: 50 },
+            }),
+          ),
+        ).toEqual(["A", "B"]);
 
-    expect(
-      keys(
-        await Effect.runPromise(
-          searchEngineIndex(index, " ", {
-            limit: 2,
-            uses: { A: 40, OUTSIDE: 50 },
-          }),
-        ),
-      ),
-    ).toEqual(["A", "B"]);
-    expect(
-      keys(await Effect.runPromise(searchEngineIndex(index, "", { limit: 2 }))),
-    ).toEqual(["B", "C"]);
-  });
+        expect(
+          keys(
+            yield* searchEngineIndex(index, " ", {
+              limit: 2,
+              uses: { A: 40, OUTSIDE: 50 },
+            }),
+          ),
+        ).toEqual(["A", "B"]);
+        expect(keys(yield* searchEngineIndex(index, "", { limit: 2 }))).toEqual(
+          ["B", "C"],
+        );
+      }),
+  );
 
-  it.each([
+  it.effect.each([
     { cited: ["A"], limit: 3, expected: ["A", "B", "C"] },
     { cited: ["A"], limit: 1, expected: ["A"] },
     { cited: ["OUTSIDE"], limit: 2, expected: ["B", "C"] },
@@ -78,28 +78,25 @@ describe("item search engine", () => {
     { cited: ["C"], query: "Paper", limit: 2, expected: ["A", "B"] },
   ])(
     "ranks cited Items for $cited with limit $limit and query $query",
-    async ({ cited, uses, query = "", limit, expected }) => {
-      const index = await buildEngineIndex(
-        Stream.make([
-          item({
-            key: "A",
-            title: "Paper",
-            lastActivity: 10,
-            dateModified: "2026-01-01T00:00:00Z",
-          }),
-          item({ key: "B", title: "Paper", lastActivity: 30 }),
-          item({ key: "C", title: "Paper", lastActivity: 20 }),
-        ]),
-        { libraries: LIBRARIES },
-      ).pipe(Effect.provide(layerSegmenterNone), Effect.runPromise);
-      expect(
-        keys(
-          await Effect.runPromise(
-            searchEngineIndex(index, query, { limit, cited, uses }),
-          ),
-        ),
-      ).toEqual(expected);
-    },
+    ({ cited, uses, query = "", limit, expected }) =>
+      Effect.gen(function* () {
+        const index = yield* buildEngineIndex(
+          Stream.make([
+            item({
+              key: "A",
+              title: "Paper",
+              lastActivity: 10,
+              dateModified: "2026-01-01T00:00:00Z",
+            }),
+            item({ key: "B", title: "Paper", lastActivity: 30 }),
+            item({ key: "C", title: "Paper", lastActivity: 20 }),
+          ]),
+          { libraries: LIBRARIES },
+        ).pipe(Effect.provide(layerSegmenterNone));
+        expect(
+          keys(yield* searchEngineIndex(index, query, { limit, cited, uses })),
+        ).toEqual(expected);
+      }),
   );
 
   it("orders a seeded Zotero library by reads, child notes and Annotations", async () => {

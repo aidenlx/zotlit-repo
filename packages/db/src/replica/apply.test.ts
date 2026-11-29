@@ -7,6 +7,7 @@ import { setLibraryLogSink } from "@zotlit/shared/logging";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import type {
   WebApiCollection,
+  WebApiCreator,
   WebApiGroup,
   WebApiItem,
   WebApiItemData,
@@ -1290,7 +1291,12 @@ describe("applying records", () => {
             version: 1,
             itemType: "book",
             dateAdded: "2024-02-30T00:00:00Z",
-            creators: [{ creatorType: "author", firstName: "Ada" } as never],
+            creators: [
+              {
+                creatorType: "author",
+                firstName: "Ada",
+              } satisfies Partial<WebApiCreator> as WebApiCreator,
+            ],
           },
         },
         {

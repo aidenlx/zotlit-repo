@@ -322,7 +322,11 @@ describe("formatTexCitation", () => {
 
     it("rejects a Citation Item with an invalid shape", () => {
       const error = errorOf(() =>
-        formatTexCitation([{ citationKey: "doe2024" } as never]),
+        formatTexCitation([
+          {
+            citationKey: "doe2024",
+          } satisfies Partial<CitationItemInput> as CitationItemInput,
+        ]),
       );
       expect(error.code).toBe("invalid-input");
       expect(error.property).toBe("items");

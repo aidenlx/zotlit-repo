@@ -52,6 +52,7 @@
     "valibot": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@sqlite.org/sqlite-wasm": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",

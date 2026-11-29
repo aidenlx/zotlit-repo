@@ -1,7 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
-import type { Plugin, ResolvedConfig, UserConfig } from "vite";
+import type {
+  ConfigPluginContext,
+  MinimalPluginContextWithoutEnvironment,
+  Plugin,
+  ResolvedConfig,
+  Rolldown,
+  UserConfig,
+} from "vite";
 import { build } from "vite";
 import { describe, expect, onTestFinished, test } from "vitest";
 
@@ -253,7 +260,7 @@ async function callConfig(
   if (typeof plugin.config !== "function") {
     throw new Error("Expected a config hook");
   }
-  return await plugin.config.call({} as never, config, {
+  return await plugin.config.call({} as ConfigPluginContext, config, {
     command: "build",
     mode: "development",
     isPreview: false,
@@ -268,7 +275,10 @@ async function callConfigResolved(
   if (typeof plugin.configResolved !== "function") {
     throw new Error("Expected a configResolved hook");
   }
-  await plugin.configResolved.call({} as never, config);
+  await plugin.configResolved.call(
+    {} as MinimalPluginContextWithoutEnvironment,
+    config,
+  );
 }
 
 async function callBuildStart(
@@ -281,7 +291,10 @@ async function callBuildStart(
   if (typeof plugin.buildStart !== "function") {
     throw new Error("Expected a buildStart hook");
   }
-  await plugin.buildStart.call(context as never, {} as never);
+  await plugin.buildStart.call(
+    context as never,
+    {} as Rolldown.NormalizedInputOptions,
+  );
 }
 
 async function callHook(hook: unknown): Promise<void> {

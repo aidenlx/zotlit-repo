@@ -349,14 +349,7 @@ export function pluginCodeOverrides({
     },
     {
       files: ["src/**/*.test.{ts,tsx}"],
-      rules: {
-        "zotlit-effect-tests/no-effect-run-in-test": "error",
-        "zotlit-effect-tests/no-notice-mock": "error",
-      },
-    },
-    {
-      files: ["src/**"],
-      rules: { "zotlit-effect-tests/service-stub": "error" },
+      rules: { "zotlit-effect-tests/no-notice-mock": "error" },
     },
     {
       files: [
@@ -364,16 +357,16 @@ export function pluginCodeOverrides({
         "src/**/__fixtures__.ts",
         "src/**/__fixtures__/**",
       ],
-      rules: { "zotlit-effect-tests/typed-fake": "error" },
+      rules: {
+        "zotlit-effect-tests/typed-fake": ["error", { stubService: true }],
+      },
     },
     {
       files: ["src/**"],
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
-        "zotlit-services/effect-native-resources": "error",
         "zotlit-services/interrupt-predicate": "error",
         "zotlit-services/layer-stream-consumer": "error",
-        "zotlit-services/no-legacy-service": "error",
         "zotlit-services/scope-closed": "error",
       },
     },

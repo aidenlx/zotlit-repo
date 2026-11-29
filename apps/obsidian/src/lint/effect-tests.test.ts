@@ -201,6 +201,7 @@ const layerFake = [{ messageId: "layer" }];
 const hostFake = [{ messageId: "host" }];
 const serviceFake = [{ messageId: "service" }];
 const neverFake = [{ messageId: "never" }];
+const withStub = [{ stubService: true }];
 const layer = 'import { Effect, Layer } from "effect";\n';
 const host = 'import type { App, CachedMetadata, TFile } from "obsidian";\n';
 
@@ -220,6 +221,9 @@ tester.run("typed-fake", typedFake, {
     `${layer}const items = [1, 2] as const;`,
     `${layer}Layer.succeed(Reads, { current } as unknown as Reads["Service"]);`,
     'import type { App } from "./app";\nconst app = { vault } as unknown as App;',
+    "const deps = { profile } satisfies Partial<ViewDeps> as ViewDeps;",
+    "format([{ citationKey } satisfies Partial<Item> as Item]);",
+    `${host}const app = { vault } satisfies Partial<App> as App;`,
   ],
   invalid: [
     {
@@ -256,19 +260,27 @@ tester.run("typed-fake", typedFake, {
     },
     {
       code: `${host}const app = { vault } as unknown as App;`,
+      options: withStub,
       errors: hostFake,
     },
-    { code: `${host}const app = { vault } as App;`, errors: hostFake },
+    {
+      code: `${host}const app = { vault } as App;`,
+      options: withStub,
+      errors: hostFake,
+    },
     {
       code: `${host}const file = { path: "a.md" } as TFile;`,
+      options: withStub,
       errors: hostFake,
     },
     {
       code: `${host}const files = [{ path: "a.md" } as unknown as TFile];`,
+      options: withStub,
       errors: hostFake,
     },
     {
       code: 'import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";\nconst vault = { read } as unknown as Vault["Service"] & {};',
+      options: withStub,
       errors: hostFake,
     },
     {
@@ -277,28 +289,55 @@ tester.run("typed-fake", typedFake, {
         import.meta.dirname,
         "../../../../packages/obsidian-kit/src/probe.test.ts",
       ),
+      options: withStub,
       errors: hostFake,
     },
     {
       code: 'import type { Leaf } from "obsidian";\nconst leaf = { view } as unknown as Partial<Leaf>;',
+      options: withStub,
       errors: hostFake,
     },
     {
       code: "const deps = { profile } as unknown as ViewDeps;",
+      options: withStub,
       errors: serviceFake,
     },
     {
       code: 'const profile = { current } as unknown as ViewDeps["profile"];',
+      options: withStub,
       errors: serviceFake,
     },
     {
       code: 'const settings = { current } as unknown as Pick<PluginSettings["Service"], "current">;',
+      options: withStub,
       errors: serviceFake,
     },
-    { code: "new View({ refresh: () => done } as never);", errors: neverFake },
+    {
+      code: "new View({ refresh: () => done } as never);",
+      options: withStub,
+      errors: neverFake,
+    },
     {
       code: "const deps = { refresh } as unknown as never;",
+      options: withStub,
       errors: neverFake,
+    },
+    {
+      code: "const deps = { profile } satisfies Partial<ViewDeps> as ViewDeps;",
+      options: withStub,
+      errors: serviceFake,
+    },
+    {
+      code: "const deps = { profile } as unknown as ViewDeps;",
+      errors: [{ messageId: "serviceTyped" }],
+    },
+    {
+      code: `${host}const app = { vault } as App;`,
+      errors: [{ messageId: "hostTyped" }],
+    },
+    {
+      code: "format([{ citationKey } as never]);",
+      errors: [{ messageId: "neverTyped" }],
     },
   ],
 });
