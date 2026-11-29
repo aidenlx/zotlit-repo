@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
+import { countStatements } from "@zotlit/db-testing";
 import type { WebApiItem } from "@zotlit/zotero-types/web-api";
 
 import { openNodeReplica, openParityPair } from "./__fixtures__/parity.ts";
@@ -12,6 +14,7 @@ import {
   beginLibraryPass,
   completeLibraryPass,
   readSyncStatus,
+  replaceStagedSettings,
   ReplicaLanguageMismatch,
   replicaLocale,
   stageObjects,
@@ -20,6 +23,7 @@ import {
 } from "./sync-store.ts";
 import { ensureSyncTables, SYNC_TABLES } from "./sync-tables.ts";
 
+import { connectClient } from "#desktop/node-client.ts";
 import { checkDatabaseLayout } from "#item-query/layout.ts";
 
 const NOW = Temporal.Instant.from("2026-11-26T12:00:00Z");
@@ -593,6 +597,43 @@ describe("the sync staging of a replica", () => {
       ]);
     } finally {
       replica.close();
+    }
+  });
+
+  it("stages a large settings response in a few multi-row statements, and replaces the earlier staging", () => {
+    const sqlite = new DatabaseSync(":memory:", {
+      enableForeignKeyConstraints: false,
+    });
+    try {
+      const statements = countStatements(sqlite);
+      const db = connectClient(sqlite);
+      createReplica(db);
+      const library = { type: "user", id: 7 } as const;
+      beginLibraryPass(db, { library, sinceVersion: 0, targetVersion: 5 });
+      stageSettings(db, library, { lastRead_g1_OLDENTRY: 1 });
+      const settings = Object.fromEntries(
+        Array.from({ length: 2000 }, (_, n) => [
+          `lastRead_g1_${String(n).padStart(8, "0")}`,
+          n % 3 === 0 ? null : n,
+        ]),
+      );
+      const before = statements();
+      replaceStagedSettings(db, library, settings);
+      expect(statements() - before).toBeLessThanOrEqual(10);
+      expect(
+        Object.fromEntries(
+          db
+            .all<{ key: string; value: number | null }>(
+              sql`select key, value from replicaSyncSettings where libraryType = 'user' and remoteID = 7`,
+            )
+            .map((row) => [
+              row.key,
+              row.value === null ? null : Number(row.value),
+            ]),
+        ),
+      ).toEqual(settings);
+    } finally {
+      sqlite.close();
     }
   });
 });

@@ -231,15 +231,25 @@ export function stageSettings(
   db.transaction(() => insertSettings(db, library, settings));
 }
 
+const STAGED_SETTING_VARIABLES = 2;
+const SETTING_PAGE_ROWS = Math.floor(
+  (SQLITE_VARIABLE_LIMIT - STAGE_LIBRARY_VARIABLES) / STAGED_SETTING_VARIABLES,
+);
+
 function insertSettings(
   db: ZoteroDatabase,
   library: RemoteLibrary,
   settings: Readonly<Record<string, number | null>>,
 ): void {
-  for (const [key, value] of Object.entries(settings)) {
+  const entries = Object.entries(settings);
+  for (let start = 0; start < entries.length; start += SETTING_PAGE_ROWS) {
+    const rows = entries
+      .slice(start, start + SETTING_PAGE_ROWS)
+      .map(([key, value]) => sql`(${key}, ${value})`);
     db.run(
-      sql`insert into replicaSyncSettings (libraryType, remoteID, key, value)
-        values (${library.type}, ${library.id}, ${key}, ${value})
+      sql`with downloaded(key, value) as (values ${sql.join(rows, sql`, `)})
+        insert into replicaSyncSettings (libraryType, remoteID, key, value)
+        select ${library.type}, ${library.id}, key, value from downloaded where true
         on conflict (libraryType, remoteID, key) do update set value = excluded.value`,
     );
   }
