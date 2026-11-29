@@ -122,7 +122,9 @@ export function pluginGraph<F extends readonly Feature<any, any, any>[]>(
 
 export function pluginRegistrations<
   F extends readonly Feature<any, any, any>[],
->(host: HostDeclaration<F>) {
+>(
+  host: HostDeclaration<F>,
+): Layer.Layer<ShellProvides, never, ProvidesOf<F> | ShellBase> {
   return Layer.mergeAll(
     layerProtocolHandlers(
       host.features.flatMap((feature) => feature.protocol),
