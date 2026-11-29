@@ -560,6 +560,11 @@ tester.run("timer-in-effect", timerInEffect, {
       errors: [timer],
     },
     {
+      code: 'import { Effect } from "./effect.ts";\nconst wait = Effect.promise(() => new Promise<void>((resolve) => { activeWindow.setTimeout(resolve, 5); }));',
+      filename: library,
+      errors: [timer],
+    },
+    {
       code: `${effectImport}const wait = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));`,
       filename: library,
       errors: [timer],

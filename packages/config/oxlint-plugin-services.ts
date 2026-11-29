@@ -1,7 +1,12 @@
 import { sep } from "node:path";
 
 import type { AstNode, ModuleProgram, Rule } from "./oxlint-ast.ts";
-import { isEffectCode, isMemberOf, resolveSource } from "./oxlint-ast.ts";
+import {
+  isEffectCode,
+  isEffectEntry,
+  isMemberOf,
+  resolveSource,
+} from "./oxlint-ast.ts";
 
 const EFFECT_GENERATOR_CALLEES = new Set(["gen", "fn", "fnUntraced"]);
 
@@ -574,8 +579,6 @@ const DEFAULT_RUNTIME_CALLS = new Set([
   "runCallback",
 ]);
 
-const EFFECT_SOURCES = new Set(["effect"]);
-
 interface ImportNode extends AstNode {
   readonly source?: AstNode;
   readonly specifiers?: readonly (AstNode & {
@@ -599,7 +602,7 @@ export const noDefaultRuntime: Rule = {
   create(context) {
     const effectNames = new Set<string>();
     return {
-      ImportDeclaration: collectEffectNames(effectNames),
+      ImportDeclaration: collectEffectNames(effectNames, context.filename),
       CallExpression(node) {
         const callee = node.callee as AstNode;
         if (
@@ -617,10 +620,13 @@ export const noDefaultRuntime: Rule = {
   },
 };
 
-function collectEffectNames(names: Set<string>) {
+function collectEffectNames(names: Set<string>, importer: string) {
   return (node: AstNode): void => {
     const { source, specifiers } = node as unknown as ImportNode;
-    if (typeof source?.value !== "string" || !EFFECT_SOURCES.has(source.value))
+    if (
+      typeof source?.value !== "string" ||
+      !isEffectEntry(source.value, importer)
+    )
       return;
     for (const specifier of specifiers ?? []) {
       if (
@@ -656,7 +662,7 @@ export const scopedRunner: Rule = {
   create(context) {
     const effectNames = new Set<string>();
     return {
-      ImportDeclaration: collectEffectNames(effectNames),
+      ImportDeclaration: collectEffectNames(effectNames, context.filename),
       CallExpression(node) {
         const callee = node.callee as AstNode;
         if (
@@ -972,7 +978,7 @@ export const timerInEffect: Rule = {
   create(context) {
     let effectNative = false;
     const effectNames = new Set<string>();
-    const collect = collectEffectNames(effectNames);
+    const collect = collectEffectNames(effectNames, context.filename);
     const helperTimers = new Map<string, { node: AstNode; name: string }[]>();
     const helperUses = new Map<string, Set<string>>();
     const usedInEffect = new Set<string>();

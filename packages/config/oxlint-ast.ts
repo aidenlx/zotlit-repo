@@ -72,11 +72,20 @@ export function hasSource(node: ModuleStatement): boolean {
 const EFFECT_HELPER_MODULE = /\/src\/(?:worker\/)?effect-[^/]+$/u;
 const BRIDGE_MODULE = "/plugin-kernel/src/effect-bridge.ts";
 const LOG_MODULE = "/plugin-kernel/src/effect-log.ts";
+const WRAPPER_MODULE = "/plugin-kernel/src/effect.ts";
+
+export function isEffectEntry(source: string, importer: string): boolean {
+  return (
+    source === "effect" ||
+    resolveSource(source, importer).endsWith(WRAPPER_MODULE)
+  );
+}
 
 function isEffectModule(source: string, path: string): boolean {
   return (
     source === "effect" ||
     source.startsWith("effect/") ||
+    path.endsWith(WRAPPER_MODULE) ||
     EFFECT_HELPER_MODULE.test(path)
   );
 }
