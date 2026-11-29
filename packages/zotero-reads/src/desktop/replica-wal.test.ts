@@ -14,7 +14,7 @@ import { Connection } from "#worker/connection.ts";
 import { WebLibrarySync } from "#worker/web-api-source.ts";
 
 describe("the write-ahead log of the node:sqlite replica", () => {
-  it.live(
+  it.effect(
     "is empty after an apply and after a download that the researcher stops",
     () =>
       Effect.gen(function* () {

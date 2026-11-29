@@ -305,6 +305,10 @@ const startSource = Effect.fnUntraced(function* (
         const armed = debounced();
         return Effect.andThen(deliverDirEvent(filename), armed);
       }),
+    notifyExternalChange: Effect.suspend(() => {
+      const armed = debounced();
+      return Effect.andThen(reads.NotifyExternalChange(), armed);
+    }),
     sawTags: (expected: ChangeEvent["_tag"][], start = 1) =>
       Effect.andThen(
         until(() => events.length - start >= expected.length),
@@ -480,7 +484,7 @@ describe("ZoteroReads source", () => {
         "refreshing",
       ]);
 
-      yield* source.reads.NotifyExternalChange();
+      yield* source.notifyExternalChange;
       yield* TestClock.adjust("2 seconds");
       yield* source.until(() => source.tags().includes("changed"));
       expect(source.tags().filter((tag) => tag === "changed")).toHaveLength(1);
@@ -658,7 +662,7 @@ describe("ZoteroReads source", () => {
         const source = yield* startSource(config(), ports);
         yield* source.called("prepareRead", 1);
 
-        yield* source.reads.NotifyExternalChange();
+        yield* source.notifyExternalChange;
         yield* TestClock.adjust("2 seconds");
 
         yield* startup.release();
@@ -831,7 +835,7 @@ describe("ZoteroReads source", () => {
             startImmediately: true,
           });
           yield* source.called("prepareRead", 2);
-          yield* source.reads.NotifyExternalChange();
+          yield* source.notifyExternalChange;
           yield* TestClock.adjust("2 seconds");
           yield* source.version();
           yield* held.release();
@@ -1084,7 +1088,7 @@ describe("ZoteroReads source", () => {
           yield* source.idle();
           const before = source.events.length;
 
-          yield* source.reads.NotifyExternalChange();
+          yield* source.notifyExternalChange;
           yield* TestClock.adjust("2 seconds");
           yield* source.sawTags(["refreshing", "refreshing"], before);
 
@@ -1107,7 +1111,7 @@ describe("ZoteroReads source", () => {
           writeLibrary(dbPath, 2);
           const before = source.events.length;
 
-          yield* source.reads.NotifyExternalChange();
+          yield* source.notifyExternalChange;
           yield* TestClock.adjust("2 seconds");
           yield* source.sawTags(
             ["refreshing", "changed", "refreshing"],
@@ -1134,7 +1138,7 @@ describe("ZoteroReads source", () => {
           yield* source.idle();
           const before = source.events.length;
 
-          yield* source.reads.NotifyExternalChange();
+          yield* source.notifyExternalChange;
           yield* TestClock.adjust("2 seconds");
           yield* source.sawTags(
             ["refreshing", "changed", "refreshing"],
@@ -1167,7 +1171,7 @@ describe("ZoteroReads source", () => {
             );
           }
 
-          yield* source.reads.NotifyExternalChange();
+          yield* source.notifyExternalChange;
           yield* TestClock.adjust("2 seconds");
           yield* source.sawTags(
             ["refreshing", "changed", "refreshing"],
@@ -1191,7 +1195,7 @@ describe("ZoteroReads source", () => {
           yield* source.idle();
           const before = source.events.length;
 
-          yield* source.reads.NotifyExternalChange();
+          yield* source.notifyExternalChange;
           yield* TestClock.adjust("2 seconds");
           yield* source.sawTags(
             ["refreshing", "changed", "refreshing"],
@@ -1217,7 +1221,7 @@ describe("ZoteroReads source", () => {
           );
           const before = source.events.length;
 
-          yield* source.reads.NotifyExternalChange();
+          yield* source.notifyExternalChange;
           yield* TestClock.adjust("2 seconds");
           yield* source.called("snapshotSource", 2);
           const forced = yield* Effect.forkChild(source.reads.Refresh(), {
@@ -1252,7 +1256,7 @@ describe("ZoteroReads source", () => {
           );
           const before = source.events.length;
 
-          yield* source.reads.NotifyExternalChange();
+          yield* source.notifyExternalChange;
           yield* TestClock.adjust("2 seconds");
           yield* source.called("snapshotSource", 2);
           yield* source.reads.Configure(config({ databasePath: next }));
@@ -1320,7 +1324,7 @@ describe("ZoteroReads source", () => {
 
         writeLibrary(dbPath, 2);
         const before = source.events.length;
-        yield* source.reads.NotifyExternalChange();
+        yield* source.notifyExternalChange;
         yield* TestClock.adjust("2 seconds");
         yield* source.sawTags(["refreshing", "changed", "refreshing"], before);
 
@@ -1340,7 +1344,7 @@ describe("ZoteroReads source", () => {
         yield* source.version();
 
         writeLibrary(dbPath, 2);
-        yield* source.reads.NotifyExternalChange();
+        yield* source.notifyExternalChange;
         yield* source.reads.Configure(config({ autoRefresh: false }));
         yield* TestClock.adjust("2 seconds");
 

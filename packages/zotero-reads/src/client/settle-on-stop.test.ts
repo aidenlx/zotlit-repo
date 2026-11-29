@@ -43,7 +43,7 @@ describe("a request on a connection that stops", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "gives a stop error to a caller after its scope closed and sends no request",
     () =>
       Effect.gen(function* () {
@@ -56,7 +56,7 @@ describe("a request on a connection that stops", () => {
             stopped,
             onStop: (stop) => stop,
             scope,
-          }).pipe(Effect.timeout("1 second")),
+          }),
         );
         expect(failed).toBeInstanceOf(DbUnavailable);
         expect(read.sent()).toBe(0);
@@ -88,7 +88,7 @@ describe("a stream on a connection that stops", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "gives a stop error to a stream that starts after its scope closed and sends no request",
     () =>
       Effect.gen(function* () {
@@ -102,7 +102,7 @@ describe("a stream on a connection that stops", () => {
               Stream.fromEffect(Effect.andThen(read.request, Effect.never)),
               { stopped, onStop: (stop) => stop, scope },
             ),
-          ).pipe(Effect.timeout("1 second")),
+          ),
         );
         expect(failed).toBeInstanceOf(DbUnavailable);
         expect(read.sent()).toBe(0);

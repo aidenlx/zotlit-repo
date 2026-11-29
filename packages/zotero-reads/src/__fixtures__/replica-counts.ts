@@ -119,7 +119,7 @@ export function describeReplicaCounts(
 
   describe(`the count guards of the Replica Store on ${name}`, () => {
     for (const seed of SEEDS)
-      it.live(
+      it.effect(
         `keeps the statements and changed rows of a first build of ${count(seed.items)} items and a sync of ${count(seed.changed)} changed items at the baseline`,
         () =>
           Effect.gen(function* () {

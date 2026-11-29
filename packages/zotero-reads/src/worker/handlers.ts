@@ -131,6 +131,7 @@ export interface HandlersOptions {
   queryJobs?: QueryJobRunner;
   snapshotRevision: SnapshotRevision;
   itemSource?: Layer.Layer<ItemSource, never, Connection>;
+  onSnapshotReleased?: (snapshot: SnapshotId) => Effect.Effect<void>;
 }
 
 function sliced<I, O>(
@@ -574,6 +575,7 @@ export function handlersLayer(options: HandlersOptions) {
                       ],
                     );
                     if (shouldClose) yield* Scope.close(scope, Exit.void);
+                    yield* options.onSnapshotReleased?.(id) ?? Effect.void;
                   }),
                 );
                 return Stream.concat(Stream.make(id), Stream.never);

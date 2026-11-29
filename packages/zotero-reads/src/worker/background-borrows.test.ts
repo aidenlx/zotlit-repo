@@ -134,7 +134,7 @@ const BUILT = "Item index built";
 const RESTARTED = "Item index build started again; the source changed";
 
 describe("background reads over the Web API source", () => {
-  it.live.each(["between two windows", "after the last window"] as const)(
+  it.effect.each(["between two windows", "after the last window"] as const)(
     "a Citation Lookup build holds one borrow for each window, lets a sync commit %s, and publishes only the new library version",
     (at) => {
       const logs = captureLogs();
@@ -185,7 +185,7 @@ describe("background reads over the Web API source", () => {
             }),
           );
           yield* Deferred.await(parked);
-          yield* reads.Refresh().pipe(Effect.timeout("5 seconds"));
+          yield* reads.Refresh();
           yield* Deferred.succeed(release, undefined);
           const answer = yield* Fiber.join(lookup);
           expect(answer.citekeys.get("main2024")).toEqual({ kind: "missing" });
@@ -205,7 +205,7 @@ describe("background reads over the Web API source", () => {
     30_000,
   );
 
-  it.live.each(["between two pages", "after the last page"] as const)(
+  it.effect.each(["between two pages", "after the last page"] as const)(
     "the item index scan holds one borrow for each page, lets a sync commit %s, and first holds the new library version",
     (at) => {
       const logs = captureLogs();
@@ -248,7 +248,7 @@ describe("background reads over the Web API source", () => {
             title: "Late Inquiry",
             dateModified: "2025-01-01T00:00:00Z",
           });
-          yield* reads.Refresh().pipe(Effect.timeout("5 seconds"));
+          yield* reads.Refresh();
           const logged = logs.lines.length;
           const built = yield* logs.next(BUILT);
           yield* Deferred.succeed(release, undefined);
@@ -264,7 +264,7 @@ describe("background reads over the Web API source", () => {
     30_000,
   );
 
-  it.live(
+  it.effect(
     "answers a Citation Lookup with annotation keys from one borrow at a time",
     () =>
       Effect.gen(function* () {
@@ -307,7 +307,7 @@ describe("background reads over the Web API source", () => {
     30_000,
   );
 
-  it.live(
+  it.effect(
     "answers a search issued during an apply from the committed library version, with no second search",
     () =>
       Effect.gen(function* () {

@@ -7,12 +7,15 @@ import type {
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import {
+  Deferred,
   Effect,
   Exit,
   Fiber,
   Latch,
   Layer,
+  Logger,
   PubSub,
+  References,
   Schema,
   Scope,
   Stream,
@@ -1786,6 +1789,7 @@ describe("ZoteroReads connection lifetime", () => {
         const { open, log, closed } = fixtureOpener((id) =>
           id === 2 ? "delete from items where itemID = 3;" : "",
         );
+        const released = yield* Deferred.make<SnapshotId>();
         const result = yield* withReads(
           open,
           (reads) =>
@@ -1812,9 +1816,10 @@ describe("ZoteroReads connection lifetime", () => {
                   });
 
                   yield* Scope.close(snapshotScope, Exit.void);
-                  yield* reads
-                    .Libraries({ snapshot: id })
-                    .pipe(Effect.flip, Effect.retry({ times: 100 }));
+                  expect(yield* Deferred.await(released)).toBe(id);
+                  expect(
+                    yield* Effect.flip(reads.Libraries({ snapshot: id })),
+                  ).toBeInstanceOf(SnapshotExpired);
                   const logAfterSnapshotEnd = [...log];
 
                   const rest = yield* take(slices, 4);
@@ -1828,7 +1833,11 @@ describe("ZoteroReads connection lifetime", () => {
               yield* closed(1);
               return streamed;
             }),
-          { sliceSize: 1 },
+          {
+            sliceSize: 1,
+            onSnapshotReleased: (snapshot) =>
+              Deferred.succeed(released, snapshot).pipe(Effect.asVoid),
+          },
         );
         expect(result.refs.at(-1)).toMatchObject({
           itemID: 3,
@@ -1836,6 +1845,41 @@ describe("ZoteroReads connection lifetime", () => {
         });
         expect(result.indexed).toEqual(["MAIN2345", "RELA2345", "RELB2345"]);
         expect(result.logAfterSnapshotEnd).toEqual(["open #1", "open #2"]);
+      }),
+  );
+
+  it.effect(
+    "signals the release of a Snapshot once its stream ends, and not before",
+    () =>
+      Effect.gen(function* () {
+        const { open } = fixtureOpener();
+        const released: SnapshotId[] = [];
+        const ended = yield* Deferred.make<void>();
+        const result = yield* withReads(
+          open,
+          (reads) =>
+            Effect.gen(function* () {
+              const snapshotScope = yield* Scope.make();
+              const pull = yield* Stream.toPull(reads.Snapshot()).pipe(
+                Scope.provide(snapshotScope),
+              );
+              const [id] = yield* take(pull, 1);
+              yield* connectionSeen(reads, id);
+              const before = [...released];
+              yield* Scope.close(snapshotScope, Exit.void);
+              yield* Deferred.await(ended);
+              return { id, before, after: [...released] };
+            }),
+          {
+            onSnapshotReleased: (snapshot) =>
+              Effect.andThen(
+                Effect.sync(() => released.push(snapshot)),
+                Deferred.succeed(ended, undefined),
+              ),
+          },
+        );
+        expect(result.before).toEqual([]);
+        expect(result.after).toEqual([result.id]);
       }),
   );
 
@@ -1878,7 +1922,7 @@ describe("ZoteroReads connection lifetime", () => {
           yield* closed(1);
           const expired = yield* reads
             .Libraries({ snapshot: id })
-            .pipe(Effect.flip, Effect.retry({ times: 100 }));
+            .pipe(Effect.flip);
           return { afterADay, expired };
         }).pipe(
           Effect.scoped,
@@ -2168,18 +2212,36 @@ describe("ZoteroReads SearchItems", () => {
     getIndexSignatureRange(client, 1, { from: 0, to: 1 }),
   );
 
-  const eventually = <A, E, R>(
-    effect: Effect.Effect<A, E, R>,
-    accept: (value: A) => boolean,
-  ) =>
-    Effect.gen(function* () {
-      for (let tries = 0; tries < 500; tries++) {
-        const value = yield* effect;
-        if (accept(value)) return value;
-        yield* TestClock.adjust("1 millis");
+  const indexBuilds = () => {
+    let count = 0;
+    const waiters: {
+      readonly total: number;
+      readonly done: Deferred.Deferred<void>;
+    }[] = [];
+    const logger = Logger.make(({ message }) => {
+      const text = Array.isArray(message) ? message.join(" ") : String(message);
+      if (text !== "Item index built") return;
+      count++;
+      for (const waiter of waiters.filter((entry) => entry.total <= count)) {
+        waiters.splice(waiters.indexOf(waiter), 1);
+        Deferred.doneUnsafe(waiter.done, Exit.void);
       }
-      return yield* Effect.die(new Error("condition never held"));
     });
+    return {
+      until: (total: number) =>
+        Effect.suspend(() => {
+          if (count >= total) return Effect.void;
+          const done = Deferred.makeUnsafe<void>();
+          waiters.push({ total, done });
+          return Deferred.await(done);
+        }),
+      provide: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          Effect.provide(Logger.layer([logger])),
+          Effect.provideService(References.MinimumLogLevel, "All"),
+        ),
+    };
+  };
 
   const controlledConnection = (opener: ConnectionOpener) => {
     let failure: DbUnavailable | null = null;
@@ -2353,17 +2415,16 @@ describe("ZoteroReads SearchItems", () => {
             : `insert into settings (setting, key, value) values ('account', 'localUserKey', 'OTHERDB${id}');
            update itemDataValues set value = 'Quagga Study' where valueID = 1;`,
         );
+        const builds = indexBuilds();
         const renamed = yield* withReads(open, (reads) =>
           Effect.gen(function* () {
             yield* connect(reads);
             yield* reads.SearchItems(everything);
             yield* reads.Refresh();
-            return yield* eventually(
-              reads.SearchItems({ ...everything, query: "quagga" }),
-              (hits) => hits.length > 0,
-            );
+            yield* builds.until(2);
+            return yield* reads.SearchItems({ ...everything, query: "quagga" });
           }),
-        );
+        ).pipe(builds.provide);
         expect(keysOf(renamed)).toEqual(["MAIN2345"]);
         expect(renamed[0]!.item.fields).toMatchObject({
           title: "Quagga Study",
@@ -2380,6 +2441,7 @@ describe("ZoteroReads SearchItems", () => {
             ? ""
             : "update itemDataValues set value = 'Quagga Study' where valueID = 1;",
         );
+        const builds = indexBuilds();
         const renamed = yield* withReads(open, (reads) =>
           Effect.gen(function* () {
             yield* connect(reads);
@@ -2392,12 +2454,10 @@ describe("ZoteroReads SearchItems", () => {
               chineseSegmenter: null,
               logLevel: null,
             });
-            return yield* eventually(
-              reads.SearchItems({ ...everything, query: "quagga" }),
-              (hits) => hits.length > 0,
-            );
+            yield* builds.until(2);
+            return yield* reads.SearchItems({ ...everything, query: "quagga" });
           }),
-        );
+        ).pipe(builds.provide);
         expect(keysOf(renamed)).toEqual(["MAIN2345"]);
       }),
   );
@@ -2436,10 +2496,7 @@ describe("ZoteroReads SearchItems", () => {
         Effect.gen(function* () {
           const before = yield* reads.SearchItems(everything);
           yield* degrade;
-          const exit = yield* eventually(
-            Effect.exit(reads.SearchItems(everything)),
-            Exit.isFailure,
-          );
+          const exit = yield* Effect.exit(reads.SearchItems(everything));
           const error = yield* Effect.flip(exit);
           return { before, error };
         }),
@@ -2478,16 +2535,15 @@ describe("ZoteroReads SearchItems", () => {
         chineseSegmenter: null,
         logLevel: null,
       });
+      const built = indexBuilds();
       const builds = yield* withConnection(quiet, (reads) =>
         Effect.gen(function* () {
           yield* reads.SearchItems(everything);
           yield* reads.Configure(config("de"));
-          return yield* eventually(
-            Effect.sync(() => ran(ID_READ)),
-            (count) => count >= 4,
-          );
+          yield* built.until(2);
+          return ran(ID_READ);
         }),
-      );
+      ).pipe(built.provide);
       expect(builds).toBe(4);
     }),
   );
@@ -2601,6 +2657,7 @@ describe("ZoteroReads SearchItems", () => {
         Effect.gen(function* () {
           const bytes = yield* Effect.promise(() => jiebaBytes());
           let readable = false;
+          const builds = indexBuilds();
           const result = yield* withSegmenter(
             {
               chineseSegmenter: INSTALLED,
@@ -2624,13 +2681,11 @@ describe("ZoteroReads SearchItems", () => {
                 const status = yield* reads.CheckChineseSegmenter({
                   binary: INSTALLED,
                 });
-                const hits = yield* eventually(
-                  reads.SearchItems(JIEBA_ONLY),
-                  (found) => found.length > 0,
-                );
+                yield* builds.until(2);
+                const hits = yield* reads.SearchItems(JIEBA_ONLY);
                 return { refused, ready: { status, hits: keysOf(hits) } };
               }),
-          );
+          ).pipe(builds.provide);
           expect(result).toEqual({
             refused: { status: { kind: "pack-damaged" }, hits: [] },
             ready: {
@@ -2646,6 +2701,7 @@ describe("ZoteroReads SearchItems", () => {
       () =>
         Effect.gen(function* () {
           const bytes = yield* Effect.promise(() => jiebaBytes());
+          const builds = indexBuilds();
           const result = yield* withSegmenter(
             {
               readSegmenter: () =>
@@ -2656,18 +2712,16 @@ describe("ZoteroReads SearchItems", () => {
                 yield* reads.SearchItems(JIEBA_ONLY);
                 yield* reads.SearchItems(everything);
                 yield* reads.Configure({ ...config(INSTALLED), locale: "zh" });
+                yield* builds.until(4);
                 for (const list of [
                   JIEBA_ONLY,
                   { ...everything, query: "流域" },
                 ]) {
-                  yield* eventually(
-                    reads.SearchItems(list),
-                    (hits) => hits.length > 0,
-                  );
+                  expect(yield* reads.SearchItems(list)).not.toEqual([]);
                 }
                 return ran(ID_READ);
               }),
-          );
+          ).pipe(builds.provide);
           expect(result).toBe(6);
         }),
     );

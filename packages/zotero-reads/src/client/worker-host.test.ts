@@ -1084,12 +1084,8 @@ describe("connectWorker read snapshot cleanup", () => {
           ],
         });
         expect(Deferred.isDoneUnsafe(completed)).toBe(false);
-        const settling = yield* Effect.forkChild(
-          Deferred.await(completed).pipe(Effect.timeoutOption("1 second")),
-        );
         yield* Deferred.succeed(release, undefined);
-        yield* TestClock.adjust("1 second");
-        expect(Option.isSome(yield* Fiber.join(settling))).toBe(true);
+        yield* Deferred.await(completed);
       }),
   );
 

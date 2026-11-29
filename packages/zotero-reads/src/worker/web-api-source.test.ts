@@ -7,6 +7,7 @@ import {
   Clock,
   Context,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -106,11 +107,16 @@ const source = (
     const pulses = yield* counter;
     const clock = yield* Clock.Clock;
     const sleep = clock.sleep.bind(clock);
-    const sleepSpy = vi
-      .spyOn(clock, "sleep")
-      .mockImplementation((duration) =>
-        Effect.andThen(pulses.bump, sleep(duration)),
+    const sleeping: number[] = [];
+    const sleepSpy = vi.spyOn(clock, "sleep").mockImplementation((duration) => {
+      const millis = Duration.toMillis(duration);
+      sleeping.push(millis);
+      return Effect.andThen(pulses.bump, sleep(duration)).pipe(
+        Effect.ensuring(
+          Effect.sync(() => sleeping.splice(sleeping.indexOf(millis), 1)),
+        ),
       );
+    });
     yield* Effect.addFinalizer(() => Effect.sync(() => sleepSpy.mockRestore()));
     const context = yield* Layer.build(
       memoryWebApiSource(api, { holdBack: HOLD_BACK, ...options }),
@@ -132,6 +138,7 @@ const source = (
       connection,
       sync,
       events,
+      sleeping,
       until: pulses.until,
       eventually: pulses.eventually,
     };
@@ -170,7 +177,7 @@ const logger = Logger.make(({ message, cause, fiber }) => {
 });
 
 describe("the Web API source", () => {
-  it.live(
+  it.effect(
     "names the times of the last apply in the sync status: begin, commit and the time that reads waited",
     () =>
       Effect.gen(function* () {
@@ -188,7 +195,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "builds the replica on first open: loading, then ready, and a borrow waits for the build",
     () =>
       Effect.gen(function* () {
@@ -206,7 +213,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("opens an existing replica and serves it at once, then syncs", () =>
+  it.effect("opens an existing replica and serves it at once, then syncs", () =>
     Effect.gen(function* () {
       const api = seeded();
       const kept = keptEngine(yield* Effect.promise(() => loadMemoryEngine()));
@@ -232,7 +239,7 @@ describe("the Web API source", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "reports refreshing during a sync, and a refresh during a sync joins it",
     () =>
       Effect.gen(function* () {
@@ -257,7 +264,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps reads ready on the last good replica after a failed sync, records the problem in the status, then clears it on a later good sync",
     () =>
       Effect.gen(function* () {
@@ -295,7 +302,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "reports a key that no header can carry as an invalid key with none of it in the status, and sends no request",
     () =>
       Effect.gen(function* () {
@@ -313,7 +320,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps reads ready with the failed library and applies the others",
     () =>
       Effect.gen(function* () {
@@ -344,7 +351,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "commits a sliced apply that changes only the read time of a group attachment, and publishes the change",
     () =>
       Effect.gen(function* () {
@@ -372,7 +379,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "begins the apply of a sync only when a reader that holds a borrow lets go; the pinned reader sees the old data, then a new client sees the new data",
     () =>
       Effect.gen(function* () {
@@ -391,10 +398,15 @@ describe("the Web API source", () => {
         );
         expect((yield* sync.status).progress).toBeNull();
         expect(titleOf(pinned)).toBe("Main Study");
-        const during = yield* read(connection, (client) => ({
-          same: client === pinned,
-          title: titleOf(client),
-        }));
+        const reading = yield* Effect.forkChild(
+          read(connection, (client) => ({
+            same: client === pinned,
+            title: titleOf(client),
+          })),
+          { startImmediately: true },
+        );
+        yield* TestClock.adjust(HOLD_BACK);
+        const during = yield* Fiber.join(reading);
         expect(during).toEqual({ same: true, title: "Main Study" });
         expect(titleOf(pinned)).toBe("Main Study");
         expect(tags(events)).not.toContain("changed");
@@ -409,7 +421,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "stops a running sync when the key changes, syncs again with the new key, and the waiting refresh ends with that sync",
     () =>
       Effect.gen(function* () {
@@ -438,7 +450,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "publishes the change and leaves loading when the key changes while the first apply runs",
     () =>
       Effect.gen(function* () {
@@ -474,7 +486,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "reports the progress of the first build while the source loads",
     () =>
       Effect.gen(function* () {
@@ -779,7 +791,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps the source degraded when a staging write cannot roll back and the file does not open again",
     () =>
       Effect.gen(function* () {
@@ -1226,7 +1238,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "publishes a commit whose client renewal fails through the file opened again, with the change event",
     () =>
       Effect.gen(function* () {
@@ -1258,7 +1270,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "reports the source degraded with one event when a commit cannot be published and the file does not open again",
     () =>
       Effect.gen(function* () {
@@ -1309,7 +1321,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps the number of open statements flat across applies with a change",
     () =>
       Effect.gen(function* () {
@@ -1343,7 +1355,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps the client object and emits no change for a sync with no change",
     () =>
       Effect.gen(function* () {
@@ -1468,7 +1480,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "applies no staged pass of a group that the key no longer reads",
     () =>
       Effect.gen(function* () {
@@ -1487,7 +1499,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps a group that the key reads again after its removal was staged",
     () =>
       Effect.gen(function* () {
@@ -1507,7 +1519,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "sends changed when a sync renames a group and changes no item, so Library Scope reads the new name",
     () =>
       Effect.gen(function* () {
@@ -1538,7 +1550,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "stores a new account name in a sync with no library change, and keeps no staged account row",
     () =>
       Effect.gen(function* () {
@@ -1563,7 +1575,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps one open of the replica file across syncs, with temporary files in memory",
     () =>
       Effect.gen(function* () {
@@ -1592,7 +1604,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps the database generation across a sync of the same replica, and changes it when the replica is removed",
     () =>
       Effect.gen(function* () {
@@ -1624,7 +1636,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "closes the replica and deletes its files at a removal, so no empty replica stays until the next sync",
     () =>
       Effect.gen(function* () {
@@ -1649,7 +1661,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "removes the replica, reports loading, and builds it again in the same file",
     () =>
       Effect.gen(function* () {
@@ -1687,7 +1699,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "lets a reader that waits at the gate during a removal read the rebuilt replica",
     () =>
       Effect.gen(function* () {
@@ -1727,7 +1739,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "builds the replica again when a sync starts while a removal waits for readers",
     () =>
       Effect.gen(function* () {
@@ -1766,7 +1778,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("fails each read when every library fails in the first build", () =>
+  it.effect("fails each read when every library fails in the first build", () =>
     Effect.gen(function* () {
       const api = seeded();
       api.api.inject({
@@ -1787,7 +1799,7 @@ describe("the Web API source", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "downloads nothing for a key of an account other than the consented one, also into an empty replica",
     () =>
       Effect.gen(function* () {
@@ -1813,7 +1825,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "decides a key of another account from the key check alone, before it asks for any group",
     () =>
       Effect.gen(function* () {
@@ -1845,7 +1857,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "lists the groups before a language rebuild, and keeps the replica when the list fails",
     () =>
       Effect.gen(function* () {
@@ -1868,7 +1880,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "asks for an unchanged library with the key check, the group list and one settings request each",
     () =>
       Effect.gen(function* () {
@@ -1888,7 +1900,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "reports a key of another account as a typed state, keeps the replica, and replaces it only when the configuration names the new account",
     () =>
       Effect.gen(function* () {
@@ -1935,7 +1947,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "fails a removal when the storage engine did not load at start, so the stored data is not reported as removed",
     () =>
       Effect.gen(function* () {
@@ -1969,7 +1981,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "reports a storage that does not load as degraded and fails each read",
     () =>
       Effect.gen(function* () {
@@ -1988,7 +2000,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "prints no API key in a log, an error, an event or the status of a failed configure and sync",
     () =>
       Effect.gen(function* () {
@@ -2033,7 +2045,7 @@ describe("the Web API source", () => {
         where i.key = 'MAIN2345' and f.fieldName = 'date'`,
     )?.value;
 
-  it.live(
+  it.effect(
     "reads a free-text date in the order of the configured Zotero language",
     () =>
       Effect.gen(function* () {
@@ -2062,7 +2074,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "keeps the replica readable in its recorded language while a language rebuild downloads, keeps all of it when one library fails, and replaces it in one apply when every library downloads",
     () =>
       Effect.gen(function* () {
@@ -2120,7 +2132,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "removes the replica with no sync when no rebuild is asked, and builds it again on the next refresh",
     () =>
       Effect.gen(function* () {
@@ -2141,7 +2153,7 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "names the online library with no account during a first build, without a wait for the build",
     () =>
       Effect.gen(function* () {
@@ -2213,7 +2225,7 @@ const pushedProgress = (sync: WebLibrarySync["Service"]) =>
   });
 
 describe("the progress and the stop of a sync", () => {
-  it.live(
+  it.effect(
     "pushes the progress of a sync: the download sums the objects of all libraries, then the apply, then none",
     () =>
       Effect.gen(function* () {
@@ -2259,7 +2271,7 @@ describe("the progress and the stop of a sync", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "knows the download total once each library has counted, with zero for a library that has no change",
     () =>
       Effect.gen(function* () {
@@ -2300,7 +2312,7 @@ describe("the progress and the stop of a sync", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "forgets the count of a library whose pass starts again, so a total never grows after it was known",
     () =>
       Effect.gen(function* () {
@@ -2308,7 +2320,7 @@ describe("the progress and the stop of a sync", () => {
         api.api.addKey(api.key, {
           user: { library: true, notes: true, files: true, write: false },
         });
-        const { connection, sync } = yield* source(api);
+        const { connection, sync, sleeping, until } = yield* source(api);
         yield* connection.refresh;
         const personal = api.api.library({ type: "user", id: 42 });
         personal.updateItem("MAIN2345", {
@@ -2328,6 +2340,8 @@ describe("the progress and the stop of a sync", () => {
         yield* requested(api, () => deletions() > before);
         personal.updateItem("RELA2345", { title: "Changed during the pass" });
         release();
+        yield* until(() => sleeping.includes(2000));
+        yield* TestClock.adjust("2 seconds");
         yield* Fiber.join(refreshing);
         const totals = pushed.flatMap((progress) =>
           progress?.phase === "download" ? [progress.total] : [],
@@ -2344,15 +2358,14 @@ describe("the progress and the stop of a sync", () => {
           "Changed before the restart",
         );
       }).pipe(Effect.scoped),
-    20_000,
   );
 
-  it.live(
+  it.effect(
     "pushes the wait of the apply while a reader holds a borrow past the hold-back",
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, sync } = yield* source(api);
+        const { connection, sync, until: holds } = yield* source(api);
         yield* connection.refresh;
         const pin = yield* Scope.make();
         yield* Scope.provide(connection.borrow, pin);
@@ -2361,6 +2374,10 @@ describe("the progress and the stop of a sync", () => {
           .updateItem("MAIN2345", { title: "Changed while a task reads" });
         const { pushed, until } = yield* pushedProgress(sync);
         const refreshing = yield* Effect.forkChild(connection.refresh);
+        yield* holds(
+          Effect.map(sync.status, (status) => status.waitingForReaders),
+        );
+        yield* TestClock.adjust(HOLD_BACK);
         yield* until(() =>
           pushed.some(
             (progress) => progress !== null && progress.phase === "waiting",
@@ -2376,7 +2393,7 @@ describe("the progress and the stop of a sync", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "stops the first build during the download: a waiting borrow fails, the staged objects stay, and the next sync downloads only the rest",
     () =>
       Effect.gen(function* () {
@@ -2420,7 +2437,7 @@ describe("the progress and the stop of a sync", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "stops a sync of a served replica during the download: reads keep the last good data, the status names the stop, and the next sync brings the change",
     () =>
       Effect.gen(function* () {
@@ -2528,7 +2545,7 @@ describe("the file system of the Web Worker root", () => {
 });
 
 describe("the readers' caches over the Web API source", () => {
-  it.live(
+  it.effect(
     "rebuild the search index and the citation lookup with the new client after a sync, and Refresh starts the sync",
     () =>
       Effect.gen(function* () {
@@ -2567,7 +2584,7 @@ describe("the readers' caches over the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "lets a sync apply while the search index holds its built index",
     () =>
       Effect.gen(function* () {
@@ -2780,7 +2797,7 @@ describe("the sync status of the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
+  it.effect(
     "names a failed checkpoint next to a download that the researcher stops",
     () =>
       Effect.gen(function* () {

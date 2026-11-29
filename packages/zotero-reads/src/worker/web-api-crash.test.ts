@@ -219,7 +219,7 @@ const runSequence = (
   });
 
 describe("crash points of the Web API source (P1: no account's data is deleted and no other account is downloaded without consent; P2: a committed replica's dates follow the language it records, and converge to the configured one)", () => {
-  it.live.each(ROWS)(
+  it.effect.each(ROWS)(
     "%s, stopped %s, restarted with the %s",
     ([sequence, _cutName, _restartName, cut, restart]) =>
       Effect.gen(function* () {
@@ -277,7 +277,7 @@ describe("crash points of the Web API source (P1: no account's data is deleted a
   );
 });
 
-it.live(
+it.effect(
   "downloads nothing with no consented account: it verifies the key and reports its account",
   () =>
     Effect.gen(function* () {

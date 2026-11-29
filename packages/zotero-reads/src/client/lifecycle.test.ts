@@ -1,6 +1,5 @@
 import { it } from "@effect/vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Stream } from "effect";
-import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { layerZoteroReads, ZoteroReads } from "./service.ts";
@@ -43,25 +42,20 @@ it.effect(
             )) as typeof client.Libraries,
         }),
       );
-      let built = false;
       let initialState: string | undefined;
       const opening = yield* Layer.build(layerZoteroReads(client)).pipe(
         Effect.tap((context) =>
           Effect.gen(function* () {
             initialState = (yield* Context.get(context, ZoteroReads).current)
               .state;
-            built = true;
           }),
         ),
         Effect.forkChild,
       );
       yield* Deferred.await(started);
-      yield* TestClock.adjust("5 minutes");
-      const builtWhileStalled = built;
-      yield* Deferred.succeed(release, undefined);
       const service = Context.get(yield* Fiber.join(opening), ZoteroReads);
-      expect(builtWhileStalled).toBe(true);
       expect(initialState).toBe("loading");
+      yield* Deferred.succeed(release, undefined);
       yield* Stream.runHead(
         Stream.filter(service.changes, (state) => state.state === "ready"),
       );
