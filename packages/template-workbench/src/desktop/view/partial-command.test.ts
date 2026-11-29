@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Layer, Logger } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Logger } from "effect";
 import type { App } from "obsidian";
-import { beforeEach, expect } from "vitest";
+import { beforeEach, expect, vi } from "vitest";
 
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import {
@@ -59,21 +59,27 @@ it.effect.each(["interrupt", "failure"] as const)(
           ),
         ),
       );
+      const opened = yield* Deferred.make<Modal>();
+      const open = Reflect.get<Modal, "open">(Modal.prototype, "open");
+      using _open = vi
+        .spyOn(Modal.prototype, "open")
+        .mockImplementation(function (this: Modal) {
+          open.call(this);
+          Deferred.doneUnsafe(opened, Exit.succeed(this));
+        });
       const fiber = yield* Effect.forkChild(flow);
-      yield* Effect.promise(async () => {
-        await expect.poll(() => Modal.instances.length).toBe(1);
-        const modal = Modal.instances[0]!;
-        modal.onOpen();
-        const create = controlsOf(
-          modal.modalEl.querySelector<HTMLElement>(".modal-button-container")!,
-        ).find(
-          (control): control is ButtonComponent =>
-            control instanceof ButtonComponent &&
-            control.text === m.partial_new_action(),
-        );
-        expect(create).toBeInstanceOf(ButtonComponent);
-        create!.click();
-      });
+      const modal = yield* Deferred.await(opened);
+      expect(Modal.instances).toEqual([modal]);
+      modal.onOpen();
+      const create = controlsOf(
+        modal.modalEl.querySelector<HTMLElement>(".modal-button-container")!,
+      ).find(
+        (control): control is ButtonComponent =>
+          control instanceof ButtonComponent &&
+          control.text === m.partial_new_action(),
+      );
+      expect(create).toBeInstanceOf(ButtonComponent);
+      create!.click();
       const exit = yield* Fiber.await(fiber);
       expect(Exit.hasInterrupts(exit)).toBe(reason === "interrupt");
       expect(Exit.isSuccess(exit) ? exit.value : "released").toBe(
