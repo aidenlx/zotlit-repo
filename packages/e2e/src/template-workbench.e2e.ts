@@ -2634,10 +2634,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const panelBefore = sidebar();
         await input.key("Return", [mod]);
         await until(
-          "the DOI inserted with the details closed",
+          "the DOI inserted with the details closed and the editor focused",
           () =>
             editor.state.doc.toString().endsWith("{{ zt.DOI }}") &&
-            details() === null,
+            details() === null &&
+            editor.hasFocus,
         );
         const inserted = {
           field: editor.state.doc.toString().endsWith("{{ zt.DOI }}"),
