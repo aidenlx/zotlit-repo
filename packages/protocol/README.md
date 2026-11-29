@@ -6,7 +6,9 @@ Shared wire contracts for the Zotero companion and Obsidian plugin.
 
 `src/version.ts` exports `PROTOCOL_VERSION`, a hand-bumped integer for the
 **HTTP** wire format. Bump it when an HTTP body/header shape changes
-(`src/notify.ts` or the `*RequestSchema` bodies in `src/url.ts`). The
+(`src/notify.ts` or the `*RequestSchema` bodies in `src/url.ts`) in a way that
+breaks an older peer. An optional field that an older peer ignores, and whose
+absence the newer peer handles, needs no bump. The
 `obsidian://zotlit/*` URL transport is unversioned and permanent, so a URL-only
 change never bumps it — see `GLOSSARY.md`.
 

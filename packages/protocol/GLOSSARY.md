@@ -13,7 +13,7 @@ An HTTP request between the running Companion and the Obsidian listener: `POST /
 _Avoid_: notify call, live link
 
 **Protocol Version**:
-The single integer (`PROTOCOL_VERSION`) that versions the **HTTP** wire shapes only. Bumped when an HTTP body or header schema changes; a Public-URI-only change never bumps it. The URL transport carries no version.
+The single integer (`PROTOCOL_VERSION`) that versions the **HTTP** wire shapes only. Bumped when an HTTP body or header schema changes in a way that breaks an older peer; an optional field that both peer versions tolerate and a Public-URI-only change never bump it. The URL transport carries no version.
 _Avoid_: wire version (too broad — it does not govern URLs), API version
 
 **Action**:

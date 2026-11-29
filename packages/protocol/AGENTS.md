@@ -21,6 +21,7 @@ The two transports evolve under two different policies (see `GLOSSARY.md`).
 
 **Ephemeral HTTP Request** (`POST /notify`, `PUT …`, `notify.ts` + the `*RequestSchema` bodies) — strictly version-matched:
 
-- Bump `PROTOCOL_VERSION` in `src/version.ts` on any HTTP body/header schema change. Its compat check gates every HTTP request (`426` on mismatch).
+- Bump `PROTOCOL_VERSION` in `src/version.ts` when an HTTP body/header schema change breaks an older peer. Its compat check gates every HTTP request (`426` on mismatch).
+- Add an optional field without a bump when it is backward compatible in both directions: an older peer ignores it, and the newer peer keeps the old behavior when the field is absent or does not parse.
 
 For either transport, update the inline snapshot in `src/wire-format.test.ts` — the canonical guard for the wire surface, with one `*WireSurface()` helper per transport. Add a helper for a new transport so it's covered too. Regenerate with `pnpm --filter @zotlit/protocol exec vitest run src/wire-format.test.ts -u`, then review the diff (don't blind-accept).
