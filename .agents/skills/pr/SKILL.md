@@ -11,7 +11,7 @@ metadata:
 
 ## Where the body goes
 
-A land opens or updates the record PR of its branch, and the PR's title and body come from the record file (`land` → The record file names its path, its title line, and what goes in each section). This skill is the format of that body. `land` refuses a record that lacks one of its sections, so keep every heading, in this order:
+A land opens or updates the record PR of its branch, and the PR's title and body come from the record file, whose path `pnpm land --help` names. This skill is the format of that body. `land` refuses a record that lacks one of its sections, so keep every heading, in this order:
 
 ```markdown
 # <title of the PR>
@@ -39,11 +39,13 @@ Closes #<n>
 
 ## Review
 
-<finding lines of each review round, with their outcomes>
+<finding lines of each review round, with their outcomes (`code-review` → Finding lines)>
 
 ## Open points
 
-- [ ] <one item for each open point>
+- #<n> <the work that the issue holds>
+- dropped: <reason>
+- decision: <the question, and the pick of the author>
 
 ## e2e
 
@@ -185,3 +187,15 @@ State whether the change is a one-way or a two-way door. A two-way door is cheap
 The blast radius is what breaks, and for whom, if the change is wrong: the users of one setting, every vault at startup, the consumers of a package, layout on mobile. Consider all of them.
 
 For a squash land, identify the commit to revert as the merged record PR head. Its SHA exists after the record is written. For a land that preserves commits, identify the landed changes to revert. Give the recovery steps for a one-way door.
+
+## Open points
+
+An open point is work that the change leaves undone. Give each one exit, as one list item that starts with it:
+
+- `#<n>` or the issue URL, then one line: an issue holds the work. Open it as [the issue tracker guide](../../../docs/agents/issue-tracker.md) describes. An issue for a defect or a missing behavior states the impact and the expected result. When a lint, a type or a test can enforce the point, the issue asks for that check.
+- `dropped: <reason>`: the work is not worth doing.
+- `decision: <the question, and the pick of the author>`: only the maintainer can decide it.
+
+When no point is open, the section holds the line `None`. Indent a continuation line under its item.
+
+A finding fixed in the change takes `fixed <sha>` on its finding line and stays out of this section. So does a finding that asks for a guard against a speculative or very unlikely failure: it takes `waived: speculative`.

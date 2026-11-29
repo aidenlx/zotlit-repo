@@ -571,7 +571,9 @@ async function writeRecord(
 ) {
   const path = join(cwd, LAND_RECORD_PATH);
   await mkdir(join(path, ".."), { recursive: true });
-  const body = sections.map((name) => `## ${name}\n\n${text}\n`).join("\n");
+  const body = sections
+    .map((name) => `## ${name}\n\n${name === "Open points" ? "None" : text}\n`)
+    .join("\n");
   await writeFile(path, `# ${title}\n\n${body}`);
 }
 
@@ -1750,8 +1752,12 @@ process.stdin.on("end", () => { held.release(); process.exit(0); });`,
 });
 
 describe("landRecordDiagnostic", () => {
-  const record = ({ title = "feat: add a", sections = SECTIONS } = {}) =>
-    `# ${title}\n\n${sections.map((name) => `## ${name}\n\nText.\n`).join("\n")}`;
+  const record = ({
+    title = "feat: add a",
+    sections = SECTIONS,
+    openPoints = "None",
+  } = {}) =>
+    `# ${title}\n\n${sections.map((name) => `## ${name}\n\n${name === "Open points" ? openPoints : "Text."}\n`).join("\n")}`;
 
   it("passes a record with a Conventional Commits title and the seven sections", () => {
     expect(landRecordDiagnostic(record())).toBeUndefined();
@@ -1764,6 +1770,46 @@ describe("landRecordDiagnostic", () => {
       ),
     ).toBe(
       `error[preflight]: The record file ${LAND_RECORD_PATH} is not complete: it has no ## e2e section.\n  = help: Complete it, then land again.`,
+    );
+  });
+
+  it("passes open points that each name an issue, a dropped reason, or a decision", () => {
+    const openPoints = [
+      "- #12 the cache keeps a stale entry after a rename",
+      "  Impact: a renamed note shows its old title. Expected: the new title.",
+      "- https://github.com/aidenlx/zotlit-repo/issues/13 a lint rule for the import order",
+      "* dropped: the old setting has no users left",
+      "- decision: keep the menu entry; the author picks the toolbar button",
+    ].join("\n");
+
+    expect(landRecordDiagnostic(record({ openPoints }))).toBeUndefined();
+  });
+
+  it("rejects an open point written as a checkbox, also when it names an issue", () => {
+    const diagnostic = landRecordDiagnostic(
+      record({ openPoints: "- [ ] #12 the cache\n- [x] fix the menu" }),
+    );
+
+    expect(diagnostic).toContain(
+      `error[preflight]: The "## Open points" section of the record file ${LAND_RECORD_PATH} has items without one exit.`,
+    );
+    expect(diagnostic).toContain('"- [ ] #12 the cache" is a checkbox');
+    expect(diagnostic).toContain('"- [x] fix the menu" is a checkbox');
+    expect(diagnostic).toContain('"- dropped: <reason>"');
+  });
+
+  it("rejects an open point with no exit, prose, and an empty section", () => {
+    expect(
+      landRecordDiagnostic(record({ openPoints: "- fix the cache later" })),
+    ).toContain('"- fix the cache later" has no exit');
+    expect(
+      landRecordDiagnostic(record({ openPoints: "- dropped:" })),
+    ).toContain('"- dropped:" has no exit');
+    expect(
+      landRecordDiagnostic(record({ openPoints: "The cache needs work." })),
+    ).toContain('"The cache needs work." is not a list item');
+    expect(landRecordDiagnostic(record({ openPoints: "" }))).toContain(
+      'the section is empty: write "None"',
     );
   });
 

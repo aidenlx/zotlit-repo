@@ -891,6 +891,34 @@ interface LandRecord {
 
 const RECORD_TITLE = regex("^# (?<title>.+)$");
 const RECORD_SECTION = regex("^## (?<name>.+)$");
+const OPEN_POINTS = "Open points";
+const OPEN_POINTS_NONE = regex("^None\\.?$", "i");
+const OPEN_POINT_ITEM = regex("^[-*+] (?<text>.*)$");
+const OPEN_POINT_CHECKBOX = regex("^\\[[ xX]\\]");
+const CONTINUATION = regex("^\\s");
+const OPEN_POINT_EXIT = regex(
+  "^(?:#\\d+\\b|https://github\\.com/[^/\\s]+/[^/\\s]+/issues/\\d+\\b|(?:dropped|decision): *\\S)",
+);
+const OPEN_POINT_FORMS = `"- #<n> <what the issue holds>" (or the issue URL in place of #<n>), "- dropped: <reason>", or "- decision: <the pick of the author>"; a section with no open point holds the line "None"`;
+
+function openPointProblems(section: string): string[] {
+  const lines = section
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== "");
+  if (lines.length === 0) return ['the section is empty: write "None"'];
+  if (lines.length === 1 && OPEN_POINTS_NONE.test(lines[0]!.trim())) return [];
+  let item = false;
+  return lines.flatMap((line) => {
+    if (item && CONTINUATION.test(line)) return [];
+    const text = OPEN_POINT_ITEM.exec(line)?.groups.text;
+    item = text !== undefined;
+    if (text === undefined) return [`"${line}" is not a list item`];
+    if (OPEN_POINT_CHECKBOX.test(text)) return [`"${line}" is a checkbox`];
+    if (!OPEN_POINT_EXIT.test(text)) return [`"${line}" has no exit`];
+    return [];
+  });
+}
 
 export function readRecordSection(
   text: string,
@@ -951,6 +979,19 @@ export function checkLandRecord(
       "preflight",
       `The record file ${LAND_RECORD_PATH} is not complete: ${problems.join("; ")}.`,
       { help: "Complete it, then land again." },
+    );
+  }
+  const openPoints = openPointProblems(
+    readRecordSection(text, OPEN_POINTS) ?? "",
+  );
+  if (openPoints.length > 0) {
+    throw new LandFailure(
+      "preflight",
+      `The "## ${OPEN_POINTS}" section of the record file ${LAND_RECORD_PATH} has items without one exit.`,
+      {
+        notes: openPoints,
+        help: `Write each item as ${OPEN_POINT_FORMS}. Then land again.`,
+      },
     );
   }
   if (squash && !isConventionalSubject(title)) {

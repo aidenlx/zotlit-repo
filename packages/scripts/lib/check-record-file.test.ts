@@ -47,7 +47,7 @@ describe("the Record file step of pnpm verify", () => {
     const path = join(folder, "no-squash.md");
     await writeFile(
       path,
-      "# Add a\n\n## Summary\n\n## Testing\n\n## Risk\n\n## How to revert\n\n## Review\n\n## Open points\n\n## e2e\n",
+      "# Add a\n\n## Summary\n\n## Testing\n\n## Risk\n\n## How to revert\n\n## Review\n\n## Open points\n\nNone\n\n## e2e\n",
     );
 
     expect((await check(path)).code).toBe(0);
