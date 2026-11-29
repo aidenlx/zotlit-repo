@@ -65,7 +65,7 @@ export function PropertiesMenu({ view }: { view: QueryView }) {
   return (
     <Chooser value={order} onValueChange={setOrder}>
       <Chooser.Trigger
-        look="toolbar"
+        variant="toolbar"
         aria-label={m.query_view_properties()}
         data-query-properties=""
       >

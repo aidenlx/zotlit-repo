@@ -112,6 +112,8 @@ record. Each animation runs under `motion-safe:`.
 - `Notice`: `plain` for a line, `callout` for a banner, `outline` for a box
   with its icon. `GhostButton` and `Disclosure`: `toolbar`, `link`, `heading`,
   `icon` for an expander. `PaneMessage`: `default` fills a pane, `compact` sits in one.
+  `Chooser.Trigger`: `toolbar`, `toolbar-current` for a toolbar button that
+  names the current choice, `filter` for a filter bar.
 - A call site gives a kit component layout classes only: margin, width, flex
   and grid placement. A different look is a variant in the kit. A state is a
   `data-` attribute that the kit draws.

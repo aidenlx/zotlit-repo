@@ -214,7 +214,7 @@ function ColorChooser({
       }}
     >
       <Chooser.Trigger
-        look="filter"
+        variant="filter"
         blocked={blocked}
         {...tooltipAttrs(
           blocked ? m.annot_view_filter_color_trigger_none() : ariaLabel,
@@ -322,7 +322,7 @@ function TagChooser({
   return (
     <Chooser value={selectedTags} onValueChange={onChange}>
       <Chooser.Trigger
-        look="filter"
+        variant="filter"
         blocked={blocked}
         {...tooltipAttrs(
           blocked ? m.annot_view_filter_tag_trigger_none() : ariaLabel,

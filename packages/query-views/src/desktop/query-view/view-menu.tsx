@@ -106,7 +106,7 @@ function LayoutSwitch({ view }: { view: QueryView }) {
       }}
     >
       <Chooser.Trigger
-        look="toolbar-current"
+        variant="toolbar-current"
         className="zt:shrink"
         aria-label={m.query_view_layout()}
         data-query-view-menu=""
@@ -148,7 +148,7 @@ function ViewMenuTrigger({ view }: { view: QueryView }) {
   if (!shown) return null;
   return (
     <Chooser.Trigger
-      look="toolbar-current"
+      variant="toolbar-current"
       className="zt:shrink"
       aria-label={m.query_view_views()}
       data-query-view-menu=""

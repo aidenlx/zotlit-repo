@@ -457,7 +457,7 @@ const FILTER_LOOK = cn(
 
 const trigger = cva("", {
   variants: {
-    look: {
+    variant: {
       toolbar: `${themeHook.queryToolbarButton} ${toolbarButtonLook}`,
       "toolbar-current": `${themeHook.queryToolbarButton} ${cn(toolbarButtonLook, "zt:text-foreground")}`,
       filter: FILTER_LOOK,
@@ -471,14 +471,14 @@ export interface ChooserTriggerProps extends Omit<
 > {
   ref?: Ref<HTMLButtonElement>;
   blocked?: boolean;
-  look?: "toolbar" | "toolbar-current" | "filter";
+  variant?: "toolbar" | "toolbar-current" | "filter";
 }
 
 function Trigger({
   className,
   ref,
   blocked,
-  look,
+  variant,
   onClick,
   ...rest
 }: ChooserTriggerProps) {
@@ -509,7 +509,7 @@ function Trigger({
         themeHook.chooserTrigger,
         "zt:group",
         "zt:aria-disabled:cursor-default zt:aria-disabled:opacity-50",
-        trigger({ look }),
+        trigger({ variant }),
         className,
       )}
     />
