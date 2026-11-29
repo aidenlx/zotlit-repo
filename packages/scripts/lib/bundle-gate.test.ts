@@ -151,6 +151,18 @@ describe("checkRequires", () => {
   });
 });
 
+describe("checkRequires reads the calls of the code", () => {
+  it("skips a require call in a string, and reads one with a comment before its arguments", () => {
+    expect(
+      checkRequires(
+        "main.js",
+        'const worker = \'require("node:fs")\'; require /* view */ ("@codemirror/view"); require(`obsidian`);',
+        RUNTIMES.mobileRenderer,
+      ),
+    ).toEqual({ required: ["@codemirror/view", "obsidian"], failures: [] });
+  });
+});
+
 describe("checkRequires on a Web Worker", () => {
   it("fails every required module, a platform module and a Node built-in", () => {
     expect(

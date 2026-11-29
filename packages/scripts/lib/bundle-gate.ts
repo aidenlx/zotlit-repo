@@ -1,6 +1,5 @@
 import type { Runtime } from "#runtime-table";
 import type { PublishedPlugin } from "#shell/plugins";
-import { regex } from "arkregex";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { parseSync } from "vite";
@@ -13,22 +12,19 @@ import {
   walkScopes,
 } from "#scope-walk";
 
-const REQUIRE_CALL = regex(
-  "\\brequire\\(\\s*([\"'`])(?<id>[^\"'`]+)\\1\\s*\\)",
-  "g",
-);
-
 export interface BundleReport {
   readonly name: string;
   readonly lines: readonly string[];
   readonly failures: readonly string[];
 }
 
-function requiredModules(mainJs: string): string[] {
+function requiredModules(file: string, code: string): string[] {
   const ids = new Set<string>();
-  for (let m = REQUIRE_CALL.exec(mainJs); m; m = REQUIRE_CALL.exec(mainJs)) {
-    ids.add(m.groups.id);
-  }
+  walkScopes(parseSync(file, code).program, ({ node }) => {
+    if (node.type !== "CallExpression" || !isGlobalRequire(node.callee)) return;
+    const id = literalOf(node.arguments[0]);
+    if (id !== undefined) ids.add(id);
+  });
   return [...ids].toSorted();
 }
 
@@ -37,7 +33,7 @@ export function checkRequires(
   code: string,
   runtime: Runtime,
 ): { required: string[]; failures: string[] } {
-  const required = requiredModules(code);
+  const required = requiredModules(file, code);
   return {
     required,
     failures: required
