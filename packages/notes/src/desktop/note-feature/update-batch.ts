@@ -29,6 +29,7 @@ import {
   unknownProfileDiagnostic,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -291,7 +292,10 @@ const createAndOpen = Effect.fnUntraced(function* (
   const created = yield* withProgress(
     (yield* NoteFeature).createNote(item, { profile }),
     ports.notices.createToast,
-  ).pipe(Effect.option);
+  ).pipe(
+    Effect.asSome,
+    recover(() => Effect.void, Effect.succeedNone),
+  );
   if (Option.isNone(created) || created.value.outcome !== "created") return;
   yield* (yield* Workspace).openLinkText(created.value.file.path, "", {
     newLeaf: false,

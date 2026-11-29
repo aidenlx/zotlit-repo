@@ -102,7 +102,7 @@ export const updateWithNotice = Effect.fnUntraced(function* (
   yield* withProgress(
     (yield* NoteFeature).updateNote(file, options),
     copy,
-  ).pipe(Effect.ignore);
+  ).pipe(recover(() => Effect.void, Effect.void));
 });
 
 export const createWithNotice = Effect.fnUntraced(function* <E, R>(

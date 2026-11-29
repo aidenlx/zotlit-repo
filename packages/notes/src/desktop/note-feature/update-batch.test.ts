@@ -9,7 +9,6 @@ import type { BatchRunControls } from "#obsidian/batch/batch-run.ts";
 import type { ProfileReader } from "#obsidian/profile/service.ts";
 import { it } from "@effect/vitest";
 import {
-  Cause,
   DateTime,
   Deferred,
   Effect,
@@ -1203,7 +1202,7 @@ describe("one item without additional Profiles", () => {
     }),
   );
 
-  it.effect("passes a note update that dies to the run", () =>
+  it.effect("ends the run after the toast of a note update that dies", () =>
     Effect.gen(function* () {
       const note = noteAt("Literature/Item.md");
       const defect = new Error("update died");
@@ -1221,12 +1220,11 @@ describe("one item without additional Profiles", () => {
         scope: "full",
       }).pipe(Effect.provide(layer), Effect.exit);
 
-      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
-      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(defect);
+      expect(exit).toEqual(Exit.succeed({ outcome: "single-update" }));
     }),
   );
 
-  it.effect("passes a create that dies to the run", () =>
+  it.effect("ends the run after the toast of a create that dies", () =>
     Effect.gen(function* () {
       const defect = new Error("create died");
       const { layer, opened } = oneItemServices({
@@ -1242,8 +1240,7 @@ describe("one item without additional Profiles", () => {
         scope: "full",
       }).pipe(Effect.provide(layer), Effect.exit);
 
-      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
-      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(defect);
+      expect(exit).toEqual(Exit.succeed({ outcome: "single-update" }));
       expect(opened).toEqual([]);
     }),
   );
