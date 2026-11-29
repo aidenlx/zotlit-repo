@@ -42,8 +42,32 @@ tester.run("no-class-assertion", noClassAssertion, {
     'render(<div className="zt:flex" />)',
     "expect(render(\"{% render 'annotation', zt: annotation %}\")).toEqual([])",
     "const data = { zt: { title: 'x' } }",
+    `import { RuleTester } from "oxlint/plugins-dev";
+     const cases = new RuleTester();
+     cases.run("rule", rule, {
+       valid: ['root.querySelector(".zt\\\\:hidden")'].map((code) => ({ code })),
+       invalid: ['expect(el.classList.contains("zt:sr-only")).toBe(true)'],
+     });`,
   ],
   invalid: [
+    {
+      code: `import { RuleTester } from "./rule-tester.ts";
+       const cases = new RuleTester();
+       cases.run("rule", rule, { valid: ['el.classList.contains("zt:sr-only")'] });`,
+      errors: ztClass,
+    },
+    {
+      code: `import { RuleTester } from "oxlint/plugins-dev";
+       const cases = { run() {} };
+       cases.run("rule", rule, { valid: ['el.classList.contains("zt:sr-only")'] });`,
+      errors: ztClass,
+    },
+    {
+      code: `import { RuleTester } from "oxlint/plugins-dev";
+       const cases = new RuleTester();
+       cases.describe('el.classList.contains("zt:sr-only")');`,
+      errors: ztClass,
+    },
     {
       code: 'expect(el.classList.contains("zt:sr-only")).toBe(true)',
       errors: ztClass,

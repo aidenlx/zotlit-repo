@@ -72,10 +72,6 @@ export default defineConfig({
       },
     },
     {
-      files: ["packages/config/oxlint-plugin-tests.test.ts"],
-      rules: { "zotlit-tests/no-class-assertion": "off" },
-    },
-    {
       files: ["scripts/**"],
       rules: {
         "no-restricted-imports": ["error", { patterns: [datePattern] }],

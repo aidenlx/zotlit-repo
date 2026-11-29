@@ -19,6 +19,8 @@ const tester = new RuleTester({
 });
 
 const effect = 'import { Effect } from "effect";\n';
+const kernelTest = (name: string) =>
+  join(import.meta.dirname, "../../../../packages/plugin-kernel/src", name);
 const run = [{ messageId: "run" }];
 
 tester.run("no-effect-run-in-test", noEffectRunInTest, {
@@ -30,6 +32,14 @@ tester.run("no-effect-run-in-test", noEffectRunInTest, {
     `${effect}it("records", () => { runtime.runSync(Effect.void); })`,
     'import type { Effect } from "effect";\nit("reads", () => { Effect.runSync(read); })',
     'import { runSync } from "./worker";\nit("reads", () => { runSync(read); })',
+    {
+      code: 'import * as Effect from "./effect-runtime.ts";\nit("runs", () => { Effect.runSync(read); })',
+      filename: kernelTest("effect-runtime.test.ts"),
+    },
+    {
+      code: 'import { runSyncWith } from "./effect-worker-runtime.ts";\nit("runs", () => { runSyncWith(context)(read); })',
+      filename: kernelTest("effect-worker-runtime.test.ts"),
+    },
   ],
   invalid: [
     {
@@ -62,6 +72,21 @@ tester.run("no-effect-run-in-test", noEffectRunInTest, {
     },
     {
       code: 'import { runPromise as go } from "effect/Effect";\nit("reads", async () => { await go(read); })',
+      errors: run,
+    },
+    {
+      code: 'import * as Effect from "./effect-runtime.ts";\nit("runs", () => { Effect.runSync(read); })',
+      filename: kernelTest("effect-entry.test.ts"),
+      errors: run,
+    },
+    {
+      code: 'import { Effect } from "./effect.ts";\nit("runs", () => { Effect.runSync(read); })',
+      filename: kernelTest("effect-runtime.test.ts"),
+      errors: run,
+    },
+    {
+      code: 'import { Effect } from "./effect-worker.ts";\nit("runs", () => { Effect.runSync(read); })',
+      filename: kernelTest("effect-log.test.ts"),
       errors: run,
     },
   ],

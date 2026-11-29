@@ -42,11 +42,8 @@ export default defineConfig({
       ]),
     }),
     {
-      files: ["src/effect-runtime.test.ts", "src/effect-entry.test.ts"],
-      rules: { "zotlit-effect-tests/no-effect-run-in-test": "off" },
-    },
-    {
       files: [
+        "src/effect-entry.test.ts",
         "src/effect-runtime.test.ts",
         "src/effect-vitest.test.ts",
         "src/effect-worker-runtime.test.ts",

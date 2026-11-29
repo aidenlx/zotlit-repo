@@ -43,10 +43,6 @@ export default defineConfig({
       },
     },
     {
-      files: ["src/obsidian/editor/host.test.ts"],
-      rules: { "zotlit-tests/no-class-assertion": "off" },
-    },
-    {
       files: ["**/*.test.{ts,tsx}"],
       rules: { "zotlit-workbench/no-controller-source-slice": "off" },
     },

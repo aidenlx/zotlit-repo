@@ -47,11 +47,15 @@ function inClassListContains(node: Node): boolean {
   );
 }
 
+const RULE_TESTER_MODULE = "oxlint/plugins-dev";
+const RULE_TESTER = "RuleTester";
+
 export const noClassAssertion: Rule = {
   meta: {
     type: "suggestion",
     docs: {
-      description: "Assert behavior in tests, not zt: utility classes.",
+      description:
+        "Rejects a zt: utility class in a test assertion, in classList.contains and in a class selector. A string in the cases of a RuleTester run of oxlint/plugins-dev is the input of the rule under test and passes.",
     },
     messages: {
       ztClass:
@@ -60,10 +64,54 @@ export const noClassAssertion: Rule = {
     schema: [],
   },
   create(context) {
+    const declared = (
+      node: Extract<AnyNode, { type: "Identifier" }>,
+    ): AnyNode | undefined => {
+      for (
+        let scope = context.sourceCode.getScope(node);
+        scope;
+        scope = scope.upper!
+      ) {
+        const variable = scope.set.get(node.name);
+        if (variable) return variable.defs[0]?.node;
+      }
+      return undefined;
+    };
+    const isRuleTester = (node: AnyNode): boolean => {
+      if (node.type !== "Identifier") return false;
+      const declaration = declared(node);
+      if (
+        declaration?.type !== "VariableDeclarator" ||
+        declaration.init?.type !== "NewExpression" ||
+        declaration.init.callee.type !== "Identifier"
+      )
+        return false;
+      const specifier = declared(declaration.init.callee);
+      return (
+        specifier?.type === "ImportSpecifier" &&
+        specifier.imported.type === "Identifier" &&
+        specifier.imported.name === RULE_TESTER &&
+        specifier.parent.type === "ImportDeclaration" &&
+        specifier.parent.source.value === RULE_TESTER_MODULE
+      );
+    };
+    const inRuleCases = (node: Node): boolean => {
+      for (let at: Node["parent"] | null = node.parent; at; at = at.parent)
+        if (
+          at.type === "CallExpression" &&
+          at.callee.type === "MemberExpression" &&
+          staticName(at.callee) === "run" &&
+          isRuleTester(at.callee.object)
+        )
+          return true;
+      return false;
+    };
     const check = (node: Node, text: string) => {
       if (
-        classQuery.test(text) ||
-        (ztClass.test(text) && (inClassListContains(node) || inAssertion(node)))
+        (classQuery.test(text) ||
+          (ztClass.test(text) &&
+            (inClassListContains(node) || inAssertion(node)))) &&
+        !inRuleCases(node)
       )
         context.report({ node, messageId: "ztClass" });
     };

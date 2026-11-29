@@ -20,12 +20,7 @@ const rule = regex(
   "\\bzotlit-tests/(?:no-source-text|no-internal-mock|no-markup-assertion)\\b",
 );
 const fakeRule = regex("\\bzotlit-effect-tests/typed-fake\\b");
-const guardedRules = new Set([
-  "zotlit-tests/no-source-text",
-  "zotlit-tests/no-internal-mock",
-  "zotlit-tests/no-markup-assertion",
-  "zotlit-effect-tests/typed-fake",
-]);
+const testRule = regex("^zotlit-(?:effect-)?tests/");
 const enabledSeverities = new Set<unknown>(["warn", "error", "deny", 1, 2]);
 const environmentDirective = regex(
   "^\\s*\\*?\\s*@vitest-environment\\s+(\\S+)",
@@ -112,7 +107,7 @@ export function disabledTestRuleErrors(file: string, source: string): string[] {
       : node.key.type === "Identifier"
         ? node.key.name
         : literalOf(node.key as Operand);
-    if (name === undefined || !guardedRules.has(name)) return;
+    if (name === undefined || !testRule.test(name)) return;
     const value = follow(node.value as Operand);
     const severity = follow(
       value?.type === "ArrayExpression" ? value.elements[0] : value,
@@ -148,7 +143,7 @@ export async function checkTestPolicy(
   };
   const directives: EnvironmentDirective[] = [];
   for (const file of files) {
-    const config = file !== "oxlint.config.ts" && configFile.test(file);
+    const config = configFile.test(file);
     const test = testSource.test(file);
     if (!config && !test && !(tracked.has(file) && sourceFile.test(file)))
       continue;

@@ -898,15 +898,18 @@ it("changes the cards at once for an Annotations layout option, and saves it", a
   ]);
   await act(() => view.setText(FILE));
   await settle();
-  const card = () =>
-    el.querySelector('[data-zotero-annotation-key="ANNOTBBB"]')?.textContent;
-  expect(card()).toContain("p.\u00a01");
+  const chip = (name: string) =>
+    el.querySelector(
+      `[data-zotero-annotation-key="ANNOTBBB"] [aria-label="${name}"]`,
+    );
+  const onPage = m.annot_view_page_name({ page: "1" });
+  expect(chip(onPage)?.textContent).toBe(m.annot_view_page({ page: "1" }));
 
   await act(() => view.document.setViewOption(0, "showPage", false));
   await act(() => view.document.setViewOption(0, "cardWidth", 420));
   await settle();
 
-  expect(card()).not.toContain("p.\u00a01");
+  expect(chip(onPage)).toBeNull();
   expect(
     el.querySelector("[data-card-width]")?.getAttribute("data-card-width"),
   ).toBe("420");

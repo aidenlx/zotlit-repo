@@ -47,7 +47,9 @@ import {
   ExcerptPicture,
   ExcerptText,
   excerptImageAlt,
+  openPageName,
   pageLocator,
+  pageName,
 } from "./excerpt-parts.tsx";
 
 import { CardDisplayContext } from "#core/annot-view/card-display.ts";
@@ -823,6 +825,7 @@ function PageChip({
   onDragStart: (e: DragEvent<HTMLElement>) => void;
 }) {
   const display = useContext(CardDisplayContext);
+  const shown = display.page && page ? page : null;
   const chip = cn(
     "zt-annot-page-chip zt:flex zt:h-5 zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-sm zt:px-1 zt:font-mono zt:text-xs zt:font-medium zt:tracking-tight zt:tabular-nums",
     "zt:[--link-decoration-hover:none] zt:[--link-decoration:none] zt:[--link-weight:var(--font-medium)]",
@@ -837,9 +840,7 @@ function PageChip({
         size="xs"
         className={cn("zt:shrink-0", color && "zt:text-(--zt-annot-color)")}
       />
-      {page && display.page && (
-        <span className="zt:truncate">{pageLocator(page)}</span>
-      )}
+      {shown && <span className="zt:truncate">{pageLocator(shown)}</span>}
     </>
   );
   if (backlink) {
@@ -854,14 +855,19 @@ function PageChip({
           e.stopPropagation();
           onOpen(Keymap.isModEvent(e.nativeEvent));
         }}
-        {...tooltipAttrs(m.annot_view_open_page())}
+        {...tooltipAttrs(openPageName(shown))}
       >
         {marks}
       </a>
     );
   }
   return (
-    <span className={chip} draggable onDragStart={onDragStart}>
+    <span
+      className={chip}
+      draggable
+      onDragStart={onDragStart}
+      {...(shown && { role: "img", ...tooltipAttrs(pageName(shown)) })}
+    >
       {marks}
     </span>
   );

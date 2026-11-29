@@ -83,7 +83,11 @@ async function mountCard({
   capability = { kind: "writable" },
   drafts = {},
   mutation,
+  pageLabel = CARD.pageLabel,
+  backlink,
 }: {
+  pageLabel?: string | null;
+  backlink?: string;
   held?: boolean;
   opens?: boolean;
   comment?: string | null;
@@ -163,6 +167,7 @@ async function mountCard({
       onApplyAgain,
       onDiscardConflict,
       libraryTagNames: async () => [],
+      getBacklink: () => backlink,
     },
     {
       get: (target, name: keyof AnnotActions) =>
@@ -187,7 +192,7 @@ async function mountCard({
         AnnotActionsContext,
         { value: actions },
         createElement(Annotation, {
-          annot: { ...CARD, comment },
+          annot: { ...CARD, comment, pageLabel },
           place: cardPlace(CARD.key, null),
           collapsed: false,
           tabStop: true,
@@ -238,6 +243,46 @@ async function press(el: Element, key: string): Promise<void> {
     el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   });
 }
+
+describe("the page chip", () => {
+  const BACKLINK = "obsidian://zotlit?annotation=AAAA1111";
+  const link = (host: HTMLElement) =>
+    host.querySelector<HTMLAnchorElement>(`a[href="${BACKLINK}"]`);
+
+  it.each([
+    ["12", m.annot_view_open_page_number({ page: "12" })],
+    ["Plate 3", m.annot_view_open_page_label({ label: "Plate 3" })],
+    [null, m.annot_view_open_page()],
+  ])(
+    "names its link by the page %s and the open action",
+    async (pageLabel, name) => {
+      const { host } = await mountCard({ pageLabel, backlink: BACKLINK });
+      expect(link(host)?.getAttribute("aria-label")).toBe(name);
+    },
+  );
+
+  it.each([
+    ["12", m.annot_view_page_name({ page: "12" })],
+    ["Plate 3", "Plate 3"],
+  ])(
+    "is an image named by the page %s on a card with no link",
+    async (pageLabel, name) => {
+      const { host } = await mountCard({ pageLabel });
+      expect(link(host)).toBeNull();
+      expect(
+        host
+          .querySelector('[draggable="true"][role="img"]')
+          ?.getAttribute("aria-label"),
+      ).toBe(name);
+    },
+  );
+
+  it("has no image role where the card has no page and no link", async () => {
+    const { host } = await mountCard({ pageLabel: null });
+    expect(host.querySelector('[draggable="true"]')).not.toBeNull();
+    expect(host.querySelector('[draggable="true"][role="img"]')).toBeNull();
+  });
+});
 
 describe("the comment field", () => {
   it("stands only on a card selected alone, and the header offers no Edit text", async () => {

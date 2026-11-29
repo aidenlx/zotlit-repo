@@ -1,16 +1,15 @@
 import { it as effectIt } from "@effect/vitest";
-import { Context, Effect, Logger, Tracer } from "effect";
+import { Effect } from "effect";
+import * as NativeEffect from "effect/Effect";
 import { Scheduler } from "effect/Scheduler";
 import { expect, it } from "vitest";
 
 import { browserScheduler } from "./browser-scheduler.ts";
-import { pluginLogger } from "./effect-log.ts";
+import * as runtime from "./effect-runtime.ts";
 
-it("runs Effect.runSync from effect with the runtime services", () => {
-  const services = Effect.runSync(Effect.context<never>());
-  expect(Context.get(services, Scheduler)).toBe(browserScheduler);
-  expect(Context.get(services, Logger.CurrentLoggers)).toContain(pluginLogger);
-  expect(Context.get(services, Tracer.DisablePropagation)).toBe(true);
+it("resolves Effect from effect and effect/Effect to the runtime wrapper", () => {
+  expect(Effect.runSync).toBe(runtime.runSync);
+  expect(NativeEffect.runSync).toBe(runtime.runSync);
 });
 
 effectIt.effect(

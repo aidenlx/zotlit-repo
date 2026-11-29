@@ -1,3 +1,5 @@
+import { sep } from "node:path";
+
 import type { AstNode, Rule } from "./oxlint-ast.ts";
 import { importedLocals, isMemberOf, resolveSource } from "./oxlint-ast.ts";
 
@@ -41,17 +43,36 @@ interface ImportSpecifier {
   };
 }
 
-function collectRunNames(
+const WRAPPER_NAMESPACE_MODULE =
+  /\/plugin-kernel\/src\/effect(?:-worker)?\.ts$/u;
+const WRAPPER_MODULE = /\/plugin-kernel\/src\/effect(?:-worker)?-runtime\.ts$/u;
+const TEST_FILE = /\.test(?=\.[cm]?tsx?$)/u;
+
+function runModule(
   source: string,
+  path: string,
+): "namespace" | "functions" | undefined {
+  if (
+    EFFECT_NAMESPACE_MODULES.has(source) ||
+    WRAPPER_NAMESPACE_MODULE.test(path)
+  )
+    return "namespace";
+  if (EFFECT_MODULES.has(source) || WRAPPER_MODULE.test(path))
+    return "functions";
+  return undefined;
+}
+
+function collectRunNames(
+  module: ReturnType<typeof runModule>,
   specifiers: readonly ImportSpecifier[],
   names: RunNames,
 ): void {
   for (const specifier of specifiers) {
     const imported = specifier.imported?.name ?? specifier.imported?.value;
-    if (EFFECT_NAMESPACE_MODULES.has(source)) {
+    if (module === "namespace") {
       if (specifier.type === "ImportSpecifier" && imported === "Effect")
         names.namespaces.add(specifier.local.name);
-    } else if (EFFECT_MODULES.has(source)) {
+    } else if (module === "functions") {
       if (specifier.type === "ImportNamespaceSpecifier")
         names.namespaces.add(specifier.local.name);
       else if (
@@ -132,7 +153,8 @@ export const noEffectRunInTest: Rule = {
   meta: {
     type: "suggestion",
     docs: {
-      description: "Require it.effect for a test that runs Effect code.",
+      description:
+        "Rejects a call of an Effect run function in a plain test case; it.effect and it.live run the Effect. The test of a module that exports the run functions (X.test.ts beside X.ts) calls the run functions it imports from that module.",
     },
     messages: {
       run: "Write this case with it.effect from @effect/vitest and yield* the Effect; it runs on the TestClock. A case on real external async is an it.live case.",
@@ -141,10 +163,20 @@ export const noEffectRunInTest: Rule = {
   },
   create(context) {
     const names: RunNames = { namespaces: new Set(), functions: new Set() };
+    const subject = context.filename
+      .split(sep)
+      .join("/")
+      .replace(TEST_FILE, "");
     return {
       ImportDeclaration(node) {
         if (node.importKind === "type") return;
-        collectRunNames(node.source.value, node.specifiers, names);
+        const path = resolveSource(node.source.value, context.filename);
+        if (path === subject) return;
+        collectRunNames(
+          runModule(node.source.value, path),
+          node.specifiers,
+          names,
+        );
       },
       CallExpression(node) {
         if (isEffectRun(node.callee, names) && enclosingCase(node) === "plain")
