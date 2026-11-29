@@ -58,6 +58,7 @@ export default defineConfig({
     {
       files: [
         "src/browser-scheduler.ts",
+        "src/worker/scheduling.ts",
         "src/effect.ts",
         "src/effect-layer.ts",
         "src/effect-log.ts",

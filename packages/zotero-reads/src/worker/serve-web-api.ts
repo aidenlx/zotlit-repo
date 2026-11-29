@@ -75,6 +75,7 @@ export function serveWebApiReads<S extends WebApiInit>(
         const file = root.file?.(init);
         const source = layerWebApiSource({
           driver: root.driver(init),
+          betweenSlices: Effect.sleep("1 millis"),
           fetch,
           initial: init.config,
           ...(file !== undefined && { file }),

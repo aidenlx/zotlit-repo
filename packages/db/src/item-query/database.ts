@@ -36,7 +36,10 @@ export class ItemQueryDatabaseError extends Data.TaggedError(
 
 export class ItemQueryDatabase extends Context.Service<
   ItemQueryDatabase,
-  { readonly client: ZoteroDatabase }
+  {
+    readonly client: ZoteroDatabase;
+    readonly libraryRevision?: (libraryID: number) => object;
+  }
 >()("@zotlit/db/ItemQueryDatabase") {}
 
 export type ItemQueryReaderError =

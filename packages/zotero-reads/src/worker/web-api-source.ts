@@ -315,6 +315,7 @@ export function layerWebApiSource(
                 locale,
                 replacesLocale,
               }),
+            incremental: !building && !replacesLocale,
             visible: (applied) => building || changedBy(applied),
             onProgress: (next) =>
               progressTo({
@@ -701,6 +702,7 @@ export function layerWebApiSource(
           refresh,
           notifyExternalChange: Effect.void,
           configure,
+          libraryRevision: store.libraryRevision,
           databaseGeneration: store.databaseGeneration,
           identity: webApiSourceIdentity,
           pendingIdentity: Effect.sync(() => {

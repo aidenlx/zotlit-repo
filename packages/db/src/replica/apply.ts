@@ -165,6 +165,18 @@ export interface ApplyOptions {
 export function applyRecords(
   db: ZoteroDatabase,
   changes: ReplicaChanges,
+  options: ApplyOptions = {},
+): ApplyResult {
+  const steps = applyRecordSteps(db, changes, options);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+export function* applyRecordSteps(
+  db: ZoteroDatabase,
+  changes: ReplicaChanges,
   {
     timeZone = Temporal.Now.timeZoneId(),
     now = Temporal.Now.instant(),
@@ -172,7 +184,7 @@ export function applyRecords(
     orphans,
     locale,
   }: ApplyOptions = {},
-): ApplyResult {
+): Generator<void, ApplyResult> {
   const foreignKeys = db.get<{ foreign_keys: number }>(
     sql`pragma foreign_keys`,
   );
@@ -203,7 +215,7 @@ export function applyRecords(
     skipped: [],
   };
 
-  applyInParentOrder(
+  yield* applyInParentOrder(
     {
       objectType: "collection",
       objects: changes.collections ?? [],
@@ -215,7 +227,7 @@ export function applyRecords(
     },
     result,
   );
-  applyInParentOrder(
+  yield* applyInParentOrder(
     {
       objectType: "item",
       objects: changes.items ?? [],
@@ -225,13 +237,15 @@ export function applyRecords(
     result,
   );
 
-  flushItems(context);
+  yield* flushItems(context);
 
   for (const key of changes.deleted?.items ?? []) {
     if (removeItem(context, key)) result.removed.items.push(key);
+    yield;
   }
   for (const key of changes.deleted?.collections ?? []) {
     if (removeCollection(context, key)) result.removed.collections.push(key);
+    yield;
   }
   if (!orphans) purgeOrphans(db, context.orphans);
   return result;
@@ -261,7 +275,7 @@ interface Context {
 
 type Outcome = "applied" | Omit<ReplicaProblem, "objectType" | "key">;
 
-function applyInParentOrder<T extends { readonly key: string }>(
+function* applyInParentOrder<T extends { readonly key: string }>(
   {
     objectType,
     objects,
@@ -270,11 +284,11 @@ function applyInParentOrder<T extends { readonly key: string }>(
   }: {
     objectType: ReplicaObjectType;
     objects: readonly T[];
-    apply: (object: T) => Outcome;
+    apply: (object: T) => Generator<void, Outcome>;
     parentKey: (object: T) => string | undefined;
   },
   result: ApplyResult,
-): void {
+): Generator<void> {
   const applied =
     objectType === "item" ? result.applied.items : result.applied.collections;
   let pending = [...objects];
@@ -283,7 +297,8 @@ function applyInParentOrder<T extends { readonly key: string }>(
     const waiting: T[] = [];
     const missing: { object: T; outcome: Exclude<Outcome, "applied"> }[] = [];
     for (const object of pending) {
-      const outcome = apply(object);
+      const outcome = yield* apply(object);
+      yield;
       if (outcome === "applied") {
         applied.push(object.key);
       } else if (SKIPPED_REASONS.has(outcome.reason)) {
@@ -323,10 +338,10 @@ function applyInParentOrder<T extends { readonly key: string }>(
   }
 }
 
-function applyCollection(
+function* applyCollection(
   { db, libraryID, writtenAt }: Context,
   { data }: WebApiCollection,
-): Outcome {
+): Generator<void, Outcome> {
   let parentID: number | null = null;
   if (data.parentCollection !== false) {
     const found = findCollectionID(db, libraryID, data.parentCollection);
@@ -345,6 +360,7 @@ function applyCollection(
         parentCollectionID = excluded.parentCollectionID, version = excluded.version, synced = 1
       returning collectionID`,
   )!;
+  yield;
   if (data.deleted) {
     db.run(
       sql`insert into deletedCollections (collectionID, dateDeleted) values (${collectionID}, ${writtenAt}) on conflict do nothing`,
@@ -420,7 +436,10 @@ function unknownValue(data: WebApiItemData): Outcome | undefined {
   return { reason, detail: `unknown ${member} ${String(value)}` };
 }
 
-function applyItem(context: Context, item: WebApiItem): Outcome {
+function* applyItem(
+  context: Context,
+  item: WebApiItem,
+): Generator<void, Outcome> {
   const { db, libraryID, vocabulary } = context;
   const { data } = item;
   const itemTypeID = vocabulary.itemTypeID(data.itemType);
@@ -442,7 +461,7 @@ function applyItem(context: Context, item: WebApiItem): Outcome {
 
   let parentItemID: number | null = null;
   if (data.parentItem) {
-    if (context.pending.has(data.parentItem)) flushItems(context);
+    if (context.pending.has(data.parentItem)) yield* flushItems(context);
     const found = findItemID(db, libraryID, data.parentItem);
     if (found === undefined) {
       return {
@@ -469,18 +488,18 @@ function applyItem(context: Context, item: WebApiItem): Outcome {
     }
   }
 
-  if (context.pending.has(data.key)) flushItems(context);
+  if (context.pending.has(data.key)) yield* flushItems(context);
   context.pending.set(data.key, {
     item,
     itemTypeID,
     parentItemID,
     collectionIDs,
   });
-  if (context.pending.size === ITEM_BATCH_SIZE) flushItems(context);
+  if (context.pending.size === ITEM_BATCH_SIZE) yield* flushItems(context);
   return "applied";
 }
 
-function flushItems(context: Context): void {
+function* flushItems(context: Context): Generator<void> {
   const { db, pending, libraryID, dates, writtenAt } = context;
   if (!pending.size) return;
   const date = (value: string | undefined) => {
@@ -514,10 +533,14 @@ function flushItems(context: Context): void {
       )
       .map((row) => [row.key, Number(row.itemID)]),
   );
+  yield;
   const batch = new ItemBatch();
   const writer = { ...context, batch };
-  for (const [key, row] of pending) writeItem(writer, ids.get(key)!, row);
-  batch.write(db, context.orphans);
+  for (const [key, row] of pending) {
+    writeItem(writer, ids.get(key)!, row);
+    yield;
+  }
+  yield* batch.write(db, context.orphans);
   pending.clear();
 }
 

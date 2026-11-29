@@ -191,6 +191,35 @@ export function describeReplicaStore(
     });
 
   describe(`the Replica Store on ${name}`, () => {
+    it.effect("retains only untouched revisions on group-only publication and invalidates all on a personal change", () =>
+      Effect.gen(function* () {
+        const { store, read } = yield* openStore();
+        store.stage((db) => {
+          db.run("insert into libraries (libraryID, type, editable, filesEditable) values (20, 'group', 0, 0), (21, 'group', 0, 0)");
+          db.run("insert into groups (groupID, libraryID, name, description, version) values (7, 20, 'A', '', 1), (8, 21, 'B', '', 1)");
+        });
+        const tokens = () => read((db) => [1, 20, 21].map(id => store.libraryRevision(db, id)));
+        const publish = (library: {type: "user" | "group"; id: number}) => store.apply({
+          incremental: true,
+          steps: function* (db) {
+            db.run("insert into storeNotes (body) values ('changed')");
+            yield { applied: 1, total: 1 };
+            return [{library, outcome: "applied", version: 2, applied: 1, removed: 0, changed: true, deferred: [], skipped: []}];
+          },
+          visible: () => true,
+        });
+        const before = yield* tokens();
+        yield* publish({type: "group", id: 7});
+        const group = yield* tokens();
+        expect(group[0]).toBe(before[0]);
+        expect(group[1]).not.toBe(before[1]);
+        expect(group[2]).toBe(before[2]);
+        yield* publish({type: "user", id: 42});
+        const personal = yield* tokens();
+        for (const [index, token] of personal.entries()) expect(token).not.toBe(group[index]);
+      }),
+    );
+
     it.effect(
       "keeps a reader that comes between the slices of an apply waiting, then gives it the complete new state",
       () =>

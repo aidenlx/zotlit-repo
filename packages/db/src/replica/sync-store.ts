@@ -13,7 +13,7 @@ import type {
   ReplicaProblem,
 } from "./apply.ts";
 import {
-  applyRecords,
+  applyRecordSteps,
   findLibraryID,
   newReplicaOrphans,
   purgeOrphans,
@@ -671,6 +671,14 @@ function stagedWork(
   return Number(row?.n ?? 0);
 }
 
+function* withProgress<R>(steps: Generator<void, R>, progress: ApplyStep) {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    yield progress;
+  }
+}
+
 function* applyLibrary(
   db: ZoteroDatabase,
   {
@@ -754,12 +762,15 @@ function* applyLibrary(
       const objects = keys.map(
         (key) => JSON.parse(json.get(key)!) as WebApiCollection & WebApiItem,
       );
-      const result = applyRecords(
-        db,
-        objectType === "collection"
-          ? { libraryID, collections: objects }
-          : { libraryID, items: objects },
-        options,
+      const result = yield* withProgress(
+        applyRecordSteps(
+          db,
+          objectType === "collection"
+            ? { libraryID, collections: objects }
+            : { libraryID, items: objects },
+          options,
+        ),
+        { ...progress },
       );
       totals.applied +=
         result.applied.collections.length + result.applied.items.length;
@@ -787,13 +798,16 @@ function* applyLibrary(
     const page = deletions.slice(start, start + pageSize);
     const keysOf = (objectType: ReplicaObjectType) =>
       page.filter((row) => row.objectType === objectType).map((row) => row.key);
-    const result = applyRecords(
-      db,
-      {
-        libraryID,
-        deleted: { collections: keysOf("collection"), items: keysOf("item") },
-      },
-      options,
+    const result = yield* withProgress(
+      applyRecordSteps(
+        db,
+        {
+          libraryID,
+          deleted: { collections: keysOf("collection"), items: keysOf("item") },
+        },
+        options,
+      ),
+      { ...progress },
     );
     totals.removed +=
       result.removed.collections.length + result.removed.items.length;
@@ -1065,13 +1079,17 @@ function* clearLibrarySteps(
         .map((row) => row.key);
       if (keys.length === 0) break;
       after = keys.at(-1)!;
-      const result = applyRecords(
-        db,
-        {
-          libraryID,
-          deleted: table === "items" ? { items: keys } : { collections: keys },
-        },
-        { orphans },
+      const result = yield* withProgress(
+        applyRecordSteps(
+          db,
+          {
+            libraryID,
+            deleted:
+              table === "items" ? { items: keys } : { collections: keys },
+          },
+          { orphans },
+        ),
+        { ...progress },
       );
       removed +=
         result.removed.items.length + result.removed.collections.length;

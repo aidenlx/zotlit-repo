@@ -97,13 +97,16 @@ const COLLECTION_SCOPE_QUERIES = {
   notes: getNoteItemIDsByCollection,
 } as const;
 
+interface QueryRead {
+  readonly client: ZoteroDatabase;
+  readonly libraryRevision?: (libraryID: number) => object;
+  readonly identity: Effect.Effect<SourceIdentity, DbUnavailable>;
+}
+
 export interface QueryJobRunner {
   readonly run: (
     job: ItemQueryTypedJob,
-    read: {
-      readonly client: ZoteroDatabase;
-      readonly identity: Effect.Effect<SourceIdentity, DbUnavailable>;
-    },
+    read: QueryRead,
   ) => Effect.Effect<
     ItemQueryAnswer,
     never,
@@ -111,10 +114,7 @@ export interface QueryJobRunner {
   >;
   readonly answer: (
     job: ItemQueryJob,
-    read: {
-      readonly client: ZoteroDatabase;
-      readonly identity: Effect.Effect<SourceIdentity, DbUnavailable>;
-    },
+    read: QueryRead,
   ) => Stream.Stream<QueryAnswerPart, QueryFailed, FileSystem.FileSystem>;
   readonly cancelled: (job: ItemQueryTypedJob) => ItemQueryAnswer;
 }
@@ -343,6 +343,17 @@ export function handlersLayer(options: HandlersOptions) {
         f: (client: ZoteroDatabase) => Stream.Stream<A, DbUnavailable>,
       ) => Stream.unwrap(Effect.map(borrow(snapshot), (client) => f(client)));
 
+      const queryRead = (client: ZoteroDatabase): QueryRead => {
+        const revision = connection.libraryRevision;
+        return {
+          client,
+          identity: connection.identity(client),
+          ...(revision && {
+            libraryRevision: (id: number) => revision(client, id),
+          }),
+        };
+      };
+
       return ZoteroReads.of({
         CancelItemQuery: ({ id }) => FiberMap.remove(queryJobs, id),
         ItemQuery: ({ job, snapshot }) =>
@@ -354,10 +365,7 @@ export function handlersLayer(options: HandlersOptions) {
                 Effect.scoped(
                   Effect.gen(function* () {
                     const client = yield* borrow(snapshot);
-                    return yield* queryJobRunner.run(job, {
-                      client,
-                      identity: connection.identity(client),
-                    });
+                    return yield* queryJobRunner.run(job, queryRead(client));
                   }).pipe(Effect.provideService(FileSystem.FileSystem, fs)),
                 ),
               ),
@@ -374,10 +382,7 @@ export function handlersLayer(options: HandlersOptions) {
             Effect.gen(function* () {
               yield* querySlots.takeScoped(1);
               const client = yield* borrow(snapshot);
-              return queryJobRunner.answer(job, {
-                client,
-                identity: connection.identity(client),
-              });
+              return queryJobRunner.answer(job, queryRead(client));
             }),
           ).pipe(Stream.provideService(FileSystem.FileSystem, fs)),
         CitationLookup: citationLookup.lookup,

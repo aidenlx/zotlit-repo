@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 
 import {
+  ItemQueryDatabase,
   readTextSweepWindow,
   TEXT_SWEEP_WINDOW_SIZE,
 } from "@zotlit/db/item-query";
@@ -59,18 +60,60 @@ export interface SweepScope {
   readonly sparseRatio: number;
 }
 
-export const readTextSweep = Effect.fnUntraced(function* ({
+interface SweepRequest extends SweepScope {
+  readonly libraryID: number;
+  readonly leaf: TextSweepCandidateLeaf;
+  readonly limit: number;
+}
+
+const lastSweep = new WeakMap<
+  object,
+  {
+    key: string;
+    fallbackMaxItemID: number | undefined;
+    answer: number[] | CandidateFallback;
+  }
+>();
+
+export const readTextSweep = Effect.fnUntraced(function* (
+  request: SweepRequest,
+) {
+  const { libraryRevision } = yield* ItemQueryDatabase;
+  if (!libraryRevision) return yield* scan(request);
+  const revision = libraryRevision(request.libraryID);
+  const { fieldIDs, pattern } = request.leaf;
+  const key = JSON.stringify([
+    fieldIDs,
+    pattern,
+    request.limit,
+    request.libraryRows,
+    request.sparseRatio,
+  ]);
+  const previous = lastSweep.get(revision);
+  if (
+    previous?.key === key &&
+    (previous.fallbackMaxItemID === undefined ||
+      previous.fallbackMaxItemID === request.maxItemID)
+  )
+    return previous.answer;
+  const answer = yield* scan(request);
+  lastSweep.set(revision, {
+    key,
+    answer,
+    fallbackMaxItemID:
+      typeof answer === "string" ? request.maxItemID : undefined,
+  });
+  return answer;
+});
+
+const scan = Effect.fnUntraced(function* ({
   libraryID,
   leaf,
   limit,
   maxItemID,
   libraryRows,
   sparseRatio,
-}: SweepScope & {
-  libraryID: number;
-  leaf: TextSweepCandidateLeaf;
-  limit: number;
-}) {
+}: SweepRequest) {
   if (maxItemID > sparseRatio * libraryRows)
     return "sparse-library" satisfies CandidateFallback;
   const windows = Math.ceil(maxItemID / TEXT_SWEEP_WINDOW_SIZE);

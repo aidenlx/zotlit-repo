@@ -6,6 +6,7 @@ import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
 import type { ResolveAttachmentFile } from "@zotlit/item-query";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
+import { scheduleWorkerTask } from "@zotlit/plugin-kernel/worker/scheduling.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -29,7 +30,9 @@ import type {
 } from "./worker-protocol.ts";
 
 export interface QueryJobEnv {
+  readonly yieldToForeground?: boolean;
   client: ZoteroDatabase;
+  readonly libraryRevision?: (libraryID: number) => object;
   identity: Effect.Effect<QueryIdentity, DbUnavailable>;
   attachmentFiles: ResolveAttachmentFile;
   meter: QueryMeter;
@@ -37,13 +40,16 @@ export interface QueryJobEnv {
 
 export function runQueryJob(
   job: QueryTypedJob,
-  env: Pick<QueryJobEnv, "client" | "attachmentFiles">,
+  env: Pick<
+    QueryJobEnv,
+    "client" | "attachmentFiles" | "yieldToForeground" | "libraryRevision"
+  >,
 ): Effect.Effect<QueryAnswer> {
   return (
     "view" in job
       ? answerView(job, { attachmentFiles: env.attachmentFiles })
       : answerCustomFields(job.command)
-  ).pipe(onItemQueryDatabase(env.client));
+  ).pipe(onItemQueryDatabase(env));
 }
 
 export function answerParts(
@@ -85,7 +91,7 @@ export function answerParts(
                   })
                 : failed,
             ),
-            onItemQueryDatabase(env.client),
+            onItemQueryDatabase(env),
           ),
         measured,
       );
@@ -94,11 +100,20 @@ export function answerParts(
 }
 
 const onItemQueryDatabase =
-  (client: ZoteroDatabase) =>
+  ({
+    client,
+    yieldToForeground,
+    libraryRevision,
+  }: Pick<QueryJobEnv, "client" | "yieldToForeground" | "libraryRevision">) =>
   <A, E>(run: Effect.Effect<A, E, ItemQueryDatabase>): Effect.Effect<A, E> =>
     run.pipe(
-      Effect.provideService(ItemQueryDatabase, { client }),
-      Effect.provideService(Scheduler.Scheduler, new ItemQueryScheduler()),
+      Effect.provideService(ItemQueryDatabase, { client, libraryRevision }),
+      Effect.provideService(
+        Scheduler.Scheduler,
+        new ItemQueryScheduler(
+          yieldToForeground ? { pause: scheduleWorkerTask } : undefined,
+        ),
+      ),
     );
 
 const CHUNK_BYTES = 256 * 1024;
@@ -149,26 +164,32 @@ export function answerStream<E, R>(
 }
 
 export interface QueryJobRoot {
+  readonly yieldToForeground?: boolean;
   readonly meter: QueryMeter;
 }
 
 export const makeQueryJobRunner = ({
   meter,
+  yieldToForeground,
 }: QueryJobRoot): QueryJobRunner => ({
-  run: (job, { client }) =>
+  run: (job, { client, libraryRevision }) =>
     Effect.gen(function* () {
       return yield* runQueryJob(job, {
+        yieldToForeground,
         client,
+        libraryRevision,
         attachmentFiles: yield* makeAttachmentFileResolver(job.attachmentPaths),
       });
     }),
-  answer: (job, { client, identity }) =>
+  answer: (job, { client, identity, libraryRevision }) =>
     Stream.unwrap(
       Effect.map(
         makeAttachmentFileResolver(job.attachmentPaths),
         (attachmentFiles) =>
           answerParts(job, {
+            yieldToForeground,
             client,
+            libraryRevision,
             attachmentFiles,
             meter,
             identity: Effect.map(identity, (source) => ({

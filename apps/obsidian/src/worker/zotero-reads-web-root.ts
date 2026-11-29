@@ -21,7 +21,10 @@ void fillMissing(self, {
       ],
     );
     serveZoteroReadsWeb(self, {
-      queryJobs: makeQueryJobRunner({ meter: webQueryMeter }),
+      queryJobs: makeQueryJobRunner({
+        yieldToForeground: true,
+        meter: webQueryMeter,
+      }),
     });
   })
   .catch((error: unknown) => {

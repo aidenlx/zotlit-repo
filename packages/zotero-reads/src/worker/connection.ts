@@ -37,6 +37,10 @@ export class Connection extends Context.Service<
     readonly refresh: Effect.Effect<void, DbUnavailable>;
     readonly notifyExternalChange: Effect.Effect<void>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
+    readonly libraryRevision?: (
+      client: ZoteroDatabase,
+      libraryID: number,
+    ) => object;
     readonly databaseGeneration: (client: ZoteroDatabase) => number;
     readonly identity: (
       client: ZoteroDatabase,

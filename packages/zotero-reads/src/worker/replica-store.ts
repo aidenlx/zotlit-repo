@@ -16,6 +16,7 @@ import {
   SubscriptionRef,
 } from "effect";
 
+import { getLibraries } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { checkDatabaseLayout } from "@zotlit/db/item-query";
 import { createReplica, ensureSyncTables } from "@zotlit/db/replica";
@@ -81,6 +82,7 @@ export interface ApplyRequest {
   readonly steps: (
     db: ZoteroDatabase,
   ) => Iterator<ApplyStep, readonly AppliedLibrary[]>;
+  readonly incremental?: boolean;
   readonly visible: (applied: readonly AppliedLibrary[]) => boolean;
   readonly onProgress?: (step: ApplyStep) => void;
   readonly onWaiting?: () => void;
@@ -119,6 +121,10 @@ export interface ReplicaStore {
   readonly remove: (
     announce?: Effect.Effect<void>,
   ) => Effect.Effect<void, WebSyncProblem>;
+  readonly libraryRevision: (
+    client: ZoteroDatabase,
+    libraryID: number,
+  ) => object;
   readonly databaseGeneration: (client: ZoteroDatabase) => number;
 }
 
@@ -223,6 +229,20 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const gate = yield* makeReadGate(options.holdBack);
   const runFork = yield* FiberSet.makeRuntime();
   const generations = makeDatabaseGenerations();
+  const revisions = new WeakMap<ZoteroDatabase, Map<number, object>>();
+  const libraryRevision = (client: ZoteroDatabase, libraryID: number) => {
+    let libraries = revisions.get(client);
+    if (!libraries) {
+      libraries = new Map();
+      revisions.set(client, libraries);
+    }
+    let revision = libraries.get(libraryID);
+    if (!revision) {
+      revision = {};
+      libraries.set(libraryID, revision);
+    }
+    return revision;
+  };
   let driver: ReplicaDriver | null = null;
   let state: StoreState = {
     phase: { _tag: "Closed" },
@@ -556,6 +576,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           return request.steps(writer.db);
         },
       );
+      let lastProgress: ApplyStep | undefined;
       const slice = storage("The replica could not apply the download", () => {
         const start = elapsed();
         do {
@@ -564,7 +585,13 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             done = next.value;
             return;
           }
-          request.onProgress?.(next.value);
+          if (
+            next.value.applied !== lastProgress?.applied ||
+            next.value.total !== lastProgress.total
+          ) {
+            request.onProgress?.(next.value);
+            lastProgress = next.value;
+          }
         } while (elapsed() - start < sliceMillis);
       });
       yield* Effect.interruptible(
@@ -593,8 +620,13 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       };
     });
 
-  const publish = (writer: ReplicaHandle, changed: boolean) =>
+  const publish = (
+    writer: ReplicaHandle,
+    changed: boolean,
+    touched?: readonly AppliedLibrary[],
+  ) =>
     Effect.gen(function* () {
+      const previous = writer.db;
       const renewed = yield* Effect.gen(function* () {
         const db = changed
           ? yield* storage("The replica could not renew its client", () =>
@@ -602,7 +634,25 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             )
           : writer.db;
         const committed = yield* lastCommitOf(db);
-        if (changed) yield* serve(db);
+        if (changed) {
+          const prior = revisions.get(previous);
+          if (
+            prior &&
+            touched?.length &&
+            touched.every(({ library }) => library.type === "group")
+          ) {
+            const groups = new Set(touched.map(({ library }) => library.id));
+            const retained = new Map<number, object>();
+            for (const { libraryID, groupID } of getLibraries(db)) {
+              const revision = prior.get(libraryID);
+              if (revision && (groupID === null || !groups.has(groupID))) {
+                retained.set(libraryID, revision);
+              }
+            }
+            revisions.set(db, retained);
+          }
+          yield* serve(db);
+        }
         return committed;
       }).pipe(Effect.result);
       if (renewed._tag === "Success")
@@ -642,7 +692,11 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             }
             const { applied, times, writes } = exit.value;
             const changed = request.visible(applied);
-            const published = yield* publish(writer, changed);
+            const published = yield* publish(
+              writer,
+              changed,
+              request.incremental ? applied : undefined,
+            );
             transitions.served(published.writer, published.committed);
             if (changed && request.onCommit) yield* request.onCommit;
             yield* Effect.yieldNow;
@@ -718,6 +772,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       ),
     remove: (announce = Effect.void) =>
       gate.exclusive(Effect.andThen(announce, removeFiles)),
+    libraryRevision,
     databaseGeneration: generations.databaseGeneration,
   } satisfies ReplicaStore;
 });
