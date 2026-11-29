@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
+import { listsComponent } from "#component-registry";
+import { unimportedStylesheets } from "#stylesheet-importers";
 
 const root = resolve(import.meta.dirname, "../../..");
 const tracked = execFileSync(
@@ -18,20 +21,13 @@ const tracked = execFileSync(
 const read = (file: string) => readFileSync(join(root, file), "utf8");
 const errors: string[] = [];
 
-const importers = tracked
-  .filter((file) => /\.(?:[cm]?[jt]sx?|css)$/.test(file))
-  .map(read)
-  .join("\n");
 const stylesheet = /^(?:apps|packages)\/[^/]+\/src\/.*\.css$/;
-for (const file of tracked.filter((name) => stylesheet.test(name)))
-  if (
-    !new RegExp(`["/#]${basename(file).replaceAll(".", "\\.")}["?]`).test(
-      importers,
-    )
-  )
-    errors.push(
-      `${file} has no importer: import it from the file that owns it`,
-    );
+for (const file of await unimportedStylesheets(
+  root,
+  tracked.filter((file) => /\.(?:[cm]?[jt]sx?|css)$/.test(file)),
+  tracked.filter((name) => stylesheet.test(name)),
+))
+  errors.push(`${file} has no importer: import it from the file that owns it`);
 
 const utilities = {
   text: ["text", "xs"],
@@ -93,7 +89,7 @@ for (const { registry, folder } of kits) {
     if (
       file.startsWith(folder) &&
       /(?<!\.test)\.tsx$/.test(file) &&
-      !listed.includes(`"${file.slice(base.length)}"`)
+      !listsComponent(listed, file.slice(base.length))
     )
       errors.push(`${file} has no item in ${registry}: add one`);
 }
