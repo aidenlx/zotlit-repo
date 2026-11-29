@@ -9,10 +9,12 @@ import {
   Exit,
   Fiber,
   Layer,
+  Logger,
   Option,
   PlatformError,
   Queue,
   Ref,
+  References,
   Scope,
   Stream,
   SubscriptionRef,
@@ -24,6 +26,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
+import { SUPPORTED_SCHEMA_VERSIONS } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { ZOTERO_DB_READ_PARENT_DIRNAME } from "@zotlit/plugin-kernel/constants.ts";
@@ -1681,6 +1684,103 @@ describe("ZoteroReads source", () => {
         const source = yield* startSource(config(), ports);
         yield* source.sawTags(["refreshing", "changed", "refreshing"]);
       }),
+    );
+  });
+
+  describe("the schema version log", () => {
+    const stampVersions = (versions: {
+      userdata: number;
+      compatibility: number;
+    }) => {
+      using sqlite = new DatabaseSync(dbPath);
+      sqlite.exec("delete from version");
+      const insert = sqlite.prepare(
+        "insert into version (schema, version) values (?, ?)",
+      );
+      insert.run("userdata", versions.userdata);
+      insert.run("compatibility", versions.compatibility);
+    };
+
+    const schemaLog = () => {
+      const records: {
+        level: string;
+        message: string;
+        userdata: unknown;
+        compatibility: unknown;
+      }[] = [];
+      const logger = Logger.make(({ message, logLevel, fiber }) => {
+        const text = [message].flat().map(String).join(" ");
+        if (!text.startsWith("Zotero schema version")) return;
+        const annotations = fiber.getRef(References.CurrentLogAnnotations);
+        records.push({
+          level: logLevel,
+          message: text,
+          userdata: annotations.userdata,
+          compatibility: annotations.compatibility,
+        });
+      });
+      return { records, layer: Logger.layer([logger]) };
+    };
+
+    it.effect(
+      "logs a Zotero 10.0.9 database at info once, and a warning when its versions leave the range, while reads go on",
+      () => {
+        const log = schemaLog();
+        return Effect.gen(function* () {
+          stampVersions({ userdata: 131, compatibility: 9 });
+          const { ports } = testPorts();
+          const source = yield* startSource(config(), ports);
+          expect(yield* source.version()).toBe(1);
+
+          writeLibrary(dbPath, 2);
+          yield* source.reads.Refresh();
+          expect(yield* source.version()).toBe(2);
+
+          const newer = SUPPORTED_SCHEMA_VERSIONS.userdata.max + 1;
+          stampVersions({ userdata: newer, compatibility: 9 });
+          writeLibrary(dbPath, 3);
+          yield* source.reads.Refresh();
+          expect(yield* source.version()).toBe(3);
+
+          expect(log.records).toEqual([
+            {
+              level: "Info",
+              message: "Zotero schema version is within the supported range",
+              userdata: 131,
+              compatibility: 9,
+            },
+            {
+              level: "Warn",
+              message:
+                "Zotero schema version is outside the range ZotLit is verified against",
+              userdata: newer,
+              compatibility: 9,
+            },
+          ]);
+        }).pipe(Effect.provide(log.layer));
+      },
+    );
+
+    it.effect(
+      "logs a database without version rows as outside the range and reads it",
+      () => {
+        const log = schemaLog();
+        return Effect.gen(function* () {
+          const { ports } = testPorts();
+          const source = yield* startSource(config(), ports);
+          expect(yield* source.version()).toBe(1);
+
+          expect(log.records).toEqual([
+            {
+              level: "Warn",
+              message:
+                "Zotero schema version is outside the range ZotLit is verified against",
+              userdata: null,
+              compatibility: null,
+            },
+          ]);
+        }).pipe(Effect.provide(log.layer));
+      },
     );
   });
 });
