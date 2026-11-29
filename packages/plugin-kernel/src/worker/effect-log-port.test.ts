@@ -373,7 +373,6 @@ describe("Effect log port", () => {
       yield* Effect.logInfo("after close").pipe(
         Effect.provide(Logger.layer([makePortLogger(ports.worker, level)])),
       );
-      yield* Effect.yieldNow;
       expect(ports.worker.posted).toHaveLength(2);
       expect(yield* Queue.clear(captured)).toEqual([]);
     }),
