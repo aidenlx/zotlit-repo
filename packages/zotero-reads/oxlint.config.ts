@@ -1,3 +1,4 @@
+import type { DummyRuleMap } from "oxlint";
 import { defineConfig } from "oxlint";
 
 import baseConfig, { testBaselineOverrides } from "@zotlit/config/oxlint";
@@ -6,25 +7,22 @@ import {
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
+  effectWrapperModules,
   pluginTestImports,
   runtimeImports,
-  withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
 
-const workerLayer = (message: string) => ({
-  group: ["#worker/**"],
-  message,
+const withoutWorkerLayer = (message: string): DummyRuleMap => ({
+  "zotlit-imports/no-restricted-module": [
+    "error",
+    {
+      modules: [
+        ...effectWrapperModules,
+        { files: ["**/packages/zotero-reads/src/worker/**"], message },
+      ],
+    },
+  ],
 });
-const contractImports = withPatterns(runtimeImports, [
-  workerLayer(
-    "The contract is the bottom layer of ZoteroReads; move the shared type here, or take the value as a parameter.",
-  ),
-]);
-const clientImports = withPatterns(runtimeImports, [
-  workerLayer(
-    "The client imports the contract only; the host passes its capabilities in.",
-  ),
-]);
 
 const NOT_TESTS = [
   "src/**/*.test.ts",
@@ -41,12 +39,16 @@ export default defineConfig({
     {
       files: ["src/contract/**"],
       excludeFiles: NOT_TESTS,
-      rules: { "no-restricted-imports": ["error", contractImports] },
+      rules: withoutWorkerLayer(
+        "The contract is the bottom layer of ZoteroReads; move the shared type here, or take the value as a parameter.",
+      ),
     },
     {
       files: ["src/client/**"],
       excludeFiles: NOT_TESTS,
-      rules: { "no-restricted-imports": ["error", clientImports] },
+      rules: withoutWorkerLayer(
+        "The client imports the contract only; the host passes its capabilities in.",
+      ),
     },
     {
       files: ["src/__fixtures__/**"],
