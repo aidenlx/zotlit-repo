@@ -230,6 +230,12 @@ export type AnnotationRepositoryShape = {
   }>;
 };
 
+export const DatabaseChangeRounds = Context.Reference<{
+  readonly handled: () => void;
+}>("zotlit/annotation-repository/DatabaseChangeRounds", {
+  defaultValue: () => ({ handled: () => {} }),
+});
+
 export class AnnotationRepository extends Context.Service<
   AnnotationRepository,
   AnnotationRepositoryShape
@@ -298,6 +304,10 @@ export function layerAnnotationRepository(options: {
         Effect.andThen(
           dropDatabasePartition(shared),
           FiberSet.run(fibers, refreshLocks(shared)),
+        ).pipe(
+          Effect.andThen(
+            DatabaseChangeRounds.useSync((rounds) => rounds.handled()),
+          ),
         ),
       );
       yield* forkEach(api.changes, () => sourceMoved(shared));

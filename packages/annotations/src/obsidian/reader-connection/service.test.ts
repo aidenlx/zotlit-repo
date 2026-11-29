@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Queue, Scope } from "effect";
 import type { App, PaneType, PluginManifest, TFile, View } from "obsidian";
 import { Events, Scope as ObsidianScope, WorkspaceLeaf } from "obsidian";
 import type { MockInstance } from "vitest";
@@ -33,7 +33,12 @@ import { answerConnect, READER_API } from "@zotlit/reader-api";
 import { readerHandshake } from "./handshake.ts";
 import { FALLBACK_NOTICE_KEY } from "./notice.ts";
 import type { ReaderConnectionState, ReaderSource } from "./service.ts";
-import { layerReaderConnection, ReaderConnection } from "./service.ts";
+import {
+  ConnectionRounds,
+  layerReaderConnection,
+  ReaderConnection,
+  whileConnected,
+} from "./service.ts";
 
 import {
   annotationReads,
@@ -161,7 +166,31 @@ const openAnchored = Effect.fnUntraced(function* () {
   return native.mock.calls.at(-1)?.[0].type;
 });
 
-const settle = Effect.yieldNow;
+it.effect("reports each connection round once its body has run", () =>
+  Effect.gen(function* () {
+    const reader = fakeSource();
+    const connection = Context.get(
+      yield* Layer.build(layerReaderConnection(reader.source)),
+      ReaderConnection,
+    );
+    const rounds = yield* Queue.unbounded<ReaderConnectionState["status"]>();
+    const bodies: string[] = [];
+    yield* whileConnected(connection, yield* Effect.scope, (api) =>
+      Effect.sync(() => bodies.push(api.viewType)),
+    ).pipe(
+      Effect.provideService(ConnectionRounds, {
+        settled: (state) => Queue.offerUnsafe(rounds, state.status),
+      }),
+    );
+    expect(yield* Queue.take(rounds)).toBe("absent");
+    const { api, close } = fakeApi("reader-view");
+    reader.handlers!.onAccept(api);
+    expect(yield* Queue.take(rounds)).toBe("connected");
+    expect(bodies).toEqual(["reader-view"]);
+    close();
+    expect(yield* Queue.take(rounds)).toBe("absent");
+  }),
+);
 
 it.effect("is absent when the source answers absent", () =>
   Effect.gen(function* () {
@@ -316,6 +345,7 @@ const handshakeReader = (
     prepare(events);
     const workspace = new OpeningWorkspace();
     const notifier = testNotifier();
+    const rounds = yield* Queue.unbounded<ReaderConnectionState["status"]>();
     const manifests: Record<string, PluginManifest> = installed
       ? { "zotlit-reader": stubService<PluginManifest>("PluginManifest", {}) }
       : {};
@@ -351,10 +381,20 @@ const handshakeReader = (
             }),
           ),
         ),
+        Layer.provideMerge(
+          Layer.succeed(ConnectionRounds, {
+            settled: (state) => Queue.offerUnsafe(rounds, state.status),
+          }),
+        ),
       ),
     );
+    const settled = (status: ReaderConnectionState["status"]) =>
+      Queue.take(rounds).pipe(
+        Effect.repeat({ until: (round) => round === status }),
+      );
     return {
       events,
+      settled,
       workspace,
       storage,
       notices: notifier.notices,
@@ -393,14 +433,14 @@ it.effect(
   "routes Obsidian's anchored PDF opens to the reader's view type only while connected",
   () =>
     Effect.gen(function* () {
-      const { events } = yield* handshakeReader();
+      const { events, settled } = yield* handshakeReader();
       expect(yield* openAnchored()).toBe("pdf");
       const reader = fakeApi("reader-view");
       answerConnect(events, new Map([[READER_API.major, reader.api]]));
-      yield* settle;
+      yield* settled("connected");
       expect(yield* openAnchored()).toBe("reader-view");
       reader.close();
-      yield* settle;
+      yield* settled("absent");
       expect(yield* openAnchored()).toBe("pdf");
     }),
 );

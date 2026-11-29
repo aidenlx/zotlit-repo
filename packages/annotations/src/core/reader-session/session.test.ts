@@ -192,48 +192,69 @@ describe("ZoteroReaderSession", () => {
   ) {
     const live = liveUpdate(initial);
     const navigated: string[] = [];
+    const calls: PromiseWithResolvers<{ answer: Promise<unknown> }>[] = [];
+    const call = (index: number) => (calls[index] ??= Promise.withResolvers());
+    let made = 0;
     const session = new ZoteroReaderSession({
       liveUpdate: live.stub,
       bridge: live.bridge,
       navigate: (key) => navigated.push(key),
-      resolve,
+      resolve: (target, signal) => {
+        const answer = resolve(target, signal);
+        call(made++).resolve({ answer });
+        return answer;
+      },
     });
-    return { live, session, navigated };
+    const answered = async (index: number) => {
+      await (
+        await call(index).promise
+      ).answer;
+    };
+    return { live, session, navigated, answered };
   }
 
   it("names the Zotero source and seeds from the push the listener holds", async () => {
-    const { session } = build(PUSHED);
+    const { session, answered } = build(PUSHED);
     expect(session.source).toBe("zotero");
-    await expect.poll(() => session.target).toEqual(PAPER);
+    await answered(0);
+    expect(session.target).toEqual(PAPER);
     expect(session.selected).toEqual(["ANNO2345"]);
   });
 
   it("translates each push into Indexed Keys", async () => {
-    const { live, session } = build();
+    const { live, session, answered } = build();
     expect(session.target).toBe(null);
 
     live.push(PUSHED);
-    await expect.poll(() => session.target).toEqual(PAPER);
+    await answered(0);
+    expect(session.target).toEqual(PAPER);
     expect(session.selected).toEqual(["ANNO2345"]);
 
     live.push({ itemID: 9, attachmentID: 9, selected: [] });
-    await expect.poll(() => session.target).toBe(null);
+    await answered(1);
+    expect(session.target).toBe(null);
     expect(session.selected).toEqual([]);
   });
 
   it("keeps its target while a new push resolves, and drops a superseded answer", async () => {
     const pending = new Map<number, PromiseWithResolvers<void>>();
     const aborted: number[] = [];
-    const { live, session } = build(PUSHED, async (target, signal) => {
-      signal.addEventListener("abort", () => aborted.push(target.attachmentID));
-      if (target.attachmentID !== 2) {
-        const gate = Promise.withResolvers<void>();
-        pending.set(target.attachmentID, gate);
-        await gate.promise;
-      }
-      return named(target);
-    });
-    await expect.poll(() => session.target).toEqual(PAPER);
+    const { live, session, answered } = build(
+      PUSHED,
+      async (target, signal) => {
+        signal.addEventListener("abort", () =>
+          aborted.push(target.attachmentID),
+        );
+        if (target.attachmentID !== 2) {
+          const gate = Promise.withResolvers<void>();
+          pending.set(target.attachmentID, gate);
+          await gate.promise;
+        }
+        return named(target);
+      },
+    );
+    await answered(0);
+    expect(session.target).toEqual(PAPER);
 
     live.push({ itemID: 3, attachmentID: 3, selected: [] });
     live.push({ itemID: 9, attachmentID: 9, selected: [] });
@@ -241,27 +262,30 @@ describe("ZoteroReaderSession", () => {
     expect(aborted).toEqual([2, 3]);
 
     pending.get(9)!.resolve();
-    await expect.poll(() => session.target).toBe(null);
+    await answered(2);
+    expect(session.target).toBe(null);
     pending.get(3)!.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    await answered(1);
     expect(session.target).toBe(null);
   });
 
   it("takes no selection from a consumer, because Zotero owns its reader", async () => {
-    const { session } = build(PUSHED);
-    await expect.poll(() => session.selected).toEqual(["ANNO2345"]);
+    const { session, answered } = build(PUSHED);
+    await answered(0);
+    expect(session.selected).toEqual(["ANNO2345"]);
     session.setSelectedAnnotations([]);
     expect(session.selected).toEqual(["ANNO2345"]);
   });
 
   it("re-reads the held push on refresh", async () => {
-    const { live, session } = build();
+    const { live, session, answered } = build();
     live.push(PUSHED);
-    await expect.poll(() => session.target).toEqual(PAPER);
+    await answered(0);
+    expect(session.target).toEqual(PAPER);
     session.setTarget(null);
     session.refresh();
-    await expect.poll(() => session.target).toEqual(PAPER);
+    await answered(1);
+    expect(session.target).toEqual(PAPER);
   });
 
   it("stops tracking the listener and aborts its read when disposed", () => {

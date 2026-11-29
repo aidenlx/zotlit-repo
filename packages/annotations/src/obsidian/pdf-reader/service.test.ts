@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Exit, Layer, Scope } from "effect";
+import { Effect, Exit, Layer, Queue, Scope } from "effect";
 import type { App, ViewState } from "obsidian";
 import { TFile, WorkspaceLeaf } from "obsidian";
 import type { MockInstance } from "vitest";
@@ -20,7 +20,10 @@ import type { ConnectHandlers, ReaderApi } from "@zotlit/reader-api";
 import { layerZotlitPdfReader } from "./service.ts";
 
 import { OPENER_ROWS, VAULT } from "#__fixtures__/attachment-open.ts";
-import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
+import {
+  ConnectionRounds,
+  layerReaderConnection,
+} from "#obsidian/reader-connection/service.ts";
 
 const READER = "zotlit-pdf";
 const ZOTERO_PDF = "attachments/rougier-2014.pdf";
@@ -46,6 +49,7 @@ const readerOver = Effect.fnUntraced(function* (prime: boolean) {
   });
   let handlers: ConnectHandlers | null = null;
   const scope = yield* Scope.make();
+  const rounds = yield* Queue.unbounded<string>();
   yield* Layer.build(
     layerZotlitPdfReader.pipe(
       Layer.provideMerge(
@@ -76,6 +80,11 @@ const readerOver = Effect.fnUntraced(function* (prime: boolean) {
           getFileByPath: (path) => Effect.succeed(fileAt(path)),
         }),
       ),
+      Layer.provideMerge(
+        Layer.succeed(ConnectionRounds, {
+          settled: (state) => Queue.offerUnsafe(rounds, state.status),
+        }),
+      ),
     ),
   ).pipe(Effect.provideService(Scope.Scope, scope));
   const connect = Effect.fnUntraced(function* () {
@@ -85,7 +94,9 @@ const readerOver = Effect.fnUntraced(function* (prime: boolean) {
         onClose: () => () => {},
       }),
     );
-    yield* Effect.yieldNow;
+    yield* Queue.take(rounds).pipe(
+      Effect.repeat({ until: (status) => status === "connected" }),
+    );
   });
   return { connect, close: Scope.close(scope, Exit.void) };
 });

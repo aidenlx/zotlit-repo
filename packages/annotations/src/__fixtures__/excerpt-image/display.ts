@@ -39,5 +39,9 @@ export class ExcerptDisplayFixture implements AsyncDisposable {
   clear() { this.#bridge.runAndForget(this.service.clear); }
   refresh() { this.#bridge.runAndForget(this.service.refresh); }
   revalidate(request: ExcerptRequest) { this.#bridge.runAndForget(this.service.revalidate(request)); }
+  revalidated(request: ExcerptRequest): Promise<void> {
+    return this.#bridge.runPromise(Effect.andThen(this.service.revalidate(request), this.service.settled));
+  }
+  settled(): Promise<void> { return this.#bridge.runPromise(this.service.settled); }
   [Symbol.asyncDispose]() { return this.#stack.disposeAsync(); }
 }

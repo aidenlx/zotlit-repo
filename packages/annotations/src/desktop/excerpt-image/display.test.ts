@@ -99,6 +99,7 @@ interface Live extends AsyncDisposable {
   card(): ExcerptDisplayDemand;
   started(index: number): Promise<GatedRender>;
   storedRead(index: number): Promise<void>;
+  resolved(index: number): Promise<void>;
   cancelled(index: number): Promise<void>;
   finish(index: number, bytes: number): void;
   fail(index: number): void;
@@ -132,11 +133,20 @@ function harness(): Live {
   );
   const queries = stack.use(queryClientsFixture());
   const storedReads: Promise<void>[] = [];
+  const resolves: Promise<void>[] = [];
   const display = stack.use(
     new ExcerptDisplayFixture({
       queries: queries,
-      resolve: (resolveRequest, signal) =>
-        service.resolve(resolveRequest, signal),
+      resolve: (resolveRequest, signal) => {
+        const resolving = service.resolve(resolveRequest, signal);
+        resolves.push(
+          resolving.then(
+            () => undefined,
+            () => undefined,
+          ),
+        );
+        return resolving;
+      },
       stored: (storedRequest) => {
         const read = service.stored(storedRequest);
         storedReads.push(
@@ -164,6 +174,9 @@ function harness(): Live {
     started: gate.started,
     async storedRead(index) {
       await storedReads[index];
+    },
+    async resolved(index) {
+      await resolves[index];
     },
     async cancelled(index) {
       const render = await gate.started(index);
@@ -688,6 +701,17 @@ describe("Excerpt Image live display", () => {
     expect(replaced.current).toBe(true);
   });
 
+  it("settles a revalidation once the display work it joined has ended", async () => {
+    await using live = harness();
+    const card = live.card();
+    const pixels = request("#ff0000");
+    card.demand(pixels);
+    await live.started(0);
+    live.finish(0, 1);
+    await live.display.revalidated(pixels);
+    expect(card.snapshot().image?.bytes).toEqual(new Uint8Array([1]));
+  });
+
   it("leaves the stored fallback unread when the Held Read holds an image", async () => {
     await using service = new ExcerptImageService({ read: async () => redPng });
     await using queries = queryClientsFixture();
@@ -712,7 +736,7 @@ describe("Excerpt Image live display", () => {
       ...pixels,
       annotation: { ...pixels.annotation, color: "#00ff00" },
     };
-    display.revalidate(saved);
+    await display.revalidated(saved);
     expect(stored).not.toHaveBeenCalled();
   });
 
@@ -740,8 +764,7 @@ describe("Excerpt Image live display", () => {
 
       live.display.revalidate(request("#00ff00"));
       await live.started(1);
-      await vi.waitFor(() => expect(card.snapshot().image).not.toBeNull());
-      const held = card.snapshot();
+      const held = await settledDisplay(card, ({ image }) => image !== null);
       expect(held.image?.bytes).toEqual(first.image?.bytes);
       expect(held.current).toBe(true);
       expect(held.status).toBe("reading");
@@ -773,17 +796,16 @@ describe("Excerpt Image live display", () => {
     await live.storedRead(1);
     await live.started(1);
     live.finish(1, 2);
-    await vi.waitFor(() =>
-      expect(
-        live.entries.get(excerptKey(saved, fakeReaderEngine))?.bytes,
-      ).toEqual(new Uint8Array([2])),
-    );
+    await live.resolved(1);
+    expect(
+      live.entries.get(excerptKey(saved, fakeReaderEngine))?.bytes,
+    ).toEqual(new Uint8Array([2]));
     expect(live.references.get(stored(saved))?.fingerprint).toBe(
       excerptFingerprint(saved.annotation),
     );
 
     const untouched = request("#ff0000", "INK2");
-    live.display.revalidate(untouched);
+    await live.display.revalidated(untouched);
     await live.storedRead(2);
     expect(live.renders).toHaveLength(2);
     expect(live.references.has(stored(untouched))).toBe(false);
@@ -809,11 +831,10 @@ describe("Excerpt Image live display", () => {
     await live.started(2);
 
     live.finish(2, 3);
-    await vi.waitFor(() =>
-      expect(
-        live.entries.get(excerptKey(newest, fakeReaderEngine))?.bytes,
-      ).toEqual(new Uint8Array([3])),
-    );
+    await live.resolved(2);
+    expect(
+      live.entries.get(excerptKey(newest, fakeReaderEngine))?.bytes,
+    ).toEqual(new Uint8Array([3]));
     expect(live.references.get(stored(newest))?.fingerprint).toBe(
       excerptFingerprint(newest.annotation),
     );

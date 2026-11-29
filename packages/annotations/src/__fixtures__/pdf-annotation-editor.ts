@@ -28,6 +28,7 @@ import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 import { dispatchKey } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { PdfPosition, PdfTextStructure } from "@zotlit/pdf-structure";
+import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { passAborted } from "@zotlit/plugin-kernel/abort-error.ts";
 import { withRecentColor } from "@zotlit/plugin-kernel/annotation-colors.ts";
@@ -420,7 +421,7 @@ export function annotationReads(
   records: readonly AnnotationRecord[] = [],
   capability: EditingCapability = { kind: "writable" },
 ) {
-  const events = Effect.runSync(PubSub.unbounded<AnnotationRepositoryEvent>());
+  const events = testEvent<AnnotationRepositoryEvent>();
   const databaseSource = {
     kind: "zotero-db" as const,
     database: { userID: null, localUserKey: null, serverID: null },
@@ -433,7 +434,7 @@ export function annotationReads(
   };
   let current = capability;
   const histories = new Map<string, number>();
-  const eventStream = Stream.fromPubSub(events);
+  const eventStream = events.stream;
   const probeRuns = vi.fn(() => Effect.void);
   return {
     read: vi.fn(() => Effect.succeed(list)),
@@ -537,11 +538,11 @@ export function annotationReads(
     ),
     setCapability(next: EditingCapability): void {
       current = next;
-      PubSub.publishUnsafe(events, { _tag: "capability-changed" });
+      events.emit({ _tag: "capability-changed" });
     },
     replace(attachmentKey: string, next: readonly AnnotationRecord[]): void {
       list = { source: databaseSource, annotations: next };
-      PubSub.publishUnsafe(events, {
+      events.emit({
         _tag: "annotations-changed",
         attachmentKey,
       });

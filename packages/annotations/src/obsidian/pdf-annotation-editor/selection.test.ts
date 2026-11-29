@@ -1210,19 +1210,24 @@ it("sends nothing for a Geometry Edit whose view closes while its Sort Index is 
 it("tells a Geometry Edit Zotero refused after its view closed", async () => {
   await using h = await figureSelected();
   const { promise, resolve } = Promise.withResolvers<void>();
-  const patch = vi.spyOn(h.service, "patchGeometry").mockReturnValueOnce(
-    Effect.promise(() => promise).pipe(
-      Effect.as<MutationState>({
-        kind: "failed",
-        failure: { kind: "not-found" },
-      }),
-    ),
-  );
+  const called = Promise.withResolvers<void>();
+  const patch = vi
+    .spyOn(h.service, "patchGeometry")
+    .mockImplementationOnce(() => {
+      called.resolve();
+      return Effect.promise(() => promise).pipe(
+        Effect.as<MutationState>({
+          kind: "failed",
+          failure: { kind: "not-found" },
+        }),
+      );
+    });
 
   pointer(h.page.div, "pointerdown", ON_FIGURE);
   pointer(h.containerEl, "pointermove", { x: 230, y: 382 });
   pointer(h.containerEl, "pointerup", { x: 230, y: 382 });
-  await vi.waitFor(() => expect(patch).toHaveBeenCalledOnce());
+  await called.promise;
+  expect(patch).toHaveBeenCalledOnce();
   h[Symbol.dispose]();
   resolve();
   await h.selection.adjusted;
@@ -1403,11 +1408,34 @@ it("drops a range the document answers after Escape took its drag back", async (
     rects: [[100, 300, 260, 312]],
     text: "the quote, one word longer",
   });
-  await Promise.resolve();
-  await Promise.resolve();
+  await h.selection.ranged;
 
   expect(current(h.surface).floating).toMatchObject({
     adjust: { phase: "pressed", proposal: QUOTE.position },
+  });
+});
+
+it("settles the dragged range once the document answers it", async () => {
+  await using h = await quoteSelected();
+  let answer!: (selected: SelectedText) => void;
+  h.adjustRange.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+
+  pointer(h.page.div, "pointerdown", QUOTE_END);
+  pointer(h.containerEl, "pointermove", { x: 260, y: 486 });
+  const ranged = h.selection.ranged;
+  answer({
+    pageIndex: 0,
+    rects: [[100, 300, 260, 312]],
+    text: "the quote, one word longer",
+  });
+  await ranged;
+
+  expect(current(h.surface).floating).toMatchObject({
+    adjust: { proposal: { pageIndex: 0, rects: [[100, 300, 260, 312]] } },
   });
 });
 
@@ -1734,13 +1762,9 @@ it("stops a geometry edit waiting for its PDF sort index when the runtime closes
   pointer(h.containerEl, "pointermove", { x: 230, y: 382 });
   pointer(h.containerEl, "pointerup", { x: 230, y: 382 });
   await started.promise;
-  let settled = false;
-  void h.selection.adjusted.then(() => {
-    settled = true;
-  });
   try {
     await h.closeRuntime();
-    await vi.waitFor(() => expect(settled).toBe(true));
+    await h.selection.adjusted;
     expect(h.writes()).toEqual([]);
     expect(h.gestures.reportBlockedGesture).not.toHaveBeenCalled();
   } finally {

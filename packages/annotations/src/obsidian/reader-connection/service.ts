@@ -33,6 +33,12 @@ export class ReaderConnection extends Context.Service<
 
 const ABSENT: ReaderConnectionState = { status: "absent" };
 
+export const ConnectionRounds = Context.Reference<{
+  readonly settled: (state: ReaderConnectionState) => void;
+}>("zotlit/reader-connection/ConnectionRounds", {
+  defaultValue: () => ({ settled: () => {} }),
+});
+
 export const whileConnected = Effect.fn("whileConnected")(function* <R>(
   connection: ReaderConnection["Service"],
   connections: Scope.Scope,
@@ -44,10 +50,12 @@ export const whileConnected = Effect.fn("whileConnected")(function* <R>(
       const previous = current;
       current = null;
       if (previous) yield* Scope.close(previous, Exit.void);
-      if (state.status !== "connected") return;
-      const scope = yield* Scope.fork(connections);
-      current = scope;
-      yield* body(state.api).pipe(Scope.provide(scope));
+      if (state.status === "connected") {
+        const scope = yield* Scope.fork(connections);
+        current = scope;
+        yield* body(state.api).pipe(Scope.provide(scope));
+      }
+      yield* ConnectionRounds.useSync((rounds) => rounds.settled(state));
     }),
   );
 });

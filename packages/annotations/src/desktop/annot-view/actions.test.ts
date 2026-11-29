@@ -527,9 +527,12 @@ describe("copying a card's citation", () => {
   }
 
   it("finishes two copies started from two menus", async () => {
+    const written = Promise.withResolvers<void>();
     using write = vi
       .spyOn(navigator.clipboard, "writeText")
-      .mockResolvedValue(undefined);
+      .mockImplementation(async () => {
+        if (write.mock.calls.length === 2) written.resolve();
+      });
     const f = citing();
 
     f.copy(QUOTED);
@@ -538,7 +541,7 @@ describe("copying a card's citation", () => {
     f.answers.get(COMMENTED.key)!.resolve({ kind: "citation", text: "[@b]" });
     f.answers.get(QUOTED.key)!.resolve({ kind: "citation", text: "[@a]" });
 
-    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    await written.promise;
     expect(write.mock.calls).toEqual([["[@b]"], ["[@a]"]]);
     await f.close();
   });

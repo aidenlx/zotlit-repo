@@ -100,6 +100,7 @@ export interface ExcerptRendererDiagnosticSnapshot {
 interface DiagnosticGate {
   phase: ExcerptRendererPhase;
   release: PromiseWithResolvers<void>;
+  reached: PromiseWithResolvers<void>;
 }
 
 const logged = withLogCategory("excerpt-image", "renderer");
@@ -139,7 +140,18 @@ export class ExcerptRendererDiagnostics {
 
   hold(phase: ExcerptRendererPhase): void {
     if (this.#gate) throw new Error("Excerpt renderer diagnostic gate is busy");
-    this.#gate = { phase, release: Promise.withResolvers<void>() };
+    this.#gate = {
+      phase,
+      release: Promise.withResolvers<void>(),
+      reached: Promise.withResolvers<void>(),
+    };
+  }
+
+  reached(phase: ExcerptRendererPhase): Promise<void> {
+    const gate = this.#gate;
+    if (gate?.phase !== phase)
+      throw new Error("Excerpt renderer diagnostic gate holds another phase");
+    return gate.reached.promise;
   }
 
   release(): void {
@@ -155,9 +167,9 @@ export class ExcerptRendererDiagnostics {
     return Effect.suspend(() => {
       this.#phase = phase;
       const gate = this.#gate;
-      return gate?.phase === phase
-        ? Effect.promise(() => gate.release.promise)
-        : Effect.void;
+      if (gate?.phase !== phase) return Effect.void;
+      gate.reached.resolve();
+      return Effect.promise(() => gate.release.promise);
     });
   }
 

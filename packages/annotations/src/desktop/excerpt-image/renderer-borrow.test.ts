@@ -437,15 +437,34 @@ it("stops waiting on a borrowed byte read that never settles", async () => {
   caller.abort();
 
   await rejected;
-  await vi.waitFor(() =>
-    expect(f.service.queueDiagnostics).toMatchObject({
-      rendering: 0,
-      queued: 0,
-    }),
-  );
+  await f.service.queueIdle();
+  expect(f.service.queueDiagnostics).toMatchObject({
+    rendering: 0,
+    queued: 0,
+  });
   expect(reader.page).not.toHaveBeenCalled();
   expect(f.detached.load).not.toHaveBeenCalled();
   expect(f.entries.size).toBe(0);
+});
+
+it("reports the queue idle once an abandoned resolution has left it", async () => {
+  const reader = readerDocument({ bytes: PDF_BYTES });
+  const reading = Promise.withResolvers<Uint8Array | null>();
+  reader.bytes.mockImplementation(() => reading.promise);
+  await using f = await harness({ reader: holdingReader(reader) });
+  await f.service.queueIdle();
+  const caller = new AbortController();
+  const pending = f.service.resolve(f.request, caller.signal);
+  const rejected = expect(pending).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  await vi.waitFor(() => expect(reader.bytes).toHaveBeenCalledTimes(1));
+  expect(f.service.queueDiagnostics.admitted).toBe(1);
+  const settled = f.service.queueIdle();
+  caller.abort();
+  await rejected;
+  await settled;
+  expect(f.service.queueDiagnostics).toMatchObject({ rendering: 0, queued: 0 });
 });
 
 it("reads the file when the reader replaces its document while the page is resolving", async () => {
@@ -594,6 +613,9 @@ it("admits borrowed crops through the shared queue, one at a time", async () => 
     },
   });
 
+  await vi.waitFor(() =>
+    expect(f.service.queueDiagnostics).toMatchObject({ queued: 1 }),
+  );
   expect(renders).toEqual(["first"]);
   gate.resolve();
   expect(await held).toMatchObject({ kind: "available" });

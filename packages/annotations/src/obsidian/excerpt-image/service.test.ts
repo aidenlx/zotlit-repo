@@ -387,6 +387,7 @@ describe("Excerpt Image resolution", () => {
         yield* Effect.promise(() => started.promise);
         yield* Fiber.interrupt(first);
         yield* rejected;
+        const records = yield* capturedLogQueue;
         const second = yield* service
           .resolve({
             ...request,
@@ -395,6 +396,13 @@ describe("Excerpt Image resolution", () => {
           .pipe(Effect.forkChild({ startImmediately: true }));
         try {
           yield* Effect.promise(() => cleanupStarted.promise);
+          yield* queueEntry(
+            records,
+            yield* service.key({
+              ...request,
+              annotation: { ...request.annotation, key: "SECOND" },
+            }),
+          );
           expect(render).toHaveBeenCalledTimes(1);
         } finally {
           release.resolve();
@@ -1838,7 +1846,7 @@ it.effect(
       );
       yield* Effect.promise(() => started.promise);
       const interrupted = yield* Fiber.interrupt(clearing).pipe(
-        Effect.forkChild,
+        Effect.forkChild({ startImmediately: true }),
       );
       const resolving = yield* service
         .resolve(request)

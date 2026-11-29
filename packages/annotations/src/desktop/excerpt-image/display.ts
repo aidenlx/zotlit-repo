@@ -75,6 +75,7 @@ export class ExcerptDisplays extends Context.Service<
     readonly clear: Effect.Effect<void>;
     readonly refresh: Effect.Effect<void>;
     revalidate(request: ExcerptRequest): Effect.Effect<void>;
+    readonly settled: Effect.Effect<void>;
   }
 >()("zotlit/excerpt-image/ExcerptDisplays") {}
 
@@ -384,6 +385,7 @@ export const layerExcerptDisplays = Layer.effect(
         };
       }).pipe(Effect.withSpan("ExcerptDisplays.open")),
       clear,
+      settled: FiberSet.awaitEmpty(jobs),
       refresh: Effect.gen(function* () {
         for (const slot of (yield* Ref.get(slots)).values()) {
           yield* start(slot);

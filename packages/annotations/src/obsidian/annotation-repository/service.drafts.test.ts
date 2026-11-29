@@ -203,13 +203,16 @@ it.effect.each(["comment", "text", "tags"] as const)(
         writable(stack),
       );
       const resume = Promise.withResolvers<void>();
+      const entered = Promise.withResolvers<void>();
       const acquire = acquireRead.getMockImplementation()!;
       acquireRead.mockImplementation(async () => {
+        entered.resolve();
         await resume.promise;
         return acquire();
       });
       try {
         dbEvents.emit("changed");
+        yield* Effect.promise(() => entered.promise);
         const draft =
           field === "tags"
             ? yield* service.editTags("PUPR5FG5")
@@ -319,7 +322,7 @@ it.effect("hides an old database draft and cancels its save schedule", () =>
       ),
     );
     yield* service.editTextField("comment", "PUPR5FG5", "First database");
-    yield* adjustLayerClock("500 millis");
+    yield* adjustLayerClock("1 second");
     const hidden = yield* firstAnnotation(service, "hidden");
 
     answering = false;
@@ -342,7 +345,6 @@ it.effect("hides an old database draft and cancels its save schedule", () =>
     const sent = requests.length;
 
     yield* adjustLayerClock("500 millis");
-    yield* Effect.yieldNow;
 
     expect(
       requests.slice(sent).filter(({ method }) => method === "PATCH"),
@@ -677,7 +679,6 @@ it.effect(
         (draft) => draft?.state.kind === "failed",
       );
       yield* adjustLayerClock("30000 millis");
-      yield* Effect.yieldNow;
 
       expect(
         requests.slice(sent).filter(({ method }) => method === "PATCH"),
@@ -834,7 +835,6 @@ it.effect("cancels a scheduled comment when deletion is confirmed", () =>
 
     yield* service.deleteAnnotation("PUPR5FG5");
     yield* adjustLayerClock("20000 millis");
-    yield* Effect.yieldNow;
 
     expect(
       requests
@@ -855,7 +855,6 @@ it.effect("discards scheduled session work when the repository unloads", () =>
 
     yield* Effect.promise(() => repository[Symbol.asyncDispose]());
     yield* adjustLayerClock("20000 millis");
-    yield* Effect.yieldNow;
 
     expect(
       requests.slice(sent).filter(({ method }) => method === "PATCH"),
@@ -877,7 +876,6 @@ it.effect(
         service.editTextField("comment", "PUPR5FG5", "after unload"),
       );
       yield* adjustLayerClock("20000 millis");
-      yield* Effect.yieldNow;
 
       expect(Exit.hasInterrupts(edit)).toBe(true);
       expect(

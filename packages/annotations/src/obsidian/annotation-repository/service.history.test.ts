@@ -918,6 +918,7 @@ it.effect(
       const stack = yield* scopedStack;
       const zotero = zoteroLibrary();
       const held = Promise.withResolvers<void>();
+      const deleting = Promise.withResolvers<void>();
       const { service } = yield* Effect.promise(() =>
         writable(stack, {
           ...zotero.answers,
@@ -925,8 +926,10 @@ it.effect(
             if (
               request.method === "DELETE" &&
               request.url.pathname.endsWith("HRK7BG32")
-            )
+            ) {
+              deleting.resolve();
               await held.promise;
+            }
             return zotero.answers.write(request);
           },
         }),
@@ -938,6 +941,7 @@ it.effect(
         service.deleteAnnotations(["HRK7BG32", "C94NJNYG"]),
         { startImmediately: true },
       );
+      yield* Effect.promise(() => deleting.promise);
       expect(yield* service.patchColor("PUPR5FG5", "#ff6666")).toEqual({
         kind: "idle",
       });

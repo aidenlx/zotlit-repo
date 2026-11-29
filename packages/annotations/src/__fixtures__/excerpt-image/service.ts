@@ -3,7 +3,8 @@ import { Effect, FileSystem, Layer, Scope, Exit } from "effect";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
-import { layerExcerptImage } from "#desktop/excerpt-image/layer.ts";
+import { ExcerptQueueProbe, layerExcerptImage } from "#desktop/excerpt-image/layer.ts";
+import type { ExcerptPdfQueue } from "#core/excerpt-image/pdf-queue.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import type { ExcerptDeps } from "#desktop/excerpt-image/layer.ts";
 import type { ExcerptRequest, ExcerptImageOperation } from "#obsidian/excerpt-image/service.ts";
@@ -17,6 +18,7 @@ export class ExcerptImageFixture implements AsyncDisposable {
   readonly #bridge;
   #service?: ExcerptImageService["Service"];
   #closing?: Promise<void>;
+  #queue?: ExcerptPdfQueue;
   readonly ready;
 
   constructor(
@@ -24,7 +26,8 @@ export class ExcerptImageFixture implements AsyncDisposable {
     fs = Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({})),
     engine: Layer.Layer<ReaderConnection> = layerReaderRefusingLoads,
   ) {
-    this.#runtime = buildRuntime(layerExcerptImage(deps).pipe(Layer.provide([fs, engine])), this.#stack);
+    const probe = Layer.succeed(ExcerptQueueProbe, { made: (queue) => { this.#queue = queue; } });
+    this.#runtime = buildRuntime(layerExcerptImage(deps).pipe(Layer.provide([fs, engine, probe])), this.#stack);
     this.#bridge = this.#runtime.context().then(() => {
       this.#service = this.#runtime.runSync(ExcerptImageService);
       return effectBridge(this.#runtime);
@@ -37,6 +40,10 @@ export class ExcerptImageFixture implements AsyncDisposable {
   }
   get rendererDiagnostics() { return this.#service?.rendererDiagnostics; }
   get queueDiagnostics() { return this.tagged.queueDiagnostics; }
+  async queueIdle() {
+    await this.ready;
+    return (await this.#bridge).runPromise(this.#queue!.idle);
+  }
   async resolve(request: ExcerptRequest, signal?: AbortSignal) {
     const snapshot = structuredClone(request);
     await this.ready;

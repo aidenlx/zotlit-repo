@@ -32,7 +32,9 @@ it.effect(
         Effect.forkChild,
       );
       yield* Deferred.await(started);
-      const interrupted = yield* Fiber.interrupt(fiber).pipe(Effect.forkChild);
+      const interrupted = yield* Fiber.interrupt(fiber).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
       yield* TestClock.adjust(5_000);
       yield* Fiber.join(interrupted);
       expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);

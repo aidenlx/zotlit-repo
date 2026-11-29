@@ -163,11 +163,15 @@ it.effect(
       const stack = yield* scopedStack;
       let serverID = SERVER_ID;
       const first = Promise.withResolvers<Response>();
+      const sending = Promise.withResolvers<void>();
       const { service, prefEvents, requests } = yield* Effect.promise(() =>
         writable(stack, {
           root: () => rootOk({ "Zotero-Server-ID": serverID }),
           children: () => annotationPage(ROUGIER_ANNOTATIONS, { serverID }),
-          write: () => first.promise,
+          write: () => {
+            sending.resolve();
+            return first.promise;
+          },
         }),
       );
       const sent = requests.length;
@@ -180,6 +184,7 @@ it.effect(
         service.patchComment("PUPR5FG5", "wrong database"),
         { startImmediately: true },
       );
+      yield* Effect.promise(() => sending.promise);
       serverID = "Zzzz11119999";
       prefEvents.emit("resolved-changed");
       yield* service.probe;

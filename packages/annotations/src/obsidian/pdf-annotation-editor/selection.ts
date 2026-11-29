@@ -270,6 +270,10 @@ export class MarkSelection implements Disposable {
     return this.#adjusting;
   }
 
+  get ranged(): Promise<void> {
+    return this.#ranging;
+  }
+
   load(): void {
     const { containerEl } = this.#deps;
     this.#surfaces.use(

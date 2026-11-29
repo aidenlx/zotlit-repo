@@ -196,8 +196,7 @@ async function cancelDuringLoad(
     () => "rendered",
     (error: Error) => error.name,
   );
-  while (renderer.diagnostics.snapshot().phase !== "document-loading")
-    await new Promise((resolve) => setTimeout(resolve, 5));
+  await renderer.diagnostics.reached("document-loading");
   const held = lifecycle(renderer.diagnostics.snapshot());
   controller.abort();
   const settled = await outcome;

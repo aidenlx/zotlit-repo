@@ -1,4 +1,5 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
+import type { ExcerptPdfQueue } from "#core/excerpt-image/pdf-queue.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import type { ExcerptOutcomeScope } from "#obsidian/excerpt-image/outcome-scope.ts";
 import type { ExcerptReaderDocuments } from "#obsidian/excerpt-image/reader-borrow.ts";
@@ -13,7 +14,15 @@ import type {
 } from "#obsidian/excerpt-image/service.ts";
 import type { ExcerptStore } from "#obsidian/excerpt-image/store.ts";
 import type { Cause, PlatformError } from "effect";
-import { Effect, Fiber, FileSystem, Layer, Scope, Semaphore } from "effect";
+import {
+  Context,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Scope,
+  Semaphore,
+} from "effect";
 import { loadPdfJs } from "obsidian";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -88,6 +97,12 @@ function validatedEntry({ pdf, cached }: ExcerptProbe) {
     : undefined;
 }
 
+export const ExcerptQueueProbe = Context.Reference<{
+  readonly made: (queue: ExcerptPdfQueue) => void;
+}>("zotlit/excerpt-image/ExcerptQueueProbe", {
+  defaultValue: () => ({ made: () => {} }),
+});
+
 export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
   Layer.effect(
     ExcerptImageService,
@@ -97,6 +112,7 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
       const pending = new Map<string, Pending>();
       const demands = new Map<string, ExcerptDemand>();
       const queue = yield* makeExcerptPdfQueue();
+      yield* ExcerptQueueProbe.useSync((probe) => probe.made(queue));
       const clearing = Semaphore.makeUnsafe(1);
       let generation = 0;
       let operations = 0;

@@ -72,7 +72,11 @@ import type {
   AnnotationRecord,
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
-import { layerAnnotationRepository, AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import {
+  AnnotationRepository,
+  DatabaseChangeRounds,
+  layerAnnotationRepository,
+} from "#obsidian/annotation-repository/service.ts";
 import type { TextFieldDraft } from "#obsidian/annotation-repository/core/model.ts";
 import type { GeometryEdit, TextField } from "#obsidian/annotation-repository/write.ts";
 
@@ -282,14 +286,35 @@ export async function setup(
   const closeRepository = () =>
     runtime.runPromise(Scope.close(repositoryScope, Exit.void));
   stack.defer(closeRepository);
+  let changesHandled = 0;
+  const handledWaiters = new Set<() => void>();
   const repositoryContext = await runtime.runPromise(
     Layer.buildWithScope(
       layerAnnotationRepository({ writeToken }).pipe(
-        Layer.provide(Layer.succeedContext(dependencies)),
+        Layer.provide(
+          Layer.succeedContext(
+            Context.add(dependencies, DatabaseChangeRounds, {
+              handled: () => {
+                changesHandled += 1;
+                for (const waiter of handledWaiters) waiter();
+              },
+            }),
+          ),
+        ),
       ),
       repositoryScope,
     ),
   );
+  const databaseChangesHandled = (count: number): Promise<void> =>
+    new Promise((resolve) => {
+      const waiter = () => {
+        if (changesHandled < count) return;
+        handledWaiters.delete(waiter);
+        resolve();
+      };
+      handledWaiters.add(waiter);
+      waiter();
+    });
   const service = Context.get(repositoryContext, AnnotationRepository);
   const bridge = effectBridge(runtime);
   const repository = repositoryClient(service, bridge, closeRepository);
@@ -310,6 +335,7 @@ export async function setup(
     client,
     db: { acquireRead, refresh },
     dbEvents,
+    databaseChangesHandled,
     acquireRead,
     excerptBaselines,
     queryClient,
@@ -572,32 +598,35 @@ export function collect<A>(
 
 export function nextChange(
   repository: RepositoryClient,
+  expected = 1,
 ): Promise<readonly string[]> {
   return new Promise((resolve) => {
     const announced: string[] = [];
     const off = repository.listen("annotations-changed", (key) => {
       announced.push(key);
-      queueMicrotask(() => {
-        off();
-        resolve(announced);
-      });
+      if (announced.length < expected) return;
+      off();
+      resolve(announced);
     });
   });
 }
 
 export function nextChangeOf(
   service: Shape,
+  expected = 1,
 ): Effect.Effect<Effect.Effect<readonly string[]>> {
   const announced: string[] = [];
-  return Effect.flatMap(Deferred.make<void>(), (first) =>
+  return Effect.flatMap(Deferred.make<void>(), (reached) =>
     collect(service.annotationsChanged, (key) =>
-      Effect.sync(() => announced.push(key)).pipe(
-        Effect.andThen(Deferred.succeed(first, undefined)),
-      ),
+      Effect.suspend(() => {
+        announced.push(key);
+        return announced.length < expected
+          ? Effect.void
+          : Deferred.succeed(reached, undefined);
+      }),
     ).pipe(
       Effect.as(
-        Deferred.await(first).pipe(
-          Effect.andThen(Effect.yieldNow),
+        Deferred.await(reached).pipe(
           Effect.map((): readonly string[] => announced),
         ),
       ),

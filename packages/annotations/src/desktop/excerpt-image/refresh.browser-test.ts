@@ -277,6 +277,7 @@ export async function run(): Promise<RefreshReport> {
       app.display.revalidate(saved);
       await app.storedRead(1);
       await app.answer(1, 2);
+      await app.display.settled();
       check(
         (await held(app, saved)) !== undefined,
         "The inactive replacement stored no image",
@@ -294,7 +295,7 @@ export async function run(): Promise<RefreshReport> {
       check(queue.awaiting === 0, "A settled queue is still waiting on slots");
 
       const untouched = request("#ff0000", "INK2");
-      app.display.revalidate(untouched);
+      await app.display.revalidated(untouched);
       await app.storedRead(2);
       check(
         app.renders.length === 2,
@@ -495,6 +496,7 @@ export async function run(): Promise<RefreshReport> {
       const after = app.display.open();
       after.demand(request("#ff0000"));
       await app.storedRead(1);
+      await app.display.settled();
       check(
         after.snapshot().image === null,
         "A cleared image came back to a new card",

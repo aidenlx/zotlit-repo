@@ -281,7 +281,9 @@ it.effect(
       expect(held?.status).toBe("fresh");
       expect(colorOf(held?.value ?? null, "PUPR5FG5")).toBe("#2ea8e5");
 
+      const both = yield* nextChangeOf(service, 2);
       dbEvents.emit("changed");
+      yield* both;
 
       expect(changed.toSorted()).toEqual(["EPUBBKS2", "RGRPDF24"]);
       expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
@@ -332,11 +334,11 @@ it.effect(
 
       const announced = yield* nextChangeOf(service);
       const first = yield* service.read("RGRPDF24");
-      const switched = new Set(yield* announced);
+      const switched = yield* announced;
       const second = yield* service.read("RGRPDF24");
 
       expect(first?.source).toEqual(DATABASE_SOURCE);
-      expect(switched).toEqual(new Set(["RGRPDF24"]));
+      expect(new Set(switched)).toEqual(new Set(["RGRPDF24"]));
       expect(second?.source).toEqual({
         kind: "zotero-local-api",
         serverID: SERVER_ID,
@@ -951,11 +953,16 @@ it.effect(
         `insert into settings (setting, key, value) values ('localAPI', 'serverID', '${SERVER_ID}')`,
       );
       const oldLease = Promise.withResolvers<ZoteroReadLease>();
-      acquireRead.mockImplementationOnce(() => oldLease.promise);
+      const entered = Promise.withResolvers<void>();
+      acquireRead.mockImplementationOnce(() => {
+        entered.resolve();
+        return oldLease.promise;
+      });
       dbEvents.emit("changed");
       const late = yield* Effect.forkChild(service.read("RGRPDF24"), {
         startImmediately: true,
       });
+      yield* Effect.promise(() => entered.promise);
 
       client.$client.exec(
         "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",

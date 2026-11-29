@@ -539,10 +539,9 @@ it.each([
     const rejected = expect(pending).rejects.toMatchObject({
       name: "AbortError",
     });
-    await vi.waitFor(() => {
-      expect(f.renderer.diagnostics.snapshot().phase).toBe(phase);
-    });
+    await f.renderer.diagnostics.reached(phase);
     const active = f.renderer.diagnostics.snapshot();
+    expect(active.phase).toBe(phase);
     expect(active.jobActive).toBe(true);
     expect(active).toMatchObject(expected);
     controller.abort();
@@ -560,6 +559,22 @@ it.each([
   },
 );
 
+it("tells a held diagnostic gate when the job reaches its phase", async () => {
+  await using f = fixture();
+  f.state.stage = "render";
+  f.renderer.diagnostics.hold("page-rendering");
+  expect(() => f.renderer.diagnostics.reached("document-loading")).toThrow();
+  const reached = f.renderer.diagnostics.reached("page-rendering");
+  const pending = f.render();
+  const rejected = expect(pending).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  await reached;
+  expect(f.renderer.diagnostics.snapshot().phase).toBe("page-rendering");
+  await f.renderer[Symbol.asyncDispose]();
+  await rejected;
+});
+
 it("releases a diagnostic gate and every resource at shutdown", async () => {
   await using f = fixture();
   f.state.stage = "render";
@@ -568,9 +583,8 @@ it("releases a diagnostic gate and every resource at shutdown", async () => {
   const rejected = expect(pending).rejects.toMatchObject({
     name: "AbortError",
   });
-  await vi.waitFor(() => {
-    expect(f.renderer.diagnostics.snapshot().phase).toBe("page-rendering");
-  });
+  await f.renderer.diagnostics.reached("page-rendering");
+  expect(f.renderer.diagnostics.snapshot().phase).toBe("page-rendering");
   const shutdown = f.renderer[Symbol.asyncDispose]();
   await rejected;
   await shutdown;

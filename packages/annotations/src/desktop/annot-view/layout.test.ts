@@ -388,14 +388,14 @@ it("drags each card with the Annotation Source of its own Attachment", async () 
 });
 
 it("reads again only the Attachment whose list changed, and keeps the others", async () => {
-  const { el, repo } = await mountLayout({ showNewRecords: true });
+  const { layout, el, repo } = await mountLayout({ showNewRecords: true });
   repo.api.read.mockClear();
   const GAMMA = record("CCCC3333", "PDFBBBBB", "gamma");
   repo.lists.PDFBBBBB = { ...LISTS.PDFBBBBB!, annotations: [BETA, GAMMA] };
 
   await act(async () => {
     repo.emit("annotations-changed", "PDFBBBBB");
-    await Promise.resolve();
+    await layout.read;
   });
 
   expect(repo.api.read.mock.calls).toEqual([["PDFBBBBB"]]);
@@ -403,6 +403,14 @@ it("reads again only the Attachment whose list changed, and keeps the others", a
     node.getAttribute("data-zotero-annotation-key"),
   );
   expect(keys).toEqual([ALPHA.key, BETA.key, GAMMA.key]);
+});
+
+it("starts the re-read as soon as the repository announces a list change", async () => {
+  const { layout, repo } = await mountLayout();
+  const before = layout.read;
+  repo.emit("annotations-changed", "PDFBBBBB");
+  expect(layout.read).not.toBe(before);
+  await act(() => layout.read);
 });
 
 it("follows a capability change for each Attachment it shows", async () => {
@@ -483,9 +491,12 @@ it("keeps a recoloured row on screen while the query's rows stand", async () => 
 
 it("tells the host once a list it shows gains or loses an Annotation", async () => {
   const onListChanged = vi.fn();
-  const { repo } = await mountLayout({ onListChanged });
+  const { layout, repo } = await mountLayout({ onListChanged });
   const change = (attachmentKey: string) =>
-    act(() => repo.emit("annotations-changed", attachmentKey));
+    act(async () => {
+      repo.emit("annotations-changed", attachmentKey);
+      await layout.read;
+    });
 
   repo.lists.PDFAAAAA = {
     ...LISTS.PDFAAAAA!,
@@ -527,7 +538,10 @@ it("keeps a new Annotation on screen when the run its list change asked for has 
 it("keeps waiting for a new Annotation through a rerun of the same request that no list change asked for", async () => {
   const { layout, repo } = await mountLayout({ showNewRecords: true });
   repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };
-  await act(() => repo.emit("annotations-changed", "PDFAAAAA"));
+  await act(async () => {
+    repo.emit("annotations-changed", "PDFAAAAA");
+    await layout.read;
+  });
 
   expect(layout.keepsBack([ALPHA.key, BETA.key], "rerun")).toBe(false);
 
@@ -537,7 +551,10 @@ it("keeps waiting for a new Annotation through a rerun of the same request that 
 it("waits no more for a new Annotation once a new request shows without it", async () => {
   const { layout, repo } = await mountLayout({ showNewRecords: true });
   repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };
-  await act(() => repo.emit("annotations-changed", "PDFAAAAA"));
+  await act(async () => {
+    repo.emit("annotations-changed", "PDFAAAAA");
+    await layout.read;
+  });
 
   expect(layout.keepsBack([ALPHA.key, BETA.key], "new-request")).toBe(false);
 
@@ -545,7 +562,10 @@ it("waits no more for a new Annotation once a new request shows without it", asy
     ...LISTS.PDFAAAAA!,
     annotations: [ALPHA, DELTA, { ...ALPHA, key: "EPSILON1" }],
   };
-  await act(() => repo.emit("annotations-changed", "PDFAAAAA"));
+  await act(async () => {
+    repo.emit("annotations-changed", "PDFAAAAA");
+    await layout.read;
+  });
   expect(
     layout.keepsBack([ALPHA.key, "EPSILON1", BETA.key], "list-change"),
   ).toBe(false);
@@ -554,7 +574,10 @@ it("waits no more for a new Annotation once a new request shows without it", asy
 it("waits no more for a new Annotation the repository no longer holds", async () => {
   const { layout, repo } = await mountLayout({ showNewRecords: true });
   repo.lists.PDFAAAAA = { ...LISTS.PDFAAAAA!, annotations: [ALPHA, DELTA] };
-  await act(() => repo.emit("annotations-changed", "PDFAAAAA"));
+  await act(async () => {
+    repo.emit("annotations-changed", "PDFAAAAA");
+    await layout.read;
+  });
   repo.lists.PDFAAAAA = LISTS.PDFAAAAA!;
 
   expect(layout.keepsBack([ALPHA.key, BETA.key], "list-change")).toBe(false);

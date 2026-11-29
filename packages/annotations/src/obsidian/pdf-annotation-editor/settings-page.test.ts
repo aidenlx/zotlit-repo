@@ -77,14 +77,14 @@ const statusRow = Effect.fnUntraced(function* (options: {
       ),
     ),
   );
-  const { tab } = yield* scopedSettingTab(services);
+  const { tab, painted } = yield* scopedSettingTab(services);
   const setting = renderRow(
     readerStatusRow(
       stubService<SettingTabContext>("SettingTabContext", { tab }),
     ),
   );
   yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-  yield* Effect.yieldNow;
+  yield* painted((paints) => expect(paints).toBeGreaterThan(0));
   const button = setting.components[0] as ButtonComponent;
   const open = vi.spyOn(window, "open").mockReturnValue(null);
   button.click();

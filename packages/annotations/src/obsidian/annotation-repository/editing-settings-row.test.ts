@@ -84,6 +84,7 @@ it.effect(
         retryAfter: deadlineAfter(yield* DateTime.now, 3),
       };
       let reads = 0;
+      const probed = yield* Deferred.make<void>();
       const { tab } = yield* scopedSettingTab(
         Context.make(
           AnnotationRepository,
@@ -92,7 +93,7 @@ it.effect(
               reads++;
               return capability;
             }),
-            probe: Effect.void,
+            probe: Deferred.succeed(probed, undefined).pipe(Effect.asVoid),
             capabilityChanges: Stream.never,
           }),
         ).pipe(
@@ -116,7 +117,7 @@ it.effect(
       const desc = () =>
         (setting.desc as unknown as DocumentFragment).textContent;
 
-      yield* TestClock.adjust("0 millis");
+      yield* Deferred.await(probed);
       expect(desc()).toContain(m.capability_cooldown_detail({ seconds: 3 }));
       yield* TestClock.adjust("1 second");
       expect(desc()).toContain(m.capability_cooldown_detail({ seconds: 2 }));
@@ -135,6 +136,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const changes = yield* Queue.unbounded<void>();
+      const remembered = yield* Queue.unbounded<number>();
       let reads = 0;
       const { tab } = yield* scopedSettingTab(
         Context.make(
@@ -148,11 +150,16 @@ it.effect(
           Context.add(
             ZoteroLocalApi,
             stubService<ZoteroLocalApi["Service"]>("ZoteroLocalApi", {
-              remembered: Effect.suspend(() =>
-                reads++ === 0
-                  ? Effect.die(new Error("The keychain is locked"))
-                  : Effect.succeed(true),
-              ),
+              remembered: Effect.suspend(() => {
+                reads++;
+                return Queue.offer(remembered, reads).pipe(
+                  Effect.andThen(
+                    reads === 1
+                      ? Effect.die(new Error("The keychain is locked"))
+                      : Effect.succeed(true),
+                  ),
+                );
+              }),
             }),
           ),
           Context.add(
@@ -167,18 +174,18 @@ it.effect(
         ),
       );
       yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-      yield* TestClock.adjust("0 millis");
-      expect(reads).toBe(1);
+      expect(yield* Queue.take(remembered)).toBe(1);
 
       yield* Queue.offer(changes, undefined);
-      yield* TestClock.adjust("0 millis");
-      expect(reads).toBe(2);
+      expect(yield* Queue.take(remembered)).toBe(2);
     }),
 );
 
 it.effect("keeps the check running when it is pressed again", () =>
   Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
+    const probes = yield* Queue.unbounded<void>();
+    const ran = yield* Queue.unbounded<void>();
     const { tab } = yield* scopedSettingTab(
       Context.make(
         AnnotationRepository,
@@ -187,7 +194,9 @@ it.effect("keeps the check running when it is pressed again", () =>
             kind: "read-only",
             reason: "local-api-disabled",
           }),
-          probe: Deferred.await(gate),
+          probe: Queue.offer(probes, undefined).pipe(
+            Effect.andThen(Deferred.await(gate)),
+          ),
           capabilityChanges: Stream.never,
         }),
       ).pipe(
@@ -205,7 +214,16 @@ it.effect("keeps the check running when it is pressed again", () =>
     );
     const setting = renderRow(
       zoteroEditingRow(
-        stubService<SettingTabContext>("SettingTabContext", { tab }),
+        stubService<SettingTabContext>("SettingTabContext", {
+          tab: {
+            ...tab,
+            run: (effect, label) =>
+              tab.run(
+                effect.pipe(Effect.ensuring(Queue.offer(ran, undefined))),
+                label,
+              ),
+          },
+        }),
       ),
     );
     yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
@@ -218,14 +236,15 @@ it.effect("keeps the check running when it is pressed again", () =>
       (setting.desc as unknown as DocumentFragment).querySelector(
         '[role="status"]',
       )?.textContent;
-    yield* TestClock.adjust("0 millis");
+    yield* Queue.take(probes);
 
     check.click();
-    yield* TestClock.adjust("0 millis");
+    yield* Queue.take(probes);
     expect(status()).toBe(m.capability_probing());
     check.click();
-    yield* TestClock.adjust("0 millis");
+    yield* Queue.take(ran);
     expect(status()).toBe(m.capability_probing());
+    expect(yield* Queue.size(probes)).toBe(0);
   }),
 );
 

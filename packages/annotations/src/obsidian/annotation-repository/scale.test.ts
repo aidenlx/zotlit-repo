@@ -1,9 +1,8 @@
 import type { RepositoryClient } from "#__fixtures__/annotation-repository.ts";
 import { Duration } from "effect";
 import { TestClock } from "effect/testing";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import {
   annotationPage,
   rootOk,
@@ -109,10 +108,6 @@ function seedAttachments(
   return keys;
 }
 
-async function settled(): Promise<void> {
-  for (let task = 0; task < 5; task += 1) await yieldToMain();
-}
-
 function published(repository: RepositoryClient, keys: readonly string[]) {
   return keys.filter((key) => repository.peek(key) !== null);
 }
@@ -138,8 +133,25 @@ it("lets the lists go as views over many Attachments close", async () => {
 
   acquireRead.mockClear();
   dbEvents.emit("changed");
-  await settled();
+  await reads.databaseChangesHandled(1);
   expect(acquireRead).not.toHaveBeenCalled();
+});
+
+it("reports a database change as handled after it announced the lists it dropped", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { repository, dbEvents, databaseChangesHandled } = await setup(stack);
+  using _view = repository.hold(["RGRPDF24"]);
+  await repository.read("RGRPDF24");
+  const announced: string[] = [];
+  using _listening = {
+    [Symbol.dispose]: repository.listen("annotations-changed", (key) =>
+      announced.push(key),
+    ),
+  };
+
+  dbEvents.emit("changed");
+  await databaseChangesHandled(1);
+  expect(announced).toEqual(["RGRPDF24"]);
 });
 
 it("reads again on a database change only the lists that surfaces hold", async () => {
@@ -152,16 +164,25 @@ it("reads again on a database change only the lists that surfaces hold", async (
   closing[Symbol.dispose]();
 
   acquireRead.mockClear();
-  const announced = nextChange(repository);
+  const announced: string[] = [];
+  using _listening = {
+    [Symbol.dispose]: repository.listen("annotations-changed", (key) =>
+      announced.push(key),
+    ),
+  };
+  const first = nextChange(repository);
   dbEvents.emit("changed");
-  expect(await announced).toEqual([shown]);
-  await vi.waitFor(() => expect(acquireRead).toHaveBeenCalledTimes(1));
+  await first;
+  await repository.read(shown);
+  expect(acquireRead).toHaveBeenCalledTimes(1);
+  expect(announced).toEqual([shown]);
   expect(published(repository, [shown, closed])).toEqual([shown]);
 });
 
 it("lets go at a database change a list read with no hold and not asked for a while", async () => {
   await using stack = new AsyncDisposableStack();
-  const { repository, acquireRead, dbEvents, runtime } = await setup(stack);
+  const { repository, acquireRead, dbEvents, runtime, databaseChangesHandled } =
+    await setup(stack);
   const tick = Duration.millis(1);
 
   await repository.read("RGRPDF24");
@@ -175,15 +196,22 @@ it("lets go at a database change a list read with no hold and not asked for a wh
     TestClock.adjust(Duration.subtract(UNHELD_RETENTION, tick)),
   );
   acquireRead.mockClear();
+  const reread = Promise.withResolvers<void>();
+  const acquire = acquireRead.getMockImplementation()!;
+  acquireRead.mockImplementationOnce(() => {
+    reread.resolve();
+    return acquire();
+  });
   dbEvents.emit("changed");
-  await settled();
+  await databaseChangesHandled(1);
+  await reread.promise;
   expect(acquireRead).toHaveBeenCalledTimes(1);
   expect(repository.peek("RGRPDF24")).not.toBeNull();
 
   await runtime.runPromise(TestClock.adjust(tick));
   acquireRead.mockClear();
   dbEvents.emit("changed");
-  await settled();
+  await databaseChangesHandled(2);
   expect(acquireRead).not.toHaveBeenCalled();
   expect(repository.peek("RGRPDF24")).toBeNull();
 });
