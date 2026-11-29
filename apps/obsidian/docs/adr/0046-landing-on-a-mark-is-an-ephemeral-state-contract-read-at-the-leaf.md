@@ -1,5 +1,5 @@
 ---
-status: superseded in part by ADR-0117
+status: superseded in part by ADR-0084
 ---
 
 # Landing on a Mark is an ephemeral-state contract read at the leaf
@@ -33,7 +33,7 @@ The Anchor rides the subpath rather than a field beside it. Obsidian parses a PD
 
 ## Routing to ZotLit Reader
 
-ADR 0117 replaces the next paragraph: a Zotero attachment opens in ZotLit Reader whatever its link carries.
+ADR 0084 replaces the next paragraph: a Zotero attachment opens in ZotLit Reader whatever its link carries.
 
 `anchor-capture.ts` routes a native PDF `setViewState` call to ZotLit Reader
 when its subpath contains a usable Annotation or Attachment Anchor. The
