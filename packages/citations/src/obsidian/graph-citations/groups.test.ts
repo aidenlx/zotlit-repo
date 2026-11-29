@@ -67,14 +67,10 @@ describe("installGroupsButton", () => {
 
     using _button = installGroupsButton(engine, new GraphNodeColors());
 
-    const containers = [...section.childrenEl.children].map(
-      (el) => el.className,
+    const containers = [...section.childrenEl.children].map((el) =>
+      el.matches(".graph-color-button-container"),
     );
-    expect(containers).toEqual([
-      "graph-color-groups-container",
-      "graph-color-button-container",
-      "graph-color-button-container",
-    ]);
+    expect(containers).toEqual([false, true, true]);
     expect(section.childrenEl.lastElementChild!.textContent).toBe(
       m.graph_citations_add_literature_notes_group(),
     );

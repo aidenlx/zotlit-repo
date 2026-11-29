@@ -12,6 +12,7 @@ import {
 import { loadedTextFileView } from "@zotlit/obsidian-kit/live-text.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -23,15 +24,17 @@ import { layerTemplate, Template } from "#obsidian/template/service.ts";
 export function createTemplateHost(files: Record<string, string> = {}) {
   const host = createObsidianHost(files);
   const storage = new Map<string, unknown>();
-  const app = {
-    ...host.app,
-    loadLocalStorage: (key: string) => storage.get(key) ?? null,
-    saveLocalStorage: (key: string, value: unknown) => storage.set(key, value),
-    fileManager: {
-      trashFile: async (file: { path: string }) =>
-        host.vault.deleteFile(file.path),
-    },
-  } as unknown as App;
+  const hostApp = host.app as unknown as App;
+  const app = stubService<App>("App", {
+    vault: hostApp.vault,
+    metadataCache: hostApp.metadataCache,
+    workspace: hostApp.workspace,
+    loadLocalStorage: (key) => storage.get(key) ?? null,
+    saveLocalStorage: (key, value) => storage.set(key, value),
+    fileManager: stubService<App["fileManager"]>("FileManager", {
+      trashFile: async (file) => host.vault.deleteFile(file.path),
+    }),
+  });
   const plugin = new PluginStub(app, {
     __VERSION__: 11,
     "template.folder": "templates",

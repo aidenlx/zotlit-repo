@@ -5,7 +5,6 @@ import baseConfig, {
   nodeAllowed,
   nodeImportFix,
   datePattern,
-  testBaselineOverrides,
 } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
@@ -28,7 +27,6 @@ export default defineConfig({
       rules: { "zotlit-runtime/no-app-kind-branch": "off" },
     },
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
-    ...testBaselineOverrides("apps/obsidian"),
     {
       files: ["src/obsidian/**"],
       excludeFiles: ["**/*.test.ts"],

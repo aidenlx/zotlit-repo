@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import { getWorkspaceRoot } from "./package-roots.ts";
 
+import scriptsManifest from "#package-manifest" with { type: "json" };
+
 const root = await getWorkspaceRoot(import.meta.dirname);
 
 interface Plan {
@@ -103,9 +105,10 @@ function trackedUnder(path: string): string[] {
 }
 
 function consumerSurface(): Set<string> {
-  const manifest = JSON.parse(
-    readFileSync(join(root, SCRIPTS, "package.json"), "utf8"),
-  ) as { imports: Record<string, string>; exports: Record<string, string> };
+  const manifest: {
+    imports: Record<string, string>;
+    exports: Record<string, string>;
+  } = scriptsManifest;
   const alias = (specifier: string): string | undefined => {
     for (const [key, target] of Object.entries(manifest.imports)) {
       if (key === specifier) return target;
@@ -138,7 +141,6 @@ function consumerSurface(): Set<string> {
     "packages",
     "skills",
     `:!${SCRIPTS}`,
-    ":!packages/config/*-baseline.json",
     ":!*.md",
     ":!*.mdx",
   ]);

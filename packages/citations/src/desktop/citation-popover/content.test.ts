@@ -17,6 +17,7 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   inProcessReadsService,
@@ -397,7 +398,7 @@ describe("CitationPopoverContent under a note-class style", () => {
 
   const serialsOf = (container: HTMLElement): (string | null)[] =>
     blocksOf(container).map(
-      (block) => block.querySelector(".zt-entry-serial")!.textContent,
+      (block) => block.querySelector(`.${themeHook.entrySerial}`)!.textContent,
     );
 
   it("shows the note text the style wrote for the hovered citation", async () => {
@@ -475,7 +476,7 @@ describe("CitationPopoverContent under a note-class style", () => {
     );
 
     expect(
-      [...container.querySelectorAll(".zt-entry-serial")].map(
+      [...container.querySelectorAll(`.${themeHook.entrySerial}`)].map(
         (label) => label.textContent,
       ),
     ).toEqual(["1", "2"]);

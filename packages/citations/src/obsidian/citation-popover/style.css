@@ -9,7 +9,7 @@
   width: fit-content;
 }
 
-:where(.zt-citation-popover-below .zt-citation-popover-block) {
+:where([data-citation-popover-placement="below"] .zt-citation-popover-block) {
   flex-direction: column-reverse;
 }
 

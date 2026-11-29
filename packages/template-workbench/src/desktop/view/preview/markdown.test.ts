@@ -78,7 +78,7 @@ it.each([
   },
 );
 
-it("keeps managed Markdown free of extra borders and unloads children when replaced or closed", async () => {
+it("gives managed Markdown to the renderer whole and unloads children when replaced or closed", async () => {
   const unloaded = vi.fn();
   const calls: string[] = [];
   let rendered = Promise.withResolvers<void>();
@@ -121,12 +121,8 @@ it("keeps managed Markdown free of extra borders and unloads children when repla
   await act(() => rendered.promise);
   expect(container.textContent).toBe("OutsideManaged textAfter");
   expect(container.querySelector("[data-zotlit-preview-pending]")).toBeNull();
-  expect(
-    [...container.querySelectorAll("p")].map((element) => element.className),
-  ).toEqual(["", "", ""]);
   expect(calls[0]).toBe(source);
   expect(container.textContent).toBe("OutsideManaged textAfter");
-  expect(container.querySelector("p")?.className).toBe("");
   const firstChildren = calls.length;
   rendered = Promise.withResolvers<void>();
   await act(async () => {
@@ -262,10 +258,7 @@ it("opens the Properties block when the Properties tab asks, and leaves the togg
     });
   const heading = () =>
     container.querySelector<HTMLElement>(".metadata-properties-heading")!;
-  const collapsed = () =>
-    container
-      .querySelector(".metadata-container")
-      ?.classList.contains("is-collapsed");
+  const collapsed = () => heading().getAttribute("aria-expanded") === "false";
   await act(async () => render(sheet(false), container));
   await act(async () => heading().click());
   expect(collapsed()).toBe(true);

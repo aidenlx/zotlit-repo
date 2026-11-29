@@ -196,7 +196,7 @@ function Toolbar({
       <SidebarToolbar.Actions className="zt:w-full zt:@3xs:w-auto zt:@3xs:flex-1 zt:@3xs:justify-start">
         <IconButton
           icon="list"
-          active={allCollapsed}
+          pressed={allCollapsed}
           data-cited-by-collapse-results
           {...tooltipAttrs(m.cited_by_collapse_results())}
           onClick={() =>
@@ -205,7 +205,7 @@ function Toolbar({
         />
         <IconButton
           icon="move-vertical"
-          active={moreContext}
+          pressed={moreContext}
           data-cited-by-show-more-context
           {...tooltipAttrs(m.cited_by_show_more_context())}
           onClick={() =>
@@ -229,7 +229,7 @@ function Toolbar({
         />
         <IconButton
           icon="search"
-          active={searchVisible}
+          pressed={searchVisible}
           data-cited-by-show-search
           {...tooltipAttrs(m.cited_by_show_search_filter())}
           onClick={() => setLayout(toggleSearch)}

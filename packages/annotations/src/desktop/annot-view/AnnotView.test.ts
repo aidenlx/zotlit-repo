@@ -161,7 +161,7 @@ describe("the card list", () => {
     );
     expect(label?.textContent).toBe(m.annot_view_name());
     expect(grid.hasAttribute("aria-label")).toBe(false);
-    const cards = [...grid.querySelectorAll(".zt-annot-card")];
+    const cards = [...grid.querySelectorAll("[data-zotero-annotation-key]")];
     expect(cards.map((card) => card.getAttribute("role"))).toEqual(
       KEYS.map(() => "row"),
     );

@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { testBaselineOverrides } from "@zotlit/config/oxlint";
+import baseConfig from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -24,6 +24,5 @@ export default defineConfig({
       files: ["src/obsidian/lifecycle.ts"],
       rules: { "zotlit-obsidian/no-global-timer": "off" },
     },
-    ...testBaselineOverrides("packages/plugin-shell"),
   ],
 });

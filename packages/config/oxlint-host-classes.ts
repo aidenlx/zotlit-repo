@@ -16,6 +16,7 @@ export const obsidianHostClasses = [
   "popover",
   "hover-popover",
   "graph-color-button-container",
+  "interactive-child",
 ];
 
 export function isObsidianClass(name: string): boolean {
@@ -31,6 +32,8 @@ export const wordClasses = new Set(["dropdown", "slider"]);
 
 export const widgetPrefixes = ["bases-", "metadata-", "multi-select-"];
 
+const ICON_PREFIX = "lucide-";
+
 const CODEMIRROR_PREFIX = "cm-";
 
 export function isHostClass(name: string): boolean {
@@ -39,6 +42,7 @@ export function isHostClass(name: string): boolean {
     isObsidianClass(name) ||
     wordClasses.has(name) ||
     widgetPrefixes.some((prefix) => name.startsWith(prefix)) ||
-    name.startsWith(CODEMIRROR_PREFIX)
+    name.startsWith(CODEMIRROR_PREFIX) ||
+    name.startsWith(ICON_PREFIX)
   );
 }

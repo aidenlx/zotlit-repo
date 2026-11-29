@@ -780,9 +780,9 @@ describe("CitedBy", () => {
 
     expect(openLinkText).toHaveBeenCalledWith("Notes/draft.md", "", "tab");
     expect(container.querySelector("[data-occurrence]")).not.toBeNull();
-    expect(container.querySelector("[data-source] svg")?.classList).toContain(
-      "lucide-arrow-up-right",
-    );
+    expect(
+      container.querySelector("[data-source] svg.lucide-arrow-up-right"),
+    ).not.toBeNull();
   });
 
   it("reveals the new modifier-click leaf when the source was already open", async () => {
@@ -1012,19 +1012,20 @@ describe("CitedBy", () => {
         (source) => source.getAttribute("aria-expanded"),
       );
     expect(expanded()).toEqual(["true", "true"]);
-    expect(toggle.classList).not.toContain("is-active");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
     expect(
-      container.querySelector("[data-cited-by-collapse-results] svg")
-        ?.classList,
-    ).toContain("lucide-list");
+      container.querySelector(
+        "[data-cited-by-collapse-results] svg.lucide-list",
+      ),
+    ).not.toBeNull();
 
     await act(() => toggle.click());
     expect(expanded()).toEqual(["false", "false"]);
-    expect(toggle.classList).toContain("is-active");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
 
     await act(() => toggle.click());
     expect(expanded()).toEqual(["true", "true"]);
-    expect(toggle.classList).not.toContain("is-active");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("activates the toolbar toggle from the keyboard", async () => {
@@ -1263,11 +1264,12 @@ describe("CitedBy", () => {
     const toggle = container.querySelector(
       "[data-cited-by-show-more-context]",
     ) as HTMLElement;
-    expect(toggle.classList).not.toContain("is-active");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
     expect(
-      container.querySelector("[data-cited-by-show-more-context] svg")
-        ?.classList,
-    ).toContain("lucide-move-vertical");
+      container.querySelector(
+        "[data-cited-by-show-more-context] svg.lucide-move-vertical",
+      ),
+    ).not.toBeNull();
 
     await act(() => {
       toggle.dispatchEvent(
@@ -1277,8 +1279,10 @@ describe("CitedBy", () => {
 
     expect(registry.get(model.layout).moreContext).toBe(true);
     expect(
-      container.querySelector("[data-cited-by-show-more-context]")?.classList,
-    ).toContain("is-active");
+      container
+        .querySelector("[data-cited-by-show-more-context]")
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 
   it("keeps the search field out of view until the toolbar action opens it", async () => {
@@ -1287,10 +1291,10 @@ describe("CitedBy", () => {
     const action = container.querySelector(
       "[data-cited-by-show-search]",
     ) as HTMLElement;
-    expect(action.classList).not.toContain("is-active");
+    expect(action.getAttribute("aria-pressed")).toBe("false");
     expect(
-      container.querySelector("[data-cited-by-show-search] svg")?.classList,
-    ).toContain("lucide-search");
+      container.querySelector("[data-cited-by-show-search] svg.lucide-search"),
+    ).not.toBeNull();
 
     await act(() => {
       action.dispatchEvent(
@@ -1304,8 +1308,10 @@ describe("CitedBy", () => {
     expect(input).not.toBeNull();
     expect(document.activeElement).toBe(input);
     expect(
-      container.querySelector("[data-cited-by-show-search]")?.classList,
-    ).toContain("is-active");
+      container
+        .querySelector("[data-cited-by-show-search]")
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 
   it("clears the query and restores every result when the search closes", async () => {
@@ -1442,9 +1448,7 @@ describe("CitedBy", () => {
     const { container } = await render({});
     const action = container.querySelector("[data-cited-by-sort]");
     expect(action?.getAttribute("aria-label")).toBe("Change sort order");
-    expect(action?.querySelector("svg")?.classList).toContain(
-      "lucide-sort-asc",
-    );
+    expect(action?.querySelector("svg.lucide-sort-asc")).not.toBeNull();
 
     const menu = await openSortMenu(container);
     expect(menu.items.map((item) => item.title)).toEqual([

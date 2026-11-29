@@ -3,7 +3,6 @@ import { defineConfig } from "oxlint";
 import baseConfig, {
   datePattern,
   itemQuerySchemaPaths,
-  testBaselineOverrides,
 } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
@@ -59,6 +58,5 @@ export default defineConfig({
       files: ["src/disposables.ts"],
       rules: { "zotlit-obsidian/no-global-timer": "off" },
     },
-    ...testBaselineOverrides("packages/obsidian-kit"),
   ],
 });

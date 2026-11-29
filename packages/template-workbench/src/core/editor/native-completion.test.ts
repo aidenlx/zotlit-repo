@@ -14,7 +14,7 @@ it("writes a code span of a row's description as code", () => {
     { label: "isType" },
     ...([undefined, undefined] as unknown as [never, never]),
   ) as HTMLElement;
-  expect(cell.className).toBe("suggestion-note");
+  expect(cell.matches(".suggestion-note")).toBe(true);
   expect(cell.textContent).toBe(
     "Whether the value has the named value type; any names every type.",
   );

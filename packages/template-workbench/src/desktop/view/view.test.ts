@@ -37,6 +37,7 @@ import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
@@ -84,6 +85,9 @@ import { fieldForm } from "#obsidian/workbench-ui/index.tsx";
 
 const menuEntries = (menu: Menu | null): MenuItem[] =>
   (menu?.items ?? []).flatMap((item) => [item, ...menuEntries(item.submenu)]);
+
+const tokens = (scope: Element, selector: string) =>
+  [...scope.querySelectorAll(selector)].map((node) => node.textContent);
 
 const insertNode = (view: TemplateWorkbenchView, node: DisplayNode) =>
   view.insertField(fieldForm(node, view.fieldInsertion()).snippet);
@@ -913,13 +917,17 @@ describe("TemplateWorkbenchView", () => {
     await act(() => {
       expect(forceParsing(editor, editor.state.doc.length, 1_000)).toBe(true);
     });
-    const tokens = (hook: string) =>
-      [...view.contentEl.querySelectorAll(`.${hook}`)].map(
-        (node) => node.textContent,
-      );
-    expect(tokens("zt-template-markdown-marker")).toEqual(["#", ">", "-"]);
-    expect(tokens("zt-template-markdown-list-marker")).toEqual(["-"]);
-    expect(tokens("zt-template-property")).toEqual(["title", "title", "title"]);
+    expect(
+      tokens(view.contentEl, `.${themeHook.templateMarkdownMarker}`),
+    ).toEqual(["#", ">", "-"]);
+    expect(
+      tokens(view.contentEl, `.${themeHook.templateMarkdownListMarker}`),
+    ).toEqual(["-"]);
+    expect(tokens(view.contentEl, `.${themeHook.templateProperty}`)).toEqual([
+      "title",
+      "title",
+      "title",
+    ]);
   });
 
   it.each(["liquid", "eta"])(
@@ -937,29 +945,28 @@ describe("TemplateWorkbenchView", () => {
       );
       cleanup.defer(() => act(async () => view.close()));
       await act(async () => view.open());
-      const tokens = (hook: string) =>
-        [
-          ...(
-            view.contentEl.querySelector(
-              '[data-workbench-mode="source"]:not([hidden]), [role="tabpanel"]:not([hidden])',
-            ) ?? view.contentEl
-          ).querySelectorAll(`.${hook}`),
-        ].map((node) => node.textContent);
+      const shown = () =>
+        view.contentEl.querySelector(
+          '[data-workbench-mode="source"]:not([hidden]), [role="tabpanel"]:not([hidden])',
+        ) ?? view.contentEl;
       for (const tab of ["annotation", "name"] as const) {
         await act(async () => view.change.setTab(tab));
-        expect(tokens("zt-template-delimiter")).toEqual(
+        expect(tokens(shown(), `.${themeHook.templateDelimiter}`)).toEqual(
           engine === "eta" ? ["<%=", "%>"] : ["{{", "}}"],
         );
       }
       await act(async () => view.change.setAdvanced(true));
-      expect(tokens("zt-template-frontmatter")).toContain("id: paper");
-      expect(tokens("zt-template-yaml-key")).toEqual([]);
-      expect(tokens("zt-template-delimiter")).toEqual(
+      expect(tokens(shown(), `.${themeHook.templateFrontmatter}`)).toContain(
+        "id: paper",
+      );
+      expect(tokens(shown(), `.${themeHook.templateDelimiter}`)).toEqual(
         engine === "eta"
           ? ["<%=", "%>", "<%=", "%>"]
           : ["{{", "}}", "{{", "}}"],
       );
-      expect(tokens("zt-template-markdown-marker")).toEqual(["#"]);
+      expect(tokens(shown(), `.${themeHook.templateMarkdownMarker}`)).toEqual([
+        "#",
+      ]);
     },
   );
 
@@ -1120,13 +1127,12 @@ An annotation.
     cleanup.defer(() => act(async () => view.close()));
     await act(async () => view.open());
     await act(async () => view.change.setAdvanced(true));
+    expect(tokens(view.contentEl, `.${themeHook.templateDelimiter}`)).toEqual([
+      "{{",
+      "}}",
+    ]);
     expect(
-      [...view.contentEl.querySelectorAll(".zt-template-delimiter")].map(
-        (node) => node.textContent,
-      ),
-    ).toEqual(["{{", "}}"]);
-    expect(
-      view.contentEl.querySelector(".zt-template-filter")?.textContent,
+      view.contentEl.querySelector(`.${themeHook.templateFilter}`)?.textContent,
     ).toBe("downcase");
   });
 
@@ -1142,12 +1148,13 @@ An annotation.
     );
     cleanup.defer(() => act(async () => view.close()));
     await act(async () => view.open());
-    const tokens = (hook: string) =>
-      [...view.contentEl.querySelectorAll(`.${hook}`)].map(
-        (node) => node.textContent,
-      );
-    expect(tokens("zt-template-delimiter")).toEqual(["<%=", "%>"]);
-    expect(tokens("zt-template-property")).toEqual([]);
+    expect(tokens(view.contentEl, `.${themeHook.templateDelimiter}`)).toEqual([
+      "<%=",
+      "%>",
+    ]);
+    expect(tokens(view.contentEl, `.${themeHook.templateProperty}`)).toEqual(
+      [],
+    );
   });
 
   it("updates the CodeMirror root after a native window move and keeps its document history", async () => {
@@ -3924,7 +3931,11 @@ describe("the Fields panel of the Template Workbench View", () => {
       (element) => element.getAttribute("aria-label") === title,
     )!;
   const fields = (_view: TemplateWorkbenchView) =>
-    document.querySelector<HTMLElement>('.zt-pinned-popover [role="dialog"]');
+    [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(
+      (dialog) =>
+        document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")
+          ?.textContent === m.workbench_view_fields(),
+    ) ?? null;
   const openFields = (view: TemplateWorkbenchView) =>
     view.registry.set(view.workbench.fieldsPanel, "open");
   const openView = async (view: ReturnType<typeof setup>["view"]) => {

@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CitationHoverPopover, PLACEMENT_CLASS } from "./popover.ts";
+import { CitationHoverPopover } from "./popover.ts";
 
 const opened: CitationHoverPopover[] = [];
 
@@ -42,10 +42,6 @@ describe("CitationHoverPopover", () => {
 
     const mount = shown.hoverEl.children;
     expect(mount).toHaveLength(1);
-    expect([...mount[0]!.classList]).toEqual([
-      "zt-root",
-      "zt-citation-popover-content",
-    ]);
     expect(mount[0]!.textContent).toBe("Doe (2024)");
   });
 
@@ -54,14 +50,12 @@ describe("CitationHoverPopover", () => {
 
     shown.hoverEl.style.bottom = "40px";
     shown.position();
-    expect(shown.hoverEl.classList.contains(PLACEMENT_CLASS.above)).toBe(true);
-    expect(shown.hoverEl.classList.contains(PLACEMENT_CLASS.below)).toBe(false);
+    expect(shown.hoverEl.dataset.citationPopoverPlacement).toBe("above");
 
     shown.hoverEl.style.bottom = "";
     shown.hoverEl.style.top = "40px";
     shown.position();
-    expect(shown.hoverEl.classList.contains(PLACEMENT_CLASS.above)).toBe(false);
-    expect(shown.hoverEl.classList.contains(PLACEMENT_CLASS.below)).toBe(true);
+    expect(shown.hoverEl.dataset.citationPopoverPlacement).toBe("below");
   });
 
   it("tears its content down with the popover", async () => {

@@ -1,6 +1,7 @@
 import type { RuleTester } from "oxlint/plugins-dev";
 
 import { resolveSource } from "./oxlint-ast.ts";
+import { isBoundaryAdapter } from "./oxlint-boundary-adapters.ts";
 import { isHostClass } from "./oxlint-host-classes.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
@@ -386,7 +387,7 @@ const rootHelpers = new Set(["getWorkspaceRoot", "getPackageRoot"]);
 const ROOT_HELPER_MODULE = "/scripts/lib/package-roots.ts";
 const RAW_QUERY = "?raw";
 const shippedInput =
-  /\/packages\/templates\/defaults\/[^/]+\.(?:eta|liquid)$|\.css$/;
+  /\/packages\/templates\/defaults\/[^/]+\.(?:eta|liquid)$|\/assets\/logo\/[^/]+\.svg$|\.css$/;
 const rootedElsewhere = /^(?:[/\\]|[a-z][a-z\d+.-]*:)/i;
 
 function resolvesModule(callee: CallNode["callee"]): boolean {
@@ -419,12 +420,12 @@ export const noSourceText: Rule = {
     type: "problem",
     docs: {
       description:
-        "Rejects a test that reads a repository source file as text: a read by a path that starts in the repository, and a ?raw import of a file other than a shipped default template or a stylesheet.",
+        "Rejects a test that reads a repository source file as text: a read by a path that starts in the repository, and a ?raw import of a file other than a shipped asset: a default template, a brand SVG or a stylesheet.",
     },
     schema: [],
     messages: {
       sourceText:
-        "Test the behavior a file produces, or enforce its static rules with lint or types; use fixtures for test data, or a ?raw import of a shipped default template or stylesheet (policies/testing-strategy.md).",
+        "Test the behavior a file produces, or enforce its static rules with lint or types; use fixtures for test data, or a ?raw import of a shipped asset: a default template, a brand SVG or a stylesheet (policies/testing-strategy.md).",
     },
   },
   create(context) {
@@ -594,12 +595,12 @@ export const noInternalMock: Rule = {
     type: "problem",
     docs: {
       description:
-        "Run repository modules for real; mock only outer boundaries.",
+        "Rejects a vi.mock or vi.doMock of a repository module other than a boundary adapter listed in oxlint-boundary-adapters.ts.",
     },
     schema: [],
     messages: {
       internalMock:
-        "Run repository modules for real; mock process, network and OS boundaries and assert outputs and effects (policies/testing-strategy.md).",
+        "Run repository modules for real; mock process, network and OS boundaries and assert outputs and effects. A module that holds only a boundary call joins packages/config/oxlint-boundary-adapters.ts (policies/testing-strategy.md).",
     },
   },
   create(context) {
@@ -627,9 +628,10 @@ export const noInternalMock: Rule = {
         if (
           parts.some(
             (part) =>
-              part.startsWith(".") ||
-              part.startsWith("#") ||
-              part.startsWith("@zotlit/"),
+              (part.startsWith(".") ||
+                part.startsWith("#") ||
+                part.startsWith("@zotlit/")) &&
+              !isBoundaryAdapter(resolveSource(part, context.filename)),
           )
         )
           context.report({ node, messageId: "internalMock" });

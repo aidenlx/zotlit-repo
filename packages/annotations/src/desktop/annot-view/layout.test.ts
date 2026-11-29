@@ -24,6 +24,7 @@ import {
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 
 import type {
   AnnotationsLayoutDeps,
@@ -276,7 +277,7 @@ async function press(
 it("gives each card the Editing Capability of its own Attachment", async () => {
   const { el } = await mountLayout();
   const commentField = (key: string) =>
-    card(el, key).querySelector(".zt-annot-comment-field");
+    card(el, key).querySelector(`.${themeHook.annotCommentField}`);
 
   await click(card(el, ALPHA.key));
   expect(commentField(ALPHA.key)?.hasAttribute("data-blocked")).toBe(false);
@@ -399,7 +400,7 @@ it("reads again only the Attachment whose list changed, and keeps the others", a
   });
 
   expect(repo.api.read.mock.calls).toEqual([["PDFBBBBB"]]);
-  const keys = [...el.querySelectorAll(".zt-annot-card")].map((node) =>
+  const keys = [...el.querySelectorAll('[role="row"]')].map((node) =>
     node.getAttribute("data-zotero-annotation-key"),
   );
   expect(keys).toEqual([ALPHA.key, BETA.key, GAMMA.key]);
@@ -421,7 +422,7 @@ it("follows a capability change for each Attachment it shows", async () => {
   await click(card(el, BETA.key));
   expect(
     card(el, BETA.key)
-      .querySelector(".zt-annot-comment-field")
+      .querySelector(`.${themeHook.annotCommentField}`)
       ?.hasAttribute("data-blocked"),
   ).toBe(false);
 });

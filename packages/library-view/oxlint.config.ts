@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { testBaselineOverrides } from "@zotlit/config/oxlint";
+import baseConfig from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -22,6 +22,5 @@ export default defineConfig({
       testImports: pluginTestImports,
       services: SERVICES,
     }),
-    ...testBaselineOverrides("packages/library-view"),
   ],
 });

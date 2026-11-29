@@ -1,5 +1,6 @@
 import { fumadocsMdx } from "fumadocs-mdx/vite";
 import {
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
@@ -44,16 +45,13 @@ test("native collections load and watch content without generated entry files", 
   }
   const optionsPath = join(root, "options.ts");
   const options = `import * as v from "valibot";
-import { docsSchema } from ${JSON.stringify(join(packageRoot, "content.config.ts"))};
+import { docsSchema as shippedDocsSchema } from ${JSON.stringify(join(packageRoot, "content.config.ts"))};
 export * from ${JSON.stringify(join(packageRoot, "content.config.ts"))};
-export const fixtureSchema = v.object({ ...docsSchema.entries, description: v.optional(v.string(), "Original description") });
+export const docsSchema = v.object({ ...shippedDocsSchema.entries, description: v.optional(v.string(), "Original description") });
 `;
   await writeFile(optionsPath, options);
   const modulePath = join(root, "collections.ts");
-  const declarations = (
-    await readFile(join(import.meta.dirname, "collections.ts"), "utf8")
-  ).replace(".docsSchema", ".fixtureSchema");
-  await writeFile(modulePath, declarations);
+  await copyFile(join(import.meta.dirname, "collections.ts"), modulePath);
   await writeFile(join(root, "source.config.ts"), "export default {};\n");
   const pagePath = join(root, "content/docs/index.mdx");
   await writeFile(
@@ -144,13 +142,6 @@ export const fixtureSchema = v.object({ ...docsSchema.entries, description: v.op
       timeout: 5000,
     })
     .toBeUndefined();
-  await writeFile(modulePath, declarations.replace("**/[^_]*.mdx", "**/*.mdx"));
-  server.watcher.emit("change", modulePath);
-  await expect
-    .poll(async () => (await load()).docs.getPage("_partial.mdx")?.title, {
-      timeout: 5000,
-    })
-    .toBe("Partial");
   await writeFile(
     optionsPath,
     options.replace("Original description", "Updated description"),
@@ -180,4 +171,24 @@ export const fixtureSchema = v.object({ ...docsSchema.entries, description: v.op
       { timeout: 5000 },
     )
     .toContain("Configured suffix");
+  await writeFile(
+    modulePath,
+    `import { defineDocs } from "fumadocs-mdx/macro";
+export const docs = defineDocs({
+  dir: "content/docs",
+  docs: {
+    async: true,
+    files: ["**/*.mdx"],
+    schema: (await import("#content-config")).docsSchema,
+  },
+  meta: { schema: (await import("#content-config")).metaSchema },
+});
+`,
+  );
+  server.watcher.emit("change", modulePath);
+  await expect
+    .poll(async () => (await load()).docs.getPage("_partial.mdx")?.title, {
+      timeout: 5000,
+    })
+    .toBe("Partial");
 });

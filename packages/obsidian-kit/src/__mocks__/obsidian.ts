@@ -784,6 +784,8 @@ export function hideSuggestChooser(hidden: boolean): void {
 }
 
 export abstract class AbstractInputSuggest<T> {
+  static instances: AbstractInputSuggest<unknown>[] = [];
+
   limit = 100;
   readonly app: App;
   readonly scope = new Scope();
@@ -801,6 +803,7 @@ export abstract class AbstractInputSuggest<T> {
   constructor(app: App, input: HTMLInputElement | HTMLDivElement) {
     this.app = app;
     this.#input = input;
+    AbstractInputSuggest.instances.push(this);
     this.suggestEl = document.createElement("div");
     this.suggestEl.className = "suggestion-container";
     const items = () => [

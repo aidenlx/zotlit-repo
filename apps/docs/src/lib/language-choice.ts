@@ -4,12 +4,22 @@ export const CHINESE_READER_ATTR = "data-chinese-reader";
 
 export const chineseReaderScript = `try{var c;try{c=localStorage.getItem(${JSON.stringify(LANGUAGE_CHOICE_KEY)})}catch(e){}var l=(navigator.languages&&navigator.languages[0])||navigator.language||"";if(c!=="en"&&/^zh(-|$)/i.test(l))document.documentElement.setAttribute(${JSON.stringify(CHINESE_READER_ATTR)},"")}catch(e){}`;
 
-export function rememberLanguageChoice(locale: string) {
+export interface LanguageChoicePage {
+  readonly localStorage: { setItem(key: string, value: string): void };
+  readonly document: {
+    readonly documentElement: { removeAttribute(name: string): void };
+  };
+}
+
+export function rememberLanguageChoice(
+  locale: string,
+  page: LanguageChoicePage = globalThis,
+) {
   try {
-    localStorage.setItem(LANGUAGE_CHOICE_KEY, locale);
+    page.localStorage.setItem(LANGUAGE_CHOICE_KEY, locale);
   } catch {
     // Storage can be blocked (private mode, site data off); the suggestion then returns next visit.
   }
   if (locale === "en")
-    document.documentElement.removeAttribute(CHINESE_READER_ATTR);
+    page.document.documentElement.removeAttribute(CHINESE_READER_ATTR);
 }

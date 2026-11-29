@@ -39,7 +39,9 @@ export function pointerDrag({
     // A pointer the browser does not track, as a test sends, has no capture.
   }
   handle.classList.add("is-active");
+  handle.dataset.dragging = "";
   doc.body.classList.add(cursor);
+  doc.body.dataset.ztDragging = "";
   const scope = new Scope(app.scope);
   scope.register([], "Escape", () => {
     controller.abort();
@@ -52,7 +54,9 @@ export function pointerDrag({
       app.keymap.popScope(scope);
       win.cancelAnimationFrame(frame);
       handle.classList.remove("is-active");
+      delete handle.dataset.dragging;
       doc.body.classList.remove(cursor);
+      delete doc.body.dataset.ztDragging;
       if (handle.hasPointerCapture?.(pointerId))
         handle.releasePointerCapture(pointerId);
       end();

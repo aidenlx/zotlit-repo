@@ -15,6 +15,7 @@ import * as confirmation from "@zotlit/obsidian-kit/confirm.ts";
 import type { RangeAdjustment, SelectedText } from "@zotlit/pdf-structure";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
@@ -931,7 +932,8 @@ it("keeps the comment's Write Conflict through a later conflict on the Quoted Te
   await h.repository.submitTextField("comment", "WRDS2222");
   h.selection.select("WRDS2222");
   const popup = h.popup() as unknown as { hoverEl: HTMLElement };
-  const conflict = () => popup.hoverEl.querySelector(".zt-annot-conflict");
+  const conflict = () =>
+    popup.hoverEl.querySelector(`.${themeHook.annotConflict}`);
   expect(conflict()).not.toBeNull();
 
   h.zotero.changeInZotero("WRDS2222", { text: "theirs" });

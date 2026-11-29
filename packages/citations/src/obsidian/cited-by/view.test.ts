@@ -70,7 +70,6 @@ describe("CitedByView", () => {
     const harness = await makeHarness();
     view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
     expect(view.getIcon()).toBe("file-input");
-    expect(view.contentEl.classList).toContain("zt-cited-by-view");
     document.body.append(view.contentEl);
     await act(() => view!.open());
     const selfCited = (path: string): CitedBySnapshot => ({
@@ -154,9 +153,10 @@ describe("CitedByView", () => {
       ).value,
     ).toBe("cites");
     expect(
-      view.contentEl.querySelector("[data-cited-by-show-more-context]")
-        ?.classList,
-    ).toContain("is-active");
+      view.contentEl
+        .querySelector("[data-cited-by-show-more-context]")
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
     expect(sourceLabels(view.contentEl)).toEqual(["beta", "alpha"]);
     expect(view.contentEl.querySelectorAll("[data-occurrence]")).toHaveLength(
       2,

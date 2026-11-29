@@ -10,17 +10,13 @@ import "./style.css";
 
 const WAIT_TIME = 300;
 
-export const PLACEMENT_CLASS = {
-  above: "zt-citation-popover-above",
-  below: "zt-citation-popover-below",
-} as const;
-
 export class CitationHoverPopover extends SingletonHoverPopover {
   #root: Root | null;
 
   constructor(parent: HoverParent, targetEl: HTMLElement) {
     super(parent, targetEl, WAIT_TIME);
     this.hoverEl.classList.add("zt-citation-popover");
+    this.hoverEl.dataset.citationPopover = "";
     const mount = this.hoverEl.createDiv();
     mount.classList.add("zt-root", "zt-citation-popover-content");
     this.#root = createRoot(mount);
@@ -47,8 +43,9 @@ export class CitationHoverPopover extends SingletonHoverPopover {
 
   override position(): void {
     super.position();
-    const { style } = this.hoverEl;
-    this.hoverEl.classList.toggle(PLACEMENT_CLASS.above, style.bottom !== "");
-    this.hoverEl.classList.toggle(PLACEMENT_CLASS.below, style.top !== "");
+    const { style, dataset } = this.hoverEl;
+    if (style.top !== "") dataset.citationPopoverPlacement = "below";
+    else if (style.bottom !== "") dataset.citationPopoverPlacement = "above";
+    else delete dataset.citationPopoverPlacement;
   }
 }

@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import { baseImports, testBaselineOverrides } from "@zotlit/config/oxlint";
+import { baseImports } from "@zotlit/config/oxlint";
 import baseConfig, { nodeAllowed } from "@zotlit/config/oxlint";
 
 const buildFiles = [
@@ -35,7 +35,6 @@ export default defineConfig({
         ],
       },
     },
-    ...testBaselineOverrides("packages/obsidian-i18n"),
   ],
   extends: [baseConfig],
 });

@@ -1,9 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, {
-  nodeGlobals,
-  testBaselineOverrides,
-} from "@zotlit/config/oxlint";
+import baseConfig, { nodeGlobals } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -37,6 +34,5 @@ export default defineConfig({
       files: ["src/obsidian/setting-tab/effect-tab.ts"],
       rules: { "zotlit-services/scoped-runner": "off" },
     },
-    ...testBaselineOverrides("packages/plugin-services"),
   ],
 });

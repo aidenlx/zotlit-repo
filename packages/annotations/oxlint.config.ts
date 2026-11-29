@@ -1,7 +1,7 @@
 import type { OxlintOverride } from "oxlint";
 import { defineConfig } from "oxlint";
 
-import baseConfig, { testBaselineOverrides } from "@zotlit/config/oxlint";
+import baseConfig from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -99,6 +99,5 @@ export default defineConfig({
       "src/obsidian/excerpt-image/store.browser-test.ts",
       runtimeImports,
     ),
-    ...testBaselineOverrides("packages/annotations"),
   ],
 });

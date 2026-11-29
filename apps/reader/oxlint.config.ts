@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { testBaselineOverrides } from "@zotlit/config/oxlint";
+import baseConfig from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -17,7 +17,6 @@ export default defineConfig({
   rules: pluginCodeRules(readerImports),
   overrides: [
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
-    ...testBaselineOverrides("apps/reader"),
     {
       files: ["vite.config.ts"],
       rules: {

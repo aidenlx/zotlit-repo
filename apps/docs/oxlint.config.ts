@@ -5,7 +5,6 @@ import baseConfig, {
   datePattern,
   itemQuerySchemaPaths,
   parentImportPattern,
-  testBaselineOverrides,
 } from "@zotlit/config/oxlint";
 import { shadcnLintPlugin } from "@zotlit/config/oxlint-plugin-code";
 
@@ -96,7 +95,6 @@ export default defineConfig({
       ],
       rules: { "shadcn/no-inline-styles": "off" },
     },
-    ...testBaselineOverrides("apps/docs"),
     {
       files: ["src/**"],
       rules: { "typescript/only-throw-error": "off" },

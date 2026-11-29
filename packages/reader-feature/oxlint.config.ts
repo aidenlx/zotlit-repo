@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { testBaselineOverrides } from "@zotlit/config/oxlint";
+import baseConfig from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -15,8 +15,5 @@ export default defineConfig({
   settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(readerImports),
-  overrides: [
-    ...pluginCodeOverrides({ testImports: pluginTestImports }),
-    ...testBaselineOverrides("packages/reader-feature"),
-  ],
+  overrides: [...pluginCodeOverrides({ testImports: pluginTestImports })],
 });

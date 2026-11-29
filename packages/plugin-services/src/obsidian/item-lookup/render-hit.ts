@@ -34,6 +34,7 @@ export function appendInlineFlair(
       "zt-suggestion-flair-inline zt:@lg:hidden zt:inline zt:whitespace-nowrap zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:text-xs zt:text-faint",
       cls,
     ),
+    attr: { "data-hit-flair": "inline" },
     text: label,
   });
 }
@@ -47,6 +48,7 @@ export function appendTrailingFlair(el: HTMLElement, label: string): void {
     cls: cx(
       "zt-suggestion-flair-text zt:block zt:truncate zt:text-xs zt:leading-tight zt:max-w-[calc(var(--zt-citation-library-max-chars)*1ch)]",
     ),
+    attr: { "data-hit-flair": "trailing" },
     text: label,
   });
 }

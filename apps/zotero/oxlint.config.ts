@@ -1,6 +1,5 @@
 import { defineConfig } from "oxlint";
 
-import { testBaselineOverrides } from "@zotlit/config/oxlint";
 import baseConfig, { nodeGlobalNames } from "@zotlit/config/oxlint";
 
 const companionNodeFix =
@@ -29,7 +28,6 @@ export default defineConfig({
     ],
   },
   overrides: [
-    ...testBaselineOverrides("apps/zotero"),
     {
       files: ["src/**"],
       rules: {

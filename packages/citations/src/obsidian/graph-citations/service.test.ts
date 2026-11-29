@@ -1725,7 +1725,9 @@ describe("GraphCitations hovers", () => {
         expect(fixture.citationPopover.showWork).not.toHaveBeenCalled();
         expect(engine.nativeHovers).toEqual([]);
         expect(
-          engine.renderer.containerEl.querySelector(".zt-graph-hover-anchor"),
+          engine.renderer.containerEl.querySelector(
+            "[data-graph-hover-anchor]",
+          ),
         ).toBeNull();
 
         engine.renderer.onNodeHover(
@@ -1777,6 +1779,11 @@ describe("GraphCitations hovers", () => {
         expect(request).not.toHaveProperty("sourcePath");
         const anchor = request.targetEl as HTMLElement;
         expect(anchor.parentElement).toBe(engine.renderer.containerEl);
+        expect(
+          engine.renderer.containerEl.querySelector(
+            "[data-graph-hover-anchor]",
+          ),
+        ).toBe(anchor);
         expect([anchor.style.left, anchor.style.top]).toEqual(["24px", "46px"]);
         expect(engine.nativeHovers).toEqual([]);
       }),

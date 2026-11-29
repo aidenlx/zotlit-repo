@@ -403,9 +403,8 @@ describe("template hover", () => {
     expect(parent.hoverPopover).toBeNull();
     vi.advanceTimersByTime(300);
     const popover = parent.hoverPopover!;
-    expect(popover.hoverEl.className).toBe("popover hover-popover");
+    expect(popover.hoverEl.matches(".popover.hover-popover")).toBe(true);
     const card = popover.hoverEl.querySelector(`.${themeHook.templateHover}`)!;
-    expect(card.classList.contains("zt-root")).toBe(true);
     expect(card.querySelector("strong")!.textContent).toBe("zt.title");
     expect(card.querySelector("span")!.textContent).toBe("string | null");
     expect(card.querySelector("p")!.textContent).toBe("Item title.");

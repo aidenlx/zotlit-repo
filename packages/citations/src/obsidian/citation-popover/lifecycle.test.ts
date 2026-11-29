@@ -222,7 +222,9 @@ describe("Citation Popover visits", () => {
       await vi.advanceTimersByTimeAsync(300);
     });
     expect(run.parent.hoverPopover!.hoverEl).toBe(card);
-    expect(document.querySelectorAll(".zt-citation-popover")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-citation-popover]")).toHaveLength(
+      1,
+    );
   });
 
   it("keeps the first opening deadline while switching pending targets", async () => {
@@ -308,7 +310,7 @@ describe("Citation Popover visits", () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
     expect(run.parent.hoverPopover).toBeNull();
-    expect(document.querySelector(".zt-citation-popover")).toBeNull();
+    expect(document.querySelector("[data-citation-popover]")).toBeNull();
     expect(run.events.subscribers("invalidated")).toBe(0);
     expect(run.events.subscribers("changed")).toBe(0);
   });
@@ -434,7 +436,7 @@ describe("Citation Popover visits", () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
     expect(run.parent.hoverPopover).toBeNull();
-    expect(document.querySelector(".zt-citation-popover")).toBeNull();
+    expect(document.querySelector("[data-citation-popover]")).toBeNull();
   });
 
   it("interrupts the read of a document citation when its popover hides", async () => {
@@ -462,7 +464,7 @@ describe("Citation Popover visits", () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
     expect(run.parent.hoverPopover).toBeNull();
-    expect(document.querySelector(".zt-citation-popover")).toBeNull();
+    expect(document.querySelector("[data-citation-popover]")).toBeNull();
   });
 
   it.each(["retarget", "hide", "unload"] as const)(
@@ -574,7 +576,7 @@ describe("Citation Popover visits", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000);
       });
-      expect(document.querySelector(".zt-citation-popover")).toBeNull();
+      expect(document.querySelector("[data-citation-popover]")).toBeNull();
     },
   );
 });

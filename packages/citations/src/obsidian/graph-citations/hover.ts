@@ -300,8 +300,9 @@ class NodeStand implements Disposable {
   }
 
   #build(): HTMLElement {
-    return this.#members.renderer.containerEl.createDiv(
-      "zt-graph-hover-anchor",
-    );
+    return this.#members.renderer.containerEl.createDiv({
+      cls: "zt-graph-hover-anchor",
+      attr: { "data-graph-hover-anchor": "" },
+    });
   }
 }

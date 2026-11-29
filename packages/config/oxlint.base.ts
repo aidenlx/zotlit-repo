@@ -3,7 +3,6 @@ import { join } from "node:path";
 import type { OxlintOverride } from "oxlint";
 import { defineConfig } from "oxlint";
 
-import testBaseline from "./oxlint-tests-baseline.json" with { type: "json" };
 import { FOLDER_ZONES, ZONES } from "./runtime-zones.ts";
 
 export const parentImportPattern = {
@@ -119,43 +118,6 @@ export const baseImports = {
   patterns: [parentImportPattern, datePattern],
   paths: [...itemQuerySchemaPaths, ...uniqueIdPaths, fileSystemAdapterPath],
 };
-
-const EFFECT_TESTS_CONFIGS = new Set([
-  "apps/obsidian",
-  "packages/plugin-kernel",
-  "packages/obsidian-kit",
-  "packages/obsidian-desktop",
-  "packages/zotero-reads",
-  "packages/plugin-services",
-  "packages/plugin-shell",
-  "packages/annotations",
-  "packages/citations",
-  "packages/notes",
-  "packages/template-workbench",
-  "packages/query-views",
-  "packages/library-view",
-]);
-
-export function testBaselineOverrides(directory?: string) {
-  if (process.env.ZOTLIT_TEST_BASELINE === "off") return [];
-  const prefix = directory ? `${directory}/` : "";
-  const overrides: OxlintOverride[] = [];
-  for (const [rule, counts] of Object.entries(
-    testBaseline as Record<string, Record<string, number>>,
-  )) {
-    if (rule.startsWith("test-policy/")) continue;
-    if (
-      rule.startsWith("zotlit-effect-tests/") &&
-      !EFFECT_TESTS_CONFIGS.has(directory ?? "")
-    )
-      continue;
-    const files = Object.keys(counts)
-      .filter((file) => file.startsWith(prefix))
-      .map((file) => file.slice(prefix.length));
-    if (files.length > 0) overrides.push({ files, rules: { [rule]: "off" } });
-  }
-  return overrides;
-}
 
 const effectRecommendedErrors = Object.keys(recommended.rules ?? {}).map(
   (rule) => [rule, "error"] as const,

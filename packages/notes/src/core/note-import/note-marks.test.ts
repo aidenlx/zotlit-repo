@@ -172,7 +172,7 @@ describe("zt-excerpt-note.html fixture", () => {
   });
 
   it("parses every citation span to its cited item key + locator", () => {
-    const cites = [...load(html).querySelectorAll("span.citation")].map(
+    const cites = [...load(html).querySelectorAll("span[data-citation]")].map(
       parseCitation,
     );
     expect(cites.length).toBeGreaterThan(0);

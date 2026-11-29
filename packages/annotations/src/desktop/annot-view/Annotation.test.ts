@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 import { pressTop } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { AnnotActions } from "./actions.tsx";
@@ -256,7 +257,7 @@ describe("the comment field", () => {
 
   it("comes up on the same comment nodes, so a text selection on them survives", async () => {
     const { host, store } = await mountCard({ selected: [] });
-    const comment = host.querySelector(".zt-annot-comment");
+    const comment = host.querySelector(".markdown-rendered");
 
     await act(() =>
       store.setState({
@@ -357,7 +358,7 @@ describe("the comment field", () => {
     ]);
     expect(store.getState().editing).toBeNull();
     expect(host.querySelector(".cm-content")).toBeNull();
-    expect(document.activeElement).toBe(host.querySelector(".zt-annot-card"));
+    expect(document.activeElement).toBe(host.querySelector('[role="row"]'));
   });
 });
 
@@ -500,7 +501,7 @@ describe("a text field's draft on the card", () => {
       },
       mutation: { kind: "pending", write: "tags", session: true },
     });
-    const panels = [...host.querySelectorAll(".zt-annot-conflict")];
+    const panels = [...host.querySelectorAll(`.${themeHook.annotConflict}`)];
     expect(panels).toHaveLength(2);
     const [inExcerpt, inComment] = panels;
     expect(inExcerpt!.closest("blockquote")).not.toBeNull();
@@ -526,7 +527,7 @@ describe("a text field's draft on the card", () => {
       selected: [],
       drafts: { text: held },
     });
-    const panel = host.querySelector("blockquote .zt-annot-draft");
+    const panel = host.querySelector(`blockquote .${themeHook.annotDraft}`);
     expect(panel?.textContent).toContain(m.annot_view_text_draft());
     const text = [...panel!.querySelectorAll("div")].find(
       (el) => el.textContent === held.text,
@@ -552,7 +553,7 @@ describe("a text field's draft on the card", () => {
     expect(host.querySelector("blockquote .cm-content")?.textContent).toBe(
       held.text,
     );
-    expect(host.querySelector(".zt-annot-draft")).toBeNull();
+    expect(host.querySelector(`.${themeHook.annotDraft}`)).toBeNull();
   });
 
   it("keeps the typed text when Escape closes the editor while the blur's save is in flight", async () => {

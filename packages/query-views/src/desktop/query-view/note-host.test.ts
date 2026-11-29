@@ -469,7 +469,7 @@ describe.each<HostKind>(["embed", "block"])("a %s", (kind) => {
   it("keeps a click inside it from selecting it in Live Preview", async () => {
     const { hold } = await setup(kind);
     const { el } = await hold();
-    expect(el.classList.contains("interactive-child")).toBe(true);
+    expect(el.matches(".interactive-child")).toBe(true);
   });
 
   it("keeps a drag that starts in it from the note's editor, which would drag the note's text", async () => {

@@ -2,7 +2,6 @@ import { defineConfig } from "oxlint";
 
 import baseConfig, {
   nodeAllowed,
-  testBaselineOverrides,
   withoutFileSystemAdapter,
 } from "@zotlit/config/oxlint";
 import {
@@ -22,6 +21,5 @@ export default defineConfig({
   overrides: [
     nodeAllowed(["**/*"]),
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
-    ...testBaselineOverrides("packages/obsidian-desktop"),
   ],
 });

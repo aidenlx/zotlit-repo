@@ -1,7 +1,7 @@
 import type { DummyRuleMap } from "oxlint";
 import { defineConfig } from "oxlint";
 
-import baseConfig, { testBaselineOverrides } from "@zotlit/config/oxlint";
+import baseConfig from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -77,6 +77,5 @@ export default defineConfig({
       files: ["src/contract/instant-codec.ts"],
       rules: { "zotlit-services/temporal-in-effect": "off" },
     },
-    ...testBaselineOverrides("packages/zotero-reads"),
   ],
 });

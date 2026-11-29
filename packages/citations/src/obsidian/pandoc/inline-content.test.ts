@@ -121,10 +121,15 @@ describe("InlineContent element vocabulary", () => {
       ],
     });
 
-    expect(container.querySelector("[id]")).toBeNull();
-    expect(container.querySelector("[data-x]")).toBeNull();
-    expect(container.querySelector(".nocase")).toBeNull();
-    expect(container.querySelector("code")!.className).toBe("");
+    expect(
+      [...container.querySelectorAll("*")].map((element) => [
+        element.localName,
+        element.getAttributeNames(),
+      ]),
+    ).toEqual([
+      ["code", []],
+      ["a", ["href"]],
+    ]);
   });
 
   it("renders a citation's own content transparently", () => {
@@ -264,8 +269,10 @@ describe("InlineContent links", () => {
       const anchor = container.querySelector("a")!;
       expect(anchor.getAttribute("href")).toBe(url);
       expect(anchor.getAttribute("aria-label")).toBe("Open it");
-      expect(anchor.className).toBe("");
-      expect(anchor.getAttribute("target")).toBeNull();
+      expect(anchor.getAttributeNames().toSorted()).toEqual([
+        "aria-label",
+        "href",
+      ]);
       expect(anchor.textContent).toBe("source");
     },
   );

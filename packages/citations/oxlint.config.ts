@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { testBaselineOverrides } from "@zotlit/config/oxlint";
+import baseConfig from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -69,6 +69,5 @@ export default defineConfig({
       files: ["src/obsidian/references/copied-bibliography.ts"],
       rules: { "obsidianmd/no-static-styles-assignment": "off" },
     },
-    ...testBaselineOverrides("packages/citations"),
   ],
 });

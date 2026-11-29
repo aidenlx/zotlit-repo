@@ -175,7 +175,6 @@ it("marks a blocked control disabled and gives it no listener", () => {
   highlight.click();
 
   expect(highlight.getAttribute("aria-disabled")).toBe("true");
-  expect(highlight.classList.contains("is-disabled")).toBe(true);
   expect(activate).not.toHaveBeenCalled();
 });
 

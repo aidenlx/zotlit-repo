@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { testBaselineOverrides } from "@zotlit/config/oxlint";
+import baseConfig from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -50,6 +50,5 @@ export default defineConfig({
       files: ["**/*.test.{ts,tsx}"],
       rules: { "zotlit-workbench/no-controller-source-slice": "off" },
     },
-    ...testBaselineOverrides("packages/template-workbench"),
   ],
 });

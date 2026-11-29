@@ -1,6 +1,6 @@
 ---
 name: land
-description: "Use when a change is done and should reach main or wait for review in a draft record PR, when a land fails, when writing the commits or the record file a land carries, or when checking the record PRs before a release."
+description: "Use when a change is done and should reach main or wait for review in a draft record PR, when planning how many lands a batch of changes takes, when a land fails, when writing the commits or the record file a land carries, or when checking the record PRs before a release."
 ---
 
 ## Land
@@ -12,6 +12,13 @@ A change reaches `main` only through `pnpm land`; `pnpm land --help` gives its s
 3. Read the last lines of the output. A failed land names its next action there ([A failed land](#a-failed-land)).
    - **Landed:** close the ticket as [the issue tracker guide](../../../docs/agents/issue-tracker.md#ticket-updates) describes, then [retire the task worktree](#retire-the-task-worktree). Start each follow-up branch from `origin/main`: the squash replaced the commits of the task branch.
    - **Draft:** keep the task worktree and the ticket open, and give the PR URL in the handoff.
+
+## The land unit
+
+The **land unit** is the work that one land carries. Each land holds a Land Turn, a gate run and a CI wait, and lands reach `main` one at a time, so name the land unit of every planned change before the first worker starts.
+
+- **One purpose in many small changes** (one rule applied across many files, the fixes of one review, a rename): one land unit. Parallel workers commit in their own worktrees, and the lead joins their commits onto one branch and lands it. Land a part ahead only when the other parts build on it from `main`.
+- **A change that is complete alone and large enough to review alone**, such as a ticket of a spec: its own land unit (`implement-spec`, step 2).
 
 ## Retire the task worktree
 

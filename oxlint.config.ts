@@ -4,7 +4,6 @@ import baseConfig, {
   baseImports,
   datePattern,
   nodeAllowed,
-  testBaselineOverrides,
   withoutFileSystemAdapter,
 } from "./packages/config/oxlint.base.ts";
 
@@ -72,7 +71,6 @@ export default defineConfig({
         "typescript/no-floating-promises": "off",
       },
     },
-    ...testBaselineOverrides(),
     {
       files: ["packages/config/oxlint-plugin-tests.test.ts"],
       rules: { "zotlit-tests/no-class-assertion": "off" },

@@ -346,11 +346,9 @@ it.effect(
       const banner = banners[0]!;
       const desc = (banner as { desc: DocumentFragment }).desc;
       expect(desc.textContent).toBe(m.settings_profile_duplicate_banner());
-      expect(
-        (desc.firstElementChild as HTMLElement).classList.contains(
-          "mod-warning",
-        ),
-      ).toBe(true);
+      expect(desc.querySelector(".mod-warning")?.textContent).toBe(
+        m.settings_profile_duplicate_banner(),
+      );
 
       const excluded = list(page, m.settings_profile_excluded_heading());
       renderRow(excluded.items![0]!)

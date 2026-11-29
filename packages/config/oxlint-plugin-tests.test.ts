@@ -245,6 +245,10 @@ tester.run("no-source-text", noSourceText, {
       code: 'import citation from "@zotlit/templates/defaults/citation.liquid?raw"',
       filename: join(templates, "../notes/src/note-parser.test.ts"),
     },
+    {
+      code: 'import mark from "@zotlit/brand/zotlit-mark-16.svg?raw"',
+      filename: join(templates, "../plugin-kernel/src/brand.test.ts"),
+    },
   ],
   invalid: [
     'readFile("./source.ts", "utf8")',
@@ -300,6 +304,17 @@ tester.run("no-internal-mock", noInternalMock, {
     'vi.mock("third-party")',
     'vi.spyOn(service, "read")',
     'other.mock("./module")',
+    {
+      code: 'vi.mock("@zotlit/obsidian-desktop/reflink.ts", async (importOriginal) => ({ ...(await importOriginal()), reflink: vi.fn() }))',
+      filename: join(
+        templates,
+        "../zotero-reads/src/desktop/read-source-fallback.test.ts",
+      ),
+    },
+    {
+      code: 'vi.mock(import("./reflink.ts"))',
+      filename: join(templates, "../obsidian-desktop/src/copy.test.ts"),
+    },
   ],
   invalid: [
     'vi.mock("./module")',
@@ -308,7 +323,21 @@ tester.run("no-internal-mock", noInternalMock, {
     'vi.mock("@zotlit/db")',
     'vi.mock(import("./module"))',
     'vi["doMock"](`#module`)',
-  ].map((code) => ({ code, errors: [{ messageId: "internalMock" }] })),
+    {
+      code: 'vi.mock("@zotlit/obsidian-desktop/temp-sweep.ts")',
+      filename: join(
+        templates,
+        "../zotero-reads/src/desktop/read-source-fallback.test.ts",
+      ),
+    },
+    {
+      code: 'vi.mock("./reflink.ts")',
+      filename: join(templates, "../zotero-reads/src/desktop/copy.test.ts"),
+    },
+  ].map((test) => ({
+    ...(typeof test === "string" ? { code: test } : test),
+    errors: [{ messageId: "internalMock" }],
+  })),
 });
 
 tester.run("no-eval-capture", noEvalCapture, {

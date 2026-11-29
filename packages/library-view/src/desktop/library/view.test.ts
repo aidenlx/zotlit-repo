@@ -2673,7 +2673,6 @@ describe("Welcome View banner once setup is complete", () => {
     ]);
     const [help] = actions as [HTMLElement];
     expect(view.contentEl.querySelector("[data-welcome-help-row]")).toBeNull();
-    expect(help.classList.contains("is-active")).toBe(false);
     expect(help.getAttribute("aria-pressed")).toBe("false");
 
     await act(() => help.click());
@@ -2685,7 +2684,6 @@ describe("Welcome View banner once setup is complete", () => {
     expect(view.contentEl.ownerDocument.activeElement).toBe(
       view.contentEl.querySelector("[data-welcome-banner]"),
     );
-    expect(help.classList.contains("is-active")).toBe(true);
     expect(help.getAttribute("aria-pressed")).toBe("true");
 
     await act(() => help.click());
@@ -2693,7 +2691,6 @@ describe("Welcome View banner once setup is complete", () => {
       settings.bridge.runSync(settings.current)?.["welcome.dismissed"],
     ).toBe(true);
     expect(banner(view)).toEqual([]);
-    expect(help.classList.contains("is-active")).toBe(false);
     expect(help.getAttribute("aria-pressed")).toBe("false");
 
     await act(() => view.welcome.request());
@@ -2704,7 +2701,6 @@ describe("Welcome View banner once setup is complete", () => {
         .click(),
     );
     expect(help.getAttribute("aria-pressed")).toBe("false");
-    expect(help.classList.contains("is-active")).toBe(false);
   });
 
   it("offers the template conversion while it is pending", async () => {
@@ -2953,7 +2949,7 @@ describe("Reading Card", () => {
         ),
       ].map(
         (el) =>
-          `${el.dataset.libraryCardAction}${el.classList.contains("mod-cta") ? " (primary)" : ""}`,
+          `${el.dataset.libraryCardAction}${el.matches(".mod-cta") ? " (primary)" : ""}`,
       );
     await act(() => itemRow(view, C).click());
     expect(actions()).toEqual(["note (primary)", "more", "sidebar"]);
@@ -3590,12 +3586,14 @@ describe("Reading Card", () => {
     const abstract = card(view).querySelector<HTMLElement>(
       "[data-library-card-abstract]",
     )!;
-    expect(abstract.className).toContain("line-clamp-4");
     const more = toggle(view, "abstract")!;
     expect(more.textContent).toBe("Show more");
     expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(more.getAttribute("aria-controls")).toBe(abstract.id);
     await act(() => more.click());
-    expect(abstract.className).not.toContain("line-clamp-4");
+    expect(toggle(view, "abstract")!.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
     expect(toggle(view, "abstract")!.textContent).toBe("Show less");
   });
 

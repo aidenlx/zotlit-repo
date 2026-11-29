@@ -669,9 +669,10 @@ it("paints a group a consumer selected, with no popup, and walks it down to one 
   const binding = service.bindings[0]!;
   await binding.refreshed;
   reader.renderFirstPage();
-  const popup = () => document.querySelector(".zt-pdf-mark-popup");
+  const popup = () => document.querySelector(`.${themeHook.pdfMarkPopup}`);
   const handles = () =>
-    reader.page.div.querySelectorAll(".zt-pdf-annotation-handle").length;
+    reader.page.div.querySelectorAll(`.${themeHook.pdfAnnotationHandle}`)
+      .length;
   const walk = (key: string) =>
     view.containerEl.dispatchEvent(
       new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),

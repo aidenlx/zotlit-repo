@@ -78,7 +78,7 @@ Use Worktrunk so the repository hooks bootstrap dependencies. Create with `wt sw
 
 ## Landing a change
 
-Commit the task changes, then use `pnpm land` to land one verified squash commit. Follow the [land procedure](.agents/skills/land/SKILL.md) to write its record, preserve separate commits when required, or recover a failed land.
+Commit the task changes, then use `pnpm land` to land one verified squash commit. Follow the [land procedure](.agents/skills/land/SKILL.md) to write its record, preserve separate commits when required, or recover a failed land. Before a batch of changes starts, name its [land unit](.agents/skills/land/SKILL.md#the-land-unit): small changes for one purpose share one land.
 
 ## Agent skills
 

@@ -33,6 +33,7 @@ import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 import { pressTop } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import {
+  AbstractInputSuggest,
   Menu,
   hideSuggestChooser,
   resetMockPlatform,
@@ -897,13 +898,15 @@ it("changes the cards at once for an Annotations layout option, and saves it", a
   ]);
   await act(() => view.setText(FILE));
   await settle();
-  expect(el.querySelector(".zt-annot-page-chip")?.textContent).toContain("1");
+  const card = () =>
+    el.querySelector('[data-zotero-annotation-key="ANNOTBBB"]')?.textContent;
+  expect(card()).toContain("p.\u00a01");
 
   await act(() => view.document.setViewOption(0, "showPage", false));
   await act(() => view.document.setViewOption(0, "cardWidth", 420));
   await settle();
 
-  expect(el.querySelector(".zt-annot-page-chip")?.textContent).toBe("");
+  expect(card()).not.toContain("p.\u00a01");
   expect(
     el.querySelector("[data-card-width]")?.getAttribute("data-card-width"),
   ).toBe("420");
@@ -5782,11 +5785,13 @@ ${order.map((path) => `      - ${path}\n`).join("")}`),
 
     describe("with the vault's values suggested", () => {
       const suggested = () => {
-        const popover = document.querySelector(".suggestion-container");
-        if (!popover) return null;
-        return [...popover.querySelectorAll(".suggestion-item")].map(
-          (item) =>
-            `${item.textContent}${item.classList.contains("is-selected") ? " *" : ""}`,
+        const suggest = AbstractInputSuggest.instances.find(
+          ({ suggestEl }) => suggestEl.isConnected,
+        );
+        if (!suggest) return null;
+        return [...suggest.suggestEl.children].map(
+          (item, at) =>
+            `${item.textContent}${at === suggest.suggestions.selectedItem ? " *" : ""}`,
         );
       };
       const PROJECTS = [

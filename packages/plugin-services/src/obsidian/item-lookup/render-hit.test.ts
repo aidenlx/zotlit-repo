@@ -107,12 +107,12 @@ describe("renderSuggestion library label", () => {
         ...(library ? ["Shared A"] : []),
       ];
       expect(
-        [...el.querySelectorAll(".zt-suggestion-flair-inline")].map(
+        [...el.querySelectorAll('[data-hit-flair="inline"]')].map(
           (flair) => flair.textContent,
         ),
       ).toEqual(expected);
       expect(
-        [...el.querySelectorAll(".zt-suggestion-flair-text")].map(
+        [...el.querySelectorAll('[data-hit-flair="trailing"]')].map(
           (flair) => flair.textContent,
         ),
       ).toEqual(expected);
@@ -141,10 +141,7 @@ describe("renderSuggestion library label", () => {
 function libraryText(library: AvailableLibrary | null): string | null {
   const el = document.createElement("div");
   renderSuggestion(settings, bridge, hit(library), el);
-  return (
-    el.querySelector(".zt-suggestion-flair .zt-suggestion-flair-text")
-      ?.textContent ?? null
-  );
+  return el.querySelector('[data-hit-flair="trailing"]')?.textContent ?? null;
 }
 
 function hit(library: AvailableLibrary | null): SearchHit {

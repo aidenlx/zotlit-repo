@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { testBaselineOverrides } from "@zotlit/config/oxlint";
+import baseConfig from "@zotlit/config/oxlint";
 import {
   commonImports,
   pluginCodeJsPlugins,
@@ -96,6 +96,5 @@ export default defineConfig({
         "zotlit-imports/no-restricted-module": "off",
       },
     },
-    ...testBaselineOverrides("packages/plugin-kernel"),
   ],
 });
