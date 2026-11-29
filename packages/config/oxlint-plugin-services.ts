@@ -866,12 +866,47 @@ export const temporalInEffect: Rule = {
 };
 
 const REAL_TIMERS = new Set(["setTimeout", "setInterval", "setImmediate"]);
+const TEST_CASES = new Set(["it", "test"]);
+const OWNED_CASES = new Set(["effect", "live", "layer", "prop"]);
 
 function calledName(callee: AstNode | undefined): unknown {
   if (callee?.type === "Identifier") return callee.name;
   return callee?.type === "MemberExpression" && !callee.computed
     ? callee.property?.name
     : undefined;
+}
+
+function isOwnedCase(callee: AstNode | undefined): boolean {
+  let owned = false;
+  for (let node = callee; node;) {
+    if (node.type === "Identifier")
+      return owned && TEST_CASES.has(node.name as string);
+    if (node.type === "MemberExpression") {
+      if (OWNED_CASES.has(node.property?.name as string)) owned = true;
+      node = node.object;
+    } else if (node.type === "CallExpression") node = node.callee;
+    else return false;
+  }
+  return false;
+}
+
+function functionName(node: AstNode): string | undefined {
+  for (let at = node.parent; at; at = at.parent) {
+    if (at.type === "FunctionDeclaration")
+      return (at as AstNode & { id?: AstNode }).id?.name as string | undefined;
+    if (
+      at.type === "ArrowFunctionExpression" ||
+      at.type === "FunctionExpression"
+    ) {
+      const holder = at.parent as AstNode & { id?: AstNode };
+      if (
+        holder?.type === "VariableDeclarator" &&
+        holder.id?.type === "Identifier"
+      )
+        return holder.id.name as string;
+    }
+  }
+  return undefined;
 }
 
 export const timerInEffect: Rule = {
@@ -890,10 +925,16 @@ export const timerInEffect: Rule = {
   create(context) {
     let effectNative = false;
     const effectNames = new Set<string>();
+    const collect = collectEffectNames(effectNames);
+    const helperTimers = new Map<string, { node: AstNode; name: string }[]>();
+    const helperUses = new Map<string, Set<string>>();
+    const usedInEffect = new Set<string>();
     const scope = (node: AstNode) => {
       let promised = false;
+      let inEffect = false;
       for (let child = node, parent = node.parent; parent;) {
         if (
+          !inEffect &&
           parent.type === "NewExpression" &&
           parent.callee?.type === "Identifier" &&
           parent.callee.name === "Promise"
@@ -903,16 +944,18 @@ export const timerInEffect: Rule = {
           parent.type === "CallExpression" &&
           parent.arguments?.includes(child)
         ) {
+          if (isOwnedCase(parent.callee))
+            return { promised, owned: true, outside: false };
           const callee =
             parent.callee?.type === "CallExpression"
               ? parent.callee.callee
               : parent.callee;
-          if (isMemberOf(callee, effectNames, () => true)) return { promised };
+          if (isMemberOf(callee, effectNames, () => true)) inEffect = true;
         }
         child = parent;
         parent = parent.parent;
       }
-      return undefined;
+      return { promised, owned: false, outside: !inEffect };
     };
     return {
       Program(program) {
@@ -921,7 +964,39 @@ export const timerInEffect: Rule = {
           context,
         );
       },
-      ImportDeclaration: collectEffectNames(effectNames),
+      ImportDeclaration(node) {
+        collect(node);
+        const { source, specifiers } = node as unknown as ImportNode;
+        if (source?.value !== "effect/Effect") return;
+        for (const specifier of specifiers ?? [])
+          if (
+            specifier.type === "ImportNamespaceSpecifier" &&
+            typeof specifier.local?.name === "string"
+          )
+            effectNames.add(specifier.local.name);
+      },
+      Identifier(node) {
+        if (!effectNative) return;
+        const parent = node.parent;
+        if (
+          (parent?.type === "MemberExpression" &&
+            parent.property === node &&
+            !parent.computed) ||
+          parent?.type === "VariableDeclarator" ||
+          parent?.type === "FunctionDeclaration"
+        )
+          return;
+        const { name } = node;
+        const found = scope(node);
+        if (found.owned) return;
+        if (!found.outside) usedInEffect.add(name);
+        const holder = functionName(node);
+        if (holder && holder !== name)
+          helperUses.set(
+            holder,
+            (helperUses.get(holder) ?? new Set()).add(name),
+          );
+      },
       CallExpression(node) {
         if (!effectNative) return;
         const name = calledName(node.callee);
@@ -929,8 +1004,32 @@ export const timerInEffect: Rule = {
         const timer = REAL_TIMERS.has(name);
         if (!timer && name !== "queueMicrotask") return;
         const found = scope(node);
-        if (found && (timer || found.promised))
-          context.report({ node, messageId: "timer", data: { name } });
+        if (found.owned || !(timer || found.promised)) return;
+        if (!found.outside)
+          return context.report({ node, messageId: "timer", data: { name } });
+        const holder = functionName(node);
+        if (holder)
+          helperTimers.set(holder, [
+            ...(helperTimers.get(holder) ?? []),
+            { node, name },
+          ]);
+      },
+      "Program:exit"() {
+        const reached = new Set<string>();
+        const visit = (name: string) => {
+          if (reached.has(name)) return;
+          reached.add(name);
+          for (const next of helperUses.get(name) ?? []) visit(next);
+        };
+        for (const name of usedInEffect) visit(name);
+        for (const [holder, timers] of helperTimers)
+          if (reached.has(holder))
+            for (const { node, name } of timers)
+              context.report({
+                node: node as never,
+                messageId: "timer",
+                data: { name },
+              });
       },
     };
   },

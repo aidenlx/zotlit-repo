@@ -335,7 +335,6 @@ export function pluginCodeOverrides({
       rules: {
         "zotlit-effect-tests/no-effect-run-in-test": "error",
         "zotlit-effect-tests/no-notice-mock": "error",
-        "zotlit-effect-tests/no-real-timer-in-effect-test": "error",
       },
     },
     {
@@ -413,10 +412,7 @@ export function pluginCodeOverrides({
         "**/__mocks__/**",
         "**/*.bench.ts",
       ],
-      rules: {
-        "zotlit-services/clock-time": "error",
-        "zotlit-services/timer-in-effect": "error",
-      },
+      rules: { "zotlit-services/clock-time": "error" },
     },
     {
       files: ["src/**/*.{ts,tsx}"],

@@ -520,6 +520,14 @@ tester.run("timer-in-effect", timerInEffect, {
       code: `${effectImport}const wait = Effect.gen(function* () { yield* Effect.sync(() => node.win.clearTimeout(id)); });`,
       filename: library,
     },
+    {
+      code: `${effectImport}const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 5));\nexport const later = () => wait();\nexport const read = Effect.sync(() => 1);`,
+      filename: library,
+    },
+    {
+      code: `${effectImport}it.effect("waits", () => Effect.promise(() => new Promise((r) => setTimeout(r, 5))));`,
+      filename: "/repo/packages/plugin-kernel/src/example.test.ts",
+    },
   ],
   invalid: [
     {
@@ -555,6 +563,26 @@ tester.run("timer-in-effect", timerInEffect, {
     {
       code: 'import { Effect as E } from "effect";\nconst wait = E.gen(function* () { win.setTimeout(done, 5); });',
       filename: library,
+      errors: [timer],
+    },
+    {
+      code: 'import * as Effect from "effect/Effect";\nconst wait = Effect.gen(function* () { setTimeout(done, 5); });',
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 5));\nconst run = Effect.promise(() => wait());`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}function pause() { return new Promise<void>((resolve) => activeWindow.setTimeout(resolve, 5)); }\nconst wait = () => pause();\nconst run = Effect.promise(wait);`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const fake = { read: () => Effect.promise(() => new Promise((r) => setTimeout(r, 5))) };\nit.effect("reads", () => fake.read());`,
+      filename: "/repo/packages/plugin-kernel/src/example.test.ts",
       errors: [timer],
     },
   ],

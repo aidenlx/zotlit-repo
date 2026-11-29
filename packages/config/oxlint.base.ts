@@ -165,7 +165,6 @@ const effectOptInRules = [
   "global-date",
   "global-date-in-effect",
   "global-fetch-in-effect",
-  "global-timers-in-effect",
   "process-env-in-effect",
 ].map((rule) => [`effecttsgo/${rule}`, "error"] as const);
 
@@ -295,6 +294,17 @@ export default defineConfig({
   },
   overrides: [
     nodeAllowed(nodeExemptFiles),
+    {
+      files: ["**/*.{ts,tsx,mts}"],
+      excludeFiles: ["**/*.browser-test.ts"],
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
+      rules: { "zotlit-services/timer-in-effect": "error" },
+    },
+    {
+      files: ["**/*.test.{ts,tsx}"],
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-effect-tests.ts")],
+      rules: { "zotlit-effect-tests/no-real-timer-in-effect-test": "error" },
+    },
     {
       files: ["**/*.test.{ts,tsx,mts,mjs,js}"],
       jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
