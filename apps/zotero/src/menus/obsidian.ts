@@ -1,5 +1,6 @@
 import type { FluentMessageArgs } from "#lib/l10n.ts";
 import type { FluentMessageId, FluentMessages } from "#types/fluent.ts";
+import * as v from "valibot";
 
 import {
   buildBatchProtocolUrl,
@@ -14,6 +15,7 @@ import {
   PROTOCOL_VERSION_HEADER,
   SOURCE_ID_HEADER,
   SOURCE_MISMATCH_STATUS,
+  sourceMismatchResponseSchema,
 } from "@zotlit/protocol";
 import type {
   BatchUpdateRequest,
@@ -167,11 +169,24 @@ async function launchOrPut(
       return;
     }
     if (response.status === SOURCE_MISMATCH_STATUS) {
-      logger.warn("obsidian rejected source id", { base });
-      await settleProgress(progress, {
-        titleId: "zotlit-source-mismatch-title",
-        messageId: "zotlit-source-mismatch-message",
-      });
+      const refusal = v.safeParse(
+        sourceMismatchResponseSchema,
+        await response.json().catch(() => undefined),
+      );
+      const reason = refusal.success ? refusal.output.reason : undefined;
+      logger.warn("obsidian rejected source id", { base, reason });
+      await settleProgress(
+        progress,
+        reason === "online-library"
+          ? {
+              titleId: "zotlit-source-mismatch-online-title",
+              messageId: "zotlit-source-mismatch-online-message",
+            }
+          : {
+              titleId: "zotlit-source-mismatch-title",
+              messageId: "zotlit-source-mismatch-message",
+            },
+      );
       return;
     }
     if (!response.ok) {
