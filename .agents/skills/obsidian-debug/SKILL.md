@@ -11,8 +11,7 @@ description: |
 
 # Debug Loop
 
-Drive the running Obsidian app to verify plugin changes against real rendered state. The DOM
-is the source of truth.
+Drive the running Obsidian app to verify plugin changes. The DOM is the source of truth.
 
 **iOS** — for a real iPhone, follow [ios.md](ios.md) to attach to the Obsidian WebView, install a
 plugin build, run a long measurement, and read start-up time, memory and page kills from the Mac.
@@ -23,7 +22,7 @@ Before code depends on an API, the vault ID, storage or memory on Mobile, read
 the emulator image for a WebView version (the Mobile floor), attach to the Obsidian WebView and its
 Workers, install a plugin build, and read start-up time and memory.
 
-**E2E journey** — to write, update, or debug a journey, hold its Run Container as [Inspect a held run](../../../packages/e2e/AGENTS.md#inspect-a-held-run) tells you.
+**E2E journey** — to write or debug a journey, hold its Run Container as [Inspect a held run](../../../packages/e2e/AGENTS.md#inspect-a-held-run) says.
 Run each call in [Loop](#loop) and [DevTools](devtools.md) as
 `docker exec <container> node packages/scripts/scripts/<script> …`, with `<container>` and
 `<id>` from `held.json`. The guest's Obsidian serves CDP already and takes no Desktop Slot: skip
@@ -40,8 +39,8 @@ breakpoints, popout or settings windows, the main process), follow [devtools.md]
 [Driving state](gotchas.md#driving-state).
 
 On desktop, make every Obsidian CLI call through `packages/scripts/scripts/obsidian-cli.ts`
-(written `obsidian-cli.ts` below), from the repo root. Its sibling `obsidian-vault.ts` (written
-so below) prepares and removes the Development Vault. It takes the `obsidian` binary's arguments
+(written `obsidian-cli.ts` below), from the repo root. Its sibling `obsidian-vault.ts`
+manages the Development Vault. It takes the `obsidian` binary's arguments
 and always sees the end of a reply — the binary can miss it on macOS and wait until killed.
 
 ## Vault setup, once per worktree

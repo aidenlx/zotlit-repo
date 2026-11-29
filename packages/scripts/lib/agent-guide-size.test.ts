@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { checkGuide, countGuide } from "./agent-guide-size.ts";
+import {
+  checkGuide,
+  checkSkill,
+  countGuide,
+  coversSkill,
+} from "./agent-guide-size.ts";
 
 const words = (count: number) =>
   Array.from({ length: count }, (_, index) => `w${index}`).join(" ");
@@ -132,6 +137,53 @@ describe("checkGuide", () => {
     expect(checkGuide(path, words(1200), baseline)).toEqual({
       ok: true,
       note: expect.stringContaining("remove it from GUIDE_BASELINE"),
+    });
+  });
+});
+
+describe("coversSkill", () => {
+  it("covers a skill with no lock entry or with an edited copy, and leaves out a vendored copy", () => {
+    const lock = {
+      edited: { computedHash: "" },
+      vendored: { computedHash: "abc" },
+      wayfinder: { computedHash: "" },
+    };
+    expect(coversSkill("own", lock)).toBe(true);
+    expect(coversSkill("edited", lock)).toBe(true);
+    expect(coversSkill("vendored", lock)).toBe(false);
+    expect(coversSkill("wayfinder", lock)).toBe(false);
+  });
+});
+
+describe("checkSkill", () => {
+  const path = ".agents/skills/example/SKILL.md";
+
+  it.each([
+    [1200, true],
+    [1201, false],
+  ])("an unlisted skill with %i words passes: %s", (count, ok) => {
+    expect(checkSkill(path, words(count), undefined).ok).toBe(ok);
+  });
+
+  it("names the file, the count, the limit and the remedy", () => {
+    const text = message(checkSkill(path, words(1500), undefined));
+    expect(text).toContain(path);
+    expect(text).toContain("1,500 words");
+    expect(text).toContain("limit of 1,200 words");
+    expect(text).toContain("sibling file that SKILL.md links");
+  });
+
+  it("passes a listed skill at its ceiling and fails it above", () => {
+    expect(checkSkill(path, words(2000), 2000)).toEqual({ ok: true });
+    expect(message(checkSkill(path, words(2001), 2000))).toContain(
+      "2,001 words, above its ceiling of 2,000 words in SKILL_CEILINGS",
+    );
+  });
+
+  it("passes a listed skill that is now under the limit with a note to remove it", () => {
+    expect(checkSkill(path, words(800), 2000)).toEqual({
+      ok: true,
+      note: expect.stringContaining("remove it from SKILL_CEILINGS"),
     });
   });
 });

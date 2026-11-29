@@ -18,6 +18,40 @@ export const GUIDE_BASELINE: Readonly<Record<string, GuideCount>> = {
   "packages/zotero-compat/AGENTS.md": { lines: 65, words: 1613 },
 };
 
+export const SKILL_LIMIT = 1200;
+
+export const SKILL_CEILINGS: Readonly<Record<string, number>> = {
+  "ask-matt": 2000,
+  "be-ambitious": 2000,
+  "code-review": 1900,
+  codex: 2300,
+  "diagnosing-bugs": 1600,
+};
+
+export const UPSTREAM_SKILLS: ReadonlySet<string> = new Set([
+  "codebase-design",
+  "grilling",
+  "handoff",
+  "research",
+  "setup-matt-pocock-skills",
+  "teach",
+  "wayfinder",
+  "wizard",
+]);
+
+export interface SkillLockEntry {
+  computedHash?: string;
+}
+
+export function coversSkill(
+  name: string,
+  lock: Readonly<Record<string, SkillLockEntry>>,
+): boolean {
+  if (UPSTREAM_SKILLS.has(name)) return false;
+  const entry = lock[name];
+  return !entry || !entry.computedHash;
+}
+
 const BLOCK_START = regex(
   "^<!--\\s*(?:BEGIN:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):start)\\s*-->$",
 );
@@ -67,6 +101,36 @@ export type GuideCheck =
   | { ok: false; message: string };
 
 const number = (value: number) => value.toLocaleString("en-US");
+const SKILL_REMEDY =
+  "Generated blocks do not count. Move long, rarely needed material to a sibling file that SKILL.md links, and keep in SKILL.md what every run needs.";
+
+export function checkSkill(
+  path: string,
+  text: string,
+  ceiling: number | undefined,
+): GuideCheck {
+  let words: number;
+  try {
+    words = countGuide(text).words;
+  } catch (error) {
+    return { ok: false, message: `${path}: ${(error as Error).message}` };
+  }
+  const allowed = Math.max(SKILL_LIMIT, ceiling ?? 0);
+  if (words > allowed) {
+    const problem =
+      ceiling !== undefined && ceiling > SKILL_LIMIT
+        ? `${number(words)} words, above its ceiling of ${number(ceiling)} words in SKILL_CEILINGS (the limit for a skill is ${number(SKILL_LIMIT)} words)`
+        : `${number(words)} words, above the limit of ${number(SKILL_LIMIT)} words for a skill`;
+    return { ok: false, message: `${path}: ${problem}. ${SKILL_REMEDY}` };
+  }
+  if (ceiling !== undefined && words <= SKILL_LIMIT) {
+    return {
+      ok: true,
+      note: `${path} is now under the limit for a skill: remove it from SKILL_CEILINGS in packages/scripts/lib/agent-guide-size.ts.`,
+    };
+  }
+  return { ok: true };
+}
 const MEASURES = ["words", "lines"] as const;
 
 export function checkGuide(

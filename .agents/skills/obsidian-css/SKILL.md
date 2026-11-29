@@ -7,7 +7,7 @@ description: "Style Obsidian plugin UI Tailwind-first with native components. Us
 
 Plugin UI should feel like part of Obsidian under whatever theme the user installed. Theme authors get that by **overriding** Obsidian's CSS variables; plugin authors get it by **consuming** them — through Tailwind tokens that are backed by those variables.
 
-[The Obsidian kit guide](../../../packages/obsidian-kit/AGENTS.md) → Styles names the file of the visual decisions (`DESIGN.md`), the registry of the kit components, the theme stylesheet and the class merger; read the decisions and the registry before you draw a control. `pnpm lint:files <paths>` checks the classes with `@shadcn/lint`: each finding names the token or the kit variant to use.
+[The Obsidian kit guide](../../../packages/obsidian-kit/AGENTS.md) → Styles names the visual decisions (`DESIGN.md`) and the kit registry; read both before you draw a control. `pnpm lint:files <paths>` checks the classes with `@shadcn/lint`: each finding names the token or the kit variant to use.
 
 ## Tailwind-first
 
@@ -15,7 +15,7 @@ Use `zt:`-prefixed utilities on the styled element. Feature stylesheets sit besi
 
 - **The `zt:` prefix is on every utility** — `zt:flex`, `zt:gap-2`, `zt:bg-background`, `zt:rounded-md` — and variants chain after it: `zt:hover:opacity-100`, `zt:@md:columns-2`. The prefix keeps the compiled selectors apart from another plugin's output. The `@theme` variables of the kit's theme stylesheet keep their authored names (no prefix).
 - **No token for an Obsidian variable or a component variable** (`--modal-background`, `--button-radius`) → reference it directly with the arbitrary-variable syntax — `zt:bg-(--modal-background)`, `zt:p-(--size-4-3)` — or add a token as the kit guide → Styles says.
-- **Variants are `cva`, merged with `cn()`.** The kit's `cn` knows the `zt:` prefix and the theme tokens; `cva` only joins, so the call site merges: `cn(look({ variant }), className)`. A file that the Reader plugin loads uses `cx` from `class-variance-authority`, which joins and adds no merger to that bundle; the kit guide → Styles names those files.
+- **Variants are `cva`, merged with `cn()`.** The kit's `cn` knows the `zt:` prefix and the theme tokens; `cva` only joins, so the call site merges: `cn(look({ variant }), className)`. A file that the Reader plugin loads uses `cx` from `class-variance-authority`; the kit guide → Styles names those files.
 - **Obsidian's control classes stay in the wrappers.** `clickable-icon`, `mod-cta`, `setting-item*` and the like reach a component only through the kit's wrappers of Obsidian's controls, and a form row in React is JSX. The `zotlit-css` lint rules report both in `.tsx` files; their messages give the fix.
 - **The PDF reader uses `zpr:`, not `zt:`.** Read [the PDF reader guide](../../../packages/pdf-reader/AGENTS.md) → Styles before you style the reader.
 
@@ -61,7 +61,7 @@ Inside it, write semantic HTML — `<blockquote>`, `<p>`, `<ul>`/`<li>`, `<h2>`,
 
 ## Native components
 
-- **React** — the kit: its registry lists each component with its job, and the kit guide names the folder of the wrappers of Obsidian's own controls. Read the source for each API.
+- **React** — the kit: its registry lists each component with its job. Read the source for each API.
 - **Bare in JSX** — `<input>` of every text, date, checkbox and radio type, and `<textarea>`: Obsidian styles these fully, so they take no wrapper ([`references/preflights.md`](references/preflights.md) lists them). `AutosizeTextarea` from `react-textarea-autosize` is the textarea that grows with its content.
 - **Imperative DOM** (setting tabs, API-built modals) — `ButtonComponent`, `ToggleComponent`, `TextComponent`, `TextAreaComponent`, `DropdownComponent`, `ColorComponent`, `SliderComponent` from the `obsidian` module.
 - **Tooltips** are `aria-label`: follow [Tooltips](../../../apps/obsidian/policies/tooltips.md).

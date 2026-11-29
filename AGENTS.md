@@ -84,6 +84,8 @@ Commit the task changes, then use `pnpm land` to land one verified squash commit
 
 Keep instructions in `AGENTS.md` and preserve the matching `CLAUDE.md` import for Claude sessions.
 
+`pnpm lint:agent-guides` limits the words of each `AGENTS.md` and of each `SKILL.md` that this repository edits, so move a skill's long, rarely needed reference to a sibling file that its `SKILL.md` links.
+
 For issue triage, use the [repository labels](docs/agents/triage-labels.md). For changes to domain terminology or glossary ownership, use the [domain guide](docs/agents/domain.md).
 
 A skill holds the method (steps, judgement, the traps of a tool or host API, completion criteria); a fact about this codebase's structure, such as a source path, a symbol or a directory layout, goes in the guide or policy of the package that owns it, and the skill names that owner.
