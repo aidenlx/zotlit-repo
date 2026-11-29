@@ -1,8 +1,56 @@
+import type { E2eCase, RunIssue } from "#e2e-report";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 
+import { failedTurboTasks } from "#ci-log";
 import { githubE2eIssues } from "#e2e-issues";
-import { readFailedE2eCases, reportE2eFailure } from "#e2e-report";
+import {
+  E2E_RUN_ISSUE,
+  readFailedE2eCases,
+  reportE2eFailure,
+  TEST_RUN_ISSUE,
+} from "#e2e-report";
+
+interface NightlyRun {
+  name: string;
+  directory: string;
+  evidence: string;
+  issue: RunIssue;
+  cases: (directory: string, log: string) => Promise<E2eCase[]>;
+}
+
+const RUNS = {
+  e2e: {
+    name: "nightly End-to-end Run",
+    directory: "nightly-e2e",
+    evidence: "the log and evidence",
+    issue: E2E_RUN_ISSUE,
+    cases: (directory) => readFailedE2eCases(join(directory, "evidence")),
+  },
+  tests: {
+    name: "Nightly Test Run",
+    directory: "nightly-tests",
+    evidence: "the log of each step",
+    issue: TEST_RUN_ISSUE,
+    cases: (_directory, log) =>
+      Promise.resolve(
+        failedTurboTasks(log).map((task) => ({
+          id: task,
+          title: task,
+          message: "",
+        })),
+      ),
+  },
+} as const satisfies Record<string, NightlyRun>;
+
+const { values } = parseArgs({
+  options: { run: { type: "string", default: "e2e" } },
+});
+if (!(values.run in RUNS)) {
+  throw new Error(`--run must be one of ${Object.keys(RUNS).join(", ")}.`);
+}
+const nightly: NightlyRun = RUNS[values.run as keyof typeof RUNS];
 
 const {
   GITHUB_REPOSITORY: repository,
@@ -12,22 +60,20 @@ const {
   RUNNER_TEMP: temp,
 } = process.env;
 if (!repository || !commit || !server || !run || !temp) {
-  throw new Error("Report the nightly End-to-end Run from GitHub Actions.");
+  throw new Error(`Report the ${nightly.name} from GitHub Actions.`);
 }
 
-const directory = join(temp, "nightly-e2e");
+const directory = join(temp, nightly.directory);
 await mkdir(directory, { recursive: true });
 const log = await readFile(join(directory, "console.log"), "utf8");
 const issues = githubE2eIssues(directory);
 try {
   const urls = await reportE2eFailure(issues, repository, {
-    introduction: [
-      `The nightly End-to-end Run failed on \`main\` at ${commit}.`,
-      "",
-    ],
-    evidence: `The [Actions run](${server}/${repository}/actions/runs/${run}) contains the log and evidence.`,
+    runIssue: nightly.issue,
+    introduction: [`The ${nightly.name} failed on \`main\` at ${commit}.`, ""],
+    evidence: `The [Actions run](${server}/${repository}/actions/runs/${run}) contains ${nightly.evidence}.`,
     log,
-    cases: await readFailedE2eCases(join(directory, "evidence")),
+    cases: await nightly.cases(directory, log),
   });
   console.log(urls.join("\n"));
 } finally {

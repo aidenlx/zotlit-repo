@@ -1,0 +1,138 @@
+name: Nightly Test Run
+
+on:
+  schedule:
+    - cron: "50 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-tests-main
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    name: Tests of every package, shard ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Key of the Git LFS objects
+        id: lfs
+        run: echo "key=lfs-$(git lfs ls-files --long | cut -d' ' -f1 | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        with:
+          path: .git/lfs
+          key: ${{ steps.lfs.outputs.key }}
+          restore-keys: lfs-
+      - name: Git LFS objects
+        run: git lfs pull
+
+      - name: Obsidian app archive of the renderer tests
+        run: |
+          version=$(sed -n 's/.*OBSIDIAN_RUNTIME_VERSION = "\(.*\)".*/\1/p' packages/scripts/lib/obsidian-runtime.ts)
+          mkdir -p ~/.config/obsidian
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/obsidian-$version.asar.gz" \
+            | gunzip > ~/.config/obsidian/obsidian-$version.asar
+          echo "42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  $HOME/.config/obsidian/obsidian-$version.asar" | sha256sum -c -
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Electron binary of the renderer tests
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-workspace.yaml') }}
+      - name: Let the Electron of the renderer tests start its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: pnpm verify --pr --all
+        id: verify
+        env:
+          TURBO_FORCE: "true"
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-tests"
+          pnpm verify --pr --all --shard="$SHARD" 2>&1 | tee "$RUNNER_TEMP/nightly-tests/console.log"
+
+      - name: Report failures
+        if: failure() && steps.verify.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/scripts/scripts/report-nightly-e2e.ts --run=tests
+
+  release-checks:
+    if: github.ref == 'refs/heads/main'
+    name: Type check, Obsidian guideline review and Publish shell
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Key of the Git LFS objects
+        id: lfs
+        run: echo "key=lfs-$(git lfs ls-files --long | cut -d' ' -f1 | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        with:
+          path: .git/lfs
+          key: ${{ steps.lfs.outputs.key }}
+          restore-keys: lfs-
+      - name: Git LFS objects
+        run: git lfs pull
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Type check
+        id: typecheck
+        env:
+          TURBO_FORCE: "true"
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-tests"
+          pnpm exec turbo run typecheck typecheck:test typecheck:node --filter=!@zotlit/e2e --continue=dependencies-successful 2>&1 | tee "$RUNNER_TEMP/nightly-tests/typecheck.log" ||
+            { cat "$RUNNER_TEMP/nightly-tests/typecheck.log" >> "$RUNNER_TEMP/nightly-tests/console.log"; exit 1; }
+
+      - name: Obsidian guideline review
+        id: review
+        if: "!cancelled() && steps.typecheck.outcome != 'skipped'"
+        env:
+          TURBO_FORCE: "true"
+        shell: bash
+        run: |
+          pnpm review 2>&1 | tee "$RUNNER_TEMP/nightly-tests/review.log" ||
+            { cat "$RUNNER_TEMP/nightly-tests/review.log" >> "$RUNNER_TEMP/nightly-tests/console.log"; exit 1; }
+
+      - name: Publish shell
+        id: shell
+        if: "!cancelled() && steps.typecheck.outcome != 'skipped'"
+        env:
+          TURBO_FORCE: "true"
+        shell: bash
+        run: |
+          pnpm release:check-shell 2>&1 | tee "$RUNNER_TEMP/nightly-tests/shell.log" ||
+            { cat "$RUNNER_TEMP/nightly-tests/shell.log" >> "$RUNNER_TEMP/nightly-tests/console.log"; exit 1; }
+
+      - name: Report failures
+        if: failure() && (steps.typecheck.outcome == 'failure' || steps.review.outcome == 'failure' || steps.shell.outcome == 'failure')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/scripts/scripts/report-nightly-e2e.ts --run=tests

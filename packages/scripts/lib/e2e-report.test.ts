@@ -11,6 +11,7 @@ import {
   MAX_CASE_ISSUES,
   readFailedE2eCases,
   reportE2eFailure,
+  TEST_RUN_ISSUE,
 } from "./e2e-report.ts";
 
 const REPO = "owner/repo";
@@ -286,6 +287,44 @@ describe("reportE2eFailure", () => {
     await report(twins, [failedCase("one")]);
 
     expect(twins.comments.map(({ number }) => number)).toEqual([8]);
+  });
+
+  it("files every failed task of the Nightly Test Run on the open issue of that run, apart from the End-to-end Run", async () => {
+    const task = (id: string): E2eCase => ({ id, title: id, message: "" });
+    const issues = fakeIssues([runIssue(4), runIssue(6, TEST_RUN_ISSUE.title)]);
+
+    const urls = await reportE2eFailure(issues.client, REPO, {
+      runIssue: TEST_RUN_ISSUE,
+      introduction: ["The introduction.", ""],
+      evidence: "The evidence is there.",
+      log: LOG,
+      cases: [task("@zotlit/db#test")],
+    });
+
+    expect(issues.created).toEqual([]);
+    expect(issues.comments.map(({ number }) => number)).toEqual([6]);
+    const { body } = issues.comments[0]!;
+    expect(body).toContain("1 task failed:");
+    expect(body).toContain("@zotlit/db#test");
+    expect(body).toContain("\nlast line\n");
+    expect(urls).toEqual(["u6"]);
+  });
+
+  it("opens the issue of the Nightly Test Run when no open issue has its title", async () => {
+    const issues = fakeIssues([runIssue(4)]);
+
+    await reportE2eFailure(issues.client, REPO, {
+      runIssue: TEST_RUN_ISSUE,
+      introduction: [],
+      evidence: "The evidence is there.",
+      log: LOG,
+      cases: [],
+    });
+
+    expect(issues.created).toMatchObject([
+      { title: "Nightly Test Run fails on main", label: "needs-triage" },
+    ]);
+    expect(issues.created[0]!.body).toContain("The log names no failed task.");
   });
 
   it("keeps a message with a code fence inside its block", async () => {

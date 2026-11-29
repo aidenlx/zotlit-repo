@@ -36,7 +36,30 @@ export interface E2eCase {
   message: string;
 }
 
+export interface RunIssue {
+  title: string;
+  maxCaseIssues: number;
+  failed: (count: number) => string;
+  none: string;
+}
+
+export const E2E_RUN_ISSUE: RunIssue = {
+  title: E2E_ISSUE_TITLE,
+  maxCaseIssues: MAX_CASE_ISSUES,
+  failed: (count) => `${count} cases failed, so they share this issue:`,
+  none: "The results name no failed case.",
+};
+
+export const TEST_RUN_ISSUE: RunIssue = {
+  title: "Nightly Test Run fails on main",
+  maxCaseIssues: 0,
+  failed: (count) =>
+    count === 1 ? "1 task failed:" : `${count} tasks failed:`,
+  none: "The log names no failed task.",
+};
+
 export interface E2eFailure {
+  runIssue?: RunIssue;
   introduction: readonly string[];
   evidence: string;
   log: string;
@@ -78,14 +101,14 @@ export async function reportE2eFailure(
   failure: E2eFailure,
 ): Promise<string[]> {
   const open = await issues.listOpen(repository);
-  const { cases } = failure;
-  if (cases.length === 0 || cases.length > MAX_CASE_ISSUES) {
-    const run = newest(open.filter(({ title }) => title === E2E_ISSUE_TITLE));
-    const body = runBody(failure);
+  const { cases, runIssue = E2E_RUN_ISSUE } = failure;
+  if (cases.length === 0 || cases.length > runIssue.maxCaseIssues) {
+    const run = newest(open.filter(({ title }) => title === runIssue.title));
+    const body = runBody(failure, runIssue);
     return [
       await publish(issues, repository, {
         open: run,
-        title: E2E_ISSUE_TITLE,
+        title: runIssue.title,
         comment: body,
         body,
       }),
@@ -164,13 +187,13 @@ function caseBody(failure: E2eFailure, { id, message }: E2eCase): string {
   ].join("\n");
 }
 
-function runBody(failure: E2eFailure): string {
+function runBody(failure: E2eFailure, runIssue: RunIssue): string {
   const { introduction, cases } = failure;
   return [
     ...introduction,
     ...(cases.length > 0
       ? [
-          `${cases.length} cases failed, so they share this issue:`,
+          runIssue.failed(cases.length),
           "",
           ...fenced(
             cases
@@ -183,7 +206,7 @@ function runBody(failure: E2eFailure): string {
             ? [`And ${cases.length - LISTED_CASES} more.`]
             : []),
         ]
-      : ["The results name no failed case."]),
+      : [runIssue.none]),
     "",
     ...logExcerpt(failure),
   ].join("\n");

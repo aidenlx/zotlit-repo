@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cleanCiLine, failedLogExcerpt } from "./ci-log.ts";
+import { cleanCiLine, failedLogExcerpt, failedTurboTasks } from "./ci-log.ts";
 
 const ESCAPE = String.fromCharCode(27);
 const stamp = (text: string) => `2026-11-27T05:59:33.6038680Z ${text}`;
@@ -118,5 +118,25 @@ describe("cleanCiLine", () => {
     expect(cleanCiLine(stamp("[41m[1m FAIL [22m[49m a.test.ts"))).toBe(
       " FAIL  a.test.ts",
     );
+  });
+});
+
+describe("failedTurboTasks", () => {
+  it("names each failed task of every turbo summary once, without colours", () => {
+    const raw = [
+      " Tasks:    35 successful, 36 total",
+      "Failed:    @zotlit/scripts#test",
+      `${ESCAPE}[31mFailed:    @zotlit/docs#test, @zotlit/scripts#test${ESCAPE}[39m`,
+      " ERROR  run failed: command  exited (1)",
+    ].join("\n");
+
+    expect(failedTurboTasks(raw)).toEqual([
+      "@zotlit/scripts#test",
+      "@zotlit/docs#test",
+    ]);
+  });
+
+  it("names no task when no turbo summary failed", () => {
+    expect(failedTurboTasks(" Tasks:    2 successful, 2 total")).toEqual([]);
   });
 });

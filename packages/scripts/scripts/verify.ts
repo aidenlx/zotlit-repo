@@ -46,11 +46,12 @@ const {
   pr,
   shard,
   tests,
+  all,
   base: baseRef,
 } = await yargs(hideBin(process.argv))
   .scriptName("pnpm verify")
   .usage(
-    "$0 [--local | --pr [--shard <index>/<total>] | --tests | --release] [--base <ref>]",
+    "$0 [--local | --pr [--shard <index>/<total>] | --tests | --release] [--all | --base <ref>]",
   )
   .version(false)
   .option("local", {
@@ -78,6 +79,11 @@ const {
     describe:
       "Only the Test step: the tests of the changed packages and of the packages that depend on them",
   })
+  .option("all", {
+    type: "boolean",
+    describe:
+      "Check every package, not only the changed packages and their dependents, as the Nightly Test Run does",
+  })
   .option("base", {
     type: "string",
     describe: `Measure the changed packages from the merge base with this ref (default ${DEFAULT_AFFECTED_REF}), such as the integration branch of a ticket`,
@@ -89,12 +95,13 @@ const {
   })
   .conflicts("local", ["pr", "release", "tests"])
   .conflicts("pr", ["release", "tests"])
-  .conflicts("release", ["tests", "base"])
+  .conflicts("release", ["tests", "base", "all"])
+  .conflicts("all", "base")
   .implies("shard", "pr")
   .strict()
   .demandCommand(0, 0)
   .epilogue(
-    `Without --release, the gate covers the packages that differ from the merge base with ${DEFAULT_AFFECTED_REF} (or --base), and their dependents. A branch that changes only agent docs runs Format only.
+    `Without --release or --all, the gate covers the packages that differ from the merge base with ${DEFAULT_AFFECTED_REF} (or --base), and their dependents. A branch that changes only agent docs runs Format only.
 
 The full output is also written to ${VERIFY_LOG}. A passing task prints nothing; a failed task prints its whole log.
 
@@ -124,9 +131,10 @@ const root = await getWorkspaceRoot(import.meta.dirname);
 const output = teeGateOutput(join(root, VERIFY_LOG), () => {
   if (!ci) void running?.kill();
 });
-const base = release
-  ? undefined
-  : await affectedBase(root, baseRef ?? DEFAULT_AFFECTED_REF);
+const base =
+  release || all
+    ? undefined
+    : await affectedBase(root, baseRef ?? DEFAULT_AFFECTED_REF);
 if (baseRef && !base) {
   console.error(`verify: no merge base of HEAD and ${baseRef}`);
   process.exit(EXIT_USAGE);

@@ -1,3 +1,5 @@
+import { regex } from "arkregex";
+
 const ESCAPE = 0x1b;
 const BELL = 0x07;
 const TAB = 0x09;
@@ -8,6 +10,7 @@ const FAILED_TESTS = /⎯ Failed Tests \d+ ⎯/;
 const FAILURE =
   /^\s*(FAIL\b|×|✖|❯ .*\(\d+ tests? \| \d+ failed)|\berror TS\d+|AssertionError|^\s*Error:/;
 const ERROR_LINE = "##[error]";
+const TURBO_FAILED = regex("^\\s*Failed:\\s+(?<tasks>.+)$");
 
 function isPrintable(code: number): boolean {
   return (
@@ -80,4 +83,14 @@ export function failedLogExcerpt(raw: string, maxLines = 60): string[] {
   const start = first === -1 ? Math.max(0, body.length - maxLines) : first;
   const excerpt = body.slice(start, start + maxLines);
   return errorAt === -1 ? excerpt : [...excerpt, lines[errorAt]!];
+}
+
+export function failedTurboTasks(raw: string): string[] {
+  const tasks = raw
+    .split("\n")
+    .map(cleanCiLine)
+    .flatMap((line) => TURBO_FAILED.exec(line)?.groups.tasks.split(",") ?? [])
+    .map((task) => task.trim())
+    .filter(Boolean);
+  return [...new Set(tasks)];
 }
