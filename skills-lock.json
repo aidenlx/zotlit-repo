@@ -259,12 +259,6 @@
       "skillPath": "skills/variant/SKILL.md",
       "computedHash": "5c01ff6fdb6b37c92fcfe635b6d3290cc28678bece5fa5646fa8a1aa0eb2474d"
     },
-    "visual-pr": {
-      "source": "humanlayer/skills",
-      "sourceType": "github",
-      "skillPath": "plugins/visual-pr/skills/visual-pr/SKILL.md",
-      "computedHash": ""
-    },
     "wait-what": {
       "source": "mattpocock/skills",
       "ref": "v1.3.2",
