@@ -259,7 +259,6 @@ it("keeps the newest read when two writes overlap at the same object version", a
       DateTime.add(NOW, { seconds: 30 }),
     ),
   );
-  await new Promise<void>((resolve) => setImmediate(resolve));
   firstWrite.resolve();
   await Promise.all([older, newer]);
   expect(stored).toBe(1789573971);
@@ -280,15 +279,16 @@ it("does not send a read after the client is disposed", async () => {
 
 it("interrupts a read write-back in flight when the client is disposed", async () => {
   const read = Promise.withResolvers<Response>();
-  const { service, bridge, requests, disposable } = await localApiClient(
-    { item: () => read.promise },
-    { key: "remembered-key" },
-  );
+  const { service, bridge, requests, requested, disposable } =
+    await localApiClient(
+      { item: () => read.promise },
+      { key: "remembered-key" },
+    );
   await bridge.runPromise(service.probe);
   const writing = bridge.runPromise(
     service.writeLastRead(ATTACHMENT_KEY, SERVER_ID, NOW),
   );
-  await vi.waitFor(() => expect(requests).toHaveLength(2));
+  await requested((all) => all.length === 2);
 
   await disposable[Symbol.asyncDispose]();
   await expect(writing).rejects.toBeInstanceOf(AbortError);
@@ -299,7 +299,7 @@ it("interrupts a read write-back in flight when the client is disposed", async (
 
 it("gives up a read write-back that outlasts the probe deadline", async () => {
   const read = Promise.withResolvers<Response>();
-  const { service, bridge, requests, runtime, disposable } =
+  const { service, bridge, requests, requested, runtime, disposable } =
     await localApiClient(
       { item: () => read.promise },
       { key: "remembered-key" },
@@ -309,7 +309,7 @@ it("gives up a read write-back that outlasts the probe deadline", async () => {
   const writing = bridge.runPromise(
     service.writeLastRead(ATTACHMENT_KEY, SERVER_ID, NOW),
   );
-  await vi.waitFor(() => expect(requests).toHaveLength(2));
+  await requested((all) => all.length === 2);
 
   await runtime.runPromise(TestClock.adjust("5 seconds"));
   await writing;

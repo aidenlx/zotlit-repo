@@ -170,8 +170,22 @@ const ITEM_PATH = /^\/api\/(?:users|groups)\/\d+\/items\/[^/]+$/;
 export function fakeZotero(answers: ZoteroAnswers = {}): {
   http: Layer.Layer<ZoteroHttp>;
   requests: ZoteroRequest[];
+  requested: (
+    ready: (requests: readonly ZoteroRequest[]) => boolean,
+  ) => Promise<void>;
 } {
   const requests: ZoteroRequest[] = [];
+  const arrivals = new Set<() => void>();
+  const requested = (ready: (requests: readonly ZoteroRequest[]) => boolean) =>
+    new Promise<void>((resolve) => {
+      const check = () => {
+        if (!ready(requests)) return;
+        arrivals.delete(check);
+        resolve();
+      };
+      arrivals.add(check);
+      check();
+    });
   const http = layerZoteroHttp.pipe(
     Layer.provide(
       layerFakeFetch(async (input, init) => {
@@ -189,6 +203,7 @@ export function fakeZotero(answers: ZoteroAnswers = {}): {
           body: typeof init?.body === "string" ? init.body : null,
         };
         requests.push(request);
+        for (const check of arrivals) check();
         if (url.pathname === "/api/") return (answers.root ?? rootOk)();
         if (url.pathname === "/api/local/authorize") {
           const authorize =
@@ -211,7 +226,7 @@ export function fakeZotero(answers: ZoteroAnswers = {}): {
       }),
     ),
   );
-  return { http, requests };
+  return { http, requests, requested };
 }
 
 export function rootOk(
@@ -505,7 +520,7 @@ export async function localApiClient(
   answers: ZoteroAnswers = {},
   options: ClientOptions = {},
 ) {
-  const { http, requests } = fakeZotero(answers);
+  const { http, requests, requested } = fakeZotero(answers);
   const stack = new AsyncDisposableStack();
   const dbUpdated = Effect.runSync(PubSub.unbounded<DbUpdated>());
   stack.defer(() => {
@@ -591,6 +606,7 @@ export async function localApiClient(
     runtime,
     bridge,
     requests,
+    requested,
     credentials,
     zoteroPref,
     prefEvents,

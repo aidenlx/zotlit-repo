@@ -214,7 +214,11 @@ it.each(rememberedGrants)(
 it("keeps one authorization request in flight while the confirmation waits", async () => {
   await using stack = new AsyncDisposableStack();
   const pending = Promise.withResolvers<boolean>();
-  const confirmGrant = vi.fn(() => pending.promise);
+  const asked = Promise.withResolvers<void>();
+  const confirmGrant = vi.fn(() => {
+    asked.resolve();
+    return pending.promise;
+  });
   const { service, bridge, requests, credentials } = await setup(
     stack,
     {},
@@ -222,7 +226,8 @@ it("keeps one authorization request in flight while the confirmation waits", asy
   );
 
   const first = bridge.runPromise(service.authorize);
-  await vi.waitFor(() => expect(confirmGrant).toHaveBeenCalledOnce());
+  await asked.promise;
+  expect(confirmGrant).toHaveBeenCalledOnce();
   expect(credentials.writes).toEqual([]);
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(true);
   const second = bridge.runPromise(service.authorize);
@@ -558,13 +563,13 @@ it("invalidates the record keyless when Zotero rejects the key", async () => {
 it("serves two presses of Allow editing with one request", async () => {
   await using stack = new AsyncDisposableStack();
   const pending = Promise.withResolvers<Response>();
-  const { requests, service, bridge } = await setup(stack, {
+  const { requests, requested, service, bridge } = await setup(stack, {
     authorize: () => pending.promise,
   });
 
   const view = bridge.runPromise(service.authorize);
   const settings = bridge.runPromise(service.authorize);
-  await atTheDialog(requests);
+  await requested(atTheDialog);
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(true);
   pending.resolve(authorized({ remember: true }));
 
@@ -597,8 +602,12 @@ it("clears the slot of a request that finishes without suspending", async () => 
   const { service, bridge, zoteroPref } = await setup(stack);
   zoteroPref.httpPort = null;
   let changes = 0;
+  const fifth = Promise.withResolvers<void>();
   stack.defer(
-    bridge.subscribe(service.capabilityChanges, () => (changes += 1)),
+    bridge.subscribe(service.capabilityChanges, () => {
+      changes += 1;
+      if (changes === 5) fifth.resolve();
+    }),
   );
 
   const first = await bridge.runPromise(service.authorize);
@@ -606,20 +615,21 @@ it("clears the slot of a request that finishes without suspending", async () => 
 
   expect(first).toEqual({ failure: { kind: "unreachable" } });
   expect(second).toEqual({ failure: { kind: "unreachable" } });
-  await vi.waitFor(() => expect(changes).toBe(5));
+  await fifth.promise;
+  expect(changes).toBe(5);
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(false);
 });
 
 it("says a request is in flight only while Zotero's dialog waits", async () => {
   await using stack = new AsyncDisposableStack();
   const pending = Promise.withResolvers<Response>();
-  const { requests, service, bridge } = await setup(stack, {
+  const { requested, service, bridge } = await setup(stack, {
     authorize: () => pending.promise,
   });
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(false);
 
   const gesture = bridge.runPromise(service.authorize);
-  await atTheDialog(requests);
+  await requested(atTheDialog);
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(true);
 
   pending.resolve(denied());
@@ -686,13 +696,8 @@ it("disables editing when a remembered grant was removed outside ZotLit", async 
   expect(requests.slice(sent)).toEqual([]);
 });
 
-function atTheDialog(requests: readonly { url: URL }[]): Promise<void> {
-  return vi.waitFor(() => {
-    const asked = requests.some(
-      ({ url }) => url.pathname === "/api/local/authorize",
-    );
-    if (!asked) throw new Error("No authorization request yet");
-  });
+function atTheDialog(requests: readonly { url: URL }[]): boolean {
+  return requests.some(({ url }) => url.pathname === "/api/local/authorize");
 }
 
 function capabilityInput(

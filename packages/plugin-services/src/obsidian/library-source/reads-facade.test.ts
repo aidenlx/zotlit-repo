@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
-import { TestClock } from "effect/testing";
+import { Deferred, Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
 
 import type {
   ChangeEvent,
@@ -18,14 +17,14 @@ const fakeWorker = (events: readonly ChangeEvent[]) =>
 
 const collect = (client: ZoteroReadsClient) =>
   Effect.gen(function* () {
-    const seen: string[] = [];
+    const seen = yield* Queue.unbounded<string>();
     yield* Stream.runForEach(client.Changes(), (event) =>
-      Effect.sync(() => {
-        seen.push(event._tag === "state" ? `state:${event.state}` : event._tag);
-      }),
+      Queue.offer(
+        seen,
+        event._tag === "state" ? `state:${event.state}` : event._tag,
+      ),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
-    yield* TestClock.adjust("0 millis");
-    return seen;
+    return { next: Queue.take(seen) };
   });
 
 it.effect(
@@ -33,16 +32,16 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const facade = yield* makeReadsFacade();
-      const seen = yield* collect(facade.client);
-      expect(seen).toEqual(["state:loading"]);
+      const { next } = yield* collect(facade.client);
+      expect(yield* next).toBe("state:loading");
       const held = yield* Effect.forkChild(
         Effect.flip(facade.client.Libraries({})),
+        { startImmediately: true },
       );
-      yield* TestClock.adjust("0 millis");
       expect(held.pollUnsafe()).toBeUndefined();
       yield* facade.absent(new DbUnavailable({ message: "no key" }));
       expect(yield* Fiber.join(held)).toMatchObject({ message: "no key" });
-      expect(seen).toEqual(["state:loading", "state:degraded"]);
+      expect(yield* next).toBe("state:degraded");
       expect(yield* facade.client.Ping()).toBeUndefined();
 
       const worker = yield* Scope.make();
@@ -53,18 +52,11 @@ it.effect(
           Effect.void,
         )
         .pipe(Scope.provide(worker));
-      yield* TestClock.adjust("0 millis");
-      expect(seen).toEqual([
-        "state:loading",
-        "state:degraded",
-        "state:ready",
-        "changed",
-      ]);
+      expect([yield* next, yield* next]).toEqual(["state:ready", "changed"]);
       expect(yield* facade.client.Libraries({})).toEqual([{ libraryID: 1 }]);
 
       yield* Scope.close(worker, Exit.void);
-      yield* TestClock.adjust("0 millis");
-      expect(seen.at(-1)).toBe("state:degraded");
+      expect(yield* next).toBe("state:degraded");
       expect(yield* Effect.flip(facade.client.Libraries({}))).toMatchObject({
         message: "stopped",
       });
@@ -74,12 +66,16 @@ it.effect(
 it.effect("starts a late subscriber with the present state", () =>
   Effect.gen(function* () {
     const facade = yield* makeReadsFacade();
+    const { next } = yield* collect(facade.client);
     yield* facade.attach(
       fakeWorker([{ _tag: "state", state: "loading", error: null }]),
       new DbUnavailable({ message: "stopped" }),
       Effect.void,
     );
-    yield* TestClock.adjust("0 millis");
+    expect([yield* next, yield* next]).toEqual([
+      "state:loading",
+      "state:loading",
+    ]);
     const first = yield* Stream.runHead(facade.client.Changes());
     expect(first).toMatchObject({
       value: { _tag: "state", state: "loading" },
@@ -92,6 +88,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const facade = yield* makeReadsFacade();
+      const { next } = yield* collect(facade.client);
       yield* facade.attach(
         fakeWorker([
           { _tag: "state", state: "loading", error: null },
@@ -100,13 +97,18 @@ it.effect(
         new DbUnavailable({ message: "stopped" }),
         Effect.void,
       );
-      yield* TestClock.adjust("0 millis");
+      expect([yield* next, yield* next, yield* next]).toEqual([
+        "state:loading",
+        "state:loading",
+        "changed",
+      ]);
       expect(yield* Stream.runHead(facade.client.Changes())).toMatchObject({
         value: { _tag: "state", state: "ready", error: null },
       });
 
       const second = yield* makeReadsFacade();
       const broken = new DbUnavailable({ message: "unreadable" });
+      const { next: secondNext } = yield* collect(second.client);
       yield* second.attach(
         fakeWorker([
           { _tag: "state", state: "ready", error: null },
@@ -115,7 +117,12 @@ it.effect(
         new DbUnavailable({ message: "stopped" }),
         Effect.void,
       );
-      yield* TestClock.adjust("0 millis");
+      expect([
+        yield* secondNext,
+        yield* secondNext,
+        yield* secondNext,
+        yield* secondNext,
+      ]).toEqual(["state:loading", "state:ready", "changed", "degraded"]);
       expect(yield* Stream.runHead(second.client.Changes())).toMatchObject({
         value: { _tag: "state", state: "degraded", error: broken },
       });
@@ -125,6 +132,7 @@ it.effect(
 it.effect("tells the service when the change stream of the Worker fails", () =>
   Effect.gen(function* () {
     const facade = yield* makeReadsFacade();
+    const told = yield* Deferred.make<void>();
     let lost = 0;
     yield* facade.attach(
       {
@@ -141,9 +149,9 @@ it.effect("tells the service when the change stream of the Worker fails", () =>
       new DbUnavailable({ message: "stopped" }),
       Effect.sync(() => {
         lost++;
-      }),
+      }).pipe(Effect.andThen(Deferred.succeed(told, undefined))),
     );
-    yield* TestClock.adjust("0 millis");
+    yield* Deferred.await(told);
     expect(lost).toBe(1);
   }).pipe(Effect.scoped),
 );

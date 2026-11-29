@@ -96,7 +96,19 @@ export const makeSettingTab = Effect.fn("makeSettingTab")(function* (
   return service;
 });
 
+export const SettingTabPaints = Context.Reference<{
+  readonly painted: () => void;
+}>("zotlit/setting-tab/SettingTabPaints", {
+  defaultValue: () => ({ painted: () => {} }),
+});
+
 export const paintEach = <A, E, R>(
   stream: Stream.Stream<A, E, R>,
   paint: (value: A) => void,
-) => Stream.runForEach(stream, (value) => Effect.sync(() => paint(value)));
+) =>
+  Stream.runForEach(stream, (value) =>
+    SettingTabPaints.useSync((paints) => {
+      paint(value);
+      paints.painted();
+    }),
+  );

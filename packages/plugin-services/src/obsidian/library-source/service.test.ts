@@ -47,6 +47,7 @@ import {
   layerWebLibrarySource,
   LIBRARY_SOURCE_KEY,
   LibrarySource,
+  LibrarySourceActivity,
   WEB_API_KEY_SECRET_KEY,
   ZoteroFileSource,
 } from "./service.ts";
@@ -119,6 +120,29 @@ interface Behaviour {
   readonly revoked: Set<string>;
 }
 
+const boundaries = new Set<() => void>();
+const crossed = () => {
+  for (const wake of Array.from(boundaries)) wake();
+};
+
+const until = <A, E, R>(check: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    for (;;) {
+      const next = Deferred.makeUnsafe<void>();
+      const wake = () => {
+        Deferred.doneUnsafe(next, Effect.void);
+      };
+      boundaries.add(wake);
+      const exit = yield* Effect.exit(check);
+      if (Exit.isSuccess(exit)) {
+        boundaries.delete(wake);
+        return exit.value;
+      }
+      yield* Deferred.await(next);
+      boundaries.delete(wake);
+    }
+  });
+
 class FailingDeviceStorage extends MemoryDeviceStorage {
   readonly refused = new Set<string>();
   readonly unreadable = new Set<string>();
@@ -131,6 +155,7 @@ class FailingDeviceStorage extends MemoryDeviceStorage {
     if (this.refused.has(key)) throw new Error("disk full");
     this.writes.push(`${key}=${JSON.stringify(data)}`);
     super.saveLocalStorage(key, data);
+    crossed();
   }
 }
 
@@ -165,6 +190,7 @@ const setup = Effect.fn("setup")(function* (
     readonly others?: readonly StoredReplicaFolder[];
     readonly othersUnreadable?: DbUnavailable;
     readonly folderRoot?: boolean;
+    readonly startUnawaited?: boolean;
   } = {},
 ) {
   const device = options.device ?? new FailingDeviceStorage();
@@ -175,6 +201,7 @@ const setup = Effect.fn("setup")(function* (
     replica.account = undefined;
     replica.locale = null;
     replica.committed = false;
+    crossed();
   };
   if (options.source) device.saveLocalStorage(LIBRARY_SOURCE_KEY, "web-api");
   const consented = options.consented === undefined ? 42 : options.consented;
@@ -213,12 +240,15 @@ const setup = Effect.fn("setup")(function* (
   let others = options.others ?? [];
   const otherRemovals: string[] = [];
   let starts = 0;
+  let statusReads = 0;
+  let openedSnapshots = 0;
   let removal: Effect.Effect<void, DbUnavailable | ReplicaFolderRefused> =
     options.removal ?? Effect.void;
   const startWeb = (config: WebApiReadsConfig) =>
     Effect.gen(function* () {
       starts++;
       device.writes.push("startWeb");
+      crossed();
       if (behaviour.die) return yield* Effect.die("the Worker module failed");
       if (answer === "code-unreadable") return { kind: answer } as const;
       if (answer !== "ready")
@@ -227,11 +257,19 @@ const setup = Effect.fn("setup")(function* (
           : ({ kind: answer } as const);
       const broken = yield* Deferred.make<void, DbUnavailable>();
       const progress = yield* PubSub.unbounded<WebSyncProgress | null>();
+      let listeners = 0;
       const worker: Worker = {
         push: (next) => Effect.asVoid(PubSub.publish(progress, next)),
-        refreshing: Effect.suspend(() =>
-          Effect.asVoid(
-            PubSub.publish(events, { _tag: "refreshing", active: true }),
+        refreshing: Effect.andThen(
+          until(
+            Effect.sync(() => {
+              if (listeners < 2) throw new Error("the changes are not watched");
+            }),
+          ),
+          Effect.suspend(() =>
+            Effect.asVoid(
+              PubSub.publish(events, { _tag: "refreshing", active: true }),
+            ),
           ),
         ),
         calls: [],
@@ -245,9 +283,11 @@ const setup = Effect.fn("setup")(function* (
         ),
       };
       workers.push(worker);
+      crossed();
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           worker.stopped = true;
+          crossed();
         }),
       );
       const events = yield* PubSub.unbounded<ChangeEvent>();
@@ -257,6 +297,7 @@ const setup = Effect.fn("setup")(function* (
       const call = (name: string) =>
         Effect.sync(() => {
           worker.calls.push(name);
+          crossed();
         });
       let problem: WebSyncStatus["problem"] = null;
       let unconsented: number | null = null;
@@ -316,7 +357,13 @@ const setup = Effect.fn("setup")(function* (
               error: null,
             }),
             Stream.merge(
-              Stream.fromPubSub(events),
+              Stream.unwrap(
+                Effect.map(PubSub.subscribe(events), (subscription) => {
+                  listeners++;
+                  crossed();
+                  return Stream.fromSubscription(subscription);
+                }),
+              ),
               Stream.fromEffect(Deferred.await(broken)).pipe(Stream.drain),
             ),
           ),
@@ -347,6 +394,7 @@ const setup = Effect.fn("setup")(function* (
                   .filter((part) => part !== undefined)
                   .join(":")}`,
               );
+              crossed();
             }),
           ),
         RemoveReplica: () =>
@@ -356,6 +404,7 @@ const setup = Effect.fn("setup")(function* (
               Effect.sync(() => {
                 worker.calls.push("RemoveReplica");
                 device.writes.push("RemoveReplica");
+                crossed();
               }),
               Effect.andThen(behaviour.remove, Effect.sync(forget)),
             ),
@@ -367,12 +416,16 @@ const setup = Effect.fn("setup")(function* (
             Effect.suspend(() => behaviour.stop),
           ),
         SyncStatus: () =>
-          Effect.sync((): WebSyncStatus => ({
-            ...behaviour.status,
-            problem: problem ?? behaviour.status.problem,
-            unconsentedUserID: unconsented,
-            zoteroLocale: replica.locale,
-          })),
+          Effect.sync((): WebSyncStatus => {
+            statusReads++;
+            crossed();
+            return {
+              ...behaviour.status,
+              problem: problem ?? behaviour.status.problem,
+              unconsentedUserID: unconsented,
+              zoteroLocale: replica.locale,
+            };
+          }),
         SourceIdentity: () =>
           Effect.succeed({
             kind: "web-api",
@@ -384,6 +437,8 @@ const setup = Effect.fn("setup")(function* (
           Stream.unwrap(
             Effect.gen(function* () {
               if (snapshots++ === 0) released = yield* Deferred.make<void>();
+              openedSnapshots++;
+              crossed();
               return Stream.never.pipe(
                 Stream.ensuring(
                   Effect.suspend(() =>
@@ -402,6 +457,17 @@ const setup = Effect.fn("setup")(function* (
     options.lifetime
       ? Layer.buildWithScope(layer, options.lifetime)
       : Layer.build(layer);
+  let busy = 0;
+  let began = 0;
+  let watching = 0;
+  const watched = <A>(changes: Stream.Stream<A>) =>
+    Stream.unwrap(
+      Effect.sync(() => {
+        watching++;
+        crossed();
+        return changes;
+      }),
+    );
   const context = yield* build(
     withReplicaRoot(
       options.webOnly ? layerWebLibrarySource : layerLibrarySource,
@@ -422,6 +488,7 @@ const setup = Effect.fn("setup")(function* (
         Effect.sync(() => {
           otherRemovals.push(id);
           others = others.filter((folder) => folder.id !== id);
+          crossed();
         }),
       removesReplicaFolder: options.folderRoot ?? false,
       removeStoredReplica: (directory) =>
@@ -432,6 +499,7 @@ const setup = Effect.fn("setup")(function* (
               workers.filter((worker) => !worker.stopped).length,
             );
             device.writes.push("removeStoredReplica");
+            crossed();
           }),
           Effect.andThen(
             Effect.suspend(() => removal),
@@ -452,11 +520,17 @@ const setup = Effect.fn("setup")(function* (
         layerDeviceStorageFrom(device),
         Layer.mock(PluginSettings)({
           current: SubscriptionRef.get(settings),
-          changes: SubscriptionRef.changes(settings),
+          changes: watched(SubscriptionRef.changes(settings)),
         }),
         Layer.mock(ResourcePackPlatform)({
           locate: Effect.succeed(null),
-          changes: Stream.fromPubSub(packChanges),
+          changes: Stream.unwrap(
+            Effect.map(PubSub.subscribe(packChanges), (subscription) => {
+              watching++;
+              crossed();
+              return Stream.fromSubscription(subscription);
+            }),
+          ),
         }),
         Layer.succeed(
           ObsidianEnv,
@@ -466,10 +540,39 @@ const setup = Effect.fn("setup")(function* (
         ),
       ]),
     ),
+  ).pipe(
+    Effect.provideService(LibrarySourceActivity, {
+      began: () => {
+        busy++;
+        began++;
+      },
+      ended: () => {
+        busy--;
+        crossed();
+      },
+    }),
   );
-  yield* TestClock.adjust("0 millis");
+  const source = Context.get(context, LibrarySource);
+  yield* Stream.runForEach(source.viewChanges, () => Effect.sync(crossed)).pipe(
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  const idle = until(
+    Effect.sync(() => {
+      if (busy > 0) throw new Error("the library source is busy");
+    }),
+  );
+  if (options.webOnly || source.active !== "file") {
+    yield* until(
+      Effect.sync(() => {
+        if (watching < 2) throw new Error("the changes are not watched yet");
+      }),
+    );
+    if (!options.startUnawaited) yield* idle;
+  }
   return {
     context,
+    idle,
+    began: () => began,
     device,
     secrets,
     settings,
@@ -480,6 +583,8 @@ const setup = Effect.fn("setup")(function* (
     behaviour,
     replica,
     starts: () => starts,
+    statusReads: () => statusReads,
+    snapshots: () => openedSnapshots,
     failRemoval: (error: DbUnavailable | ReplicaFolderRefused) => {
       removal = Effect.fail(error);
     },
@@ -492,8 +597,6 @@ const setup = Effect.fn("setup")(function* (
 
 const serviceOf = (built: Effect.Success<ReturnType<typeof setup>>) =>
   Effect.succeed(Context.get(built.context, LibrarySource));
-
-const settle = Effect.repeat(TestClock.adjust("0 millis"), { times: 12 });
 
 it.effect(
   "reads the Zotero database file when the device has no choice, and starts no Worker",
@@ -559,6 +662,29 @@ it.effect(
 );
 
 it.effect(
+  "reports the library source busy while a sync runs, and idle once the sync ends",
+  () =>
+    Effect.gen(function* () {
+      const built = yield* setup({ source: "web-api", key: KEY });
+      const source = yield* serviceOf(built);
+      const gate = yield* Deferred.make<void>();
+      built.behaviour.refresh = Deferred.await(gate);
+      const began = built.began();
+      const syncing = yield* Effect.forkChild(source.syncNow, {
+        startImmediately: true,
+      });
+      expect(built.began()).toBeGreaterThan(began);
+      const idle = yield* Effect.forkChild(built.idle, {
+        startImmediately: true,
+      });
+      expect(idle.pollUnsafe()).toBeUndefined();
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(syncing);
+      yield* Fiber.join(idle);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "waits for a key, then starts the Worker with it and syncs at once",
   () =>
     Effect.gen(function* () {
@@ -576,7 +702,11 @@ it.effect(
 
       built.secrets.set(SECRET_NAME, ` ${KEY} `);
       yield* source.selectKeySecret(SECRET_NAME);
-      yield* settle;
+      yield* until(
+        Effect.gen(function* () {
+          expect((yield* source.view).status).toMatchObject({ account: "ada" });
+        }),
+      );
       expect(yield* source.keySecret).toBe(SECRET_NAME);
       expect(built.device.loadLocalStorage(WEB_API_KEY_SECRET_KEY)).toBe(
         SECRET_NAME,
@@ -713,12 +843,19 @@ it.effect(
       });
       built.setAnswer("ready");
       yield* built.packChanged;
-      yield* settle;
-      expect(built.workers).toHaveLength(1);
+      yield* until(
+        Effect.gen(function* () {
+          expect(built.workers).toHaveLength(1);
+          expect((yield* source.view).status.kind).toBe("running");
+        }),
+      );
       yield* source.reads.Refresh();
-      yield* settle;
-      expect(built.workers[0]!.calls).toEqual(["Refresh", "Refresh"]);
-      expect((yield* source.view).status.kind).toBe("running");
+      yield* until(
+        Effect.gen(function* () {
+          expect(built.workers[0]!.calls).toEqual(["Refresh", "Refresh"]);
+          expect((yield* source.view).status.kind).toBe("running");
+        }),
+      );
     }).pipe(Effect.scoped),
 );
 
@@ -734,9 +871,12 @@ it.effect(
       expect((yield* source.view).status).toEqual({ kind: "no-key" });
       built.secrets.set("second-key", KEY);
       yield* source.selectKeySecret("second-key");
-      yield* settle;
-      expect(built.workers).toHaveLength(2);
-      expect((yield* source.view).status.kind).toBe("running");
+      yield* until(
+        Effect.gen(function* () {
+          expect(built.workers).toHaveLength(2);
+          expect((yield* source.view).status.kind).toBe("running");
+        }),
+      );
     }).pipe(Effect.scoped),
 );
 
@@ -848,9 +988,12 @@ it.effect(
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
       yield* built.workers[0]!.breakChanges;
-      yield* settle;
-      expect((yield* source.view).status).toEqual({ kind: "stopped" });
-      expect(built.workers[0]!.stopped).toBe(true);
+      yield* until(
+        Effect.gen(function* () {
+          expect((yield* source.view).status).toEqual({ kind: "stopped" });
+          expect(built.workers[0]!.stopped).toBe(true);
+        }),
+      );
       expect(yield* Effect.flip(source.reads.Libraries({}))).toMatchObject({
         _tag: "DbUnavailable",
       });
@@ -879,20 +1022,25 @@ it.effect(
       built.behaviour.status = ACCOUNT_CHANGED;
       built.behaviour.refresh = failed("another account");
       yield* Effect.ignore(source.syncNow);
-      yield* settle;
-      expect((yield* source.view).status).toMatchObject({
-        kind: "running",
-        account: null,
-      });
+      yield* until(
+        Effect.gen(function* () {
+          expect((yield* source.view).status).toMatchObject({
+            kind: "running",
+            account: null,
+          });
+        }),
+      );
 
       built.behaviour.status = SYNCED;
       built.behaviour.refresh = Effect.void;
       yield* source.syncNow;
-      yield* settle;
-      expect((yield* source.view).status).toMatchObject({ account: "ada" });
+      yield* until(
+        Effect.gen(function* () {
+          expect((yield* source.view).status).toMatchObject({ account: "ada" });
+        }),
+      );
       built.secrets.set("second-key", "another0invented0key000");
       yield* source.selectKeySecret("second-key");
-      yield* settle;
       expect((yield* source.view).status).toMatchObject({ account: null });
     }).pipe(Effect.scoped),
 );
@@ -905,7 +1053,6 @@ it.effect("asks for the Worker once at load when its start is refused", () =>
       start: "pack-absent",
     });
     yield* serviceOf(built);
-    yield* settle;
     expect(built.starts()).toBe(1);
   }).pipe(Effect.scoped),
 );
@@ -1018,8 +1165,7 @@ it.effect(
       yield* Effect.flip(source.syncNow);
       expect(refused.starts()).toBe(2);
       yield* refused.packChanged;
-      yield* settle;
-      expect(refused.starts()).toBe(3);
+      yield* until(Effect.sync(() => expect(refused.starts()).toBe(3)));
 
       const crashed = yield* setup({ source: "web-api", key: KEY, die: true });
       yield* serviceOf(crashed);
@@ -1046,18 +1192,24 @@ it.effect(
         }),
       });
       const source = yield* serviceOf(built);
-      yield* settle;
-      expect(asked).toBe(1);
-      expect((yield* source.view).status).toMatchObject({
-        serverSchemaVersion: 99,
-      });
+      yield* until(
+        Effect.gen(function* () {
+          expect(asked).toBe(1);
+          expect((yield* source.view).status).toMatchObject({
+            serverSchemaVersion: 99,
+          });
+        }),
+      );
       answer = Effect.succeed(1);
       yield* source.syncNow;
-      yield* settle;
-      expect(asked).toBe(2);
-      expect((yield* source.view).status).toMatchObject({
-        serverSchemaVersion: null,
-      });
+      yield* until(
+        Effect.gen(function* () {
+          expect(asked).toBe(2);
+          expect((yield* source.view).status).toMatchObject({
+            serverSchemaVersion: null,
+          });
+        }),
+      );
       answer = Effect.die("offline");
       yield* source.syncNow;
       expect(asked).toBe(3);
@@ -1080,22 +1232,26 @@ it.effect(
         consented: null,
         replica: emptyReplica(),
       });
-      yield* settle;
       const log = built.device.writes;
-      expect(log.indexOf(`${CONSENTED_ACCOUNT_KEY}=42`)).toBeGreaterThan(-1);
-      expect(log.indexOf(`${CONSENTED_ACCOUNT_KEY}=42`)).toBeLessThan(
-        log.indexOf("download:42:en-US"),
+      yield* until(
+        Effect.sync(() => {
+          expect(log.indexOf(`${CONSENTED_ACCOUNT_KEY}=42`)).toBeGreaterThan(
+            -1,
+          );
+          expect(log.indexOf(`${CONSENTED_ACCOUNT_KEY}=42`)).toBeLessThan(
+            log.indexOf("download:42:en-US"),
+          );
+          expect(built.workers[0]!.configs.at(-1)).toMatchObject({
+            consentedUserID: 42,
+          });
+        }),
       );
-      expect(built.workers[0]!.configs.at(-1)).toMatchObject({
-        consentedUserID: 42,
-      });
 
       const kept = yield* setup({
         source: "web-api",
         key: OTHER_KEY,
         replica: replicaOf(42),
       });
-      yield* settle;
       expect(kept.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
       expect(
         kept.device.writes.filter((entry) => entry.startsWith("download")),
@@ -1113,10 +1269,11 @@ it.effect(
         ...current,
         "zotero.language": "en-GB",
       }));
-      yield* settle;
-      yield* source.syncNow;
       const worker = built.workers[0]!;
-      expect(worker.calls).toContain("Configure:en-GB:42");
+      yield* until(
+        Effect.sync(() => expect(worker.calls).toContain("Configure:en-GB:42")),
+      );
+      yield* source.syncNow;
       expect(worker.calls.some((call) => call.startsWith("Remove"))).toBe(
         false,
       );
@@ -1133,19 +1290,25 @@ it.effect(
       expect(yield* Effect.flip(source.syncNow)).toMatchObject({
         message: "another account",
       });
-      yield* settle;
-      expect((yield* source.view).status).toMatchObject({
-        sync: { problem: { _tag: "account-changed", keyUserID: 99 } },
-      });
+      yield* until(
+        Effect.gen(function* () {
+          expect((yield* source.view).status).toMatchObject({
+            sync: { problem: { _tag: "account-changed", keyUserID: 99 } },
+          });
+        }),
+      );
       expect(built.replica.account).toBe(42);
       yield* source.replaceData(99);
-      yield* settle;
       const log = built.device.writes;
-      const named = log.indexOf(`${CONSENTED_ACCOUNT_KEY}=99`);
-      expect(named).toBeGreaterThan(-1);
-      expect(named).toBeLessThan(log.indexOf("delete:42"));
-      expect(log.indexOf("delete:42")).toBeLessThan(
-        log.indexOf("download:99:en-US"),
+      yield* until(
+        Effect.sync(() => {
+          const named = log.indexOf(`${CONSENTED_ACCOUNT_KEY}=99`);
+          expect(named).toBeGreaterThan(-1);
+          expect(named).toBeLessThan(log.indexOf("delete:42"));
+          expect(log.indexOf("delete:42")).toBeLessThan(
+            log.indexOf("download:99:en-US"),
+          );
+        }),
       );
       expect(
         built.workers[0]!.calls.some((call) => call.startsWith("Remove")),
@@ -1194,7 +1357,6 @@ it.effect(
         device: built.device,
         replica: built.replica,
       });
-      yield* settle;
       expect(restarted.device.writes).not.toContain("startWeb");
       expect(restarted.workers).toEqual([]);
       expect(restarted.replica).toEqual(emptyReplica());
@@ -1230,7 +1392,7 @@ it.effect(
         }),
       });
       const source = yield* serviceOf(built);
-      yield* settle;
+      yield* until(Effect.sync(() => expect(asked).toBe(1)));
       const refreshes = () =>
         built.workers[0]!.calls.filter((call) => call === "Refresh").length;
       const before = { refreshes: refreshes(), asked };
@@ -1239,11 +1401,12 @@ it.effect(
       const first = yield* Effect.forkChild(source.syncNow, {
         startImmediately: true,
       });
-      yield* settle;
+      yield* until(
+        Effect.sync(() => expect(refreshes()).toBe(before.refreshes + 1)),
+      );
       const second = yield* Effect.forkChild(source.syncNow, {
         startImmediately: true,
       });
-      yield* settle;
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(first);
       yield* Fiber.join(second);
@@ -1258,17 +1421,21 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       const gate = yield* Deferred.make<void>();
       built.behaviour.refresh = Deferred.await(gate);
       const stale = yield* Effect.forkChild(Effect.exit(source.syncNow), {
         startImmediately: true,
       });
-      yield* settle;
+      yield* until(
+        Effect.sync(() =>
+          expect(
+            built.workers[0]!.calls.filter((call) => call === "Refresh"),
+          ).toHaveLength(2),
+        ),
+      );
       yield* source.selectKeySecret(null);
       built.behaviour.refresh = Effect.void;
       yield* source.selectKeySecret(SECRET_NAME);
-      yield* settle;
       yield* source.syncNow;
       expect(built.workers).toHaveLength(2);
       expect(
@@ -1292,18 +1459,22 @@ it.effect(
         "The Zotero Web API does not accept this API key",
       );
       const source = yield* serviceOf(built);
-      yield* settle;
       expect(
         built.device.writes.some((entry) => entry.startsWith("download")),
       ).toBe(false);
       built.behaviour.refresh = Effect.void;
       built.secrets.set("working-key", KEY);
       yield* source.selectKeySecret("working-key");
-      yield* settle;
       const log = built.device.writes;
-      expect(log.indexOf(`${CONSENTED_ACCOUNT_KEY}=42`)).toBeGreaterThan(-1);
-      expect(log.indexOf(`${CONSENTED_ACCOUNT_KEY}=42`)).toBeLessThan(
-        log.indexOf("download:42:en-US"),
+      yield* until(
+        Effect.sync(() => {
+          expect(log.indexOf(`${CONSENTED_ACCOUNT_KEY}=42`)).toBeGreaterThan(
+            -1,
+          );
+          expect(log.indexOf(`${CONSENTED_ACCOUNT_KEY}=42`)).toBeLessThan(
+            log.indexOf("download:42:en-US"),
+          );
+        }),
       );
     }).pipe(Effect.scoped),
 );
@@ -1317,18 +1488,20 @@ it.effect(
       expect(yield* Effect.flip(source.syncNow)).toMatchObject({
         message: "another account",
       });
-      yield* settle;
       const gate = yield* Deferred.make<void>();
       built.behaviour.refresh = Deferred.await(gate);
       built.secrets.set("third-key", THIRD_KEY);
       yield* source.selectKeySecret("third-key");
-      yield* settle;
       expect(yield* Effect.flip(source.replaceData(99))).toMatchObject({
         message: m.settings_online_replace_stale(),
       });
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
       yield* Deferred.succeed(gate, undefined);
-      yield* settle;
+      yield* until(
+        Effect.gen(function* () {
+          expect((yield* source.view).actions.replace).toBe(7);
+        }),
+      );
       expect(yield* Effect.flip(source.replaceData(99))).toMatchObject({
         message: m.settings_online_replace_stale(),
       });
@@ -1353,7 +1526,6 @@ it.effect(
         replica: emptyReplica(),
       });
       const source = yield* serviceOf(built);
-      yield* settle;
       expect((yield* source.view).status).toEqual({
         kind: "device-record",
         message: m.settings_online_record_unreadable(),
@@ -1393,21 +1565,28 @@ it.effect(
         replica: emptyReplica(),
       });
       const source = yield* serviceOf(built);
-      yield* settle;
       const gate = yield* Deferred.make<void>();
       built.behaviour.refresh = Deferred.await(gate);
       const waiting = yield* Effect.forkChild(Effect.exit(source.syncNow), {
         startImmediately: true,
       });
-      yield* settle;
+      yield* until(
+        Effect.sync(() =>
+          expect(
+            built.workers[0]!.calls.filter((call) => call === "Refresh"),
+          ).toHaveLength(2),
+        ),
+      );
       built.secrets.set("second-key", OTHER_KEY);
       yield* source.selectKeySecret("second-key");
-      yield* settle;
       yield* Deferred.succeed(gate, undefined);
-      yield* settle;
       expect(Exit.isSuccess(yield* Fiber.join(waiting))).toBe(true);
-      expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(99);
-      expect(built.device.writes).toContain("download:99:en-US");
+      yield* until(
+        Effect.sync(() => {
+          expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(99);
+          expect(built.device.writes).toContain("download:99:en-US");
+        }),
+      );
     }).pipe(Effect.scoped),
 );
 
@@ -1421,9 +1600,12 @@ it.effect("starts again from a stopped start when a setting changes", () =>
       ...current,
       "zotero.language": "en-GB",
     }));
-    yield* settle;
-    expect(built.workers).toHaveLength(1);
-    expect((yield* source.view).status.kind).toBe("running");
+    yield* until(
+      Effect.gen(function* () {
+        expect(built.workers).toHaveLength(1);
+        expect((yield* source.view).status.kind).toBe("running");
+      }),
+    );
   }).pipe(Effect.scoped),
 );
 
@@ -1432,6 +1614,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const language = yield* Deferred.make<void>();
+      const languageAsked = yield* Deferred.make<void>();
       let holdLanguage = false;
       const built = yield* setup({
         source: "web-api",
@@ -1440,33 +1623,44 @@ it.effect(
         replica: emptyReplica(),
         systemLanguage: Effect.suspend(() =>
           holdLanguage
-            ? Effect.as(Deferred.await(language), "en-US")
+            ? Effect.andThen(
+                Deferred.succeed(languageAsked, undefined),
+                Effect.as(Deferred.await(language), "en-US"),
+              )
             : Effect.succeed("en-US"),
         ),
       });
       const source = yield* serviceOf(built);
-      yield* settle;
       built.secrets.set(SECRET_NAME, KEY);
       const gate = yield* Deferred.make<void>();
       built.behaviour.refresh = Deferred.await(gate);
-      yield* Effect.forkChild(Effect.exit(source.syncNow), {
+      const syncing = yield* Effect.forkChild(Effect.exit(source.syncNow), {
         startImmediately: true,
       });
-      yield* settle;
+      yield* until(
+        Effect.sync(() =>
+          expect(
+            built.workers[0]!.calls.filter((call) => call === "Refresh"),
+          ).toHaveLength(2),
+        ),
+      );
       holdLanguage = true;
       built.secrets.set("second-key", OTHER_KEY);
       const selecting = yield* Effect.forkChild(
         source.selectKeySecret("second-key"),
         { startImmediately: true },
       );
-      yield* settle;
+      yield* Deferred.await(languageAsked);
       built.behaviour.refresh = Effect.void;
+      const reads = built.statusReads();
       yield* Deferred.succeed(gate, undefined);
-      yield* settle;
+      yield* until(
+        Effect.sync(() => expect(built.statusReads()).toBeGreaterThan(reads)),
+      );
       holdLanguage = false;
       yield* Deferred.succeed(language, undefined);
       yield* Fiber.join(selecting);
-      yield* settle;
+      yield* Fiber.join(syncing);
       expect(built.device.writes).not.toContain(`${CONSENTED_ACCOUNT_KEY}=42`);
     }).pipe(Effect.scoped),
 );
@@ -1558,9 +1752,14 @@ it.effect(
             case "replace":
               yield* call(step, source.replaceData(pick([7, 99])));
               break;
-            case "pack":
+            case "pack": {
+              const seen = built.began();
               yield* built.packChanged;
+              yield* until(
+                Effect.sync(() => expect(built.began()).toBeGreaterThan(seen)),
+              );
               break;
+            }
             case "start-ok":
               built.behaviour.die = false;
               built.setAnswer("ready");
@@ -1583,16 +1782,26 @@ it.effect(
               break;
             case "lost": {
               const worker = built.workers.at(-1);
-              if (worker) yield* worker.breakChanges;
+              if (worker && !worker.stopped) {
+                yield* worker.breakChanges;
+                yield* until(
+                  Effect.sync(() => expect(worker.stopped).toBe(true)),
+                );
+              }
               break;
             }
           }
-          if (next() < 0.5) yield* settle;
+          if (next() < 0.5)
+            yield* Effect.forEach(calls, ({ fiber }) => Fiber.await(fiber), {
+              discard: true,
+            });
         }
         built.behaviour.die = false;
         built.behaviour.refresh = Effect.void;
         built.setAnswer("ready");
-        yield* settle;
+        yield* Effect.forEach(calls, ({ fiber }) => Fiber.await(fiber), {
+          discard: true,
+        });
         const at = `${sequence} ${trace.join(" ")}`;
         const check = (when: string) => {
           for (const { name, fiber } of calls.splice(0)) {
@@ -1630,6 +1839,7 @@ it.effect(
           )
             problems.push(`${at}: ${what} answered another reason`);
         };
+        yield* built.idle;
         const consented = built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY);
         const own =
           typeof consented === "number"
@@ -1639,7 +1849,7 @@ it.effect(
           Object.entries(ACCOUNTS).find(([, id]) => id === account)![0];
         const answerOf = (
           effect: Effect.Effect<void, DbUnavailable | UserCancelled>,
-        ) => Effect.andThen(settle, Effect.exit(effect));
+        ) => Effect.exit(effect);
         built.secrets.set("probe", keyOf(own));
         yield* source.selectKeySecret("probe");
         outcome({
@@ -1656,7 +1866,6 @@ it.effect(
           answer: yield* answerOf(source.replaceData(other)),
           ok: true,
         });
-        yield* settle;
         if (built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY) !== other)
           problems.push(`${at}: Replace data did not move the consent`);
         yield* source.selectKeySecret(null);
@@ -1667,7 +1876,6 @@ it.effect(
           message: statusText({ kind: "no-key" }, formatSyncTime),
         });
         yield* Scope.close(lifetime, Exit.void);
-        yield* settle;
         check("after the unload");
       }
       expect(problems).toEqual([]);
@@ -1683,9 +1891,11 @@ it.effect(
       const settings =
         yield* SubscriptionRef.make<Readonly<Settings>>(platformDefaults);
       const lifetime = yield* Scope.make();
+      const asked = yield* Deferred.make<void>();
       const context = yield* Layer.buildWithScope(
         withReplicaRoot(layerLibrarySource)({
-          startWeb: () => Effect.never,
+          startWeb: () =>
+            Effect.andThen(Deferred.succeed(asked, undefined), Effect.never),
           poolDirectory: Effect.succeed("/zotlit/test-vault"),
           systemLanguage: Effect.succeed("en-US"),
           focused: Stream.never,
@@ -1721,7 +1931,7 @@ it.effect(
         lifetime,
       );
       const source = Context.get(context, LibrarySource);
-      yield* settle;
+      yield* Deferred.await(asked);
       expect((yield* source.view).status).toEqual({ kind: "starting" });
       const held = yield* Effect.forkChild(
         Effect.exit(source.reads.Libraries({})),
@@ -1729,7 +1939,6 @@ it.effect(
           startImmediately: true,
         },
       );
-      yield* settle;
       expect(held.pollUnsafe()).toBeUndefined();
       yield* Scope.close(lifetime, Exit.void);
       const exit = yield* Fiber.join(held);
@@ -1744,17 +1953,21 @@ it.effect("publishes one degraded event when the Worker stops answering", () =>
   Effect.gen(function* () {
     const built = yield* setup({ source: "web-api", key: KEY });
     const source = yield* serviceOf(built);
-    yield* settle;
     const seen: string[] = [];
     yield* Stream.runForEach(source.reads.Changes(), (event) =>
       Effect.sync(() => {
         seen.push(event._tag === "state" ? `state:${event.state}` : event._tag);
       }),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
-    yield* settle;
+    yield* until(Effect.sync(() => expect(seen.length).toBeGreaterThan(0)));
     seen.length = 0;
     yield* built.workers[0]!.breakChanges;
-    yield* settle;
+    yield* until(
+      Effect.sync(() => {
+        expect(built.workers[0]!.stopped).toBe(true);
+        expect(seen).toContain("state:degraded");
+      }),
+    );
     expect(seen).toEqual(["state:degraded"]);
   }).pipe(Effect.scoped),
 );
@@ -1765,7 +1978,6 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: OTHER_KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       expect((yield* source.view).actions).toMatchObject({
         syncNow: true,
         replace: 99,
@@ -1776,15 +1988,17 @@ it.effect(
       yield* source.selectKeySecret("third-key");
       expect((yield* source.view).actions.replace).toBeNull();
       yield* Deferred.succeed(gate, undefined);
-      yield* settle;
-      expect((yield* source.view).actions.replace).toBe(7);
+      yield* until(
+        Effect.gen(function* () {
+          expect((yield* source.view).actions.replace).toBe(7);
+        }),
+      );
 
       const removing = yield* Deferred.make<void>();
       built.behaviour.remove = Deferred.await(removing);
       const removal = yield* Effect.forkChild(source.removeData, {
         startImmediately: true,
       });
-      yield* settle;
       expect((yield* source.view).actions).toMatchObject({
         syncNow: false,
         replace: null,
@@ -1800,29 +2014,40 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       const refresh = yield* Deferred.make<void>();
       built.behaviour.refresh = Deferred.await(refresh);
       const waiting = yield* Effect.forkChild(Effect.exit(source.syncNow), {
         startImmediately: true,
       });
-      yield* settle;
+      yield* until(
+        Effect.sync(() =>
+          expect(
+            built.workers[0]!.calls.filter((call) => call === "Refresh"),
+          ).toHaveLength(2),
+        ),
+      );
       const configure = yield* Deferred.make<void>();
-      built.behaviour.configure = Deferred.await(configure);
+      const configuring = yield* Deferred.make<void>();
+      built.behaviour.configure = Effect.andThen(
+        Deferred.succeed(configuring, undefined),
+        Deferred.await(configure),
+      );
       built.secrets.set("second-key", OTHER_KEY);
       const selecting = yield* Effect.forkChild(
         source.selectKeySecret("second-key"),
         { startImmediately: true },
       );
-      yield* settle;
+      yield* Deferred.await(configuring);
       built.behaviour.refresh = Effect.void;
+      const reads = built.statusReads();
       yield* Deferred.succeed(refresh, undefined);
-      yield* settle;
+      yield* until(
+        Effect.sync(() => expect(built.statusReads()).toBeGreaterThan(reads)),
+      );
       expect(waiting.pollUnsafe()).toBeUndefined();
       built.behaviour.configure = Effect.void;
       yield* Deferred.succeed(configure, undefined);
       yield* Fiber.join(selecting);
-      yield* settle;
       const answer = yield* Fiber.join(waiting);
       expect(Exit.isFailure(answer)).toBe(true);
       expect(
@@ -1839,15 +2064,17 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: OTHER_KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       expect((yield* source.view).actions.replace).toBe(99);
       built.behaviour.revoked.add(OTHER_KEY);
       yield* Effect.ignore(source.reads.Refresh());
-      yield* settle;
-      expect((yield* source.view).status).toMatchObject({
-        sync: { problem: { _tag: "key-invalid" } },
-      });
-      expect((yield* source.view).actions.replace).toBeNull();
+      yield* until(
+        Effect.gen(function* () {
+          expect((yield* source.view).status).toMatchObject({
+            sync: { problem: { _tag: "key-invalid" } },
+          });
+          expect((yield* source.view).actions.replace).toBeNull();
+        }),
+      );
       expect(yield* Effect.flip(source.replaceData(99))).toMatchObject({
         message: m.settings_online_replace_stale(),
       });
@@ -1859,14 +2086,17 @@ it.effect("disables Sync now as soon as a removal is requested", () =>
   Effect.gen(function* () {
     const built = yield* setup({ source: "web-api", key: KEY });
     const source = yield* serviceOf(built);
-    yield* settle;
     const configure = yield* Deferred.make<void>();
-    built.behaviour.configure = Deferred.await(configure);
+    const configuring = yield* Deferred.make<void>();
+    built.behaviour.configure = Effect.andThen(
+      Deferred.succeed(configuring, undefined),
+      Deferred.await(configure),
+    );
     yield* SubscriptionRef.update(built.settings, (current) => ({
       ...current,
       "zotero.language": "en-GB",
     }));
-    yield* settle;
+    yield* Deferred.await(configuring);
     const removal = yield* Effect.forkChild(source.removeData, {
       startImmediately: true,
     });
@@ -1886,7 +2116,6 @@ it.effect(
         Scope.provide(lifetime),
       );
       const source = yield* serviceOf(built);
-      yield* settle;
       const seen: string[] = [];
       yield* Stream.runForEach(source.reads.Changes(), (event) =>
         Effect.sync(() => {
@@ -1895,15 +2124,14 @@ it.effect(
           );
         }),
       ).pipe(Effect.ignore, Effect.forkScoped({ startImmediately: true }));
-      yield* settle;
+      yield* until(Effect.sync(() => expect(seen.length).toBeGreaterThan(0)));
       seen.length = 0;
       yield* Scope.close(lifetime, Exit.void);
-      yield* settle;
+      yield* until(Effect.sync(() => expect(seen).toContain("state:degraded")));
       expect(seen.filter((tag) => tag === "state:degraded")).toHaveLength(1);
       const late = yield* Effect.forkChild(Effect.exit(source.syncNow), {
         startImmediately: true,
       });
-      yield* settle;
       const answer = late.pollUnsafe();
       expect(
         answer && Exit.isSuccess(answer) && Exit.isFailure(answer.value),
@@ -1917,16 +2145,23 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
-      built.behaviour.configure = Effect.never;
+      const configuring = yield* Deferred.make<void>();
+      built.behaviour.configure = Effect.andThen(
+        Deferred.succeed(configuring, undefined),
+        Effect.never,
+      );
       yield* SubscriptionRef.update(built.settings, (current) => ({
         ...current,
         "zotero.language": "en-GB",
       }));
-      yield* settle;
+      yield* Deferred.await(configuring);
       yield* built.workers[0]!.breakChanges;
-      yield* settle;
-      expect((yield* source.view).status).toEqual({ kind: "stopped" });
+      yield* until(
+        Effect.gen(function* () {
+          expect((yield* source.view).status).toEqual({ kind: "stopped" });
+          expect(built.workers[0]!.stopped).toBe(true);
+        }),
+      );
       expect(yield* Effect.flip(source.reads.Libraries({}))).toMatchObject({
         _tag: "DbUnavailable",
       });
@@ -1939,15 +2174,17 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
-      built.behaviour.configure = Effect.never;
+      const configuring = yield* Deferred.make<void>();
+      built.behaviour.configure = Effect.andThen(
+        Deferred.succeed(configuring, undefined),
+        Effect.never,
+      );
       const configure = yield* Effect.forkChild(
         Effect.flip(source.reads.Configure(built.workers[0]!.configs[0]!)),
         { startImmediately: true },
       );
-      yield* settle;
+      yield* Deferred.await(configuring);
       yield* built.workers[0]!.breakChanges;
-      yield* settle;
       expect(yield* Fiber.join(configure)).toMatchObject({
         _tag: "RpcClientError",
         reason: { cause: { _tag: "DbUnavailable" } },
@@ -1990,9 +2227,7 @@ const crashSequences: Readonly<
       Effect.gen(function* () {
         const source = yield* serviceOf(built);
         yield* Effect.ignore(source.syncNow);
-        yield* settle;
         yield* source.replaceData(99);
-        yield* settle;
         yield* source.syncNow;
       }),
     before: [42],
@@ -2019,7 +2254,11 @@ const crashSequences: Readonly<
           ...current,
           "zotero.language": "en-GB",
         }));
-        yield* settle;
+        yield* until(
+          Effect.sync(() =>
+            expect(built.workers[0]!.calls).toContain("Configure:en-GB:42"),
+          ),
+        );
         yield* source.syncNow;
       }),
     before: [42],
@@ -2127,8 +2366,8 @@ it.effect.each(CRASH_ROWS)(
         device: seededDevice(seeded),
         replica: sequence.replica(),
         language: "en-US",
+        startUnawaited: sequence.actsAtStart,
       }).pipe(Scope.provide(acting));
-      if (!sequence.actsAtStart) yield* settle;
       const started = built.device.writes.length;
       const base = replayWrites(
         seeded,
@@ -2138,7 +2377,6 @@ it.effect.each(CRASH_ROWS)(
       const initial = new Map(base.device.values);
       const start = base.replica;
       yield* sequence.act(built);
-      yield* settle;
       yield* Scope.close(acting, Exit.void);
       const log = built.device.writes.slice(started);
       expect(log.some((entry) => /^(download|delete):/u.test(entry))).toBe(
@@ -2162,11 +2400,9 @@ it.effect.each(CRASH_ROWS)(
           replica: world.replica,
           language,
         }).pipe(Scope.provide(restarting));
-        yield* settle;
         yield* Effect.ignore(
           Effect.flatMap(serviceOf(restarted), (source) => source.syncNow),
         );
-        yield* settle;
         yield* Scope.close(restarting, Exit.void);
         const restartLog = world.device.writes;
         const keyAccount = restartKey === null ? null : ACCOUNTS[restartKey]!;
@@ -2258,14 +2494,12 @@ it.effect.each([
         Effect.flip(Stream.runDrain(source.reads.Snapshot())),
         { startImmediately: true },
       );
-      yield* settle;
+      yield* until(Effect.sync(() => expect(built.snapshots()).toBe(1)));
       if (stop === "the key is cleared") {
         built.secrets.set(SECRET_NAME, "");
         yield* TestClock.adjust("5 minutes");
       } else if (stop === "the data is removed") yield* source.removeData;
       else yield* Scope.close(lifetime, Exit.void);
-      yield* settle;
-      expect(reading.pollUnsafe()).toBeDefined();
       expect(yield* Fiber.join(reading)).toBeInstanceOf(DbUnavailable);
     }).pipe(Effect.scoped),
 );
@@ -2280,7 +2514,7 @@ it.effect(
         Effect.flip(Stream.runDrain(source.reads.Snapshot())),
         { startImmediately: true },
       );
-      yield* settle;
+      yield* until(Effect.sync(() => expect(built.snapshots()).toBe(1)));
 
       yield* source.removeData;
 
@@ -2295,7 +2529,6 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       const progressOf = Effect.map(source.view, (view) =>
         view.status.kind === "running" ? view.status.sync.progress : "none",
       );
@@ -2305,34 +2538,47 @@ it.effect(
       const syncing = yield* Effect.forkChild(source.syncNow, {
         startImmediately: true,
       });
-      yield* settle;
+      yield* until(
+        Effect.sync(() =>
+          expect(
+            built.workers[0]!.calls.filter((call) => call === "Refresh"),
+          ).toHaveLength(2),
+        ),
+      );
       const worker = built.workers[0]!;
       yield* worker.push({ phase: "download", done: 10, total: 100 });
-      yield* settle;
-      expect(yield* progressOf).toEqual({
-        phase: "download",
-        done: 10,
-        total: 100,
-      });
+      yield* until(
+        Effect.gen(function* () {
+          expect(yield* progressOf).toEqual({
+            phase: "download",
+            done: 10,
+            total: 100,
+          });
+        }),
+      );
       yield* worker.push({ phase: "download", done: 20, total: 100 });
       yield* worker.push({ phase: "download", done: 30, total: 100 });
-      yield* settle;
       expect(yield* progressOf).toMatchObject({ done: 10 });
       yield* TestClock.adjust("250 millis");
-      yield* settle;
-      expect(yield* progressOf).toEqual({
-        phase: "download",
-        done: 30,
-        total: 100,
-      });
+      yield* until(
+        Effect.gen(function* () {
+          expect(yield* progressOf).toEqual({
+            phase: "download",
+            done: 30,
+            total: 100,
+          });
+        }),
+      );
       yield* TestClock.adjust("1 second");
-      yield* settle;
       expect(yield* progressOf).toMatchObject({ done: 30 });
       built.behaviour.status = SYNCED;
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(syncing);
-      yield* settle;
-      expect(yield* progressOf).toBeNull();
+      yield* until(
+        Effect.gen(function* () {
+          expect(yield* progressOf).toBeNull();
+        }),
+      );
     }).pipe(Effect.scoped),
 );
 
@@ -2342,7 +2588,6 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       const gate = yield* Deferred.make<void>();
       built.behaviour.refresh = Deferred.await(gate);
       built.behaviour.status = { ...SYNCED, syncing: true };
@@ -2350,17 +2595,23 @@ it.effect(
         startImmediately: true,
       });
       yield* built.workers[0]!.refreshing;
-      yield* settle;
       const syncingNow = Effect.map(
         source.view,
         (view) => view.status.kind === "running" && view.status.sync.syncing,
       );
-      expect(yield* syncingNow).toBe(true);
+      yield* until(
+        Effect.gen(function* () {
+          expect(yield* syncingNow).toBe(true);
+        }),
+      );
       built.behaviour.status = SYNCED;
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(syncing);
-      yield* settle;
-      expect(yield* syncingNow).toBe(false);
+      yield* until(
+        Effect.gen(function* () {
+          expect(yield* syncingNow).toBe(false);
+        }),
+      );
     }).pipe(Effect.scoped),
 );
 
@@ -2372,7 +2623,14 @@ const syncingAs = (
   Effect.gen(function* () {
     built.behaviour.status = { ...SYNCED, syncing: true, syncId };
     yield* built.workers[worker]!.refreshing;
-    yield* settle;
+    const source = yield* serviceOf(built);
+    yield* until(
+      Effect.gen(function* () {
+        expect((yield* source.view).status).toMatchObject({
+          sync: { syncing: true, syncId },
+        });
+      }),
+    );
   });
 
 const stopOf = (source: LibrarySource["Service"]) =>
@@ -2384,7 +2642,6 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       built.behaviour.refresh = Effect.fail(
         new DbUnavailable({ message: "The sync stopped before it finished" }),
       );
@@ -2413,7 +2670,6 @@ it.effect(
         replica: emptyReplica(),
       });
       const source = yield* serviceOf(built);
-      yield* settle;
       let refreshes = 0;
       built.behaviour.refresh = Effect.suspend(() => {
         if (++refreshes === 1) return Effect.void;
@@ -2439,7 +2695,6 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       yield* syncingAs(built, 7);
       built.behaviour.stop = Effect.succeed(true);
       yield* source.stopSync;
@@ -2447,7 +2702,6 @@ it.effect(
 
       yield* source.selectKeySecret(null);
       yield* source.selectKeySecret(SECRET_NAME);
-      yield* settle;
       expect(built.workers).toHaveLength(2);
       yield* syncingAs(built, 7, 1);
       expect((yield* source.view).status).toMatchObject({
@@ -2469,7 +2723,6 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       yield* syncingAs(built, 7);
       const entered = yield* Deferred.make<void>();
       const answer = yield* Deferred.make<void>();
@@ -2501,7 +2754,6 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       yield* syncingAs(built, 3);
       const entered = yield* Deferred.make<void>();
       built.behaviour.stop = Effect.andThen(
@@ -2530,7 +2782,6 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      yield* settle;
       yield* syncingAs(built, 4);
       built.behaviour.stop = Effect.die(new Error("the Worker port closed"));
       yield* source.stopSync;
@@ -2546,7 +2797,6 @@ it.effect("drops the answer to a stop of a sync that has ended", () =>
   Effect.gen(function* () {
     const built = yield* setup({ source: "web-api", key: KEY });
     const source = yield* serviceOf(built);
-    yield* settle;
     yield* syncingAs(built, 5);
     const entered = yield* Deferred.make<void>();
     const answer = yield* Deferred.make<void>();
@@ -2586,7 +2836,6 @@ it.effect(
         others: [GONE_VAULT, OTHER_GONE_VAULT],
       });
       const source = yield* serviceOf(built);
-      yield* settle;
       expect(yield* source.otherData).toEqual({ kind: "unread" });
 
       yield* source.readOtherData;

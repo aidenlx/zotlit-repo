@@ -15,6 +15,7 @@ import { expect, it } from "@effect/vitest";
 import {
   Cause,
   DateTime,
+  Deferred,
   Effect,
   Exit,
   Layer,
@@ -23,7 +24,6 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { TestClock } from "effect/testing";
 import type {
   SettingDefinitionItem,
   SettingDefinitionList,
@@ -152,9 +152,10 @@ const setup = Effect.fn("setup")(function* (
       }),
     ),
   );
-  const { tab, runs } = recordingRuns((yield* scopedSettingTab(services)).tab);
+  const { tab: scoped, painted } = yield* scopedSettingTab(services);
+  const { tab, runs, ran } = recordingRuns(scoped);
   const ctx = stubService<SettingTabContext>("SettingTabContext", { tab });
-  return { ctx, pref, reads, events, writes, runs };
+  return { ctx, pref, reads, events, writes, runs, ran, painted };
 });
 
 const render = Effect.fnUntraced(function* (
@@ -180,25 +181,24 @@ const render = Effect.fnUntraced(function* (
   };
 });
 
-const settle = TestClock.adjust("0 millis");
-
 it.effect(
   "lists the profiles and writes a chosen profile folder through ZoteroPref",
   () =>
     Effect.gen(function* () {
-      const { ctx, pref, writes } = yield* setup();
+      const { ctx, pref, writes, ran, painted } = yield* setup();
       const row = yield* render(ctx, "settings_db_profile_dir");
 
-      yield* settle;
-      expect(row.dropdown?.options.map((option) => option.value)).toEqual([
-        "",
-        ...PROFILES.map((profile) => profile.dir),
-        "\0browse",
-      ]);
-      expect(row.text()).toContain("/home/ada/.zotero/abc.default/prefs.js");
+      yield* painted(() => {
+        expect(row.dropdown?.options.map((option) => option.value)).toEqual([
+          "",
+          ...PROFILES.map((profile) => profile.dir),
+          "\0browse",
+        ]);
+        expect(row.text()).toContain("/home/ada/.zotero/abc.default/prefs.js");
+      });
 
       row.dropdown!.choose(PROFILES[1]!.dir);
-      yield* settle;
+      yield* ran(1);
       expect(writes).toEqual([`profileDirOverride=${PROFILES[1]!.dir}`]);
 
       yield* SubscriptionRef.update(pref, (current) => ({
@@ -206,8 +206,9 @@ it.effect(
         state: "loading" as const,
         prefs: new Map(),
       }));
-      yield* settle;
-      expect(row.text()).toContain(m.settings_db_status_loading());
+      yield* painted(() =>
+        expect(row.text()).toContain(m.settings_db_status_loading()),
+      );
     }),
 );
 
@@ -231,9 +232,8 @@ it.effect(
             Effect.sync(() => publish({ ...current, profileDirOverride: dir })),
         }),
       );
-      const ctx = stubService<SettingTabContext>("SettingTabContext", {
-        tab: (yield* scopedSettingTab(services)).tab,
-      });
+      const { tab, painted } = yield* scopedSettingTab(services);
+      const ctx = stubService<SettingTabContext>("SettingTabContext", { tab });
       const row = yield* render(ctx, "settings_db_profile_dir");
 
       publish({
@@ -242,7 +242,7 @@ it.effect(
         profileDirOverride: PROFILES[0]!.dir,
       });
       row.dropdown!.choose(PROFILES[1]!.dir);
-      yield* settle;
+      yield* painted((paints) => expect(paints).toBe(2));
 
       expect(row.dropdown?.getValue()).toBe(PROFILES[1]!.dir);
     }),
@@ -252,50 +252,47 @@ it.effect(
   "writes the data folder override and follows the resolved data folder",
   () =>
     Effect.gen(function* () {
-      const { ctx, pref, writes } = yield* setup();
+      const { ctx, pref, writes, ran, painted } = yield* setup();
       const row = yield* render(ctx, "settings_db_data_dir");
-      yield* settle;
-      expect(row.text()).toContain("/home/ada/Zotero");
+      yield* painted(() => expect(row.text()).toContain("/home/ada/Zotero"));
 
       yield* SubscriptionRef.update(pref, (current) => ({
         ...current,
         dataDirOverride: "/mnt/library",
         dataDir: "/mnt/library",
       }));
-      yield* settle;
-      expect(row.text()).toContain("/mnt/library");
-      expect(row.dropdown?.getValue()).toBe("/mnt/library");
+      yield* painted(() => {
+        expect(row.text()).toContain("/mnt/library");
+        expect(row.dropdown?.getValue()).toBe("/mnt/library");
+      });
 
       row.dropdown!.choose("");
-      yield* settle;
+      yield* ran(1);
       expect(writes).toEqual(["dataDirOverride=null"]);
     }),
 );
 
 it.effect("echoes the profile, data folder and Source ID as they move", () =>
   Effect.gen(function* () {
-    const { ctx, pref } = yield* setup();
+    const { ctx, pref, painted } = yield* setup();
     const row = yield* render(ctx, "settings_db_source_id");
-    yield* settle;
-    expect(row.text()).toContain("source-1");
+    yield* painted(() => expect(row.text()).toContain("source-1"));
 
     yield* SubscriptionRef.update(pref, (current) => ({
       ...current,
       prefs: new Map(),
       sourceId: "source-2",
     }));
-    yield* settle;
-    expect(row.text()).toContain("source-2");
+    yield* painted(() => expect(row.text()).toContain("source-2"));
   }),
 );
 
 it.effect("names the read mode again after the reads change", () =>
   Effect.gen(function* () {
-    const { ctx, reads, events } = yield* setup();
+    const { ctx, reads, events, painted } = yield* setup();
     const row = yield* render(ctx, "settings_db_read_mode");
     const named = (mode: () => string) =>
       m.settings_db_active_read_mode({ mode: mode() });
-    yield* settle;
     expect(row.text()).toContain(named(m.settings_db_read_mode_copy));
 
     yield* SubscriptionRef.update(reads, (current) => ({
@@ -303,8 +300,9 @@ it.effect("names the read mode again after the reads change", () =>
       activeReadMode: "reflink" as const,
     }));
     yield* PubSub.publish(events, { _tag: "changed" });
-    yield* settle;
-    expect(row.text()).toContain(named(m.settings_db_read_mode_reflink));
+    yield* painted(() =>
+      expect(row.text()).toContain(named(m.settings_db_read_mode_reflink)),
+    );
   }),
 );
 
@@ -322,13 +320,14 @@ const countedRefresh = (outcome: ZoteroReads["Service"]["refresh"]) => {
 it.effect("refreshes the reads from the database row", () =>
   Effect.gen(function* () {
     const refresh = countedRefresh(Effect.void);
-    const { ctx } = yield* setup(refresh.refresh);
+    const { ctx, ran, painted } = yield* setup(refresh.refresh);
     const row = yield* render(ctx, "settings_db_file");
-    yield* settle;
-    expect(row.text()).toContain("/home/ada/Zotero/zotero.sqlite");
+    yield* painted(() =>
+      expect(row.text()).toContain("/home/ada/Zotero/zotero.sqlite"),
+    );
 
     row.button!.click();
-    yield* settle;
+    yield* ran(1);
     expect(refresh.runs()).toBe(1);
   }),
 );
@@ -340,16 +339,15 @@ it.effect("fails the read mode save under its label", () =>
       message: "Settings are read-only",
       cause: null,
     });
-    const { ctx, runs } = yield* setup(Effect.void, (patch) =>
+    const { ctx, runs, ran } = yield* setup(Effect.void, (patch) =>
       Effect.sync(() => patches.push(patch)).pipe(
         Effect.andThen(Effect.fail(failure)),
       ),
     );
     const row = yield* render(ctx, "settings_db_read_mode");
-    yield* settle;
 
     row.dropdown!.choose("immutable");
-    yield* settle;
+    yield* ran(1);
     expect(patches).toEqual([{ "zotero.read-mode": "immutable" }]);
     expect(runs.map((run) => [failureOf(run), run.label])).toEqual([
       [failure, m.settings_failed_save()],
@@ -362,13 +360,14 @@ it.effect("runs one refresh when the refresh fails", () =>
     const refresh = countedRefresh(
       Effect.fail(new DbUnavailable({ message: "zotero.sqlite is locked" })),
     );
-    const { ctx } = yield* setup(refresh.refresh);
+    const { ctx, ran, painted } = yield* setup(refresh.refresh);
     const row = yield* render(ctx, "settings_db_file");
-    yield* settle;
-    expect(row.text()).toContain("/home/ada/Zotero/zotero.sqlite");
+    yield* painted(() =>
+      expect(row.text()).toContain("/home/ada/Zotero/zotero.sqlite"),
+    );
 
     row.button!.click();
-    yield* settle;
+    yield* ran(1);
     expect(refresh.runs()).toBe(1);
   }),
 );
@@ -465,7 +464,8 @@ const setupSource = Effect.fn("setupSource")(function* (
       ),
     ),
   );
-  const { tab, runs } = recordingRuns((yield* scopedSettingTab(services)).tab);
+  const { tab: scoped, painted } = yield* scopedSettingTab(services);
+  const { tab, runs, ran } = recordingRuns(scoped);
   const ctx = stubService<SettingTabContext>("SettingTabContext", {
     tab,
     app: {} as SettingTabContext["app"],
@@ -488,7 +488,6 @@ const setupSource = Effect.fn("setupSource")(function* (
     Effect.gen(function* () {
       const setting = renderRow(row(id));
       yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-      yield* TestClock.adjust("0 millis");
       return {
         setting,
         text: () =>
@@ -503,6 +502,8 @@ const setupSource = Effect.fn("setupSource")(function* (
     render,
     services,
     runs,
+    ran,
+    painted,
     stopSyncs: () => {
       userStopsSync = true;
     },
@@ -513,7 +514,7 @@ it.effect(
   "offers the two library sources and asks for a reload after a change",
   () =>
     Effect.gen(function* () {
-      const { calls, render, visible } = yield* setupSource("file");
+      const { calls, render, visible, ran } = yield* setupSource("file");
       const { setting } = yield* render("settings_library_source");
       const dropdown = setting.components.find(
         (component) => component instanceof DropdownComponent,
@@ -527,7 +528,7 @@ it.effect(
       expect(visible("settings_online_key")).toBe(false);
 
       dropdown.choose("web-api");
-      yield* TestClock.adjust("0 millis");
+      yield* ran(1);
       expect(calls).toEqual(["select:web-api"]);
       expect(visible("settings_library_source_reload")).toBe(true);
       expect(visible("settings_online_key")).toBe(true);
@@ -540,7 +541,7 @@ it.effect(
           (component) => component instanceof ButtonComponent,
         ) as ButtonComponent
       ).click();
-      yield* TestClock.adjust("0 millis");
+      yield* ran(2);
       expect(calls).toEqual(["select:web-api", "reload"]);
     }).pipe(Effect.scoped),
 );
@@ -590,9 +591,8 @@ it.effect(
         Effect.provideContext(services),
       )).pipe(
         Stream.runForEach((signal) => Queue.offer(rebuilds, signal)),
-        Effect.forkScoped,
+        Effect.forkScoped({ startImmediately: true }),
       );
-      yield* TestClock.adjust("0 millis");
       yield* show({
         kind: "running",
         sync: {
@@ -604,17 +604,16 @@ it.effect(
         account: "ada",
         serverSchemaVersion: null,
       });
-      yield* TestClock.adjust("0 millis");
-      const before = yield* Queue.size(rebuilds);
+      expect(yield* Queue.take(rebuilds)).toBe("web-api:false:false");
       yield* show({ kind: "no-key" });
-      yield* TestClock.adjust("0 millis");
-      expect((yield* Queue.size(rebuilds)) - before).toBe(1);
+      expect(yield* Queue.take(rebuilds)).toBe("web-api:false:true");
+      expect(yield* Queue.size(rebuilds)).toBe(0);
     }).pipe(Effect.scoped),
 );
 
 it.effect("names the account that Zotero accepted for the key", () =>
   Effect.gen(function* () {
-    const { render, show } = yield* setupSource("web-api");
+    const { render, show, painted } = yield* setupSource("web-api");
     const { text } = yield* render("settings_online_status");
     yield* show({
       kind: "running",
@@ -627,20 +626,24 @@ it.effect("names the account that Zotero accepted for the key", () =>
       account: "ada",
       serverSchemaVersion: null,
     });
-    yield* TestClock.adjust("0 millis");
-    expect(text()).toContain(
-      m.settings_online_key_accepted({ username: "ada" }),
+    yield* painted(() =>
+      expect(text()).toContain(
+        m.settings_online_key_accepted({ username: "ada" }),
+      ),
     );
   }).pipe(Effect.scoped),
 );
 
 it.effect("shows the state of the online library and syncs on Sync now", () =>
   Effect.gen(function* () {
-    const { calls, render, show, visible } = yield* setupSource("web-api");
+    const { calls, render, show, visible, ran, painted } =
+      yield* setupSource("web-api");
     expect(visible("settings_online_status")).toBe(true);
     expect(visible("settings_online_replace")).toBe(false);
     const { setting, text } = yield* render("settings_online_status");
-    expect(text()).toBe(m.settings_online_status_no_key());
+    yield* painted(() =>
+      expect(text()).toBe(m.settings_online_status_no_key()),
+    );
 
     yield* show({
       kind: "running",
@@ -648,24 +651,26 @@ it.effect("shows the state of the online library and syncs on Sync now", () =>
       account: null,
       serverSchemaVersion: null,
     });
-    yield* TestClock.adjust("0 millis");
-    expect(text()).toBe(
-      m.settings_online_status_downloading({ done: 100, total: 2500 }),
+    yield* painted(() =>
+      expect(text()).toBe(
+        m.settings_online_status_downloading({ done: 100, total: 2500 }),
+      ),
     );
 
     yield* show({
       kind: "pack",
       refusal: { kind: "pack-outdated" },
     });
-    yield* TestClock.adjust("0 millis");
-    expect(text()).toBe(m.settings_resource_pack_status_pack_outdated());
+    yield* painted(() =>
+      expect(text()).toBe(m.settings_resource_pack_status_pack_outdated()),
+    );
 
     (
       setting.components.find(
         (component) => component instanceof ButtonComponent,
       ) as ButtonComponent
     ).click();
-    yield* TestClock.adjust("0 millis");
+    yield* ran(1);
     expect(calls).toEqual(["syncNow"]);
 
     const accountChanged: OnlineLibraryStatus = {
@@ -695,7 +700,8 @@ it.effect("shows the state of the online library and syncs on Sync now", () =>
 
 it.effect("reports no failure for a Sync now that the user stopped", () =>
   Effect.gen(function* () {
-    const { render, show, runs, stopSyncs } = yield* setupSource("web-api");
+    const { render, show, runs, ran, stopSyncs } =
+      yield* setupSource("web-api");
     yield* show({
       kind: "running",
       sync: { ...ONLINE_SYNCING, syncing: false, progress: null },
@@ -709,7 +715,7 @@ it.effect("reports no failure for a Sync now that the user stopped", () =>
         (component) => component instanceof ButtonComponent,
       ) as ButtonComponent
     ).click();
-    yield* TestClock.adjust("0 millis");
+    yield* ran(1);
     expect(runs.map((run) => run.exit._tag)).toEqual(["Success"]);
   }).pipe(Effect.scoped),
 );
@@ -761,6 +767,7 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
   listed: OtherDataView,
 ) {
   const data = yield* SubscriptionRef.make<OtherDataView>({ kind: "unread" });
+  const read = yield* Deferred.make<void>();
   const calls: string[] = [];
   const services = yield* Layer.build(
     Layer.mock(LibrarySource)({
@@ -769,9 +776,9 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
       kinds: ["file", "web-api"],
       otherData: SubscriptionRef.get(data),
       otherDataChanges: SubscriptionRef.changes(data),
-      readOtherData: Effect.andThen(
-        Effect.sync(() => calls.push("readOtherData")),
-        SubscriptionRef.set(data, listed),
+      readOtherData: Effect.sync(() => calls.push("readOtherData")).pipe(
+        Effect.andThen(SubscriptionRef.set(data, listed)),
+        Effect.andThen(Deferred.succeed(read, undefined)),
       ),
       removeOtherData: (id) =>
         Effect.sync(() => {
@@ -782,7 +789,7 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
       }),
     }),
   );
-  const { tab } = recordingRuns((yield* scopedSettingTab(services)).tab);
+  const { tab, ran } = recordingRuns((yield* scopedSettingTab(services)).tab);
   const ctx = stubService<SettingTabContext>("SettingTabContext", {
     tab,
     app: {} as SettingTabContext["app"],
@@ -801,7 +808,7 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
     };
     return { row, list };
   };
-  return { calls, services, page, data };
+  return { calls, services, page, data, read: Deferred.await(read), ran };
 });
 
 const confirmation = () => {
@@ -834,7 +841,7 @@ it.effect(
   "reads the data of vaults that Obsidian no longer knows when the page shows, and lists each folder with its size and last change",
   () =>
     Effect.gen(function* () {
-      const { calls, page } = yield* setupOtherData({
+      const { calls, page, read } = yield* setupOtherData({
         kind: "listed",
         scope: "gone-vaults",
         folders: [GONE, EMPTY],
@@ -845,7 +852,7 @@ it.effect(
       );
 
       const shown = renderRow(page().row("settings_online_data_others"));
-      yield* TestClock.adjust("0 millis");
+      yield* read;
       expect(calls).toEqual(["readOtherData"]);
       shown.cleanup?.();
 
@@ -872,7 +879,7 @@ it.effect(
   "removes a listed folder only after the confirmation, and keeps it when the confirmation is cancelled",
   () =>
     Effect.gen(function* () {
-      const { calls, page, services } = yield* setupOtherData({
+      const { calls, page, services, ran } = yield* setupOtherData({
         kind: "listed",
         scope: "gone-vaults",
         folders: [GONE, EMPTY],
@@ -883,21 +890,19 @@ it.effect(
       const dialog = confirmation();
       try {
         page().list.onDelete!(1);
-        yield* TestClock.adjust("0 millis");
         expect(dialog.title()).toBe(
           m.modal_online_data_remove_title({ id: EMPTY.id }),
         );
         dialog.cancel();
-        yield* TestClock.adjust("0 millis");
+        yield* ran(1);
         expect(calls).toEqual(["readOtherData"]);
 
         page().list.onDelete!(0);
-        yield* TestClock.adjust("0 millis");
         expect(dialog.content()).toBe(
           m.modal_online_data_remove_gone_content(),
         );
         dialog.press(m.modal_online_remove_action());
-        yield* TestClock.adjust("0 millis");
+        yield* ran(2);
         expect(calls).toEqual(["readOtherData", `removeOtherData:${GONE.id}`]);
       } finally {
         dialog.restore();
@@ -923,7 +928,6 @@ it.effect(
       const dialog = confirmation();
       try {
         page().list.onDelete!(0);
-        yield* TestClock.adjust("0 millis");
         expect(dialog.content()).toBe(
           m.modal_online_data_remove_shared_content(),
         );
@@ -956,7 +960,7 @@ it.effect(
   "removes the data of this vault through the same confirmation and action as Remove online library data",
   () =>
     Effect.gen(function* () {
-      const { calls, page } = yield* setupOtherData({
+      const { calls, page, ran } = yield* setupOtherData({
         kind: "listed",
         scope: "gone-vaults",
         folders: [],
@@ -969,11 +973,10 @@ it.effect(
         };
         expect(descOf(row)).toBe(m.settings_online_remove_desc());
         row.action(document.createElement("div"), 0);
-        yield* TestClock.adjust("0 millis");
         expect(dialog.title()).toBe(m.modal_online_remove_title());
         expect(dialog.content()).toBe(m.modal_online_remove_content());
         dialog.press(m.modal_online_remove_action());
-        yield* TestClock.adjust("0 millis");
+        yield* ran(1);
         expect(calls).toEqual(["removeData"]);
       } finally {
         dialog.restore();
@@ -989,21 +992,17 @@ it.effect("redraws the page when the list of other folders changes", () =>
       Effect.provideContext(services),
     )).pipe(
       Stream.runForEach((signal) => Queue.offer(rebuilds, signal)),
-      Effect.forkScoped,
+      Effect.forkScoped({ startImmediately: true }),
     );
-    yield* TestClock.adjust("0 millis");
-    yield* SubscriptionRef.set(data, {
+    const listed: OtherDataView = {
       kind: "listed",
       scope: "gone-vaults",
       folders: [GONE],
-    });
-    yield* TestClock.adjust("0 millis");
-    yield* SubscriptionRef.set(data, {
-      kind: "listed",
-      scope: "gone-vaults",
-      folders: [GONE],
-    });
-    yield* TestClock.adjust("0 millis");
-    expect(yield* Queue.size(rebuilds)).toBe(1);
+    };
+    yield* SubscriptionRef.set(data, listed);
+    yield* SubscriptionRef.set(data, { ...listed });
+    yield* SubscriptionRef.set(data, { kind: "unread" });
+    yield* Queue.take(rebuilds);
+    expect(yield* Queue.take(rebuilds)).toBe("unread");
   }).pipe(Effect.scoped),
 );

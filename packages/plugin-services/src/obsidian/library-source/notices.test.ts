@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer, Queue, SubscriptionRef } from "effect";
+import { Effect, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe } from "vitest";
 
@@ -49,8 +49,15 @@ const setup = Effect.fn("setup")(function* () {
       removal: false,
       stop,
     });
-  const view = yield* SubscriptionRef.make<LibrarySourceView>(viewNow());
-  const publish = Effect.suspend(() => SubscriptionRef.set(view, viewNow()));
+  let view = viewNow();
+  const views = yield* Queue.unbounded<LibrarySourceView>();
+  const pulls = yield* Queue.unbounded<void>();
+  const publish = Effect.suspend(() => {
+    view = viewNow();
+    return Queue.offer(views, view);
+  });
+  const followed = Queue.take(pulls);
+  yield* publish;
   let stops = 0;
   const answers = yield* Queue.unbounded<SyncStopState>();
   const notifier = testNotifier();
@@ -62,8 +69,10 @@ const setup = Effect.fn("setup")(function* () {
           active: "web-api",
           reads: stubService<ZoteroReadsClient>("LibrarySource.reads", {}),
           kinds: ["file", "web-api"],
-          view: SubscriptionRef.get(view),
-          viewChanges: SubscriptionRef.changes(view),
+          view: Effect.sync(() => view),
+          viewChanges: Stream.fromEffectRepeat(
+            Effect.andThen(Queue.offer(pulls, undefined), Queue.take(views)),
+          ),
           stopSync: Effect.gen(function* () {
             const syncId = sync.syncId;
             if (syncId === null) return;
@@ -79,22 +88,25 @@ const setup = Effect.fn("setup")(function* () {
       Layer.provide(layerSignalling(notifier.service, shown)),
     ),
   );
+  yield* followed;
+  yield* followed;
   const syncing = (progress: WebSyncProgress | null, syncId = 1) =>
     Effect.suspend(() => {
       sync = { ...IDLE, syncing: true, syncId, progress };
-      return Effect.andThen(publish, TestClock.adjust("0 millis"));
+      return Effect.andThen(publish, followed);
     });
   const ended = Effect.suspend(() => {
     sync = IDLE;
-    return Effect.andThen(publish, TestClock.adjust("0 millis"));
+    return Effect.andThen(publish, followed);
   });
   const answer = (state: SyncStopState) =>
-    Effect.andThen(Queue.offer(answers, state), TestClock.adjust("0 millis"));
+    Effect.andThen(Queue.offer(answers, state), followed);
   return {
     notices: notifier.notices,
     syncing,
     ended,
     answer,
+    followed,
     stops: () => stops,
     shown: Queue.take(shown),
   };
@@ -200,11 +212,12 @@ describe("the notice of a long sync of the online library", () => {
     "closes the notice when the Worker confirms Stop sync, and shows the next long sync again",
     () =>
       Effect.gen(function* () {
-        const { notices, syncing, ended, answer, stops } = yield* setup();
+        const { notices, syncing, ended, answer, followed, stops } =
+          yield* setup();
         yield* syncing({ phase: "download", done: 10, total: 120 });
         yield* TestClock.adjust("2 seconds");
         last(notices).actions![0]!.run();
-        yield* TestClock.adjust("0 millis");
+        yield* followed;
         expect(stops()).toBe(1);
         expect(notices[0]!.hidden).toBe(true);
         yield* answer("confirmed");
@@ -225,11 +238,13 @@ describe("the notice of a long sync of the online library", () => {
     "shows the notice again at once with no Stop sync when the Worker refused the stop, also before the update counts arrive",
     () =>
       Effect.gen(function* () {
-        const { notices, syncing, ended, answer, shown } = yield* setup();
+        const { notices, syncing, ended, answer, followed, shown } =
+          yield* setup();
         yield* syncing({ phase: "download", done: 120, total: 120 });
         yield* TestClock.adjust("2 seconds");
         yield* shown;
         last(notices).actions![0]!.run();
+        yield* followed;
         yield* answer("refused");
         yield* shown;
         expect(notices[0]!.hidden).toBe(true);
@@ -260,12 +275,13 @@ describe("the notice of a long sync of the online library", () => {
     "keeps the Stop sync button and the wait of 2 seconds for a new sync when the answer for the old sync comes late",
     () =>
       Effect.gen(function* () {
-        const { notices, syncing, ended, answer, shown } = yield* setup();
+        const { notices, syncing, ended, answer, followed, shown } =
+          yield* setup();
         yield* syncing({ phase: "download", done: 10, total: 120 });
         yield* TestClock.adjust("2 seconds");
         yield* shown;
         last(notices).actions![0]!.run();
-        yield* TestClock.adjust("0 millis");
+        yield* followed;
         yield* ended;
         yield* syncing({ phase: "download", done: 0, total: 50 }, 2);
         yield* answer("refused");
@@ -283,12 +299,13 @@ describe("the notice of a long sync of the online library", () => {
     "shows the next long sync after a stop whose sync ended before the answer",
     () =>
       Effect.gen(function* () {
-        const { notices, syncing, ended, answer, shown } = yield* setup();
+        const { notices, syncing, ended, answer, followed, shown } =
+          yield* setup();
         yield* syncing({ phase: "download", done: 10, total: 120 });
         yield* TestClock.adjust("2 seconds");
         yield* shown;
         last(notices).actions![0]!.run();
-        yield* TestClock.adjust("0 millis");
+        yield* followed;
         yield* ended;
         yield* answer("refused");
         yield* syncing({ phase: "download", done: 0, total: 50 }, 2);

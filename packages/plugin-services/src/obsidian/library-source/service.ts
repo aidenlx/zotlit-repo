@@ -274,6 +274,7 @@ const makeLibrarySource = (
       readonly done: Deferred.Deferred<unknown, DbUnavailable>;
       readonly bound: Running | null | undefined;
     }
+    const activity = yield* LibrarySourceActivity;
     const operations = yield* Queue.unbounded<Operation>();
     const queued = new Set<Operation>();
     const stopped = () => unavailable(textOf({ kind: "stopped" }));
@@ -292,6 +293,7 @@ const makeLibrarySource = (
           bound,
         };
         queued.add(operation);
+        activity.began();
         return Effect.andThen(
           Queue.offer(operations, operation),
           Deferred.await(done),
@@ -309,6 +311,7 @@ const makeLibrarySource = (
             : yield* Effect.exit(operation.run);
           queued.delete(operation);
           yield* Deferred.done(operation.done, typedExit(exit, stopped));
+          activity.ended();
         }),
       ),
       { startImmediately: true },
@@ -316,8 +319,10 @@ const makeLibrarySource = (
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         closed = true;
-        for (const operation of queued)
+        for (const operation of queued) {
           yield* Deferred.fail(operation.done, stopped());
+          activity.ended();
+        }
         queued.clear();
         yield* Queue.shutdown(operations);
       }),
@@ -577,16 +582,22 @@ const makeLibrarySource = (
           worker: now.client,
           key,
           scope: now.scope,
-          refresh: Effect.gen(function* () {
-            yield* Effect.forkIn(checkSchema(now), now.scope, {
-              startImmediately: true,
-            });
-            const sync = yield* refreshOnce(now, key);
-            if (sync.unconsentedUserID !== null) {
-              yield* enqueue(grantFirst(now, key, sync.unconsentedUserID), now);
-              yield* refreshOnce(now, key);
-            }
-            yield* verified(now);
+          refresh: Effect.suspend(() => {
+            activity.began();
+            return Effect.gen(function* () {
+              yield* Effect.forkIn(checkSchema(now), now.scope, {
+                startImmediately: true,
+              });
+              const sync = yield* refreshOnce(now, key);
+              if (sync.unconsentedUserID !== null) {
+                yield* enqueue(
+                  grantFirst(now, key, sync.unconsentedUserID),
+                  now,
+                );
+                yield* refreshOnce(now, key);
+              }
+              yield* verified(now);
+            }).pipe(Effect.ensuring(Effect.sync(activity.ended)));
           }),
         });
       });
@@ -823,7 +834,14 @@ const makeLibrarySource = (
         [Stream.as(Stream.drop(settings.changes, 1), undefined), pack.changes],
         { concurrency: "unbounded" },
       ).pipe(
-        Stream.runForEach(() => Effect.ignore(enqueue(reconfigure))),
+        Stream.runForEach(() =>
+          Effect.suspend(() => {
+            activity.began();
+            return Effect.ignore(enqueue(reconfigure)).pipe(
+              Effect.ensuring(Effect.sync(activity.ended)),
+            );
+          }),
+        ),
         Effect.forkScoped({ startImmediately: true }),
       );
       yield* Effect.forkScoped(
@@ -968,6 +986,13 @@ const makeLibrarySource = (
       kinds: fileSource ? ["file", "web-api"] : ["web-api"],
     });
   }).pipe(withLogCategory("library-source"));
+
+export const LibrarySourceActivity = Context.Reference<{
+  readonly began: () => void;
+  readonly ended: () => void;
+}>("zotlit/library-source/LibrarySourceActivity", {
+  defaultValue: () => ({ began: () => {}, ended: () => {} }),
+});
 
 type LibrarySourceEnv =
   | DeviceStorage

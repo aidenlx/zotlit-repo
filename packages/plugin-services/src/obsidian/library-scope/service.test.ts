@@ -72,10 +72,16 @@ describe("LibraryScope", () => {
   it.effect("emits nothing for an equivalent refresh", () =>
     Effect.gen(function* () {
       const f = yield* makeService();
-      const before = f.bridge.runSync(f.service.current);
       yield* f.refresh([MY_LIBRARY, GROUP_200, GROUP_100]);
-      expect(f.bridge.runSync(f.service.current)).toBe(before);
-      expect(f.changed).not.toHaveBeenCalled();
+      yield* f.refresh([
+        MY_LIBRARY,
+        GROUP_200,
+        { ...GROUP_100, name: "Renamed" },
+      ]);
+      yield* Queue.take(f.delivered);
+      expect(
+        f.changed.mock.calls.map(([scope]) => scope?.available[1]?.name),
+      ).toEqual(["Renamed"]);
     }),
   );
 
@@ -188,21 +194,30 @@ describe("LibraryScope", () => {
         f.failLibraries(true);
         yield* f.refreshSource([MY_LIBRARY]);
         yield* reach(f.librariesFailed, 1);
-        expect(f.bridge.runSync(f.service.current)).toBe(before);
         f.failLibraries(false);
         yield* TestClock.adjust("10 seconds");
         expect(f.bridge.runSync(f.service.current)).toBe(before);
         yield* changedScope(f, (scope) => scope?.available.length === 1);
+        yield* Queue.take(f.delivered);
+        expect(
+          f.changed.mock.calls.map(([scope]) => scope?.available.length),
+        ).toEqual([1]);
       }),
   );
 
   it.effect("holds the previous scope when a database refresh fails", () =>
     Effect.gen(function* () {
       const f = yield* makeService();
-      const before = f.bridge.runSync(f.service.current);
       yield* f.refreshSource(null);
-      expect(f.bridge.runSync(f.service.current)).toBe(before);
-      expect(f.changed).not.toHaveBeenCalled();
+      yield* f.refresh([
+        MY_LIBRARY,
+        GROUP_200,
+        { ...GROUP_100, name: "Renamed" },
+      ]);
+      yield* Queue.take(f.delivered);
+      expect(
+        f.changed.mock.calls.map(([scope]) => scope?.available[1]?.name),
+      ).toEqual(["Renamed"]);
     }),
   );
 

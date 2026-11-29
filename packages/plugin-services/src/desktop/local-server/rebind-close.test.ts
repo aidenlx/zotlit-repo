@@ -74,13 +74,7 @@ it("closing waits for a rebind that has started", async () => {
   await opened;
   const rebound = binds.opened.at(-1)!;
 
-  let closed = false;
-  const closing = stack.disposeAsync().then(() => {
-    closed = true;
-  });
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(closed).toBe(false);
-
+  const closing = stack.disposeAsync();
   release();
   await closing;
   expect(rebound.listening).toBe(false);

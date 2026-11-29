@@ -8,7 +8,9 @@ import {
   Exit,
   Fiber,
   Layer,
+  Logger,
   Queue,
+  References,
   Scope,
   Stream,
   SubscriptionRef,
@@ -53,7 +55,21 @@ import {
 import { ChineseSegmenter } from "#obsidian/chinese-segmenter/service.ts";
 import { packDevice, packFile } from "#obsidian/managed-binary/__fixtures__.ts";
 
-const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const withIndexBuilds = <A, E, R>(
+  body: (built: Effect.Effect<void>) => Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const builds = yield* Queue.unbounded<void>();
+    const logger = Logger.make(({ message }) => {
+      const parts = Array.isArray(message) ? message : [message];
+      if (parts.includes("Item index built"))
+        Queue.offerUnsafe(builds, undefined);
+    });
+    return yield* body(Queue.take(builds)).pipe(
+      Effect.provide(Logger.layer([logger], { mergeWithExisting: true })),
+      Effect.provideService(References.MinimumLogLevel, "All"),
+    );
+  });
 
 const keys = (hits: readonly SearchHit[]) => hits.map((hit) => hit.item.key);
 
@@ -69,6 +85,21 @@ const JIEBA = new Uint8Array(
 const CHINESE_TITLE = "长江流域的城市化研究";
 
 describe("ItemLookup", () => {
+  it.effect("signals each build of the item index in the worker", () =>
+    withIndexBuilds((built) =>
+      Effect.gen(function* () {
+        const reads = yield* readsOver(() => seed(perLibraryRows()));
+        const { lookup } = yield* lookupOver(reads);
+        const first = yield* Effect.forkChild(built, {
+          startImmediately: true,
+        });
+        expect(first.pollUnsafe()).toBeUndefined();
+        yield* lookup.search("Alpha");
+        yield* Fiber.join(first);
+      }),
+    ),
+  );
+
   it.effect(
     "states the Chinese Segmenter that the worker runs when the worker cannot read the pack",
     () =>
@@ -105,33 +136,35 @@ describe("ItemLookup", () => {
   it.effect(
     "stops the binary in the worker at a status read that finds the pack gone, with no report from Obsidian",
     () =>
-      Effect.gen(function* () {
-        const device = packDevice(
-          yield* Effect.promise(() => packFile({ "chinese-segmenter": JIEBA })),
-        );
-        const reads = yield* readsOver(
-          () => seed(perLibraryRows(), CHINESE_TITLE),
-          segmenterHandlers(device),
-        );
-        const { lookup, segmenter } = yield* lookupOver(
-          reads,
-          [library(USER_LIBRARY_ID)],
-          device,
-        );
-        expect(yield* segmenter!.check).toEqual({
-          kind: "ready",
-          version: "1.0.0",
-        });
-        expect(keys(yield* lookup.search("长江流域"))).toEqual(["LIBRARY2"]);
-        while (keys(yield* lookup.search("流域")).length === 0)
-          yield* Effect.promise(() => nextTurn());
+      withIndexBuilds((built) =>
+        Effect.gen(function* () {
+          const device = packDevice(
+            yield* Effect.promise(() =>
+              packFile({ "chinese-segmenter": JIEBA }),
+            ),
+          );
+          const reads = yield* readsOver(
+            () => seed(perLibraryRows(), CHINESE_TITLE),
+            segmenterHandlers(device),
+          );
+          const { lookup, segmenter } = yield* lookupOver(
+            reads,
+            [library(USER_LIBRARY_ID)],
+            device,
+          );
+          expect(yield* segmenter!.check).toEqual({
+            kind: "ready",
+            version: "1.0.0",
+          });
+          expect(keys(yield* lookup.search("长江流域"))).toEqual(["LIBRARY2"]);
+          while (keys(yield* lookup.search("流域")).length === 0) yield* built;
 
-        device.install(null);
+          device.install(null);
 
-        expect(yield* segmenter!.check).toEqual({ kind: "pack-absent" });
-        while (keys(yield* lookup.search("流域")).length > 0)
-          yield* Effect.promise(() => nextTurn());
-      }),
+          expect(yield* segmenter!.check).toEqual({ kind: "pack-absent" });
+          while (keys(yield* lookup.search("流域")).length > 0) yield* built;
+        }),
+      ),
   );
 
   it.effect(
@@ -208,9 +241,9 @@ describe("ItemLookup", () => {
           const typed = yield* Effect.forEach(
             ["长", "长江", "长江流"],
             (query) =>
-              Effect.forkChild(session.search(query)).pipe(
-                Effect.tap(() => Effect.yieldNow),
-              ),
+              Effect.forkChild(session.search(query), {
+                startImmediately: true,
+              }),
           );
           yield* Fiber.joinAll(typed);
         }).pipe(Effect.scoped),

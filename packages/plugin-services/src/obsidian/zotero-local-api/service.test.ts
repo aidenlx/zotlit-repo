@@ -1,6 +1,6 @@
 import { Cause, Duration, Exit } from "effect";
 import { TestClock } from "effect/testing";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
@@ -31,6 +31,18 @@ import type {
   LocalApiResult,
   ZoteroLocalApi,
 } from "./service.ts";
+
+it("signals a request as it reaches the fake Zotero", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { requests, requested, service, bridge } = await setup(stack, {
+    root: () => new Promise<Response>(() => undefined),
+  });
+  const arrived = requested((all) => all.length === 1);
+  expect(requests).toHaveLength(0);
+  void bridge.runPromiseExit(service.probe);
+  await arrived;
+  expect(requests.map(({ url }) => url.pathname)).toEqual(["/api/"]);
+});
 
 it("probes lazily on the first demand and names the server the probe answered", async () => {
   await using stack = new AsyncDisposableStack();
@@ -464,12 +476,12 @@ it("reads a Zotero that speaks another API version off the root route's own head
 
 it("stands the source down when its own deadline ends the probe", async () => {
   await using stack = new AsyncDisposableStack();
-  const { requests, runtime, service, bridge } = await setup(stack, {
+  const { requests, requested, runtime, service, bridge } = await setup(stack, {
     root: () => new Promise<Response>(() => undefined),
   });
 
   const probing = bridge.runPromise(service.probe);
-  await vi.waitFor(() => expect(requests).toHaveLength(1));
+  await requested((all) => all.length === 1);
   await runtime.runPromise(TestClock.adjust("5 seconds"));
   await probing;
 
@@ -570,7 +582,7 @@ it("takes a Zotero database swapped under the port as a changed server", async (
 
 it("leaves the session standing when a read is interrupted", async () => {
   await using stack = new AsyncDisposableStack();
-  const { requests, service, bridge } = await setup(stack, {
+  const { requested, service, bridge } = await setup(stack, {
     children: () => new Promise<Response>(() => undefined),
   });
   await bridge.runPromise(service.probe);
@@ -580,7 +592,7 @@ it("leaves the session standing when a read is interrupted", async () => {
     service.listAnnotations(ATTACHMENT_KEY),
     { signal: cancel.signal },
   );
-  await vi.waitFor(() => expect(requests).toHaveLength(2));
+  await requested((all) => all.length === 2);
   cancel.abort();
   const exit = await reading;
 
