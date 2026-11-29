@@ -20,8 +20,8 @@ Use the online library on a phone or a tablet, where it is the only source, or o
 ## Before you start [#before-you-start]
 
 - Your Zotero library syncs to zotero.org with Zotero's own sync. ZotLit reads what zotero.org holds.
-- The ZotLit Resource Pack plugin is installed in the vault. The online library reads its database engine from it. See [ZotLit Resource Pack](/docs/reference/settings#resource-pack) for the install steps.
 - On a phone or a tablet, you have Android System WebView 133 or iOS 18.6 or newer, and Obsidian 1.15.1 or later.
+- On a phone or a tablet, the ZotLit Resource Pack plugin is installed in the vault. The online library reads its database engine from it there. See [ZotLit Resource Pack](/docs/reference/settings#resource-pack) for the install steps.
 
 ## Set up the online library [#set-up]
 
@@ -60,7 +60,7 @@ Use the online library on a phone or a tablet, where it is the only source, or o
   </Step>
 </Steps>
 
-The copy of your library stays on this device, outside the vault, so vault sync does not carry it. Each device downloads its own copy with its own key.
+The copy of your library stays on this device, outside the vault, so vault sync does not carry it. Each device downloads its own copy, so select the key on each device.
 
 ## What works with the online library [#what-works]
 
@@ -71,7 +71,7 @@ The copy of your library stays on this device, outside the vault, so vault sync 
 | [Library View](/docs/how-to/use-library-view)                                        | Yes                                                                                                                          | No. ZotLit shows <UiLabel name={m.notice_library_view_desktop_only()} />  |
 | Create and update literature notes                                                   | Yes. Images of image annotations are not available.                                                                          | No. ZotLit shows <UiLabel name={m.notice_note_creation_desktop_only()} /> |
 | Open PDF and other attachment files                                                  | No. ZotLit shows <UiLabel name={m.notice_needs_local_zotero()} />                                                            | No                                                                        |
-| Edit annotations from Obsidian                                                       | No. Edits need the PDF and Zotero on this computer.                                                                          | No                                                                        |
+| Edit annotations from Obsidian                                                       | No. Edits happen in the PDF, and PDF files do not come with the online library.                                              | No                                                                        |
 | Actions and links that Zotero sends, such as ZotLit Companion menus and live updates | No. ZotLit shows <UiLabel name={m.notice_needs_local_zotero()} /> A link that shows an item in the Library View still works. | —                                                                         |
 
 ## Keep the library up to date [#sync]
@@ -136,7 +136,7 @@ The status reads <UiLabel name={m.settings_online_problem_storage_full()} /> Fre
 </Accordion>
 <Accordion title="ZotLit Resource Pack is missing" id="resource-pack">
 
-The status reads <UiLabel name={m.settings_resource_pack_status_absent()} /> Install ZotLit Resource Pack from Obsidian's community plugins. See [ZotLit Resource Pack](/docs/reference/settings#resource-pack).
+On a phone or a tablet, the status reads <UiLabel name={m.settings_resource_pack_status_absent()} /> Install ZotLit Resource Pack from Obsidian's community plugins. See [ZotLit Resource Pack](/docs/reference/settings#resource-pack).
 
 </Accordion>
 <Accordion title="A PDF does not open" id="pdf">
