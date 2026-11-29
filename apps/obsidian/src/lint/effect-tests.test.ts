@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
@@ -13,6 +14,7 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const tester = new RuleTester({
+  cwd: import.meta.dirname,
   languageOptions: { parserOptions: { lang: "ts" } },
 });
 
@@ -216,6 +218,14 @@ tester.run("typed-fake", typedFake, {
     },
     {
       code: 'import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";\nconst vault = { read } as unknown as Vault["Service"] & {};',
+      errors: hostFake,
+    },
+    {
+      code: 'import type { ObsidianEnv } from "./obsidian-env.ts";\nconst env = { app } as unknown as ObsidianEnv;',
+      filename: join(
+        import.meta.dirname,
+        "../../../../packages/obsidian-kit/src/probe.test.ts",
+      ),
       errors: hostFake,
     },
     {

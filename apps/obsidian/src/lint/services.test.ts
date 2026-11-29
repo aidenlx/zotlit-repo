@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
@@ -23,6 +24,7 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const tester = new RuleTester({
+  cwd: import.meta.dirname,
   languageOptions: { parserOptions: { lang: "ts" } },
 });
 
@@ -243,8 +245,18 @@ tester.run("obsidian-capabilities", obsidianCapabilities, {
     })`,
     `${effect}settings.vault.getName(); emitter.on("change", run);`,
     `${effect}app["vault"];`,
+    'import { Effect } from "effect";\nconst file = app.vault.getFileByPath(path);\nEffect.logDebug("Effect.gen reads {path}");',
+    'import { Effect as E } from "effect";\nconst file = app.vault.getFileByPath(path);\nE.logDebug("Read {path}");',
   ],
   invalid: [
+    {
+      code: 'import { subscribe } from "./effect-stream.ts";\nconst file = app.vault.getFileByPath(path);',
+      filename: join(
+        import.meta.dirname,
+        "../../../../packages/plugin-kernel/src/probe.ts",
+      ),
+      errors: [{ messageId: "capability" }],
+    },
     {
       code: `${effect}const file = app.vault.getFileByPath(path);`,
       errors: [{ messageId: "capability" }],
@@ -521,6 +533,14 @@ tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
     {
       code: 'const adapter = import("#services/template/plain");',
       filename: "/repo/packages/plugin-kernel/src/render.ts",
+      errors: [{ messageId: "adapter" }],
+    },
+    {
+      code: 'import { plain } from "#core/x/plain.ts";',
+      filename: join(
+        import.meta.dirname,
+        "../../../../packages/config/__fixtures__/services/annotations/src/core/x/user.ts",
+      ),
       errors: [{ messageId: "adapter" }],
     },
   ],

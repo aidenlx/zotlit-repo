@@ -59,7 +59,7 @@ export default defineConfig({
             patterns: [
               datePattern,
               {
-                group: ["../src/**"],
+                group: ["../src/**", "#*", "#*/**", "!#scripts/**"],
                 allowTypeImports: true,
                 message:
                   "Scripts stay independent of plugin code; a check of plugin code is a Vitest test under src/.",

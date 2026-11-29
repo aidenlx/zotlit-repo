@@ -1,7 +1,7 @@
-import { dirname, resolve, sep } from "node:path";
+import { sep } from "node:path";
 
 import type { AstNode, ModuleProgram, Rule } from "./oxlint-ast.ts";
-import { isEffectCode, isMemberOf } from "./oxlint-ast.ts";
+import { isEffectCode, isMemberOf, resolveSource } from "./oxlint-ast.ts";
 
 const EFFECT_GENERATOR_CALLEES = new Set(["gen", "fn", "fnUntraced"]);
 
@@ -386,7 +386,7 @@ export const obsidianCapabilities: Rule = {
       Program(program) {
         effectNative = isEffectCode(
           (program as ModuleProgram).body ?? [],
-          context.sourceCode.text,
+          context,
         );
       },
       MemberExpression(node) {
@@ -781,7 +781,7 @@ export const clockTime: Rule = {
     return {
       Program(program) {
         const body = (program as ModuleProgram).body ?? [];
-        effectNative = isEffectCode(body, context.sourceCode.text);
+        effectNative = isEffectCode(body, context);
         declarations = body.flatMap((statement) => {
           const node = statement as TypeNode;
           const declaration =
@@ -849,7 +849,7 @@ export const temporalInEffect: Rule = {
       Program(program) {
         effectNative = isEffectCode(
           (program as ModuleProgram).body ?? [],
-          context.sourceCode.text,
+          context,
         );
       },
       Identifier(node) {
@@ -883,9 +883,7 @@ export const noPlainServiceAdapters: Rule = {
       const source = node as { readonly source?: { readonly value?: unknown } };
       const value = source.source?.value;
       if (typeof value !== "string") return;
-      const path = value.startsWith(".")
-        ? resolve(dirname(context.filename), value).split(sep).join("/")
-        : value;
+      const path = resolveSource(value, context.filename);
       if (
         (path.startsWith("#services/") ||
           path.startsWith("@zotlit/plugin-services/") ||

@@ -1,6 +1,19 @@
+import { createRequire } from "node:module";
+import { dirname, resolve, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 export type Rule = Parameters<RuleTester["run"]>[1];
+type Context = Parameters<NonNullable<Rule["create"]>>[0];
+
+export function resolveSource(specifier: string, importer: string): string {
+  try {
+    return createRequire(importer).resolve(specifier).split(sep).join("/");
+  } catch {
+    return specifier.startsWith(".")
+      ? resolve(dirname(importer), specifier).split(sep).join("/")
+      : specifier;
+  }
+}
 
 export interface AstNode {
   readonly type: string;
@@ -56,43 +69,38 @@ export function hasSource(node: ModuleStatement): boolean {
   );
 }
 
-const EFFECT_HELPER_MODULE =
-  /^(?:@zotlit\/plugin-kernel\/worker\/|@zotlit\/(?:plugin-kernel|obsidian-kit|obsidian-desktop)\/|#(?:worker\/)?)effect-/u;
+const EFFECT_HELPER_MODULE = /\/src\/(?:worker\/)?effect-[^/]+$/u;
+const BRIDGE_MODULE = "/plugin-kernel/src/effect-bridge.ts";
+const LOG_MODULE = "/plugin-kernel/src/effect-log.ts";
 
-function isEffectModule(source: string): boolean {
+function isEffectModule(source: string, path: string): boolean {
   return (
     source === "effect" ||
     source.startsWith("effect/") ||
-    EFFECT_HELPER_MODULE.test(source)
+    EFFECT_HELPER_MODULE.test(path)
   );
 }
 
-function isBridgeType(statement: ModuleStatement, source: string): boolean {
+function isBridgeType(statement: ModuleStatement, path: string): boolean {
   return (
     statement.type === "ImportDeclaration" &&
     statement.importKind === "type" &&
-    (source === "@zotlit/plugin-kernel/effect-bridge.ts" ||
-      source === "#effect-bridge.ts")
+    path.endsWith(BRIDGE_MODULE)
   );
 }
 
-export function importsEffect(statements: readonly ModuleStatement[]): boolean {
+export function importsEffect(
+  statements: readonly ModuleStatement[],
+  importer: string,
+): boolean {
   return statements.some((statement) => {
     if (!hasSource(statement)) return false;
     const source = statement.source?.value;
-    return (
-      typeof source === "string" &&
-      isEffectModule(source) &&
-      !isBridgeType(statement, source)
-    );
+    if (typeof source !== "string") return false;
+    const path = resolveSource(source, importer);
+    return isEffectModule(source, path) && !isBridgeType(statement, path);
   });
 }
-
-const LOGGING_SOURCES = new Set([
-  "effect",
-  "@zotlit/plugin-kernel/effect-log.ts",
-  "#effect-log.ts",
-]);
 
 const LOGGING_NAMES = new Set([
   "Effect",
@@ -104,22 +112,25 @@ const LOGGING_NAMES = new Set([
 const LOGGING_EFFECT_MEMBER =
   /^(?:log(?:Trace|Debug|Info|Warning|Error|Fatal|WithLevel)?|annotateLogs|withLogSpan|runSyncWith)$/u;
 
-const EFFECT_MEMBER = /\bEffect\.(\w+)/gu;
+function isLoggingSource(source: string, path: string): boolean {
+  return source === "effect" || path.endsWith(LOG_MODULE);
+}
 
-function importsOnlyLogging(statements: readonly ModuleStatement[]): boolean {
+function importsOnlyLogging(
+  statements: readonly ModuleStatement[],
+  importer: string,
+): boolean {
   return statements.every((statement) => {
     if (!hasSource(statement)) return true;
     const source = statement.source?.value;
-    if (
-      typeof source !== "string" ||
-      !isEffectModule(source) ||
-      isBridgeType(statement, source)
-    )
+    if (typeof source !== "string") return true;
+    const path = resolveSource(source, importer);
+    if (!isEffectModule(source, path) || isBridgeType(statement, path))
       return true;
     return (
       statement.type === "ImportDeclaration" &&
       statement.importKind !== "type" &&
-      LOGGING_SOURCES.has(source) &&
+      isLoggingSource(source, path) &&
       (statement.specifiers ?? []).every(
         (specifier) =>
           specifier.type === "ImportSpecifier" &&
@@ -129,15 +140,43 @@ function importsOnlyLogging(statements: readonly ModuleStatement[]): boolean {
   });
 }
 
+function effectMembers(
+  statements: readonly ModuleStatement[],
+  context: Context,
+): string[] {
+  return statements
+    .flatMap((statement) =>
+      statement.type === "ImportDeclaration"
+        ? (statement.specifiers ?? [])
+        : [],
+    )
+    .filter(
+      (specifier) =>
+        specifier.type === "ImportSpecifier" &&
+        specifier.imported?.name === "Effect",
+    )
+    .flatMap((specifier) =>
+      context.sourceCode.scopeManager.getDeclaredVariables(specifier as never),
+    )
+    .flatMap((variable) => variable.references)
+    .flatMap(({ identifier }) => {
+      const member = (identifier as unknown as AstNode).parent;
+      return member?.type === "MemberExpression" &&
+        !member.computed &&
+        member.object === (identifier as unknown) &&
+        typeof member.property?.name === "string"
+        ? [member.property.name]
+        : [];
+    });
+}
+
 export function isEffectCode(
   statements: readonly ModuleStatement[],
-  sourceText: string,
+  context: Context,
 ): boolean {
-  if (!importsEffect(statements)) return false;
-  if (!importsOnlyLogging(statements)) return true;
-  const members = [...sourceText.matchAll(EFFECT_MEMBER)].map(
-    ([, member]) => member!,
-  );
+  if (!importsEffect(statements, context.filename)) return false;
+  if (!importsOnlyLogging(statements, context.filename)) return true;
+  const members = effectMembers(statements, context);
   return (
     members.length === 0 ||
     members.some((member) => !LOGGING_EFFECT_MEMBER.test(member))

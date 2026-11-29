@@ -1,5 +1,5 @@
 import type { AstNode, Rule } from "./oxlint-ast.ts";
-import { isMemberOf } from "./oxlint-ast.ts";
+import { isMemberOf, resolveSource } from "./oxlint-ast.ts";
 
 const TEST_FUNCTIONS = new Set(["it", "test"]);
 const EFFECT_TESTERS = new Set(["effect", "live", "layer", "prop"]);
@@ -205,10 +205,9 @@ function isServiceStubCase(cast: TsNode): boolean {
   return isServiceType(cast.typeAnnotation) && castObject(cast.expression);
 }
 
-const isHostModule = (source: string) =>
+const isHostModule = (source: string, importer: string) =>
   source === "obsidian" ||
-  source.startsWith("@zotlit/obsidian-kit/obsidian-") ||
-  source.startsWith("#obsidian-");
+  /\/src\/obsidian-[^/]+$/u.test(resolveSource(source, importer));
 
 function takesFake(
   callee: AstNode | undefined,
@@ -309,7 +308,8 @@ export const typedFake: Rule = {
         for (const specifier of node.specifiers as readonly ImportSpecifier[]) {
           const imported =
             specifier.imported?.name ?? specifier.imported?.value;
-          if (isHostModule(source)) host.add(specifier.local.name);
+          if (isHostModule(source, context.filename))
+            host.add(specifier.local.name);
           if (node.importKind === "type") continue;
           if (source === "effect" && imported === "Layer")
             names.layer.add(specifier.local.name);

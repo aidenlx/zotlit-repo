@@ -26,6 +26,8 @@ export default defineConfig({
               "./describe-annotation-query.*",
               "./describe-item-query",
               "./describe-item-query.*",
+              "#schema*",
+              "#describe-*-query*",
             ],
             allowTypeImports: true,
             message:
