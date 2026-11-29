@@ -79,6 +79,7 @@ import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
 import { editorInfoField, editorLivePreviewField } from "obsidian";
 
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { heldCitekeyOf } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
@@ -230,15 +231,19 @@ describe("wikilinkEditorExtension theme hooks", () => {
     editorMode.livePreview = false;
     using view = viewOf("[[literatures/example|Example]]");
 
-    expect(view.dom.querySelector(".zt-literature-note-link")).toBeNull();
+    expect(
+      view.dom.querySelector(`.${themeHook.literatureNoteLink}`),
+    ).toBeNull();
   });
 
   it("adds the literal combined hooks to a rendered Literature Note Citation", () => {
     editorMode.livePreview = true;
     using view = viewOf("[[literatures/example#cite:locator=7]]");
 
-    const citation = view.dom.querySelector(".zt-citation");
-    expect(citation?.classList.contains("zt-literature-note-link")).toBe(true);
+    const citation = view.dom.querySelector(`.${themeHook.citation}`);
+    expect(citation?.classList.contains(themeHook.literatureNoteLink)).toBe(
+      true,
+    );
   });
 
   it("leaves native, excluded, and unresolved links outside the hook", () => {
@@ -254,7 +259,9 @@ describe("wikilinkEditorExtension theme hooks", () => {
     ] as const) {
       using view = viewOf(doc, options);
 
-      expect(view.dom.querySelector(".zt-literature-note-link")).toBeNull();
+      expect(
+        view.dom.querySelector(`.${themeHook.literatureNoteLink}`),
+      ).toBeNull();
     }
   });
 });
@@ -278,7 +285,7 @@ describe("wikilinkEditorExtension citation rendering", () => {
       },
     });
 
-    const citation = view.dom.querySelector(".zt-citation");
+    const citation = view.dom.querySelector(`.${themeHook.citation}`);
     expect(citation?.querySelector("a")).toBeNull();
     expect(citation?.textContent).toBe("doi.org/10.1/x");
   });
@@ -286,13 +293,13 @@ describe("wikilinkEditorExtension citation rendering", () => {
   it("keeps the drawn citation while an edit lands away from it", () => {
     editorMode.livePreview = true;
     using view = viewOf("[[literatures/example#cite:locator=7]] tail");
-    const drawn = view.dom.querySelector(".zt-citation");
+    const drawn = view.dom.querySelector(`.${themeHook.citation}`);
     expect(drawn?.textContent).toBe("(Example 2020, p. 7)");
 
     view.dispatch({
       changes: { from: view.state.doc.length, insert: " more" },
     });
 
-    expect(view.dom.querySelector(".zt-citation")).toBe(drawn);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
   });
 });

@@ -437,7 +437,7 @@ describe("CitekeyReading", () => {
       h.process(el, h.ctx);
 
       expect(el.textContent).toBe(`Blah «[see @${ALPHA_KEY}, p. 3]» blah.`);
-      expect(el.querySelector("span.zt-citation")).not.toBeNull();
+      expect(el.querySelector(`span.${themeHook.citation}`)).not.toBeNull();
     }),
   );
 
@@ -677,50 +677,34 @@ describe("CitekeyReading", () => {
           {
             body: "[@alpha]",
             cited: [citation("alpha", ALPHA_KEY)],
-            classes: ["zt-citation", "zt-citation-key"],
+            hooks: `.${themeHook.citation}.${themeHook.citationKey}`,
           },
           {
             body: "[@alpha; @ghost]",
             cited: [citation("alpha", ALPHA_KEY), citation("ghost", null)],
-            classes: [
-              "zt-citation",
-              "zt-citation-key",
-              "zt-citation-key-partially-unresolved",
-            ],
+            hooks: `.${themeHook.citation}.${themeHook.citationKey}.${themeHook.citationKeyPartiallyUnresolved}`,
           },
           {
             body: "[@ghost]",
             cited: [citation("ghost", null)],
-            classes: [
-              "zt-citation",
-              "zt-citation-key",
-              "zt-citation-key-unresolved",
-            ],
+            hooks: `.${themeHook.citation}.${themeHook.citationKey}.${themeHook.citationKeyUnresolved}`,
           },
           {
             body: "[@twin]",
             cited: [citation("twin", null)],
             ambiguousKeys: ["twin"],
-            classes: [
-              "zt-citation",
-              "zt-citation-key",
-              "zt-citation-key-ambiguous",
-            ],
-            absent: ["zt-citation-key-unresolved"],
+            hooks: `.${themeHook.citation}.${themeHook.citationKey}.${themeHook.citationKeyAmbiguous}`,
+            absent: `.${themeHook.citationKeyUnresolved}`,
           },
           {
             body: "[@twin; @ghost]",
             cited: [citation("twin", null), citation("ghost", null)],
             ambiguousKeys: ["twin"],
-            classes: [
-              "zt-citation",
-              "zt-citation-key",
-              "zt-citation-key-unresolved",
-            ],
-            absent: ["zt-citation-key-ambiguous"],
+            hooks: `.${themeHook.citation}.${themeHook.citationKey}.${themeHook.citationKeyUnresolved}`,
+            absent: `.${themeHook.citationKeyAmbiguous}`,
           },
         ];
-        for (const { body, cited, classes, ambiguousKeys, absent } of cases) {
+        for (const { body, cited, hooks, ambiguousKeys, absent } of cases) {
           yield* Effect.scoped(
             Effect.gen(function* () {
               const h = yield* makeHarness({ body, cited, ambiguousKeys });
@@ -729,12 +713,9 @@ describe("CitekeyReading", () => {
               h.process(el, h.ctx);
 
               const rendered = el.querySelector("span");
-              for (const className of classes) {
-                expect(rendered?.classList.contains(className)).toBe(true);
-              }
-              for (const className of absent ?? []) {
-                expect(rendered?.classList.contains(className)).toBe(false);
-              }
+              expect(rendered?.matches(hooks)).toBe(true);
+              if (absent !== undefined)
+                expect(rendered?.matches(absent)).toBe(false);
             }),
           );
         }
@@ -752,7 +733,9 @@ describe("CitekeyReading", () => {
         const el = section("<p>Blah [@alpha].</p>");
 
         h.process(el, h.viewedCtx(el));
-        const citationEl = el.querySelector<HTMLElement>(".zt-citation")!;
+        const citationEl = el.querySelector<HTMLElement>(
+          `.${themeHook.citation}`,
+        )!;
         citationEl.dispatchEvent(
           new MouseEvent("mouseover", { bubbles: true }),
         );
@@ -784,7 +767,9 @@ describe("CitekeyReading", () => {
         });
 
         h.process(el, h.viewedCtx(el));
-        const citationEl = el.querySelector<HTMLElement>(".zt-citation")!;
+        const citationEl = el.querySelector<HTMLElement>(
+          `.${themeHook.citation}`,
+        )!;
         citationEl.dispatchEvent(event);
 
         expect(h.opened).toEqual([]);
@@ -807,7 +792,8 @@ describe("CitekeyReading", () => {
         h.process(el, h.viewedCtx(el));
 
         expect(
-          el.querySelector<HTMLElement>(".zt-citation")!.dataset.ztClick,
+          el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dataset
+            .ztClick,
         ).toBe("open");
       }),
   );
@@ -824,7 +810,7 @@ describe("CitekeyReading", () => {
       const el = section("<p>Blah [@alpha].</p>");
 
       h.process(el, h.viewedCtx(el));
-      el.querySelector<HTMLElement>(".zt-citation")!.dispatchEvent(
+      el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true }),
       );
 
@@ -850,7 +836,7 @@ describe("CitekeyReading", () => {
       const el = section("<p>Blah [@alpha].</p>");
 
       h.process(el, h.viewedCtx(el));
-      el.querySelector<HTMLElement>(".zt-citation")!.dispatchEvent(
+      el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true }),
       );
       expect(h.opened).toEqual([["alpha", false]]);
@@ -871,7 +857,7 @@ describe("CitekeyReading", () => {
         const el = section("<p>Blah [@alpha].</p>");
 
         h.process(el, h.viewedCtx(el));
-        el.querySelector<HTMLElement>(".zt-citation")!.dispatchEvent(
+        el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
           new MouseEvent("click", { bubbles: true, cancelable: true }),
         );
 
@@ -892,7 +878,7 @@ describe("CitekeyReading", () => {
       const el = section("<p>Blah [@alpha].</p>");
 
       h.process(el, h.viewedCtx(el));
-      el.querySelector<HTMLElement>(".zt-citation")!.dispatchEvent(
+      el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true }),
       );
 
@@ -921,7 +907,7 @@ describe("CitekeyReading", () => {
             h.process(el, h.ctx);
 
             expect(el.textContent).toBe("Blah [@alpha].");
-            expect(el.querySelector(".zt-citation-key")).toBeNull();
+            expect(el.querySelector(`.${themeHook.citationKey}`)).toBeNull();
           }),
         );
       }
@@ -940,7 +926,7 @@ describe("CitekeyReading", () => {
 
       expect(el.children).toHaveLength(1);
       expect(el.firstElementChild).toBe(block);
-      expect(block.querySelector("span.zt-citation")).not.toBeNull();
+      expect(block.querySelector(`span.${themeHook.citation}`)).not.toBeNull();
     }),
   );
 
@@ -977,7 +963,7 @@ describe("CitekeyReading refresh", () => {
 
         expect(el.textContent).toBe(`Blah ‹[@${ALPHA_KEY}]›.`);
         expect(el.firstElementChild).toBe(block);
-        expect(el.querySelectorAll(".zt-citation")).toHaveLength(1);
+        expect(el.querySelectorAll(`.${themeHook.citation}`)).toHaveLength(1);
         expect(h.rerenders()).toBe(0);
       }),
   );
@@ -1015,7 +1001,7 @@ describe("CitekeyReading refresh", () => {
       yield* settled;
 
       expect(el.textContent).toBe("Blah «[@alpha]».");
-      expect(el.querySelector(".zt-citation")).not.toBeNull();
+      expect(el.querySelector(`.${themeHook.citation}`)).not.toBeNull();
       expect(h.rerenders()).toBe(0);
     }),
   );
@@ -1169,7 +1155,9 @@ describe("CitekeyReading refresh", () => {
         const h = yield* makeHarness({ body: "Blah [@alpha]." });
         const el = section("<p>Blah [@alpha].</p>");
         h.process(el, h.viewedCtx(el));
-        const element = el.querySelector<HTMLElement>(".zt-citation")!;
+        const element = el.querySelector<HTMLElement>(
+          `.${themeHook.citation}`,
+        )!;
 
         const rebuilt = yield* h.settles("note.md");
         h.rebuildResolution([]);
@@ -1178,7 +1166,7 @@ describe("CitekeyReading refresh", () => {
         h.changeFile("note.md");
         yield* changed;
 
-        expect(el.querySelector(".zt-citation")).toBe(element);
+        expect(el.querySelector(`.${themeHook.citation}`)).toBe(element);
         expect(el.textContent).toBe(`Blah «[@${ALPHA_KEY}]».`);
         element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
         expect(h.popoverRequests).toHaveLength(1);
@@ -1196,7 +1184,7 @@ describe("CitekeyReading refresh", () => {
       h.changeFile("note.md");
       yield* settled;
       expect(el.textContent).toBe(`Blah ‹[@${ALPHA_KEY}]›.`);
-      el.querySelector<HTMLElement>(".zt-citation")!.dispatchEvent(
+      el.querySelector<HTMLElement>(`.${themeHook.citation}`)!.dispatchEvent(
         new MouseEvent("mouseover", { bubbles: true }),
       );
 

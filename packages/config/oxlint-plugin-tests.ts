@@ -106,32 +106,87 @@ const selectorMethods = new Set([
   "matches",
 ]);
 
-function selectorText(node: AnyNode | undefined): string {
+const THEME_HOOK_MODULE = "/plugin-kernel/src/theme-hooks.ts";
+const THEME_HOOK_REGISTRY = "themeHook";
+const THEME_HOOK_CLASS = "__theme_hook__";
+
+type IsThemeHook = (node: AnyNode | undefined) => boolean;
+
+function selectorText(
+  node: AnyNode | undefined,
+  isThemeHook: IsThemeHook,
+): string {
   if (node?.type === "Literal")
     return typeof node.value === "string" ? node.value : "x";
   if (node?.type === "TemplateLiteral")
     return node.quasis
-      .map((part) => part.value.cooked ?? part.value.raw)
-      .join("x");
+      .map(
+        (part, index) =>
+          (part.value.cooked ?? part.value.raw) +
+          (index < node.expressions.length
+            ? selectorText(node.expressions[index], isThemeHook)
+            : ""),
+      )
+      .join("");
   if (node?.type === "BinaryExpression" && node.operator === "+")
-    return selectorText(node.left) + selectorText(node.right);
-  return "x";
+    return (
+      selectorText(node.left, isThemeHook) +
+      selectorText(node.right, isThemeHook)
+    );
+  return isThemeHook(node) ? THEME_HOOK_CLASS : "x";
 }
 
 function isClassSelector(text: string): boolean {
   if (/\[\s*class\s*[\]~*^$|=]/.test(text)) return true;
   const bare = text.replaceAll(/"[^"]*"|'[^']*'|\[[^\]]*\]/g, "");
   return [...bare.matchAll(/\.((?:\\.|[\w-])+)/g)].some(
-    ([, name = ""]) => !isHostClass(name.replaceAll("\\", "")),
+    ([, name = ""]) =>
+      name !== THEME_HOOK_CLASS && !isHostClass(name.replaceAll("\\", "")),
   );
 }
 
-function isClassQuery(node: CallNode): boolean {
+function isClassQuery(node: CallNode, isThemeHook: IsThemeHook): boolean {
   return (
     node.callee.type === "MemberExpression" &&
     selectorMethods.has(staticName(node.callee) ?? "") &&
-    isClassSelector(selectorText(node.arguments[0]))
+    isClassSelector(selectorText(node.arguments[0], isThemeHook))
   );
+}
+
+function hookArguments(
+  call: AnyNode | null | undefined,
+  callee: AnyNode,
+  isThemeHook: IsThemeHook,
+): boolean {
+  return (
+    call?.type === "CallExpression" &&
+    call.callee === callee &&
+    call.arguments.length > 0 &&
+    call.arguments.every((argument) => isThemeHook(argument))
+  );
+}
+
+function assertsThemeHook(node: AnyNode, isThemeHook: IsThemeHook): boolean {
+  const { parent } = node;
+  if (parent?.type === "MemberExpression" && parent.object === node)
+    return (
+      staticName(parent) === "contains" &&
+      hookArguments(parent.parent, parent, isThemeHook)
+    );
+  if (
+    parent?.type !== "CallExpression" ||
+    parent.callee.type !== "Identifier" ||
+    parent.callee.name !== "expect" ||
+    parent.arguments[0] !== node
+  )
+    return false;
+  for (
+    let from: AnyNode = parent, at = parent.parent;
+    at?.type === "MemberExpression" && at.object === from;
+    from = at, at = at.parent
+  )
+    if (hookArguments(at.parent, at, isThemeHook)) return true;
+  return false;
 }
 
 export const noMarkupAssertion: Rule = {
@@ -139,15 +194,58 @@ export const noMarkupAssertion: Rule = {
     type: "suggestion",
     docs: {
       description:
-        "Rejects an assertion in a unit test on an element's classes: classList, className, the class attribute, and a selector by a class that Obsidian or CodeMirror does not own.",
+        "Rejects an assertion in a unit test on an element's classes: classList, className, the class attribute, and a selector by a class that Obsidian or CodeMirror does not own. A class read from the themeHook registry of the kernel passes in a selector, in classList.contains and as the value a classList or className assertion expects.",
     },
     messages: {
       markup:
-        "Assert what the element does or says (text, role, state, data attribute), not its classes; find it by role or data attribute, or by a class that Obsidian or CodeMirror owns. Markup belongs in an *.e2e.ts test (policies/testing-strategy.md).",
+        "Assert what the element does or says (text, role, state, data attribute), not its classes; find it by role or data attribute, or by a class that Obsidian or CodeMirror owns. Read a documented theme hook from themeHook (@zotlit/plugin-kernel/theme-hooks.ts) in place of its string. Markup belongs in an *.e2e.ts test (policies/testing-strategy.md).",
     },
     schema: [],
   },
   create(context) {
+    const declared = (
+      node: Extract<AnyNode, { type: "Identifier" }>,
+    ): AnyNode | undefined => {
+      for (
+        let scope = context.sourceCode.getScope(node);
+        scope;
+        scope = scope.upper!
+      ) {
+        const variable = scope.set.get(node.name);
+        if (variable) return variable.defs[0]?.node;
+      }
+      return undefined;
+    };
+    const isThemeHook = (
+      node: AnyNode | undefined,
+      seen = new Set<AnyNode>(),
+    ): boolean => {
+      if (node?.type === "MemberExpression") {
+        if (node.computed || node.object.type !== "Identifier") return false;
+        const specifier = declared(node.object);
+        return (
+          specifier?.type === "ImportSpecifier" &&
+          specifier.imported.type === "Identifier" &&
+          specifier.imported.name === THEME_HOOK_REGISTRY &&
+          specifier.parent.type === "ImportDeclaration" &&
+          resolveSource(
+            specifier.parent.source.value,
+            context.filename,
+          ).endsWith(THEME_HOOK_MODULE)
+        );
+      }
+      if (node?.type !== "Identifier") return false;
+      const declaration = declared(node);
+      if (
+        declaration?.type !== "VariableDeclarator" ||
+        declaration.parent.type !== "VariableDeclaration" ||
+        declaration.parent.kind !== "const" ||
+        seen.has(declaration)
+      )
+        return false;
+      seen.add(declaration);
+      return isThemeHook(declaration.init ?? undefined, seen);
+    };
     const asserted = (node: AnyNode, seen = new Set<AnyNode>()): boolean => {
       let direct = true;
       for (let from = node, at = node.parent; at; from = at, at = at.parent) {
@@ -187,12 +285,19 @@ export const noMarkupAssertion: Rule = {
     };
     return {
       CallExpression(node) {
-        if ((isClassAttribute(node) || isClassQuery(node)) && asserted(node))
+        if (
+          (isClassAttribute(node) || isClassQuery(node, isThemeHook)) &&
+          asserted(node)
+        )
           context.report({ node, messageId: "markup" });
       },
       MemberExpression(node) {
         const name = staticName(node);
-        if ((name === "className" || name === "classList") && asserted(node))
+        if (
+          (name === "className" || name === "classList") &&
+          !assertsThemeHook(node, isThemeHook) &&
+          asserted(node)
+        )
           context.report({ node, messageId: "markup" });
       },
     };

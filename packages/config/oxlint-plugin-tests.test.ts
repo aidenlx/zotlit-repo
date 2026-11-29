@@ -29,6 +29,11 @@ const tester = new RuleTester({
 
 const ztClass = [{ messageId: "ztClass" }];
 
+const citationsTest = join(
+  import.meta.dirname,
+  "../citations/src/obsidian/citekey-reading/render.test.ts",
+);
+
 tester.run("no-class-assertion", noClassAssertion, {
   valid: [
     'expect(el.textContent).toBe("Preview unavailable")',
@@ -107,50 +112,88 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
     `await vi.waitFor(() =>
        expect(view.dom.querySelector(".cm-underline")?.textContent).toBe("@b"),
      );`,
+    ...[
+      "expect(el.querySelector(`.${themeHook.citation}`)).toBeNull()",
+      "expect(el.querySelector(`span.${themeHook.citation}.${themeHook.citationKey}`)).toBeNull()",
+      'expect(el.querySelector("." + themeHook.citation)).toBeNull()',
+      "expect(el.classList.contains(themeHook.citationKey)).toBe(true)",
+      "expect(el.classList).toContain(themeHook.citationKey)",
+      "expect(el.classList).not.toContain(themeHook.citationKey)",
+      "expect(el.className).toBe(themeHook.citation)",
+      `const HOOK = themeHook.citation;
+       expect(el.querySelector(\`.\${HOOK}\`)).toBeNull();
+       expect(el.classList.contains(HOOK)).toBe(true);`,
+    ].map((code) => ({
+      code: `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";\n${code}`,
+      filename: citationsTest,
+    })),
   ],
   invalid: [
-    'expect(el.classList.contains("is-active")).toBe(true)',
-    'expect(item.className).toBe("suggestion-item mod-complex")',
-    'expect(rows.map((row) => row.className)).toEqual(["mod-complex"])',
-    'expect(el.getAttribute("class")).toContain("is-active")',
-    'expect(el.classList).toContain("is-active")',
-    'expect(root.querySelector(".zt-code-pane")).toBeNull()',
-    'expect(root.querySelectorAll("li.is-selected")).toHaveLength(1)',
-    'expect(el.closest(`[class~="is-open"]`)).not.toBeNull()',
-    'expect(el.matches(".is-active")).toBe(true)',
-    'expect(root.querySelector(".tree-item-self")?.textContent).toBe("A")',
-    'expect(root.querySelector("." + CODE_PANE_CLASS)).toBeNull()',
-    "expect(root.querySelector(`.${CODE_PANE_CLASS}`)).toBeNull()",
-    `const pane = root.querySelector(".zt-code-pane");
+    ...[
+      `import { themeHook } from "./theme-hooks.ts";
+       expect(el.querySelector(\`.\${themeHook.citation}\`)).toBeNull();`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       expect(el.querySelector(\`.\${themeHook.citation}-key\`)).toBeNull();`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       expect(el.querySelector(".zt-citation")).toBeNull();`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       expect(el.classList.contains("zt-citation")).toBe(true);`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       expect(el.classList.contains(themeHook.citation, "is-active")).toBe(true);`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       expect(el.classList).toHaveLength(0);`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       let hook = themeHook.citation;
+       expect(el.classList.contains(hook)).toBe(true);`,
+    ].map((code) => ({
+      code,
+      filename: citationsTest,
+      errors: [{ messageId: "markup" }],
+    })),
+    ...[
+      'expect(el.classList.contains("is-active")).toBe(true)',
+      'expect(item.className).toBe("suggestion-item mod-complex")',
+      'expect(rows.map((row) => row.className)).toEqual(["mod-complex"])',
+      'expect(el.getAttribute("class")).toContain("is-active")',
+      'expect(el.classList).toContain("is-active")',
+      'expect(root.querySelector(".zt-code-pane")).toBeNull()',
+      'expect(root.querySelectorAll("li.is-selected")).toHaveLength(1)',
+      'expect(el.closest(`[class~="is-open"]`)).not.toBeNull()',
+      'expect(el.matches(".is-active")).toBe(true)',
+      'expect(root.querySelector(".tree-item-self")?.textContent).toBe("A")',
+      'expect(root.querySelector("." + CODE_PANE_CLASS)).toBeNull()',
+      "expect(root.querySelector(`.${CODE_PANE_CLASS}`)).toBeNull()",
+      `const pane = root.querySelector(".zt-code-pane");
      expect(pane).toBeNull();`,
-    `const names = [...root.querySelectorAll(".suggestion-item")];
+      `const names = [...root.querySelectorAll(".suggestion-item")];
      expect(names.map((item) => item.textContent)).toEqual(["A"]);`,
-    `const rows = root.querySelectorAll(".tree-item");
+      `const rows = root.querySelectorAll(".tree-item");
      const first = rows[0];
      expect(first?.textContent).toBe("A");`,
-    `const classes = el.className;
+      `const classes = el.className;
      expect(classes).toBe("suggestion-item mod-complex");`,
-    `const button = root.querySelector<HTMLElement>(".zt-save")!;
+      `const button = root.querySelector<HTMLElement>(".zt-save")!;
      button.click();
      expect(button.textContent).toBe("Saved");`,
-    'expect(Array.from(root.querySelectorAll(".row"), (row) => row.textContent)).toEqual(["A"])',
-    `await vi.waitFor(() =>
+      'expect(Array.from(root.querySelectorAll(".row"), (row) => row.textContent)).toEqual(["A"])',
+      `await vi.waitFor(() =>
        expect(view.dom.querySelector(".zt-citation-key-unresolved")?.textContent).toBe("@b"),
      );`,
-    'expect(host.querySelector("blockquote .zt-annot-draft")).toBeNull()',
-    'expect(host.querySelector(".cm-content .zt-citation")).toBeNull()',
-    'expect(host.querySelector(".popover.zt-citation-popover")).toBeNull()',
-    'expect(el.querySelector(".zt\\\\:hidden")).toBeNull()',
-    "expect(el.querySelector(`.${themeHook.templateHover}`)).toBeNull()",
-    'expect(el.querySelector(".mod-cta." + STATE)).toBeNull()',
-    'expect(load(html).querySelectorAll("span.citation")).toHaveLength(1)',
-    'expect(el.classList.contains("mod-cta")).toBe(true)',
-    'expect(el.closest(`[class~="cm-editor"]`)).not.toBeNull()',
-    `const classes = rows.map((row) => {
+      'expect(host.querySelector("blockquote .zt-annot-draft")).toBeNull()',
+      'expect(host.querySelector(".cm-content .zt-citation")).toBeNull()',
+      'expect(host.querySelector(".popover.zt-citation-popover")).toBeNull()',
+      'expect(el.querySelector(".zt\\\\:hidden")).toBeNull()',
+      "expect(el.querySelector(`.${themeHook.templateHover}`)).toBeNull()",
+      'expect(el.querySelector(".mod-cta." + STATE)).toBeNull()',
+      'expect(load(html).querySelectorAll("span.citation")).toHaveLength(1)',
+      'expect(el.classList.contains("mod-cta")).toBe(true)',
+      'expect(el.closest(`[class~="cm-editor"]`)).not.toBeNull()',
+      `const classes = rows.map((row) => {
        return row.className;
      });
      expect(classes).toEqual(["is-selected"]);`,
-  ].map((code) => ({ code, errors: [{ messageId: "markup" }] })),
+    ].map((code) => ({ code, errors: [{ messageId: "markup" }] })),
+  ],
 });
 
 const scriptsTest = join(

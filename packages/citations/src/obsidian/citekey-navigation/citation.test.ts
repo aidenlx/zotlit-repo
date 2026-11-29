@@ -350,7 +350,7 @@ describe("markCitationClick", () => {
     markCitationClick(element, "none", { cursor: false });
 
     expect(element.dataset.ztClick).toBe("none");
-    expect(element.classList).toHaveLength(0);
+    expect(element.getAttributeNames()).toEqual(["data-zt-click"]);
   });
 });
 
