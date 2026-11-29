@@ -925,6 +925,9 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@zotlit/electron-renderer':
+        specifier: workspace:*
+        version: link:../../packages/electron-renderer
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../../packages/resource-pack
@@ -1151,6 +1154,9 @@ importers:
       '@zotlit/db-testing':
         specifier: workspace:*
         version: link:../db-testing
+      '@zotlit/electron-renderer':
+        specifier: workspace:*
+        version: link:../electron-renderer
       '@zotlit/pdf-reader':
         specifier: workspace:*
         version: link:../pdf-reader
@@ -1588,6 +1594,27 @@ importers:
       zx:
         specifier: 'catalog:'
         version: 8.8.5
+
+  packages/electron-renderer:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.1.2
+      '@zotlit/config':
+        specifier: workspace:*
+        version: link:../config
+      '@zotlit/scripts':
+        specifier: workspace:*
+        version: link:../scripts
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.94.0(oxlint-tsgolint@7.0.2008)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
   packages/filter-expression:
     dependencies:
@@ -2222,6 +2249,9 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
+      '@zotlit/electron-renderer':
+        specifier: workspace:*
+        version: link:../electron-renderer
       '@zotlit/obsidian-kit':
         specifier: workspace:*
         version: link:../obsidian-kit

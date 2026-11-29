@@ -17,6 +17,7 @@
     "@types/node": "catalog:",
     "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
+    "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "jieba-wasm": "catalog:",

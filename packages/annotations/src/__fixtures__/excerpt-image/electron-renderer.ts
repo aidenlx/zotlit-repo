@@ -3,10 +3,10 @@ import type { PluginOption } from "vite";
 
 import { packageSource } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
-import { runInElectron as runBundleInElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron as runBundleInElectron } from "@zotlit/electron-renderer";
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
-export { testElectron } from "@zotlit/scripts/electron-renderer";
+export { testElectron } from "@zotlit/electron-renderer";
 
 export function runInElectron(options: {
   entry: string;

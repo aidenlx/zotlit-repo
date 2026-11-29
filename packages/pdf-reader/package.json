@@ -36,6 +36,7 @@
     "@tailwindcss/oxide": "4.3.0",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
+    "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/pdfjs": "workspace:*",
     "@zotlit/scripts": "workspace:*",

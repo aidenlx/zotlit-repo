@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import {
   OBSIDIAN_RUNTIME_VERSION,
   missingObsidianRuntime,

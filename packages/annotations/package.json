@@ -59,6 +59,7 @@
     "@types/react-dom": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
+    "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/pdf-reader": "workspace:*",
     "@zotlit/pdfjs": "workspace:*",
     "@zotlit/scripts": "workspace:*",

@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { TextStructureReport } from "./text-structure.browser-test.ts";

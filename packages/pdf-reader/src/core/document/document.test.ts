@@ -2,7 +2,7 @@ import type { PDFDocumentProxy, TextContent } from "#/pdfjs.ts";
 import { resolve } from "node:path";
 import { expect, it, vi, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { DocumentReport } from "./document.browser-test.ts";
 import { manageDocument } from "./document.ts";

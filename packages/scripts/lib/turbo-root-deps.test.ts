@@ -254,9 +254,9 @@ describe("the @zotlit/scripts transit inputs", { timeout: 30_000 }, () => {
     expect(changed).toContain("@zotlit/scripts#test");
   });
 
-  it("a change to the Electron test launcher keeps the tests that import it in --affected", () => {
+  it("a change to the Electron test launcher keeps the tests that import it in --affected, and leaves out the other dependents of @zotlit/scripts", () => {
     const changed = affectedTests(
-      commitWith(`${SCRIPTS}/lib/electron-renderer.ts`),
+      commitWith("packages/electron-renderer/src/index.ts"),
     );
     expect([...changed]).toEqual(
       expect.arrayContaining([
@@ -264,6 +264,12 @@ describe("the @zotlit/scripts transit inputs", { timeout: 30_000 }, () => {
         "@zotlit/pdf-reader#test",
         "@zotlit/resources#test",
       ]),
+    );
+    expect([...changed]).not.toEqual(
+      expect.arrayContaining(["@zotlit/scripts#test"]),
+    );
+    expect([...changed]).not.toEqual(
+      expect.arrayContaining(["@zotlit/zotero#test"]),
     );
   });
 });

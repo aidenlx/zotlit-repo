@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { ExtensionsReport } from "./extensions.browser-test.ts";
 

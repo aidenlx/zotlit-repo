@@ -5,7 +5,10 @@ import { promisify } from "node:util";
 import type { PluginOption } from "vite";
 import { build } from "vite";
 
-import { getPackageRoot, getWorkspaceRoot } from "./package-roots.ts";
+import {
+  getPackageRoot,
+  getWorkspaceRoot,
+} from "@zotlit/scripts/package-roots";
 
 export const testElectron = process.env.ZOTLIT_TEST_ELECTRON_PATH;
 
