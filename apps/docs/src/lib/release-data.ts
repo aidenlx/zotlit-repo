@@ -2,11 +2,11 @@ import { env } from "cloudflare:workers";
 import { gt, rcompare, valid } from "semver";
 import * as v from "valibot";
 
-import * as m from "@/paraglide/messages.js";
-
 import type { ReleaseChannel } from "./github-releases.ts";
 import { assetUrl, tagUrl } from "./github-releases.ts";
 import { gitConfig, repoSlug } from "./shared.ts";
+
+import * as m from "#paraglide/messages.js";
 
 const ZOTERO_ADDON_ID = "zotlit@aidenlx.site";
 const CACHE_SECONDS = 3600;

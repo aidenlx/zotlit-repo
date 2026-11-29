@@ -6,9 +6,6 @@ import { testDefaults } from "@zotlit/config/vitest";
 import { effectEntry } from "./scripts/effect-entry.ts";
 
 export default defineConfig({
-  resolve: {
-    tsconfigPaths: true,
-  },
   define: {
     __PLUGIN_ID__: JSON.stringify("zotlit"),
     __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),

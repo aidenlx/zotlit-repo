@@ -37,7 +37,6 @@ export function pluginBuildBase(mode: string, runtime: Runtime) {
         fflate: "fflate/browser",
       },
       conditions: [...runtime.conditions],
-      tsconfigPaths: true,
     },
     define: {
       __DEV__: JSON.stringify(mode === "development"),

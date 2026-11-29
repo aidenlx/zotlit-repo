@@ -1,3 +1,4 @@
+import type { ZoteroReadsWebWorker } from "#obsidian/zotero-reads/web-worker-client.ts";
 import { Effect, FileSystem, Layer } from "effect";
 
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
@@ -15,8 +16,7 @@ import type { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/mana
 import {
   layerWebReplicaRoot,
   sharedPorts,
-} from "@/obsidian/zotero-reads/library-source-web.ts";
-import type { ZoteroReadsWebWorker } from "@/obsidian/zotero-reads/web-worker-client.ts";
+} from "#obsidian/zotero-reads/library-source-web.ts";
 
 const ONLINE_LIBRARY_ROOT_KEY = "zotlit-online-library-root";
 

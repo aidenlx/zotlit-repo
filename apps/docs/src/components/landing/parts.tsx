@@ -1,11 +1,11 @@
 import { Pause, Play } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "@/components/ui/button.tsx";
-import { TextLink } from "@/components/ui/link.tsx";
-import { cn } from "@/lib/cn.ts";
-import { m } from "@/paraglide/messages.js";
-import { localizeHref } from "@/paraglide/runtime.js";
+import { Button } from "#components/ui/button.tsx";
+import { TextLink } from "#components/ui/link.tsx";
+import { cn } from "#lib/cn.ts";
+import { m } from "#paraglide/messages.js";
+import { localizeHref } from "#paraglide/runtime.js";
 
 export const INSTALL_HREF = "/docs/install-zotlit";
 export const TUTORIAL_HREF = "/learn";

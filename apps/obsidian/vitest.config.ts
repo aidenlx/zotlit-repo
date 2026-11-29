@@ -43,7 +43,6 @@ export default defineConfig({
       ),
       "virtual:floor-piece": resolve(packageRoot, "__mocks__/floor-piece.ts"),
     },
-    tsconfigPaths: true,
   },
   define: {
     __PLUGIN_ID__: JSON.stringify("zotlit"),

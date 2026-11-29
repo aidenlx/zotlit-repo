@@ -3,10 +3,7 @@
   "extends": "./tsconfig.lib.json",
   "compilerOptions": {
     "types": ["node-24"],
-    "allowImportingTsExtensions": true,
-    "paths": {
-      "@brand/*": ["../../assets/logo/*"]
-    }
+    "allowImportingTsExtensions": true
   },
   "include": ["./src/**/*.ts", "./src/**/*.tsx"],
   "exclude": ["./node_modules"]

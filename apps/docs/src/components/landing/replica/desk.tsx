@@ -18,11 +18,11 @@ import {
   COLLECTION,
   QUERY_FOLDER,
   TAGS,
-} from "@/components/landing/papers.ts";
-import { Message } from "@/components/message.tsx";
-import { cn } from "@/lib/cn.ts";
-import { m } from "@/paraglide/messages.js";
-import { getLocale } from "@/paraglide/runtime.js";
+} from "#components/landing/papers.ts";
+import { Message } from "#components/message.tsx";
+import { cn } from "#lib/cn.ts";
+import { m } from "#paraglide/messages.js";
+import { getLocale } from "#paraglide/runtime.js";
 
 const PAPER = "[box-shadow:var(--desk-shadow)]";
 

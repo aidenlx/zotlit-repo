@@ -1,6 +1,4 @@
-import { obRun } from "@e2e/obsidian-cli.ts";
-import type { PageApp } from "@e2e/page-host.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
+import type { PageApp } from "#page-host.ts";
 import { execFile } from "node:child_process";
 import { mkdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -23,6 +21,9 @@ import {
   readNotices,
   watchNotices,
 } from "./docs-walk.ts";
+
+import { obRun } from "#obsidian-cli.ts";
+import { isObsidianReachable } from "#vault-script.ts";
 
 const execFileAsync = promisify(execFile);
 const root = await getWorkspaceRoot(import.meta.dirname);

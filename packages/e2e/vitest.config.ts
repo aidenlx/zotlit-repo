@@ -7,9 +7,6 @@ import TimedSequencer from "./src/timed-sequencer.ts";
 
 export default defineConfig({
   oxc: pageTransform,
-  resolve: {
-    tsconfigPaths: true,
-  },
   test: {
     projects: [
       {

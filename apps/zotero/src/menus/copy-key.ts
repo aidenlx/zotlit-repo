@@ -1,5 +1,5 @@
-import { formatObjectKeys, identityForObject } from "@/lib/indexed-key.ts";
-import { logger as appLogger } from "@/lib/logger.ts";
+import { formatObjectKeys, identityForObject } from "#lib/indexed-key.ts";
+import { logger as appLogger } from "#lib/logger.ts";
 
 const logger = appLogger.getChild(["menus", "copy-key"]);
 

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
-import { DocsImage } from "@/components/docs-image.tsx";
-import { Recording as RecordingPlayer } from "@/components/recording.tsx";
-import { m } from "@/paraglide/messages.js";
-
 import { LessonLink } from "./parts.tsx";
+
+import { DocsImage } from "#components/docs-image.tsx";
+import { Recording as RecordingPlayer } from "#components/recording.tsx";
+import { m } from "#paraglide/messages.js";
 
 type Text = () => string;
 

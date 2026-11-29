@@ -1,8 +1,8 @@
 import { useHydrated } from "@tanstack/react-router";
 
-import { Message } from "@/components/message.tsx";
-import { cn } from "@/lib/cn.ts";
-import * as m from "@/paraglide/messages.js";
+import { Message } from "#components/message.tsx";
+import { cn } from "#lib/cn.ts";
+import * as m from "#paraglide/messages.js";
 
 export function DocsLastUpdated({
   date,

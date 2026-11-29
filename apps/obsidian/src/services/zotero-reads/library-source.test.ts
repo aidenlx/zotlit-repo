@@ -1,13 +1,4 @@
 import { it } from "@effect/vitest";
-import {
-  builtModule,
-  exported,
-  floorOf,
-  floorWasm,
-  floorWorker,
-  ROOTS,
-} from "@scripts/__fixtures__/floor-worker.ts";
-import { SQLITE_ENGINE_PIN } from "@scripts/__fixtures__/pack-pins.ts";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { beforeAll, describe, expect, vi } from "vitest";
 
@@ -36,7 +27,16 @@ import type { WebWorkerPack } from "@zotlit/zotero-reads/client/web-worker.ts";
 import {
   layerZoteroReadsWebWorker,
   ZoteroReadsWebWorker,
-} from "@/obsidian/zotero-reads/web-worker-client.ts";
+} from "#obsidian/zotero-reads/web-worker-client.ts";
+import {
+  builtModule,
+  exported,
+  floorOf,
+  floorWasm,
+  floorWorker,
+  ROOTS,
+} from "#scripts/__fixtures__/floor-worker.ts";
+import { SQLITE_ENGINE_PIN } from "#scripts/__fixtures__/pack-pins.ts";
 
 const texts = vi.hoisted(() => ({ worker: "", floor: "" }));
 vi.mock("virtual:zotero-reads-web-worker", () => ({

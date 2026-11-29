@@ -21,11 +21,11 @@ import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ShellSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
 
-import { features } from "@/features.ts";
-import { host } from "@/host.ts";
-import { settingsRuntimeOf } from "@/obsidian/settings/__fixtures__.ts";
-
 import { scopedSettingTab } from "./__fixtures__.ts";
+
+import { features } from "#features.ts";
+import { host } from "#host.ts";
+import { settingsRuntimeOf } from "#obsidian/settings/__fixtures__.ts";
 
 it.effect(
   "control writes are readable once written and persist through the settings service",

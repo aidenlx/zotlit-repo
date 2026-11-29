@@ -6,7 +6,7 @@ import {
   EXPORT_NOTE,
   openCitationVault,
   TIMEOUT,
-} from "@/services/citations/__fixtures__/citation-surfaces.ts";
+} from "#services/citations/__fixtures__/citation-surfaces.ts";
 
 const VAULT_STYLE_ID = "http://www.zotero.org/styles/vault-localized";
 const NOTE_STYLE_ID = "http://www.zotero.org/styles/note-numbered";

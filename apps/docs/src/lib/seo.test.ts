@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { paraglideMiddleware } from "@/paraglide/server.js";
-
 import { pageHead } from "./seo.ts";
 import { docsArticleSchema, faqPageSchema } from "./structured-data.ts";
+
+import { paraglideMiddleware } from "#paraglide/server.js";
 
 async function headFor(
   seo: Omit<Parameters<typeof pageHead>[0], "path" | "card">,

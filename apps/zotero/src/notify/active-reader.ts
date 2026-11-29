@@ -1,7 +1,7 @@
-import { logger as appLogger } from "@/lib/logger.ts";
-
 import type { Send } from "./send.ts";
 import { currentSelection, notifyEnabled } from "./shared.ts";
+
+import { logger as appLogger } from "#lib/logger.ts";
 
 const logger = appLogger.getChild(["notify", "active-reader"]);
 

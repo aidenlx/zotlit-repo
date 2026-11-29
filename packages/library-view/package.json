@@ -21,6 +21,7 @@
   "dependencies": {
     "@effect/atom-react": "catalog:",
     "@zotlit/annotations": "workspace:*",
+    "@zotlit/brand": "workspace:*",
     "@zotlit/citations": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/filter-expression": "workspace:*",

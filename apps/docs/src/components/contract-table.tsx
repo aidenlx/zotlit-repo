@@ -1,21 +1,21 @@
-import Link from "fumadocs-core/link";
-import { asMarkdown } from "fumadocs-core/server";
-import type { ReactNode } from "react";
-
-import pageModel from "@/lib/template-contract/generated/page-model.json" with { type: "json" };
-import { renderContractTableMarkdown } from "@/lib/template-contract/gfm.ts";
-import { sectionOf } from "@/lib/template-contract/model.ts";
 import type {
   Doc,
   ItemTypeRow,
   PageModel,
   RowModel,
   TableModel,
-} from "@/lib/template-contract/model.ts";
-import * as m from "@/paraglide/messages.js";
+} from "#lib/template-contract/model.ts";
+import Link from "fumadocs-core/link";
+import { asMarkdown } from "fumadocs-core/server";
+import type { ReactNode } from "react";
 
 import type { DetailNode, TypeNode } from "./type-table.tsx";
 import { TypeTable } from "./type-table.tsx";
+
+import pageModel from "#lib/template-contract/generated/page-model.json" with { type: "json" };
+import { renderContractTableMarkdown } from "#lib/template-contract/gfm.ts";
+import { sectionOf } from "#lib/template-contract/model.ts";
+import * as m from "#paraglide/messages.js";
 
 const model = pageModel as unknown as Pick<PageModel, "sections">;
 

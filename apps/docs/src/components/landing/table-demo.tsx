@@ -6,12 +6,12 @@ import {
   useState,
 } from "react";
 
-import { askTurn, endTurn, takeTurn } from "@/components/recording-turn.ts";
-import { m } from "@/paraglide/messages.js";
-
 import { demoMotion } from "./demo-motion.ts";
 import { LessonLink, LoopToggle } from "./parts.tsx";
 import { DemoWindow, FINAL, Trail, makeFlip } from "./replica/table-window.tsx";
+
+import { askTurn, endTurn, takeTurn } from "#components/recording-turn.ts";
+import { m } from "#paraglide/messages.js";
 
 const TIMELINE: readonly (readonly [number, number])[] = [
   [2000, 1],

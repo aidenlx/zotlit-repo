@@ -11,16 +11,16 @@ import { RootProvider } from "fumadocs-ui/provider/base";
 import type { ReactNode } from "react";
 import { useMemo, useRef } from "react";
 
-import { DocsImage } from "@/components/docs-image.tsx";
-import { fumadocsTranslations } from "@/lib/fumadocs-translations.ts";
-import { i18n } from "@/lib/i18n.ts";
-import { rememberLanguageChoice } from "@/lib/language-choice.ts";
+import { DocsImage } from "#components/docs-image.tsx";
+import { fumadocsTranslations } from "#lib/fumadocs-translations.ts";
+import { i18n } from "#lib/i18n.ts";
+import { rememberLanguageChoice } from "#lib/language-choice.ts";
 import {
   deLocalizeHref,
   getLocale,
   isLocale,
   setLocale,
-} from "@/paraglide/runtime.js";
+} from "#paraglide/runtime.js";
 
 const framework: Framework = {
   Link({ href = "#", prefetch = true, ...props }) {

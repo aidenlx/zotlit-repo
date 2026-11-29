@@ -23,11 +23,7 @@
         ]
       }
     ],
-    "types": ["node-24"],
-    "paths": {
-      "@/*": ["./src/*"],
-      "@brand/*": ["../../assets/logo/*"]
-    }
+    "types": ["node-24"]
   },
   "include": [
     "./src/**/*.ts",

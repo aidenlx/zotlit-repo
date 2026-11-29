@@ -1,4 +1,4 @@
-import { clearNotices, cli, obRun } from "@e2e/obsidian-cli.ts";
+import { clearNotices, cli, obRun } from "#obsidian-cli.ts";
 
 export async function captureObsidianLayer(
   vaultId: string,

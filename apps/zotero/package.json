@@ -6,7 +6,8 @@
   "author": "AidenLx",
   "type": "module",
   "imports": {
-    "#constant": "./src/constant.ts"
+    "#constant": "./src/constant.ts",
+    "#*": "./src/*"
   },
   "scripts": {
     "build": "vite build && pnpm typecheck",

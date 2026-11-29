@@ -25,13 +25,7 @@
       }
     ],
     "types": ["node-24"],
-    "jsx": "react-jsx",
-    "paths": {
-      "@/*": ["./src/*"],
-      "@brand/*": ["../../assets/logo/*"],
-      "@mock/*": ["./__mocks__/*"],
-      "@scripts/*": ["./scripts/*"]
-    }
+    "jsx": "react-jsx"
   },
   "include": [
     "./src/**/*.ts",

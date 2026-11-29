@@ -25,7 +25,7 @@ const applicationBlur = vi.hoisted(() => ({
   registered: false,
 }));
 
-vi.mock("@/lib/application-blur.ts", () => ({
+vi.mock("#lib/application-blur.ts", () => ({
   registerApplicationBlur(callback: () => void): Disposable {
     applicationBlur.callback = callback;
     applicationBlur.registered = true;
@@ -37,10 +37,10 @@ vi.mock("@/lib/application-blur.ts", () => ({
   },
 }));
 
-import { prefs } from "@/prefs/index.ts";
-
 import { registerFreshness } from "./freshness.ts";
 import type { NotifyEventInput } from "./send.ts";
+
+import { prefs } from "#prefs/index.ts";
 
 const PROBE_SQL = "PRAGMA journal_mode";
 const CHECKPOINT_SQL = "PRAGMA wal_checkpoint(PASSIVE)";

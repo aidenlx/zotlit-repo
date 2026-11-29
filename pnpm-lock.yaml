@@ -1029,6 +1029,8 @@ importers:
         specifier: 4.1.2
         version: 4.1.2
 
+  assets/logo: {}
+
   packages/annotations:
     dependencies:
       '@codemirror/commands':
@@ -1709,6 +1711,9 @@ importers:
       '@zotlit/annotations':
         specifier: workspace:*
         version: link:../annotations
+      '@zotlit/brand':
+        specifier: workspace:*
+        version: link:../../assets/logo
       '@zotlit/citations':
         specifier: workspace:*
         version: link:../citations
@@ -2338,6 +2343,9 @@ importers:
       '@types/turndown':
         specifier: 'catalog:'
         version: 5.0.6
+      '@zotlit/brand':
+        specifier: workspace:*
+        version: link:../../assets/logo
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config

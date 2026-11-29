@@ -9,8 +9,8 @@ import { ChevronDown } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Fragment, useMemo, useState } from "react";
 
-import { cn } from "@/lib/cn.ts";
-import * as m from "@/paraglide/messages.js";
+import { cn } from "#lib/cn.ts";
+import * as m from "#paraglide/messages.js";
 
 export interface DetailNode {
   label: string;

@@ -1,7 +1,7 @@
+import type { LocalizedString } from "#paraglide/runtime.js";
 import { asMarkdown, md } from "fumadocs-core/server";
 
-import * as m from "@/paraglide/messages.js";
-import type { LocalizedString } from "@/paraglide/runtime.js";
+import * as m from "#paraglide/messages.js";
 
 type SettingsPathPlugin = "ZotLit" | "ZotLit Reader";
 

@@ -12,7 +12,6 @@ export default defineConfig({
     alias: {
       obsidian: obsidianMock,
     },
-    tsconfigPaths: true,
   },
   define: {
     __PLUGIN_ID__: JSON.stringify("zotlit"),

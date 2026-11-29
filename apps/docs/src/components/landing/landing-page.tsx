@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 
-import { Message } from "@/components/message.tsx";
-import { TextLink } from "@/components/ui/link.tsx";
-import { m } from "@/paraglide/messages.js";
-import { localizeHref } from "@/paraglide/runtime.js";
-
 import { Hero } from "./hero.tsx";
 import { Actions } from "./parts.tsx";
 import { TableDemo } from "./table-demo.tsx";
 import { Workflow } from "./workflow.tsx";
+
+import { Message } from "#components/message.tsx";
+import { TextLink } from "#components/ui/link.tsx";
+import { m } from "#paraglide/messages.js";
+import { localizeHref } from "#paraglide/runtime.js";
 
 const TRUST = [
   [m.docs_home_trust_open, m.docs_home_license],

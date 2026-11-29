@@ -5,8 +5,8 @@ date: 2026-07-25
 ---
 
 import { Steps, Step } from "fumadocs-ui/components/steps";
-import { ActionLink } from "@/components/action-link";
-import { Callout } from "@/components/callout";
+import { ActionLink } from "#components/action-link.tsx";
+import { Callout } from "#components/callout.tsx";
 
 ZotLit v1 有一个依赖项，每当 Obsidian 更新其运行时环境，该依赖就会损坏。我曾试图不断打补丁跟进，但这不可持续。替换掉这个依赖项，意味着必须重构插件的大部分代码，因此 v2 的重写也顺便简化了内部架构：模板、标注，以及条目字段的组织方式。现在，公开测试版已可供试用。
 

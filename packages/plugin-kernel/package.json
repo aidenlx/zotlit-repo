@@ -38,6 +38,7 @@
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
     "@types/turndown": "catalog:",
+    "@zotlit/brand": "workspace:*",
     "@zotlit/config": "workspace:*",
     "@zotlit/item-lookup": "workspace:*",
     "oxlint": "catalog:",

@@ -1,9 +1,9 @@
+import type { StepMedia } from "#lib/learn-media.ts";
 import type { CSSProperties, ReactNode } from "react";
 
-import { DocsImage } from "@/components/docs-image.tsx";
-import { Recording } from "@/components/recording.tsx";
-import { cn } from "@/lib/cn.ts";
-import type { StepMedia } from "@/lib/learn-media.ts";
+import { DocsImage } from "#components/docs-image.tsx";
+import { Recording } from "#components/recording.tsx";
+import { cn } from "#lib/cn.ts";
 
 export function stepMedia(media: string, n: number) {
   const key = `${media}/step-${n}`;

@@ -2,7 +2,7 @@ import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 import type { ComponentProps } from "react";
 
-import { cn } from "@/lib/cn.ts";
+import { cn } from "#lib/cn.ts";
 
 export const linkVariants = cva(
   "rounded-sm text-fd-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring",

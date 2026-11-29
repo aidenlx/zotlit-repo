@@ -5,7 +5,7 @@ type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 type Member = Parameters<NonNullable<Visitor["MemberExpression"]>>[0];
 
 const FACADE =
-  /(?:^@zotlit\/[\w-]+-messages\/messages\.ts|\/paraglide\/messages(?:\.js)?)$/;
+  /(?:^@zotlit\/[\w-]+-messages\/messages\.ts|(?:^#|\/)paraglide\/messages(?:\.js)?)$/;
 
 type Wrapped = Member["object"] | Member["property"];
 

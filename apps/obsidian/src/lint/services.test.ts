@@ -489,7 +489,7 @@ tester.run("temporal-in-effect", temporalInEffect, {
 tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
   valid: [
     {
-      code: 'import { Template } from "@/services/template/service";',
+      code: 'import { Template } from "#services/template/service";',
       filename: "/repo/packages/plugin-kernel/src/render.ts",
     },
     {
@@ -499,7 +499,7 @@ tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
   ],
   invalid: [
     {
-      code: 'import type { PlainTemplate } from "@/services/template/plain";',
+      code: 'import type { PlainTemplate } from "#services/template/plain";',
       filename: "/repo/packages/plugin-kernel/src/render.ts",
       errors: [{ messageId: "adapter" }],
     },
@@ -514,12 +514,12 @@ tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
       errors: [{ messageId: "adapter" }],
     },
     {
-      code: 'export * from "@/services/pandoc/render-cache/plain";',
+      code: 'export * from "#services/pandoc/render-cache/plain";',
       filename: "/repo/packages/plugin-kernel/src/render.ts",
       errors: [{ messageId: "adapter" }],
     },
     {
-      code: 'const adapter = import("@/services/template/plain");',
+      code: 'const adapter = import("#services/template/plain");',
       filename: "/repo/packages/plugin-kernel/src/render.ts",
       errors: [{ messageId: "adapter" }],
     },

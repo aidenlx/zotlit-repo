@@ -6,7 +6,9 @@
   "author": "AidenLx",
   "type": "module",
   "imports": {
-    "#obsidian/*": "./src/obsidian/*"
+    "#obsidian/*": "./src/obsidian/*",
+    "#scripts/*": "./scripts/*",
+    "#*": "./src/*"
   },
   "exports": {
     "./e2e": {

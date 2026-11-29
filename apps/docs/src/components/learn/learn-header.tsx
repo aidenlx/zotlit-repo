@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
-import { Logo } from "@/components/logo.tsx";
-import * as m from "@/paraglide/messages.js";
+import { Logo } from "#components/logo.tsx";
+import * as m from "#paraglide/messages.js";
 
 const linkClass =
   "rounded-sm px-1 py-1.5 text-meta text-fd-muted-foreground transition-colors hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring";

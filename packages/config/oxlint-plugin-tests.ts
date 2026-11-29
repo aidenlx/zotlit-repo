@@ -354,7 +354,6 @@ export const noInternalMock: Rule = {
             (part) =>
               part.startsWith(".") ||
               part.startsWith("#") ||
-              part.startsWith("@/") ||
               part.startsWith("@zotlit/"),
           )
         )

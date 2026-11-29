@@ -6,10 +6,10 @@ description: "为书籍或任何一类文献创建独立的文献笔记：拥有
 
 import { Steps, Step } from "fumadocs-ui/components/steps";
 import { Card, Cards } from "fumadocs-ui/components/card";
-import { Command } from "@/components/command";
-import { SettingsPath } from "@/components/settings-path";
-import { UiLabel } from "@/components/ui-label";
-import { m } from "@/paraglide/messages.js";
+import { Command } from "#components/command.tsx";
+import { SettingsPath } from "#components/settings-path.tsx";
+import { UiLabel } from "#components/ui-label.tsx";
+import { m } from "#paraglide/messages.js";
 
 为该文献类型添加一个配置方案，在其 <UiLabel name={m.workbench_tab_match()} /> 标签页中设置条件，ZotLit 便会为每个匹配的条目自动选用它。本页将为书籍创建一个配置方案。
 

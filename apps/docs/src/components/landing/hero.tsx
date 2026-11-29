@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 
-import { Message } from "@/components/message.tsx";
-import { m } from "@/paraglide/messages.js";
-
 import { Actions, Highlighter } from "./parts.tsx";
 import { Desk, DeskSpread, DeskStack } from "./replica/desk.tsx";
+
+import { Message } from "#components/message.tsx";
+import { m } from "#paraglide/messages.js";
 
 export function Hero() {
   const ref = useRef<HTMLElement>(null);

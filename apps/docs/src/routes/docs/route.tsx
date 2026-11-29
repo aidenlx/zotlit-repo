@@ -2,18 +2,18 @@ import { Outlet, createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 
-import { DocsSubnav } from "@/components/docs-subnav.tsx";
+import { DocsSubnav } from "#components/docs-subnav.tsx";
 import {
   Sidebar,
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
-} from "@/layouts/docs/slots/sidebar.tsx";
-import { validateSiteLocale } from "@/lib/i18n.ts";
-import { baseOptions } from "@/lib/layout.shared.tsx";
-import { renderSidebarTree, sidebarTreeData } from "@/lib/sidebar-tree.ts";
-import { source } from "@/lib/source.ts";
-import { getLocale } from "@/paraglide/runtime.js";
+} from "#layouts/docs/slots/sidebar.tsx";
+import { validateSiteLocale } from "#lib/i18n.ts";
+import { baseOptions } from "#lib/layout.shared.tsx";
+import { renderSidebarTree, sidebarTreeData } from "#lib/sidebar-tree.ts";
+import { source } from "#lib/source.ts";
+import { getLocale } from "#paraglide/runtime.js";
 
 const getPageTree = createServerFn({ method: "GET" })
   .validator(validateSiteLocale)

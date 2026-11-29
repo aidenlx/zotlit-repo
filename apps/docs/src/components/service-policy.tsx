@@ -1,9 +1,9 @@
-import { SiteFooter } from "@/components/site-footer.tsx";
-import { pageHead, HOME_OG_ALT } from "@/lib/seo.ts";
-import policies from "@/lib/service-policies.json";
-import { formatReleaseDate, sourceBlobUrl } from "@/lib/shared.ts";
-import { m } from "@/paraglide/messages.js";
-import { getLocale } from "@/paraglide/runtime.js";
+import { SiteFooter } from "#components/site-footer.tsx";
+import { pageHead, HOME_OG_ALT } from "#lib/seo.ts";
+import policies from "#lib/service-policies.json";
+import { formatReleaseDate, sourceBlobUrl } from "#lib/shared.ts";
+import { m } from "#paraglide/messages.js";
+import { getLocale } from "#paraglide/runtime.js";
 
 type PolicyKind = "privacy" | "terms";
 

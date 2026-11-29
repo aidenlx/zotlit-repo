@@ -31,7 +31,7 @@ Use the root build/test/lint commands. Package-specific:
 
 ## Content pipeline
 
-- **i18n copy:** Site messages use `docs_*` keys in the root catalogs and the generated `@/paraglide/messages.js` facade. Run `/paraglide-i18n` for generation and runtime mechanics.
+- **i18n copy:** Site messages use `docs_*` keys in the root catalogs and the generated `#paraglide/messages.js` facade. Run `/paraglide-i18n` for generation and runtime mechanics.
 - **Collections:** [`src/lib/collections.ts`](src/lib/collections.ts) owns discovery, lazy loading, and git dates. Read [`content.config.ts`](content.config.ts) for schemas and Markdown editions, and [`source.config.ts`](source.config.ts) for global MDX and syntax-highlighting options. Keep compile-time imports inside macro arguments so the transform removes them from app modules.
 - **Dates:** `publishedOn` in [`src/lib/shared.ts`](src/lib/shared.ts) normalizes publication dates for collection loading and content scanning. This workerd app uses native `Date` in its date helpers, RSS feed, and git-date consumers; keep those runtime boundaries when changing date handling.
 

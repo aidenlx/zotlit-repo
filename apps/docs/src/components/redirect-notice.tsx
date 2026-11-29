@@ -2,11 +2,11 @@ import { useHydrated, useLocation } from "@tanstack/react-router";
 import { ArrowUpRight, X } from "lucide-react";
 import { useState } from "react";
 
-import { TextLink } from "@/components/ui/link.tsx";
-import { cn } from "@/lib/cn.ts";
-import { legacyArrival } from "@/lib/legacy-arrival.ts";
-import { zotlitLegacyUrl } from "@/lib/shared.ts";
-import * as m from "@/paraglide/messages.js";
+import { TextLink } from "#components/ui/link.tsx";
+import { cn } from "#lib/cn.ts";
+import { legacyArrival } from "#lib/legacy-arrival.ts";
+import { zotlitLegacyUrl } from "#lib/shared.ts";
+import * as m from "#paraglide/messages.js";
 
 export function RedirectNotice({ className }: { className?: string }) {
   const hydrated = useHydrated();

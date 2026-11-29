@@ -13,7 +13,7 @@ import { layerPluginSettings } from "@zotlit/plugin-services/obsidian/settings/s
 import { settingsDefinitionOf } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import { makeGraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
 
-import type { mobileFeatures } from "@/obsidian/mobile/features.ts";
+import type { mobileFeatures } from "#obsidian/mobile/features.ts";
 
 export const mobileHostBase = (features: typeof mobileFeatures) =>
   Layer.mergeAll(

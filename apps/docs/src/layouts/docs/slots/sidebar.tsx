@@ -28,8 +28,8 @@ import {
 import type { ComponentProps, ReactNode } from "react";
 import { useMemo, useRef, useState } from "react";
 
-import { cn } from "@/lib/cn.ts";
-import { mergeRefs } from "@/lib/merge-refs.ts";
+import { cn } from "#lib/cn.ts";
+import { mergeRefs } from "#lib/merge-refs.ts";
 
 const itemVariants = cva(
   "relative flex flex-row items-center gap-2 rounded-lg p-2 text-start text-fd-muted-foreground wrap-anywhere [&_svg]:size-4 [&_svg]:shrink-0",

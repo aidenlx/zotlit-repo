@@ -6,8 +6,9 @@ import { defineConfig } from "oxlint";
 import testBaseline from "./oxlint-tests-baseline.json" with { type: "json" };
 
 export const parentImportPattern = {
-  group: ["../**"],
-  message: "Use @/ alias instead of parent-directory relative imports.",
+  group: ["../**", "@/**"],
+  message:
+    "Use a # subpath import from the package's imports field instead of a parent-directory relative import or a tsconfig path alias.",
 };
 
 export const itemQuerySchemaPaths = [

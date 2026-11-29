@@ -23,13 +23,13 @@ import {
   settingTabContext,
 } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
 
-import { features } from "@/features.ts";
-import { host } from "@/host.ts";
-import { mobileFeatures } from "@/obsidian/mobile/features.ts";
-import { mobileHost } from "@/obsidian/mobile/host.ts";
-import { defaults } from "@/obsidian/settings/schema.ts";
-
 import { profileRowServices, testSettingTab } from "./__fixtures__.ts";
+
+import { features } from "#features.ts";
+import { host } from "#host.ts";
+import { mobileFeatures } from "#obsidian/mobile/features.ts";
+import { mobileHost } from "#obsidian/mobile/host.ts";
+import { defaults } from "#obsidian/settings/schema.ts";
 
 vi.mock(
   "@zotlit/template-workbench/desktop/view/open.ts",

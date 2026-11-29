@@ -30,7 +30,7 @@ import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { layerUnreadViewServices } from "@/services/__fixtures__/view-atoms.ts";
+import { layerUnreadViewServices } from "#services/__fixtures__/view-atoms.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { spliceFrontMatter } from "@zotlit/obsidian-kit/live-text.ts";
@@ -68,8 +68,8 @@ import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.
 import {
   applySettings,
   buildSeededSettings,
-} from "@/obsidian/settings/__fixtures__.ts";
-import type { SettingsFixture } from "@/obsidian/settings/__fixtures__.ts";
+} from "#obsidian/settings/__fixtures__.ts";
+import type { SettingsFixture } from "#obsidian/settings/__fixtures__.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 

@@ -6,7 +6,8 @@
   "imports": {
     "#content-config": "./content.config.ts",
     "#mdx-text": "./src/lib/mdx-text.ts",
-    "#paraglide/messages.js": "./src/paraglide/messages.js"
+    "#paraglide/messages.js": "./src/paraglide/messages.js",
+    "#*": "./src/*"
   },
   "scripts": {
     "dev": "vite dev --port 3000",

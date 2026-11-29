@@ -62,7 +62,7 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { defaults } from "@/obsidian/settings/schema.ts";
+import { defaults } from "#obsidian/settings/schema.ts";
 
 const zotero = vi.hoisted(() => ({ styles: [] as InstalledCslStyle[] }));
 const exportRun = vi.hoisted(() => ({

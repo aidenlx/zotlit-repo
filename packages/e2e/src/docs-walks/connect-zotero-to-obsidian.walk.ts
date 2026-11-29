@@ -1,7 +1,4 @@
-import { cli, obRun, obRunUntil } from "@e2e/obsidian-cli.ts";
-import type { PagePdfReaderView } from "@e2e/page-notes-types.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
-import { reloadWindow } from "@e2e/window-reload.ts";
+import type { PagePdfReaderView } from "#page-notes-types.ts";
 import { execFile } from "node:child_process";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -35,6 +32,10 @@ import {
   setAppVisible,
   typeKeys,
 } from "./macos-desktop.ts";
+
+import { cli, obRun, obRunUntil } from "#obsidian-cli.ts";
+import { isObsidianReachable } from "#vault-script.ts";
+import { reloadWindow } from "#window-reload.ts";
 
 declare module "../page-helpers.ts" {
   interface PageScratch {

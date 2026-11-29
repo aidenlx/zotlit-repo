@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Feed } from "feed";
 
-import { baseURL, changelogRoute } from "@/lib/shared.ts";
-import { getChangelogPages } from "@/lib/source.ts";
-import { m } from "@/paraglide/messages.js";
+import { baseURL, changelogRoute } from "#lib/shared.ts";
+import { getChangelogPages } from "#lib/source.ts";
+import { m } from "#paraglide/messages.js";
 
 function renderFeed(): string {
   const feed = new Feed({

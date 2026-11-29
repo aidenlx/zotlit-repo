@@ -1,16 +1,16 @@
+import type { PageLocaleState } from "#lib/locale-state.ts";
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
-import { Banner } from "@/components/banner.tsx";
-import { TextLink } from "@/components/ui/link.tsx";
+import { Banner } from "#components/banner.tsx";
+import { TextLink } from "#components/ui/link.tsx";
 import {
   CHINESE_READER_ATTR,
   rememberLanguageChoice,
-} from "@/lib/language-choice.ts";
-import type { PageLocaleState } from "@/lib/locale-state.ts";
-import * as m from "@/paraglide/messages.js";
-import { getLocale } from "@/paraglide/runtime.js";
+} from "#lib/language-choice.ts";
+import * as m from "#paraglide/messages.js";
+import { getLocale } from "#paraglide/runtime.js";
 
 function subscribeToHash(onChange: () => void) {
   window.addEventListener("hashchange", onChange);

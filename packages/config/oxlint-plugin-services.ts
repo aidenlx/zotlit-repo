@@ -887,7 +887,7 @@ export const noPlainServiceAdapters: Rule = {
         ? resolve(dirname(context.filename), value).split(sep).join("/")
         : value;
       if (
-        (path.startsWith("@/services/") ||
+        (path.startsWith("#services/") ||
           path.startsWith("@zotlit/plugin-services/") ||
           path.startsWith("@zotlit/annotations/") ||
           path.startsWith("@zotlit/citations/") ||

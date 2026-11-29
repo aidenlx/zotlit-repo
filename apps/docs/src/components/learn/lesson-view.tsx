@@ -1,3 +1,4 @@
+import type { LessonOpeningView } from "#lib/lesson-opening.ts";
 import {
   Link,
   useHydrated,
@@ -15,13 +16,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-
-import { Button } from "@/components/ui/button.tsx";
-import { linkVariants, TextLink } from "@/components/ui/link.tsx";
-import { cn } from "@/lib/cn.ts";
-import type { LessonOpeningView } from "@/lib/lesson-opening.ts";
-import * as m from "@/paraglide/messages.js";
-import { localizeHref } from "@/paraglide/runtime.js";
 
 import { DecisionOpening } from "./decision-opening.tsx";
 import {
@@ -47,6 +41,12 @@ import {
   saveTicks,
 } from "./lesson-state.ts";
 import { StepPicture } from "./step-picture.tsx";
+
+import { Button } from "#components/ui/button.tsx";
+import { linkVariants, TextLink } from "#components/ui/link.tsx";
+import { cn } from "#lib/cn.ts";
+import * as m from "#paraglide/messages.js";
+import { localizeHref } from "#paraglide/runtime.js";
 
 export interface ChoreLink {
   slug: string;

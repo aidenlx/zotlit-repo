@@ -6,9 +6,6 @@ import { e2eResultsDir } from "./src/results-dir.ts";
 
 export default defineConfig({
   oxc: pageTransform,
-  resolve: {
-    tsconfigPaths: true,
-  },
   test: {
     include: ["src/docs-walks/**/*.walk.ts"],
     globalSetup: ["./src/docs-walks/docs-walk-setup.ts"],

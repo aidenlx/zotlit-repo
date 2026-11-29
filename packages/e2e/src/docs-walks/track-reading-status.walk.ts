@@ -1,5 +1,3 @@
-import { obRun, obRunUntil } from "@e2e/obsidian-cli.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
 import type { WorkspaceLeaf } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -14,6 +12,9 @@ import {
   readNotices,
   watchNotices,
 } from "./docs-walk.ts";
+
+import { obRun, obRunUntil } from "#obsidian-cli.ts";
+import { isObsidianReachable } from "#vault-script.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const reachable = await isObsidianReachable(root);

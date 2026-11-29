@@ -33,7 +33,6 @@ export default defineConfig({
           .replace(/package\.json$/, "__mocks__/pretext.ts"),
       ),
     },
-    tsconfigPaths: true,
   },
   define: {
     __PLUGIN_ID__: JSON.stringify("zotlit"),

@@ -14,7 +14,6 @@ const sqliteWasmBrowserBuild = join(
 
 export default defineConfig({
   resolve: {
-    tsconfigPaths: true,
     alias: [
       {
         find: /^@sqlite\.org\/sqlite-wasm$/,

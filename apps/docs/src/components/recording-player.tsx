@@ -26,11 +26,11 @@ import {
   endTurn,
   holdTurn,
   takeTurn,
-} from "@/components/recording-turn.ts";
-import { buttonVariants } from "@/components/ui/button.tsx";
-import { cn } from "@/lib/cn.ts";
-import * as m from "@/paraglide/messages.js";
-import { getLocale } from "@/paraglide/runtime.js";
+} from "#components/recording-turn.ts";
+import { buttonVariants } from "#components/ui/button.tsx";
+import { cn } from "#lib/cn.ts";
+import * as m from "#paraglide/messages.js";
+import { getLocale } from "#paraglide/runtime.js";
 
 const { Player } = createPlayer({
   features: [

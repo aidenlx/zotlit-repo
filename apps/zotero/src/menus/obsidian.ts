@@ -1,3 +1,6 @@
+import type { FluentMessageArgs } from "#lib/l10n.ts";
+import type { FluentMessageId, FluentMessages } from "#types/fluent.ts";
+
 import {
   buildBatchProtocolUrl,
   buildExploreProtocolUrl,
@@ -20,14 +23,12 @@ import type {
   UpdateScope,
 } from "@zotlit/protocol";
 
-import { formatValue } from "@/lib/l10n.ts";
-import type { FluentMessageArgs } from "@/lib/l10n.ts";
-import { launchExternalUrl } from "@/lib/launch-url.ts";
-import { logger as appLogger } from "@/lib/logger.ts";
-import { notifyUrl } from "@/notify/shared.ts";
-import { sourceId } from "@/notify/source.ts";
-import { preferredPaneType } from "@/prefs/pane-type.ts";
-import type { FluentMessageId, FluentMessages } from "@/types/fluent.ts";
+import { formatValue } from "#lib/l10n.ts";
+import { launchExternalUrl } from "#lib/launch-url.ts";
+import { logger as appLogger } from "#lib/logger.ts";
+import { notifyUrl } from "#notify/shared.ts";
+import { sourceId } from "#notify/source.ts";
+import { preferredPaneType } from "#prefs/pane-type.ts";
 
 const logger = appLogger.getChild(["menus", "obsidian"]);
 

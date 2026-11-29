@@ -1,3 +1,5 @@
+import type { ReleaseSnapshot } from "#lib/release-data.ts";
+import type { Crumb } from "#lib/structured-data.ts";
 import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getBreadcrumbItems } from "fumadocs-core/breadcrumb";
@@ -11,36 +13,34 @@ import {
 } from "fumadocs-ui/layouts/docs/page";
 import { use } from "react";
 
-import { DocsLastUpdated } from "@/components/docs-last-updated.tsx";
-import { DocsPageFooter } from "@/components/docs-page-footer.tsx";
-import { getMDXComponents } from "@/components/mdx.tsx";
-import { RedirectNotice } from "@/components/redirect-notice.tsx";
-import { ReleaseSnapshotProvider } from "@/components/release-snapshot.tsx";
-import { docs } from "@/lib/collections.ts";
-import { installPageSlugs } from "@/lib/github-releases.ts";
-import { localeInput } from "@/lib/i18n.ts";
-import { getPageLocaleState } from "@/lib/locale-state.ts";
-import { contentRouteUrl } from "@/lib/markdown-routes.ts";
-import { ztProse } from "@/lib/prose.ts";
-import { getReleaseSnapshot } from "@/lib/release-data.ts";
-import type { ReleaseSnapshot } from "@/lib/release-data.ts";
-import { pageHead } from "@/lib/seo.ts";
+import { DocsLastUpdated } from "#components/docs-last-updated.tsx";
+import { DocsPageFooter } from "#components/docs-page-footer.tsx";
+import { getMDXComponents } from "#components/mdx.tsx";
+import { RedirectNotice } from "#components/redirect-notice.tsx";
+import { ReleaseSnapshotProvider } from "#components/release-snapshot.tsx";
+import { docs } from "#lib/collections.ts";
+import { installPageSlugs } from "#lib/github-releases.ts";
+import { localeInput } from "#lib/i18n.ts";
+import { getPageLocaleState } from "#lib/locale-state.ts";
+import { contentRouteUrl } from "#lib/markdown-routes.ts";
+import { ztProse } from "#lib/prose.ts";
+import { getReleaseSnapshot } from "#lib/release-data.ts";
+import { pageHead } from "#lib/seo.ts";
 import {
   appName,
   docsPageTitle,
   docsRoute,
   ogImageUrl,
   sourceBlobUrl,
-} from "@/lib/shared.ts";
-import { source } from "@/lib/source.ts";
-import type { Crumb } from "@/lib/structured-data.ts";
+} from "#lib/shared.ts";
+import { source } from "#lib/source.ts";
 import {
   breadcrumbListSchema,
   docsArticleSchema,
   faqPageSchema,
-} from "@/lib/structured-data.ts";
-import * as m from "@/paraglide/messages.js";
-import { getLocale, localizeHref } from "@/paraglide/runtime.js";
+} from "#lib/structured-data.ts";
+import * as m from "#paraglide/messages.js";
+import { getLocale, localizeHref } from "#paraglide/runtime.js";
 
 export const resolveDocsPage = createServerFn({ method: "GET" })
   .validator(localeInput<{ splat: string }>())

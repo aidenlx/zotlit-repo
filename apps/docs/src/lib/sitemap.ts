@@ -1,4 +1,4 @@
-import type { FileRouteTypes } from "@/routeTree.gen.ts";
+import type { FileRouteTypes } from "#routeTree.gen.ts";
 
 import type { SiteLocale } from "./i18n.ts";
 import { getPageLocaleState } from "./locale-state.ts";

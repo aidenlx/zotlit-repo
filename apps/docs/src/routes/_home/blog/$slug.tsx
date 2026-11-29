@@ -2,30 +2,30 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { use } from "react";
 
-import { BackCrumb } from "@/components/back-crumb.tsx";
-import { Comments } from "@/components/comments.tsx";
-import { DocsLastUpdated } from "@/components/docs-last-updated.tsx";
-import { getMDXComponents } from "@/components/mdx.tsx";
-import { FooterCards } from "@/layouts/docs/page/slots/footer.tsx";
-import { cn } from "@/lib/cn.ts";
-import { blogs } from "@/lib/collections.ts";
-import { localeInput, unlocalizedPath } from "@/lib/i18n.ts";
-import { getPageLocaleState } from "@/lib/locale-state.ts";
-import { ztProse } from "@/lib/prose.ts";
-import { pageHead } from "@/lib/seo.ts";
+import { BackCrumb } from "#components/back-crumb.tsx";
+import { Comments } from "#components/comments.tsx";
+import { DocsLastUpdated } from "#components/docs-last-updated.tsx";
+import { getMDXComponents } from "#components/mdx.tsx";
+import { FooterCards } from "#layouts/docs/page/slots/footer.tsx";
+import { cn } from "#lib/cn.ts";
+import { blogs } from "#lib/collections.ts";
+import { localeInput, unlocalizedPath } from "#lib/i18n.ts";
+import { getPageLocaleState } from "#lib/locale-state.ts";
+import { ztProse } from "#lib/prose.ts";
+import { pageHead } from "#lib/seo.ts";
 import {
   appName,
   blogRoute,
   formatReleaseDate,
   ogImageUrl,
-} from "@/lib/shared.ts";
-import { blog, getBlogPages } from "@/lib/source.ts";
+} from "#lib/shared.ts";
+import { blog, getBlogPages } from "#lib/source.ts";
 import {
   blogPostingSchema,
   breadcrumbListSchema,
-} from "@/lib/structured-data.ts";
-import { m } from "@/paraglide/messages.js";
-import { getLocale } from "@/paraglide/runtime.js";
+} from "#lib/structured-data.ts";
+import { m } from "#paraglide/messages.js";
+import { getLocale } from "#paraglide/runtime.js";
 
 const getPost = createServerFn({ method: "GET" })
   .validator(localeInput<{ slug: string }>())

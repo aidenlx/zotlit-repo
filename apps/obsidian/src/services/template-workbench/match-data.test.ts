@@ -19,7 +19,7 @@ import {
   sharedClientOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
-import { layerUnreadViewServices } from "@/services/__fixtures__/view-atoms.ts";
+import { layerUnreadViewServices } from "#services/__fixtures__/view-atoms.ts";
 
 function itemMatchesOf(
   service: QueryService["Service"],

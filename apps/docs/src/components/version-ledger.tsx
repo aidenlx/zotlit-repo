@@ -1,11 +1,11 @@
+import type { ReleaseChannel } from "#lib/github-releases.ts";
 import type { ReactNode } from "react";
 
-import { useReleaseSnapshot } from "@/components/release-snapshot.tsx";
-import { TextLink } from "@/components/ui/link.tsx";
-import type { ReleaseChannel } from "@/lib/github-releases.ts";
-import { formatReleaseInstant } from "@/lib/shared.ts";
-import * as m from "@/paraglide/messages.js";
-import { getLocale } from "@/paraglide/runtime.js";
+import { useReleaseSnapshot } from "#components/release-snapshot.tsx";
+import { TextLink } from "#components/ui/link.tsx";
+import { formatReleaseInstant } from "#lib/shared.ts";
+import * as m from "#paraglide/messages.js";
+import { getLocale } from "#paraglide/runtime.js";
 
 const channelLabels: Record<ReleaseChannel, () => string> = {
   "pre-release": m.docs_release_channel_prerelease,

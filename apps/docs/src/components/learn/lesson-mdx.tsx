@@ -8,15 +8,15 @@ import {
 import type { ReactNode } from "react";
 import { Children, isValidElement, use, useId, useState } from "react";
 
-import { Button } from "@/components/ui/button.tsx";
-import { TextLink } from "@/components/ui/link.tsx";
-import { cn } from "@/lib/cn.ts";
-import * as m from "@/paraglide/messages.js";
-import { localizeHref } from "@/paraglide/runtime.js";
-
 import type { LessonState, LessonStepMeta } from "./lesson-state.ts";
 import { LessonContext, nextOpenStep } from "./lesson-state.ts";
 import { stepMedia, StepPicture } from "./step-picture.tsx";
+
+import { Button } from "#components/ui/button.tsx";
+import { TextLink } from "#components/ui/link.tsx";
+import { cn } from "#lib/cn.ts";
+import * as m from "#paraglide/messages.js";
+import { localizeHref } from "#paraglide/runtime.js";
 
 export const preHydration = {
   body: "[html[data-lesson-js]_[data-lesson]:not([data-ready])_&]:hidden [html[data-lesson-js]_[data-lesson]:not([data-ready])_:target>&]:grid",

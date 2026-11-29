@@ -20,11 +20,11 @@ import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/ser
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { layerSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/layer.ts";
 
-import { features } from "@/features.ts";
-import { host } from "@/host.ts";
-import { defaults } from "@/obsidian/settings/schema.ts";
-
 import { unimplementedTabServices } from "./__fixtures__.ts";
+
+import { features } from "#features.ts";
+import { host } from "#host.ts";
+import { defaults } from "#obsidian/settings/schema.ts";
 
 const OFFERED: LanguagePackSituation = {
   kind: "offered",

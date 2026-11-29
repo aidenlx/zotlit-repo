@@ -7,9 +7,9 @@ description: "在每篇文献笔记的顶部添加属性（例如期刊名称或
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 import { Card, Cards } from "fumadocs-ui/components/card";
 import { Steps, Step } from "fumadocs-ui/components/steps";
-import { Command } from "@/components/command";
-import { UiLabel } from "@/components/ui-label";
-import { m } from "@/paraglide/messages.js";
+import { Command } from "#components/command.tsx";
+import { UiLabel } from "#components/ui-label.tsx";
+import { m } from "#paraglide/messages.js";
 
 打开 <UiLabel name={m.workbench_tab_properties()} /> 标签页，选择 <UiLabel name={m.workbench_properties_add()} />，并将属性关联到 Zotero 字段。然后运行 <Command inline name={m.command_update_note_metadata_name()} /> 将其同步到已有笔记中。
 

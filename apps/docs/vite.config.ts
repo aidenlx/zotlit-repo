@@ -160,11 +160,6 @@ export default defineConfig(({ command }) => ({
       },
     },
   },
-  resolve: {
-    alias: {
-      "@": resolve(packageRoot, "src"),
-    },
-  },
   plugins: [
     chinesePagesPlugin(packageRoot),
     firstCommitsPlugin(packageRoot),

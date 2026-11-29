@@ -1,8 +1,8 @@
+import type { ReleaseSnapshot } from "#lib/release-data.ts";
 import type { ReactNode } from "react";
 import { createContext, use } from "react";
 
-import type { ReleaseSnapshot } from "@/lib/release-data.ts";
-import { useBakedThenFresh } from "@/lib/use-baked-then-fresh.ts";
+import { useBakedThenFresh } from "#lib/use-baked-then-fresh.ts";
 
 const SnapshotContext = createContext<ReleaseSnapshot | null>(null);
 

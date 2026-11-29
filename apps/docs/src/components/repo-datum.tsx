@@ -1,14 +1,14 @@
+import type { RepoStats } from "#lib/release-data.ts";
 import { createServerFn } from "@tanstack/react-start";
 import { Download, Star } from "lucide-react";
 import { Fragment } from "react";
 
-import { GithubMark } from "@/components/github-mark.tsx";
-import { cn } from "@/lib/cn.ts";
-import { getRepoStats } from "@/lib/release-data.ts";
-import type { RepoStats } from "@/lib/release-data.ts";
-import { gitConfig, repoUrl } from "@/lib/shared.ts";
-import { useBakedThenFresh } from "@/lib/use-baked-then-fresh.ts";
-import * as m from "@/paraglide/messages.js";
+import { GithubMark } from "#components/github-mark.tsx";
+import { cn } from "#lib/cn.ts";
+import { getRepoStats } from "#lib/release-data.ts";
+import { gitConfig, repoUrl } from "#lib/shared.ts";
+import { useBakedThenFresh } from "#lib/use-baked-then-fresh.ts";
+import * as m from "#paraglide/messages.js";
 
 export const loadRepoStats = createServerFn({ method: "GET" }).handler(() =>
   getRepoStats(),

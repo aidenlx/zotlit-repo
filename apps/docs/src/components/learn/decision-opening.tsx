@@ -1,10 +1,11 @@
-import { TextLink } from "@/components/ui/link.tsx";
-import { cn } from "@/lib/cn.ts";
-import type { LessonOpeningView } from "@/lib/lesson-opening.ts";
-import { localizeHref } from "@/paraglide/runtime.js";
+import type { LessonOpeningView } from "#lib/lesson-opening.ts";
 
 import { bodyClass, titleClass } from "./lesson-mdx.tsx";
 import { StepPicture } from "./step-picture.tsx";
+
+import { TextLink } from "#components/ui/link.tsx";
+import { cn } from "#lib/cn.ts";
+import { localizeHref } from "#paraglide/runtime.js";
 
 function openingHref(href: string) {
   return href.startsWith("#") ? href : localizeHref(href);

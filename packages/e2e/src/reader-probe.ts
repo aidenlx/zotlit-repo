@@ -1,4 +1,4 @@
-import type { ProbeData } from "@e2e-fixtures/reader-probe-plugin/main.ts";
+import type { ProbeData } from "#fixtures/reader-probe-plugin/main.ts";
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { build } from "vite";

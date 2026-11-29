@@ -1,7 +1,4 @@
-import { obRun } from "@e2e/obsidian-cli.ts";
-import type { PagePdfReaderView } from "@e2e/page-notes-types.ts";
-import { raiseWindow } from "@e2e/reader-gestures.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
+import type { PagePdfReaderView } from "#page-notes-types.ts";
 import { execFile } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -26,6 +23,10 @@ import {
   readNotices,
   watchNotices,
 } from "./docs-walk.ts";
+
+import { obRun } from "#obsidian-cli.ts";
+import { raiseWindow } from "#reader-gestures.ts";
+import { isObsidianReachable } from "#vault-script.ts";
 
 const execFileAsync = promisify(execFile);
 const root = await getWorkspaceRoot(import.meta.dirname);

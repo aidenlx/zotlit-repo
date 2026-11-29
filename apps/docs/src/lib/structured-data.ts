@@ -12,10 +12,10 @@ import type {
   WithContext,
 } from "schema-dts";
 
-import { getLocale } from "@/paraglide/runtime.js";
-
 import { getPageLocaleState } from "./locale-state.ts";
 import { appName, baseURL, gitConfig, repoUrl } from "./shared.ts";
+
+import { getLocale } from "#paraglide/runtime.js";
 
 const logoUrl = `${baseURL}/logo/zotlit-logo-512.png`;
 const obsidianDirectoryUrl = "https://community.obsidian.md/plugins/zotlit";

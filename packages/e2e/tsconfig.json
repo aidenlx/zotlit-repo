@@ -11,12 +11,6 @@
     "noEmit": true,
     "types": ["node"],
     "allowImportingTsExtensions": true,
-    "paths": {
-      "@/*": ["../../apps/obsidian/src/*"],
-      "@e2e/*": ["./src/*"],
-      "@e2e-fixtures/*": ["./fixtures/*"],
-      "@brand/*": ["../../assets/logo/*"]
-    },
     "jsx": "react-jsx"
   },
   "include": [

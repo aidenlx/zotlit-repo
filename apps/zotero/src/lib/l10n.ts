@@ -1,6 +1,7 @@
-import { FLUENT_FILE_NAME } from "@/constant.ts";
-import { logger as appLogger } from "@/lib/logger.ts";
-import type { FluentMessageId, FluentMessages } from "@/types/fluent.ts";
+import type { FluentMessageId, FluentMessages } from "#types/fluent.ts";
+
+import { FLUENT_FILE_NAME } from "#constant.ts";
+import { logger as appLogger } from "#lib/logger.ts";
 
 const FTL_FILES = [FLUENT_FILE_NAME];
 
@@ -35,7 +36,7 @@ export function l10nArgs<I extends FluentMessageId>(
   return JSON.stringify(args);
 }
 
-const fluentLogger = appLogger.getChild("l10n");
+const fluentLogger = () => appLogger.getChild("l10n");
 
 export async function requireMessage<I extends FluentMessageId>(
   id: I,
@@ -43,7 +44,7 @@ export async function requireMessage<I extends FluentMessageId>(
 ): Promise<string> {
   const message = await formatValue(id, ...args);
   if (message === null) {
-    fluentLogger.error("missing FTL message", { id });
+    fluentLogger().error("missing FTL message", { id });
     throw new Error(`missing FTL message: ${id}`);
   }
   return message;
@@ -53,7 +54,7 @@ export function attachFluentToWindow(win: Window): void {
   for (const path of FTL_FILES) {
     win.MozXULElement.insertFTLIfNeeded(path);
   }
-  fluentLogger.debug("attached fluent files to window", {
+  fluentLogger().debug("attached fluent files to window", {
     paths: FTL_FILES,
     href: win.location.href,
   });

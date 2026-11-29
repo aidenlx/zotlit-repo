@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#startup-instance": "./src/startup-instance.ts"
+    "#startup-instance": "./src/startup-instance.ts",
+    "#fixtures/*": "./fixtures/*",
+    "#*": "./src/*"
   },
   "scripts": {
     "e2e": "vitest run",

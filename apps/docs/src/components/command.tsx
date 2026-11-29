@@ -1,9 +1,9 @@
+import type { LocalizedString } from "#paraglide/runtime.js";
 import { asMarkdown, md } from "fumadocs-core/server";
 import { Terminal } from "lucide-react";
 
-import { toast } from "@/components/ui/toast.tsx";
-import * as m from "@/paraglide/messages.js";
-import type { LocalizedString } from "@/paraglide/runtime.js";
+import { toast } from "#components/ui/toast.tsx";
+import * as m from "#paraglide/messages.js";
 
 interface CommandOptions {
   inline?: boolean;

@@ -1,9 +1,11 @@
+import type { SettingsOverrides } from "#obsidian/settings/__fixtures__.ts";
+import type { SettingsFixture } from "#obsidian/settings/__fixtures__.ts";
 // @vitest-environment happy-dom
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { it } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
 
 import "@zotlit/citations/__fixtures__/dom-parser.ts";
+import { it } from "@effect/vitest";
+import { Context, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -55,9 +57,7 @@ import { ManagedBinaryError } from "@zotlit/plugin-services/obsidian/managed-bin
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { buildSeededSettings } from "@/obsidian/settings/__fixtures__.ts";
-import type { SettingsOverrides } from "@/obsidian/settings/__fixtures__.ts";
-import type { SettingsFixture } from "@/obsidian/settings/__fixtures__.ts";
+import { buildSeededSettings } from "#obsidian/settings/__fixtures__.ts";
 
 const APA = "http://www.zotero.org/styles/apa";
 const IEEE = "http://www.zotero.org/styles/ieee";

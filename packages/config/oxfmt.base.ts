@@ -38,15 +38,10 @@ export default defineConfig({
         groupName: "zotlit-packages",
         elementNamePattern: ["@zotlit/**"],
       },
-      {
-        groupName: "path-aliases",
-        elementNamePattern: ["@/**"],
-      },
     ],
     groups: [
       ["type-import", "value-builtin", "value-external"],
       "zotlit-packages",
-      "path-aliases",
       [
         "type-parent",
         "type-sibling",

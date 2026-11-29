@@ -3,9 +3,9 @@ title: "ZotLit 读取、写入与绝不触碰的内容"
 description: "ZotLit 是否会修改 Zotero 文库、是否需要打开 Zotero、是否会上传数据？详细说明其读取与写入的数据范围。"
 ---
 
-import { Command } from "@/components/command";
-import { UiLabel } from "@/components/ui-label";
-import { m } from "@/paraglide/messages.js";
+import { Command } from "#components/command.tsx";
+import { UiLabel } from "#components/ui-label.tsx";
+import { m } from "#paraglide/messages.js";
 
 ZotLit 不会损坏你的 Zotero 文库，不会影响你在笔记中写下的内容，也绝不会将你的文献发送到外部服务器。它直接读取你的本地数据库，仅在你主动编辑标注或更新笔记时才会执行写入操作。
 

@@ -2,9 +2,9 @@ import Giscus from "@giscus/react";
 import { useHydrated } from "@tanstack/react-router";
 import { useTheme } from "fumadocs-ui/provider/base";
 
-import { cn } from "@/lib/cn.ts";
-import { repoSlug } from "@/lib/shared.ts";
-import { getLocale } from "@/paraglide/runtime.js";
+import { cn } from "#lib/cn.ts";
+import { repoSlug } from "#lib/shared.ts";
+import { getLocale } from "#paraglide/runtime.js";
 
 export function Comments({
   term,

@@ -1,12 +1,4 @@
-import { obRun, obRunUntil } from "@e2e/obsidian-cli.ts";
-import type { PagePdfReaderView } from "@e2e/page-notes-types.ts";
-import {
-  clickAuthorizationDialog,
-  denyAnyAuthorizationDialog,
-  waitForAuthorizationDialog,
-} from "@e2e/paired-zotero.ts";
-import { raiseWindow } from "@e2e/reader-gestures.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
+import type { PagePdfReaderView } from "#page-notes-types.ts";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { MarkdownView, SecretStorage, WorkspaceLeaf } from "obsidian";
@@ -34,6 +26,15 @@ import {
   menuPoint,
   setAppVisible,
 } from "./macos-desktop.ts";
+
+import { obRun, obRunUntil } from "#obsidian-cli.ts";
+import {
+  clickAuthorizationDialog,
+  denyAnyAuthorizationDialog,
+  waitForAuthorizationDialog,
+} from "#paired-zotero.ts";
+import { raiseWindow } from "#reader-gestures.ts";
+import { isObsidianReachable } from "#vault-script.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const reachable = await isObsidianReachable(root);

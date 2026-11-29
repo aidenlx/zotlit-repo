@@ -63,8 +63,8 @@ import type { ResolvedLibraryScope } from "@zotlit/zotero-reads/contract/library
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { layerSettings } from "@/obsidian/settings/layer.ts";
-import { defaults } from "@/obsidian/settings/schema.ts";
+import { layerSettings } from "#obsidian/settings/layer.ts";
+import { defaults } from "#obsidian/settings/schema.ts";
 
 const MY_LIBRARY: AvailableLibrary = {
   selector: { type: "personal" },

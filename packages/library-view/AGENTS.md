@@ -17,7 +17,7 @@ Each unit registers itself: the settings slices (`core/library/settings.ts`, `co
 
 ## Build integration
 
-The brand logo comes from `assets/logo/` through the `@brand/*` alias.
+The brand logo comes from `@zotlit/brand`, the package in `assets/logo/`.
 
 ## Tests
 

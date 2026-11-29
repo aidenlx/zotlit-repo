@@ -1,3 +1,4 @@
+import type { LessonProgress } from "#components/learn/lesson-state.ts";
 import { Link, createFileRoute, useHydrated } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { ArrowRight, Check } from "lucide-react";
@@ -9,23 +10,19 @@ import {
   focusClass,
   sectionClass,
   titleClass,
-} from "@/components/learn/lesson-mdx.tsx";
-import {
-  firstOpenStep,
-  readProgress,
-} from "@/components/learn/lesson-state.ts";
-import type { LessonProgress } from "@/components/learn/lesson-state.ts";
-import { DoneBadge } from "@/components/learn/lesson-view.tsx";
-import { StepPicture } from "@/components/learn/step-picture.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { cn } from "@/lib/cn.ts";
-import { localeInput } from "@/lib/i18n.ts";
-import { pageHead } from "@/lib/seo.ts";
-import { appName, learnRoute } from "@/lib/shared.ts";
-import { getLessonPages } from "@/lib/source.ts";
-import { breadcrumbListSchema } from "@/lib/structured-data.ts";
-import * as m from "@/paraglide/messages.js";
-import { getLocale } from "@/paraglide/runtime.js";
+} from "#components/learn/lesson-mdx.tsx";
+import { firstOpenStep, readProgress } from "#components/learn/lesson-state.ts";
+import { DoneBadge } from "#components/learn/lesson-view.tsx";
+import { StepPicture } from "#components/learn/step-picture.tsx";
+import { Button } from "#components/ui/button.tsx";
+import { cn } from "#lib/cn.ts";
+import { localeInput } from "#lib/i18n.ts";
+import { pageHead } from "#lib/seo.ts";
+import { appName, learnRoute } from "#lib/shared.ts";
+import { getLessonPages } from "#lib/source.ts";
+import { breadcrumbListSchema } from "#lib/structured-data.ts";
+import * as m from "#paraglide/messages.js";
+import { getLocale } from "#paraglide/runtime.js";
 
 const getCourse = createServerFn({ method: "GET" })
   .validator(localeInput<object>())

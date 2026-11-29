@@ -25,7 +25,7 @@ const importers = tracked
 const stylesheet = /^(?:apps|packages)\/[^/]+\/src\/.*\.css$/;
 for (const file of tracked.filter((name) => stylesheet.test(name)))
   if (
-    !new RegExp(`["/]${basename(file).replaceAll(".", "\\.")}["?]`).test(
+    !new RegExp(`["/#]${basename(file).replaceAll(".", "\\.")}["?]`).test(
       importers,
     )
   )

@@ -1,5 +1,3 @@
-import { obRun, obRunUntil } from "@e2e/obsidian-cli.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
 import type {
   FileView,
   HoverPopover,
@@ -13,6 +11,9 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { DocsWalk } from "./docs-walk.ts";
 import { closeWelcome, openDocsWalk, watchNotices } from "./docs-walk.ts";
+
+import { obRun, obRunUntil } from "#obsidian-cli.ts";
+import { isObsidianReachable } from "#vault-script.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const reachable = await isObsidianReachable(root);

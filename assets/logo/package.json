@@ -1,0 +1,13 @@
+{
+  "name": "@zotlit/brand",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*.svg": "./*.svg",
+    "./package.json": "./package.json"
+  },
+  "zotlit": {
+    "layer": "worker"
+  }
+}

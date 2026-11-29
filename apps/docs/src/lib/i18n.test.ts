@@ -7,9 +7,6 @@ import { describe, expect, it } from "vitest";
 
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
-import { deLocalizeUrl, localizeUrl } from "@/paraglide/runtime.js";
-import { paraglideMiddleware } from "@/paraglide/server.js";
-
 import { blogs, changelogs, docs } from "./collections.ts";
 import { fumadocsTranslations } from "./fumadocs-translations.ts";
 import { i18n, isSiteLocale, unlocalizedPath } from "./i18n.ts";
@@ -20,6 +17,9 @@ import { pageHead } from "./seo.ts";
 import { nativeChinese } from "./sitemap.ts";
 import { blog, changelog, source } from "./source.ts";
 import { breadcrumbListSchema } from "./structured-data.ts";
+
+import { deLocalizeUrl, localizeUrl } from "#paraglide/runtime.js";
+import { paraglideMiddleware } from "#paraglide/server.js";
 
 describe("native locale infrastructure", () => {
   it("uses exactly the V1 language URLs", () => {

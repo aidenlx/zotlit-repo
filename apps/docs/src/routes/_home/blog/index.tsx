@@ -1,14 +1,14 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 
-import { SiteFooter } from "@/components/site-footer.tsx";
-import { validateSiteLocale } from "@/lib/i18n.ts";
-import { pageHead } from "@/lib/seo.ts";
-import { appName, blogRoute, formatReleaseDate } from "@/lib/shared.ts";
-import { getBlogPages } from "@/lib/source.ts";
-import { breadcrumbListSchema } from "@/lib/structured-data.ts";
-import { m } from "@/paraglide/messages.js";
-import { getLocale } from "@/paraglide/runtime.js";
+import { SiteFooter } from "#components/site-footer.tsx";
+import { validateSiteLocale } from "#lib/i18n.ts";
+import { pageHead } from "#lib/seo.ts";
+import { appName, blogRoute, formatReleaseDate } from "#lib/shared.ts";
+import { getBlogPages } from "#lib/source.ts";
+import { breadcrumbListSchema } from "#lib/structured-data.ts";
+import { m } from "#paraglide/messages.js";
+import { getLocale } from "#paraglide/runtime.js";
 
 const listPosts = createServerFn({ method: "GET" })
   .validator(validateSiteLocale)

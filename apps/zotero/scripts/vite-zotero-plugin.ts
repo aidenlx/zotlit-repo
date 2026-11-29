@@ -68,7 +68,6 @@ export function zoteroSandboxConfig(
   return {
     configFile: false,
     mode: env.mode,
-    resolve: { tsconfigPaths: true },
     define: {
       __DEV__: JSON.stringify(env.isDev),
       "process.env.NODE_ENV": JSON.stringify(env.mode),

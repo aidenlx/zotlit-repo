@@ -1,4 +1,4 @@
-import { prefs } from "@/prefs/index.ts";
+import { prefs } from "#prefs/index.ts";
 
 export function notifyEnabled(): boolean {
   return prefs.get<boolean>("extensions.zotlit.notify") === true;

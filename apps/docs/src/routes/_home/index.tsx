@@ -1,14 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { LandingPage } from "@/components/landing/landing-page.tsx";
-import { SiteFooter } from "@/components/site-footer.tsx";
-import { appDescription, HOME_OG_ALT, pageHead } from "@/lib/seo.ts";
+import { LandingPage } from "#components/landing/landing-page.tsx";
+import { SiteFooter } from "#components/site-footer.tsx";
+import { appDescription, HOME_OG_ALT, pageHead } from "#lib/seo.ts";
 import {
   organizationSchema,
   softwareApplicationSchema,
   websiteSchema,
-} from "@/lib/structured-data.ts";
-import { m } from "@/paraglide/messages.js";
+} from "#lib/structured-data.ts";
+import { m } from "#paraglide/messages.js";
 
 export const Route = createFileRoute("/_home/")({
   component: Home,

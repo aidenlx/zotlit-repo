@@ -33,7 +33,7 @@ beforeEach(async () => {
     },
     File: { pathToFileURI: (path: string) => `file://${path}` },
   });
-  await import("@/prefs/index.ts");
+  await import("#prefs/index.ts");
   await configure({
     sinks: { memory: (record) => void records.push(record) },
     loggers: [

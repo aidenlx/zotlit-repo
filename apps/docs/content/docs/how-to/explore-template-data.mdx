@@ -7,9 +7,9 @@ description: "Open the template data explorer to find a Zotero field, such as th
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 import { Card, Cards } from "fumadocs-ui/components/card";
 import { Steps, Step } from "fumadocs-ui/components/steps";
-import { Command } from "@/components/command";
-import { UiLabel } from "@/components/ui-label";
-import { m } from "@/paraglide/messages.js";
+import { Command } from "#components/command.tsx";
+import { UiLabel } from "#components/ui-label.tsx";
+import { m } from "#paraglide/messages.js";
 
 Open a literature note, run <Command inline name={m.command_open_template_data_explorer_name()} />, search for the field you need, and copy it. This page copies the journal name as `{{ zt.publicationTitle }}`.
 

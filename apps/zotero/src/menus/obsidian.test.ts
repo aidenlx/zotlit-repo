@@ -36,7 +36,7 @@ beforeEach(async () => {
       startCloseTimer() {}
     },
   });
-  await import("@/prefs/index.ts");
+  await import("#prefs/index.ts");
 });
 
 afterEach(() => vi.unstubAllGlobals());

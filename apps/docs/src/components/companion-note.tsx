@@ -1,6 +1,6 @@
 import { Puzzle } from "lucide-react";
 
-import * as m from "@/paraglide/messages.js";
+import * as m from "#paraglide/messages.js";
 
 export interface CompanionNoteProps {
   version: string;

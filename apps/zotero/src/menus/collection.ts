@@ -1,11 +1,12 @@
-import { registerMenu } from "@/lib/l10n.ts";
-import type { TypedMenuOptions } from "@/lib/l10n.ts";
-import { logger as appLogger } from "@/lib/logger.ts";
-import type { FluentMessageId } from "@/types/fluent.ts";
+import type { TypedMenuOptions } from "#lib/l10n.ts";
+import type { FluentMessageId } from "#types/fluent.ts";
 
 import type { RowScope } from "./collection-scope.ts";
 import { contextScope } from "./collection-scope.ts";
 import { importAllNotesInObsidian, updateAllInObsidian } from "./obsidian.ts";
+
+import { registerMenu } from "#lib/l10n.ts";
+import { logger as appLogger } from "#lib/logger.ts";
 
 const logger = appLogger.getChild(["menus", "collection"]);
 

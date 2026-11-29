@@ -49,7 +49,7 @@ tester.run("no-computed-message", noComputedMessage, {
       errors: [{ messageId: "computed" }],
     },
     {
-      code: 'import * as m from "@/paraglide/messages.js";\nm[key]();',
+      code: 'import * as m from "#paraglide/messages.js";\nm[key]();',
       errors: [{ messageId: "computed" }],
     },
   ],

@@ -3,8 +3,8 @@ import { X } from "lucide-react";
 import type { HTMLAttributes } from "react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { cn } from "@/lib/cn.ts";
-import * as m from "@/paraglide/messages.js";
+import { cn } from "#lib/cn.ts";
+import * as m from "#paraglide/messages.js";
 
 type BannerVariant = "rainbow" | "normal";
 

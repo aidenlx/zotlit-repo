@@ -1,3 +1,4 @@
+import type { Paper } from "#components/landing/papers.ts";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeft,
@@ -27,7 +28,6 @@ import {
 import type { CSSProperties, RefObject } from "react";
 import { Fragment } from "react";
 
-import type { Paper } from "@/components/landing/papers.ts";
 import {
   BY_YEAR,
   COLLECTION,
@@ -35,9 +35,9 @@ import {
   QUERY_FILE,
   QUERY_FOLDER,
   TAGS,
-} from "@/components/landing/papers.ts";
-import { cn } from "@/lib/cn.ts";
-import { m } from "@/paraglide/messages.js";
+} from "#components/landing/papers.ts";
+import { cn } from "#lib/cn.ts";
+import { m } from "#paraglide/messages.js";
 
 export const FINAL = 17;
 

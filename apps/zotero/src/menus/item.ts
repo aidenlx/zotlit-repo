@@ -1,8 +1,5 @@
 import type { ProtocolAction, UpdateScope } from "@zotlit/protocol";
 
-import { l10nArgs, registerMenu } from "@/lib/l10n.ts";
-import { logger as appLogger } from "@/lib/logger.ts";
-
 import { copyObjectKeys } from "./copy-key.ts";
 import {
   exploreInObsidian,
@@ -12,6 +9,9 @@ import {
   openInObsidian,
   updateManyInObsidian,
 } from "./obsidian.ts";
+
+import { l10nArgs, registerMenu } from "#lib/l10n.ts";
+import { logger as appLogger } from "#lib/logger.ts";
 
 const logger = appLogger.getChild(["menus", "item"]);
 

@@ -168,10 +168,9 @@ tester.run("no-internal-mock", noInternalMock, {
     'vi.mock("./module")',
     'vi.doMock("../module")',
     'vi.mock("#module")',
-    'vi.mock("@/module")',
     'vi.mock("@zotlit/db")',
     'vi.mock(import("./module"))',
-    'vi["doMock"](`@/module`)',
+    'vi["doMock"](`#module`)',
   ].map((code) => ({ code, errors: [{ messageId: "internalMock" }] })),
 });
 

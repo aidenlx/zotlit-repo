@@ -1,5 +1,5 @@
-import type { ProbeData } from "@e2e-fixtures/reader-probe-plugin/main.ts";
-import type ReaderProbePlugin from "@e2e-fixtures/reader-probe-plugin/main.ts";
+import type { ProbeData } from "#fixtures/reader-probe-plugin/main.ts";
+import type ReaderProbePlugin from "#fixtures/reader-probe-plugin/main.ts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

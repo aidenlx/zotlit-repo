@@ -1,10 +1,10 @@
 import { debounce } from "@std/async";
 
-import { registerApplicationBlur } from "@/lib/application-blur.ts";
-import { logger as appLogger } from "@/lib/logger.ts";
-import { prefs } from "@/prefs/index.ts";
-
 import type { Send } from "./send.ts";
+
+import { registerApplicationBlur } from "#lib/application-blur.ts";
+import { logger as appLogger } from "#lib/logger.ts";
+import { prefs } from "#prefs/index.ts";
 
 const logger = appLogger.getChild(["notify", "freshness"]);
 
