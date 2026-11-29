@@ -158,6 +158,7 @@ export interface DocsWalkOptions {
   slug: string;
   collection: string;
   vaultCase?: string;
+  install?: string;
   window?: { width: number; height: number };
   clip?: Partial<ClipSettings>;
 }
@@ -218,6 +219,7 @@ export async function openDocsWalk(
     await openPairedEnvironment(root, {
       name: "docs-walk",
       vaultCase: options.vaultCase ?? "demo",
+      install: options.install,
     }),
   );
   const { vaultId } = environment;

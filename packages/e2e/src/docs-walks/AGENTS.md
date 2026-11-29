@@ -4,7 +4,7 @@ Each `<slug>.walk.ts` proves one lesson in the real apps. Use one test per lesso
 
 ## Run a walk
 
-1. Build the bundles with `pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/zotero`.
+1. Build the bundles with `pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/zotero --filter=@zotlit/resources`.
 2. Run `pnpm --filter @zotlit/e2e docs-walk src/docs-walks/<slug>.walk.ts`. Run one walk at a time. [openDocsWalk](docs-walk.ts) creates a fresh Paired Run. Set up prerequisites from earlier lessons in the walk’s `beforeAll`. Add missing scene data to the [Fixture Spec](../../../../docs/fixture.md).
 3. Set `DOCS_WALK_CAPTURE=1` for step images or `DOCS_WALK_RECORD=1` for clips. Use `DOCS_WALK_ONLY=step-<n>` to record one step while still running its prerequisites. Output goes to the lesson’s media directory under `apps/docs/public/img/learn/`.
 

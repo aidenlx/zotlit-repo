@@ -7,6 +7,7 @@ import type {
 } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { DocsWalk } from "./docs-walk.ts";
@@ -58,6 +59,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
       slug: SLUG,
       collection: `learn/${SLUG}`,
       vaultCase: "docs",
+      install: RESOURCE_PACK_ID,
     });
     await watchNotices(walk.vaultId);
     await closeWelcome(walk.vaultId);

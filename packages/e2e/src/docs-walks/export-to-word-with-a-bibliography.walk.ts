@@ -11,6 +11,7 @@ import type {
 } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { DocsWalk } from "./docs-walk.ts";
@@ -112,6 +113,7 @@ describe.skipIf(!reachable)(
         slug: SLUG,
         collection: `learn/${SLUG}`,
         vaultCase: "docs",
+        install: RESOURCE_PACK_ID,
       });
       vaultPath = await obRun(walk.vaultId, ({ app }) =>
         (app.vault.adapter as FileSystemAdapter).getBasePath(),
@@ -406,7 +408,7 @@ describe.skipIf(!reachable)(
       ENTRIES.forEach((entry, i) => expect(entries[i]).toContain(entry));
       const explorer = await obRun(
         walk.vaultId,
-        async ({ app, page }, { exported }) => {
+        async ({ app, page }, { exported, draft }) => {
           app.workspace.leftSplit.expand();
           const ex = app.workspace.getLeavesOfType(
             "file-explorer",
@@ -414,9 +416,9 @@ describe.skipIf(!reachable)(
           const folder = ex.view.fileItems["Thesis"]!;
           if (folder.collapsed) folder.setCollapsed!(false);
           await page.until(
-            "the exported file in the expanded folder",
+            "the draft in the expanded folder",
             () =>
-              (ex.view.fileItems[exported]?.selfEl.getBoundingClientRect()
+              (ex.view.fileItems[draft]?.selfEl.getBoundingClientRect()
                 .height ?? 0) > 0,
             5000,
           );
@@ -430,7 +432,7 @@ describe.skipIf(!reachable)(
             inVault: !!app.vault.getFileByPath(exported),
           };
         },
-        { exported: EXPORTED },
+        { exported: EXPORTED, draft: DRAFT },
       );
       console.log("[walk] explorer", JSON.stringify(explorer));
       expect(explorer).toEqual({

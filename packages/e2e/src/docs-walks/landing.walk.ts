@@ -12,6 +12,7 @@ import type {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -173,6 +174,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
       slug: SLUG,
       collection: SLUG,
       vaultCase: "docs",
+      install: RESOURCE_PACK_ID,
       window: WINDOW,
       clip: {
         camera: false,

@@ -19,11 +19,12 @@ export interface PairedEnvironment extends AsyncDisposable {
 export interface PairedEnvironmentOptions {
   name?: string;
   vaultCase?: string;
+  install?: string;
 }
 
 export async function openPairedEnvironment(
   workspaceRoot: string,
-  { name = "paired", vaultCase }: PairedEnvironmentOptions = {},
+  { name = "paired", vaultCase, install }: PairedEnvironmentOptions = {},
 ): Promise<PairedEnvironment> {
   const layout = getFixtureLayout(
     join(workspaceRoot, ".scratch", `e2e-${name}-fixture`),
@@ -51,6 +52,7 @@ export async function openPairedEnvironment(
     "--plugins=zotlit-reader,zotlit",
     "--local-api",
     ...(vaultCase ? ["--vault-case", vaultCase] : []),
+    ...(install ? [`--install=${install}`] : []),
     `--live-update-port=${liveUpdatePort}`,
     `--zotero-http-port=${zoteroHttpPort}`,
   ]);

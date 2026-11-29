@@ -27,6 +27,7 @@ const PAPERS = {
   sandve: { key: "DCSNDART", citekey: "sandve2013" },
   rougier: { key: "DMRGRART", citekey: "rougier2014" },
   ioannidis: { key: "DMIANART", citekey: "ioannidis2005" },
+  tufte: { key: "DMTUFBKT", citekey: "tufte1983" },
 };
 const PLAN = "Reading plan";
 const PLAN_FILE = `${PLAN}.zotquery`;
@@ -295,7 +296,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
               const r = [
                 ...view.contentEl.querySelectorAll("[data-query-papers-row]"),
               ].map((n) => n.getAttribute("data-query-papers-row"));
-              return r.length >= 5 && r;
+              return r.length >= 6 && r;
             },
             10000,
           );
@@ -395,7 +396,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
     );
     expect(layout.name).toBe(m.query_view_views());
     expect(layout.options).toContain(m.query_view_layout_table());
-    const table = await tableWhen("five rows", (t) => t.rows.length === 5);
+    const table = await tableWhen("six rows", (t) => t.rows.length === 6);
     expect(table.header).toContain(m.query_view_property_title());
     await walk.capture("step-2");
     await walk.compose("step-2");
@@ -517,7 +518,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             options,
             titleText: title.textContent,
             titleShown: titles.every((cell) => within(text(cell))),
-            columnNameShown: within(text(column)),
+            columnShown: within(column.getBoundingClientRect()),
           };
         },
         {
@@ -532,20 +533,26 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
     console.log("[walk] columns", JSON.stringify(entries));
     expect(entries.titleText).toContain(m.query_view_property_title());
     expect(entries.titleShown).toBe(true);
-    expect(entries.columnNameShown).toBe(true);
+    expect(entries.columnShown).toBe(true);
     expect(entries.options.slice(0, 2)).toEqual([
       m.query_view_properties_add({ name: PROPERTY }),
       m.query_view_properties_add_vault({ name: PROPERTY }),
     ]);
     const table = await tableWhen(
       "the status column",
-      (t) => Object.keys(t.cells).length === 5,
+      (t) => Object.keys(t.cells).length === 6,
     );
     console.log("[walk] status cells", JSON.stringify(table));
     expect(table.header).toContain(
       m.query_view_vault_property_label({ name: PROPERTY }),
     );
-    for (const paper of ["munafo", "wilson", "rougier", "ioannidis"] as const)
+    for (const paper of [
+      "munafo",
+      "wilson",
+      "rougier",
+      "ioannidis",
+      "tufte",
+    ] as const)
       expect(table.cells[PAPERS[paper].key]).toBe(m.query_view_vault_no_note());
     expect(table.cells[PAPERS.sandve.key]).toBe("");
     await walk.capture("step-3");

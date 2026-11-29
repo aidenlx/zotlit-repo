@@ -717,7 +717,7 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
           page.press(add, "Add sort");
           const property = await page.until("Sort by", () =>
             popup.querySelector<HTMLButtonElement | HTMLSelectElement>(
-              "[data-sort-property]",
+              "[data-sort-row] [data-sort-property]",
             ),
           );
           await pointer?.point(property);

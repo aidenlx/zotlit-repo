@@ -57,7 +57,7 @@ const PAPER = {
   venue: "PLOS Computational Biology",
   annotations: 5,
 };
-const LIBRARY_ITEMS = 5;
+const LIBRARY_ITEMS = 6;
 const SEARCH = "reproducible computational";
 const NOTE = `literatures/${PAPER.citekey}.md`;
 const HEADING = "## My thoughts";
@@ -373,7 +373,7 @@ describe.skipIf(!reachable)(
                 await page.until(
                   "setup steps",
                   () =>
-                    rows().length === 4 &&
+                    rows().length === 5 &&
                     !rows().some((s) => s.dataset.welcomeStep === "checking"),
                   30000,
                 );
@@ -503,16 +503,18 @@ describe.skipIf(!reachable)(
       expect(first.tab).toBe(m.library_view_name());
       expect(first.tabActive).toBe(true);
       expect(first.badge).toBe(m.welcome_badge());
-      expect(first.steps).toHaveLength(4);
+      expect(first.steps).toHaveLength(5);
       expect(first.steps[0]!.text).toContain(m.welcome_step_connect_title());
       expect(first.steps[1]!.text).toContain(m.welcome_step_folder_title());
       expect(first.steps[2]!.text).toContain(m.welcome_step_library_title());
       expect(first.steps[3]!.text).toContain(m.welcome_step_companion_title());
+      expect(first.steps[4]!.text).toContain(m.welcome_step_reader_title());
       expect(first.steps.map((s) => s.state)).toEqual([
         "done",
         "todo",
         "done",
         "todo",
+        "done",
       ]);
       expect(first.steps[3]!.text).toContain(
         m.welcome_step_companion_recommended(),
@@ -1182,7 +1184,7 @@ describe.skipIf(!reachable)(
         { timeoutMs: 90000 },
       );
       console.log("[walk] after reload", JSON.stringify(reloaded));
-      expect(reloaded).toEqual({ banner: false, steps: 4 });
+      expect(reloaded).toEqual({ banner: false, steps: 5 });
       await obRun(walk.vaultId, ({ page }) => {
         const style = document.head.createEl("style");
         style.textContent = `.workspace-leaf-content[data-type="${page.reader.viewType}"] .view-header-title-parent{display:none}`;
