@@ -1,11 +1,10 @@
 import type { QueryViewDeps } from "#desktop/query-view/view.tsx";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Deferred, Effect, Exit, Layer } from "effect";
 import type { App } from "obsidian";
 import { Scope } from "obsidian";
 import { act } from "preact/test-utils";
-import { expect, vi } from "vitest";
 
 import { makeAnnotHost } from "@zotlit/annotations/__fixtures__/annot-view/host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -24,8 +23,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const started = Promise.withResolvers<void>();
-      let interrupted = false;
-      let released = false;
+      const interrupted = Deferred.makeUnsafe<void>();
+      const released = Deferred.makeUnsafe<void>();
       const host = yield* Effect.acquireDisposable(
         Effect.sync(() =>
           makeAnnotHost(layerUnreadViewServices, {
@@ -39,17 +38,15 @@ it.effect(
                         return yield* Effect.never;
                       }).pipe(
                         Effect.ensuring(
-                          Effect.sync(() => {
-                            interrupted = true;
-                          }),
+                          Effect.sync(() =>
+                            Deferred.doneUnsafe(interrupted, Exit.void),
+                          ),
                         ),
                       ),
                   }),
                 ),
                 () =>
-                  Effect.sync(() => {
-                    released = true;
-                  }),
+                  Effect.sync(() => Deferred.doneUnsafe(released, Exit.void)),
               ),
             },
             services: Layer.mergeAll(
@@ -85,11 +82,7 @@ it.effect(
       yield* Effect.promise(() => act(() => modal.onOpen()));
       yield* Effect.promise(() => started.promise);
       yield* Effect.promise(() => act(() => modal.onClose()));
-      yield* Effect.promise(() =>
-        vi.waitFor(() => {
-          expect(interrupted).toBe(true);
-          expect(released).toBe(true);
-        }),
-      );
+      yield* Deferred.await(interrupted);
+      yield* Deferred.await(released);
     }),
 );

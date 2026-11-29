@@ -57,6 +57,7 @@ import {
 import type { ConnectionOpener } from "@zotlit/zotero-reads/worker/connection.ts";
 import type { QueryJobRunner } from "@zotlit/zotero-reads/worker/handlers.ts";
 
+import { nodeExportFiles } from "./export-files-node.ts";
 import { queryJobRunner } from "./job.ts";
 import { QueryService } from "./service.ts";
 
@@ -88,49 +89,57 @@ function counter() {
     jobs: [] as (QueryJob | QueryTypedJob)[],
     answerOptions: [] as unknown[],
   };
+  const leased = Effect.runSync(SubscriptionRef.make(0));
+  const entered = Effect.runSync(SubscriptionRef.make(0));
+  const lease = (by: number) =>
+    Effect.suspend(() => {
+      state.leases += by;
+      return SubscriptionRef.set(leased, state.leases);
+    });
+  const enter = (job: QueryJob | QueryTypedJob) => {
+    state.jobs.push(job);
+    Effect.runSync(SubscriptionRef.set(entered, state.jobs.length));
+  };
   const wrap = (client: ZoteroReadsClient): ZoteroReadsClient => ({
     ...client,
     ItemQuery: (payload, options) => {
-      state.jobs.push(payload.job);
+      enter(payload.job);
       return Effect.acquireUseRelease(
-        Effect.sync(() => {
-          state.leases++;
-        }),
+        lease(1),
         () => client.ItemQuery(payload, options),
-        () =>
-          Effect.sync(() => {
-            state.leases--;
-          }),
+        () => lease(-1),
       );
     },
     QueryAnswer: ((
       payload: Parameters<ZoteroReadsClient["QueryAnswer"]>[0],
       options?: { readonly streamBufferSize?: number },
     ) => {
-      state.jobs.push(payload.job);
+      enter(payload.job);
       state.answerOptions.push(options);
       return Stream.unwrap(
-        Effect.acquireRelease(
-          Effect.sync(() => {
-            state.leases++;
-          }),
-          () =>
-            Effect.sync(() => {
-              state.leases--;
-            }),
-        ).pipe(Effect.as(client.QueryAnswer(payload, options))),
+        Effect.acquireRelease(lease(1), () => lease(-1)).pipe(
+          Effect.as(client.QueryAnswer(payload, options)),
+        ),
       );
     }) as ZoteroReadsClient["QueryAnswer"],
   });
-  return { state, wrap };
+  return { state, leased, entered, wrap };
 }
+
+const reach = (count: SubscriptionRef.SubscriptionRef<number>, n: number) =>
+  SubscriptionRef.changes(count).pipe(
+    Stream.filter((value) => value >= n),
+    Stream.take(1),
+    Stream.runDrain,
+  );
 
 const harness = Effect.fnUntraced(function* (
   scenario: ScenarioDatabase<NodeDatabaseClient>,
   opener: ConnectionOpener = sharedClientOpener(scenario.db),
   queryJobs: QueryJobRunner = queryJobRunner,
 ) {
-  const { state, wrap } = counter();
+  const { state, leased, entered, wrap } = counter();
+  const opened = Deferred.makeUnsafe<void>();
   let borrows = 0;
   let borrowed = 0;
   let idle: Deferred.Deferred<void> | undefined;
@@ -176,12 +185,23 @@ const harness = Effect.fnUntraced(function* (
       effective: () => MY_LIBRARY_SCOPE,
       vaultName: "Query tests",
       basePath: dirname(scenario.path),
+      exportFiles: (fs) =>
+        nodeExportFiles({
+          ...fs,
+          open: (path, options) =>
+            Effect.tap(fs.open(path, options), () =>
+              Deferred.done(opened, Exit.void),
+            ),
+        }),
     }),
     serviceScope,
   );
   return {
     service: Context.get(context, QueryService),
     leases: () => state.leases,
+    leased: (n: number) => reach(leased, n),
+    entered: (n: number) => reach(entered, n),
+    exportOpened: Deferred.await(opened),
     jobs: () => state.jobs,
     answerOptions: () => state.answerOptions,
     borrowsReleased: Effect.suspend(() =>
@@ -210,15 +230,6 @@ const readText = (path: string) => Effect.promise(() => readFile(path, "utf8"));
 const nextTurn = Effect.promise(
   () => new Promise((resolve) => setTimeout(resolve, 0)),
 );
-const exportStarted = (directory: string) =>
-  Effect.promise(() =>
-    vi.waitFor(
-      async () => {
-        expect(temporary(await readdir(directory)).length).toBeGreaterThan(0);
-      },
-      { timeout: 15000, interval: 1 },
-    ),
-  );
 
 const bulk = {
   library: `group:${BULK_LIBRARY.groupID}`,
@@ -917,7 +928,7 @@ describe("Item Query worker jobs", () => {
               ),
             ),
         };
-        const { service, leases, borrowed } = yield* harness(
+        const { service, leases, leased, borrowed } = yield* harness(
           scenario,
           sharedClientOpener(scenario.db),
           held,
@@ -938,20 +949,10 @@ describe("Item Query worker jobs", () => {
         yield* Queue.take(holding);
         const borrowsWithSlotsHeld = borrowed();
         const queued = yield* exportTo("queued");
-        yield* Effect.promise(() =>
-          vi.waitFor(() => expect(leases()).toBe(3), {
-            timeout: 15000,
-            interval: 1,
-          }),
-        );
+        yield* leased(3);
+        expect(leases()).toBe(3);
 
         expect(yield* service.cancel("queued")).toBe(true);
-        yield* Effect.promise(() =>
-          vi.waitFor(() => expect(queued.pollUnsafe()).toBeDefined(), {
-            timeout: 2000,
-            interval: 1,
-          }),
-        );
 
         expect(yield* Effect.flip(Fiber.join(queued))).toMatchObject({
           _tag: "QueryCancelled",
@@ -975,7 +976,8 @@ describe("Item Query worker jobs", () => {
       Effect.gen(function* () {
         const scenario = yield* scenarioOf({ storage: "temp-directory" });
         seedBulkLibrary(scenario.sqlite, 20000);
-        const { service, leases } = yield* harness(scenario);
+        const { service, leases, entered, exportOpened } =
+          yield* harness(scenario);
         const output = join(dirname(scenario.path), "cancelled.json");
         const running = yield* started(
           service.query({ from: "items", ...bulk, output }),
@@ -986,10 +988,13 @@ describe("Item Query worker jobs", () => {
         const waiting = yield* started(
           service.query({ from: "items", limit: "1" }),
         );
-        yield* nextTurn;
+        yield* entered(3);
         yield* Fiber.interrupt(waiting);
         expect(interruptedOnly(yield* Fiber.await(waiting))).toBe(true);
-        yield* exportStarted(dirname(output));
+        yield* exportOpened;
+        expect(temporary(yield* files(dirname(output))).length).toBeGreaterThan(
+          0,
+        );
 
         yield* Fiber.interrupt(running);
 
@@ -1011,7 +1016,7 @@ describe("Item Query worker jobs", () => {
       Effect.gen(function* () {
         const scenario = yield* scenarioOf({ storage: "temp-directory" });
         seedBulkLibrary(scenario.sqlite, 20000);
-        const { service, leases } = yield* harness(scenario);
+        const { service, leases, exportOpened } = yield* harness(scenario);
         const output = join(dirname(scenario.path), "named.json");
         const running = yield* started(
           service.query({ from: "items", ...bulk, id: "export", output }),
@@ -1022,7 +1027,10 @@ describe("Item Query worker jobs", () => {
         const unnamed = yield* started(
           service.query({ from: "items", ...bulk, limit: "100" }),
         );
-        yield* exportStarted(dirname(output));
+        yield* exportOpened;
+        expect(temporary(yield* files(dirname(output))).length).toBeGreaterThan(
+          0,
+        );
 
         expect(yield* service.cancel("export")).toBe(true);
         expect(yield* Effect.flip(Fiber.join(running))).toMatchObject({
@@ -1055,16 +1063,12 @@ describe("Item Query worker jobs", () => {
     Effect.gen(function* () {
       const scenario = yield* scenarioOf({ storage: "temp-directory" });
       seedBulkLibrary(scenario.sqlite, 20000);
-      const { service, leases, jobs } = yield* harness(scenario);
+      const { service, leases, leased, jobs } = yield* harness(scenario);
       const running = yield* started(
         service.query({ from: "items", ...bulk, fields: "[]", id: "inline" }),
       );
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(leases()).toBe(1), {
-          timeout: 15000,
-          interval: 1,
-        }),
-      );
+      yield* leased(1);
+      expect(leases()).toBe(1);
 
       expect(yield* service.cancel("inline")).toBe(true);
       expect(yield* Effect.flip(Fiber.join(running))).toMatchObject({
