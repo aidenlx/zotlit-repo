@@ -34,6 +34,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { TEMPLATE_CHECK_COMMAND } from "./check.ts";
 import { registerTemplateWorkbench } from "./register.ts";
+import { TemplateDataRead } from "./template-data.ts";
 
 import {
   fixtureServices,
@@ -41,12 +42,7 @@ import {
   workbenchIdentity,
 } from "#__fixtures__/cli.ts";
 
-vi.mock("@zotlit/notes/desktop/template/data.ts", async (original) => ({
-  ...(await original<
-    typeof import("@zotlit/notes/desktop/template/data.ts")
-  >()),
-  readTemplateData: vi.fn(),
-}));
+const templateData = vi.fn<typeof readTemplateData>();
 
 const PATH = "templates/zotlit-profile.books.md";
 
@@ -150,6 +146,7 @@ async function fixture(
           : { reads: zoteroReads.runtime.runSync(ZoteroReads) }),
       }),
       Context.make(NoteIndex, noteIndex),
+      Context.make(TemplateDataRead, (key, root) => templateData(key, root)),
       Context.make(
         ZoteroPref,
         stubService<ZoteroPref["Service"]>("ZoteroPref", {
@@ -384,7 +381,7 @@ describe("plain document checks", () => {
         const citation = vi.fn(() => {
           throw new Error("Broken derived citation");
         });
-        vi.mocked(readTemplateData).mockReturnValue(
+        templateData.mockReturnValue(
           Effect.succeed({
             kind: "data",
             data: Object.defineProperty(
@@ -660,7 +657,7 @@ describe("plain document checks", () => {
 
 beforeEach(() => {
   loadedSettings.length = 0;
-  vi.mocked(readTemplateData).mockImplementation((_key, root) =>
+  templateData.mockImplementation((_key, root) =>
     Effect.gen(function* () {
       loadedSettings.push(
         yield* PluginSettings.use((settings) => settings.current),
@@ -755,7 +752,7 @@ describe("registered template-check", () => {
           input: { origin: "draft", path: draft },
           diagnostic: { code: "PROFILE_ID_MISMATCH" },
         });
-        expect(readTemplateData).not.toHaveBeenCalled();
+        expect(templateData).not.toHaveBeenCalled();
         expect(
           yield* f.check({ draft, key: "ABCD2345", output: "fold" }),
         ).toMatchObject({
@@ -784,7 +781,7 @@ describe("registered template-check", () => {
         checks: { structure: { status: "failed" } },
         diagnostic: { code: "INVALID_PROFILE_ID" },
       });
-      expect(readTemplateData).not.toHaveBeenCalled();
+      expect(templateData).not.toHaveBeenCalled();
     }),
   );
 
@@ -794,7 +791,7 @@ describe("registered template-check", () => {
       const draft = yield* f.draft(SOURCE);
       const entered = yield* Deferred.make<void>();
       const released = yield* Deferred.make<void>();
-      vi.mocked(readTemplateData).mockImplementation(() =>
+      templateData.mockImplementation(() =>
         Deferred.succeed(entered, undefined).pipe(
           Effect.andThen(Effect.never),
           Effect.onInterrupt(() => Deferred.succeed(released, undefined)),
@@ -989,8 +986,8 @@ describe("registered template-check", () => {
             return read(path);
           },
         );
-        const load = vi.mocked(readTemplateData).getMockImplementation()!;
-        vi.mocked(readTemplateData).mockImplementation((...args) => {
+        const load = templateData.getMockImplementation()!;
+        templateData.mockImplementation((...args) => {
           changed = true;
           return load(...args);
         });
@@ -1206,12 +1203,7 @@ My conclusion.
       insert into itemNotes (itemID, parentItemID, note, title) values (3, 1, '<p>Child</p>', 'Child');
       PRAGMA query_only = ON;
     `);
-        const actual = yield* Effect.promise(() =>
-          vi.importActual<
-            typeof import("@zotlit/notes/desktop/template/data.ts")
-          >("@zotlit/notes/desktop/template/data.ts"),
-        );
-        vi.mocked(readTemplateData).mockImplementation(actual.readTemplateData);
+        templateData.mockImplementation(readTemplateData);
         const f = yield* scopedFixture(
           SOURCE.replace("%}Managed{%", "%}{{ zt.notePath }}{%"),
           {
@@ -1272,12 +1264,7 @@ My conclusion.
       update items set dateAdded = '2024-01-01 00:00:00', dateModified = '2024-01-01 00:00:00';
       PRAGMA query_only = ON;
     `);
-        const actual = yield* Effect.promise(() =>
-          vi.importActual<
-            typeof import("@zotlit/notes/desktop/template/data.ts")
-          >("@zotlit/notes/desktop/template/data.ts"),
-        );
-        vi.mocked(readTemplateData).mockImplementation(actual.readTemplateData);
+        templateData.mockImplementation(readTemplateData);
         const f = yield* scopedFixture(
           SOURCE.replace(
             "%}Managed{%",
@@ -1553,7 +1540,7 @@ Annotation`;
             },
           });
         }
-        expect(readTemplateData).not.toHaveBeenCalled();
+        expect(templateData).not.toHaveBeenCalled();
       }),
   );
 
@@ -1698,9 +1685,9 @@ Annotation`;
         const f = yield* scopedFixture(
           SOURCE.replace("{{ zt.comment }}", "{{ zt.citation }}"),
         );
-        const load = vi.mocked(readTemplateData).getMockImplementation()!;
+        const load = templateData.getMockImplementation()!;
         let broken = false;
-        vi.mocked(readTemplateData).mockImplementation((key, root) =>
+        templateData.mockImplementation((key, root) =>
           root === "annotation"
             ? Effect.succeed({
                 kind: "data",
@@ -1766,9 +1753,9 @@ Annotation`;
     () =>
       Effect.gen(function* () {
         const f = yield* scopedFixture();
-        const load = vi.mocked(readTemplateData).getMockImplementation()!;
+        const load = templateData.getMockImplementation()!;
         let firstComment = "First revision";
-        vi.mocked(readTemplateData).mockImplementation((key, root) =>
+        templateData.mockImplementation((key, root) =>
           Effect.gen(function* () {
             if (root === "annotation")
               return {

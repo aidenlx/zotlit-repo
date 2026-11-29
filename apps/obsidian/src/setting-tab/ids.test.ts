@@ -31,16 +31,6 @@ import { mobileFeatures } from "#obsidian/mobile/features.ts";
 import { mobileHost } from "#obsidian/mobile/host.ts";
 import { defaults } from "#obsidian/settings/schema.ts";
 
-vi.mock(
-  "@zotlit/template-workbench/desktop/view/open.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/template-workbench/desktop/view/open.ts")
-    >()),
-    openTemplateWorkbench: vi.fn(() => Effect.void),
-  }),
-);
-
 function ctx(): SettingTabContext {
   return stubService<SettingTabContext>("SettingTabContext", {
     tab: testSettingTab(

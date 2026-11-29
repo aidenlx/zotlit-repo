@@ -8,15 +8,6 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { openTemplateDataExplorer } from "./register.ts";
 
-vi.mock("#desktop/view/view.tsx", () => ({
-  TEMPLATE_WORKBENCH_VIEW_TYPE: "zotlit-template-workbench",
-  TemplateWorkbenchView: class {},
-}));
-vi.mock("./view.tsx", () => ({
-  EXPLORER_VIEW_TYPE: "zotlit-template-data-explorer",
-  TemplateDataExplorerView: class {},
-}));
-
 function workspace(members: {
   leaves?: (type: string) => WorkspaceLeaf[];
   getLeaf?: (pane: unknown) => WorkspaceLeaf;

@@ -6,7 +6,12 @@ import { it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Queue } from "effect";
 import { Stream } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import type { App, ViewState, WorkspaceLeaf } from "obsidian";
+import type {
+  App,
+  WorkspaceContainer,
+  WorkspaceLeaf,
+  WorkspaceRoot,
+} from "obsidian";
 import { SuggestModal, TFile } from "obsidian";
 import { act } from "preact/test-utils";
 // @vitest-environment happy-dom
@@ -28,6 +33,7 @@ import type {
   MenuItem,
   Scope as MockScope,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
@@ -44,14 +50,18 @@ import {
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { createSharedPartialEffect } from "./partial-command.ts";
 import {
+  TEMPLATE_WORKBENCH_VIEW_TYPE,
   TemplateWorkbenchView,
   originatingNoteUpdateNotice,
   unpackedPartialNotices,
 } from "./view.tsx";
 
 import { whenAtom } from "#__fixtures__/atoms.ts";
+import {
+  answerPartialPrompt,
+  partialPrompts,
+} from "#__fixtures__/partial-prompt.ts";
 import {
   chooseSample,
   makeWorkbenchHost,
@@ -61,6 +71,7 @@ import {
   viewState,
 } from "#__fixtures__/view.ts";
 import { createRenderFixture } from "#__fixtures__/view/preview/render.ts";
+import { workbenchOpens } from "#__fixtures__/workbench-opens.ts";
 import { SAMPLE_ITEM_CHOICES } from "#core/editor/selection-data.ts";
 import {
   captureRenderReport,
@@ -76,38 +87,6 @@ const menuEntries = (menu: Menu | null): MenuItem[] =>
 
 const insertNode = (view: TemplateWorkbenchView, node: DisplayNode) =>
   view.insertField(fieldForm(node, view.fieldInsertion()).snippet);
-
-vi.mock("./layout.ts", () => ({
-  setLeafState: (leaf: WorkspaceLeaf, state: ViewState) =>
-    Effect.tryPromise(() => leaf.setViewState(state)),
-  WORKBENCH_WINDOW: { width: 1440, height: 900 },
-  openWorkbenchLayout: vi.fn(() => Effect.void),
-}));
-
-vi.mock("./partial-command.ts", () => ({
-  createSharedPartialEffect: vi.fn(() => Effect.succeed(null)),
-}));
-
-vi.mock("#desktop/view/preview/render.ts", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("#desktop/view/preview/render.ts")>();
-  const { failedRender, renderIdentity } =
-    await import("#core/render/index.ts");
-  return {
-    ...actual,
-    makePreviewRenderer: (
-      deps: Parameters<typeof actual.makePreviewRenderer>[0],
-    ) => ({
-      ...actual.makePreviewRenderer(deps),
-      render: (request: import("#core/render/index.ts").RenderRequest) =>
-        Effect.succeed(
-          actual.previewResult(
-            failedRender(renderIdentity(request), { code: "render-error" }),
-          ),
-        ),
-    }),
-  };
-});
 
 const SOURCE = `---
 id: paper
@@ -189,9 +168,14 @@ const localStorageStub = {
   },
 };
 
+const container = stubService<WorkspaceContainer>("WorkspaceContainer", {
+  focus: () => {},
+});
+
 function setup(
   deps: Partial<TemplateWorkbenchDeps> = { runtime: testRuntime() },
   sharedApp?: App,
+  workspace?: Partial<Workspace["Service"]>,
 ) {
   const setActiveLeaf = vi.fn();
   const modify = vi.fn<(file: TFile, source: string) => Promise<void>>(
@@ -205,11 +189,14 @@ function setup(
         run: () => undefined,
       },
     );
+  const leaves: WorkspaceLeaf[] = [];
   const app =
     sharedApp ??
     stubService<App>("App", {
       ...keymapApp(),
       workspace: stubService<App["workspace"]>("Workspace", {
+        rootSplit: stubService<WorkspaceRoot>("WorkspaceRoot", {}),
+        getLeavesOfType: () => leaves,
         requestSaveLayout,
         trigger: vi.fn(),
         on: vi.fn(() => ({})),
@@ -225,46 +212,54 @@ function setup(
   const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
     setViewState: vi.fn(async () => {}),
     updateHeader: vi.fn(),
+    getContainer: () => container,
   });
+  leaves.push(leaf);
   Object.defineProperty(leaf, "app", { value: app });
-  const host = makeWorkbenchHost({
-    app,
-    ...stubService<TemplateWorkbenchDeps>("TemplateWorkbenchDeps", {
-      settings: stubService<TemplateWorkbenchDeps["settings"]>(
-        "PluginSettings",
-        {
-          current: Effect.succeed(defaults),
-          changes: Stream.empty,
-        },
-      ),
-      bridge: stubService<TemplateWorkbenchDeps["bridge"]>("EffectBridge", {
-        runSync: Effect.runSync,
+  const host = makeWorkbenchHost(
+    {
+      app,
+      ...stubService<TemplateWorkbenchDeps>("TemplateWorkbenchDeps", {
+        settings: stubService<TemplateWorkbenchDeps["settings"]>(
+          "PluginSettings",
+          {
+            current: Effect.succeed(defaults),
+            changes: Stream.empty,
+          },
+        ),
+        bridge: stubService<TemplateWorkbenchDeps["bridge"]>("EffectBridge", {
+          runSync: Effect.runSync,
+        }),
+        pluginVersion: "2.1.3",
+        noteFeature: undefined,
+        query: undefined,
+        previewRender: undefined,
+        render: undefined,
+        profile: undefined,
+        zoteroReads: stubService<TemplateWorkbenchDeps["zoteroReads"]>(
+          "ZoteroReads",
+          { state: "ready" },
+        ),
+        zoteroPref: stubService<TemplateWorkbenchDeps["zoteroPref"]>(
+          "ZoteroPref",
+          {
+            dataDir: "/Zotero",
+          },
+        ),
+        templates: stubService<TemplateWorkbenchDeps["templates"]>(
+          "Templates",
+          {
+            loaded: true,
+            "compile-status-changed": Stream.empty,
+            getPartialNames: () => [],
+            getPartialDocuments: () => [],
+          },
+        ),
+        ...deps,
       }),
-      pluginVersion: "2.1.3",
-      noteFeature: undefined,
-      query: undefined,
-      previewRender: undefined,
-      render: undefined,
-      profile: undefined,
-      zoteroReads: stubService<TemplateWorkbenchDeps["zoteroReads"]>(
-        "ZoteroReads",
-        { state: "ready" },
-      ),
-      zoteroPref: stubService<TemplateWorkbenchDeps["zoteroPref"]>(
-        "ZoteroPref",
-        {
-          dataDir: "/Zotero",
-        },
-      ),
-      templates: stubService<TemplateWorkbenchDeps["templates"]>("Templates", {
-        loaded: true,
-        "compile-status-changed": Stream.empty,
-        getPartialNames: () => [],
-        getPartialDocuments: () => [],
-      }),
-      ...deps,
-    }),
-  });
+    },
+    workspace ? { workspace } : {},
+  );
   const view = new TestTemplateWorkbenchView(leaf, host.deps);
   host.own(() => view.close());
   leaf.view = view;
@@ -1337,7 +1332,7 @@ An annotation.
             ),
           )
           .mockReturnValue(Effect.succeed({ file, created: true }));
-        const { view, requestSave } = setup({
+        const { view, requestSave, leaf, setActiveLeaf } = setup({
           runtime: testRuntime(),
           profile: stubService<NonNullable<TemplateWorkbenchDeps["profile"]>>(
             "Profile",
@@ -1366,11 +1361,15 @@ An annotation.
         expect(view.getViewData()).toBe(SOURCE);
         expect(materializeDefault).toHaveBeenCalledOnce();
         expect(requestSave).not.toHaveBeenCalled();
+        expect(setActiveLeaf).not.toHaveBeenCalled();
         yield* view.customizeDefault();
         expect(view.registry.get(view.model.customization) === "failed").toBe(
           false,
         );
         expect(view.isDefaultDraft).toBe(false);
+        expect(setActiveLeaf).toHaveBeenCalledExactlyOnceWith(leaf, {
+          focus: true,
+        });
       }),
   );
 
@@ -3052,7 +3051,31 @@ An annotation.
     language: "liquid" | "eta",
     source = EXTRACT_SOURCE,
   ) {
-    const harness = setup();
+    const opens = workbenchOpens();
+    const createPartial = vi.fn<
+      TemplateWorkbenchDeps["templates"]["createPartial"]
+    >(async (name) =>
+      Object.assign(new TFile(), {
+        path: `templates/zotlit-partial.${name}.md`,
+      }),
+    );
+    const harness = setup(
+      {
+        runtime: testRuntime(),
+        templates: stubService<TemplateWorkbenchDeps["templates"]>(
+          "Templates",
+          {
+            loaded: true,
+            "compile-status-changed": Stream.empty,
+            getPartialNames: () => [],
+            getPartialDocuments: () => [],
+            createPartial,
+          },
+        ),
+      },
+      undefined,
+      opens.workspace,
+    );
     harness.view.setViewData(
       language === "eta"
         ? source.replace("language: liquid", "language: eta")
@@ -3064,8 +3087,25 @@ An annotation.
     const editor = EditorView.findFromDOM(
       harness.view.contentEl.querySelector(".cm-editor")!,
     )!;
-    return { ...harness, editor };
+    return { ...harness, editor, opens, createPartial };
   }
+
+  const openedPartial = (
+    view: TemplateWorkbenchView,
+    opens: ReturnType<typeof workbenchOpens>,
+  ) =>
+    vi.waitFor(() => {
+      expect(opens.opened).toHaveLength(1);
+      const [{ from, ...open }] = opens.opened as [
+        (typeof opens.opened)[number],
+      ];
+      expect(from).toBe(view.leaf);
+      expect(open).toEqual({
+        place: "split",
+        type: TEMPLATE_WORKBENCH_VIEW_TYPE,
+        state: { file: "templates/zotlit-partial.authors.md" },
+      });
+    });
 
   function rightClick(editor: EditorView): Menu | null {
     const opened = Menu.instances.length;
@@ -3089,16 +3129,18 @@ An annotation.
 
   it("keeps the document and selection when the partial prompt is cancelled", async () => {
     await using cleanup = new AsyncDisposableStack();
-    vi.mocked(createSharedPartialEffect).mockReturnValueOnce(
-      Effect.succeed(null),
-    );
-    const { view, editor } = await openProfile("liquid");
+    const prompts = cleanup.use(partialPrompts());
+    const { view, editor, opens, createPartial } = await openProfile("liquid");
     cleanup.defer(() => act(async () => view.close()));
     cleanup.defer(() => view.contentEl.remove());
 
     await extract(editor, SELECTION.length);
+    const prompt = await prompts.next();
+    await act(async () => answerPartialPrompt(prompt, null));
 
-    expect(createSharedPartialEffect).toHaveBeenCalledOnce();
+    expect(prompts.opened).toBe(1);
+    expect(createPartial).not.toHaveBeenCalled();
+    expect(opens.opened).toEqual([]);
     expect(view.getViewData()).toBe(EXTRACT_SOURCE);
     expect(editor.state.selection.main.anchor).toBe(0);
     expect(editor.state.selection.main.head).toBe(SELECTION.length);
@@ -3106,31 +3148,29 @@ An annotation.
 
   it("leaves a Liquid render tag over the three lines it moved out", async () => {
     await using cleanup = new AsyncDisposableStack();
-    vi.mocked(createSharedPartialEffect).mockReturnValueOnce(
-      Effect.succeed("authors"),
-    );
-    const { view, editor } = await openProfile("liquid");
+    const prompts = cleanup.use(partialPrompts());
+    const { view, editor, opens, createPartial } = await openProfile("liquid");
     cleanup.defer(() => act(async () => view.close()));
     cleanup.defer(() => view.contentEl.remove());
 
     await extract(editor, SELECTION.length);
+    answerPartialPrompt(await prompts.next(), "authors");
+    await openedPartial(view, opens);
 
-    expect(vi.mocked(createSharedPartialEffect).mock.lastCall?.[1]).toEqual({
+    expect(createPartial).toHaveBeenCalledExactlyOnceWith("authors", {
       source: SELECTION,
       language: "liquid",
-      open: "split",
-      from: view.leaf,
     });
-    expect(view.getViewData()).toBe(EXTRACT_SOURCE.replace(SELECTION, CALL));
+    await vi.waitFor(() =>
+      expect(view.getViewData()).toBe(EXTRACT_SOURCE.replace(SELECTION, CALL)),
+    );
   });
 
   it("keeps a selection that opens with a rule out of the manifest", async () => {
     await using cleanup = new AsyncDisposableStack();
-    vi.mocked(createSharedPartialEffect).mockReturnValueOnce(
-      Effect.succeed("authors"),
-    );
+    const prompts = cleanup.use(partialPrompts());
     const ruled = `---\n${SELECTION}`;
-    const { view, editor } = await openProfile(
+    const { view, editor, opens, createPartial } = await openProfile(
       "liquid",
       EXTRACT_SOURCE.replace(SELECTION, ruled),
     );
@@ -3138,14 +3178,11 @@ An annotation.
     cleanup.defer(() => view.contentEl.remove());
 
     await extract(editor, ruled.length);
+    answerPartialPrompt(await prompts.next(), "authors");
+    await openedPartial(view, opens);
 
-    const options = vi.mocked(createSharedPartialEffect).mock.lastCall![1]!;
-    expect(options).toEqual({
-      source: ruled,
-      language: "liquid",
-      open: "split",
-      from: view.leaf,
-    });
+    const options = createPartial.mock.lastCall![1]!;
+    expect(options).toEqual({ source: ruled, language: "liquid" });
     expect(
       parsePlainTemplateDocument(
         formatPlainTemplateDocument(options.source!, options.language!),
@@ -3155,35 +3192,33 @@ An annotation.
 
   it("writes an Eta include and asks the create flow for an Eta partial", async () => {
     await using cleanup = new AsyncDisposableStack();
-    vi.mocked(createSharedPartialEffect).mockReturnValueOnce(
-      Effect.succeed("authors"),
-    );
-    const { view, editor } = await openProfile("eta");
+    const prompts = cleanup.use(partialPrompts());
+    const { view, editor, opens, createPartial } = await openProfile("eta");
     cleanup.defer(() => act(async () => view.close()));
     cleanup.defer(() => view.contentEl.remove());
 
     await extract(editor, SELECTION.length);
+    answerPartialPrompt(await prompts.next(), "authors");
+    await openedPartial(view, opens);
 
-    expect(vi.mocked(createSharedPartialEffect).mock.lastCall?.[1]).toEqual({
+    expect(createPartial).toHaveBeenCalledExactlyOnceWith("authors", {
       source: SELECTION,
       language: "eta",
-      open: "split",
-      from: view.leaf,
     });
-    expect(view.getViewData()).toBe(
-      EXTRACT_SOURCE.replace("language: liquid", "language: eta").replace(
-        SELECTION,
-        '<%~ include("authors", zt) %>',
+    await vi.waitFor(() =>
+      expect(view.getViewData()).toBe(
+        EXTRACT_SOURCE.replace("language: liquid", "language: eta").replace(
+          SELECTION,
+          '<%~ include("authors", zt) %>',
+        ),
       ),
     );
   });
 
   it("keeps the keystrokes around it out of its undo step", async () => {
     await using cleanup = new AsyncDisposableStack();
-    vi.mocked(createSharedPartialEffect).mockReturnValueOnce(
-      Effect.succeed("authors"),
-    );
-    const { view, editor } = await openProfile("liquid");
+    const prompts = cleanup.use(partialPrompts());
+    const { view, editor, opens } = await openProfile("liquid");
     cleanup.defer(() => act(async () => view.close()));
     cleanup.defer(() => view.contentEl.remove());
     const type = (from: number, insert: string) =>
@@ -3194,6 +3229,13 @@ An annotation.
     await type(SELECTION.length, " · 2020");
 
     await extract(editor, SELECTION.length);
+    answerPartialPrompt(await prompts.next(), "authors");
+    await openedPartial(view, opens);
+    await vi.waitFor(() =>
+      expect(view.getViewData()).toBe(
+        EXTRACT_SOURCE.replace(SELECTION, `${CALL} · 2020`),
+      ),
+    );
     await type(CALL.length, "!");
     await act(() => {
       view.controller.undo();
@@ -3212,15 +3254,8 @@ An annotation.
 
   it("keeps a changed template rather than writing the call", async () => {
     await using cleanup = new AsyncDisposableStack();
-    const prompt = Promise.withResolvers<string | null>();
-    const answered = Promise.withResolvers<void>();
-    vi.mocked(createSharedPartialEffect).mockReturnValueOnce(
-      Effect.promise((signal) => {
-        signal.throwIfAborted();
-        return prompt.promise;
-      }).pipe(Effect.ensuring(Effect.sync(answered.resolve))),
-    );
-    const { view, editor } = await openProfile("liquid");
+    const prompts = cleanup.use(partialPrompts());
+    const { view, editor, opens } = await openProfile("liquid");
     cleanup.defer(() => act(async () => view.close()));
     cleanup.defer(() => view.contentEl.remove());
     await act(() => {
@@ -3230,6 +3265,7 @@ An annotation.
     await act(() => {
       rightClick(editor)!.items.at(-1)!.click();
     });
+    const prompt = await prompts.next();
 
     await act(() => {
       editor.dispatch({
@@ -3238,8 +3274,8 @@ An annotation.
       });
     });
     await act(async () => {
-      prompt.resolve("authors");
-      await answered.promise;
+      answerPartialPrompt(prompt, "authors");
+      await openedPartial(view, opens);
     });
 
     expect(view.getViewData()).toBe(
@@ -3249,6 +3285,7 @@ An annotation.
 
   it("cuts the selection out to the clipboard", async () => {
     await using cleanup = new AsyncDisposableStack();
+    const prompts = cleanup.use(partialPrompts());
     const writeText = vi.fn(async () => {});
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     Object.defineProperty(navigator, "clipboard", {
@@ -3276,11 +3313,12 @@ An annotation.
     await vi.waitFor(() =>
       expect(view.getViewData()).toBe(EXTRACT_SOURCE.replace(SELECTION, "")),
     );
-    expect(createSharedPartialEffect).not.toHaveBeenCalled();
+    expect(prompts.opened).toBe(0);
   });
 
   it("offers no action over an empty selection", async () => {
     await using cleanup = new AsyncDisposableStack();
+    const prompts = cleanup.use(partialPrompts());
     const { view, editor } = await openProfile("liquid");
     cleanup.defer(() => act(async () => view.close()));
     cleanup.defer(() => view.contentEl.remove());
@@ -3291,7 +3329,7 @@ An annotation.
     });
 
     expect(rightClick(editor)).toBeNull();
-    expect(createSharedPartialEffect).not.toHaveBeenCalled();
+    expect(prompts.opened).toBe(0);
   });
 });
 
@@ -3413,12 +3451,7 @@ describe("Template Workbench Item choice", () => {
   it.effect("interrupts every pending command when the view closes", () =>
     Effect.gen(function* () {
       const reads = heldReads();
-      const prompts: string[] = [];
-      vi.mocked(createSharedPartialEffect).mockReturnValueOnce(
-        Effect.never.pipe(
-          Effect.onInterrupt(() => Effect.sync(() => prompts.push("closed"))),
-        ),
-      );
+      using prompts = partialPrompts();
       const { view } = setup({
         runtime: testRuntime(),
         zoteroReads: reads.zoteroReads,
@@ -3432,10 +3465,12 @@ describe("Template Workbench Item choice", () => {
       });
       yield* reads.start;
       expect(reads.started).toEqual([FIRST]);
+      const prompt = yield* Effect.promise(() => prompts.next());
+      expect(prompt.isOpen).toBe(true);
       yield* Effect.promise(() => view.close());
       yield* reads.stop;
       expect(reads.interrupted).toEqual([FIRST]);
-      expect(prompts).toEqual(["closed"]);
+      expect(prompt.isOpen).toBe(false);
       const extracted = yield* Fiber.await(extracting);
       expect(
         Exit.isFailure(extracted) && Cause.hasInterruptsOnly(extracted.cause),

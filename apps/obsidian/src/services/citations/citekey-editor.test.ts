@@ -11,7 +11,7 @@ import {
   Stream,
 } from "effect";
 import type { App } from "obsidian";
-import { TFile } from "obsidian";
+import { SuggestModal, TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
@@ -28,7 +28,6 @@ import type {
 } from "@zotlit/notes/desktop/note-feature/creation-planning.ts";
 import type { CreationProfileSelection } from "@zotlit/notes/desktop/note-feature/index.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
-import { openLiteratureNoteProfile } from "@zotlit/notes/desktop/profile/profile-picker.ts";
 import type { LiteratureNoteProfileChoice } from "@zotlit/notes/desktop/profile/profile-picker.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
@@ -212,14 +211,8 @@ function created(path: string): TFile {
 describe("CitekeyEditor note creation", () => {
   it.effect("opens the note the creation flow made in the requested pane", () =>
     Effect.gen(function* () {
-      const choice = Promise.withResolvers<
-        LiteratureNoteProfileChoice | undefined
-      >();
-      const asked = Promise.withResolvers<void>();
-      pickerAnswers(() => {
-        asked.resolve();
-        return choice.promise;
-      });
+      const asked = Promise.withResolvers<ProfilePicker>();
+      using pickers = profilePickers((picker) => asked.resolve(picker));
       const { planCreations, create } = planning();
       const { editor, workspace } = yield* openEditor({
         resolutions: { paper2024: { kind: "unique", item: paper } },
@@ -230,14 +223,20 @@ describe("CitekeyEditor note creation", () => {
       const opening = yield* editor
         .openCitekey("paper2024", "tab")
         .pipe(Effect.forkScoped);
-      yield* Effect.promise(() => asked.promise);
+      const picker = yield* Effect.promise(() => asked.promise);
       expect(planCreations.mock.calls).toHaveLength(1);
-      expect(vi.mocked(openLiteratureNoteProfile).mock.calls).toHaveLength(1);
+      expect(pickers).toHaveBeenCalledOnce();
       expect(planCreations.mock.calls[0]?.[0]).toEqual(["PAPER234"]);
       expect(create).not.toHaveBeenCalled();
       expect(workspace.opened).toEqual([]);
 
-      choice.resolve({ id: books, label: "Books" });
+      const choices = yield* Effect.promise(async () =>
+        picker.getSuggestions(""),
+      );
+      picker.selectSuggestion(
+        choices.find(({ id }) => id === books)!,
+        stubService<MouseEvent>("MouseEvent", {}),
+      );
       yield* Fiber.join(opening);
       expect(create).toHaveBeenCalledOnce();
       expect(workspace.opened).toEqual([
@@ -253,7 +252,7 @@ describe("CitekeyEditor note creation", () => {
 
   it.effect("keeps hover read-only and a cancelled creation silent", () =>
     Effect.gen(function* () {
-      pickerAnswers(async () => undefined);
+      using _pickers = profilePickers((picker) => picker.close());
       const { planCreations, create } = planning();
       const { editor, workspace, events } = yield* openEditor({
         resolutions: { paper2024: { kind: "unique", item: paper } },
@@ -321,7 +320,7 @@ describe("CitekeyEditor note creation", () => {
     "creates the note of an exact ambiguous-citekey candidate at once under a match-selected Profile, without resolving the key",
     () =>
       Effect.gen(function* () {
-        vi.mocked(openLiteratureNoteProfile).mockReset();
+        using pickers = profilePickers();
         const { planCreations, create } = planning({
           selector: books,
           source: "match",
@@ -339,7 +338,7 @@ describe("CitekeyEditor note creation", () => {
         );
 
         expect(citekeysRead).toEqual([]);
-        expect(openLiteratureNoteProfile).not.toHaveBeenCalled();
+        expect(pickers).not.toHaveBeenCalled();
         expect(create).toHaveBeenCalledOnce();
         expect(
           workspace.opened.map(({ linktext, newLeaf }) => [linktext, newLeaf]),
@@ -535,20 +534,19 @@ describe("CitekeyEditor ambiguous citation keys", () => {
   );
 });
 
-vi.mock("@zotlit/notes/desktop/profile/profile-picker.ts", () => ({
-  openLiteratureNoteProfile: vi.fn(),
-}));
+type ProfilePicker = SuggestModal<LiteratureNoteProfileChoice>;
 
-function pickerAnswers(
-  answer: () => Promise<LiteratureNoteProfileChoice | undefined>,
-) {
-  vi.mocked(openLiteratureNoteProfile).mockReset();
-  vi.mocked(openLiteratureNoteProfile).mockImplementation(
-    (_app, _options, resolve) => {
-      void answer().then(resolve);
-      return { close: () => {} };
-    },
+function profilePickers(onOpen: (picker: ProfilePicker) => void = () => {}) {
+  const open = Reflect.get<ProfilePicker, "open">(
+    SuggestModal.prototype,
+    "open",
   );
+  return vi.spyOn(SuggestModal.prototype, "open").mockImplementation(function (
+    this: ProfilePicker,
+  ) {
+    open.call(this);
+    onOpen(this);
+  });
 }
 
 const books = "Bk3Qn7XvT2Lp" as ProfileId;

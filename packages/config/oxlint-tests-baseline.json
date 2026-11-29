@@ -62,7 +62,6 @@
     "zotlit-tests/no-source-text"
   ],
   "apps/obsidian/src/services/citations/citekey-editor.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/citekey-navigation/citation.test.ts": [
@@ -122,7 +121,6 @@
     "zotlit-tests/no-source-text"
   ],
   "apps/obsidian/src/services/notes/operations.membership.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/desktop/note-feature/operations.test.ts": [
@@ -184,9 +182,7 @@
   "packages/annotations/src/obsidian/pdf-annotation-editor/service.test.ts": [
     "zotlit-tests/no-markup-assertion"
   ],
-  "apps/obsidian/src/protocol-links.test.ts": ["zotlit-tests/no-internal-mock"],
   "packages/template-workbench/src/desktop/cli/check.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/__fixtures__/template.ts": [
@@ -211,15 +207,11 @@
   "packages/notes/src/desktop/profile/create-profile-modal.test.ts": [
     "zotlit-tests/no-markup-assertion"
   ],
-  "apps/obsidian/src/setting-tab/ids.test.ts": [
-    "zotlit-tests/no-internal-mock",
-    "zotlit-tests/no-source-text"
-  ],
+  "apps/obsidian/src/setting-tab/ids.test.ts": ["zotlit-tests/no-source-text"],
   "packages/notes/src/obsidian/profile/profile-destination-modal.test.ts": [
     "zotlit-tests/no-markup-assertion"
   ],
   "packages/template-workbench/src/desktop/profile-settings/profiles-page.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion"
   ],
   "packages/annotations/src/desktop/annot-view/AnnotView.test.ts": [
@@ -250,9 +242,6 @@
   "packages/template-workbench/src/desktop/view/preview/markdown.test.ts": [
     "zotlit-tests/no-markup-assertion"
   ],
-  "apps/obsidian/src/services/citations/pandoc-export-register.test.ts": [
-    "zotlit-tests/no-internal-mock"
-  ],
   "packages/query-views/src/desktop/query-view/note-host.test.ts": [
     "zotlit-tests/no-markup-assertion"
   ],
@@ -275,15 +264,12 @@
     "zotlit-tests/no-source-text"
   ],
   "packages/template-workbench/src/desktop/data-explorer/profile-explorer.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/template-workbench/src/desktop/data-explorer/register.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/template-workbench/src/desktop/data-explorer/view.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/template-workbench/src/obsidian/editor/editor-extension.test.ts": [
@@ -299,15 +285,12 @@
     "zotlit-tests/no-markup-assertion"
   ],
   "packages/template-workbench/src/obsidian/view/new-partial.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/template-workbench/src/desktop/view/register.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/template-workbench/src/desktop/view/view.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion",
     "zotlit-tests/no-source-text"
   ],

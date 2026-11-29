@@ -2,9 +2,9 @@ import type {
   ExplorerHost,
   ExplorerReads,
 } from "#__fixtures__/data-explorer.ts";
-import type { WorkbenchItemChoice } from "#obsidian/workbench-ui/index.tsx";
-import { Deferred, Effect } from "effect";
+import { Effect } from "effect";
 import type { App, WorkspaceLeaf } from "obsidian";
+import { SuggestModal } from "obsidian";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -20,23 +20,7 @@ import type { ExplorerViewDeps } from "./view.tsx";
 import { TemplateDataExplorerView } from "./view.tsx";
 
 import { makeExplorerHost } from "#__fixtures__/data-explorer.ts";
-import {
-  workbenchItemChoice,
-  workbenchItemSearch,
-} from "#obsidian/editor/item-choice.ts";
 
-vi.mock("@zotlit/plugin-services/obsidian/item-lookup/search-modal.ts", () => ({
-  pickItem: vi.fn(async () => null),
-}));
-vi.mock("#obsidian/editor/item-choice.ts", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("#obsidian/editor/item-choice.ts")>();
-  return {
-    ...actual,
-    workbenchItemChoice: vi.fn(actual.workbenchItemChoice),
-    workbenchItemSearch: vi.fn(actual.workbenchItemSearch),
-  };
-});
 const read = vi.fn<NonNullable<ExplorerReads["read"]>>();
 let explorerHost: ExplorerHost;
 let workspace: MemoryWorkspace;
@@ -232,22 +216,30 @@ it("restores independent Explorer navigation after delayed data and keeps search
 
 it("closes an open Item chooser when a newer choice starts", async () => {
   const { app, leaf } = host();
-  const chooserOpened = Promise.withResolvers<void>();
-  const answer = Deferred.makeUnsafe<WorkbenchItemChoice | null>();
-  const chooserClosed = Promise.withResolvers<void>();
-  vi.mocked(workbenchItemChoice).mockReturnValueOnce(
-    Effect.suspend(() => {
-      chooserOpened.resolve();
-      return Deferred.await(answer);
-    }).pipe(Effect.onInterrupt(() => Effect.sync(chooserClosed.resolve))),
+  const opened: SuggestModal<unknown>[] = [];
+  const closed: SuggestModal<unknown>[] = [];
+  let arrived = Promise.withResolvers<void>();
+  const open = Reflect.get<SuggestModal<unknown>, "open">(
+    SuggestModal.prototype,
+    "open",
   );
-  const searchDismissed = Promise.withResolvers<void>();
-  vi.mocked(workbenchItemSearch).mockReturnValueOnce(
-    Effect.sync(() => {
-      searchDismissed.resolve();
-      return null;
-    }),
+  const close = Reflect.get<SuggestModal<unknown>, "close">(
+    SuggestModal.prototype,
+    "close",
   );
+  using _opens = vi
+    .spyOn(SuggestModal.prototype, "open")
+    .mockImplementation(function (this: SuggestModal<unknown>) {
+      open.call(this);
+      opened.push(this);
+      arrived.resolve();
+    });
+  using _closes = vi
+    .spyOn(SuggestModal.prototype, "close")
+    .mockImplementation(function (this: SuggestModal<unknown>) {
+      close.call(this);
+      closed.push(this);
+    });
   const view = new ExplorerView(leaf(), viewDeps());
   Object.defineProperty(view, "app", { value: app });
   await using cleanup = new AsyncDisposableStack();
@@ -258,11 +250,15 @@ it("closes an open Item chooser when a newer choice starts", async () => {
     (button) => button.getAttribute("aria-label") === m.workbench_choose_item(),
   )!;
   await act(async () => choose.click());
-  await chooserOpened.promise;
+  await arrived.promise;
+  const [chooser] = opened;
+  expect(closed).toEqual([]);
+  arrived = Promise.withResolvers<void>();
   const search = [...view.contentEl.querySelectorAll("button")].find((button) =>
     button.textContent?.includes(m.workbench_search_zotero()),
   )!;
   await act(async () => search.click());
-  await searchDismissed.promise;
-  await chooserClosed.promise;
+  await arrived.promise;
+  expect(opened).toHaveLength(2);
+  expect(closed).toEqual([chooser]);
 });

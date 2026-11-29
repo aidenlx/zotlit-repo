@@ -5,7 +5,6 @@ import { Effect } from "effect";
 import type { NoteTemplateContext } from "@zotlit/db";
 import { serializeTemplateData } from "@zotlit/db/template-data";
 import {
-  readTemplateData,
   withSelectedNote,
   withSettings,
 } from "@zotlit/notes/desktop/template/data.ts";
@@ -36,6 +35,7 @@ import type {
   ProfileCheckBranch,
 } from "./check.ts";
 import { sourceRevision } from "./inspect.ts";
+import { TemplateDataRead } from "./template-data.ts";
 
 import {
   checkDiagnostic,
@@ -47,8 +47,13 @@ export const INVALID_PROFILE_ID = "INVALID_PROFILE_ID";
 
 export const PROFILE_ID_MISMATCH = "PROFILE_ID_MISMATCH";
 
-const loadRoot = (key: string, root: "note" | "filename" | "annotation") =>
-  readTemplateData(key, root).pipe(Effect.mapError(({ cause }) => cause));
+const loadRoot = Effect.fnUntraced(function* (
+  key: string,
+  root: "note" | "filename" | "annotation",
+) {
+  const read = yield* TemplateDataRead;
+  return yield* read(key, root).pipe(Effect.mapError(({ cause }) => cause));
+});
 
 const threw = (cause: unknown) => new CheckSourceThrew({ cause });
 

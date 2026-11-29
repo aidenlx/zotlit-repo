@@ -1,7 +1,10 @@
 import type { WorkbenchHostDeps } from "#__fixtures__/view.ts";
 import type { DefaultProfileTarget } from "#desktop/view/customize.ts";
+import type { WorkbenchModel } from "#obsidian/workbench-ui/index.tsx";
 // @vitest-environment happy-dom
 import { Effect } from "effect";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type {
   App,
   Command,
@@ -40,6 +43,7 @@ import {
   makeWorkbenchHost,
   workbenchActionContext,
 } from "#__fixtures__/view.ts";
+import { INITIAL_PANELS } from "#obsidian/workbench-ui/index.tsx";
 
 type RegistrationHostDeps = WorkbenchHostDeps & {
   profile: Profile["Service"];
@@ -62,7 +66,6 @@ type LaunchServices = {
 
 import type { WorkbenchActionServices } from "#desktop/editor/actions.ts";
 
-import { findWorkbenchLayout, openWorkbenchLayout } from "./layout.ts";
 import { openTemplateWorkbench } from "./open.ts";
 import {
   registerTemplateWorkbenchView,
@@ -73,13 +76,39 @@ import {
   TemplateWorkbenchView,
 } from "./view.tsx";
 
-vi.mock("./layout.ts", () => ({
-  setLeafState: (leaf: WorkspaceLeaf, state: ViewState) =>
-    Effect.tryPromise(() => leaf.setViewState(state)),
-  WORKBENCH_WINDOW: { width: 1440, height: 900 },
-  openWorkbenchLayout: vi.fn(() => Effect.void),
-  findWorkbenchLayout: vi.fn(() => Effect.succeed(null)),
-}));
+function workbenchView(
+  leaf: WorkspaceLeaf,
+  members: {
+    file?: TFile | null;
+    isDefaultProfile?: boolean;
+    isDefaultDraft?: boolean;
+    chooseItem?: () => void;
+  } = {},
+): TemplateWorkbenchView {
+  const view = Object.create(
+    TemplateWorkbenchView.prototype,
+  ) as TemplateWorkbenchView;
+  const workbench: Pick<WorkbenchModel, "panels"> = {
+    panels: Atom.make(INITIAL_PANELS),
+  };
+  const { file = null, isDefaultProfile = false, ...rest } = members;
+  Object.defineProperties(view, {
+    leaf: { value: leaf },
+    file: { value: file },
+    isDefaultProfile: { value: isDefaultProfile },
+    registry: { value: AtomRegistry.make() },
+    workbench: { value: workbench },
+    onResize: { value: () => {} },
+    ...Object.fromEntries(
+      Object.entries(rest).map(([name, value]) => [name, { value }]),
+    ),
+  });
+  Object.assign(leaf, { view });
+  return view;
+}
+
+const previewShown = (view: TemplateWorkbenchView) =>
+  view.registry.get(view.workbench.panels).preview.shown;
 
 const setOriginatingNote = vi.fn<
   (file: TFile | null) => Effect.Effect<string | null>
@@ -93,9 +122,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   resetMockPlatform();
-  vi.mocked(findWorkbenchLayout)
-    .mockReset()
-    .mockReturnValue(Effect.succeed(null));
 });
 
 function appContext(
@@ -119,6 +145,10 @@ function appContext(
       createLeafBySplit: (leaf) =>
         Effect.sync(() => app.workspace.createLeafBySplit(leaf)),
       rootSplit: Effect.sync(() => app.workspace.rootSplit),
+      setActiveLeaf: (leaf, options) =>
+        Effect.sync(() => app.workspace.setActiveLeaf(leaf, options)),
+      moveLeafToPopout: (leaf, size) =>
+        Effect.sync(() => void app.workspace.moveLeafToPopout(leaf, { size })),
     },
   });
 }
@@ -175,6 +205,7 @@ function setup() {
   );
   const getLeaf = vi.fn(() => leaf);
   const openPopoutLeaf = vi.fn(() => leaf);
+  const setActiveLeaf = vi.fn();
   const workspace = stubService<App["workspace"]>("Workspace", {
     activeLeaf: null,
     rootSplit: stubService<App["workspace"]["rootSplit"]>("WorkspaceRoot", {}),
@@ -184,6 +215,8 @@ function setup() {
     getLeaf,
     openPopoutLeaf,
     revealLeaf: vi.fn(),
+    setActiveLeaf,
+    moveLeafToPopout: vi.fn(),
     on: workspaceOn,
     onLayoutReady: vi.fn(),
   });
@@ -240,6 +273,7 @@ function setup() {
     workspace,
     getLeaf,
     openPopoutLeaf,
+    setActiveLeaf,
     file,
     leaf,
     plugin,
@@ -302,28 +336,29 @@ describe("Template Workbench entry points", () => {
   );
 
   it("shows the Preview of every document it opens, through the window layout", async () => {
-    const { app, file, leaf } = setup();
-    const view = Object.create(
-      TemplateWorkbenchView.prototype,
-    ) as TemplateWorkbenchView;
-    Object.assign(leaf, { view });
+    const { app, file, leaf, setActiveLeaf } = setup();
+    const view = workbenchView(leaf);
+    expect(previewShown(view)).toBe(false);
     await launch(app, openTemplateWorkbench(file));
-    expect(openWorkbenchLayout).toHaveBeenCalledWith(view);
+    expect(previewShown(view)).toBe(true);
+    expect(setActiveLeaf).toHaveBeenCalledExactlyOnceWith(leaf, {
+      focus: true,
+    });
   });
 
   it("reveals the window that already holds the document instead of opening another", async () => {
-    const { app, file, leaf, openPopoutLeaf, getLeaf } = setup();
-    const view = Object.assign(Object.create(TemplateWorkbenchView.prototype), {
-      file,
-      leaf,
-    }) as TemplateWorkbenchView;
-    Object.assign(leaf, { view });
-    vi.mocked(findWorkbenchLayout).mockReturnValue(Effect.succeed(view));
+    const { app, file, leaf, openPopoutLeaf, getLeaf, setActiveLeaf } = setup();
+    const view = workbenchView(leaf, { file });
+    vi.spyOn(app.workspace, "getLeavesOfType").mockReturnValue([leaf]);
     await launch(app, openTemplateWorkbench(file));
     await launch(app, openTemplateWorkbench(file));
     expect(openPopoutLeaf).not.toHaveBeenCalled();
     expect(getLeaf).not.toHaveBeenCalled();
-    expect(openWorkbenchLayout).toHaveBeenLastCalledWith(view);
+    expect(previewShown(view)).toBe(true);
+    expect(setActiveLeaf.mock.calls).toEqual([
+      [leaf, { focus: true }],
+      [leaf, { focus: true }],
+    ]);
   });
 
   it.each(["replace", "tab", "split"] as const)(
@@ -377,6 +412,7 @@ describe("Template Workbench entry points", () => {
         file,
         leaf: compactLeaf,
         setViewState: compactSetState,
+        setActiveLeaf,
       } = setup();
       if (kind === "default") file.path = "templates/zotlit-profile.default.md";
       if (kind !== "named") {
@@ -393,11 +429,13 @@ Annotation`);
       }
       const chooseCompactItem = vi.fn();
       const chooseWorkbenchItem = vi.fn();
-      const compact = Object.assign(
-        Object.create(TemplateWorkbenchView.prototype),
-        { file, leaf: compactLeaf, chooseItem: chooseCompactItem },
-      ) as TemplateWorkbenchView;
-      Object.assign(compactLeaf, { view: compact });
+      Object.assign(compactLeaf, {
+        getContainer: () => app.workspace.rootSplit,
+      });
+      const compact = workbenchView(compactLeaf, {
+        file,
+        chooseItem: chooseCompactItem,
+      });
       const workbenchSetState = vi.fn(async () => {});
       const workbenchContainer = stubService<App["workspace"]["rootSplit"]>(
         "WorkspaceContainer",
@@ -407,18 +445,14 @@ Annotation`);
         setViewState: workbenchSetState,
         getContainer: () => workbenchContainer,
       });
-      const workbench = Object.assign(
-        Object.create(TemplateWorkbenchView.prototype),
-        { file, leaf: workbenchLeaf, chooseItem: chooseWorkbenchItem },
-      ) as TemplateWorkbenchView;
-      Object.assign(workbenchLeaf, { view: workbench });
+      const workbench = workbenchView(workbenchLeaf, {
+        file,
+        chooseItem: chooseWorkbenchItem,
+      });
       vi.spyOn(app.workspace, "getLeavesOfType").mockReturnValue([
         compactLeaf,
         workbenchLeaf,
       ]);
-      vi.mocked(findWorkbenchLayout).mockReturnValueOnce(
-        Effect.succeed(workbench),
-      );
       await launch(
         app,
         openTemplateWorkbench(file, {
@@ -427,10 +461,6 @@ Annotation`);
           originatingNote: file,
         }),
       );
-      expect(findWorkbenchLayout).toHaveBeenCalledWith({
-        file: file.path,
-        defaultProfile: false,
-      });
       expect(workbenchSetState).toHaveBeenCalledWith({
         type: TEMPLATE_WORKBENCH_VIEW_TYPE,
         state: { file: file.path, itemIndexedKey: "MAIN2345" },
@@ -438,7 +468,11 @@ Annotation`);
       });
       expect(compactSetState).not.toHaveBeenCalled();
       expect(openPopoutLeaf).not.toHaveBeenCalled();
-      expect(openWorkbenchLayout).toHaveBeenLastCalledWith(workbench);
+      expect(previewShown(workbench)).toBe(true);
+      expect(previewShown(compact)).toBe(false);
+      expect(setActiveLeaf).toHaveBeenCalledExactlyOnceWith(workbenchLeaf, {
+        focus: true,
+      });
       expect(setOriginatingNote).toHaveBeenLastCalledWith(file);
       expect(chooseWorkbenchItem).not.toHaveBeenCalled();
       expect(chooseCompactItem).not.toHaveBeenCalled();
@@ -447,12 +481,8 @@ Annotation`);
 
   it("applies two quick Customize launches into one workbench in the order they came", async () => {
     const { app, file, leaf } = setup();
-    const workbench = Object.assign(
-      Object.create(TemplateWorkbenchView.prototype),
-      { file, leaf },
-    ) as TemplateWorkbenchView;
-    Object.assign(leaf, { view: workbench });
-    vi.mocked(findWorkbenchLayout).mockReturnValue(Effect.succeed(workbench));
+    workbenchView(leaf, { file });
+    vi.spyOn(app.workspace, "getLeavesOfType").mockReturnValue([leaf]);
     const firstApplied = Promise.withResolvers<void>();
     const firstEntered = Promise.withResolvers<void>();
     const applied: unknown[] = [];
@@ -503,17 +533,14 @@ Annotation`);
   });
 
   it("binds an existing built-in Default workbench to the custom file before applying its launch Item", async () => {
-    const { app, file, leaf, setViewState } = setup();
+    const { app, file, leaf, setViewState, setActiveLeaf } = setup();
     file.path = "templates/zotlit-profile.default.md";
     const chooseItem = vi.fn();
-    const workbench = Object.assign(
-      Object.create(TemplateWorkbenchView.prototype),
-      { file: null, leaf, chooseItem },
-    ) as TemplateWorkbenchView;
-    Object.assign(leaf, { view: workbench });
-    vi.mocked(findWorkbenchLayout).mockReturnValueOnce(
-      Effect.succeed(workbench),
-    );
+    const workbench = workbenchView(leaf, {
+      isDefaultProfile: true,
+      chooseItem,
+    });
+    vi.spyOn(app.workspace, "getLeavesOfType").mockReturnValue([leaf]);
     vi.spyOn(app.vault, "getFileByPath").mockReturnValue(file);
     await launch(
       app,
@@ -522,10 +549,6 @@ Annotation`);
         { customize: true, itemIndexedKey: "MAIN2345" },
       ),
     );
-    expect(findWorkbenchLayout).toHaveBeenCalledWith({
-      file: file.path,
-      defaultProfile: true,
-    });
     expect(setViewState).toHaveBeenCalledWith({
       type: TEMPLATE_WORKBENCH_VIEW_TYPE,
       state: {
@@ -535,7 +558,10 @@ Annotation`);
       },
       active: true,
     });
-    expect(openWorkbenchLayout).toHaveBeenLastCalledWith(workbench);
+    expect(previewShown(workbench)).toBe(true);
+    expect(setActiveLeaf).toHaveBeenCalledExactlyOnceWith(leaf, {
+      focus: true,
+    });
     expect(chooseItem).not.toHaveBeenCalled();
   });
 
@@ -705,7 +731,16 @@ Annotation`);
   });
   it("reveals the active editor's Workbench window from Open template workbench", async () => {
     setMockPlatform({ isDesktopApp: true });
-    const { app, file, leaf, deps, plugin, commands, openPopoutLeaf } = setup();
+    const {
+      app,
+      file,
+      leaf,
+      deps,
+      plugin,
+      commands,
+      openPopoutLeaf,
+      setActiveLeaf,
+    } = setup();
     register(plugin, deps);
     const command = commands.find(
       (entry) => entry.id === "open-template-workbench",
@@ -713,51 +748,49 @@ Annotation`);
     expect(command.name).toBe(m.template_workbench_open_layout());
     Object.assign(app.workspace, { getActiveFile: () => null });
     expect(command.checkCallback!(true)).toBe(false);
-    const editor = Object.assign(
-      Object.create(TemplateWorkbenchView.prototype),
-      { file, leaf },
-    ) as TemplateWorkbenchView;
-    Object.assign(leaf, { view: editor });
+    const editor = workbenchView(leaf, { file });
     Object.assign(app.workspace, {
       getActiveFile: () => file,
       getActiveViewOfType: () => editor,
+      getLeavesOfType: () => [leaf],
     });
-    vi.mocked(findWorkbenchLayout).mockReturnValue(Effect.succeed(editor));
     const laidOut = Promise.withResolvers<void>();
-    vi.mocked(openWorkbenchLayout).mockImplementationOnce(() =>
-      Effect.sync(laidOut.resolve),
-    );
+    setActiveLeaf.mockImplementation(() => laidOut.resolve());
     expect(command.checkCallback!(true)).toBe(true);
     command.checkCallback!(false);
     await laidOut.promise;
-    expect(openWorkbenchLayout).toHaveBeenCalledWith(editor);
+    expect(previewShown(editor)).toBe(true);
+    expect(setActiveLeaf).toHaveBeenCalledExactlyOnceWith(leaf, {
+      focus: true,
+    });
     expect(openPopoutLeaf).not.toHaveBeenCalled();
   });
   it("opens the built-in Default draft's own window from Open template workbench", async () => {
     setMockPlatform({ isDesktopApp: true });
-    const { app, leaf, deps, plugin, commands } = setup();
+    const { app, leaf, deps, plugin, commands, openPopoutLeaf, setActiveLeaf } =
+      setup();
     register(plugin, deps);
-    const draft = Object.create(TemplateWorkbenchView.prototype, {
-      file: { value: null },
-      leaf: { value: leaf },
-      isDefaultDraft: { value: true },
-    }) as TemplateWorkbenchView;
-    Object.assign(leaf, { view: draft });
+    const draft = workbenchView(leaf, {
+      isDefaultProfile: true,
+      isDefaultDraft: true,
+    });
     Object.assign(app.workspace, {
       getActiveFile: () => null,
       getActiveViewOfType: () => draft,
+      getLeavesOfType: () => [leaf],
     });
-    vi.mocked(findWorkbenchLayout).mockReturnValue(Effect.succeed(draft));
     const laidOut = Promise.withResolvers<void>();
-    vi.mocked(openWorkbenchLayout).mockImplementationOnce(() =>
-      Effect.sync(laidOut.resolve),
-    );
+    setActiveLeaf.mockImplementation(() => laidOut.resolve());
     const command = commands.find(
       (entry) => entry.id === "open-template-workbench",
     )!;
     expect(command.checkCallback!(false)).toBe(true);
     await laidOut.promise;
-    expect(openWorkbenchLayout).toHaveBeenCalledWith(draft);
+    expect(previewShown(draft)).toBe(true);
+    expect(setActiveLeaf).toHaveBeenCalledExactlyOnceWith(leaf, {
+      focus: true,
+    });
+    expect(openPopoutLeaf).not.toHaveBeenCalled();
   });
   it.each(["command", "file menu"])(
     "opens a Markdown view's Profile from the %s in a Workbench window, leaving the Markdown view in place",

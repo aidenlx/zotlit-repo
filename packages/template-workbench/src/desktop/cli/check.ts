@@ -7,7 +7,6 @@ import { isAbsolute } from "node:path";
 import type { CliData, CliFlag } from "obsidian";
 
 import { renderDiagnostic } from "@zotlit/item-query";
-import { readTemplateData } from "@zotlit/notes/desktop/template/data.ts";
 import type { TemplateDataServices } from "@zotlit/notes/desktop/template/data.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import {
@@ -51,6 +50,7 @@ import type {
   SourceVersion,
 } from "./inspect.ts";
 import { createInspectHandler, sourceRevision } from "./inspect.ts";
+import { TemplateDataRead } from "./template-data.ts";
 
 import {
   choices,
@@ -692,7 +692,7 @@ export function createCheckHandler(
       }
       if (mode === "update") {
         const refused = yield* Effect.gen(function* () {
-          const parent = yield* readTemplateData(
+          const parent = yield* (yield* TemplateDataRead)(
             sourceContext.itemKey,
             "filename",
           );

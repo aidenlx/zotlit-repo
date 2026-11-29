@@ -16,7 +16,7 @@ import { describe, expect, vi } from "vitest";
 import { stringify as stringifyYaml } from "yaml";
 
 import { getLibraries } from "@zotlit/db";
-import type { Item, NoteTemplateContext } from "@zotlit/db";
+import type { Item } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
@@ -47,24 +47,6 @@ import type { ZoteroReadsEvents } from "@zotlit/zotero-reads/client/service.ts";
 import { listCollectionChoices } from "@zotlit/zotero-reads/worker/membership.ts";
 import type { ItemFields } from "@zotlit/zotero-types";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
-
-vi.mock("@zotlit/db", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@zotlit/db")>();
-  return {
-    ...actual,
-    buildNoteContextFromSource: vi.fn(
-      ({ item }: { item: Item }): NoteTemplateContext =>
-        ({
-          indexedKey: item.indexedKey,
-          citationKey: item.key.toLowerCase(),
-          title: item.key,
-          notePath: "",
-          noteLink: () => "",
-          relatedItems: [],
-        }) as unknown as NoteTemplateContext,
-    ),
-  };
-});
 
 const books = "Bk3Qn7XvT2Lp" as ProfileId;
 const papers = "Rz9Wm4YfH6Kd" as ProfileId;

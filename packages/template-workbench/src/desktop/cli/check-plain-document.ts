@@ -7,7 +7,6 @@ import { serializeTemplateData } from "@zotlit/db/template-data";
 import { plainTemplateError } from "@zotlit/notes/core/template/errors.ts";
 import {
   readCitationData,
-  readTemplateData,
   withSettings,
 } from "@zotlit/notes/desktop/template/data.ts";
 import {
@@ -29,6 +28,7 @@ import type {
 import type { InspectDiagnosticCode } from "./inspect-contract.ts";
 import { INSPECT_DIAGNOSTICS } from "./inspect-contract.ts";
 import { createInspectHandler, sourceRevision } from "./inspect.ts";
+import { TemplateDataRead } from "./template-data.ts";
 
 import { isCitationExampleId } from "#core/render/index.ts";
 import { checkDiagnostic } from "#obsidian/cli/check-profile.ts";
@@ -197,7 +197,7 @@ export const checkPlainDocument = Effect.fn(
               : { key: params.key as string },
             params.variant ?? "main",
           )
-        : readTemplateData(
+        : (yield* TemplateDataRead)(
             params.key as string,
             root as "note" | "annotation",
           ).pipe(withSettings(profile.settings))

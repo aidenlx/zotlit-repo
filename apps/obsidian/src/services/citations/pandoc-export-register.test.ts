@@ -7,15 +7,31 @@ import {
   FileSystem,
   ManagedRuntime,
 } from "effect";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { App, Command, Plugin } from "obsidian";
 import { TFile } from "obsidian";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { nodeFileSystem } from "@zotlit/citations/__fixtures__/pandoc/file-effects.ts";
-import type { InstalledCslStyle } from "@zotlit/citations/core/pandoc/csl-style.ts";
+import { scanNote } from "@zotlit/citations/core/citation-index/scan-note.ts";
 import {
   exportWithCitations,
   registerPandocExport,
@@ -26,7 +42,11 @@ import type {
 } from "@zotlit/citations/desktop/pandoc-export/register.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
-import type { CitationEngine } from "@zotlit/citations/obsidian/pandoc/engine.ts";
+import type {
+  CitationEngine,
+  PreparedDocument,
+  RenderRequest,
+} from "@zotlit/citations/obsidian/pandoc/engine.ts";
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
@@ -65,53 +85,8 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { defaults } from "#obsidian/settings/schema.ts";
 
-const zotero = vi.hoisted(() => ({ styles: [] as InstalledCslStyle[] }));
-const exportRun = vi.hoisted(() => ({
-  unload: false,
-}));
-
-vi.mock(
-  "@zotlit/citations/desktop/pandoc/styles.ts",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("@zotlit/citations/desktop/pandoc/styles.ts")
-      >();
-    return {
-      ...actual,
-      resolveInstalledStyle: (
-        ...args: Parameters<typeof actual.resolveInstalledStyle>
-      ) => {
-        const listed = zotero.styles.find(({ id }) => id === args[1].styleId);
-        return listed
-          ? Effect.succeed({
-              kind: "installed" as const,
-              styleId: listed.id,
-              title: listed.title,
-              parentId: undefined,
-              xml: "<style/>",
-            })
-          : actual.resolveInstalledStyle(...args);
-      },
-    };
-  },
-);
-vi.mock(
-  "@zotlit/citations/desktop/pandoc/export.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/citations/desktop/pandoc/export.ts")
-    >()),
-    exportCitedDocument: () =>
-      exportRun.unload
-        ? Effect.interrupt
-        : Effect.succeed({ output: new Uint8Array() }),
-  }),
-);
-vi.mock("@zotlit/citations/desktop/pandoc/installed-styles.ts", () => ({
-  listInstalledStylesOrNone: () => Effect.succeed(zotero.styles),
-}));
-const DATA_DIR = "/zotero";
+const exportRun = { unload: false };
+let dataDir: string;
 const BASE_PATH = "/vault";
 const NOTE_STYLE = {
   id: "http://www.zotero.org/styles/note-numbered",
@@ -121,6 +96,17 @@ const VAULT_STYLE = {
   id: "http://www.zotero.org/styles/vault-prose",
   title: "Vault prose",
 };
+const styleXml = ({ id, title }: { id: string; title: string }) =>
+  `<?xml version="1.0" encoding="utf-8"?>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
+  <info>
+    <title>${title}</title>
+    <id>${id}</id>
+    <updated>2020-01-01T00:00:00+00:00</updated>
+  </info>
+  <citation><layout><text variable="citation-number"/></layout></citation>
+  <bibliography><layout><text variable="title"/></layout></bibliography>
+</style>`;
 const MISSING_STYLE_ID = "http://www.zotero.org/styles/missing-profile-style";
 const PROFILE_ID = "Aa1Bb2Cc3Dd4" as ProfileId;
 
@@ -148,6 +134,11 @@ function openVault({
   const file = markdownFile("draft.md");
   const frontmatter = note ?? {};
   const getEngine = vi.fn(() => Promise.resolve({}));
+  const rendered: RenderRequest[] = [];
+  const prepared: PreparedDocument = {
+    citedIds: [],
+    withCitedIds: () => prepared,
+  };
   let command: Command | undefined;
   const {
     ["citation.references-style"]: referencesStyle,
@@ -200,7 +191,7 @@ function openVault({
     stubService<ZoteroPref["Service"]>("ZoteroPref", {
       current: Effect.succeed(
         stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-          dataDir: DATA_DIR,
+          dataDir,
           httpPort: 23119,
         }),
       ),
@@ -236,6 +227,7 @@ function openVault({
       MetadataCache,
       stubService<MetadataCache["Service"]>("MetadataCache", {
         fileCache: () => Effect.succeed({ frontmatter }),
+        firstLinkpathDest: () => Effect.succeed(null),
       }),
     ),
     Context.add(
@@ -261,6 +253,11 @@ function openVault({
         ).pipe(
           Effect.map(() =>
             stubService<CitationEngine>("CitationEngine", {
+              prepareDocument: async () => prepared,
+              renderPrepared: async (request) => {
+                rendered.push(request);
+                return new Uint8Array();
+              },
               [Symbol.asyncDispose]: async () => {},
             }),
           ),
@@ -269,7 +266,12 @@ function openVault({
     ),
     Context.add(
       CitationParse,
-      stubService<CitationParse["Service"]>("CitationParse", {}),
+      stubService<CitationParse["Service"]>("CitationParse", {
+        parse: ({ path, generation, text }) =>
+          exportRun.unload
+            ? Effect.interrupt
+            : Effect.succeed({ path, generation, record: scanNote(text) }),
+      }),
     ),
     Context.add(
       PluginHost,
@@ -327,6 +329,7 @@ function openVault({
     close: () => runtime.dispose(),
     notices: notifier.notices,
     converted: () => getEngine.mock.calls.length > 0,
+    rendered,
     offered: () => palette.checkCallback?.(true) === true,
     export: runExport,
     openDialog: () => dialog(runExport()),
@@ -409,9 +412,19 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+beforeAll(async () => {
+  dataDir = await mkdtemp(join(tmpdir(), "zotlit-export-styles-"));
+  await mkdir(join(dataDir, "styles"));
+  await Promise.all(
+    [NOTE_STYLE, VAULT_STYLE].map((style, index) =>
+      writeFile(join(dataDir, "styles", `${index}.csl`), styleXml(style)),
+    ),
+  );
+});
+afterAll(() => rm(dataDir, { recursive: true, force: true }));
+
 beforeEach(() => {
   Modal.instances.length = 0;
-  zotero.styles = [NOTE_STYLE, VAULT_STYLE];
   exportRun.unload = false;
 });
 
@@ -624,6 +637,9 @@ describe("the Export note with citations command", () => {
       destination: join(basePath, "draft.docx"),
       styleTitle: VAULT_STYLE.title,
     });
+    expect(
+      vault.rendered.map(({ format, styleXml }) => [format, styleXml]),
+    ).toEqual([["docx", styleXml(VAULT_STYLE)]]);
     expect(await readFile(join(basePath, "draft.docx"))).toHaveLength(0);
   });
 

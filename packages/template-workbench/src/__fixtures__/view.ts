@@ -162,6 +162,7 @@ export function makeWorkbenchHost<Unread = never>(
   options: {
     metadata?: Stream.Stream<MetadataEvent>;
     unread?: Layer.Layer<Unread>;
+    workspace?: Partial<Workspace["Service"]>;
   } = {},
 ) {
   const deps = stubService<WorkbenchHostDeps>("WorkbenchHostDeps", {
@@ -421,6 +422,10 @@ export function makeWorkbenchHost<Unread = never>(
         loadedTextView: (file, exclude) =>
           Effect.sync(() => loadedTextFileView(deps.app!, file, exclude)),
         getLeaf: (pane) => Effect.sync(() => deps.app!.workspace.getLeaf(pane)),
+        rootSplit: Effect.sync(() => deps.app!.workspace.rootSplit),
+        leavesOfType: (type) =>
+          Effect.sync(() => deps.app!.workspace.getLeavesOfType(type)),
+        ...options.workspace,
       }),
     ),
   );
