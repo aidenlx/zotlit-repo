@@ -110,6 +110,10 @@ export function classifyReply(
       return serverID !== null && answered !== serverID
         ? invalid(`server id ${answered ?? "absent"}`)
         : null;
+    case 400:
+      return body === "itemType property not provided"
+        ? { kind: "not-found" }
+        : invalid(`400 ${body}`);
     case 401:
       return { kind: "unauthorized" };
     case 403:

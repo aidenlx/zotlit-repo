@@ -328,6 +328,13 @@ export function notFound(): Response {
   });
 }
 
+export function patchedItemGone(): Response {
+  return new Response("itemType property not provided", {
+    status: 400,
+    headers: { ...API_HEADERS, "Content-Type": "text/plain" },
+  });
+}
+
 export function serverChanged(serverID = "Zzzz11119999"): Response {
   return new Response("Zotero-Server-ID does not match this server", {
     status: 412,

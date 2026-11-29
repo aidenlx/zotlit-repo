@@ -6,6 +6,7 @@ import {
   createAccepted,
   createRefused,
   notFound,
+  patchedItemGone,
   serverChanged,
   staleVersion,
   staleVersionPatch,
@@ -156,4 +157,8 @@ it("classifies each 412 by its body: a server, a spent token, a moved object", a
 
 it("classifies a 404 as the object being gone, not as an unreadable answer", async () => {
   expect(await classify(notFound())).toEqual({ kind: "not-found" });
+});
+
+it("classifies the 400 of a PATCH to an item Zotero erased as the object being gone", async () => {
+  expect(await classify(patchedItemGone())).toEqual({ kind: "not-found" });
 });
