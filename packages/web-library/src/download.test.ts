@@ -1138,7 +1138,7 @@ describe("downloadReplica", () => {
             );
             yield* Effect.promise(() =>
               harness.api.until(() => batches().length >= before + 4),
-            ).pipe(Effect.timeoutOption("2 seconds"), TestClock.withLive);
+            );
             return sentAt
               .slice(before, before + 4)
               .map((at) => (at - refusedAt) / 1000);
