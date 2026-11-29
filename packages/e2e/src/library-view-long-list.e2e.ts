@@ -1996,8 +1996,13 @@ describe.skipIf(!reachable)("Library View long lists", () => {
         const box =
           view.contentEl.querySelector<HTMLElement>(".zt-table-scroller");
         if (!box || keys.length <= 100) return [];
+        const from = box.scrollTop;
         box.scrollTop = box.scrollHeight / 2;
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        if (box.scrollTop !== from)
+          await new Promise((resolve) =>
+            box.addEventListener("scroll", resolve, { once: true }),
+          );
+        await new Promise((resolve) => requestAnimationFrame(resolve));
         const under =
           box.getBoundingClientRect().top +
           box.querySelector("thead")!.offsetHeight;

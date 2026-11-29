@@ -1585,7 +1585,6 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await waitFor(async () =>
           (await marks()).some((key) => !before.has(key)),
         );
-        await new Promise((resolve) => setTimeout(resolve, 5000));
         await obRun(vaultId!, async ({ page: pageHelpers }) => {
           await pageHelpers
             .trusted(window)
@@ -1598,17 +1597,22 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           });
         });
         expect(
-          await obRun(vaultId!, async ({ app }) => {
-            await new Promise((resolve) => setTimeout(resolve, 500));
-            return {
+          await obRunUntil(
+            vaultId!,
+            ({ app }) => ({
               shown:
                 document
                   .querySelector<HTMLElement>(".zt-pdf-mark-popup")
                   ?.checkVisibility() ?? false,
               tab:
                 app.workspace.getMostRecentLeaf()?.view.getViewType() ?? null,
-            };
-          }),
+            }),
+            undefined,
+            {
+              what: "the new tab with the Mark Popup hidden",
+              ready: (value) => value.tab === "empty" && !value.shown,
+            },
+          ),
         ).toEqual({ shown: false, tab: "empty" });
         await obRun(
           vaultId!,

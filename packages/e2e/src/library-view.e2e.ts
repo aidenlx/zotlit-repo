@@ -2627,7 +2627,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await view.searched;
         await view.query.settled;
         await view.tree.settled;
-        await new Promise((r) => setTimeout(r, 200));
+        await view.card.settled;
+        await view.welcome.decided;
+        await view.welcome.settled;
         const el = view.contentEl;
         const row = el.querySelector<HTMLElement>(
           "[data-query-item-row][data-selected]",
@@ -2736,7 +2738,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await view.searched;
         await view.query.settled;
         await view.tree.settled;
-        await new Promise((r) => setTimeout(r, 200));
+        await view.card.settled;
+        await view.welcome.decided;
+        await view.welcome.settled;
         const el = view.contentEl;
         const row = el.querySelector<HTMLElement>(
           "[data-query-item-row][data-selected]",
@@ -2778,7 +2782,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         tries: 120,
         ready: (value) =>
           value !== null &&
-          ((kept) => kept.selected === last && kept.banner)(value),
+          ((kept) =>
+            kept.selected === last &&
+            kept.banner &&
+            kept.pressed === "true" &&
+            kept.card !== null)(value),
       },
     );
     expect(before).toMatchObject({
@@ -2802,7 +2810,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await view.searched;
         await view.query.settled;
         await view.tree.settled;
-        await new Promise((r) => setTimeout(r, 200));
+        await view.card.settled;
+        await view.welcome.decided;
+        await view.welcome.settled;
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const empty = card?.querySelector<HTMLElement>(
@@ -2841,9 +2851,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ready: (value) =>
           value !== null &&
           ((kept) =>
-            kept.phase === "ready" && kept.counts !== null && kept.rows > 0)(
-            value,
-          ),
+            kept.phase === "ready" &&
+            kept.counts !== null &&
+            kept.rows > 0 &&
+            kept.shown &&
+            kept.banner &&
+            kept.pressed === "true")(value),
       },
     );
     expect(after).toMatchObject({
@@ -2876,7 +2889,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await view.searched;
         await view.query.settled;
         await view.tree.settled;
-        await new Promise((r) => setTimeout(r, 200));
+        await view.card.settled;
+        await view.welcome.decided;
+        await view.welcome.settled;
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const empty = card?.querySelector<HTMLElement>(
@@ -2915,9 +2930,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ready: (value) =>
           value !== null &&
           ((kept) =>
-            kept.phase === "ready" && kept.counts !== null && kept.rows > 0)(
-            value,
-          ),
+            kept.phase === "ready" &&
+            kept.counts !== null &&
+            kept.rows > 0 &&
+            kept.shown &&
+            kept.banner &&
+            kept.pressed === "true")(value),
       },
     );
     expect(narrow).toMatchObject({
@@ -3021,7 +3039,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await view.searched;
         await view.query.settled;
         await view.tree.settled;
-        await new Promise((r) => setTimeout(r, 200));
+        await view.card.settled;
+        await view.welcome.decided;
+        await view.welcome.settled;
         const el = view.contentEl;
         const row = el.querySelector<HTMLElement>(
           "[data-query-item-row][data-selected]",

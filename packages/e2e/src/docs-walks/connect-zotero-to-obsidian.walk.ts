@@ -612,7 +612,7 @@ describe.skipIf(!reachable)(
                 await pointer.point(button);
               }
               page.press(button, label);
-              await new Promise((r) => setTimeout(r, 400));
+              await page.until("the install link", () => opened !== "", 5000);
             } finally {
               window.open = open;
             }

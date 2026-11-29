@@ -184,7 +184,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
     });
     const size = await obRun(
       walk.vaultId,
-      async (_, size) => {
+      async ({ page }, size) => {
         const win = (
           require("@electron/remote") as {
             getCurrentWindow(): {
@@ -193,7 +193,13 @@ describe.skipIf(!reachable)("Landing page clips", () => {
           }
         ).getCurrentWindow();
         win.setContentSize(size.width, size.height);
-        await new Promise((r) => setTimeout(r, 500));
+        await page.until(
+          "the window at its new size",
+          () =>
+            window.innerWidth === size.width &&
+            window.innerHeight === size.height,
+          5000,
+        );
         return {
           width: window.innerWidth,
           height: window.innerHeight,
@@ -473,7 +479,11 @@ describe.skipIf(!reachable)("Landing page clips", () => {
         )[0] as PdfLeaf;
         const reader = pdf.view.reader!;
         reader.set({ zoom: "page-width" });
-        await new Promise((r) => setTimeout(r, 300));
+        await page.until(
+          "the page width zoom",
+          () => reader.state.get().zoom === "page-width",
+          5000,
+        );
         reader.set({ zoom: reader.state.get().scale * zoom });
         const pageEl = await page.until(
           "the page",
@@ -510,7 +520,11 @@ describe.skipIf(!reachable)("Landing page clips", () => {
           reader.container.scrollTop += dy;
         }
         if (!placed) throw new Error("the sentence did not come into view");
-        await new Promise((r) => setTimeout(r, 1500));
+        await page.until(
+          "the page rendered",
+          () => reader.pageAt(pageNumber - 1)?.rendered,
+          10000,
+        );
       },
       {
         from: SENTENCE_READ.from,

@@ -153,7 +153,14 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
         } else contents.insertText(value);
         await new Promise((r) => setTimeout(r, 300));
         await page.trusted(window).key("Enter");
-        await new Promise((r) => setTimeout(r, 300));
+        await page.until(
+          "the status in the cell",
+          () =>
+            el.querySelector(
+              `[data-query-key="${key}"] [data-query-vault-cell][data-query-vault-name="${property}"]`,
+            )?.textContent === value,
+          5000,
+        );
         hold();
         if (pointer && last) {
           const notice = await page
@@ -496,7 +503,7 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             left: Math.max(0, Math.round((need + room) / 2)),
             behavior: pointer ? "smooth" : "instant",
           });
-          await new Promise((r) => setTimeout(r, pointer ? 800 : 100));
+          await new Promise((r) => setTimeout(r, pointer ? 800 : 0));
           await pointer?.look([
             column,
             ...titles,

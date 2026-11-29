@@ -1167,7 +1167,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           for (const notice of notices()) notice.click();
           await page.until("the notice to hide", () => notices().length === 0);
           const second = await open();
-          await new Promise((resolve) => setTimeout(resolve, 500));
           const secondNotices = notices().length;
           console.error = originalError;
           return {

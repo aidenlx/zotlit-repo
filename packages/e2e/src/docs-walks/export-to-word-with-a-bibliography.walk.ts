@@ -406,14 +406,20 @@ describe.skipIf(!reachable)(
       ENTRIES.forEach((entry, i) => expect(entries[i]).toContain(entry));
       const explorer = await obRun(
         walk.vaultId,
-        async ({ app }, { exported }) => {
+        async ({ app, page }, { exported }) => {
           app.workspace.leftSplit.expand();
           const ex = app.workspace.getLeavesOfType(
             "file-explorer",
           )[0] as ExplorerLeaf;
           const folder = ex.view.fileItems["Thesis"]!;
           if (folder.collapsed) folder.setCollapsed!(false);
-          await new Promise((r) => setTimeout(r, 300));
+          await page.until(
+            "the exported file in the expanded folder",
+            () =>
+              (ex.view.fileItems[exported]?.selfEl.getBoundingClientRect()
+                .height ?? 0) > 0,
+            5000,
+          );
           const row = ex.view.fileItems[exported]?.selfEl;
           return {
             showAll: (app.vault as ConfigVault).getConfig(

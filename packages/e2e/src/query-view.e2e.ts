@@ -788,7 +788,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             changes: { from: 0, to: view.state.doc.length, insert: nested },
             selection: { anchor: nested.lastIndexOf('"') },
           });
-          await new Promise((settle) => setTimeout(settle, 200));
+          await until(
+            "the hint at the new caret",
+            () => placement().anchor !== near.anchor,
+            5000,
+          );
           const far = placement();
           return {
             frames: frames.length,
@@ -1005,8 +1009,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               doc: editor.state.doc.toString(),
               caret: editor.state.selection.main.head,
             };
-            await listOf(popup, content, "ti");
-            await new Promise((r) => setTimeout(r, 200));
+            const again = await listOf(popup, content, "ti");
+            await ready(input, again.list);
             await input.key("Tab");
             await until(
               "Tab writes the entry",

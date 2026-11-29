@@ -4606,7 +4606,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ) as (WorkspaceLeaf & { view: LibraryView })[]
               )[0]!.view.contentEl,
           );
-          await new Promise((r) => setTimeout(r, 500));
+          const { welcome } = (
+            app.workspace.getLeavesOfType(
+              "zotlit-library",
+            ) as (WorkspaceLeaf & {
+              view: LibraryView;
+            })[]
+          )[0]!.view;
+          await welcome.decided;
+          await welcome.settled;
           return JSON.stringify({
             opened,
             banner: !!(
@@ -4767,7 +4775,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ) as (WorkspaceLeaf & { view: LibraryView })[]
               )[0]!.view.contentEl,
           );
-          await new Promise((r) => setTimeout(r, 500));
+          const { welcome } = (
+            app.workspace.getLeavesOfType(
+              "zotlit-library",
+            ) as (WorkspaceLeaf & {
+              view: LibraryView;
+            })[]
+          )[0]!.view;
+          await welcome.decided;
+          await welcome.settled;
           return JSON.stringify({
             banner: !!(
               app.workspace.getLeavesOfType(

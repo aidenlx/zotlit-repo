@@ -871,7 +871,15 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
               cancelable: true,
             }),
           );
-          await new Promise((r) => setTimeout(r, 1000));
+          await page.until(
+            "the pasted table",
+            () =>
+              editor
+                .getValue()
+                .split("\n")
+                .some((line) => line.startsWith("|")),
+            5000,
+          );
           await leaf.view.save();
           const heading = [
             ...leaf.view.contentEl.querySelectorAll<HTMLElement>(".cm-line"),

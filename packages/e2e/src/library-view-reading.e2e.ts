@@ -1635,7 +1635,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ),
             "More options",
           );
-          await page.menuReady();
+          await page.until("the More options menu", () =>
+            activeDocument.body.querySelector<HTMLElement>(
+              ":scope > .menu .menu-item",
+            ),
+          );
           const entry = [
             ...activeDocument.body.querySelectorAll<HTMLElement>(
               ":scope > .menu .menu-item",

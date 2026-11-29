@@ -273,6 +273,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         if (!handle) throw new Error("No drag handle on the first row");
         handle.focus();
         await page.trusted(handle.win).key("Down", ["alt"]);
+        await page.until("the rows reordered", () => states.length > 0, 5000);
         await new Promise((resolve) => setTimeout(resolve, 2000));
         observer.disconnect();
         return states;
@@ -1706,11 +1707,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const title = row("title")!;
           const where = title.getBoundingClientRect();
           const before = tops();
+          const hovered = new Promise((resolve) =>
+            title.addEventListener("mousemove", resolve, { once: true }),
+          );
           contents.sendInputEvent({
             type: "mouseMove",
             x: Math.round(where.left + 20),
             y: Math.round(where.top + where.height / 2),
           });
+          await hovered;
           await new Promise((resolve) => win.setTimeout(resolve, 300));
           const hover = {
             details: details() !== null,
@@ -1892,36 +1897,41 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const bar = await until("the bar", () =>
             el.doc.querySelector<HTMLElement>("[data-part=details-bar]"),
           );
-          await new Promise((resolve) => el.win.setTimeout(resolve, 300));
-          const list = popover()!
-            .querySelector<HTMLElement>(
-              "[data-part=explorer] > [data-part=body]",
-            )!
-            .getBoundingClientRect();
-          const header = [
-            ...popover()!.querySelectorAll<HTMLElement>(
-              "[data-part=section-heading]",
-            ),
-          ]
-            .map((heading) => heading.getBoundingClientRect())
-            .find((box) => box.top <= list.top + 1 && box.bottom > list.top);
-          const row = title()!.getBoundingClientRect();
-          const box = bar.getBoundingClientRect();
-          const snippet = bar
-            .querySelector<HTMLElement>("[data-part=snippet]")!
-            .getBoundingClientRect();
-          const actions = bar
-            .querySelector<HTMLElement>("[data-part=actions]")!
-            .getBoundingClientRect();
-          return {
-            short: el.clientHeight < 500,
-            wholeRow:
-              row.top >= (header?.bottom ?? list.top) - 0.5 &&
-              row.bottom <= list.bottom + 0.5,
-            snippetShown:
-              snippet.top >= box.top - 0.5 &&
-              snippet.bottom <= actions.top + 0.5,
+          const measure = () => {
+            const list = popover()!
+              .querySelector<HTMLElement>(
+                "[data-part=explorer] > [data-part=body]",
+              )!
+              .getBoundingClientRect();
+            const header = [
+              ...popover()!.querySelectorAll<HTMLElement>(
+                "[data-part=section-heading]",
+              ),
+            ]
+              .map((heading) => heading.getBoundingClientRect())
+              .find((box) => box.top <= list.top + 1 && box.bottom > list.top);
+            const row = title()!.getBoundingClientRect();
+            const box = bar.getBoundingClientRect();
+            const snippet = bar
+              .querySelector<HTMLElement>("[data-part=snippet]")!
+              .getBoundingClientRect();
+            const actions = bar
+              .querySelector<HTMLElement>("[data-part=actions]")!
+              .getBoundingClientRect();
+            return {
+              short: el.clientHeight < 500,
+              wholeRow:
+                row.top >= (header?.bottom ?? list.top) - 0.5 &&
+                row.bottom <= list.bottom + 0.5,
+              snippetShown:
+                snippet.top >= box.top - 0.5 &&
+                snippet.bottom <= actions.top + 0.5,
+            };
           };
+          return await until("the Title row and its snippet in view", () => {
+            const shown = measure();
+            return shown.wholeRow && shown.snippetShown && shown;
+          });
         } finally {
           webFrame.setZoomFactor(1);
         }
@@ -2582,7 +2592,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until("the editor focused", () => editor.hasFocus);
         const editorBefore = sidebar();
         await input.key("Return", [mod]);
-        await new Promise((resolve) => el.win.setTimeout(resolve, 300));
+        await until(
+          "the hotkey to toggle the sidebar from the editor",
+          () => sidebar() !== editorBefore,
+        );
         const liveInEditor = sidebar() !== editorBefore;
         if (liveInEditor) app.commands.executeCommandById(command);
         await until("the sidebar as it was", () => sidebar() === editorBefore);
@@ -2620,7 +2633,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until("the DOI's details again", () => details() !== null);
         const panelBefore = sidebar();
         await input.key("Return", [mod]);
-        await new Promise((resolve) => el.win.setTimeout(resolve, 400));
+        await until(
+          "the DOI inserted with the details closed",
+          () =>
+            editor.state.doc.toString().endsWith("{{ zt.DOI }}") &&
+            details() === null,
+        );
         const inserted = {
           field: editor.state.doc.toString().endsWith("{{ zt.DOI }}"),
           docked: dock() !== null,

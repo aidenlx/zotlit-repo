@@ -606,7 +606,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             vaultId!,
             async (
               { app, zotlit, page: pageHelpers },
-              { key }: { key: "PUPR5FG5" },
+              { key, after }: { key: "PUPR5FG5"; after: string },
             ) => {
               const { until } = pageHelpers;
               const { annotationRepository: repository, bridge } =
@@ -657,12 +657,19 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   !bridge.runSync(repository.textDraftFor("comment", key)),
                 10000,
               ).catch(() => {});
+              await until(
+                "the popup and the card show the saved comment",
+                () =>
+                  slot(roots.popup()) === `view:${after}` &&
+                  slot(roots.card()) === `view:${after}`,
+                10000,
+              ).catch(() => {});
               await new Promise((resolve) => setTimeout(resolve, 300));
               observer.disconnect();
               record();
               return shown;
             },
-            { key: historyKey },
+            { key: historyKey, after },
           );
           expect(shown.popup).toEqual(["editor", `view:${after}`]);
           expect(shown.card.at(-1)).toBe(`view:${after}`);
