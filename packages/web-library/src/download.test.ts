@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   Cause,
   Clock,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -10,6 +11,8 @@ import {
   Logger,
   Redacted,
   References,
+  Stream,
+  SubscriptionRef,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { readFileSync } from "node:fs";
@@ -17,8 +20,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
-import { setTimeout as delay } from "node:timers/promises";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import { openWasmClient } from "@zotlit/db/client/wasm";
 import { createReplica, readSyncStatus } from "@zotlit/db/replica";
@@ -90,18 +92,32 @@ const stagedAtLeast = Effect.fnUntraced(function* (
         sql`select count(*) as n from replicaSyncObjects where libraryType = 'user' and objectType = 'item'`,
       )!.n,
     );
-  for (let attempt = 0; attempt < 200 && staged() < count; attempt++)
-    yield* Effect.promise(() => delay(5));
+  const reached = Deferred.makeUnsafe<void>();
+  const check = () => {
+    if (
+      harness.progress.some(
+        (event) =>
+          event.library.type === "user" &&
+          event.phase === "items" &&
+          event.done >= count,
+      )
+    )
+      Deferred.doneUnsafe(reached, Effect.void);
+  };
+  const push = harness.progress.push.bind(harness.progress);
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      vi.spyOn(harness.progress, "push").mockImplementation((...events) => {
+        const length = push(...events);
+        check();
+        return length;
+      }),
+    ),
+    (spy) => Effect.sync(() => spy.mockRestore()),
+  );
+  check();
+  yield* Deferred.await(reached);
   expect(staged()).toBeGreaterThanOrEqual(count);
-});
-
-const secondsUntil = Effect.fnUntraced(function* (arrived: () => boolean) {
-  for (let seconds = 1; seconds <= 600; seconds++) {
-    yield* TestClock.adjust("1 second");
-    yield* Effect.promise(() => delay(2));
-    if (arrived()) return seconds;
-  }
-  throw new Error("no request arrived in 600 virtual seconds");
 });
 
 function logSignals(onMessage: (line: string) => void = () => {}) {
@@ -179,22 +195,63 @@ const stampedFetch = Effect.fnUntraced(function* () {
 });
 
 const driven = <A, E>(effect: Effect.Effect<A, E>) =>
-  Effect.gen(function* () {
-    let done = false;
-    const fiber = yield* Effect.forkChild(
-      effect.pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            done = true;
-          }),
+  Effect.scoped(
+    Effect.gen(function* () {
+      const clock = yield* Clock.Clock;
+      const sleep = clock.sleep.bind(clock);
+      const changes = yield* SubscriptionRef.make(0);
+      const bump = SubscriptionRef.update(changes, (value) => value + 1);
+      const deadlines: number[] = [];
+      yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          vi.spyOn(clock, "sleep").mockImplementation((duration) =>
+            Effect.suspend(() => {
+              const end =
+                clock.currentTimeMillisUnsafe() + Duration.toMillis(duration);
+              deadlines.push(end);
+              return Effect.andThen(bump, sleep(duration)).pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    deadlines.splice(deadlines.indexOf(end), 1);
+                  }),
+                ),
+              );
+            }),
+          ),
         ),
-      ),
-      { startImmediately: true },
-    );
-    yield* Effect.promise(() => delay(2));
-    if (!done) yield* secondsUntil(() => done);
-    return yield* Fiber.join(fiber);
-  });
+        (spy) => Effect.sync(() => spy.mockRestore()),
+      );
+      let done = false;
+      const next = () =>
+        Math.min(
+          ...deadlines.filter((end) => end > clock.currentTimeMillisUnsafe()),
+        );
+      const fiber = yield* Effect.forkChild(
+        effect.pipe(
+          Effect.ensuring(
+            Effect.andThen(
+              Effect.sync(() => {
+                done = true;
+              }),
+              bump,
+            ),
+          ),
+        ),
+        { startImmediately: true },
+      );
+      for (;;) {
+        yield* SubscriptionRef.changes(changes).pipe(
+          Stream.filter(() => done || Number.isFinite(next())),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+        if (done) return yield* Fiber.join(fiber);
+        yield* TestClock.adjust(
+          Duration.millis(next() - clock.currentTimeMillisUnsafe()),
+        );
+      }
+    }),
+  );
 
 const INTERNED: Readonly<Record<string, string>> = {
   itemID: "select itemID as id, key as name from items",
