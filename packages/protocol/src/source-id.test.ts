@@ -1,10 +1,12 @@
 import { pathToFileURL } from "node:url";
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 
 import {
   acceptedSourceIds,
   normalizeFileUri,
   sourceIdFromUris,
+  sourceMismatchResponseSchema,
 } from "./source-id.ts";
 
 describe("normalizeFileUri", () => {
@@ -101,4 +103,24 @@ describe("acceptedSourceIds", () => {
       "74b09171",
     ]);
   });
+});
+
+describe("sourceMismatchResponseSchema", () => {
+  it.each(["other-database", "online-library"] as const)(
+    "parses the reason %s",
+    (reason) => {
+      expect(v.parse(sourceMismatchResponseSchema, { reason })).toEqual({
+        reason,
+      });
+    },
+  );
+
+  it.each([null, {}, { reason: "unknown" }, { reason: 1 }])(
+    "rejects the body %j",
+    (body) => {
+      expect(v.safeParse(sourceMismatchResponseSchema, body).success).toBe(
+        false,
+      );
+    },
+  );
 });

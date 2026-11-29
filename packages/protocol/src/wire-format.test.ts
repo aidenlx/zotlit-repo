@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 
 import { noteStatusResponseSchema } from "./note-status.ts";
 import { notifyEventSchema } from "./notify.ts";
-import { SOURCE_ID_HEADER, SOURCE_MISMATCH_STATUS } from "./source-id.ts";
+import {
+  SOURCE_ID_HEADER,
+  SOURCE_MISMATCH_STATUS,
+  sourceMismatchResponseSchema,
+} from "./source-id.ts";
 import {
   batchUpdateRequestSchema,
   buildBatchProtocolUrl,
@@ -127,12 +131,19 @@ function importAllNotesUrlWireSurface(): unknown {
   };
 }
 
+function sourceMismatchBodyWireSurface(): unknown {
+  return {
+    reason: sourceMismatchResponseSchema.entries.reason.options,
+  };
+}
+
 function literatureNotesWireSurface(): unknown {
   const schema = batchUpdateRequestSchema as ObjectSchema;
   return {
     method: "PUT",
     sourceHeader: SOURCE_ID_HEADER,
     sourceMismatchStatus: SOURCE_MISMATCH_STATUS,
+    sourceMismatchBody: sourceMismatchBodyWireSurface(),
     body: Object.keys(schema.entries).sort(),
   };
 }
@@ -152,6 +163,7 @@ function zoteroNotesWireSurface(): unknown {
     method: "PUT",
     sourceHeader: SOURCE_ID_HEADER,
     sourceMismatchStatus: SOURCE_MISMATCH_STATUS,
+    sourceMismatchBody: sourceMismatchBodyWireSurface(),
     body: Object.keys(schema.entries).sort(),
   };
 }
@@ -216,6 +228,12 @@ describe("wire format", () => {
           ],
           "method": "PUT",
           "sourceHeader": "X-Zotlit-Source-Id",
+          "sourceMismatchBody": {
+            "reason": [
+              "other-database",
+              "online-library",
+            ],
+          },
           "sourceMismatchStatus": 409,
         },
         "noteStatus": {
@@ -313,6 +331,12 @@ describe("wire format", () => {
           ],
           "method": "PUT",
           "sourceHeader": "X-Zotlit-Source-Id",
+          "sourceMismatchBody": {
+            "reason": [
+              "other-database",
+              "online-library",
+            ],
+          },
           "sourceMismatchStatus": 409,
         },
       }

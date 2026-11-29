@@ -15,6 +15,8 @@ export {
   SOURCE_ID_HEADER,
   SOURCE_MISMATCH_STATUS,
   sourceIdFromUris,
+  type SourceMismatchResponse,
+  sourceMismatchResponseSchema,
 } from "./source-id.ts";
 export {
   batchProtocolActionId,
