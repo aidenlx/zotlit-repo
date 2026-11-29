@@ -906,6 +906,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             [...list.querySelectorAll<HTMLElement>("li")].findIndex(
               (li) => li.getAttribute("aria-selected") === "true",
             );
+          const completionInteractionDelay = 75;
           const ready = async (
             input: ReturnType<
               import("./page-context.ts").ObsidianContext["page"]["trusted"]
@@ -1009,8 +1010,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               doc: editor.state.doc.toString(),
               caret: editor.state.selection.main.head,
             };
-            const again = await listOf(popup, content, "ti");
-            await ready(input, again.list);
+            await listOf(popup, content, "ti");
+            await new Promise((settle) =>
+              el.win.setTimeout(settle, completionInteractionDelay),
+            );
             await input.key("Tab");
             await until(
               "Tab writes the entry",
