@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 
 import { purgeVault } from "./vault-purge.ts";
@@ -12,6 +14,8 @@ async function scratchFolder() {
     [Symbol.asyncDispose]: () => rm(path, { recursive: true, force: true }),
   };
 }
+
+const git = promisify(execFile);
 
 const exists = (path: string) =>
   access(path).then(
@@ -36,6 +40,20 @@ describe("purgeVault", () => {
 
     await expect(purgeVault(folder)).rejects.toThrow(
       /refusing to purge a folder with no \.obsidian/,
+    );
+    expect(await exists(join(folder, "notes.md"))).toBe(true);
+  });
+
+  it("refuses a vault folder that holds git-tracked files and keeps them", async () => {
+    await using scratch = await scratchFolder();
+    const folder = join(scratch.path, "vault");
+    await mkdir(join(folder, ".obsidian"), { recursive: true });
+    await writeFile(join(folder, "notes.md"), "keep me\n");
+    await git("git", ["init", "--quiet"], { cwd: scratch.path });
+    await git("git", ["add", "vault/notes.md"], { cwd: scratch.path });
+
+    await expect(purgeVault(folder)).rejects.toThrow(
+      /refusing to purge a folder holding git-tracked files/,
     );
     expect(await exists(join(folder, "notes.md"))).toBe(true);
   });

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { FixturePaths } from "./dev-vault-session.ts";
 import {
   checkFixtureLink,
+  clearVaultStorage,
   createVaultSession,
   openRegisteredVault,
   trustVault,
@@ -53,10 +54,29 @@ interface FakeWindow {
 
 function fakeObsidian(specs: Record<string, VaultSpec>) {
   const storage = new Map<string, string>();
-  const localStorage = {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => storage.set(key, String(value)),
-    removeItem: (key: string) => storage.delete(key),
+  const localStorage = new Proxy(
+    {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, String(value)),
+      removeItem: (key: string) => storage.delete(key),
+    },
+    {
+      ownKeys: () => [...storage.keys()],
+      getOwnPropertyDescriptor: (_target, key) =>
+        typeof key === "string" && storage.has(key)
+          ? { value: storage.get(key), enumerable: true, configurable: true }
+          : undefined,
+    },
+  );
+  const databases = new Set<string>();
+  const indexedDB = {
+    databases: async () => [...databases].map((name) => ({ name })),
+    deleteDatabase: (name: string) => {
+      const request: { onsuccess?: () => void } = {};
+      databases.delete(name);
+      queueMicrotask(() => request.onsuccess?.());
+      return request;
+    },
   };
   const zotlitRead: unknown[] = [];
   const windows = new Map<string, FakeWindow>();
@@ -141,6 +161,7 @@ function fakeObsidian(specs: Record<string, VaultSpec>) {
     const window = windows.get(target)!;
     const context = createContext({
       app: window.app,
+      indexedDB,
       localStorage,
       performance: { timeOrigin: window.timeOrigin },
       require: () => electron,
@@ -180,6 +201,8 @@ function fakeObsidian(specs: Record<string, VaultSpec>) {
   return {
     session: createVaultSession(call, { pollMs: 0 }),
     storedPaths: () => readPaths(DEV),
+    storage,
+    databases,
     zotlitRead,
     manifests: (id: string) =>
       Object.keys(windows.get(id)!.app.plugins.manifests),
@@ -250,6 +273,34 @@ describe("a registered Development Vault opened again", () => {
       `could not reload zotlit-reader in ${DEV}: Error: plugin zotlit-reader failed to load. Run 'pnpm --filter ./apps/reader build:dev', then run '${RETRY}'.`,
     );
     expect(obsidian.storedPaths()).toEqual(FIXTURE);
+  });
+});
+
+describe("a Development Vault cleared by sync --purge", () => {
+  it("gives ZotLit the Fixture paths after it clears the ZotLit storage", async () => {
+    const obsidian = fakeObsidian(vaults({ open: true, restricted: true }));
+    obsidian.storage.set(
+      `${DEV}-${ZOTERO_PATHS_KEY}`,
+      JSON.stringify(PERSONAL),
+    );
+    obsidian.storage.set(`${DEV}-zotlit-settings`, "{}");
+    obsidian.storage.set(`${HOST}-zotlit-settings`, "{}");
+    obsidian.databases.add(`${DEV}-zotlit-cache`);
+    obsidian.databases.add(`${HOST}-zotlit-cache`);
+
+    await clearVaultStorage(obsidian.session, {
+      host: HOST,
+      vaultId: DEV,
+      keyPrefix: "zotlit",
+      fixture: FIXTURE,
+    });
+    await obsidian.session.call([`vault=${DEV}`, "plugin:reload", "id=zotlit"]);
+
+    expect(obsidian.zotlitRead).toEqual([FIXTURE]);
+    expect([...obsidian.storage.keys()].toSorted()).toEqual(
+      [`${DEV}-${ZOTERO_PATHS_KEY}`, `${HOST}-zotlit-settings`].toSorted(),
+    );
+    expect([...obsidian.databases]).toEqual([`${HOST}-zotlit-cache`]);
   });
 });
 

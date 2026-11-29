@@ -23,8 +23,8 @@ import {
   checkFixtureLink,
   createVaultSession,
   openRegisteredVault,
+  clearVaultStorage,
   rethrowUnreachable,
-  seedFixturePaths,
   trustVault,
 } from "#dev-vault-session";
 import {
@@ -380,14 +380,12 @@ async function sync(
       const registered = findVaultId(await vaultList(host), abs);
       await purgeVault(abs);
       if (registered) {
-        await clearVaultStorage(registered, host, { keyPrefix: pluginId });
-        if (holdsZotLit(plugins)) {
-          await seedFixturePaths(session, {
-            host,
-            vaultId: registered,
-            fixture: fixtureLayout,
-          });
-        }
+        await clearVaultStorage(session, {
+          host,
+          vaultId: registered,
+          keyPrefix: pluginId,
+          fixture: holdsZotLit(plugins) ? fixtureLayout : undefined,
+        });
       }
       await mkdir(abs, { recursive: true });
     }
@@ -584,28 +582,6 @@ function removeOffline(abs: string): Promise<string | undefined> {
   return unregisterVaultFile(obsidianUserData(), abs);
 }
 
-async function clearVaultStorage(
-  vaultId: string,
-  host: string,
-  { keyPrefix = "" }: { keyPrefix?: string } = {},
-): Promise<void> {
-  const prefix = `${vaultId}-${keyPrefix}`;
-  const cleared = await obEval(
-    `(async function(){var p=${JSON.stringify(prefix)};` +
-      `Object.keys(localStorage).filter(function(k){return k.indexOf(p)===0})` +
-      `.forEach(function(k){localStorage.removeItem(k)});` +
-      `var databases=await indexedDB.databases();` +
-      `await Promise.all(databases.filter(function(d){return d.name&&d.name.indexOf(p)===0}).map(function(d){` +
-      `return new Promise(function(resolve,reject){var r=indexedDB.deleteDatabase(d.name);` +
-      `r.onsuccess=r.onblocked=function(){resolve()};r.onerror=function(){reject(r.error)}})}));` +
-      `return 'ok'})()`,
-    host,
-  );
-  if (cleared !== "ok") {
-    throw new Error(`could not clear local storage for vault ${vaultId}`);
-  }
-}
-
 async function closeVaultWindow(
   id: string,
   closed: () => Promise<boolean>,
@@ -626,7 +602,9 @@ async function unregisterThrough(
   abs: string,
   id: string,
 ): Promise<void> {
-  await clearVaultStorage(id, host).catch(() => undefined);
+  await clearVaultStorage(session, { host, vaultId: id }).catch(
+    () => undefined,
+  );
   await obEval(
     `localStorage.removeItem('enable-plugin-'+${JSON.stringify(id)});'ok'`,
     host,
