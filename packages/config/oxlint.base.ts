@@ -7,7 +7,7 @@ import testBaseline from "./oxlint-tests-baseline.json" with { type: "json" };
 import { FOLDER_ZONES, ZONES } from "./runtime-zones.ts";
 
 export const parentImportPattern = {
-  group: ["../**", "@/**"],
+  group: ["../**", "./../**", "@/**"],
   message:
     "Use a # subpath import from the package's imports field instead of a parent-directory relative import or a tsconfig path alias.",
 };
