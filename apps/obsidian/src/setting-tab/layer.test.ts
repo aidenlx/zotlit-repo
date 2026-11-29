@@ -22,6 +22,7 @@ import { layerSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/layer
 
 import { unimplementedTabServices } from "./__fixtures__.ts";
 
+import { countSleeps } from "#__fixtures__/sleeps.ts";
 import { features } from "#features.ts";
 import { host } from "#host.ts";
 import { defaults } from "#obsidian/settings/schema.ts";
@@ -37,6 +38,34 @@ const tabLayer = Effect.gen(function* () {
     kind: "unavailable",
   });
   const rebuilds = { count: 0 };
+  const listening = yield* SubscriptionRef.make({ settings: 0, situation: 0 });
+  const listened = <A>(
+    ref: SubscriptionRef.SubscriptionRef<A>,
+    source: "settings" | "situation",
+  ) =>
+    Stream.suspend(() => {
+      let first = true;
+      return SubscriptionRef.changes(ref).pipe(
+        Stream.tap(() => {
+          if (!first) return Effect.void;
+          first = false;
+          return SubscriptionRef.update(listening, (count) => ({
+            ...count,
+            [source]: count[source] + 1,
+          }));
+        }),
+      );
+    });
+  const subscribed = (expected: { settings: number; situation: number }) =>
+    SubscriptionRef.changes(listening).pipe(
+      Stream.filter(
+        (count) =>
+          count.settings >= expected.settings &&
+          count.situation >= expected.situation,
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+    );
   const plugin = stubService<Plugin>("Plugin", {
     app: stubService<App>("App", {}),
     manifest: stubService<PluginManifest>("PluginManifest", {}),
@@ -56,7 +85,7 @@ const tabLayer = Effect.gen(function* () {
     Context.add(
       PluginSettings,
       stubService<PluginSettings["Service"]>("PluginSettings", {
-        changes: SubscriptionRef.changes(settings),
+        changes: listened(settings, "settings"),
       }),
     ),
     Context.add(
@@ -93,7 +122,7 @@ const tabLayer = Effect.gen(function* () {
     Context.add(
       LanguagePack,
       stubService<LanguagePack["Service"]>("LanguagePack", {
-        changes: SubscriptionRef.changes(situation),
+        changes: listened(situation, "situation"),
       }),
     ),
   );
@@ -108,7 +137,7 @@ const tabLayer = Effect.gen(function* () {
       ),
     ),
   );
-  return { situation, settings, rebuilds };
+  return { situation, settings, rebuilds, subscribed };
 });
 
 it.effect(
@@ -116,12 +145,15 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { settings, situation, rebuilds } = yield* tabLayer;
+        const armed = yield* countSleeps;
+        const { settings, situation, rebuilds, subscribed } = yield* tabLayer;
+        yield* subscribed({ settings: 2, situation: 1 });
 
         yield* SubscriptionRef.update(settings, (current) => ({
           ...current,
           "release.migration-pending": !current["release.migration-pending"],
         }));
+        yield* armed(1);
         yield* TestClock.adjust("20 millis");
         yield* SubscriptionRef.set(situation, OFFERED);
         yield* TestClock.adjust("49 millis");
@@ -140,7 +172,9 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { settings, rebuilds } = yield* tabLayer;
+        const armed = yield* countSleeps;
+        const { settings, rebuilds, subscribed } = yield* tabLayer;
+        yield* subscribed({ settings: 2, situation: 1 });
         const flip = (
           key: "release.migration-pending" | "note.template-conversion-pending",
         ) =>
@@ -157,6 +191,7 @@ it.effect(
         expect(rebuilds.count).toBe(0);
 
         yield* flip("release.migration-pending");
+        yield* armed(1);
         yield* TestClock.adjust("10 millis");
         yield* flip("note.template-conversion-pending");
         yield* TestClock.adjust("10 millis");

@@ -69,7 +69,6 @@ it.effect.each(["Profile", "preference override"] as const)(
       const profile = yield* profileRuntimeOf(createTemplateHost());
       const { pref } = yield* zoteroPrefFixture();
       const dependencies = yield* profile.runtime.contextEffect;
-      yield* TestClock.adjust(0);
       const cache = Context.get(
         yield* Layer.build(
           layerBibliographyRender.pipe(
@@ -101,9 +100,9 @@ it.effect.each(["Profile", "preference override"] as const)(
         ),
         BibliographyRender,
       );
-      const invalidated: unknown[] = [];
+      const invalidated = yield* Queue.unbounded<string>();
       yield* Stream.runForEach(cache.events, (event) =>
-        Effect.sync(() => invalidated.push(event._tag)),
+        Queue.offer(invalidated, event._tag),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       if (dependency === "Profile") {
         profile.bridge.runSync(
@@ -120,8 +119,10 @@ it.effect.each(["Profile", "preference override"] as const)(
         yield* pref.setDataDir("/other-data");
         yield* pref.setDataDir(null);
       }
-      yield* TestClock.adjust(0);
-      expect(invalidated).toEqual(["invalidated", "invalidated"]);
+      expect(yield* Queue.takeN(invalidated, 2)).toEqual([
+        "invalidated",
+        "invalidated",
+      ]);
     }),
 );
 
@@ -134,11 +135,11 @@ it.effect(
         harness.cache.bridge.runSync(harness.cache.state).vaultPresentation
           .locale,
       ).toBe("en-US");
-      const locales: (string | null)[] = [];
+      const locales = yield* Queue.unbounded<string | null>();
       const stop = subscribe(
         harness.cache.runtime,
         harness.cache.changes,
-        (state) => locales.push(state.vaultPresentation.locale),
+        (state) => Queue.offerUnsafe(locales, state.vaultPresentation.locale),
       );
       harness.bridge.runSync(
         harness.settings.update({ "citation.locale": "fr-FR" }),
@@ -146,8 +147,11 @@ it.effect(
       harness.bridge.runSync(
         harness.settings.update({ "citation.locale": "de-DE" }),
       );
-      yield* TestClock.adjust(0);
-      expect(locales).toEqual(["en-US", "fr-FR", "de-DE"]);
+      expect(yield* Queue.takeN(locales, 3)).toEqual([
+        "en-US",
+        "fr-FR",
+        "de-DE",
+      ]);
       stop();
     }),
 );
@@ -172,6 +176,7 @@ it.effect.each(["share", "import"] as const)(
       const before = yield* Effect.promise(() =>
         harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
       );
+      const published = profile.bridge.runSync(profile.state);
       if (operation === "share") yield* profileService.prepareShare("default");
       else
         yield* profileService.prepareImport(
@@ -180,7 +185,7 @@ it.effect.each(["share", "import"] as const)(
             "id: Bk3Qn7XvT2Lp",
           ),
         );
-      yield* TestClock.adjust(0);
+      expect(profile.bridge.runSync(profile.state)).toBe(published);
       expect(changes).toEqual([]);
       expect(harness.invalidations).toEqual([]);
       expect(
@@ -350,7 +355,6 @@ it.effect(
       h.db.notifyChanged();
       h.profileEvents.emit("changed");
       h.zoteroPref.resolvedChanged();
-      yield* TestClock.adjust(0);
       expect(seen).toEqual([last]);
       expect(h.cache.bridge.runSync(h.cache.state)).toBe(last);
       expect(h.cache.bridge.runSync(h.cache.state).vaultPresentation).toEqual(
@@ -405,7 +409,7 @@ it.effect(
           partials: ["summary"],
         }),
       ).toContain("Updated summary");
-      yield* TestClock.adjust(0);
+      yield* Queue.take(harness.invalidated);
       expect(harness.invalidations).toHaveLength(1);
       yield* Effect.promise(() =>
         harness.cache.bridge.runPromise(harness.cache.readBibliography(items)),
@@ -580,6 +584,7 @@ interface Harness extends AsyncDisposable {
   settings: SettingsFixture;
   bridge: SettingsFixture["bridge"];
   invalidations: number[];
+  invalidated: Queue.Queue<void>;
   profileEvents: {
     emit(event: "changed"): void;
   };
@@ -587,15 +592,17 @@ interface Harness extends AsyncDisposable {
 }
 
 async function openHarness(
-  overrides: SettingsOverrides = {},
-  dataDir?: string,
+  overrides: SettingsOverrides,
+  dataDir: string | undefined,
   {
     profile,
     context,
+    invalidated,
   }: {
     profile?: BibliographyRenderFixtureOptions["profile"];
     context?: Context.Context<never>;
-  } = {},
+    invalidated: Queue.Queue<void>;
+  },
 ): Promise<Harness> {
   await using stack = new AsyncDisposableStack();
   const db = new DatabaseStub();
@@ -639,9 +646,10 @@ async function openHarness(
   );
 
   const invalidations: number[] = [];
-  subscribe(cache.runtime, renderInvalidated(cache), () =>
-    invalidations.push(invalidations.length + 1),
-  );
+  subscribe(cache.runtime, renderInvalidated(cache), () => {
+    invalidations.push(invalidations.length + 1);
+    Queue.offerUnsafe(invalidated, undefined);
+  });
   const missingStyles: string[] = [];
   subscribe(cache.runtime, missingStyleChanges(cache.changes), (styleId) =>
     missingStyles.push(styleId),
@@ -657,6 +665,7 @@ async function openHarness(
     settings,
     bridge: settings.bridge,
     invalidations,
+    invalidated,
     profileEvents,
     missingStyles,
     [Symbol.asyncDispose]: () => held[Symbol.asyncDispose](),
@@ -1248,22 +1257,26 @@ describe("BibliographyRenderCache", () => {
         );
         expect(lateMissingStyles).toEqual([APA]);
 
-        const newMissingStyles: string[] = [];
-        subscribe(
-          cache.runtime,
-          cache.changes.pipe(
-            Stream.map((state) => state.missingStyle),
-            Stream.changes,
-            Stream.drop(1),
-            Stream.filter((style): style is string => style !== null),
-          ),
-          (styleId) => newMissingStyles.push(styleId),
+        const states = yield* Queue.unbounded<{
+          locale: string | null;
+          missingStyle: string | null;
+        }>();
+        subscribe(cache.runtime, cache.changes, (state) =>
+          Queue.offerUnsafe(states, {
+            locale: state.vaultPresentation.locale,
+            missingStyle: state.missingStyle,
+          }),
         );
         harness.bridge.runSync(
           harness.settings.update({ "citation.locale": "fr-FR" }),
         );
-        yield* TestClock.adjust(0);
-        expect(newMissingStyles).toEqual([]);
+        const delivered: (string | null)[] = [];
+        for (;;) {
+          const state = yield* Queue.take(states);
+          delivered.push(state.missingStyle);
+          if (state.locale === "fr-FR") break;
+        }
+        expect(delivered.every((style) => style === APA)).toBe(true);
       }),
   );
 
@@ -1555,9 +1568,10 @@ const harnessOf = Effect.fnUntraced(function* (
   profile?: BibliographyRenderFixtureOptions["profile"],
 ) {
   const context = yield* Effect.context<never>();
+  const invalidated = yield* Queue.unbounded<void>();
   return yield* Effect.acquireDisposable(
     Effect.tryPromise(() =>
-      openHarness(overrides, dataDir, { profile, context }),
+      openHarness(overrides, dataDir, { profile, context, invalidated }),
     ),
   );
 });

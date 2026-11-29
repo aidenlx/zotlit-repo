@@ -74,16 +74,16 @@ async function pack(): Promise<WebWorkerPack> {
 }
 
 const eventually = <A>(
+  changed: Effect.Effect<unknown, unknown>,
   read: Effect.Effect<A, unknown>,
   done: (value: A) => boolean,
 ) =>
   Effect.gen(function* () {
-    for (let attempt = 0; attempt < 600; attempt++) {
+    for (;;) {
       const value = yield* Effect.option(read);
       if (value._tag === "Some" && done(value.value)) return value.value;
-      yield* Effect.sleep("50 millis");
+      yield* changed;
     }
-    return yield* Effect.die("The condition did not hold in time");
   });
 
 describe("the Zotero language through the online library", () => {
@@ -165,12 +165,13 @@ describe("the Zotero language through the online library", () => {
           );
           const source = Context.get(context, LibrarySource);
           const reads = source.reads;
+          const changed = yield* Stream.toPull(reads.Changes());
           const storedDate = Effect.map(
             reads.ItemsByIndexedKeys({ indexedKeys: [key] }),
             (items) =>
               (items.get(key)?.fields as { date?: string } | undefined)?.date,
           );
-          const british = yield* eventually(storedDate, (date) =>
+          const british = yield* eventually(changed, storedDate, (date) =>
             Boolean(date),
           );
           yield* SubscriptionRef.update(settings, (current) => ({
@@ -178,6 +179,7 @@ describe("the Zotero language through the online library", () => {
             "zotero.language": "en-US",
           }));
           const american = yield* eventually(
+            changed,
             storedDate,
             (date) => Boolean(date) && date !== british,
           );

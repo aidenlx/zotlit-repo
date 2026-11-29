@@ -1,4 +1,3 @@
-import { delay } from "@std/async";
 import { Effect, Stream } from "effect";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -468,13 +467,8 @@ describe("the Web Worker root of main.js", () => {
             },
           );
           const exit = yield* Effect.exit(reads.Libraries({}));
-          const stopped = yield* Effect.promise(() =>
-            Promise.race([
-              floor.exited.promise.then(() => true),
-              delay(5_000).then(() => false),
-            ]),
-          );
-          return { exit, stopped };
+          yield* Effect.promise(() => floor.exited.promise);
+          return { exit };
         }),
       ),
     );
@@ -483,7 +477,6 @@ describe("the Web Worker root of main.js", () => {
       String(outcome.exit._tag === "Failure" && outcome.exit.cause),
     ).toContain("WorkerReceiveError");
     expect(Atomics.load(floor.closed, 0)).toBe(1);
-    expect(outcome.stopped).toBe(true);
   }, 30_000);
 
   it("starts each text with the licences of the packages it bundles", async () => {

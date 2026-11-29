@@ -44,7 +44,6 @@ import {
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import type { ZoteroReadsEvents } from "@zotlit/zotero-reads/client/service.ts";
-import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { listCollectionChoices } from "@zotlit/zotero-reads/worker/membership.ts";
 import type { ItemFields } from "@zotlit/zotero-types";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -234,12 +233,7 @@ async function harness(
   const zoteroEvents = testEvents<ZoteroReadsEvents>(["changed", "degraded"]);
   const readsEvents = {
     reads: readsAnswering({
-      Libraries: () =>
-        Effect.suspend(() =>
-          readable
-            ? Effect.succeed(getLibraries(client))
-            : Effect.fail(new DbUnavailable({ message: "Unavailable" })),
-        ),
+      Libraries: () => Effect.sync(() => getLibraries(client)),
     }),
     events: Stream.merge(
       zoteroEvents.streams.changed.pipe(
@@ -250,7 +244,6 @@ async function harness(
       ),
     ),
   };
-  let readable = true;
   const fixture = stack.use(
     await profileServiceFixture(
       {
@@ -388,22 +381,6 @@ async function harness(
       service
         .planCreations([item.indexedKey])
         .pipe(Effect.map((plans) => plans.get(item.indexedKey)!.previews)),
-    refreshLibraries: async () => {
-      zoteroEvents.emit("changed");
-      await vi.advanceTimersByTimeAsync(0);
-    },
-    setReadable: async (next: boolean) => {
-      readable = next;
-      if (next) {
-        zoteroEvents.emit("changed");
-      } else {
-        zoteroEvents.emit(
-          "degraded",
-          new DbUnavailable({ message: "Unavailable" }),
-        );
-      }
-      await vi.advanceTimersByTimeAsync(0);
-    },
     editMatch: (id: ProfileId, match?: MatchTree) =>
       Effect.gen(function* () {
         yield* debounced(() =>

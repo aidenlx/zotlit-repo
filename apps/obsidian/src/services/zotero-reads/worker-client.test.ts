@@ -325,7 +325,7 @@ it.effect(
     }),
 );
 
-it.live(
+it.effect(
   "sends a query to the worker after the Configure of changed preferences that is still in flight",
   () =>
     Effect.gen(function* () {
@@ -369,7 +369,7 @@ it.live(
     }),
 );
 
-it.live(
+it.effect(
   "opens the answer stream of a query after the Configure of changed preferences that is still in flight",
   () =>
     Effect.gen(function* () {
@@ -416,7 +416,7 @@ it.live(
     }),
 );
 
-it.live(
+it.effect(
   "asks the worker for the source identity after the Configure of changed preferences that is still in flight",
   () =>
     Effect.gen(function* () {
@@ -451,7 +451,7 @@ it.live(
     }),
 );
 
-it.live(
+it.effect(
   "fails a query behind an in-flight Configure with DbUnavailable when the worker stops",
   () =>
     Effect.gen(function* () {

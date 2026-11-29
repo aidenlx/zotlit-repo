@@ -21,6 +21,7 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 
 import { settingsOf, settingsRuntimeOf } from "./__fixtures__.ts";
 
+import { countSleeps } from "#__fixtures__/sleeps.ts";
 import { layerSettings, layerSettingsOf } from "#obsidian/settings/layer.ts";
 
 it.effect("scope close flushes a pending edit and waits for its write", () =>
@@ -110,11 +111,14 @@ it.effect(
           },
         },
       });
+      const armed = yield* countSleeps;
       yield* settings.loaded;
       yield* settings.update({ "server.hostname": "/first" });
+      yield* armed(1);
       yield* TestClock.adjust(199);
       expect(writes).toEqual([]);
       yield* settings.update({ "server.hostname": "/last" });
+      yield* armed(2);
       yield* TestClock.adjust(199);
       expect(writes).toEqual([]);
       yield* TestClock.adjust(1);

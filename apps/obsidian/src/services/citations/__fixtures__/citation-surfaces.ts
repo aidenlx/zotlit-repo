@@ -6,8 +6,7 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { delay } from "@std/async";
-import { Context, DateTime, Effect, FileSystem, Layer, Stream } from "effect";
+import { Context, Effect, FileSystem, Layer, Stream } from "effect";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -21,7 +20,7 @@ import type {
   WorkspaceLeaf,
 } from "obsidian";
 import { act } from "preact/test-utils";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
@@ -84,8 +83,10 @@ import { runPandocExport } from "@zotlit/citations/desktop/pandoc-export/registe
 import type { PandocExportDeps } from "@zotlit/citations/desktop/pandoc-export/register.ts";
 import { ReferencesView } from "@zotlit/citations/desktop/references/view.tsx";
 
+import { settleOn } from "./settle.ts";
 import {
   citedWorks,
+  clipboardListeners,
   clipboardWrites,
   exportRun,
   resetCitationSurfaceMocks,
@@ -419,6 +420,34 @@ export async function openCitationVault({
     (registry) => registry.dispose(),
   );
 
+  const waiters: (() => void)[] = [];
+  const notify = (): void => {
+    for (const resolve of waiters.splice(0)) resolve();
+  };
+  const changed = (): Promise<void> =>
+    new Promise((resolve) => waiters.push(resolve));
+  const observer = new MutationObserver(notify);
+  observer.observe(document.body, {
+    attributes: true,
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  stack.defer(() => observer.disconnect());
+  stack.defer(
+    subscribe(
+      citationText.runtime,
+      citationText.runtime.runSync(CitationText).events,
+      notify,
+    ),
+  );
+  clipboardListeners.add(notify);
+  stack.defer(() => {
+    clipboardListeners.delete(notify);
+  });
+  const settle = (check: () => void): Promise<void> =>
+    settleOn(changed, check, TIMEOUT / 2);
+
   const view = new TestReferencesView(
     Object.assign(
       stubService<WorkspaceLeaf>("WorkspaceLeaf", { updateHeader: () => {} }),
@@ -484,7 +513,8 @@ export async function openCitationVault({
         let shown = "";
         await settle(() => {
           shown = parent.hoverPopover?.hoverEl.textContent ?? "";
-          return shown.length > 0 && shown !== after;
+          expect(shown).not.toBe("");
+          expect(shown).not.toBe(after);
         });
         return shown;
       },
@@ -525,20 +555,21 @@ export async function openCitationVault({
       let held = citationText.bridge.runSync(citationText.peek(harness.draft.path));
       await settle(() => {
         held = citationText.bridge.runSync(citationText.peek(harness.draft.path));
-        return held !== null && held.status !== "revalidating";
+        expect(held).not.toBeNull();
+        expect(held!.status).not.toBe("revalidating");
       });
       const { formatted } = held!.value;
       return firstText(formatted.get(`@${citekey}`));
     },
     async sidebarText() {
-      await settle(copyOffered);
+      await settle(() => expect(copyOffered()).toBe(true));
       return view.contentEl.textContent ?? "";
     },
     async minimalSidebarText() {
       const banner = (): string =>
         view.contentEl.querySelector("[data-references-banner]")?.textContent ??
         "";
-      await settle(() => banner().length > 0);
+      await settle(() => expect(banner()).not.toBe(""));
       return view.contentEl.textContent ?? "";
     },
     async popoverText(citekey) {
@@ -547,12 +578,14 @@ export async function openCitationVault({
     },
     showPopover,
     async copiedBibliography() {
-      await settle(copyOffered);
+      await settle(() => expect(copyOffered()).toBe(true));
       const taken = clipboardWrites.length;
       await act(() => {
         copyAction().click();
       });
-      await settle(() => clipboardWrites.length > taken);
+      await settle(() =>
+        expect(clipboardWrites.length).toBeGreaterThan(taken),
+      );
       return clipboardWrites.at(-1)!.text;
     },
     copyOffered,
@@ -623,19 +656,6 @@ function sidebarApp({ host, draft }: CitationIndexHarness): App {
   );
 }
 
-async function settle(settled: () => boolean): Promise<void> {
-  const deadline = DateTime.add(DateTime.nowUnsafe(), {
-    milliseconds: TIMEOUT / 2,
-  });
-  while (!settled()) {
-    if (DateTime.isGreaterThan(DateTime.nowUnsafe(), deadline)) {
-      throw new Error("a surface never settled");
-    }
-    await act(async () => {
-      await delay(25);
-    });
-  }
-}
 
 function exportAdapter({
   dataDir,

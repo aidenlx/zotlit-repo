@@ -46,6 +46,7 @@ import {
   settingsOf,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
+import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
@@ -186,6 +187,7 @@ function openVault({
       return run;
     },
   };
+  const noticeWaiters: (() => void)[] = [];
   const opened = Promise.withResolvers<unknown>();
   const open = Object.getOwnPropertyDescriptor(Modal.prototype, "open")!
     .value as (this: Modal) => void;
@@ -287,6 +289,14 @@ function openVault({
       Notifier,
       Notifier.of({
         ...notifier.service,
+        progress: Effect.map(notifier.service.progress, (progress) => ({
+          setMessage: (message) =>
+            Effect.tap(progress.setMessage(message), () =>
+              Effect.sync(() => {
+                for (const resolve of noticeWaiters.splice(0)) resolve();
+              }),
+            ),
+        })),
         track: (notice) => runtime.runSync(Notifier).track(notice),
       }),
     ),
@@ -320,10 +330,27 @@ function openVault({
     offered: () => palette.checkCallback?.(true) === true,
     export: runExport,
     openDialog: () => dialog(runExport()),
-    runFromPalette: () => void palette.checkCallback?.(false),
-    openDialogFromPalette() {
+    runFromPalette() {
+      const started = runs.length;
       palette.checkCallback?.(false);
-      return dialog(null);
+      return runs[started]!;
+    },
+    async openDialogFromPalette() {
+      const started = runs.length;
+      palette.checkCallback?.(false);
+      const run = runs[started]!;
+      return Object.assign(await dialog(null), { run });
+    },
+    async noticeWhere<T>(
+      pick: (messages: NoticeMessage[]) => T | undefined,
+    ): Promise<T> {
+      for (;;) {
+        const found = pick(
+          notifier.notices.flatMap((notice) => notice.messages),
+        );
+        if (found !== undefined) return found;
+        await new Promise<void>((resolve) => noticeWaiters.push(resolve));
+      }
     },
   };
 
@@ -507,7 +534,7 @@ describe("the Export note with citations command", () => {
 
     const dialog = await vault.openDialog();
     dialog.dismiss();
-    await vi.waitFor(() => expect(Modal.instances).toHaveLength(1));
+    await dialog.outcome;
 
     expect(vault.converted()).toBe(false);
   });
@@ -610,18 +637,18 @@ describe("the Export note with citations command", () => {
 
     const dialog = await vault.openDialogFromPalette();
     dialog.confirm();
+    await dialog.run;
 
-    await vi.waitFor(async () =>
-      expect(await readdir(basePath)).toEqual(["draft.docx"]),
-    );
-    await vi.waitFor(() =>
-      expect(vault.notices.flatMap((notice) => notice.messages)).toContain(
-        m.notice_pandoc_export_done({
-          file: "draft.docx",
-          style: m.settings_citation_references_style_default(),
-        }),
+    expect(await readdir(basePath)).toEqual(["draft.docx"]);
+    const done = m.notice_pandoc_export_done({
+      file: "draft.docx",
+      style: m.settings_citation_references_style_default(),
+    });
+    expect(
+      await vault.noticeWhere((messages) =>
+        messages.find((shown) => shown === done),
       ),
-    );
+    ).toBe(done);
   });
 
   it("names the Resource Pack and opens its page where no pack is installed", async () => {
@@ -632,15 +659,11 @@ describe("the Export note with citations command", () => {
       kind: "engine-missing",
       status: { kind: "pack-absent" },
     });
-    vault.runFromPalette();
+    await vault.runFromPalette();
 
-    const notice = await vi.waitFor(() => {
-      const shown = vault.notices
-        .flatMap(({ messages }) => messages)
-        .find((message) => typeof message !== "string");
-      expect(shown).toBeDefined();
-      return shown!;
-    });
+    const notice = await vault.noticeWhere((messages) =>
+      messages.find((message) => typeof message !== "string"),
+    );
     expect(Modal.instances).toHaveLength(0);
     expect(noticeText(notice)).toContain(
       m.notice_pandoc_export_engine_missing(),
@@ -654,6 +677,19 @@ describe("the Export note with citations command", () => {
     expect(open.mock.calls).toEqual([
       ["obsidian://show-plugin?id=zotlit-resources"],
     ]);
+  });
+
+  it("waits for a notice the export shows after the wait begins", async () => {
+    const vault = openVault({ note: {}, engineInstalled: false });
+
+    const shown = vault.noticeWhere((messages) =>
+      messages.find((message) => typeof message !== "string"),
+    );
+    await vault.runFromPalette();
+
+    expect(noticeText(await shown)).toContain(
+      m.notice_pandoc_export_engine_missing(),
+    );
   });
 
   it("answers a pack that gives no engine at the first borrow as a missing engine", async () => {

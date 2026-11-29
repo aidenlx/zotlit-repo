@@ -6,12 +6,14 @@ import type { CslItemData } from "@zotlit/db";
 import type { SeededWork } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
 export const clipboardWrites: { html: string; text: string }[] = [];
+export const clipboardListeners = new Set<() => void>();
 
 export function collectClipboardWrite(content: {
   html: string;
   text: string;
 }): Promise<"rich"> {
   clipboardWrites.push(content);
+  for (const listener of clipboardListeners) listener();
   return Promise.resolve("rich");
 }
 
