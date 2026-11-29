@@ -199,13 +199,16 @@ export default defineConfig({
   ],
   jsPlugins: [
     join(import.meta.dirname, "oxlint-plugin-build.ts"),
+    join(import.meta.dirname, "oxlint-plugin-classes.ts"),
     join(import.meta.dirname, "oxlint-plugin-comments.ts"),
     join(import.meta.dirname, "oxlint-plugin-messages.ts"),
+    join(import.meta.dirname, "oxlint-plugin-regex.ts"),
     join(import.meta.dirname, "oxlint-plugin-runtime.ts"),
   ],
   rules: {
     "zotlit-build/no-undeclared-env": "error",
     "zotlit-build/no-app-path": "error",
+    "zotlit-classes/no-ts-private": "error",
     "zotlit-comments/no-tracker-reference": "error",
     "zotlit-messages/no-computed-message": "error",
     "react/refs": "error",
@@ -221,6 +224,7 @@ export default defineConfig({
     "import/namespace": ["error", { allowComputed: true }],
     "vitest/no-disabled-tests": "error",
     "no-eval": "error",
+    "zotlit-regex/untyped-named-group": "error",
     "no-unused-expressions": "error",
     "promise/no-callback-in-promise": "off",
     "effecttsgo/unsafe-effect-type-assertion": "error",
@@ -284,6 +288,7 @@ export default defineConfig({
     "no-useless-concat": "error",
 
     "unicorn/prefer-number-properties": "error",
+    "unicorn/prefer-import-meta-properties": "error",
     "unicorn/prefer-string-replace-all": "error",
     "no-restricted-imports": ["error", baseImports],
     "typescript/consistent-type-imports": [

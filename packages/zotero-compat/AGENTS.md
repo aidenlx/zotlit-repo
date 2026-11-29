@@ -3,7 +3,7 @@
 The functions that reproduce a value that the Zotero client computes from a record, and the client data that they read. The importer of the Web Library Replica (`@zotlit/db/replica`, `src/replica/apply.ts`) calls them and keeps the SQL. This package is the one place to compare ZotLit with the Zotero client: its tests are the compatibility record.
 
 - The reference is zotero/zotero at commit 213b0d7d7 (AGPL-3.0; `NOTICE` names each derived file). Its `chrome/content/zotero/xpcom/utilities` is the submodule zotero/utilities at commit 4051881d5. Cite that copy; `xpcom/translate/modules/utilities` is an older copy with other line numbers.
-- The package is in the Worker zone (`zotlit.layer: "worker"`): no DOM, no Node built-in, no host module, no SQL. The runtime check (`pnpm run lint:runtime-zones`) holds this. Tests and `scripts/` run in Node.
+- Tests and `scripts/` run in Node.
 - The package depends on no other ZotLit package.
 
 ## Interface

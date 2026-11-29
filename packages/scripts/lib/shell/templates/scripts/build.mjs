@@ -1,7 +1,6 @@
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { builtinModules, createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { build, parseAst } from "vite";
 
 export const HOST_MODULES = [
@@ -154,8 +153,8 @@ function asciiOnly(code) {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = dirname(dirname(fileURLToPath(import.meta.url)));
+if (process.argv[1] === import.meta.filename) {
+  const root = dirname(import.meta.dirname);
   const manifestPath = join(root, "package.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   const [bundle, ...others] = Object.keys(manifest.dependencies ?? {});

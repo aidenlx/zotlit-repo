@@ -9,7 +9,7 @@ The interop contract between ZotLit Reader (the provider) and a plugin that exte
 
 ## Boundary
 
-The contract crosses between two plugins, each with its own Effect and Preact copy. Lint keeps `src/` to type imports of `obsidian` and relative files: no Effect, Node, Electron, Zotero or ZotLit module. `tsconfig.lib.json` has `types: []`, and `obsidian` is the only peer dependency. Values that cross are plain: functions, promises, plain objects, DOM nodes and Obsidian objects. A failure is a rejected promise whose error has a `reason` string.
+The contract crosses between two plugins, each with its own Effect and Preact copy. `tsconfig.lib.json` has `types: []`, and `obsidian` is the only peer dependency. Values that cross are plain: functions, promises, plain objects, DOM nodes and Obsidian objects. A failure is a rejected promise whose error has a `reason` string.
 
 ## Structural types
 

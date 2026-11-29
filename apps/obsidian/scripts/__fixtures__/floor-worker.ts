@@ -1,3 +1,4 @@
+import { regex } from "arkregex";
 import { Redacted } from "effect";
 import { resolveObjectURL } from "node:buffer";
 import { readFile } from "node:fs/promises";
@@ -197,7 +198,7 @@ async function blobText(url: string): Promise<string> {
   return blob.text();
 }
 
-const PIECE_URL = /^self\[[^\]]+\] = "(?<url>[^"]+)";/;
+const PIECE_URL = regex('^self\\[[^\\]]+\\] = "(?<url>[^"]+)";');
 
 async function floorThread(
   url: string,
@@ -205,7 +206,7 @@ async function floorThread(
   fetchPort: MessagePort | undefined,
 ): Promise<NodeWorker> {
   const source = await blobText(url);
-  const piece = PIECE_URL.exec(source)?.groups?.url;
+  const piece = PIECE_URL.exec(source)?.groups.url;
   const scripts = piece ? { [piece]: await blobText(piece) } : {};
   return new NodeWorker(FLOOR_THREAD, {
     eval: true,

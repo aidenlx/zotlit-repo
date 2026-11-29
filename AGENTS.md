@@ -16,7 +16,7 @@ ZotLit integrates Obsidian and Zotero. Start in the workspace that owns the beha
 
 Run `mise run init` after cloning to install dependencies and generate editor types. Use Mise’s Node and pnpm, and `pnpm exec` for workspace binaries. Shared dependency versions and install settings belong in `pnpm-workspace.yaml`. Keep the minimum release age when updating dependencies.
 
-Workspace packages export TypeScript source. Use relative imports with file extensions, erasable TypeScript syntax, and the owning package’s `#` subpath imports. Keep workspace dependencies out of the root manifest because Turbo includes their source in every task hash.
+Workspace packages export TypeScript source. Use relative imports and the owning package’s `#` subpath imports. Keep workspace dependencies out of the root manifest because Turbo includes their source in every task hash.
 
 To refresh a vendored Zotero schema or pdf.js type definition, use `node packages/scripts/scripts/vendor-upstream.ts <source> [ref]` so its provenance changes with the files. For CDP browser automation, read the [agent-browser guide](docs/agents/agent-browser.md) and run `agent-browser skills get core` for the installed version.
 

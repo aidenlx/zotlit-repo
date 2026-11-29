@@ -27,9 +27,7 @@ Tests observe the core: returns, events, and decision answers. Only a test of
 notice behavior itself checks Notifier calls through `testNotifier()` /
 `layerSignalling` (`packages/obsidian-kit/src/__fixtures__/notifier.ts`): the Notifier, a notices
 layer, a function that renders an outcome. A test that needs a notice to see
-what its module did marks a module to reshape onto a rung above. A test that
-would mock `@zotlit/obsidian-kit/notice.ts` or `@zotlit/obsidian-kit/toast.ts` marks a module to move behind the
-Notifier; lint rule `zotlit-effect-tests/no-notice-mock` enforces this.
+what its module did marks a module to reshape onto a rung above.
 
 ## View state and menus
 

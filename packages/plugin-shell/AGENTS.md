@@ -4,10 +4,10 @@ The plugin shell: the plugin class a host extends, its lifecycle, the runtime, s
 
 ## Layout
 
-Each folder of `src/` is one runtime zone ([ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)), and a new file goes in the folder of what it needs from its host: `core/` host-free, `obsidian/` Obsidian, `desktop/` desktop. The runtime check (`pnpm run lint:runtime-zones`) follows each import, type-only imports included, and fails on reach to a higher zone or to test support. Lint refuses Node built-in imports and the Node globals outside `desktop/`.
+Each folder of `src/` is one runtime zone ([ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)), and a new file goes in the folder of what it needs from its host: `core/` host-free, `obsidian/` Obsidian, `desktop/` desktop.
 
 - `src/core/` — no Obsidian, no Node: the build order of service groups (`graph.ts`), the start-up failure that names a layer (`startup-failure.ts`), and the interrupted start-up release key (`release-key.ts`).
-- `src/obsidian/` — Obsidian, no Node (the runtime check fails on reach to `@effect/platform-node`, which belongs in `src/desktop/`):
+- `src/obsidian/` — Obsidian, no Node:
   - `feature.ts` — `defineFeature`, `serviceGroup`, `registration`, `protocolHandler`, and the `Feature` value, whose type carries the literal actions of its handlers (`LinkActionsOf`).
   - `compose.ts` — `defineHost` (with the type check of missing services; a host declaration requires `languagePack`, the Language Pack identity: catalog, runtime, storage namespace, publish repository), `settingsDefinitionOf`, `featureServices`, `pluginGraph`, `serviceOrder`, and `LinkActionsCheck`: a host that gives its entry link actions gives `shellStart` the same list, and the list does not type-check when it differs from the actions the features register (`LinkActionsOf`), and the error names each action under `missingLinkActions` or `unregisteredLinkActions`.
   - `base.ts` — the shell base every group reads without naming it (`ShellBase`): settings, logging, the Obsidian capability tags, `PluginHost`, `LanguagePack`, `GraphBuilt`.
@@ -22,7 +22,7 @@ Each folder of `src/` is one runtime zone ([ADR 0117](../../docs/adr/0117-runtim
 
 ## A feature
 
-A feature package exports a Node-free value from `src/obsidian/feature.ts`, made with `defineFeature`, and a desktop value from `src/desktop/feature.ts`, made with `extendFeature(obsidianValue, parts)`. Each value holds the parts whose code is in its layer; an `obsidian/feature.ts` imports no `desktop/` file. A host lists one value per feature: the desktop host the desktop value, a Node-free host the Obsidian value. `extendFeature` puts the base's parts first, concatenates a slot both fill, merges the handles (`handlesOf(base)` reads the extended feature's handles) and the menus, and throws on a setting entry both give. A feature's parts:
+A feature package exports a Node-free value from `src/obsidian/feature.ts`, made with `defineFeature`, and a desktop value from `src/desktop/feature.ts`, made with `extendFeature(obsidianValue, parts)`. Each value holds the parts whose code is in its layer. A host lists one value per feature: the desktop host the desktop value, a Node-free host the Obsidian value. `extendFeature` puts the base's parts first, concatenates a slot both fill, merges the handles (`handlesOf(base)` reads the extended feature's handles) and the menus, and throws on a setting entry both give. A feature's parts:
 
 - `services` — one `serviceGroup(name, { provides, requires }, layer)` per layer. `requires` lists every tag the layer reads that the shell base does not give; a read you leave out fails the type check, and the error names it under `"~unlisted"`.
 - `registrations` — layers that provide nothing: commands, CLI handlers, notices.

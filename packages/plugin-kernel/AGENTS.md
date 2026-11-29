@@ -4,7 +4,7 @@ The host-free base of the Obsidian plugin: code that imports no `obsidian`, `ele
 
 ## Boundary
 
-The package is the host-free zone (`zotlit.layer` in `package.json`) and `src/worker/` is the Worker zone ([ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)). A new file goes in `src/worker/` when the ZoteroReads Worker runs it, and at the top of `src/` otherwise. The runtime check (`pnpm run lint:runtime-zones`) fails on reach to `obsidian`, Electron or a file of the Obsidian or desktop zone, and lint refuses Node built-in imports and the Node globals. The package imports nothing of `@zotlit/obsidian-kit`, `@zotlit/obsidian-desktop` or the app. Code that needs the Obsidian API goes to `@zotlit/obsidian-kit`. Take a host capability as a value or a service tag.
+The package is the host-free zone (`zotlit.layer` in `package.json`) and `src/worker/` is the Worker zone ([ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)). A new file goes in `src/worker/` when the ZoteroReads Worker runs it, and at the top of `src/` otherwise. The package imports nothing of `@zotlit/obsidian-kit`, `@zotlit/obsidian-desktop` or the app. Code that needs the Obsidian API goes to `@zotlit/obsidian-kit`. Take a host capability as a value or a service tag.
 
 ## Effect entry
 

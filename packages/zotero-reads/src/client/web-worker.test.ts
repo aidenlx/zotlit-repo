@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { regex } from "arkregex";
 import { Deferred, Effect, Exit, Redacted, Scope } from "effect";
 import { resolveObjectURL } from "node:buffer";
 
@@ -193,7 +194,7 @@ describe("startWebWorker", () => {
         const init = yield* Deferred.await(posted);
         const worker = yield* Effect.promise(() => textOf(spawnedAt));
         const [prologue, source] = worker.split("\n");
-        const piece = /= "(?<url>[^"]+)";$/.exec(prologue!)!.groups!.url!;
+        const piece = regex('= "(?<url>[^"]+)";$').exec(prologue!)!.groups.url;
         expect(prologue).toBe(
           `self[${JSON.stringify(FLOOR_PIECE_URL_GLOBAL)}] = ${JSON.stringify(piece)};`,
         );

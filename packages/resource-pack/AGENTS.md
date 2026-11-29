@@ -2,7 +2,7 @@
 
 The Resource Pack container: the text format of the pack's `main.js`, the writer that the pack build runs (`apps/resources`), and the reader that every host loads.
 
-The top level of `src/` is the Worker zone and `src/obsidian/` is the Obsidian zone. The top level uses web APIs only, with no Node built-in, `obsidian` or `electron`: the runtime check (`pnpm run lint:runtime-zones`) and the shared lint base hold this. A new file that needs the `obsidian` module goes in `src/obsidian/`. The plugin's main thread, a Web Worker and a phone load the same reader.
+The top level of `src/` is the Worker zone and `src/obsidian/` is the Obsidian zone. A new file that needs the `obsidian` module goes in `src/obsidian/`. The plugin's main thread, a Web Worker and a phone load the same reader.
 
 The package has no dependency (`dependencies` in its `package.json` is absent), so the reader stays standalone: a host loads it with no other package. Keep each type here a plain TypeScript type, and put a Schema of one in the package that sends it.
 

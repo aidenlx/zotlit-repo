@@ -50,7 +50,7 @@ export class Driver {
   constructor(page: Page) {
     this.page = page;
   }
-  private send(method: string, params: Record<string, unknown>) {
+  #send(method: string, params: Record<string, unknown>) {
     return this.page.session.send(method, params);
   }
   ev<T = unknown>(expression: string): Promise<T> {
@@ -100,7 +100,7 @@ export class Driver {
     return at;
   }
   async move(x: number, y: number): Promise<void> {
-    await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await this.#send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
   }
   async park(): Promise<void> {
     await this.move(-5, -5);
@@ -114,7 +114,7 @@ export class Driver {
     const { x, y } = await this.point(loc);
     await this.move(x, y);
     for (const type of ["mousePressed", "mouseReleased"])
-      await this.send("Input.dispatchMouseEvent", {
+      await this.#send("Input.dispatchMouseEvent", {
         type,
         x,
         y,
@@ -132,12 +132,12 @@ export class Driver {
       nativeVirtualKeyCode: code,
       modifiers: shift ? SHIFT : 0,
     };
-    await this.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
-    await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+    await this.#send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+    await this.#send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
     await delay(120);
   }
   async type(text: string): Promise<void> {
-    await this.send("Input.insertText", { text });
+    await this.#send("Input.insertText", { text });
     await delay(150);
   }
   async command(id: string): Promise<void> {
@@ -187,7 +187,7 @@ export class Driver {
     await this.ev(
       `(() => { const s = document.createElement("style"); s.id = "__u_shot"; s.textContent = "*{caret-color:transparent!important}.cm-cursor,.cm-dropCursor{visibility:hidden!important}.cm-lintRange{background-image:none!important}"; document.head.append(s); return true; })()`,
     );
-    await this.send("Emulation.setDeviceMetricsOverride", {
+    await this.#send("Emulation.setDeviceMetricsOverride", {
       width: WINDOW.width,
       height: WINDOW.height,
       deviceScaleFactor: 1,
@@ -195,7 +195,7 @@ export class Driver {
     });
     await delay(300);
     await this.ev("__u.settle(100)");
-    const shot = (await this.send("Page.captureScreenshot", {
+    const shot = (await this.#send("Page.captureScreenshot", {
       format: "png",
     })) as { data: string };
     await this.ev(

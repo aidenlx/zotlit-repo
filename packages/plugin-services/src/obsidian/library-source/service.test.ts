@@ -1,5 +1,6 @@
 import type { Settings } from "#core/settings/schema.ts";
 import { expect, it } from "@effect/vitest";
+import { regex } from "arkregex";
 import {
   Cause,
   Context,
@@ -2289,11 +2290,11 @@ const replayWrites = (
   const device = seededDevice(initial);
   const replica = { ...start };
   for (const entry of log) {
-    const write = /^(?<key>zotlit-[^=]+)=(?<data>.*)$/u.exec(entry);
-    if (write?.groups)
+    const write = regex("^(?<key>zotlit-[^=]+)=(?<data>.*)$", "u").exec(entry);
+    if (write)
       device.saveLocalStorage(
-        write.groups.key!,
-        JSON.parse(write.groups.data!) as unknown,
+        write.groups.key,
+        JSON.parse(write.groups.data) as unknown,
       );
     else if (entry.startsWith("delete:"))
       Object.assign(replica, emptyReplica());

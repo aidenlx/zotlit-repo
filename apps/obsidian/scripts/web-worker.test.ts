@@ -1,3 +1,4 @@
+import { regex } from "arkregex";
 import { Effect, Stream } from "effect";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -146,8 +147,9 @@ describe("the Web Worker root of main.js", () => {
     expect(checkLoads(parseSync("piece.js", floor).program, piece!)).toEqual(
       [],
     );
-    const call =
-      /(?<scope>[\w$]+)\.importScripts\(\k<scope>\.zotlitFloorPiece\)/;
+    const call = regex(
+      "(?<scope>[\\w$]+)\\.importScripts\\(\\k<scope>\\.zotlitFloorPiece\\)",
+    );
     expect(source).toMatch(call);
     const SCRIPTS = expect.stringContaining(
       "worker.js calls importScripts with another URL",
