@@ -2,7 +2,7 @@
 
 A run that lasts hours, loops toward a target, or measures on a shared machine or device. The lead stays the **monitor**: Codex leads the work, and the lead keeps it running, checks its claims, and decides what it cannot.
 
-## Add to the spec
+## Add to the brief
 
 - **Goal and stop rule.** State the outcome and its targets. Codex stops for a decision that only the lead or the user can make, and for nothing else: after each result it takes the next item.
 - **`PROGRESS.md`** in the task's scratch folder, kept current, with a `State now` section at the top (what runs, what is kept, what is next) and a `Needs the lead` section. A question goes into `Needs the lead` while Codex continues with work that does not depend on it.
@@ -14,7 +14,7 @@ A run that lasts hours, loops toward a target, or measures on a shared machine o
 The exit notice can arrive hours late. Check on a fixed interval, with the harness's wake-up timer where it has one:
 
 ```sh
-pgrep -fl "codex exec" ; stat -f %Sm <scratch>/PROGRESS.md <scratch>/codex-last.md
+pgrep -fl "codex exec.*<worktree>" ; stat -f %Sm <scratch>/PROGRESS.md <scratch>/codex-last.md
 ```
 
 No process and a fresh `codex-last.md` means the run ended: read it now. A process and a stale `PROGRESS.md` means read the tail of the log.
@@ -28,7 +28,7 @@ Read first: `git log` of the branch, `State now`, and what is in flight (a timed
 
 ## Resume
 
-Resume the same session with a new `RESUME-<n>.md`: what happened, what changed in the worktree, what the stop killed, the decisions, and where to continue. The spec stays as written; each note adds to it.
+Resume the same session with a new `RESUME-<n>.md`: what happened, what changed in the worktree, what the stop killed, the decisions, and where to continue. The brief stays as written; each note adds to it.
 
 ## When Codex stops to ask
 

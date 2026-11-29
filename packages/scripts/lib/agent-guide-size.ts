@@ -24,7 +24,6 @@ export const SKILL_CEILINGS: Readonly<Record<string, number>> = {
   "ask-matt": 2000,
   "be-ambitious": 2000,
   "code-review": 1900,
-  codex: 2300,
   "diagnosing-bugs": 1600,
 };
 
