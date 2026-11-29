@@ -15,7 +15,8 @@
     "./vitest": "./vitest.base.ts",
     "./memory-gate": "./memory-gate.ts",
     "./repositories": "./src/worker/repositories.ts",
-    "./oxlint-plugin-code": "./oxlint-plugin-code.ts"
+    "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
+    "./runtime-zones": "./runtime-zones.ts"
   },
   "scripts": {
     "test": "node --test"

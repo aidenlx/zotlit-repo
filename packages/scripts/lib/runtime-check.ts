@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parse } from "yaml";
 
-import { PLATFORM_MODULES } from "./runtime-table.ts";
+import type { Capability, ZoneName } from "@zotlit/config/runtime-zones";
+import { FOLDER_ZONES, ZONES } from "@zotlit/config/runtime-zones";
 
-type Capability = "dom" | "obsidian" | "node" | "electron";
+import { PLATFORM_MODULES } from "./runtime-table.ts";
 
 const CAPABILITY_NAMES: Record<Capability, string> = {
   dom: "the DOM",
@@ -18,66 +19,9 @@ const CAPABILITY_NAMES: Record<Capability, string> = {
   electron: "Electron",
 };
 
-const ES_LIB = [
-  "es2025",
-  "esnext.error",
-  "esnext.array",
-  "esnext.disposable",
-  "esnext.temporal",
-  "esnext.date",
-  "esnext.intl",
-  "esnext.collection",
-];
-
-interface Zone {
-  readonly title: string;
-  readonly runsIn: string;
-  readonly capabilities: readonly Capability[];
-  readonly lib: readonly string[];
-  readonly typeCheck: boolean;
-}
-
-const ZONES = {
-  worker: {
-    title: "Worker",
-    runsIn: "a Web Worker on each host",
-    capabilities: [],
-    lib: [...ES_LIB, "webworker"],
-    typeCheck: true,
-  },
-  "host-free": {
-    title: "host-free",
-    runsIn: "a renderer on each host",
-    capabilities: ["dom"],
-    lib: [...ES_LIB, "dom"],
-    typeCheck: false,
-  },
-  obsidian: {
-    title: "Obsidian",
-    runsIn: "Obsidian on Mobile and desktop",
-    capabilities: ["dom", "obsidian"],
-    lib: [...ES_LIB, "dom"],
-    typeCheck: false,
-  },
-  desktop: {
-    title: "desktop",
-    runsIn: "desktop Obsidian",
-    capabilities: ["dom", "obsidian", "node", "electron"],
-    lib: [...ES_LIB, "dom"],
-    typeCheck: false,
-  },
-} as const satisfies Record<string, Zone>;
-
-export type ZoneName = keyof typeof ZONES;
+export type { ZoneName };
 
 type FileZone = ZoneName | "test-support";
-
-const FOLDER_ZONES: Record<string, ZoneName> = {
-  worker: "worker",
-  core: "host-free",
-  obsidian: "obsidian",
-  desktop: "desktop",
-};
 
 export interface Violation {
   readonly file: string;

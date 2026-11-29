@@ -4,6 +4,7 @@ import type { OxlintOverride } from "oxlint";
 import { defineConfig } from "oxlint";
 
 import testBaseline from "./oxlint-tests-baseline.json" with { type: "json" };
+import { FOLDER_ZONES, ZONES } from "./runtime-zones.ts";
 
 export const parentImportPattern = {
   group: ["../**", "@/**"],
@@ -89,7 +90,11 @@ const nodeExemptFiles = [
   "**/*.{config,setup,preset}.{ts,js,mjs,cjs}",
   "scripts/**",
   "{apps,packages}/*/scripts/**",
-  "**/src/desktop/**",
+  ...Object.entries(FOLDER_ZONES)
+    .filter(([, zone]) =>
+      (ZONES[zone].capabilities as readonly string[]).includes("node"),
+    )
+    .map(([folder]) => `**/src/${folder}/**`),
 ];
 
 export function nodeAllowed(files: string[]): OxlintOverride {
