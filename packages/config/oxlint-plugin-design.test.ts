@@ -16,6 +16,7 @@ const tester = new RuleTester({
 const design = [{ messageId: "design" }];
 tester.run("annotation-view", annotationDesign, {
   valid: [
+    '<div className="zt:[margin-inline-start:4px]" />',
     '<div className="zt:ms-2 zt:text-xs zt:line-clamp-2 zt:leading-normal" aria-label="Open" />',
     '<><div className="zt:line-clamp-2" /><div className="zt:leading-tight" /></>',
     'el.setAttribute("aria-label", "Open")',
@@ -27,6 +28,8 @@ tester.run("annotation-view", annotationDesign, {
   invalid: [
     '<div className="zt:hover:pl-2" />',
     '<div className="zt:text-right" />',
+    '<div className="zt:[margin-left:4px]" />',
+    '<div className="zt:hover:[right:0]" />',
     '<div className="zt:text-[10px]" />',
     '<div className="zt:uppercase" />',
     "<div title={label} />",

@@ -51,6 +51,7 @@ const physicalProperty = regex(
   "^(?:margin|padding|border)-(?:left|right)(?:-|$)|^(?:left|right)$",
 );
 const pxSize = regex("^([0-9.]+)px$");
+const arbitraryProperty = regex("^\\[([^:\\]]+):");
 
 function utility(token: string): string {
   let depth = 0;
@@ -67,8 +68,10 @@ function classProblems(tokens: string[]): string[] {
   const utilities = tokens.map(utility);
   const problems = new Set<string>();
   for (const value of utilities) {
+    const property = arbitraryProperty.exec(value)?.[1];
     if (
       physicalUtility.test(value) ||
+      (property !== undefined && physicalProperty.test(property)) ||
       value === "text-left" ||
       value === "text-right"
     )
