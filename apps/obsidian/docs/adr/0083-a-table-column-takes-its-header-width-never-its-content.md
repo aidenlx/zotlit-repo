@@ -4,7 +4,9 @@ status: accepted
 
 # A Table column takes its header's width, never its content's
 
-Every property column of a Query View Table is as wide as its header cell says: the width the researcher set, else a fixed default. The first column defaults to `--bases-table-column-max-width` (300 px), the widest a Bases column grows by itself, where a title reads; every later column defaults to half of that. A body cell takes no room of its own and clips what does not fit with an ellipsis, as a column the researcher sized did before. Cells that span the columns, a group's heading and the rows under an expanded Item, clip too.
+> Amended 2026-11-29: a later column defaults to two thirds of `--bases-table-column-max-width` (200 px), in place of one half (150 px), so the header of a Literature Note Property column such as "reading-status (note)" shows in full.
+
+Every property column of a Query View Table is as wide as its header cell says: the width the researcher set, else a fixed default. The first column defaults to `--bases-table-column-max-width` (300 px), the widest a Bases column grows by itself, where a title reads; every later column defaults to two thirds of that (200 px), wide enough for the header of a Literature Note Property column such as "reading-status (note)". A body cell takes no room of its own and clips what does not fit with an ellipsis, as a column the researcher sized did before. Cells that span the columns, a group's heading and the rows under an expanded Item, clip too.
 
 A long Table mounts only the rows near the screen (PR [#2023](https://github.com/aidenlx/zotlit/issues/2023)). A column that sized itself to its content took the width of the rows mounted at the moment, so it changed width while the researcher scrolled: one column went from 317 px to 222 px on a 1,000-row Table, and the header cells and resize handles moved under the pointer (issue [#2024](https://github.com/aidenlx/zotlit/issues/2024)). A default that depends on nothing but the column's place is the only rule whose widths do not follow the scroll position or its history, and the browser does the least layout work for it.
 
