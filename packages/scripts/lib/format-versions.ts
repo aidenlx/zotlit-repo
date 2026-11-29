@@ -1,5 +1,7 @@
 import { regex } from "arkregex";
 import { rcompare, valid } from "semver";
+import type { ESTree } from "vite";
+import { parseSync } from "vite";
 
 export interface FormatVersion {
   name: string;
@@ -64,24 +66,63 @@ export function latestReleaseTag(tags: readonly string[]): string {
   return tag;
 }
 
+export interface ModuleBinding {
+  readonly name: string;
+  readonly init: ESTree.Expression | null;
+}
+
+export function moduleBindings(
+  source: string,
+  file = "module.ts",
+): ModuleBinding[] {
+  const { program, errors } = parseSync(file, source);
+  if (errors.length > 0)
+    throw new Error(`${file} cannot be parsed: ${errors[0]!.message}`);
+  const bindings: ModuleBinding[] = [];
+  const locals = new Map<string, ESTree.Expression | null>();
+  for (const statement of program.body) {
+    const declaration =
+      statement.type === "ExportNamedDeclaration"
+        ? statement.declaration
+        : statement;
+    if (declaration?.type !== "VariableDeclaration") continue;
+    for (const { id, init } of declaration.declarations)
+      if (id.type === "Identifier") {
+        locals.set(id.name, init ?? null);
+        bindings.push({ name: id.name, init: init ?? null });
+      }
+  }
+  for (const statement of program.body)
+    if (statement.type === "ExportNamedDeclaration" && !statement.source)
+      for (const { local, exported } of statement.specifiers) {
+        const localName =
+          local.type === "Identifier" ? local.name : local.value;
+        const name =
+          exported.type === "Identifier" ? exported.name : exported.value;
+        const init = locals.get(localName);
+        if (init !== undefined && name !== localName)
+          bindings.push({ name, init });
+      }
+  return bindings;
+}
+
 export function readFormatVersion(
   source: string,
   constant: string,
 ): number | null {
-  const declaration = regex(
-    `^(?:export\\s+)?const\\s+${RegExp.escape(constant)}(?:\\s*:\\s*number)?\\s*=\\s*([^;]+);`,
-    "m",
-  ).exec(source);
-  if (!declaration) return null;
-  const literal = declaration[1].trim();
+  const binding = moduleBindings(source).find(({ name }) => name === constant);
+  if (!binding) return null;
+  const { init } = binding;
   if (
-    !regex("^[0-9]+$").test(literal) ||
-    !Number.isSafeInteger(Number(literal))
+    init?.type !== "Literal" ||
+    typeof init.value !== "number" ||
+    !regex("^[0-9]+$").test(init.raw ?? "") ||
+    !Number.isSafeInteger(init.value)
   )
     throw new Error(
       `${constant}: use a decimal integer literal for a registered format version.`,
     );
-  return Number(literal);
+  return init.value;
 }
 
 export function compareFormatVersion(

@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "zx";
 
-import { readFormatVersion } from "#format-versions";
+import { moduleBindings, readFormatVersion } from "#format-versions";
 
 export interface ContractVersion {
   name: string;
@@ -104,10 +104,6 @@ export const CONTRACT_EXEMPTIONS: readonly ContractExemption[] = [
 ];
 
 const VERSION_NAME = regex("(?:contract|protocol|api|wire|rpc)_?version$");
-const CONSTANT = regex(
-  "^(?:export\\s+)?const\\s+(?<key>\\w+)\\s*(?::[^=]+)?=",
-  "gm",
-);
 
 const looksLikeVersion = (key: string) => VERSION_NAME.test(key.toLowerCase());
 
@@ -130,13 +126,9 @@ export function scanContractVersions(
           : [],
       );
     }
-    const found: FoundContract[] = [];
-    CONSTANT.lastIndex = 0;
-    for (let m = CONSTANT.exec(text); m; m = CONSTANT.exec(text)) {
-      if (looksLikeVersion(m.groups.key))
-        found.push({ file: path, key: m.groups.key });
-    }
-    return found;
+    return moduleBindings(text, path).flatMap(({ name }) =>
+      looksLikeVersion(name) ? [{ file: path, key: name }] : [],
+    );
   });
 }
 

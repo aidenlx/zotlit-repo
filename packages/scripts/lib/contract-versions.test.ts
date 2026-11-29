@@ -50,6 +50,30 @@ describe("scanContractVersions", () => {
     ]);
   });
 
+  it("reads the declarations of the module, and skips the text of comments and strings", () => {
+    expect(
+      scanContractVersions([
+        {
+          path: "a/doc.ts",
+          text: "export const doc = `\nconst CONTRACT_VERSION = 1;\n`;\n/*\nconst PROTOCOL_VERSION = 2;\n*/",
+        },
+        { path: "b/let.ts", text: "export let CONTRACT_VERSION = 3;" },
+        {
+          path: "c/many.ts",
+          text: "export const OTHER = 1, WIRE_VERSION = 4;",
+        },
+        {
+          path: "d/alias.ts",
+          text: "const version = 5;\nexport { version as contractVersion };",
+        },
+      ]),
+    ).toEqual([
+      { file: "b/let.ts", key: "CONTRACT_VERSION" },
+      { file: "c/many.ts", key: "WIRE_VERSION" },
+      { file: "d/alias.ts", key: "contractVersion" },
+    ]);
+  });
+
   it("names each found version that the lists leave out, and each listed version that is not found", () => {
     const registry: ContractVersion[] = [
       { name: "A", file: "a/envelope.ts", key: "CONTRACT_VERSION" },
