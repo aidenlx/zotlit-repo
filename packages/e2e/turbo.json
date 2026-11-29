@@ -10,6 +10,9 @@
         "@zotlit/pdf-reader#generate"
       ]
     },
+    "test": {
+      "dependsOn": ["$TURBO_EXTENDS$", "typecheck"]
+    },
     "e2e": {
       "dependsOn": [
         "$TURBO_EXTENDS$",
