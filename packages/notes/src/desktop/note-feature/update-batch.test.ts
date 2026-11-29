@@ -1050,6 +1050,7 @@ describe("one item without additional Profiles", () => {
     note?: TFile,
   ) {
     const opened: string[] = [];
+    const notifier = testNotifier();
     const reads = readsAnswering({
       DisplayRefs: () => Stream.make([{ itemID: 1, ref: REF }]),
       ItemsByIndexedKeys: ({ indexedKeys }) =>
@@ -1077,7 +1078,7 @@ describe("one item without additional Profiles", () => {
         whenIndexed: Effect.void,
         getNotesByItemKey: () => Effect.succeed(note ? [note] : []),
       }),
-      testNotifier().layer,
+      notifier.layer,
       Layer.mock(PluginSettings, {}),
       Layer.mock(Profile, {
         profiles: Effect.succeed([]),
@@ -1100,7 +1101,7 @@ describe("one item without additional Profiles", () => {
         snapshot: Effect.succeed(reads),
       }),
     );
-    return { layer, opened };
+    return { layer, opened, notices: notifier.notices };
   }
 
   it.effect(
@@ -1206,7 +1207,7 @@ describe("one item without additional Profiles", () => {
     Effect.gen(function* () {
       const note = noteAt("Literature/Item.md");
       const defect = new Error("update died");
-      const { layer } = oneItemServices(
+      const { layer, notices } = oneItemServices(
         { updateNote: () => Effect.die(defect) },
         note,
       );
@@ -1221,13 +1222,16 @@ describe("one item without additional Profiles", () => {
       }).pipe(Effect.provide(layer), Effect.exit);
 
       expect(exit).toEqual(Exit.succeed({ outcome: "single-update" }));
+      expect(notices.map((notice) => notice.messages)).toEqual([
+        [m.notice_update_note_failed()],
+      ]);
     }),
   );
 
   it.effect("ends the run after the toast of a create that dies", () =>
     Effect.gen(function* () {
       const defect = new Error("create died");
-      const { layer, opened } = oneItemServices({
+      const { layer, opened, notices } = oneItemServices({
         createNote: () => Effect.die(defect),
       });
       const ports: BatchUpdatePorts = {
@@ -1242,6 +1246,9 @@ describe("one item without additional Profiles", () => {
 
       expect(exit).toEqual(Exit.succeed({ outcome: "single-update" }));
       expect(opened).toEqual([]);
+      expect(notices.map((notice) => notice.messages)).toEqual([
+        [m.notice_create_note_failed()],
+      ]);
     }),
   );
 });
