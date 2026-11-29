@@ -62,7 +62,9 @@ async function writeState(path: string, state: PinState): Promise<void> {
 }
 
 async function liveHolders(holders: PinHolder[]): Promise<PinHolder[]> {
-  const alive = await Promise.all(holders.map(isHolderAlive));
+  const alive = await Promise.all(
+    holders.map((holder) => isHolderAlive(holder)),
+  );
   return holders.filter((_, index) => alive[index]);
 }
 

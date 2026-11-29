@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { constants } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
@@ -18,9 +17,8 @@ import {
   ADMISSION_DEADLINE_MS,
   DESKTOP_SLOT_ENV,
   DESKTOP_WAIT_ENV,
-  describeHolder,
   describeLeaseEnd,
-  describeWaiters,
+  describeStatus,
   EVICTION_GRACE_MS,
   evictDesktopSlot,
   EXIT_ADMISSION_BLOCKED,
@@ -32,7 +30,9 @@ import {
   parseDuration,
   readDesktopSlotStatus,
   recordDesktopSlotGroup,
+  removedExtend,
   removedLeaseFlag,
+  runExitCode,
   SILENCE_LIMIT_MS,
 } from "#desktop-slot";
 
@@ -130,11 +130,7 @@ async function run(command: string[], wait?: string) {
         signalGroup("SIGKILL");
       }
       slot.release();
-      process.exit(
-        leaseOver
-          ? EXIT_LEASE_ENDED
-          : (code ?? 128 + (signal ? constants.signals[signal] : 0)),
-      );
+      process.exit(runExitCode({ code, signal, leaseOver }));
     })();
   });
   if (posix && child.pid !== undefined) {
@@ -158,29 +154,13 @@ async function status(json: boolean) {
     console.log(JSON.stringify(state, null, 2));
     return;
   }
-  const { slots, waiters } = state;
-  for (const { index, holder } of slots) {
-    console.log(
-      `Slot ${index + 1}: ${holder ? `${describeHolder(holder, now)}${holder.alive ? "" : " (process gone)"}` : "free"}`,
-    );
-  }
-  console.log(
-    waiters.length > 0
-      ? `Desktop Queue:\n${describeWaiters(waiters)}`
-      : "Desktop Queue: empty.",
-  );
-  console.log(
-    `Memory Gate: last admitted start ${state.lastGateStart ?? "none recorded"}.`,
-  );
+  console.log(describeStatus(state, now));
 }
 
-const removed = removedLeaseFlag(hideBin(process.argv));
+const removed =
+  removedLeaseFlag(hideBin(process.argv)) ??
+  removedExtend(hideBin(process.argv));
 if (removed) usage(removed);
-if (hideBin(process.argv)[0] === "extend") {
-  usage(
-    `extend is gone: no Lease needs it. An automated holder renews its Lease on each sign of progress, and a manual hold has no end until a run waits for the slot. To give the slot back sooner, end the command, or run pnpm desktop-slot evict <token|pid>.`,
-  );
-}
 
 await yargs(hideBin(process.argv))
   .scriptName("desktop-slot")

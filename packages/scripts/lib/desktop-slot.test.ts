@@ -1,19 +1,10 @@
 import type { ChildProcess } from "node:child_process";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  rename,
-  rm,
-  stat,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   DESKTOP_DIR_ENV,
@@ -21,758 +12,228 @@ import {
   MEMORY_GATE_ENV,
 } from "@zotlit/config/memory-gate";
 
+import type { FakeProcess, SlotMachine } from "./__fixtures__/slot-machine.ts";
+import {
+  at,
+  FakeExit,
+  MACHINE_START,
+  NO_PAINT,
+  slotMachine,
+} from "./__fixtures__/slot-machine.ts";
 import { DESKTOP_PAINT_ENV } from "./desktop-paint.ts";
+import type {
+  DesktopSlotStatus,
+  HolderStatus,
+  QueueTicket,
+  SlotOwner,
+} from "./desktop-slot.ts";
 import {
   acquireDesktopSlot,
+  acquireDesktopSlotOrExit,
   ADMISSION_DEADLINE_MS,
+  describeHolder,
+  describeLeaseEnd,
+  describeStatus,
+  DESKTOP_ADMISSION,
   DESKTOP_SLOT_ENV,
   DesktopSlotBlockedError,
   EVICTION_GRACE_MS,
   EXIT_ADMISSION_BLOCKED,
   EXIT_LEASE_ENDED,
+  findLiveHolder,
+  headPlan,
   holdDesktopMutex,
+  isHolderAlive,
   KILL_AFTER_MS,
+  leaseVerdict,
   NOTICE_MS,
   readDesktopSlotStatus,
+  recordDesktopSlotGroup,
+  removedExtend,
+  removedLeaseFlag,
+  renewLease,
+  reportDesktopProgress,
+  runExitCode,
+  SILENCE_LIMIT_MS,
+  SLOT_HOST,
 } from "./desktop-slot.ts";
 
-const desktopOnly = describe.skipIf(process.env.GITHUB_ACTIONS === "true");
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
 
-const MINUTE = 60_000;
-const ENV_KEYS = [
-  DESKTOP_DIR_ENV,
-  DESKTOP_SLOT_ENV,
-  MEMORY_GATE_ENV,
-  MEMORY_GATE_ADMITTED_ENV,
-  DESKTOP_PAINT_ENV,
-];
-const saved = Object.fromEntries(
-  ENV_KEYS.map((key) => [key, process.env[key]]),
-);
-
-const spawned = new Set<ChildProcess>();
-const detachedChildren = new WeakSet<ChildProcess>();
-const strays = new Set<number>();
-
-async function end(each: ChildProcess): Promise<void> {
-  if (each.exitCode !== null || each.signalCode !== null) return;
-  const exited = once(each, "exit");
-  try {
-    process.kill(
-      detachedChildren.has(each) ? -each.pid! : each.pid!,
-      "SIGKILL",
-    );
-  } catch {
-    // Gone already.
-  }
-  await exited;
-}
-
-function track(
-  [command, ...args]: readonly [string, ...string[]],
-  { env, detached = false }: { env: NodeJS.ProcessEnv; detached?: boolean },
-): ChildProcess {
-  const each = spawn(command, args, {
-    env: { ...process.env, ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-    detached,
-  });
-  spawned.add(each);
-  if (detached) detachedChildren.add(each);
-  return each;
-}
-
-let dir: string;
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "desktop-slot-"));
-  process.env[DESKTOP_DIR_ENV] = dir;
-  process.env[MEMORY_GATE_ENV] = "off";
-  process.env[DESKTOP_PAINT_ENV] = "off";
-  delete process.env[DESKTOP_SLOT_ENV];
-  delete process.env[MEMORY_GATE_ADMITTED_ENV];
-});
-afterEach(async () => {
-  await Promise.all([...spawned].map(end));
-  spawned.clear();
-  for (const pid of strays) {
-    for (const target of [-pid, pid]) {
-      try {
-        process.kill(target, "SIGKILL");
-      } catch {
-        // Gone already.
-      }
-    }
-  }
-  strays.clear();
-  for (const key of ENV_KEYS) {
-    if (saved[key] === undefined) delete process.env[key];
-    else process.env[key] = saved[key];
-  }
-  await rm(dir, { recursive: true, force: true });
-});
-
-const IN_TEST = {
-  silenceMs: 30 * MINUTE,
-  pollMs: 10,
-  onLeaseEnd: () => {},
-  log: () => {},
+const AUTOMATED: SlotOwner = {
+  token: "automated",
+  pid: 11,
+  command: "pnpm measure:query",
+  worktree: "/a",
+  enqueuedAt: at(0),
+  deadline: at(9 * MINUTE),
+  exclusive: true,
+  slots: [0],
+  admittedAt: at(0),
+  silenceMs: 10 * MINUTE,
+  leaseEndsAt: at(10 * MINUTE),
+  progress: { at: at(0), what: "admitted" },
 };
 
-const MODULE = new URL("./desktop-slot.ts", import.meta.url).href;
+const MANUAL: SlotOwner = {
+  token: "manual",
+  pid: 12,
+  command: "pnpm fixture open",
+  worktree: "/a",
+  enqueuedAt: at(0),
+  deadline: at(9 * MINUTE),
+  exclusive: true,
+  slots: [0],
+  admittedAt: at(0),
+  manual: true,
+};
 
-function child(
-  body: string,
-  env: NodeJS.ProcessEnv = {},
-  detached = false,
-): ChildProcess {
-  const code = `const slot = await import(${JSON.stringify(MODULE)});\n${body}`;
-  return track([process.execPath, "--input-type=module", "-e", code], {
-    env,
-    detached,
+const ON_NOTICE: SlotOwner = {
+  ...MANUAL,
+  leaseEndsAt: at(5 * MINUTE),
+  notice: {
+    startedAt: at(0),
+    endsAt: at(5 * MINUTE),
+    waiter: "pid 13 (pnpm measure:startup) in /b",
+  },
+};
+
+const WAITER: QueueTicket = {
+  seq: 1,
+  token: "waiter",
+  pid: 13,
+  command: "pnpm measure:startup",
+  worktree: "/b",
+  enqueuedAt: at(MINUTE),
+  deadline: at(10 * MINUTE),
+  exclusive: true,
+};
+
+function epoch(afterStartMs: number): number {
+  return MACHINE_START + afterStartMs;
+}
+
+function holders(machine: SlotMachine): Promise<HolderStatus[]> {
+  return readDesktopSlotStatus({
+    dir: machine.dir,
+    host: machine.process().host,
+  }).then((status) => status.holders);
+}
+
+async function waiterPids(machine: SlotMachine): Promise<number[]> {
+  const status = await readDesktopSlotStatus({
+    dir: machine.dir,
+    host: machine.process().host,
   });
+  return status.waiters.map((ticket) => ticket.pid);
 }
 
-async function printed(
-  process: ChildProcess,
-  line: string | RegExp,
-): Promise<void> {
-  const matches = (each: string) =>
-    typeof line === "string" ? each === line : line.test(each);
-  let output = "";
-  await new Promise<void>((resolve, reject) => {
-    const onData = (chunk: Buffer) => {
-      output += String(chunk);
-      if (!output.split("\n").some(matches)) return;
-      process.stdout!.off("data", onData);
-      process.stdout!.resume();
-      resolve();
-    };
-    process.stdout!.on("data", onData);
-    process.stdout!.once("end", () =>
-      reject(new Error(`exited before printing ${String(line)}: ${output}`)),
-    );
-  });
-}
-
-function collect(process: ChildProcess): () => string {
-  let output = "";
-  process.stdout!.on("data", (chunk: Buffer) => (output += String(chunk)));
-  return () => output;
-}
-
-async function exists(file: string): Promise<boolean> {
-  return await stat(file).then(
+async function exists(path: string): Promise<boolean> {
+  return await stat(path).then(
     () => true,
     () => false,
   );
 }
 
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+function takeTurn(
+  machine: SlotMachine,
+  admitted: string[],
+  { name, pollMs }: { name: string; pollMs: number },
+): { waiter: FakeProcess; done: Promise<void> } {
+  const waiter = machine.process();
+  const done = waiter
+    .acquire({ silenceMs: MINUTE, pollMs, command: name })
+    .then((slot) => {
+      admitted.push(name);
+      slot.release();
+    });
+  return { waiter, done };
 }
 
-async function gone(pid: number): Promise<void> {
-  for (let attempt = 0; attempt < 100 && isAlive(pid); attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  if (isAlive(pid)) throw new Error(`pid ${pid} is still running`);
-}
-
-async function deadPid(): Promise<number> {
-  const gone = spawn(process.execPath, ["-e", ""]);
-  await once(gone, "exit");
-  return gone.pid!;
-}
-
-const HOLD = `await slot.acquireDesktopSlot({ command: "holder", silenceMs: 30 * 60_000, pollMs: 10 });
-console.log("held");
-setInterval(() => {}, 1000);`;
-
-function holderIn(
-  worktree: string,
-  {
-    detached = false,
-    ...options
-  }: {
-    command?: string;
-    silenceMs?: number;
-    manual?: boolean;
-    detached?: boolean;
-  } = {},
-): ChildProcess {
-  return child(
-    `await slot.acquireDesktopSlot({ command: "holder", silenceMs: 30 * 60_000, pollMs: 10, worktree: ${JSON.stringify(worktree)}, log: (message) => console.log(message), ...${JSON.stringify(options)} });
-console.log("held");
-setInterval(() => {}, 1000);`,
-    {
-      [DESKTOP_SLOT_ENV]: "",
-    },
-    detached,
-  );
-}
-
-async function blocked(options: {
-  worktree: string;
-  now?: () => number;
-}): Promise<DesktopSlotBlockedError> {
-  const error = await acquireDesktopSlot({
-    ...IN_TEST,
-    ...options,
-    waitMs: 300,
-  }).then(
-    (slot) => slot.release(),
+function refusal(turn: Promise<unknown>): Promise<unknown> {
+  return turn.then(
+    () => undefined,
     (error: unknown) => error,
   );
-  expect(error).toBeInstanceOf(DesktopSlotBlockedError);
-  return error as DesktopSlotBlockedError;
 }
 
-function waiter(
-  name: string,
-  trace: string,
-  { pollMs = 10, ...options }: { pollMs?: number; worktree?: string } = {},
-): ChildProcess {
-  return child(
-    `const { appendFileSync } = await import("node:fs");
-const held = await slot.acquireDesktopSlot({ command: ${JSON.stringify(name)}, silenceMs: 60_000, pollMs: ${pollMs}, log: (message) => console.log(message), ...${JSON.stringify(options)} });
-appendFileSync(${JSON.stringify(trace)}, ${JSON.stringify(name)} + "\\n");
-held.release();`,
-    { [DESKTOP_SLOT_ENV]: "" },
-  );
-}
-
-const OWNER = () => join(dir, "slot-0", "owner.json");
-
-async function holderPids(): Promise<number[]> {
-  return (await readDesktopSlotStatus()).holders.map((holder) => holder.pid);
-}
-
-const SCRIPT = new URL("../scripts/desktop-slot.ts", import.meta.url).pathname;
-
-function start(...args: string[]): ChildProcess {
-  return track([process.execPath, SCRIPT, ...args], {
-    env: { [DESKTOP_SLOT_ENV]: "" },
-  });
-}
-
-desktopOnly("a free slot", () => {
-  it("is taken at once, records its holder and Lease, and is gone after release", async () => {
-    const slot = await acquireDesktopSlot({
-      ...IN_TEST,
-      command: "pnpm e2e",
-      worktree: "/work/tree",
+describe("the Lease of an automated holder", () => {
+  it.each([
+    ["the last progress plus the silence limit", 7 * MINUTE, 17 * MINUTE],
+    ["the cap of 2 h after admission", 115 * MINUTE, 2 * HOUR],
+  ])("ends at %s", (_name, progressAt, endsAt) => {
+    expect(renewLease(AUTOMATED, "a step", epoch(progressAt))).toEqual({
+      ...AUTOMATED,
+      progress: { at: at(progressAt), what: "a step" },
+      leaseEndsAt: at(endsAt),
     });
-    const [holder] = (await readDesktopSlotStatus()).holders;
-    expect(holder).toMatchObject({
-      pid: process.pid,
-      command: "pnpm e2e",
-      worktree: "/work/tree",
-      kind: "automated",
-      silenceMs: 30 * MINUTE,
-      progress: { what: "admitted" },
-    });
-    expect(
-      Temporal.Instant.from(holder!.leaseEndsAt!)
-        .since(Temporal.Instant.from(holder!.admittedAt))
-        .total("minutes"),
-    ).toBe(30);
-    expect(process.env[DESKTOP_SLOT_ENV]).toBe(holder!.token);
-    slot.release();
-    expect((await readDesktopSlotStatus()).holders).toEqual([]);
-    expect(process.env[DESKTOP_SLOT_ENV]).toBeUndefined();
   });
 
-  it("signals each finished Lease check of its holder", async () => {
-    const checked = Promise.withResolvers<void>();
-    using _slot = await acquireDesktopSlot({
-      ...IN_TEST,
-      onLeaseCheck: checked.resolve,
-    });
-    await checked.promise;
-  });
-});
-
-desktopOnly("the Desktop Queue", () => {
-  it("passes the slot on in enqueue order, not poll order", async () => {
-    const holder = await acquireDesktopSlot(IN_TEST);
-    const trace = join(dir, "trace");
-    await writeFile(trace, "");
-    const waiters: ChildProcess[] = [];
-    for (const [name, pollMs] of [
-      ["first", 200],
-      ["second", 20],
-      ["third", 5],
-    ] as const) {
-      const each = waiter(name, trace, { pollMs });
-      waiters.push(each);
-      await printed(each, new RegExp(`position ${waiters.length} of`));
-    }
-    holder.release();
-    const codes = await Promise.all(
-      waiters.map(async (each) => (await once(each, "exit"))[0]),
-    );
-    expect(codes).toEqual([0, 0, 0]);
-    expect(await readFile(trace, "utf8")).toBe("first\nsecond\nthird\n");
+  it.each([
+    ["holds before its end", 10 * MINUTE - 1, "holds"],
+    ["ends at its end, whoever waits", 10 * MINUTE, "ends"],
+  ] as const)("%s", (_name, now, verdict) => {
+    expect(leaseVerdict(AUTOMATED, epoch(now))).toBe(verdict);
   });
 
-  it("reaps the ticket of a dead waiter", async () => {
-    const holder = child(HOLD);
-    await printed(holder, "held");
-    const doomed = waiter("doomed", join(dir, "trace"));
-    await printed(doomed, /position 1 of/);
-    doomed.kill("SIGKILL");
-    await once(doomed, "exit");
-
-    const waiting = acquireDesktopSlot(IN_TEST);
-    holder.kill("SIGTERM");
-    using slot = await waiting;
-    expect(slot.reused).toBe(false);
-    expect((await readDesktopSlotStatus()).waiters).toEqual([]);
-  });
-
-  it("sends a waiter whose ticket was removed to the back of the queue", async () => {
-    const holder = child(HOLD);
-    await printed(holder, "held");
-    const trace = join(dir, "trace");
-    await writeFile(trace, "");
-    const messages: string[] = [];
-    let removed = false;
-    const ticketGone = Promise.withResolvers<void>();
-    const waiting = acquireDesktopSlot({
-      ...IN_TEST,
-      waitMs: 20_000,
-      log: (message) => {
-        messages.push(message);
-        if (removed) ticketGone.resolve();
+  it.each([
+    {
+      name: "a silence, with the last progress",
+      owner: {
+        ...AUTOMATED,
+        progress: { at: at(2 * MINUTE), what: "the first step" },
       },
-    });
-    const behind = waiter("behind", trace);
-    await printed(behind, /position 2 of/);
-    const [own] = (await readDesktopSlotStatus()).waiters;
-    expect(own?.pid).toBe(process.pid);
-    removed = true;
-    await rm(
-      join(
-        dir,
-        "queue",
-        `${String(own!.seq).padStart(12, "0")}-${own!.token}.json`,
-      ),
-    );
-    await ticketGone.promise;
-    expect(
-      (await readDesktopSlotStatus()).waiters.map((ticket) => ticket.pid),
-    ).toEqual([behind.pid, process.pid]);
-
-    holder.kill("SIGTERM");
-    expect((await once(behind, "exit"))[0]).toBe(0);
-    using slot = await waiting;
-    expect(slot.owner.pid).toBe(process.pid);
-    expect(await readFile(trace, "utf8")).toBe("behind\n");
-    expect(
-      messages.filter((message) => message.includes("ticket was removed")),
-    ).toHaveLength(1);
-  });
-
-  it("gives up at the Admission Deadline, naming the holder and the waiters ahead", async () => {
-    const holder = child(HOLD);
-    await printed(holder, "held");
-    const ahead = waiter("ahead", join(dir, "trace"));
-    await printed(ahead, /position 1 of/);
-
-    const error = await acquireDesktopSlot({ ...IN_TEST, waitMs: 200 }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    expect(error).toBeInstanceOf(DesktopSlotBlockedError);
-    const message = (error as Error).message;
-    expect(message).toContain(`pid ${holder.pid} (holder)`);
-    expect(message).toContain(`pid ${ahead.pid} (ahead)`);
-    const { waiters } = await readDesktopSlotStatus();
-    expect(waiters.map((ticket) => ticket.pid)).toEqual([ahead.pid]);
-
-    ahead.kill("SIGTERM");
-    holder.kill("SIGTERM");
-    await Promise.all([once(ahead, "exit"), once(holder, "exit")]);
-  });
-
-  it("gives up at the Admission Deadline when it comes before the next poll", async () => {
-    const holder = child(HOLD);
-    await printed(holder, "held");
-    const error = await acquireDesktopSlot({
-      ...IN_TEST,
-      waitMs: 100,
-      pollMs: MINUTE,
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    expect(error).toBeInstanceOf(DesktopSlotBlockedError);
+      now: 12 * MINUTE,
+      reason: `the run made no progress for 10 min, longer than its silence limit of 10 min; the last progress was "the first step" at ${at(2 * MINUTE)}`,
+    },
+    {
+      name: "the cap on total time",
+      owner: AUTOMATED,
+      now: 2 * HOUR,
+      reason: `the run reached the cap of 2 h on total time, counted from admission at ${at(0)}`,
+    },
+    {
+      name: "the end of a notice",
+      owner: ON_NOTICE,
+      now: 5 * MINUTE,
+      reason: `the notice for pid 13 (pnpm measure:startup) in /b ended at ${at(5 * MINUTE)}`,
+    },
+  ])("says why it ended: $name", ({ owner, now, reason }) => {
+    expect(describeLeaseEnd(owner, epoch(now))).toBe(reason);
   });
 });
 
-desktopOnly("one Desktop Slot", () => {
-  it("serializes worktrees and writes an exclusive hold for older clients", async () => {
-    const holder = holderIn("/a");
-    await printed(holder, "held");
-    const trace = join(dir, "trace");
-    const second = waiter("second", trace, { worktree: "/b" });
-    await printed(second, /position 1 of/);
-    expect((await readDesktopSlotStatus()).holders).toMatchObject([
-      { pid: holder.pid, exclusive: true, slots: [0] },
-    ]);
-    const exited = once(second, "exit");
-    holder.kill("SIGTERM");
-    expect((await exited)[0]).toBe(0);
-    expect(await readFile(trace, "utf8")).toBe("second\n");
-  });
-
-  it("waits for a legacy holder beyond slot zero and refuses to reuse a legacy non-exclusive hold", async () => {
-    const holder = holderIn("/old");
-    await printed(holder, "held");
-    const old = JSON.parse(await readFile(OWNER(), "utf8")) as {
-      token: string;
-      exclusive?: boolean;
-      slots: number[];
-    };
-    delete old.exclusive;
-    old.slots = [2];
-    const path = join(dir, "slot-2");
-    await rename(join(dir, "slot-0"), path);
-    await writeFile(join(path, "owner.json"), JSON.stringify(old));
-    const error = await blocked({ worktree: "/new" });
-    expect(error.message).toContain(`pid ${holder.pid} (holder)`);
-
-    process.env[DESKTOP_SLOT_ENV] = old.token;
-    await expect(acquireDesktopSlot(IN_TEST)).rejects.toThrow(
-      "old Desktop Slot pool",
-    );
-    expect(await holderPids()).toEqual([holder.pid]);
-  });
-});
-
-desktopOnly("the desktop mutex", () => {
-  it("lets a second holder in only after the first releases", async () => {
-    const released = join(dir, "released");
-    const first = track(
-      [
-        process.execPath,
-        "--input-type=module",
-        "-e",
-        `const slot = await import(${JSON.stringify(MODULE)});
-const { writeFileSync } = await import("node:fs");
-const held = await slot.holdDesktopMutex("registry.lock", { dir: ${JSON.stringify(dir)} });
-process.on("SIGTERM", () => { writeFileSync(${JSON.stringify(released)}, ""); held[Symbol.dispose](); process.exit(0); });
-console.log("held");
-setInterval(() => {}, 1000);`,
-      ],
-      { env: {} },
-    );
-    await printed(first, "held");
-    const second = holdDesktopMutex("registry.lock", { dir });
-    first.kill("SIGTERM");
-    using _held = await second;
-    expect(await exists(released)).toBe(true);
-  });
-
-  it("breaks a mutex older than its stale time", async () => {
-    const path = join(dir, "registry.lock");
-    await mkdir(path);
-    await writeFile(join(path, "dead-owner"), "");
-    const old = Temporal.Now.instant().epochMilliseconds / 1000 - 60;
-    await utimes(path, old, old);
-    using _held = await holdDesktopMutex("registry.lock", {
-      dir,
-      staleMs: 30_000,
-    });
-    expect(await exists(join(path, "dead-owner"))).toBe(false);
-  });
-
-  it("is left alone by an owner whose stale mutex another broke", async () => {
-    const path = join(dir, "registry.lock");
-    const stale = await holdDesktopMutex("registry.lock", { dir });
-    const old = Temporal.Now.instant().epochMilliseconds / 1000 - 60;
-    await utimes(path, old, old);
-    const current = await holdDesktopMutex("registry.lock", {
-      dir,
-      staleMs: 30_000,
-    });
-    stale[Symbol.dispose]();
-    expect(await exists(path)).toBe(true);
-    current[Symbol.dispose]();
-    expect(await exists(path)).toBe(false);
-  });
-});
-
-desktopOnly("a dead holder", () => {
-  it("is taken over", async () => {
-    await mkdir(join(dir, "slot-0"));
-    const pid = await deadPid();
-    await writeFile(
-      OWNER(),
-      JSON.stringify({ token: "old", pid, command: "crashed", worktree: "/w" }),
-    );
-    const messages: string[] = [];
-    using slot = await acquireDesktopSlot({
-      ...IN_TEST,
-      log: (message) => messages.push(message),
-    });
-    expect(slot.owner.pid).toBe(process.pid);
-    expect(messages.join("\n")).toContain(`pid ${pid} (crashed) is gone`);
-  });
-
-  describe("whose command's process group lives on", () => {
-    async function orphanGroup(): Promise<{ pgid: number; sleep: number }> {
-      const pidFile = join(dir, "sleep");
-      const wrapper = start(
-        "run",
-        "--",
-        "sh",
-        "-c",
-        `sleep 60 & echo $! > ${pidFile}; wait`,
-      );
-      for (let attempt = 0; ; attempt++) {
-        const [holder] = (await readDesktopSlotStatus()).holders;
-        if (holder?.pgid !== undefined && (await exists(pidFile))) {
-          const sleep = Number(await readFile(pidFile, "utf8"));
-          strays.add(holder.pgid);
-          strays.add(sleep);
-          const exited = once(wrapper, "exit");
-          wrapper.kill("SIGKILL");
-          await exited;
-          return { pgid: holder.pgid, sleep };
-        }
-        if (attempt === 200) {
-          throw new Error("the run wrapper never recorded its group");
-        }
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-    }
-
-    it("is ended before the waiter takes the slot", async () => {
-      const { pgid, sleep } = await orphanGroup();
-      const messages: string[] = [];
-      using slot = await acquireDesktopSlot({
-        ...IN_TEST,
-        killAfterMs: 200,
-        log: (message) => messages.push(message),
-      });
-      expect(slot.owner.pid).toBe(process.pid);
-      expect(messages.join("\n")).toContain(`process group ${pgid}`);
-      await gone(pgid);
-      await gone(sleep);
-    });
-
-    it("is never signalled when its leader's pid now names another process", async () => {
-      const { pgid, sleep } = await orphanGroup();
-      const owner = JSON.parse(await readFile(OWNER(), "utf8")) as object;
-      await writeFile(
-        OWNER(),
-        JSON.stringify({ ...owner, pgidStart: "Thu Jan  1 00:00:00 1970" }),
-      );
-      using slot = await acquireDesktopSlot({ ...IN_TEST, killAfterMs: 200 });
-      expect(slot.owner.pid).toBe(process.pid);
-      expect(isAlive(pgid)).toBe(true);
-      expect(isAlive(sleep)).toBe(true);
+describe("the Lease of a manual hold", () => {
+  it("records progress and gets no end from it", () => {
+    expect(renewLease(MANUAL, "a step", epoch(MINUTE))).toEqual({
+      ...MANUAL,
+      progress: { at: at(MINUTE), what: "a step" },
     });
   });
 
-  it("includes a holder whose pid now belongs to a new process, which is never signalled", async () => {
-    await mkdir(join(dir, "slot-0"));
-    const ended = Temporal.Now.instant().subtract({ hours: 3 }).toString();
-    await writeFile(
-      OWNER(),
-      JSON.stringify({
-        token: "old",
-        pid: process.pid,
-        processStart: "Thu Jan  1 00:00:00 1970",
-        command: "crashed",
-        worktree: "/w",
-        admittedAt: ended,
-        silenceMs: MINUTE,
-        leaseEndsAt: ended,
-      }),
-    );
-    const messages: string[] = [];
-    using slot = await acquireDesktopSlot({
-      ...IN_TEST,
-      log: (message) => messages.push(message),
-    });
-    expect(slot.reused).toBe(false);
-    expect(messages.join("\n")).toContain(
-      `pid ${process.pid} (crashed) is gone`,
-    );
-  });
-
-  it("includes a claim that died before it wrote its record", async () => {
-    await mkdir(join(dir, "slot-0"));
-    const old = Temporal.Now.instant().epochMilliseconds / 1000 - 60;
-    await utimes(join(dir, "slot-0"), old, old);
-    using slot = await acquireDesktopSlot(IN_TEST);
-    expect(slot.owner.pid).toBe(process.pid);
-  });
-});
-
-desktopOnly("the Lease of an automated holder", () => {
-  it("moves its end to the time of the last progress plus the silence limit", async () => {
-    let clock = Temporal.Now.instant().epochMilliseconds;
-    using slot = await acquireDesktopSlot({
-      ...IN_TEST,
-      silenceMs: 10 * MINUTE,
-      now: () => clock,
-    });
-    clock += 7 * MINUTE;
-    slot.progress("first step");
-    let [holder] = (await readDesktopSlotStatus()).holders;
-    expect(holder?.progress?.what).toBe("first step");
-    expect(Temporal.Instant.from(holder!.leaseEndsAt!).epochMilliseconds).toBe(
-      clock + 10 * MINUTE,
-    );
-
-    const nested = child(`slot.reportDesktopProgress("a nested step");`);
-    expect((await once(nested, "exit"))[0]).toBe(0);
-    [holder] = (await readDesktopSlotStatus()).holders;
-    expect(holder?.progress?.what).toBe("a nested step");
-  });
-
-  it("ends a silent holder with exit 76, naming the silence and the last progress", async () => {
-    const holder = child(
-      `const held = await slot.acquireDesktopSlot({ silenceMs: 300, pollMs: 10, log: (message) => console.log(message) });
-held.progress("the first step");
-setInterval(() => {}, 1000);`,
-    );
-    await printed(
-      holder,
-      /made no progress for .*silence limit of 300 ms.*"the first step"/,
-    );
-    const [code] = await once(holder, "exit");
-    expect(code).toBe(EXIT_LEASE_ENDED);
-    expect(await exists(OWNER())).toBe(false);
-  });
-
-  it("keeps a healthy run that lasts longer than the old fixed Lease of 20 min", async () => {
-    const holder = child(
-      `let shift = 0;
-let checked = () => {};
-const held = await slot.acquireDesktopSlot({ silenceMs: slot.SILENCE_LIMIT_MS.e2e, pollMs: 10, now: () => Temporal.Now.instant().epochMilliseconds + shift, log: (message) => console.log(message), onLeaseCheck: () => checked() });
-const alive = setInterval(() => {}, 1000);
-for (let step = 1; step <= 12; step++) {
-  shift += 5 * 60_000;
-  held.progress("step " + step);
-  await new Promise((resolve) => (checked = resolve));
-}
-clearInterval(alive);
-console.log("finished after " + shift / 60_000 + " min");
-held.release();`,
-    );
-    const said = collect(holder);
-    const [code] = await once(holder, "exit");
-    expect(code).toBe(0);
-    expect(said()).toContain("finished after 60 min");
-    expect(said()).not.toContain("Lease");
-  });
-
-  it("does not yield to a waiter, which names its last progress and silence limit", async () => {
-    const holder = holderIn("/a", { command: "automated" });
-    await printed(holder, "held");
-    const error = await blocked({ worktree: "/b" });
-    expect(error.message).toMatch(
-      new RegExp(
-        `pid ${holder.pid} \\(automated\\).*automated, last progress .* \\(admitted\\), silence limit 30 min, Lease ends`,
-      ),
-    );
-    const [status] = (await readDesktopSlotStatus()).holders;
-    expect(status?.notice).toBeUndefined();
-    expect(isAlive(holder.pid!)).toBe(true);
-  });
-
-  it("is a backstop: the head waiter evicts a silent holder that ignores its Lease end", async () => {
-    const holder = child(
-      `await slot.acquireDesktopSlot({ command: "ignores", silenceMs: 200, pollMs: 10, onLeaseEnd: () => console.log("ignored"), log: () => {} });
-console.log("held");
-setInterval(() => {}, 1000);`,
-      {},
-      true,
-    );
-    const exited = once(holder, "exit");
-    await printed(holder, "ignored");
-    const messages: string[] = [];
-    using _slot = await acquireDesktopSlot({
-      ...IN_TEST,
-      now: () => Temporal.Now.instant().add({ minutes: 3 }).epochMilliseconds,
-      log: (message) => messages.push(message),
-    });
-    expect((await exited)[1]).toBe("SIGTERM");
-    expect(messages.join("\n")).toContain(`evicting pid ${holder.pid}`);
-  });
-
-  it("is overdue past its grace, so the head waiter evicts the holder and takes the slot", async () => {
-    const holder = child(HOLD, {}, true);
-    const exited = once(holder, "exit");
-    await printed(holder, "held");
-    const messages: string[] = [];
-    using _slot = await acquireDesktopSlot({
-      ...IN_TEST,
-      now: () => Temporal.Now.instant().add({ minutes: 33 }).epochMilliseconds,
-      log: (message) => messages.push(message),
-    });
-    const [, signal] = await exited;
-    expect(signal).toBe("SIGTERM");
-    expect(messages.join("\n")).toContain(`evicting pid ${holder.pid}`);
-  });
-
-  it("does not start while the holder waits at the Memory Gate, so no waiter evicts it there", async () => {
-    await mkdir(join(dir, "last-start.lock"));
-    const holder = child(
-      `await slot.acquireDesktopSlot({ command: "holder", silenceMs: 30 * 60_000, pollMs: 10, log: (message) => console.log(message) });
-console.log("held");`,
-      { [MEMORY_GATE_ENV]: "" },
-    );
-    await printed(holder, /^Memory Gate: waiting/);
-    const messages: string[] = [];
-    const error = await acquireDesktopSlot({
-      ...IN_TEST,
-      waitMs: 300,
-      now: () => Temporal.Now.instant().add({ minutes: 33 }).epochMilliseconds,
-      log: (message) => messages.push(message),
-    }).then(
-      (slot) => slot.release(),
-      (error: unknown) => error,
-    );
-    expect(error).toBeInstanceOf(DesktopSlotBlockedError);
-    expect(messages.join("\n")).not.toContain("evicting");
-    expect(isAlive(holder.pid!)).toBe(true);
-    expect(await holderPids()).toEqual([holder.pid]);
-  });
-});
-
-function behindByNotice(leftMs: number): () => number {
-  return () => Temporal.Now.instant().epochMilliseconds - NOTICE_MS + leftMs;
-}
-
-desktopOnly("the Lease of a manual hold", () => {
-  it("has no end while no run waits, past any old cap", async () => {
-    const holder = child(
-      `await slot.acquireDesktopSlot({ manual: true, command: "manual", pollMs: 10, now: () => Temporal.Now.instant().add({ hours: 3 }).epochMilliseconds, log: (message) => console.log(message), onLeaseCheck: () => console.log("checked") });
-setInterval(() => {}, 1000);`,
-    );
-    await printed(holder, "checked");
-    expect(isAlive(holder.pid!)).toBe(true);
-    const [status] = (
-      await readDesktopSlotStatus({
-        now: () => Temporal.Now.instant().add({ hours: 3 }).epochMilliseconds,
-      })
-    ).holders;
-    expect(status).toMatchObject({
-      pid: holder.pid,
-      kind: "manual",
-      overdue: false,
-    });
-    expect(status?.leaseEndsAt).toBeUndefined();
+  it.each([
+    {
+      name: "has no end while no run waits, past any old cap",
+      owner: MANUAL,
+      now: 3 * HOUR,
+      verdict: "holds",
+    },
+    {
+      name: "holds during its notice",
+      owner: ON_NOTICE,
+      now: 5 * MINUTE - 1,
+      verdict: "holds",
+    },
+    {
+      name: "yields at the end of its notice",
+      owner: ON_NOTICE,
+      now: 5 * MINUTE,
+      verdict: "yields",
+    },
+  ])("$name", ({ owner, now, verdict }) => {
+    expect(leaseVerdict(owner, epoch(now))).toBe(verdict);
   });
 
   it("fits a notice and the eviction grace inside the default Admission Deadline", () => {
@@ -780,224 +241,1132 @@ setInterval(() => {}, 1000);`,
       ADMISSION_DEADLINE_MS,
     );
   });
+});
 
-  it("gives its holder notice and admits the waiting run after the hold ends", async () => {
-    const holder = holderIn("/a", { command: "manual", manual: true });
-    await printed(holder, "held");
-    const said = collect(holder);
-    const exited = once(holder, "exit");
-    const messages: string[] = [];
-    using slot = await acquireDesktopSlot({
-      ...IN_TEST,
+describe("the head waiter", () => {
+  const NOTHING = { takeOver: [], evict: [], clear: [], notify: [] };
+  const overdueAt = 10 * MINUTE + EVICTION_GRACE_MS + 1;
+
+  function plan(seen: Partial<Parameters<typeof headPlan>[0]>) {
+    return headPlan({
+      holders: [],
+      orphans: [],
+      evicting: new Map(),
+      now: epoch(MINUTE),
+      graceMs: EVICTION_GRACE_MS,
+      killAfterMs: KILL_AFTER_MS,
+      insideOwnHold: false,
       worktree: "/b",
-      now: behindByNotice(500),
-      log: (message) => messages.push(message),
+      ...seen,
     });
-    expect(slot.owner.pid).toBe(process.pid);
-    expect(messages.join("\n")).toContain(
-      `gave the manual hold of pid ${holder.pid} (manual) 5 min of notice`,
-    );
-    expect((await exited)[0]).toBe(EXIT_LEASE_ENDED);
-    expect(said()).toContain("waits for a slot. This manual hold ends at");
+  }
+
+  it("takes over the slot of a holder that is gone", () => {
+    const gone = { ...AUTOMATED, alive: false };
+    expect(plan({ holders: [gone] })).toEqual({ ...NOTHING, takeOver: [gone] });
   });
 
-  it("turns away a manual hold from its own worktree at once, naming the token that runs inside it", async () => {
-    const holder = holderIn("/a", { command: "sleep 86400", manual: true });
-    await printed(holder, "held");
-    const started = Temporal.Now.instant().epochMilliseconds;
+  it("waits for an automated holder, which never yields", () => {
+    expect(plan({ holders: [{ ...AUTOMATED, alive: true }] })).toEqual(NOTHING);
+  });
+
+  it("waits through the eviction grace after a Lease end", () => {
+    expect(
+      plan({
+        holders: [{ ...AUTOMATED, alive: true }],
+        now: epoch(overdueAt - 1),
+      }),
+    ).toEqual(NOTHING);
+  });
+
+  it.each([
+    {
+      name: "sends SIGTERM once the grace is over",
+      later: 0,
+      signal: "SIGTERM",
+    },
+    {
+      name: "waits after SIGTERM",
+      signalled: { at: epoch(overdueAt), killed: false },
+      later: KILL_AFTER_MS - 1,
+    },
+    {
+      name: "sends SIGKILL to a holder that outlives SIGTERM",
+      signalled: { at: epoch(overdueAt), killed: false },
+      later: KILL_AFTER_MS,
+      signal: "SIGKILL",
+    },
+    {
+      name: "sends nothing more after SIGKILL",
+      signalled: { at: epoch(overdueAt), killed: true },
+      later: HOUR,
+    },
+  ] as const)("$name", ({ signalled, later, signal }) => {
+    const holder = { ...AUTOMATED, alive: true };
+    expect(
+      plan({
+        holders: [holder],
+        evicting: new Map(signalled ? [[holder.token, signalled]] : []),
+        now: epoch(overdueAt + later),
+      }),
+    ).toEqual({ ...NOTHING, evict: signal ? [{ holder, signal }] : [] });
+  });
+
+  it("clears a claim without a record only after 10 s", () => {
+    expect(
+      plan({
+        orphans: [
+          { index: 0, age: 10 * SECOND },
+          { index: 1, age: 10 * SECOND + 1 },
+        ],
+      }),
+    ).toEqual({ ...NOTHING, clear: [1] });
+  });
+
+  it("gives notice to a manual hold once", () => {
+    const manual = { ...MANUAL, alive: true };
+    expect(plan({ holders: [manual] })).toEqual({
+      ...NOTHING,
+      notify: [manual],
+    });
+    expect(plan({ holders: [{ ...ON_NOTICE, alive: true }] })).toEqual(NOTHING);
+  });
+
+  it("turns away a command that would wait behind the manual hold of its own worktree", () => {
+    const manual = { ...MANUAL, alive: true };
+    expect(
+      plan({ holders: [manual], insideOwnHold: true, worktree: "/a" }),
+    ).toEqual({ ...NOTHING, refuse: manual });
+    expect(
+      plan({ holders: [manual], insideOwnHold: true, worktree: "/b" }),
+    ).toEqual({ ...NOTHING, notify: [manual] });
+  });
+});
+
+describe("the holder's process", () => {
+  it("is alive only while its pid names the process that the record names", async () => {
+    await using machine = await slotMachine();
+    const { host } = machine.process();
+    const live = machine.process();
+    const ended = machine.process();
+    ended.die();
+    const reused = machine.process();
+    reused.die();
+    machine.process({ pid: reused.pid });
+
+    expect(
+      await Promise.all(
+        [
+          { pid: live.pid, processStart: live.start },
+          { pid: live.pid },
+          { pid: ended.pid, processStart: ended.start },
+          { pid: reused.pid, processStart: reused.start },
+          { pid: 0 },
+        ].map((record) => isHolderAlive(record, host)),
+      ),
+    ).toEqual([true, true, false, false, false]);
+  });
+});
+
+describe("what the commands print", () => {
+  const status: DesktopSlotStatus = {
+    slots: [
+      {
+        index: 0,
+        holder: {
+          ...AUTOMATED,
+          kind: "automated",
+          alive: false,
+          overdue: false,
+        },
+      },
+    ],
+    holders: [],
+    waiters: [WAITER],
+  };
+
+  it("describes a holder by its kind", () => {
+    expect([
+      describeHolder(AUTOMATED, epoch(10 * MINUTE + 1)),
+      describeHolder(MANUAL, epoch(0)),
+      describeHolder(ON_NOTICE, epoch(0)),
+    ]).toEqual([
+      `pid 11 (pnpm measure:query) in /a, an Exclusive Hold, admitted ${at(
+        0,
+      )}, automated, last progress ${at(
+        0,
+      )} (admitted), silence limit 10 min, Lease ends ${at(
+        10 * MINUTE,
+      )} (overdue)`,
+      `pid 12 (pnpm fixture open) in /a, an Exclusive Hold, admitted ${at(
+        0,
+      )}, manual hold, no progress yet, yields when a run waits`,
+      `pid 12 (pnpm fixture open) in /a, an Exclusive Hold, admitted ${at(
+        0,
+      )}, manual hold, no progress yet, on notice for pid 13 (pnpm measure:startup) in /b: ends ${at(
+        5 * MINUTE,
+      )}`,
+    ]);
+  });
+
+  it("lists the slot, the queue and the Memory Gate", () => {
+    expect(describeStatus(status, epoch(0))).toBe(
+      [
+        `Slot 1: ${describeHolder(AUTOMATED, epoch(0))} (process gone)`,
+        "Desktop Queue:",
+        `  1. pid 13 (pnpm measure:startup) in /b, for an Exclusive Hold, waiting since ${at(
+          MINUTE,
+        )}, deadline ${at(10 * MINUTE)}`,
+        "Memory Gate: last admitted start none recorded.",
+      ].join("\n"),
+    );
+    expect(
+      describeStatus({ slots: [{ index: 0 }], holders: [], waiters: [] }, 0),
+    ).toBe(
+      "Slot 1: free\nDesktop Queue: empty.\nMemory Gate: last admitted start none recorded.",
+    );
+  });
+
+  it.each([
+    [
+      ["run", "--for", "20m", "--", "true"],
+      removedLeaseFlag,
+      /^--for is gone: .*Run the command again without --for\.$/,
+    ],
+    [["extend", "20m"], removedExtend, /^extend is gone: .*end the command/],
+  ] as const)(
+    "rejects a Lease duration, which no hold takes now, and says what to do (%j)",
+    (args, removed, message) => {
+      expect(removed(args)).toMatch(message);
+    },
+  );
+
+  it("leaves --for after -- to the command", () => {
+    expect(
+      removedLeaseFlag(["run", "--", "sh", "--for", "1m"]),
+    ).toBeUndefined();
+    expect(removedExtend(["run", "--", "extend"])).toBeUndefined();
+  });
+
+  it.each([
+    ["the command's exit code", { code: 7, signal: null, leaseOver: false }, 7],
+    [
+      "128 plus the signal number when a signal ends the command",
+      { code: null, signal: "SIGTERM", leaseOver: false },
+      143,
+    ],
+    [
+      "76 when the Lease ended, whatever ended the command",
+      { code: null, signal: "SIGTERM", leaseOver: true },
+      EXIT_LEASE_ENDED,
+    ],
+  ] as const)("run exits with %s", (_name, end, code) => {
+    expect(runExitCode(end)).toBe(code);
+  });
+});
+
+describe("a free slot", () => {
+  it("is taken at once, records its holder and Lease, and is gone after release", async () => {
+    await using machine = await slotMachine();
+    const run = machine.process();
+    const slot = await run.acquire({
+      silenceMs: 30 * MINUTE,
+      command: "pnpm measure:query",
+      worktree: "/work/tree",
+    });
+
+    expect(await holders(machine)).toEqual([
+      {
+        token: slot.owner.token,
+        pid: run.pid,
+        processStart: run.start,
+        pgid: run.pid,
+        pgidStart: run.start,
+        command: "pnpm measure:query",
+        worktree: "/work/tree",
+        enqueuedAt: at(0),
+        deadline: at(ADMISSION_DEADLINE_MS),
+        exclusive: true,
+        slots: [0],
+        admittedAt: at(0),
+        silenceMs: 30 * MINUTE,
+        leaseEndsAt: at(30 * MINUTE),
+        progress: { at: at(0), what: "admitted" },
+        kind: "automated",
+        alive: true,
+        overdue: false,
+      },
+    ]);
+    expect(run.host.env[DESKTOP_SLOT_ENV]).toBe(slot.owner.token);
+    slot.release();
+    expect(await holders(machine)).toEqual([]);
+    expect(run.host.env[DESKTOP_SLOT_ENV]).toBeUndefined();
+  });
+});
+
+describe("the Desktop Queue", () => {
+  it("passes the slot on in enqueue order, not poll order", async () => {
+    await using machine = await slotMachine();
+    const held = await machine.process().acquire({ silenceMs: 30 * MINUTE });
+    const admitted: string[] = [];
+    const turns: Promise<void>[] = [];
+    for (const [name, pollMs] of [
+      ["first", 200],
+      ["second", 20],
+      ["third", 5],
+    ] as const) {
+      const { waiter, done } = takeTurn(machine, admitted, { name, pollMs });
+      turns.push(done);
+      await machine.settled();
+      expect(waiter.logs.at(-1)).toContain(
+        `waiting at position ${turns.length} of ${turns.length}`,
+      );
+    }
+
+    held.release();
+    await machine.advance(199);
+    expect(admitted).toEqual([]);
+    await machine.advance(1);
+    await Promise.all(turns);
+    expect(admitted).toEqual(["first", "second", "third"]);
+  });
+
+  it("reaps the ticket of a dead waiter", async () => {
+    await using machine = await slotMachine();
+    const held = await machine.process().acquire({ silenceMs: 30 * MINUTE });
+    const doomed = machine.process();
+    void doomed.acquire({ silenceMs: MINUTE });
+    await machine.settled();
+    expect(await waiterPids(machine)).toEqual([doomed.pid]);
+    doomed.die();
+
+    const next = machine.process();
+    const turn = next.acquire({ silenceMs: MINUTE, pollMs: 10 });
+    await machine.settled();
+    expect(await readdir(join(machine.dir, "queue"))).toHaveLength(1);
+    held.release();
+    await machine.advance(10);
+    using slot = await turn;
+    expect(slot.owner.pid).toBe(next.pid);
+  });
+
+  it("sends a waiter whose ticket was removed to the back of the queue", async () => {
+    await using machine = await slotMachine();
+    const held = await machine.process().acquire({ silenceMs: 30 * MINUTE });
+    const admitted: string[] = [];
+    const front = takeTurn(machine, admitted, { name: "front", pollMs: 10 });
+    await machine.settled();
+    const behind = takeTurn(machine, admitted, { name: "behind", pollMs: 10 });
+    await machine.settled();
+    const [name] = await readdir(join(machine.dir, "queue"));
+    await rm(join(machine.dir, "queue", name!));
+
+    await machine.advance(10);
+    expect(await waiterPids(machine)).toEqual([
+      behind.waiter.pid,
+      front.waiter.pid,
+    ]);
+    held.release();
+    await machine.advance(20);
+    await Promise.all([front.done, behind.done]);
+    expect(admitted).toEqual(["behind", "front"]);
+    expect(
+      front.waiter.logs.filter((message) =>
+        message.includes("ticket was removed"),
+      ),
+    ).toEqual([
+      "Desktop Slot: this waiter's ticket was removed; joining the back of the Desktop Queue.",
+    ]);
+  });
+
+  it("gives up at the Admission Deadline, naming the automated holder, which got no notice, and the waiters ahead", async () => {
+    await using machine = await slotMachine();
+    const holder = machine.process();
+    await holder.acquire({ silenceMs: 30 * MINUTE, command: "holder" });
+    const ahead = machine.process();
+    void ahead.acquire({ silenceMs: MINUTE, command: "ahead" });
+    await machine.settled();
+    const late = machine.process();
+    const error = refusal(
+      late.acquire({ silenceMs: MINUTE, waitMs: 3 * MINUTE }),
+    );
+
+    await machine.advance(3 * MINUTE);
+    expect(await error).toEqual(
+      new DesktopSlotBlockedError(
+        [
+          `Desktop Slot: not admitted within 3 min (Admission Deadline ${at(
+            3 * MINUTE,
+          )}); slots held by:`,
+          `  - pid ${holder.pid} (holder) in /worktree/${
+            holder.pid
+          }, an Exclusive Hold, admitted ${at(
+            0,
+          )}, automated, last progress ${at(
+            0,
+          )} (admitted), silence limit 30 min, Lease ends ${at(30 * MINUTE)}`,
+          "Ahead in the Desktop Queue:",
+          `  1. pid ${ahead.pid} (ahead) in /worktree/${
+            ahead.pid
+          }, for an Exclusive Hold, waiting since ${at(0)}, deadline ${at(
+            ADMISSION_DEADLINE_MS,
+          )}`,
+          `Report this as blocked by the Desktop Slot, held by pid ${
+            holder.pid
+          } (holder), not as a test failure. Exit 75.`,
+        ].join("\n"),
+      ),
+    );
+    expect(await waiterPids(machine)).toEqual([ahead.pid]);
+    expect((await holders(machine))[0]?.notice).toBeUndefined();
+    expect(machine.signals).toEqual([]);
+  });
+
+  it("gives up at the Admission Deadline when it comes before the next poll", async () => {
+    await using machine = await slotMachine();
+    await machine.process().acquire({ silenceMs: 30 * MINUTE });
+    const gaveUpAt = machine
+      .process()
+      .acquire({ silenceMs: MINUTE, waitMs: 100, pollMs: MINUTE })
+      .then(
+        () => undefined,
+        () => machine.now(),
+      );
+
+    await machine.advance(MINUTE);
+    expect(await gaveUpAt).toBe(epoch(100));
+  });
+
+  it("ends the run with exit 75 when the caller asks for an exit", async () => {
+    await using machine = await slotMachine();
+    await using stack = new AsyncDisposableStack();
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    stack.defer(() => printed.mockRestore());
+    await machine.process().acquire({ silenceMs: 30 * MINUTE });
+    const late = machine.process();
+    const ended = refusal(
+      late.run((host) =>
+        acquireDesktopSlotOrExit({
+          dir: machine.dir,
+          host,
+          paintHost: NO_PAINT,
+          command: "late",
+          worktree: "/late",
+          silenceMs: MINUTE,
+          waitMs: MINUTE,
+          log: () => {},
+        }),
+      ),
+    );
+
+    await machine.advance(MINUTE);
+    expect(await ended).toEqual(new FakeExit(EXIT_ADMISSION_BLOCKED));
+    expect(machine.exits.get(late.pid)).toBe(EXIT_ADMISSION_BLOCKED);
+    expect(printed).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("Desktop Slot: not admitted within 1 min"),
+    );
+  });
+});
+
+describe("one Desktop Slot", () => {
+  it("waits for a legacy holder beyond slot zero and refuses to reuse a legacy non-exclusive hold", async () => {
+    await using machine = await slotMachine();
+    const old = machine.process();
+    await mkdir(join(machine.dir, "slot-2"));
+    await writeFile(
+      join(machine.dir, "slot-2", "owner.json"),
+      JSON.stringify({
+        token: "legacy",
+        pid: old.pid,
+        processStart: old.start,
+        command: "holder",
+        worktree: "/old",
+        admittedAt: at(0),
+        silenceMs: 30 * MINUTE,
+        leaseEndsAt: at(30 * MINUTE),
+      }),
+    );
+    const error = refusal(
+      machine.process().acquire({ silenceMs: MINUTE, waitMs: MINUTE }),
+    );
+    await machine.advance(MINUTE);
+    expect(await error).toMatchObject({
+      message: expect.stringContaining(`pid ${old.pid} (holder)`),
+    });
+
+    const child = machine.process({ env: { [DESKTOP_SLOT_ENV]: "legacy" } });
+    await expect(child.acquire({ silenceMs: MINUTE })).rejects.toThrow(
+      `Desktop Slot: pid ${
+        old.pid
+      } (holder) has a hold from the old Desktop Slot pool. End that command and start it again with the current pnpm desktop-slot run.`,
+    );
+    expect((await holders(machine)).map((holder) => holder.pid)).toEqual([
+      old.pid,
+    ]);
+  });
+});
+
+describe("the desktop mutex", () => {
+  const path = (machine: SlotMachine) => join(machine.dir, "registry.lock");
+  const hold = (
+    machine: SlotMachine,
+    options: { staleMs?: number } = {},
+  ): Promise<Disposable> =>
+    machine.process().run((host) =>
+      holdDesktopMutex("registry.lock", {
+        dir: machine.dir,
+        host,
+        ...options,
+      }),
+    );
+
+  it("lets a second holder in only after the first releases", async () => {
+    await using machine = await slotMachine();
+    const first = await hold(machine);
+    let entered = false;
+    const second = hold(machine).then((held) => {
+      entered = true;
+      return held;
+    });
+
+    await machine.advance(SECOND);
+    expect(entered).toBe(false);
+    first[Symbol.dispose]();
+    await machine.advance(20);
+    using _held = await second;
+    expect(entered).toBe(true);
+  });
+
+  it("breaks a mutex older than its stale time", async () => {
+    await using machine = await slotMachine();
+    await mkdir(path(machine));
+    await writeFile(join(path(machine), "dead-owner"), "");
+    await machine.stamp(path(machine), MINUTE);
+    const second = hold(machine, { staleMs: 30 * SECOND });
+
+    await machine.advance(20);
+    using _held = await second;
+    expect(await exists(join(path(machine), "dead-owner"))).toBe(false);
+  });
+
+  it("is left alone by an owner whose stale mutex another broke", async () => {
+    await using machine = await slotMachine();
+    const stale = await hold(machine);
+    await machine.stamp(path(machine), MINUTE);
+    const second = hold(machine, { staleMs: 30 * SECOND });
+    await machine.advance(20);
+    const current = await second;
+
+    stale[Symbol.dispose]();
+    expect(await exists(path(machine))).toBe(true);
+    current[Symbol.dispose]();
+    expect(await exists(path(machine))).toBe(false);
+  });
+});
+
+describe("a dead holder", () => {
+  it.each([
+    ["whose process is gone", false],
+    ["whose pid now belongs to a new process", true],
+  ])("%s is taken over, and nothing is signalled", async (_name, pidReused) => {
+    await using machine = await slotMachine();
+    const crashed = machine.process();
+    await crashed.acquire({ silenceMs: MINUTE, command: "crashed" });
+    crashed.die();
+    if (pidReused) machine.process({ pid: crashed.pid });
+
+    const next = machine.process();
+    using slot = await next.acquire({ silenceMs: MINUTE });
+    expect(slot.owner.pid).toBe(next.pid);
+    expect(next.logs).toEqual([
+      `Desktop Slot: pid ${crashed.pid} (crashed) is gone; taking over ${join(
+        machine.dir,
+        "slot-0",
+      )}.`,
+    ]);
+    expect(machine.signals).toEqual([]);
+  });
+
+  it("includes a claim that died before it wrote its record", async () => {
+    await using machine = await slotMachine();
+    await mkdir(join(machine.dir, "slot-0"));
+    await machine.stamp(join(machine.dir, "slot-0"), MINUTE);
+    const next = machine.process();
+    using slot = await next.acquire({ silenceMs: MINUTE });
+    expect(slot.owner.pid).toBe(next.pid);
+  });
+
+  describe("whose command's process group lives on", () => {
+    async function orphanGroup(machine: SlotMachine) {
+      const wrapper = machine.process();
+      const slot = await wrapper.acquire({ manual: true, command: "sh" });
+      const leader = machine.process();
+      const member = machine.process({ pgid: leader.pid });
+      await recordDesktopSlotGroup(slot.owner.token, leader.pid, {
+        dir: machine.dir,
+        host: wrapper.host,
+      });
+      wrapper.die();
+      return { leader, member };
+    }
+
+    it("is ended before the waiter takes the slot", async () => {
+      await using machine = await slotMachine();
+      const { leader } = await orphanGroup(machine);
+      const next = machine.process();
+      using slot = await next.acquire({ silenceMs: MINUTE });
+
+      expect(slot.owner.pid).toBe(next.pid);
+      expect(machine.signals).toEqual([
+        { from: next.pid, target: -leader.pid, signal: "SIGTERM" },
+      ]);
+      expect(next.host.alive(-leader.pid)).toBe(false);
+      expect(next.logs.join("\n")).toContain(
+        `the process group ${leader.pid} of pid`,
+      );
+    });
+
+    it("is never signalled when its leader's pid now names another process", async () => {
+      await using machine = await slotMachine();
+      const { leader, member } = await orphanGroup(machine);
+      leader.die();
+      machine.process({ pid: leader.pid });
+      const next = machine.process();
+      using slot = await next.acquire({ silenceMs: MINUTE });
+
+      expect(slot.owner.pid).toBe(next.pid);
+      expect(machine.signals).toEqual([]);
+      expect(next.host.alive(member.pid)).toBe(true);
+    });
+  });
+});
+
+describe("an automated holder", () => {
+  it("renews its Lease on its own progress and on the progress of a child that has its token", async () => {
+    await using machine = await slotMachine();
+    const run = machine.process();
+    using slot = await run.acquire({ silenceMs: 10 * MINUTE });
+    await machine.advance(7 * MINUTE);
+    slot.progress("first step");
+    expect((await holders(machine))[0]).toMatchObject({
+      progress: { at: at(7 * MINUTE), what: "first step" },
+      leaseEndsAt: at(17 * MINUTE),
+    });
+
+    const child = machine.process({ env: { ...run.host.env } });
+    await machine.advance(MINUTE);
+    reportDesktopProgress("a nested step", {
+      dir: machine.dir,
+      host: child.host,
+    });
+    expect((await holders(machine))[0]).toMatchObject({
+      progress: { at: at(8 * MINUTE), what: "a nested step" },
+      leaseEndsAt: at(18 * MINUTE),
+    });
+  });
+
+  it("ends itself with exit 76 after a silence, naming the silence and the last progress", async () => {
+    await using machine = await slotMachine();
+    const run = machine.process();
+    const slot = await run.acquire({
+      silenceMs: 5 * MINUTE,
+      command: "pnpm measure:query",
+    });
+    await machine.advance(MINUTE);
+    slot.progress("the first step");
+
+    await machine.advance(5 * MINUTE - 1);
+    expect(machine.exits.size).toBe(0);
+    await machine.advance(1);
+    expect(machine.exits.get(run.pid)).toBe(EXIT_LEASE_ENDED);
+    expect(run.logs).toEqual([
+      `Desktop Slot: the Lease of pid ${
+        run.pid
+      } (pnpm measure:query) ended: the run made no progress for 5 min, longer than its silence limit of 5 min; the last progress was "the first step" at ${at(
+        MINUTE,
+      )}. Ending this run with exit 76.`,
+    ]);
+    expect(await holders(machine)).toEqual([]);
+  });
+
+  it("keeps its slot through a healthy run of 60 min", async () => {
+    await using machine = await slotMachine();
+    const run = machine.process();
+    using slot = await run.acquire({
+      silenceMs: SILENCE_LIMIT_MS.e2e,
+      pollMs: MINUTE,
+    });
+    for (let step = 1; step <= 12; step++) {
+      await machine.advance(5 * MINUTE);
+      slot.progress(`step ${step}`);
+    }
+
+    expect(machine.exits.size).toBe(0);
+    expect(run.logs).toEqual([]);
+    expect((await holders(machine))[0]).toMatchObject({
+      pid: run.pid,
+      progress: { at: at(HOUR), what: "step 12" },
+    });
+  });
+
+  it("is evicted by the head waiter when it ignores its Lease end and SIGTERM", async () => {
+    await using machine = await slotMachine();
+    const hung = machine.process({ stubborn: true });
+    await hung.acquire({
+      silenceMs: 10 * MINUTE,
+      command: "hung",
+      onLeaseEnd: () => {},
+    });
+    await machine.advance(8 * MINUTE);
+    const next = machine.process();
+    const turn = next.acquire({ silenceMs: MINUTE });
+
+    await machine.advance(2 * MINUTE + EVICTION_GRACE_MS);
+    expect(machine.signals).toEqual([]);
+    await machine.advance(2 * SECOND);
+    const sigterm = [
+      { from: next.pid, target: -hung.pid, signal: "SIGTERM" },
+      { from: next.pid, target: hung.pid, signal: "SIGTERM" },
+    ];
+    expect(machine.signals).toEqual(sigterm);
+    expect(next.logs.at(-1)).toBe(
+      `Desktop Slot: the Lease of pid ${hung.pid} (hung) ended at ${at(
+        10 * MINUTE,
+      )}, and the holder is still running 2 min later; evicting pid ${
+        hung.pid
+      }.`,
+    );
+    await machine.advance(KILL_AFTER_MS + 2 * SECOND);
+    expect(machine.signals).toEqual([
+      ...sigterm,
+      { from: next.pid, target: -hung.pid, signal: "SIGKILL" },
+      { from: next.pid, target: hung.pid, signal: "SIGKILL" },
+    ]);
+    using slot = await turn;
+    expect(slot.owner.pid).toBe(next.pid);
+  });
+
+  it("starts its Lease after the Memory Gate, so no waiter evicts it there", async () => {
+    await using machine = await slotMachine();
+    const gate = machine.latch<boolean>();
+    const holder = machine.process({ memoryGate: () => gate.wait() });
+    const admitted = holder.acquire({ silenceMs: 30 * MINUTE });
+    await machine.settled();
+    expect((await holders(machine))[0]?.leaseEndsAt).toBe(
+      at(ADMISSION_DEADLINE_MS + 30 * MINUTE),
+    );
+
+    await machine.advance(33 * MINUTE);
+    const error = refusal(
+      machine.process().acquire({ silenceMs: MINUTE, waitMs: MINUTE }),
+    );
+    await machine.advance(MINUTE);
+    expect(await error).toBeInstanceOf(DesktopSlotBlockedError);
+    expect(machine.signals).toEqual([]);
+
+    gate.open(true);
+    using slot = await admitted;
+    expect(slot.owner).toMatchObject({
+      pid: holder.pid,
+      admittedAt: at(34 * MINUTE),
+      leaseEndsAt: at(64 * MINUTE),
+    });
+    expect(holder.host.env[MEMORY_GATE_ADMITTED_ENV]).toBe("1");
+  });
+});
+
+describe("a manual hold", () => {
+  it("has no end while no run waits, past any old cap", async () => {
+    await using machine = await slotMachine();
+    const manual = machine.process();
+    using _slot = await manual.acquire({ manual: true, pollMs: MINUTE });
+
+    await machine.advance(3 * HOUR);
+    expect(machine.exits.size).toBe(0);
+    const [holder] = await holders(machine);
+    expect(holder).toMatchObject({
+      pid: manual.pid,
+      kind: "manual",
+      overdue: false,
+    });
+    expect(holder?.leaseEndsAt).toBeUndefined();
+  });
+
+  it("gets 5 min of notice from a waiting run, ends with exit 76, and the run is admitted", async () => {
+    await using machine = await slotMachine();
+    const manual = machine.process();
+    await manual.acquire({ manual: true, command: "manual" });
+    const next = machine.process();
+    const turn = next.acquire({
+      silenceMs: MINUTE,
+      command: "next",
+      worktree: "/b",
+    });
+    await machine.settled();
+    expect(next.logs[0]).toBe(
+      `Desktop Slot: gave the manual hold of pid ${
+        manual.pid
+      } (manual) 5 min of notice; it ends at ${at(
+        NOTICE_MS,
+      )}, and then this run can take its slot.`,
+    );
+
+    await machine.advance(NOTICE_MS - 1);
+    expect(manual.logs).toEqual([
+      `Desktop Slot: pid ${
+        next.pid
+      } (next) in /b waits for a slot. This manual hold ends at ${at(
+        NOTICE_MS,
+      )}, in 298 s; save your work. It then ends its command's process group with exit 76.`,
+    ]);
+    expect(machine.exits.size).toBe(0);
+    await machine.advance(2 * SECOND);
+    expect(machine.exits.get(manual.pid)).toBe(EXIT_LEASE_ENDED);
+    expect(manual.logs.at(-1)).toBe(
+      `Desktop Slot: the Lease of pid ${
+        manual.pid
+      } (manual) ended: the notice for pid ${
+        next.pid
+      } (next) in /b ended at ${at(NOTICE_MS)}. Ending this run with exit 76.`,
+    );
+    using slot = await turn;
+    expect(slot.owner.pid).toBe(next.pid);
+  });
+
+  it("turns away a command from its own worktree at once, naming the token that runs inside it", async () => {
+    await using machine = await slotMachine();
+    const manual = machine.process();
+    using held = await manual.acquire({
+      manual: true,
+      command: "sleep 86400",
+      worktree: "/a",
+    });
     const options = {
       manual: true,
       insideOwnHold: true,
       command: "obsidian-vault open",
       worktree: "/a",
-      pollMs: 10,
-      waitMs: 2000,
-      log: () => {},
-      onLeaseEnd: () => {},
     } as const;
 
-    const error = await acquireDesktopSlot(options).then(
-      (slot) => slot.release(),
-      (error: unknown) => error,
+    await expect(machine.process().acquire(options)).rejects.toThrow(
+      new DesktopSlotBlockedError(
+        `Desktop Slot: the manual hold of pid ${
+          manual.pid
+        } (sleep 86400) in this worktree has the Desktop Slot, so obsidian-vault open would wait behind it. Run the command inside that hold: prefix it with ${
+          DESKTOP_SLOT_ENV
+        }=${held.owner.token}.`,
+      ),
     );
+    expect(machine.now()).toBe(epoch(0));
+    expect((await holders(machine))[0]?.notice).toBeUndefined();
 
-    expect(Temporal.Now.instant().epochMilliseconds - started).toBeLessThan(
-      1000,
-    );
-    const [status] = (await readDesktopSlotStatus()).holders;
-    expect(error).toBeInstanceOf(DesktopSlotBlockedError);
-    expect((error as Error).message).toContain(
-      `the manual hold of pid ${holder.pid} (sleep 86400) in this worktree has the Desktop Slot, so obsidian-vault open would wait behind it. Run the command inside that hold: prefix it with ${DESKTOP_SLOT_ENV}=${status?.token}.`,
-    );
-    expect(status?.notice).toBeUndefined();
-    expect(isAlive(holder.pid!)).toBe(true);
-    process.env[DESKTOP_SLOT_ENV] = status?.token;
-    using inside = await acquireDesktopSlot(options);
-    expect(inside.reused).toBe(true);
+    const inside = machine.process({
+      env: { [DESKTOP_SLOT_ENV]: held.owner.token },
+    });
+    using slot = await inside.acquire(options);
+    expect(slot.reused).toBe(true);
   });
 
   it("goes on when no run waits at the end of its notice", async () => {
-    const holder = holderIn("/a", { command: "manual", manual: true });
-    await printed(holder, "held");
-    await blocked({ worktree: "/b", now: behindByNotice(1000) });
-    await printed(holder, /no run waits any more, so this manual hold goes on/);
-    expect(isAlive(holder.pid!)).toBe(true);
-    const [status] = (await readDesktopSlotStatus()).holders;
-    expect(status?.notice).toBeUndefined();
-    expect(status?.leaseEndsAt).toBeUndefined();
+    await using machine = await slotMachine();
+    const manual = machine.process();
+    using _slot = await manual.acquire({ manual: true });
+    const error = refusal(
+      machine.process().acquire({ silenceMs: MINUTE, waitMs: MINUTE }),
+    );
+    await machine.advance(MINUTE);
+    expect(await error).toBeInstanceOf(DesktopSlotBlockedError);
+
+    await machine.advance(NOTICE_MS - MINUTE);
+    expect(manual.logs.at(-1)).toBe(
+      "Desktop Slot: no run waits any more, so this manual hold goes on; it yields again when a run waits.",
+    );
+    expect(machine.exits.size).toBe(0);
+    const [holder] = await holders(machine);
+    expect(holder?.notice).toBeUndefined();
+    expect(holder?.leaseEndsAt).toBeUndefined();
   });
 });
 
-desktopOnly("a child of the holder", () => {
+describe("a child of the holder", () => {
   it("reuses the slot at once and leaves it held", async () => {
-    using _slot = await acquireDesktopSlot(IN_TEST);
-    const nested = child(
-      `const inner = await slot.acquireDesktopSlot({ leaseMs: 60_000, pollMs: 10, log: () => {} });
-console.log(inner.reused ? "reused" : "own");
-inner.release();`,
-    );
-    await printed(nested, "reused");
-    await once(nested, "exit");
-    expect(await exists(OWNER())).toBe(true);
+    await using machine = await slotMachine();
+    const holder = machine.process();
+    using _slot = await holder.acquire({ silenceMs: 30 * MINUTE });
+    const child = machine.process({ env: { ...holder.host.env } });
+    const inner = await child.acquire({ silenceMs: MINUTE });
+
+    expect(inner.reused).toBe(true);
+    inner.release();
+    expect((await holders(machine)).map((each) => each.pid)).toEqual([
+      holder.pid,
+    ]);
   });
 
   it("joins the queue once the holder's Lease has ended", async () => {
-    using _slot = await acquireDesktopSlot(IN_TEST);
-    const error = await acquireDesktopSlot({
-      ...IN_TEST,
-      waitMs: 100,
-      now: () => Temporal.Now.instant().add({ minutes: 31 }).epochMilliseconds,
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    expect(error).toBeInstanceOf(DesktopSlotBlockedError);
-    expect(await exists(OWNER())).toBe(true);
+    await using machine = await slotMachine();
+    const holder = machine.process();
+    using slot = await holder.acquire({
+      silenceMs: 10 * MINUTE,
+      onLeaseEnd: () => {},
+    });
+    const child = machine.process({ env: { ...holder.host.env } });
+    await machine.advance(10 * MINUTE);
+
+    expect(
+      await findLiveHolder(slot.owner.token, {
+        dir: machine.dir,
+        host: child.host,
+      }),
+    ).toBeUndefined();
+    const error = refusal(child.acquire({ silenceMs: MINUTE, waitMs: MINUTE }));
+    await machine.advance(MINUTE);
+    expect(await error).toBeInstanceOf(DesktopSlotBlockedError);
+    expect((await holders(machine)).map((each) => each.pid)).toEqual([
+      holder.pid,
+    ]);
   });
 
   it("acquires normally when the inherited token is not the holder's", async () => {
-    process.env[DESKTOP_SLOT_ENV] = "stale";
-    using slot = await acquireDesktopSlot(IN_TEST);
+    await using machine = await slotMachine();
+    const run = machine.process({ env: { [DESKTOP_SLOT_ENV]: "stale" } });
+    using slot = await run.acquire({ silenceMs: MINUTE });
     expect(slot.reused).toBe(false);
   });
 });
 
-desktopOnly("the desktop-slot command", () => {
-  async function cli(...args: string[]) {
-    const run = start(...args);
-    let stdout = "";
-    let stderr = "";
-    run.stdout!.on("data", (chunk) => (stdout += String(chunk)));
-    run.stderr!.on("data", (chunk) => (stderr += String(chunk)));
-    const [code] = await once(run, "exit");
-    return { code, stdout, stderr };
-  }
+const REAL_PROCESS_LIMIT_MS = 60_000;
+const TEST_ADMISSION = {
+  ...DESKTOP_ADMISSION,
+  memoryGate: false,
+  tokenEnv: "ZOTLIT_TEST_DESKTOP_SLOT",
+};
+const MODULE = new URL("./desktop-slot.ts", import.meta.url).href;
+const SCRIPT = new URL("../scripts/desktop-slot.ts", import.meta.url).pathname;
 
-  it("holds the slot while the command runs and passes its exit code through", async () => {
-    const { code, stdout } = await cli(
-      "run",
-      "--",
-      process.execPath,
-      "-e",
-      `const { existsSync } = require("node:fs");
-console.log(existsSync(process.argv[1]) ? "held" : "free", process.env.${DESKTOP_SLOT_ENV} ? "token" : "none");
-process.exit(7);`,
-      OWNER(),
-    );
-    expect(code).toBe(7);
-    expect(stdout.trim()).toBe("held token");
-    expect(await exists(OWNER())).toBe(false);
-  });
+interface Started {
+  child: ChildProcess;
+  output: () => string;
+  seen: (pattern: RegExp) => Promise<string>;
+}
 
-  it("exits with 128 plus the signal number when a signal ends the command", async () => {
-    const { code } = await cli(
-      "run",
-      "--",
-      process.execPath,
-      "-e",
-      'process.kill(process.pid, "SIGTERM")',
-    );
-    expect(code).toBe(143);
-  });
-
-  it.each([[["run", "--for", "20m", "--", "true"]], [["extend", "20m"]]])(
-    "rejects a Lease duration, which no hold takes now, and says what to do (%j)",
-    async (args) => {
-      const { code, stderr } = await cli(...args);
-      expect(code).toBe(2);
-      expect(stderr).toMatch(
-        /is gone: .*(Run the command again|end the command)/,
-      );
-    },
-  );
-
-  it("passes --for after -- on to the command", async () => {
-    const { code, stdout } = await cli(
-      "run",
-      "--",
-      "sh",
-      "-c",
-      'echo "$@"',
-      "sh",
-      "--for",
-      "1m",
-    );
-    expect(code).toBe(0);
-    expect(stdout.trim()).toBe("--for 1m");
-  });
-
-  it("exits 75 at the Admission Deadline and names the holder", async () => {
-    const holder = child(HOLD);
-    await printed(holder, "held");
-    const { code, stderr } = await cli("run", "--wait", "200ms", "--", "true");
-    expect(code).toBe(EXIT_ADMISSION_BLOCKED);
-    expect(stderr).toContain(`pid ${holder.pid} (holder)`);
-    expect((await readDesktopSlotStatus()).waiters).toEqual([]);
-    holder.kill("SIGTERM");
-    await once(holder, "exit");
-  });
-
-  it("lists the desktop hold on disk", async () => {
-    using _slot = await acquireDesktopSlot(IN_TEST);
-    const { code, stdout } = await cli("status");
-    expect(code).toBe(0);
-    expect(stdout).toMatch(
-      new RegExp(
-        `Slot 1: pid ${process.pid} .*automated, last progress .* \\(admitted\\), silence limit 30 min, Lease ends`,
-      ),
-    );
-  });
-
-  it("accepts --exclusive as an alias for a normal hold", async () => {
-    const { code } = await cli("run", "--exclusive", "--", "true");
-    expect(code).toBe(0);
-  });
-
-  it("ends the command's whole process group at the end of a notice, exits 76, and admits the waiter", async () => {
-    const pidFile = join(dir, "grandchild");
-    const running = cli(
-      "run",
-      "--",
-      "sh",
-      "-c",
-      `sleep 60 & echo $! > ${pidFile}; wait`,
-    );
-    for (let attempt = 0; !(await exists(pidFile)); attempt++) {
-      if (attempt === 200) throw new Error("the command never started");
-      await new Promise((resolve) => setTimeout(resolve, 20));
+describe.skipIf(process.env.GITHUB_ACTIONS === "true")(
+  "real processes",
+  { timeout: REAL_PROCESS_LIMIT_MS },
+  () => {
+    function cleanup(): AsyncDisposableStack {
+      const stack = new AsyncDisposableStack();
+      onTestFinished(() => stack.disposeAsync());
+      return stack;
     }
-    const grandchild = Number(await readFile(pidFile, "utf8"));
-    strays.add(grandchild);
-    using slot = await acquireDesktopSlot({
-      ...IN_TEST,
-      worktree: "/w",
-      now: behindByNotice(0),
+
+    async function stateDir(stack: AsyncDisposableStack): Promise<string> {
+      const dir = await mkdtemp(join(tmpdir(), "desktop-slot-"));
+      stack.defer(() => rm(dir, { recursive: true, force: true }));
+      return dir;
+    }
+
+    function endGroup(pgid: number): void {
+      try {
+        process.kill(-pgid, "SIGKILL");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    }
+
+    function start(
+      stack: AsyncDisposableStack,
+      dir: string,
+      [command, ...args]: readonly [string, ...string[]],
+    ): Started {
+      const child = spawn(command, args, {
+        env: {
+          ...process.env,
+          [DESKTOP_DIR_ENV]: dir,
+          [DESKTOP_SLOT_ENV]: "",
+          [MEMORY_GATE_ENV]: "off",
+          [DESKTOP_PAINT_ENV]: "off",
+        },
+        stdio: ["pipe", "pipe", "pipe"],
+        detached: true,
+      });
+      stack.defer(() => endGroup(child.pid!));
+      let output = "";
+      const streams = [child.stdout, child.stderr];
+      for (const stream of streams) {
+        stream.on("data", (chunk: Buffer) => (output += String(chunk)));
+      }
+      return {
+        child,
+        output: () => output,
+        seen: (pattern) =>
+          new Promise<string>((resolve, reject) => {
+            const off = () => {
+              for (const stream of streams) stream.off("data", check);
+              child.off("close", closed);
+            };
+            const check = () => {
+              const match = pattern.exec(output);
+              if (!match) return;
+              off();
+              resolve(match[0]);
+            };
+            const closed = () => {
+              off();
+              reject(new Error(`ended before ${String(pattern)}: ${output}`));
+            };
+            for (const stream of streams) stream.on("data", check);
+            child.on("close", closed);
+            check();
+          }),
+      };
+    }
+
+    it("two processes that race for the slot hold it one after the other", async () => {
+      const stack = cleanup();
+      const dir = await stateDir(stack);
+      const racers = ["a", "b"].map((name) =>
+        start(stack, dir, [
+          process.execPath,
+          "--input-type=module",
+          "-e",
+          `const slot = await import(${JSON.stringify(MODULE)});
+console.log("ready");
+await new Promise((resolve) => process.stdin.once("data", resolve));
+const held = await slot.acquireDesktopSlot(${JSON.stringify({ command: name, worktree: `/${name}`, silenceMs: MINUTE, pollMs: 10 })});
+console.log("held");
+await new Promise((resolve) => process.stdin.on("end", resolve));
+held.release();`,
+        ]),
+      );
+      await Promise.all(racers.map((racer) => racer.seen(/^ready$/m)));
+
+      for (const racer of racers) racer.child.stdin!.write("go\n");
+      const first = await Promise.race(
+        racers.map((racer) => racer.seen(/^held$/m).then(() => racer)),
+      );
+      const second = racers.find((racer) => racer !== first)!;
+      expect(
+        await second.seen(/^held$|waiting at position 1 of 1.*/m),
+      ).toContain("slots held by:");
+      expect(
+        (await readDesktopSlotStatus({ dir })).holders.map((each) => each.pid),
+      ).toEqual([first.child.pid]);
+
+      const exits = racers.map((racer) => once(racer.child, "exit"));
+      first.child.stdin!.end();
+      await second.seen(/^held$/m);
+      second.child.stdin!.end();
+      expect(
+        (await Promise.all(exits)).map(([code]) => code as number),
+      ).toEqual([0, 0]);
     });
-    const { code, stderr } = await running;
-    expect(code).toBe(EXIT_LEASE_ENDED);
-    expect(stderr).toContain("waits for a slot. This manual hold ends at");
-    expect(stderr).toContain("ending the command's process group");
-    await gone(grandchild);
-    expect(slot.owner.pid).toBe(process.pid);
-  });
-});
+
+    it("a waiter reads the process table, ends the process group that a dead holder left, and takes the slot", async () => {
+      const stack = cleanup();
+      const dir = await stateDir(stack);
+      const command = start(stack, dir, [
+        "sh",
+        "-c",
+        "sleep 600 & echo started; wait",
+      ]);
+      const exited = once(command.child, "exit");
+      const closed = once(command.child, "close");
+      await command.seen(/^started$/m);
+      const crashed = spawn("sh", ["-c", ":"]);
+      await once(crashed, "exit");
+      await mkdir(join(dir, "slot-0"));
+      await writeFile(
+        join(dir, "slot-0", "owner.json"),
+        JSON.stringify({
+          token: "crashed",
+          pid: crashed.pid,
+          command: "crashed",
+          worktree: "/crashed",
+        }),
+      );
+      await recordDesktopSlotGroup("crashed", command.child.pid!, { dir });
+
+      const messages: string[] = [];
+      using slot = await acquireDesktopSlot({
+        admission: TEST_ADMISSION,
+        dir,
+        command: "next",
+        worktree: "/next",
+        silenceMs: MINUTE,
+        signals: false,
+        paintHost: NO_PAINT,
+        log: (message) => messages.push(message),
+      });
+
+      expect(slot.owner.pid).toBe(process.pid);
+      expect(messages.join("\n")).toContain(
+        `pid ${crashed.pid} (crashed) is gone`,
+      );
+      expect(messages.join("\n")).toContain(
+        `the process group ${command.child.pid} of pid`,
+      );
+      expect((await exited)[1]).toBe("SIGTERM");
+      await closed;
+    });
+
+    it("the run command holds the slot while its command runs, gives it the token, and passes its exit code through", async () => {
+      const stack = cleanup();
+      const dir = await stateDir(stack);
+      const owner = join(dir, "slot-0", "owner.json");
+      const run = start(stack, dir, [
+        process.execPath,
+        SCRIPT,
+        "run",
+        "--exclusive",
+        "--",
+        process.execPath,
+        "-e",
+        `console.log(require("node:fs").existsSync(process.argv[1]) ? "held" : "free", process.env.${DESKTOP_SLOT_ENV} ? "token" : "none"); process.exit(7);`,
+        owner,
+      ]);
+
+      const [code] = await once(run.child, "close");
+      expect(run.output().trim()).toBe("held token");
+      expect(code).toBe(7);
+      expect(await exists(owner)).toBe(false);
+    });
+
+    it("the run command ends its command's whole process group at the end of a notice, exits 76, and the waiter is admitted", async () => {
+      const stack = cleanup();
+      const dir = await stateDir(stack);
+      const run = start(stack, dir, [
+        process.execPath,
+        SCRIPT,
+        "run",
+        "--",
+        "sh",
+        "-c",
+        "sleep 600 & echo $$; wait",
+      ]);
+      const closed = once(run.child, "close");
+      const group = Number(await run.seen(/^\d+$/m));
+      stack.defer(() => endGroup(group));
+
+      using slot = await acquireDesktopSlot({
+        admission: TEST_ADMISSION,
+        dir,
+        command: "next",
+        worktree: "/next",
+        silenceMs: MINUTE,
+        pollMs: 10,
+        signals: false,
+        paintHost: NO_PAINT,
+        log: () => {},
+        host: { ...SLOT_HOST, now: () => SLOT_HOST.now() - NOTICE_MS },
+      });
+
+      expect(slot.owner.pid).toBe(process.pid);
+      expect((await closed)[0]).toBe(EXIT_LEASE_ENDED);
+      expect(run.output()).toContain(
+        "waits for a slot. This manual hold ends at",
+      );
+      expect(run.output()).toContain("ending the command's process group");
+    });
+  },
+);

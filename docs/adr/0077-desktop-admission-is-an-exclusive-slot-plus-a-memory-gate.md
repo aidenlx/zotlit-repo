@@ -222,11 +222,13 @@ token in a mutex so a previous owner cannot remove its
 successor's lock after a stale takeover.
 
 Use the Git worktree root to enforce one hold per worktree.
-A wired-in clock and state directory let tests exercise
-admission without changing the machine clock. Test strict FIFO
-with a head waiter that polls slower than the following
-waiter. Use child processes, track their groups for cleanup,
-and stub memory and paint independently. A dead process can
+A host value supplies the clock, the process table, signals
+and the state directory, so most cases run in process on a
+virtual clock. Test strict FIFO with a head waiter that polls
+slower than the following waiter. A few cases use real child
+processes, for the claim race, the process-group signal and
+the `run` wiring; they track their groups for cleanup. Stub
+memory and paint independently. A dead process can
 remain visible until its parent reaps it.
 
 The Memory Gate shares the admission deadline and starts
