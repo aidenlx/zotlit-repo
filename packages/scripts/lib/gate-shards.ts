@@ -26,7 +26,7 @@ export function shardTestArgs(shard: GateShard): string[] {
   if (!isLastShard(shard)) return ["test", `--filter=${shardTag(shard.index)}`];
   return [
     "test",
-    "//#test:eval-runtime",
+    "test:eval-runtime",
     ...Array.from(
       { length: shard.total - 1 },
       (_, at) => `--filter=!${shardTag(at + 1)}`,
