@@ -306,7 +306,6 @@ it.effect("retries a failed old-client build after refresh", () =>
       yield* client.Refresh();
       const current = yield* Effect.forkChild(client.CitationLookup(request));
       yield* Deferred.await(joined);
-      yield* Effect.yieldNow;
       yield* Deferred.succeed(release, undefined);
       const answer = yield* Fiber.join(current);
       expect(answer.citekeys.get("shared")).toMatchObject({
@@ -357,10 +356,18 @@ it.effect("continues a shared worker build after one caller cancels", () =>
             citekeys: ["key999"],
             indexedKeys: ["K0000999"],
           };
+          const building = Deferred.makeUnsafe<void>();
+          const getWindow = db.getCitekeyWindow;
+          using _pages = vi
+            .spyOn(db, "getCitekeyWindow")
+            .mockImplementation((...args) => {
+              Deferred.doneUnsafe(building, Exit.void);
+              return getWindow(...args);
+            });
           const cancelled = yield* Effect.forkChild(
             client.CitationLookup(request),
           );
-          yield* Effect.yieldNow;
+          yield* Deferred.await(building);
           const remaining = yield* Effect.forkChild(
             client.CitationLookup(request),
           );

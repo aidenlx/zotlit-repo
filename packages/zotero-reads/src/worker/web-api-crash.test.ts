@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Context, Effect, Exit, Layer, Scope } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect";
 import { describe, expect } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
@@ -39,17 +39,6 @@ const storedDate = (client: ZoteroDatabase) =>
       join itemDataValues v on v.valueID = d.valueID
       where i.key = 'MAIN2345' and f.fieldName = 'date'`,
   )?.value;
-
-const until = (predicate: () => boolean, what: string) =>
-  Effect.gen(function* () {
-    for (let i = 0; i < 400; i++) {
-      if (predicate()) return;
-      yield* Effect.promise(
-        () => new Promise((resolve) => setTimeout(resolve, 5)),
-      );
-    }
-    return yield* Effect.die(`${what} did not happen`);
-  });
 
 const SEQUENCES = ["first build", "language rebuild"] as const;
 type Sequence = (typeof SEQUENCES)[number];
@@ -201,7 +190,7 @@ const runSequence = (
       yield* built.crash;
       start = "en-GB";
     }
-    let applying = false;
+    const applying = Deferred.makeUnsafe<void>();
     const release =
       cut.kind === "request" ? api.api.hold(cut.match) : () => undefined;
     const before = api.api.requests.length;
@@ -209,19 +198,18 @@ const runSequence = (
       zoteroLocale: start,
       betweenSlices:
         cut.kind === "apply"
-          ? Effect.suspend(() => {
-              applying = true;
-              return Effect.die("the app stops inside the apply transaction");
-            })
+          ? Effect.andThen(
+              Deferred.succeed(applying, undefined),
+              Effect.die("the app stops inside the apply transaction"),
+            )
           : Effect.void,
     });
     if (cut.kind === "request")
-      yield* until(
-        () => api.api.requests.slice(before).some(cut.match),
-        "the held request",
+      yield* Effect.promise(() =>
+        api.api.until((fake) => fake.requests.slice(before).some(cut.match)),
       );
     if (cut.kind === "apply") {
-      yield* until(() => applying, "the apply");
+      yield* Deferred.await(applying);
       yield* Effect.exit(worker.connection.refresh);
     }
     if (cut.kind === "committed") yield* worker.connection.refresh;

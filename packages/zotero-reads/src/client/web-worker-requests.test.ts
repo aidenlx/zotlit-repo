@@ -1,6 +1,6 @@
 import type { WebRootOptions } from "#worker/serve-web-api.ts";
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Stream } from "effect";
+import { Deferred, Effect, Fiber, Stream } from "effect";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect } from "vitest";
@@ -51,10 +51,11 @@ describe("the Web Worker client", () => {
       Effect.gen(function* () {
         const api = seededApi(SEED, { userID: 42, username: "reader" });
         const reads = yield* startReads(api);
-        yield* Stream.runDrain(reads.Changes()).pipe(
-          Effect.forkScoped({ startImmediately: true }),
-        );
-        yield* Effect.sleep("50 millis");
+        const opened = yield* Deferred.make<void>();
+        yield* Stream.runForEach(reads.Changes(), () =>
+          Deferred.succeed(opened, undefined),
+        ).pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* Deferred.await(opened).pipe(Effect.timeout("10 seconds"));
         const status = yield* reads
           .SyncStatus()
           .pipe(Effect.timeout("10 seconds"));
@@ -83,8 +84,15 @@ describe("the Web Worker client", () => {
         );
         yield* Effect.addFinalizer(() => Effect.sync(release));
         const pushed: unknown[] = [];
+        const expected = { phase: "download", done: 0, total: null };
+        const downloading = yield* Deferred.make<void>();
         yield* Stream.runForEach(reads.SyncProgress(), (progress) =>
-          Effect.sync(() => pushed.push(progress)),
+          Effect.andThen(
+            Effect.sync(() => pushed.push(progress)),
+            JSON.stringify(progress) === JSON.stringify(expected)
+              ? Deferred.succeed(downloading, undefined)
+              : Effect.void,
+          ),
         ).pipe(Effect.forkScoped({ startImmediately: true }));
         const refreshing = yield* Effect.forkChild(
           Effect.exit(reads.Refresh()),
@@ -92,14 +100,7 @@ describe("the Web Worker client", () => {
             startImmediately: true,
           },
         );
-        const expected = { phase: "download", done: 0, total: null };
-        for (
-          let i = 0;
-          i < 400 &&
-          !pushed.some((p) => JSON.stringify(p) === JSON.stringify(expected));
-          i++
-        )
-          yield* Effect.sleep("10 millis");
+        yield* Deferred.await(downloading).pipe(Effect.timeout("10 seconds"));
         expect(pushed).toContainEqual(expected);
         const { syncId } = yield* reads
           .SyncStatus()

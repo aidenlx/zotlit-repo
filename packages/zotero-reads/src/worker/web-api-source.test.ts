@@ -6,22 +6,25 @@ import {
   Cause,
   Clock,
   Context,
+  Deferred,
   Effect,
   Exit,
   Fiber,
   FileSystem,
   Layer,
   Logger,
+  Option,
   References,
   Scope,
   Stream,
+  SubscriptionRef,
 } from "effect";
 import * as Scheduler from "effect/Scheduler";
 import { TestClock } from "effect/testing";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import { getItemsByKey, getLibraries } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
@@ -68,32 +71,47 @@ const titleOf = (client: ZoteroDatabase, key = "MAIN2345") =>
       | undefined
   )?.title;
 
-const pause = (ms = 5) =>
-  Effect.promise(() => new Promise((resolve) => setTimeout(resolve, ms)));
+const counter = Effect.map(SubscriptionRef.make(0), (count) => {
+  const eventually = <A, E>(
+    attempt: Effect.Effect<A, E>,
+    done: (value: A) => boolean,
+  ) =>
+    SubscriptionRef.changes(count).pipe(
+      Stream.mapEffect(() => attempt),
+      Stream.filter((value) => done(value)),
+      Stream.runHead,
+      Effect.map((head) => Option.getOrThrow(head)),
+    );
+  return {
+    bump: SubscriptionRef.update(count, (value) => value + 1),
+    eventually,
+    until: (holds: (() => boolean) | Effect.Effect<boolean>) =>
+      Effect.asVoid(
+        eventually(
+          Effect.isEffect(holds) ? holds : Effect.sync(holds),
+          (held) => held,
+        ),
+      ),
+  };
+});
 
-const until = (predicate: () => boolean, what: string) =>
-  Effect.gen(function* () {
-    for (let i = 0; i < 400; i++) {
-      if (predicate()) return;
-      yield* pause();
-    }
-    throw new Error(`Timed out waiting for ${what}`);
-  });
-
-const untilStatus = (check: Effect.Effect<boolean>, what: string) =>
-  Effect.gen(function* () {
-    for (let i = 0; i < 400; i++) {
-      if (yield* check) return;
-      yield* pause();
-    }
-    throw new Error(`Timed out waiting for ${what}`);
-  });
+const requested = (api: SeededApi, holds: () => boolean) =>
+  Effect.promise(() => api.api.until(() => holds()));
 
 const source = (
   api: SeededApi,
   options: Parameters<typeof memoryWebApiSource>[1] = {},
 ) =>
   Effect.gen(function* () {
+    const pulses = yield* counter;
+    const clock = yield* Clock.Clock;
+    const sleep = clock.sleep.bind(clock);
+    const sleepSpy = vi
+      .spyOn(clock, "sleep")
+      .mockImplementation((duration) =>
+        Effect.andThen(pulses.bump, sleep(duration)),
+      );
+    yield* Effect.addFinalizer(() => Effect.sync(() => sleepSpy.mockRestore()));
     const context = yield* Layer.build(
       memoryWebApiSource(api, { holdBack: HOLD_BACK, ...options }),
     );
@@ -101,9 +119,22 @@ const source = (
     const sync = Context.get(context, WebLibrarySync);
     const events: ChangeEvent[] = [];
     yield* Stream.runForEach(connection.changes, (event) =>
-      Effect.sync(() => events.push(event)),
+      Effect.andThen(
+        Effect.sync(() => events.push(event)),
+        pulses.bump,
+      ),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
-    return { context, connection, sync, events };
+    yield* Stream.runForEach(sync.progress, () => pulses.bump).pipe(
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    return {
+      context,
+      connection,
+      sync,
+      events,
+      until: pulses.until,
+      eventually: pulses.eventually,
+    };
   });
 
 const read = <A>(
@@ -138,19 +169,6 @@ const logger = Logger.make(({ message, cause, fiber }) => {
   );
 });
 
-const eventually = <A>(
-  attempt: Effect.Effect<A, unknown>,
-  done: (value: A) => boolean,
-) =>
-  Effect.gen(function* () {
-    let value = yield* attempt;
-    for (let i = 0; i < 200 && !done(value); i++) {
-      yield* pause();
-      value = yield* attempt;
-    }
-    return value;
-  });
-
 describe("the Web API source", () => {
   it.live(
     "names the times of the last apply in the sync status: begin, commit and the time that reads waited",
@@ -175,16 +193,12 @@ describe("the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, events } = yield* source(api);
+        const { connection, events, until } = yield* source(api);
         expect(yield* read(connection, (client) => titleOf(client))).toBe(
           "Main Study",
         );
-        yield* until(
-          () =>
-            events.some(
-              (event) => event._tag === "refreshing" && !event.active,
-            ),
-          "the end of the first sync",
+        yield* until(() =>
+          events.some((event) => event._tag === "refreshing" && !event.active),
         );
         expect(tags(events).filter((tag) => tag !== "refreshing:true")).toEqual(
           ["state:loading", "changed", "refreshing:false"],
@@ -232,7 +246,7 @@ describe("the Web API source", () => {
         );
         const first = yield* Effect.forkChild(connection.refresh);
         const second = yield* Effect.forkChild(connection.refresh);
-        yield* until(() => keysRequests(api) > before, "the key check");
+        yield* requested(api, () => keysRequests(api) > before);
         expect((yield* sync.status).syncing).toBe(true);
         expect(tags(events)).toEqual(["refreshing:true"]);
         release();
@@ -363,7 +377,7 @@ describe("the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, events, sync } = yield* source(api);
+        const { connection, events, sync, until } = yield* source(api);
         yield* connection.refresh;
         const pin = yield* Scope.make();
         const pinned = yield* Scope.provide(connection.borrow, pin);
@@ -372,9 +386,8 @@ describe("the Web API source", () => {
         });
         events.length = 0;
         const refreshing = yield* Effect.forkChild(connection.refresh);
-        yield* untilStatus(
+        yield* until(
           Effect.map(sync.status, (status) => status.waitingForReaders),
-          "the apply to wait",
         );
         expect((yield* sync.status).progress).toBeNull();
         expect(titleOf(pinned)).toBe("Main Study");
@@ -401,28 +414,22 @@ describe("the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, sync } = yield* source(api);
+        const { connection, sync, until } = yield* source(api);
         yield* connection.refresh;
         const before = keysRequests(api);
         const release = api.api.hold(
           (request) => request.path === "/keys/current",
         );
         const running = yield* Effect.forkChild(connection.refresh);
-        yield* until(() => keysRequests(api) > before, "the key check");
+        yield* requested(api, () => keysRequests(api) > before);
         const next = "replacementkey0000000000";
         api.api.addKey(next, READ_ALL_ACCESS);
         api.api.revokeKey(api.key);
         yield* connection.configure(webApiConfig(next));
         release();
         expect((yield* Fiber.await(running))._tag).toBe("Success");
-        yield* until(
-          () => keysRequests(api) === before + 2,
-          "the key check of the new sync",
-        );
-        yield* untilStatus(
-          Effect.map(sync.status, (status) => !status.syncing),
-          "the sync with the new key",
-        );
+        yield* requested(api, () => keysRequests(api) >= before + 2);
+        yield* until(Effect.map(sync.status, (status) => !status.syncing));
         expect(yield* sync.status).toMatchObject({
           state: "ready",
           problem: null,
@@ -440,16 +447,10 @@ describe("the Web API source", () => {
         api.api.addKey(next, READ_ALL_ACCESS);
         let configured = false;
         let onSlice: Effect.Effect<void> = Effect.void;
-        const context = yield* Layer.build(
-          memoryWebApiSource(api, {
-            holdBack: HOLD_BACK,
-            slicing: { pageSize: 1, sliceMillis: 0 },
-            betweenSlices: Effect.suspend(() => onSlice),
-          }),
-        );
-        const connection = Context.get(context, Connection);
-        const sync = Context.get(context, WebLibrarySync);
-        const events: ChangeEvent[] = [];
+        const { connection, sync, events, until } = yield* source(api, {
+          slicing: { pageSize: 1, sliceMillis: 0 },
+          betweenSlices: Effect.suspend(() => onSlice),
+        });
         onSlice = Effect.suspend(() => {
           if (configured) return Effect.void;
           configured = true;
@@ -457,15 +458,11 @@ describe("the Web API source", () => {
             Effect.forkDetach(connection.configure(webApiConfig(next))),
           );
         });
-        yield* Stream.runForEach(connection.changes, (event) =>
-          Effect.sync(() => events.push(event)),
-        ).pipe(Effect.forkScoped({ startImmediately: true }));
-        yield* until(() => configured, "the first apply");
+        yield* until(() => configured);
         yield* until(
           () =>
             tags(events).filter((tag) => tag === "refreshing:false").length >=
             2,
-          "the sync with the new key",
         );
         expect(tags(events).filter((tag) => tag === "changed")).toEqual([
           "changed",
@@ -485,10 +482,9 @@ describe("the Web API source", () => {
         const release = api.api.hold((request) =>
           request.path.endsWith("/deleted"),
         );
-        const { connection, sync } = yield* source(api);
-        yield* untilStatus(
+        const { connection, sync, until } = yield* source(api);
+        yield* until(
           Effect.map(sync.status, (status) => status.progress !== null),
-          "the progress of the first build",
         );
         expect(yield* sync.status).toMatchObject({
           state: "loading",
@@ -511,7 +507,11 @@ describe("the Web API source", () => {
         const api = seeded();
         const seen: unknown[] = [];
         let sync: WebLibrarySync["Service"] | undefined;
-        const { connection, sync: service } = yield* source(api, {
+        const {
+          connection,
+          sync: service,
+          until,
+        } = yield* source(api, {
           slicing: { pageSize: 1, sliceMillis: 0 },
           betweenSlices: Effect.suspend(() =>
             sync
@@ -532,9 +532,8 @@ describe("the Web API source", () => {
           request.path.endsWith("/deleted"),
         );
         const refreshing = yield* Effect.forkChild(connection.refresh);
-        yield* untilStatus(
+        yield* until(
           Effect.map(service.status, (status) => status.progress !== null),
-          "the download progress",
         );
         expect((yield* service.status).progress).toMatchObject({
           phase: "download",
@@ -574,8 +573,9 @@ describe("the Web API source", () => {
         const committedBefore = committedOf(yield* sync.status);
         probe = Effect.gen(function* () {
           statuses.push(committedOf(yield* sync.status));
-          readers.push(yield* Effect.forkDetach(view));
-          yield* Effect.yieldNow;
+          readers.push(
+            yield* Effect.forkDetach(view, { startImmediately: true }),
+          );
           expect(
             readers.every((reader) => reader.pollUnsafe() === undefined),
           ).toBe(true);
@@ -636,11 +636,13 @@ describe("the Web API source", () => {
       Effect.gen(function* () {
         const api = seeded();
         const library = api.api.library({ type: "user", id: 42 });
+        let probe: Effect.Effect<void> = Effect.void;
         const context = yield* Layer.build(
           Layer.merge(
             memoryWebApiSource(api, {
               holdBack: HOLD_BACK,
               slicing: { pageSize: 1, sliceMillis: 0 },
+              betweenSlices: Effect.suspend(() => probe),
             }),
             layerAbsentFileSystem,
           ),
@@ -665,15 +667,21 @@ describe("the Web API source", () => {
             key: `BULK${String(index).padStart(4, "0")}`,
           });
         }
-        const refreshing = yield* Effect.forkChild(connection.refresh);
-        const during: (string | undefined)[] = [];
-        while (refreshing.pollUnsafe() === undefined) {
-          const before = (yield* sync.status).progress;
-          const seen = yield* title;
-          if (before?.phase === "apply") during.push(seen);
-          yield* pause(1);
-        }
-        yield* Fiber.join(refreshing);
+        const readers: Fiber.Fiber<
+          Effect.Success<typeof title>,
+          Effect.Error<typeof title>
+        >[] = [];
+        probe = Effect.gen(function* () {
+          if ((yield* sync.status).progress?.phase === "apply")
+            readers.push(
+              yield* Effect.forkDetach(title, { startImmediately: true }),
+            );
+        });
+        yield* connection.refresh;
+        probe = Effect.void;
+        const during = yield* Effect.forEach(readers, (reader) =>
+          Fiber.join(reader),
+        );
         expect(during.length).toBeGreaterThan(0);
         expect(new Set(during)).toEqual(new Set(["Changed under the readers"]));
         expect(yield* title).toBe("Changed under the readers");
@@ -750,16 +758,15 @@ describe("the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, sync } = yield* source(api);
+        const { connection, sync, until } = yield* source(api);
         yield* connection.refresh;
         const pin = yield* Scope.make();
         yield* Scope.provide(connection.borrow, pin);
         const removing = yield* Effect.forkChild(sync.removeReplica, {
           startImmediately: true,
         });
-        yield* untilStatus(
+        yield* until(
           Effect.map(sync.status, (status) => status.waitingForReaders),
-          "the removal to wait",
         );
         const second = yield* Effect.forkChild(
           read(connection, (client) => titleOf(client)),
@@ -1130,15 +1137,19 @@ describe("the Web API source", () => {
         });
         yield* connection.refresh;
         const seen: (number | null)[] = [];
+        const pushes = yield* counter;
         yield* Stream.runForEach(connection.changes, (event) =>
           event._tag === "changed"
-            ? Effect.map(sync.status, (status) => {
-                seen.push(
-                  status.libraries.find(
-                    (entry) => entry.library.type === "user",
-                  )!.committedVersion,
-                );
-              })
+            ? Effect.andThen(
+                Effect.map(sync.status, (status) => {
+                  seen.push(
+                    status.libraries.find(
+                      (entry) => entry.library.type === "user",
+                    )!.committedVersion,
+                  );
+                }),
+                pushes.bump,
+              )
             : Effect.void,
         ).pipe(Effect.forkScoped({ startImmediately: true }));
         const library = api.api.library({ type: "user", id: 42 });
@@ -1146,7 +1157,7 @@ describe("the Web API source", () => {
         for (const title of ["Second", "Third", "Fourth"]) {
           versions.push(library.updateItem("MAIN2345", { title }));
           yield* connection.refresh;
-          yield* until(() => seen.length === versions.length, "the change");
+          yield* pushes.until(() => seen.length >= versions.length);
         }
         expect(seen).toEqual(versions);
       }).pipe(Effect.scoped),
@@ -1162,13 +1173,19 @@ describe("the Web API source", () => {
         );
         const engine = Effect.succeed(kept.engine);
         let slices = -1;
+        const second = Deferred.makeUnsafe<void>();
         const stopped = yield* Effect.scoped(
           Effect.gen(function* () {
             const { connection } = yield* source(api, {
               engine,
               slicing: { pageSize: 1, sliceMillis: 0 },
               betweenSlices: Effect.suspend(() =>
-                slices >= 0 && ++slices === 2 ? Effect.never : Effect.void,
+                slices >= 0 && ++slices === 2
+                  ? Effect.andThen(
+                      Deferred.succeed(second, undefined),
+                      Effect.never,
+                    )
+                  : Effect.void,
               ),
             });
             yield* connection.refresh;
@@ -1179,7 +1196,7 @@ describe("the Web API source", () => {
                 .updateItem(key, { title: `Stopped ${key}` });
             }
             yield* Effect.forkChild(connection.refresh);
-            yield* until(() => slices === 2, "the second slice");
+            yield* Deferred.await(second);
             return api.api.requests.length;
           }),
         );
@@ -1350,21 +1367,23 @@ describe("the Web API source", () => {
     Effect.scoped(
       Effect.gen(function* () {
         let stopping = false;
-        let stopped = false;
+        const stopped = Deferred.makeUnsafe<void>();
         const { connection } = yield* source(api, {
           engine,
           slicing: { pageSize: 1, sliceMillis: 0 },
           betweenSlices: Effect.suspend(() => {
             if (!stopping) return Effect.void;
-            stopped = true;
-            return Effect.never;
+            return Effect.andThen(
+              Deferred.succeed(stopped, undefined),
+              Effect.never,
+            );
           }),
         });
         yield* connection.refresh;
         api.api.addKey(api.key, access, ACCOUNT);
         stopping = true;
         yield* Effect.forkChild(connection.refresh);
-        yield* until(() => stopped, "the stop between slices");
+        yield* Deferred.await(stopped);
       }),
     );
 
@@ -1673,7 +1692,7 @@ describe("the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, sync } = yield* source(api, {
+        const { connection, sync, until } = yield* source(api, {
           holdBack: "500 millis",
         });
         yield* connection.refresh;
@@ -1688,9 +1707,8 @@ describe("the Web API source", () => {
             }),
           ),
         );
-        yield* untilStatus(
+        yield* until(
           Effect.map(sync.status, (status) => status.waitingForReaders),
-          "the removal to wait",
         );
         const waiting = yield* Effect.forkChild(
           read(connection, (client) => ({
@@ -1714,7 +1732,7 @@ describe("the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, sync } = yield* source(api);
+        const { connection, sync, until } = yield* source(api);
         yield* connection.refresh;
         const pin = yield* Scope.make();
         yield* Scope.provide(connection.borrow, pin);
@@ -1726,9 +1744,8 @@ describe("the Web API source", () => {
             }),
           ),
         );
-        yield* untilStatus(
+        yield* until(
           Effect.map(sync.status, (status) => status.waitingForReaders),
-          "the removal to wait",
         );
         api.api
           .library({ type: "user", id: 42 })
@@ -1743,9 +1760,8 @@ describe("the Web API source", () => {
         expect(yield* read(connection, (client) => titleOf(client))).toBe(
           "Changed while removing",
         );
-        yield* untilStatus(
+        yield* until(
           Effect.map(sync.status, (status) => status.state === "ready"),
-          "the rebuilt replica",
         );
       }).pipe(Effect.scoped),
   );
@@ -1877,7 +1893,7 @@ describe("the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { connection, sync } = yield* source(api);
+        const { connection, sync, until } = yield* source(api);
         yield* connection.refresh;
         const other = "otheraccountkey00000000a";
         api.api.addKey(other, READ_ALL_ACCESS, {
@@ -1885,9 +1901,8 @@ describe("the Web API source", () => {
           username: "someone else",
         });
         yield* connection.configure(webApiConfig(other));
-        yield* untilStatus(
+        yield* until(
           Effect.map(sync.status, (status) => status.problem !== null),
-          "the account check",
         );
         expect(yield* sync.status).toMatchObject({
           state: "ready",
@@ -2187,10 +2202,14 @@ const stopRunning = (sync: WebLibrarySync["Service"]) =>
 const pushedProgress = (sync: WebLibrarySync["Service"]) =>
   Effect.gen(function* () {
     const pushed: WebSyncStatus["progress"][] = [];
+    const pushes = yield* counter;
     yield* Stream.runForEach(sync.progress, (progress) =>
-      Effect.sync(() => pushed.push(progress)),
+      Effect.andThen(
+        Effect.sync(() => pushed.push(progress)),
+        pushes.bump,
+      ),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
-    return pushed;
+    return { pushed, until: pushes.until };
   });
 
 describe("the progress and the stop of a sync", () => {
@@ -2207,9 +2226,13 @@ describe("the progress and the stop of a sync", () => {
         api.api
           .library({ type: "group", id: 900 })
           .updateItem("GRPITEMS", { title: "Changed in the group" });
-        const pushed = yield* pushedProgress(sync);
+        const { pushed, until } = yield* pushedProgress(sync);
         yield* connection.refresh;
-        yield* until(() => pushed.at(-1) === null, "the end of the progress");
+        yield* until(
+          () =>
+            pushed.at(-1) === null &&
+            pushed.some((progress) => progress?.phase === "apply"),
+        );
         const download = pushed.filter(
           (progress) => progress !== null && progress.phase === "download",
         );
@@ -2252,19 +2275,14 @@ describe("the progress and the stop of a sync", () => {
             request.query.itemKey !== undefined,
         );
         yield* Effect.addFinalizer(() => Effect.sync(release));
-        const pushed = yield* pushedProgress(sync);
+        const { pushed, until } = yield* pushedProgress(sync);
         const refreshing = yield* Effect.forkChild(connection.refresh);
-        yield* until(
-          () => itemRequests(api, "/groups/900/items") > 0,
-          "the download of the group items",
-        );
-        yield* until(
-          () =>
-            pushed.some(
-              (progress) =>
-                progress?.phase === "download" && progress.total !== null,
-            ),
-          "a known download total",
+        yield* requested(api, () => itemRequests(api, "/groups/900/items") > 0);
+        yield* until(() =>
+          pushed.some(
+            (progress) =>
+              progress?.phase === "download" && progress.total !== null,
+          ),
         );
         const known = pushed.filter(
           (progress) =>
@@ -2305,12 +2323,9 @@ describe("the progress and the stop of a sync", () => {
             (request) => request.path === "/users/42/deleted",
           ).length;
         const before = deletions();
-        const pushed = yield* pushedProgress(sync);
+        const { pushed } = yield* pushedProgress(sync);
         const refreshing = yield* Effect.forkChild(connection.refresh);
-        yield* until(
-          () => deletions() > before,
-          "the deletion request of the first pass",
-        );
+        yield* requested(api, () => deletions() > before);
         personal.updateItem("RELA2345", { title: "Changed during the pass" });
         release();
         yield* Fiber.join(refreshing);
@@ -2344,14 +2359,12 @@ describe("the progress and the stop of a sync", () => {
         api.api
           .library({ type: "user", id: 42 })
           .updateItem("MAIN2345", { title: "Changed while a task reads" });
-        const pushed = yield* pushedProgress(sync);
+        const { pushed, until } = yield* pushedProgress(sync);
         const refreshing = yield* Effect.forkChild(connection.refresh);
-        yield* until(
-          () =>
-            pushed.some(
-              (progress) => progress !== null && progress.phase === "waiting",
-            ),
-          "the wait of the apply",
+        yield* until(() =>
+          pushed.some(
+            (progress) => progress !== null && progress.phase === "waiting",
+          ),
         );
         expect((yield* sync.status).progress).toEqual({ phase: "waiting" });
         yield* Scope.close(pin, Exit.void);
@@ -2373,25 +2386,19 @@ describe("the progress and the stop of a sync", () => {
             request.path === "/groups/900/items" &&
             request.query.itemKey !== undefined,
         );
-        const { connection, sync } = yield* source(api);
+        const { connection, sync, until } = yield* source(api);
         const waiting = yield* Effect.forkChild(
           Effect.exit(read(connection, (client) => titleOf(client))),
           { startImmediately: true },
         );
-        yield* until(
-          () => itemRequests(api, "/groups/900/items") > 0,
-          "the download of the group items",
-        );
+        yield* requested(api, () => itemRequests(api, "/groups/900/items") > 0);
         expect(yield* stopRunning(sync)).toBe(true);
         const read1 = yield* Fiber.join(waiting);
         expect(Exit.isFailure(read1)).toBe(true);
         expect(
           Exit.isFailure(read1) ? Cause.squash(read1.cause) : null,
         ).toBeInstanceOf(DbUnavailable);
-        yield* untilStatus(
-          Effect.map(sync.status, (status) => !status.syncing),
-          "the end of the stopped sync",
-        );
+        yield* until(Effect.map(sync.status, (status) => !status.syncing));
         expect(yield* sync.status).toMatchObject({
           state: "degraded",
           progress: null,
@@ -2437,9 +2444,9 @@ describe("the progress and the stop of a sync", () => {
         const refreshing = yield* Effect.forkChild(
           Effect.exit(connection.refresh),
         );
-        yield* until(
+        yield* requested(
+          api,
           () => itemRequests(api, "/groups/900/items") > before,
-          "the download of the group items",
         );
         const { syncId } = yield* sync.status;
         expect(syncId).not.toBeNull();
@@ -2549,11 +2556,7 @@ describe("the readers' caches over the Web API source", () => {
         const requests = keysRequests(api);
         yield* reads.Refresh();
         expect(keysRequests(api)).toBe(requests + 1);
-        expect(
-          yield* eventually(search("Renamed Inquiry"), (keys) =>
-            keys.includes("MAIN2345"),
-          ),
-        ).toContain("MAIN2345");
+        expect(yield* search("Renamed Inquiry")).toContain("MAIN2345");
         const after = yield* lookup("renamed2024");
         expect(after.citekeys.get("renamed2024")).toMatchObject({
           kind: "unique",
@@ -2582,14 +2585,11 @@ describe("the readers' caches over the Web API source", () => {
           dateModified: "2025-01-01T00:00:00Z",
         });
         yield* reads.Refresh().pipe(Effect.timeout("5 seconds"));
-        const hits = yield* eventually(
-          reads.SearchItems({
-            libraryIDs: [1],
-            query: "Applied Anyway",
-            limit: 5,
-          }),
-          (found) => found.length > 0,
-        );
+        const hits = yield* reads.SearchItems({
+          libraryIDs: [1],
+          query: "Applied Anyway",
+          limit: 5,
+        });
         expect(hits.map((hit) => hit.item.key)).toContain("MAIN2345");
       }).pipe(Effect.scoped),
   );
@@ -2607,7 +2607,7 @@ describe("the request pause of the Web API source", () => {
         let backoff = false;
         let answeredAt = 0;
         const keysSent: number[] = [];
-        const { connection, sync } = yield* source({
+        const { connection, sync, eventually } = yield* source({
           ...api,
           fetch: async (url, init) => {
             if (url.includes("/keys/current"))
@@ -2670,14 +2670,14 @@ describe("the request pause of the Web API source", () => {
           Effect.succeed(current),
         );
         const otherSent: number[] = [];
-        let refused = false;
+        const refused = Deferred.makeUnsafe<void>();
         const { connection } = yield* source({
           ...api,
           fetch: (url, init) => {
             if (url.includes("/keys/current") && keyOf(init) === other)
               otherSent.push(clock.currentTimeMillisUnsafe());
             if (url.includes("/keys/current") && keyOf(init) === api.key) {
-              refused = true;
+              Deferred.doneUnsafe(refused, Exit.void);
               return Promise.resolve(
                 new Response("", {
                   status: 429,
@@ -2688,7 +2688,7 @@ describe("the request pause of the Web API source", () => {
             return api.fetch(url, init);
           },
         });
-        yield* until(() => refused, "the refusal");
+        yield* Deferred.await(refused);
         yield* connection.configure(webApiConfig(other));
         yield* Effect.promise(() => api.api.until(() => otherSent.length > 0));
         expect(otherSent[0]).toBe(0);
@@ -2705,7 +2705,7 @@ describe("the request pause of the Web API source", () => {
         );
         let refusals = 0;
         const keysSent: number[] = [];
-        const { connection, sync } = yield* source({
+        const { connection, sync, events, until } = yield* source({
           ...api,
           fetch: (url, init) => {
             if (!url.includes("/keys/current")) return api.fetch(url, init);
@@ -2720,10 +2720,8 @@ describe("the request pause of the Web API source", () => {
             );
           },
         });
-        const failed = yield* eventually(
-          sync.status,
-          (status) => status.problem !== null,
-        );
+        yield* until(() => tags(events).includes("refreshing:false"));
+        const failed = yield* sync.status;
         expect(failed.problem?._tag).toBe("rate-limited");
         const sent = keysSent.length;
         const next = yield* Effect.forkChild(
@@ -2821,7 +2819,7 @@ describe("the sync status of the Web API source", () => {
       Effect.gen(function* () {
         const api = seeded();
         let refused = false;
-        const { sync } = yield* source({
+        const { sync, eventually } = yield* source({
           ...api,
           fetch: (url, init) => {
             if (!refused && url.includes("/keys/current")) {
@@ -2856,7 +2854,7 @@ describe("the sync status of the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const { sync } = yield* source({
+        const { sync, events, until } = yield* source({
           ...api,
           fetch: (url, init) =>
             url.includes("/keys/current")
@@ -2868,10 +2866,8 @@ describe("the sync status of the Web API source", () => {
                 )
               : api.fetch(url, init),
         });
-        const ended = yield* eventually(
-          sync.status,
-          (status) => status.problem !== null,
-        );
+        yield* until(() => tags(events).includes("refreshing:false"));
+        const ended = yield* sync.status;
         expect(ended).toMatchObject({
           syncing: false,
           problem: { _tag: "key-invalid" },

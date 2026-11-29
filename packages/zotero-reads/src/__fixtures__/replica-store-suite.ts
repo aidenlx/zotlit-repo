@@ -442,7 +442,6 @@ export function describeReplicaStore(
             }),
           ).toThrow("the second write failed");
           faults.stageRollbackFails = false;
-          yield* Effect.yieldNow;
           expect(store.report().waitingForReaders).toBe(true);
           expect(notes(pinned)).toContain("kept");
           expect(yield* store.libraries).toEqual(before);
@@ -645,7 +644,6 @@ export function describeReplicaStore(
             }),
           ).toThrow("the write failed");
           faults.stageRollbackFails = false;
-          yield* Effect.yieldNow;
           expect((yield* store.libraries).zoteroLocale).toBe(MARKER);
           yield* Scope.close(pin, Exit.void);
           yield* read(notes);

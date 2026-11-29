@@ -61,6 +61,13 @@ function fakeWorkers(
   const cuts = new Map<number, Deferred.Deferred<void, Error>>();
   const ended = new Set<number>();
   const abandoned = new Set<number>();
+  const entries: Deferred.Deferred<void>[] = [];
+  const entry = (n: number) => (entries[n] ??= Deferred.makeUnsafe<void>());
+  let entered = 0;
+  const enter = Effect.sync(() => {
+    Deferred.doneUnsafe(entry(++entered), Exit.void);
+  });
+  const closeWaiting = Deferred.makeUnsafe<void>();
   const connect: Effect.Effect<WorkerConnection, DbUnavailable, Scope.Scope> =
     Effect.gen(function* () {
       const n = ++spawned;
@@ -68,6 +75,7 @@ function fakeWorkers(
       yield* Effect.addFinalizer(() => {
         Deferred.doneUnsafe(closing, Exit.void);
         const wait = abandoned.has(n) ? undefined : options.closeWait?.(n);
+        if (wait !== undefined) Deferred.doneUnsafe(closeWaiting, Exit.void);
         return Effect.andThen(
           wait === undefined ? Effect.void : Effect.sleep(wait),
           Effect.sync(() => ended.add(n)),
@@ -127,20 +135,26 @@ function fakeWorkers(
             ? Effect.never
             : answering.Ping(...args),
         ...(options.unansweredRequests?.includes("Configure") && {
-          Configure: () => Effect.never,
+          Configure: () => Effect.andThen(enter, Effect.never),
         }),
         ...(options.unansweredRequests?.includes("Libraries") && {
-          Libraries: () => Effect.never,
+          Libraries: () => Effect.andThen(enter, Effect.never),
         }),
         ...(options.unansweredRequests?.includes("Snapshot") && {
           Snapshot: (() =>
             Stream.fromEffect(
-              Effect.andThen(Deferred.await(closing), Effect.interrupt),
+              Effect.andThen(
+                enter,
+                Effect.andThen(Deferred.await(closing), Effect.interrupt),
+              ),
             )) as unknown as typeof answering.Snapshot,
         }),
         ...(options.unansweredRequests?.includes("Refresh") && {
           Refresh: () =>
-            Effect.andThen(Deferred.await(closing), Effect.interrupt),
+            Effect.andThen(
+              enter,
+              Effect.andThen(Deferred.await(closing), Effect.interrupt),
+            ),
         }),
       };
       const died = yield* Deferred.make<DbUnavailable>();
@@ -165,6 +179,8 @@ function fakeWorkers(
         new DbUnavailable({ message: `worker #${n} crashed` }),
       ),
     ended: (n: number) => ended.has(n),
+    entered: (n: number) => Deferred.await(entry(n)),
+    closeWaiting: Deferred.await(closeWaiting),
   };
 }
 
@@ -215,7 +231,7 @@ describe("ZoteroReads worker adapter", () => {
             Effect.flip(reads.Libraries({})),
             { startImmediately: true },
           );
-          yield* Effect.yieldNow;
+          yield* workers.entered(2);
           yield* workers.kill(1);
           return {
             configure: yield* Fiber.join(configure),
@@ -255,7 +271,7 @@ describe("ZoteroReads worker adapter", () => {
               startImmediately: true,
             },
           );
-          yield* Effect.yieldNow;
+          yield* workers.entered(2);
           yield* workers.kill(1);
           return {
             snapshot: yield* Fiber.join(snapshot),
@@ -511,13 +527,15 @@ describe("ZoteroReads worker adapter", () => {
           yield* TestClock.adjust("4999 millis");
           const before = yield* seed;
           yield* TestClock.adjust("1 millis");
-          let after = yield* seed;
-          const degraded = (event: ChangeEvent) =>
-            event._tag === "state" && event.state === "degraded";
-          for (let turn = 0; turn < 100 && !degraded(after); turn++) {
-            yield* Effect.yieldNow;
-            after = yield* seed;
-          }
+          yield* Stream.runHead(
+            Stream.filter(
+              reads.Changes(),
+              (event) =>
+                event._tag === "degraded" ||
+                (event._tag === "state" && event.state === "degraded"),
+            ),
+          );
+          const after = yield* seed;
           const read = yield* Effect.flip(reads.Libraries({}));
           const ended = workers.ended(1);
           yield* reads.Refresh();
@@ -564,13 +582,14 @@ describe("ZoteroReads worker adapter", () => {
           yield* workerSeen(reads);
           const changes = yield* Stream.toPull(reads.Changes());
           yield* workers.cut(1, how);
-          for (let turn = 0; turn < 100; turn++) yield* Effect.yieldNow;
-          const refresh = yield* Effect.forkChild(reads.Refresh());
-          for (let turn = 0; turn < 100 && !refresh.pollUnsafe(); turn++)
-            yield* Effect.yieldNow;
-          const exit = refresh.pollUnsafe();
+          const lost = yield* until(changes, "degraded").pipe(
+            Effect.raceFirst(Effect.as(workers.closeWaiting, undefined)),
+          );
+          const exit = lost ? yield* Effect.exit(reads.Refresh()) : undefined;
           if (!exit) yield* TestClock.adjust("5 seconds");
-          const events = exit ? yield* until(changes, "changed") : [];
+          const events = lost
+            ? [...lost, ...(yield* until(changes, "changed"))]
+            : [];
           return {
             exit,
             events,
@@ -853,7 +872,13 @@ describe("ZoteroReads worker adapter", () => {
 class StandInWorker extends EventTarget {
   static spawned: StandInWorker[] = [];
   static answersClose = true;
+  static initialized: Deferred.Deferred<StandInWorker>[] = [];
+  static initializedAt(index: number): Deferred.Deferred<StandInWorker> {
+    return (StandInWorker.initialized[index] ??=
+      Deferred.makeUnsafe<StandInWorker>());
+  }
   readonly posted: unknown[] = [];
+  readonly closeAsked = Deferred.makeUnsafe<void>();
   terminated = false;
   constructor() {
     super();
@@ -864,6 +889,13 @@ class StandInWorker extends EventTarget {
   }
   postMessage(data: unknown): void {
     this.posted.push(data);
+    if (this.snapshotOwner !== undefined)
+      Deferred.doneUnsafe(
+        StandInWorker.initializedAt(StandInWorker.spawned.indexOf(this)),
+        Exit.succeed(this),
+      );
+    if (Array.isArray(data) && data[0] === 1)
+      Deferred.doneUnsafe(this.closeAsked, Exit.void);
     if (StandInWorker.answersClose && Array.isArray(data) && data[0] === 1)
       queueMicrotask(() =>
         this.dispatchEvent(
@@ -910,13 +942,7 @@ const openConnection = Effect.fnUntraced(function* (
     scope,
   );
   const spawned = StandInWorker.spawned.length;
-  const worker = yield* Effect.promise(() =>
-    vi.waitFor(() => {
-      const worker = StandInWorker.spawned[spawned];
-      expect(worker?.snapshotOwner).toBeDefined();
-      return worker!;
-    }),
-  );
+  const worker = yield* Deferred.await(StandInWorker.initializedAt(spawned));
   return { scope, connection, worker, owner: worker.snapshotOwner! };
 });
 
@@ -936,6 +962,7 @@ describe("connectWorker close", () => {
   });
   beforeEach(() => {
     StandInWorker.spawned = [];
+    StandInWorker.initialized = [];
     StandInWorker.answersClose = true;
     vi.stubGlobal("Worker", StandInWorker);
     warnings.length = 0;
@@ -951,8 +978,7 @@ describe("connectWorker close", () => {
       () => Effect.void,
     );
     const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void));
-    for (let turn = 0; turn < 100 && !closing.pollUnsafe(); turn++)
-      yield* Effect.yieldNow;
+    yield* Deferred.await(worker.closeAsked);
     return { closing, worker };
   });
 
@@ -964,7 +990,10 @@ describe("connectWorker close", () => {
         using revokeUrl = vi.spyOn(URL, "revokeObjectURL");
         const result = yield* Effect.gen(function* () {
           const { closing, worker } = yield* closeOnStillClock();
-          return { closed: closing.pollUnsafe() !== undefined, worker };
+          return {
+            closed: Exit.isSuccess(yield* Fiber.await(closing)),
+            worker,
+          };
         }).pipe(Effect.provide(Logger.layer([captureWarnings])));
         expect(result.closed).toBe(true);
         expect(result.worker.terminated).toBe(true);
@@ -1005,6 +1034,7 @@ describe("connectWorker close", () => {
 describe("connectWorker read snapshot cleanup", () => {
   beforeEach(() => {
     StandInWorker.spawned = [];
+    StandInWorker.initialized = [];
     vi.stubGlobal("Worker", StandInWorker);
   });
   afterEach(() => {
