@@ -100,7 +100,7 @@ import { openWelcomeView } from "./welcome-register.ts";
 
 import { holdNow, useAt, makeLibraryHost } from "#__fixtures__/library.ts";
 import { buildSettings } from "#__fixtures__/settings.ts";
-import { waitFor } from "#__fixtures__/welcome.ts";
+import { waitFor, whenAtom } from "#__fixtures__/welcome.ts";
 
 const EMPTY = {
   kind: "result",
@@ -687,9 +687,11 @@ async function pluginData(
   cleanup.defer(welcomeHost.registry.mount(zoteroRevisionAtom));
   cleanup.defer(welcomeHost.registry.mount(zoteroStateAtom));
   cleanup.defer(welcomeHost.registry.mount(resolvedLibraryScopeAtom));
-  await waitFor(() =>
-    expect(welcomeHost.registry.get(resolvedLibraryScopeAtom)).toBe(
-      libraryScope.current,
+  await Effect.runPromise(
+    whenAtom(
+      welcomeHost.registry,
+      resolvedLibraryScopeAtom,
+      (resolved) => resolved === libraryScope.current,
     ),
   );
 
@@ -3926,17 +3928,15 @@ effectIt.live(
     Effect.promise(async () => {
       const item = makeItem({ itemType: "journalArticle", title: "Paper" });
       let created = Promise.withResolvers<TFile>();
-      let cancelled = false;
+      let planned = Promise.withResolvers<void>();
+      const cancelled = Promise.withResolvers<void>();
       const planCreations = vi.fn<NoteFeature["Service"]["planCreations"]>(
         (keys) =>
           Effect.promise((signal) => {
-            signal.addEventListener(
-              "abort",
-              () => {
-                cancelled = true;
-              },
-              { once: true },
-            );
+            planned.resolve();
+            signal.addEventListener("abort", () => cancelled.resolve(), {
+              once: true,
+            });
             return created.promise.then(
               (file) =>
                 new Map(
@@ -3972,7 +3972,14 @@ effectIt.live(
           }),
       );
       const workspace = new MemoryWorkspace();
-      const openLinkText = vi.spyOn(workspace, "openLinkText");
+      const openLink = workspace.openLinkText.bind(workspace);
+      const opened = Promise.withResolvers<void>();
+      const openLinkText = vi
+        .spyOn(workspace, "openLinkText")
+        .mockImplementation(async (...args) => {
+          await openLink(...args);
+          opened.resolve();
+        });
       const { deps, host } = await pluginData(
         undefined,
         item,
@@ -4013,24 +4020,26 @@ effectIt.live(
         },
       });
       actions.openNote(item.indexedKey, "tab");
-      await waitFor(() => expect(planCreations).toHaveBeenCalledOnce());
+      await planned.promise;
+      expect(planCreations).toHaveBeenCalledOnce();
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       cleanup.defer(() => void vi.useRealTimers());
       await view.close();
       await vi.advanceTimersByTimeAsync(10);
       const file = host.vault.addFile("literatures/paper.md", "Paper");
       created.resolve(file);
-      await vi.waitFor(() =>
-        expect(openLinkText).toHaveBeenCalledWith(file.path, "", "tab", {
-          active: true,
-        }),
-      );
+      await opened.promise;
+      expect(openLinkText).toHaveBeenCalledWith(file.path, "", "tab", {
+        active: true,
+      });
       created = Promise.withResolvers<TFile>();
+      planned = Promise.withResolvers<void>();
       actions.openNote(item.indexedKey, "tab");
-      await waitFor(() => expect(planCreations).toHaveBeenCalledTimes(2));
+      await planned.promise;
+      expect(planCreations).toHaveBeenCalledTimes(2);
       pluginLifetime.dispose();
       await vi.advanceTimersByTimeAsync(10);
-      await vi.waitFor(() => expect(cancelled).toBe(true));
+      await cancelled.promise;
       created.resolve(file);
       expect(openLinkText).toHaveBeenCalledOnce();
     }),

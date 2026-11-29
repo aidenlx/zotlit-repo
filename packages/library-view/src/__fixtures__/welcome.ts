@@ -1,10 +1,12 @@
 import { Effect, Layer, Stream } from "effect";
+import type * as Atom from "effect/reactivity/Atom";
 
 import { TemplateMigration } from "@zotlit/notes/desktop/template/migration.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
@@ -36,6 +38,23 @@ export async function waitFor(assertion: () => void): Promise<void> {
     }
   }
 }
+
+export const whenAtom = <A>(
+  registry: ViewRegistryHandle,
+  atom: Atom.Atom<A>,
+  holds: (value: A) => boolean,
+) =>
+  Effect.callback<void>((resume) => {
+    let off = () => {};
+    const check = (value: A) => {
+      if (!holds(value)) return;
+      off();
+      resume(Effect.void);
+    };
+    off = registry.subscribe(atom, check);
+    check(registry.get(atom));
+    return Effect.sync(() => off());
+  });
 
 export interface WelcomeHostOptions<R = never> {
   readonly sources?: HostSources;

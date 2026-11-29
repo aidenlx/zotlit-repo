@@ -18,7 +18,7 @@ import {
   readConnectionSync,
 } from "./connection.ts";
 
-import { makeWelcomeHost, waitFor } from "#__fixtures__/welcome.ts";
+import { makeWelcomeHost, whenAtom } from "#__fixtures__/welcome.ts";
 
 function itemsSql(libraryItems: [libraryID: number, count: number][]): string {
   let itemID = 0;
@@ -161,12 +161,10 @@ describe("readConnectionSync", () => {
         yield* deps.read;
 
         yield* deps.reads.refresh;
-        yield* Effect.promise(() =>
-          waitFor(() =>
-            expect(
-              deps.host.registry.get(connectionLifecycleAtom).revision,
-            ).toBeGreaterThan(0),
-          ),
+        yield* whenAtom(
+          deps.host.registry,
+          connectionLifecycleAtom,
+          (lifecycle) => lifecycle.revision > 0,
         );
 
         expect(yield* deps.sync).toMatchObject({ itemCount: 2 });

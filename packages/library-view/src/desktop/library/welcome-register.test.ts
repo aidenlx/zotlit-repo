@@ -1,7 +1,7 @@
 import type { NotFoundSignal } from "#core/welcome/not-found-notice.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Effect, FileSystem, Layer, Stream } from "effect";
+import { Effect, FileSystem, Layer, Queue, Stream } from "effect";
 import type { App } from "obsidian";
 import { expect } from "vitest";
 
@@ -14,7 +14,7 @@ import { layerSource } from "@zotlit/zotero-reads/desktop/source.ts";
 
 import { watchNotFound } from "./welcome-register.ts";
 
-import { makeWelcomeHost, waitFor } from "#__fixtures__/welcome.ts";
+import { makeWelcomeHost } from "#__fixtures__/welcome.ts";
 
 it.effect(
   "signals the missing database to a welcome view that subscribes late",
@@ -65,7 +65,7 @@ it.effect(
         ),
         (views) => Effect.promise(() => views.close()),
       );
-      const signals: NotFoundSignal[] = [];
+      const signals = yield* Queue.unbounded<NotFoundSignal>();
       watchNotFound(
         {
           app: host.app as unknown as App,
@@ -74,14 +74,13 @@ it.effect(
           },
         },
         { registry: views.registry },
-        (signal) => signals.push(signal),
+        (signal) => Queue.offerUnsafe(signals, signal),
       );
-      yield* Effect.promise(() =>
-        waitFor(() => expect(signals).toEqual(["db-file-missing"])),
-      );
+      expect(yield* Queue.take(signals)).toBe("db-file-missing");
       expect((yield* service.current).dbFileMissing).toBe(true);
       expect(yield* Stream.runHead(service.changes)).toMatchObject({
         value: { dbFileMissing: true },
       });
+      expect(Queue.sizeUnsafe(signals)).toBe(0);
     }),
 );

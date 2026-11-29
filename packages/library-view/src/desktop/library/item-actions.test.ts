@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
-import { Effect, Layer, DateTime } from "effect";
+import { Deferred, Effect, Layer, DateTime } from "effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type {
   App,
   Editor,
@@ -31,7 +32,7 @@ import type { CitationTarget, ItemActionsDeps } from "./item-actions.ts";
 import { libraryItemCommand, itemActions } from "./item-actions.ts";
 
 import { makeLibraryHost } from "#__fixtures__/library.ts";
-import { waitFor } from "#__fixtures__/welcome.ts";
+import { waitFor, whenAtom } from "#__fixtures__/welcome.ts";
 
 const KEY = "ABCD2345";
 
@@ -381,7 +382,11 @@ effectIt.effect(
         libraryItemCommand,
         Effect.acquireRelease(Effect.void, () => Effect.sync(released)),
       );
-      yield* Effect.promise(() => idle(host.registry));
+      yield* whenAtom(
+        host.registry,
+        libraryItemCommand,
+        (run) => !AsyncResult.isInitial(run) && !run.waiting,
+      );
       expect(released).toHaveBeenCalledTimes(1);
     }),
 );
@@ -399,6 +404,7 @@ effectIt.effect(
       const finish = Promise.withResolvers<void>();
       const released = vi.fn();
       const second = vi.fn();
+      const secondRan = yield* Deferred.make<void>();
       host.registry.set(
         libraryItemCommand,
         Effect.gen(function* () {
@@ -410,13 +416,21 @@ effectIt.effect(
         }),
       );
       yield* Effect.promise(() => started.promise);
-      host.registry.set(libraryItemCommand, Effect.sync(second));
-      yield* Effect.promise(() =>
-        waitFor(() => expect(second).toHaveBeenCalledOnce()),
+      host.registry.set(
+        libraryItemCommand,
+        Effect.sync(second).pipe(
+          Effect.andThen(Deferred.succeed(secondRan, undefined)),
+        ),
       );
+      yield* Deferred.await(secondRan);
+      expect(second).toHaveBeenCalledOnce();
       expect(released).not.toHaveBeenCalled();
       finish.resolve();
-      yield* Effect.promise(() => idle(host.registry));
+      yield* whenAtom(
+        host.registry,
+        libraryItemCommand,
+        (run) => !AsyncResult.isInitial(run) && !run.waiting,
+      );
       expect(released).toHaveBeenCalledTimes(1);
     }),
 );
