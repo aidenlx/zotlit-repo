@@ -68,7 +68,7 @@ describe("the replica layout", () => {
     const { db } = openReplica();
     expect(() => checkDatabaseLayout(db)).not.toThrow();
     expect(getSchemaVersions(db)).toMatchObject({
-      userdata: 129,
+      userdata: 131,
       compatibility: 9,
     });
     expect(getLibraries(db)).toEqual([

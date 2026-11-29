@@ -24,7 +24,7 @@ import { $ } from "zx";
 
 const execFileAsync = promisify(execFile);
 
-export const PINNED_ZOTERO_VERSION = "10.0";
+export const PINNED_ZOTERO_VERSION = "10.0.8";
 export const PINNED_BETTER_BIBTEX_VERSION = "9.0.64";
 
 export const ZOTERO_APP_ENV = "ZOTERO_APP";

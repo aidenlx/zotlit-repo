@@ -20,7 +20,7 @@ import {
 } from "./paired-zotero.ts";
 
 export const PRISTINE_SCHEMA_VERSIONS = {
-  userdata: 129,
+  userdata: 131,
   compatibility: 9,
 } as const;
 
@@ -119,6 +119,7 @@ const INIT_TIMEOUT_MS = 300_000;
 const POLL_INTERVAL_MS = 1_000;
 const QUIET_POLLS = 8;
 const SHUTDOWN_TIMEOUT_MS = 30_000;
+const SHUTDOWN_POLL_MS = 100;
 
 export async function harvestPristineTemplate(
   workDir: string,
@@ -139,12 +140,12 @@ export async function harvestPristineTemplate(
 
   const applicationDir = await resolveZoteroApp();
   console.log(`First-running ${applicationDir} on an empty data directory`);
-  const zotero = spawnZotero(applicationDir, target, { detached: false });
+  const zotero = spawnZotero(applicationDir, target, { detached: true });
   try {
     await waitForInitialization(zotero, target.dataDir);
     console.log("Zotero settled; quitting it");
   } finally {
-    await quit(zotero);
+    await quitZotero(zotero);
   }
 
   const report = compact(databasePath, applicationDir);
@@ -225,7 +226,39 @@ async function captureStyles(dataDir: string): Promise<Record<string, string>> {
   return styles;
 }
 
-async function quit(zotero: ChildProcess): Promise<void> {
+export async function quitZotero(zotero: ChildProcess): Promise<void> {
+  const group = zotero.pid;
+  if (process.platform === "win32" || group === undefined) {
+    await quitProcess(zotero);
+    return;
+  }
+  if (!signalGroup(group, "SIGTERM")) return;
+  if (await groupEnds(group, performance.now() + SHUTDOWN_TIMEOUT_MS)) return;
+  signalGroup(group, "SIGKILL");
+  await groupEnds(group, Number.POSITIVE_INFINITY);
+}
+
+function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
+  try {
+    process.kill(-group, signal);
+    return true;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ESRCH") return false;
+    if (code === "EPERM") return true;
+    throw error;
+  }
+}
+
+async function groupEnds(group: number, deadline: number): Promise<boolean> {
+  while (performance.now() < deadline) {
+    if (!signalGroup(group, 0)) return true;
+    await delay(SHUTDOWN_POLL_MS);
+  }
+  return false;
+}
+
+async function quitProcess(zotero: ChildProcess): Promise<void> {
   if (zotero.exitCode !== null || zotero.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => zotero.once("exit", resolve));
   zotero.kill("SIGTERM");

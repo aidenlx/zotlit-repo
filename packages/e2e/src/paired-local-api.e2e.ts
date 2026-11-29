@@ -763,8 +763,11 @@ function createConcurrencyAnnotation(
 ): Promise<ConcurrencyAnnotation> {
   return rdp.json<ConcurrencyAnnotation>(`(async () => {
     const attachment = ${ATTACHMENT_ITEM};
-    const seeded = attachment.getAnnotations()[0];
-    const json = await Zotero.Annotations.toJSON(seeded);
+    const highlight = Zotero.Items.getByLibraryAndKey(
+      Zotero.Libraries.userLibraryID,
+      ${JSON.stringify(seededAnnotation.key)},
+    );
+    const json = await Zotero.Annotations.toJSON(highlight);
     json.key = Zotero.DataObjectUtilities.generateKey();
     json.comment = ${JSON.stringify(comment)};
     const item = await Zotero.Annotations.saveFromJSON(attachment, json);

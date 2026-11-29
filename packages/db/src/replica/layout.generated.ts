@@ -34,7 +34,7 @@ export const REPLICA_TABLES = [
 ] as const;
 
 export const REPLICA_SCHEMA_VERSIONS = {
-  userdata: 129,
+  userdata: 131,
   compatibility: 9,
 } as const;
 

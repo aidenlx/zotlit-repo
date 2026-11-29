@@ -48,7 +48,7 @@ describe("readDatabaseLayout", () => {
     const layout = readDatabaseLayout(copy.db);
 
     expect(layout.missing).toEqual([]);
-    expect(layout.versions).toEqual({ userdata: 129, compatibility: 9 });
+    expect(layout.versions).toEqual({ userdata: 131, compatibility: 9 });
     expect(layout.has("libraries", "clientVersion")).toBe(true);
   });
 

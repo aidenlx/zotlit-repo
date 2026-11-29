@@ -33,7 +33,7 @@ describe("openScenarioDatabase", () => {
 
     expect(scenario.path).toBe(":memory:");
     expect(getSchemaVersions(scenario.db)).toEqual({
-      userdata: 129,
+      userdata: 131,
       compatibility: 9,
       supported: true,
     });
