@@ -36,6 +36,7 @@ import {
 } from "./actions-view.ts";
 import { NoteFeature } from "./service.ts";
 import type { BatchUpdatePorts } from "./update-batch.ts";
+import { batchUpdateNotices } from "./update-single.ts";
 
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { NoteImporter } from "#desktop/note-import/service.ts";
@@ -87,10 +88,11 @@ function actions(
 ) {
   const reads =
     database.reads ?? stubService<ZoteroReadsApi>("ZoteroReadsApi", {});
+  const notifier = testNotifier();
   const layer: Layer.Layer<NoteActionServices> = Layer.mergeAll(
     unimplementedProfileDialogServices,
     Layer.mock(NoteFeature, feature),
-    testNotifier().layer,
+    notifier.layer,
     Layer.mock(LibraryScope, {}),
     Layer.mock(MetadataCache, {}),
     Layer.mock(NoteImporter, {}),
@@ -116,11 +118,14 @@ function actions(
     }),
     Layer.mock(ZoteroPref, {}),
   );
+  const app = appStub();
   const ports = stubService<NoteActionPorts>("NoteActionPorts", {
-    app: appStub(),
-    batchUpdate: stubService<BatchUpdatePorts>("BatchUpdatePorts", {}),
+    app,
+    batchUpdate: stubService<BatchUpdatePorts>("BatchUpdatePorts", {
+      notices: batchUpdateNotices(app),
+    }),
   });
-  return { layer, ports };
+  return { layer, ports, notices: notifier.notices };
 }
 
 const errorLogs = Effect.fnUntraced(function* <A, E, R>(
@@ -152,7 +157,7 @@ it("names the loading database that stopped an update all", () => {
   );
 });
 
-it.effect("logs an update all that failed", () =>
+it.effect("logs and shows an update all that failed", () =>
   Effect.gen(function* () {
     const failure = new DbUnavailable({ message: "the read failed" });
     const harness = actions(
@@ -170,6 +175,9 @@ it.effect("logs an update all that failed", () =>
         message: "Toast reported error",
         annotations: expect.objectContaining({ error: failure }),
       },
+    ]);
+    expect(harness.notices.map((notice) => notice.messages)).toEqual([
+      [m.batch_update_run_failed()],
     ]);
   }),
 );

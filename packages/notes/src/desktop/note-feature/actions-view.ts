@@ -130,7 +130,7 @@ export const updateAll = Effect.fn("NoteActions.updateAll")(function* (
 ) {
   yield* reportOutcome(runBatchUpdateAll(ports.batchUpdate, options), {
     success: batchUpdateAllNotice,
-    error: () => undefined,
+    error: ports.batchUpdate.notices.runFailed,
   });
 });
 
