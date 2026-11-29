@@ -12,17 +12,16 @@ import { describe, expect, vi } from "vitest";
 
 import * as db from "@zotlit/db";
 
-import { Connection, layerRcRef } from "./connection.ts";
-import { layerUnpinnedConnectionItemSource } from "./item-source.ts";
+import { Connection } from "./connection.ts";
+import { layerFullTextItemSearch } from "./item-search.ts";
 
-import {
-  inProcessClient,
-  memoryOpener,
-  seedWorksSql,
-  worksSql,
-} from "#__fixtures__/in-process.ts";
+import { inProcessClient, worksSql } from "#__fixtures__/in-process.ts";
 import { SEED } from "#__fixtures__/reads-seed.ts";
-import { memoryWebApiSource, seededApi } from "#__fixtures__/web-api.ts";
+import {
+  memoryWebApiSource,
+  mobileWebApiSource,
+  seededApi,
+} from "#__fixtures__/web-api.ts";
 import { MY_LIBRARY_SCOPE } from "#contract/library-scope.ts";
 
 const ACCOUNT = { userID: 42, username: "reader" } as const;
@@ -130,8 +129,6 @@ const webApiSource = (api: ReturnType<typeof seeded>) =>
   memoryWebApiSource(api, { holdBack: "50 millis" });
 
 const PUBLISHED = "Citation lookup published";
-const BUILT = "Item index built";
-const RESTARTED = "Item index build started again; the source changed";
 
 describe("background reads over the Web API source", () => {
   it.effect.each(["between two windows", "after the last window"] as const)(
@@ -149,7 +146,6 @@ describe("background reads over the Web API source", () => {
             () => windows.mock.calls.length,
           );
           const reads = yield* inProcessClient(observed.layer, {
-            itemSource: layerUnpinnedConnectionItemSource,
             citationWindowSize: 100,
           });
           const first = yield* reads.CitationLookup({
@@ -205,65 +201,6 @@ describe("background reads over the Web API source", () => {
     30_000,
   );
 
-  it.effect.each(["between two pages", "after the last page"] as const)(
-    "the item index scan holds one borrow for each page, lets a sync commit %s, and first holds the new library version",
-    (at) => {
-      const logs = captureLogs();
-      return logs.provide(
-        Effect.gen(function* () {
-          const api = seeded();
-          const pages = yield* Effect.acquireDisposable(
-            Effect.sync(() => vi.spyOn(db, "getIndexedItemRowsRange")),
-          );
-          const observed = observedConnection(
-            webApiSource(api),
-            () => pages.mock.calls.length,
-          );
-          const reads = yield* inProcessClient(observed.layer, {
-            itemSource: layerUnpinnedConnectionItemSource,
-          });
-          const search = (query: string) =>
-            Effect.map(
-              reads.SearchItems({ libraryIDs: [1], query, limit: 5 }),
-              (hits) => hits.map((hit) => hit.item.key),
-            );
-          expect(yield* search("Main Study")).toContain("MAIN2345");
-          const lastPage = pages.mock.calls.at(-1)![2].to;
-          const library = api.api.library({ type: "user", id: 42 });
-          library.updateItem("MAIN2345", {
-            title: "Renamed Inquiry",
-            dateModified: "2025-01-01T00:00:00Z",
-          });
-          const since = pages.mock.calls.length;
-          const { parked, release } = yield* observed.parkWhen(() =>
-            at === "between two pages"
-              ? pages.mock.calls.length > since
-              : pages.mock.calls
-                  .slice(since)
-                  .some((call) => call[2].to === lastPage),
-          );
-          yield* reads.Refresh();
-          yield* Deferred.await(parked);
-          library.updateItem(LATE_KEY, {
-            title: "Late Inquiry",
-            dateModified: "2025-01-01T00:00:00Z",
-          });
-          yield* reads.Refresh();
-          const logged = logs.lines.length;
-          const built = yield* logs.next(BUILT);
-          yield* Deferred.succeed(release, undefined);
-          yield* Deferred.await(built);
-          expect(logs.count(RESTARTED, logged)).toBe(1);
-          expect(yield* search("Inquiry")).toEqual(
-            expect.arrayContaining(["MAIN2345", LATE_KEY]),
-          );
-          expect(Math.max(...observed.holds)).toBe(1);
-        }).pipe(Effect.scoped),
-      );
-    },
-    30_000,
-  );
-
   it.effect(
     "answers a Citation Lookup with annotation keys from one borrow at a time",
     () =>
@@ -289,9 +226,7 @@ describe("background reads over the Web API source", () => {
             };
           }),
         ).pipe(Layer.provide(webApiSource(api)));
-        const reads = yield* inProcessClient(counted, {
-          itemSource: layerUnpinnedConnectionItemSource,
-        });
+        const reads = yield* inProcessClient(counted);
         yield* reads.CitationLookup({
           scope: MY_LIBRARY_SCOPE,
           citekeys: ["main2024"],
@@ -314,12 +249,17 @@ describe("background reads over the Web API source", () => {
         const api = seeded();
         let probe: Effect.Effect<void> = Effect.void;
         const reads = yield* inProcessClient(
-          memoryWebApiSource(api, {
+          mobileWebApiSource(api, {
             holdBack: "50 millis",
             slicing: { pageSize: 1, sliceMillis: 0 },
             betweenSlices: Effect.suspend(() => probe),
           }),
-          { itemSource: layerUnpinnedConnectionItemSource },
+          {
+            itemSearch: layerFullTextItemSearch({
+              slipTerms: 8,
+              tokenizerVersion: 1,
+            }),
+          },
         );
         const search = (query: string) =>
           Effect.map(
@@ -361,65 +301,6 @@ describe("background reads over the Web API source", () => {
           "MAIN2345 Renamed Inquiry",
         );
       }).pipe(Effect.scoped),
-    30_000,
-  );
-
-  it.effect(
-    "the item index signature holds one borrow for each range and starts again on a new client between two ranges",
-    () => {
-      const logs = captureLogs();
-      let title = "First title";
-      const extras: { itemID: number; key: string; title: string }[] = [];
-      return logs.provide(
-        Effect.gen(function* () {
-          const ranges = yield* Effect.acquireDisposable(
-            Effect.sync(() => vi.spyOn(db, "getIndexSignatureRange")),
-          );
-          const observed = observedConnection(
-            layerRcRef(
-              memoryOpener(() =>
-                seedWorksSql([
-                  { itemID: 5, key: "FIRST234", title: "Early work" },
-                  { itemID: 15_001, key: "LATER234", title },
-                  ...extras,
-                ]),
-              ).open,
-            ),
-            () => ranges.mock.calls.length,
-          );
-          const reads = yield* inProcessClient(observed.layer, {
-            itemSource: layerUnpinnedConnectionItemSource,
-          });
-          const search = (query: string) =>
-            Effect.map(
-              reads.SearchItems({ libraryIDs: [1], query, limit: 5 }),
-              (hits) => hits.map((hit) => hit.item.key),
-            );
-          expect(yield* search("First title")).toEqual(["LATER234"]);
-          expect(ranges.mock.calls.length).toBeGreaterThan(1);
-          const since = ranges.mock.calls.length;
-          const { parked, release } = yield* observed.parkWhen(
-            () => ranges.mock.calls.length > since,
-          );
-          title = "Second title";
-          extras.push({ itemID: 3, key: "SECOND23", title: "Extra" });
-          yield* reads.Refresh();
-          yield* Deferred.await(parked);
-          title = "Third title";
-          extras.push({ itemID: 1, key: "THIRD234", title: "Extra" });
-          yield* reads.Refresh();
-          const logged = logs.lines.length;
-          const built = yield* logs.next(BUILT);
-          const released = ranges.mock.calls.length;
-          yield* Deferred.succeed(release, undefined);
-          yield* Deferred.await(built);
-          expect(logs.count(RESTARTED, logged)).toBe(1);
-          expect(ranges.mock.calls[released]![2]).toMatchObject({ from: 1 });
-          expect(yield* search("Third title")).toEqual(["LATER234"]);
-          expect(Math.max(...observed.holds)).toBe(1);
-        }).pipe(Effect.scoped),
-      );
-    },
     30_000,
   );
 });

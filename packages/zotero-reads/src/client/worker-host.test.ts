@@ -32,6 +32,7 @@ import type { ReapWorkerSnapshots } from "./worker-host.ts";
 import type { WorkerConnection } from "./worker-host.ts";
 import { connectWorker, makeWorkerReads } from "./worker-host.ts";
 
+import { layerFixtureItemSearch } from "#__fixtures__/full-text-search.ts";
 import { readsFixture } from "#__fixtures__/reads.ts";
 import { DbUnavailable } from "#contract/rpc.ts";
 import { WORKER_CLOSED } from "#contract/worker-signal.ts";
@@ -97,7 +98,10 @@ function fakeWorkers(
           return nodeClient(client);
         }),
       );
-      const served = yield* makeInProcessClient({ snapshotRevision }).pipe(
+      const served = yield* makeInProcessClient({
+        snapshotRevision,
+        itemSearch: layerFixtureItemSearch,
+      }).pipe(
         Effect.provideContext(context),
         Effect.provide(NodeFileSystem.layer),
       );
@@ -430,8 +434,6 @@ describe("ZoteroReads worker adapter", () => {
               databasePath: "/new/zotero.sqlite",
               readMode: "copy",
               autoRefresh: false,
-              locale: null,
-              chineseSegmenter: null,
               logLevel: null,
             });
             yield* reads.Refresh();
@@ -925,8 +927,6 @@ const readsConfig = (databasePath: string): FileReadsConfig => ({
   databasePath,
   readMode: "auto",
   autoRefresh: true,
-  locale: null,
-  chineseSegmenter: null,
   logLevel: null,
 });
 

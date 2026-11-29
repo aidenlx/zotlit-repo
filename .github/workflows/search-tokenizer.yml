@@ -1,0 +1,184 @@
+name: Search Tokenizer
+
+on:
+  pull_request:
+    paths:
+      - packages/search-tokenizer/**
+      - .github/workflows/search-tokenizer.yml
+      - mise.toml
+  push:
+    branches: [main]
+    paths:
+      - packages/search-tokenizer/**
+      - .github/workflows/search-tokenizer.yml
+      - mise.toml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: search-tokenizer-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust-tests:
+    name: Rust tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: packages/search-tokenizer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cargo/registry
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('packages/search-tokenizer/Cargo.lock') }}
+      - run: cargo test --locked --release
+
+  native:
+    name: Native library ${{ matrix.artifact }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: arm64
+            runner: macos-26
+            artifact: search-tokenizer-darwin-arm64
+          - target: x86_64-apple-darwin
+            arch: x64
+            runner: macos-26-intel
+            artifact: search-tokenizer-darwin-x64
+          - target: aarch64-pc-windows-msvc
+            arch: arm64
+            runner: windows-11-arm
+            artifact: search-tokenizer-win32-arm64
+          - target: x86_64-pc-windows-msvc
+            arch: x64
+            runner: windows-2025
+            artifact: search-tokenizer-win32-x64
+          - target: aarch64-unknown-linux-gnu
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            artifact: search-tokenizer-linux-arm64
+          - target: x86_64-unknown-linux-gnu
+            arch: x64
+            runner: ubuntu-24.04
+            artifact: search-tokenizer-linux-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/search-tokenizer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: node
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cargo/registry
+          key: cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/search-tokenizer/Cargo.lock') }}
+      - name: Toolchain
+        run: |
+          rustc -vV
+          node -p "'Node ' + process.version + ' ' + process.arch"
+      - name: Build
+        run: node scripts/build-native.ts --target ${{ matrix.target }} --out dist/first
+      - name: Build again
+        run: node scripts/build-native.ts --target ${{ matrix.target }} --out dist/second
+      - name: The two builds have the same bytes
+        run: diff --recursive dist/first dist/second
+      - name: Load into SQLite
+        run: node scripts/check-library.ts --arch ${{ matrix.arch }} dist/first/search-tokenizer.*
+      - uses: actions/cache@v5
+        with:
+          path: packages/search-tokenizer/dist/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/search-tokenizer/electron.json') }}
+      - name: Electron system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+      - name: Load into Electron
+        run: ${{ runner.os == 'Linux' && 'xvfb-run --auto-servernum ' || '' }}node scripts/check-electron.ts --arch ${{ matrix.arch }} dist/first/search-tokenizer.*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: packages/search-tokenizer/dist/first/
+          if-no-files-found: error
+
+  libraries:
+    name: Libraries for the Resource Pack
+    needs: [native, engine]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: search-tokenizer-*
+          path: built
+      - uses: actions/download-artifact@v7
+        with:
+          name: sqlite-engine
+          path: built-engine
+      - name: Name each library after its Pack Entry
+        run: |
+          mkdir libraries
+          for artifact in built/search-tokenizer-*; do
+            for library in "$artifact"/search-tokenizer.*; do
+              cp "$library" "libraries/$(basename "$artifact").${library##*.}"
+            done
+          done
+          cp built-engine/sqlite3.wasm libraries/sqlite-engine.wasm
+          test "$(ls libraries | wc -l)" -eq 7
+          cd libraries
+          sha256sum search-tokenizer-* sqlite-engine.wasm | tee SHA256SUMS
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > RUN
+          echo "$GITHUB_SHA" > REVISION
+      - uses: actions/upload-artifact@v7
+        with:
+          name: search-tokenizer-libraries
+          path: libraries/
+          if-no-files-found: error
+
+  engine:
+    name: SQLite Engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: packages/search-tokenizer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: node
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            packages/search-tokenizer/dist/toolchain
+          key: engine-toolchain-${{ hashFiles('packages/search-tokenizer/toolchain.json', 'packages/search-tokenizer/sqlite/provenance.json', 'packages/search-tokenizer/Cargo.lock') }}
+      - name: Build
+        run: bash scripts/build-engine.sh dist/first dist/toolchain
+      - name: Build again
+        run: bash scripts/build-engine.sh dist/second dist/toolchain
+      - name: The two builds have the same bytes
+        run: diff --recursive dist/first dist/second
+      - name: Load into Node
+        run: node scripts/check-engine.ts dist/first
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sqlite-engine
+          path: packages/search-tokenizer/dist/first/
+          if-no-files-found: error

@@ -1,13 +1,16 @@
 import type { WebApiReadsConfig } from "#contract/rpc.ts";
-import type { ZoteroReadsWeb } from "#contract/web-worker-rpc.ts";
+import type {
+  ReplicaWorkerInit,
+  ZoteroReadsWeb,
+} from "#contract/web-worker-rpc.ts";
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
-import { regex } from "arkregex";
 import type { Scope } from "effect";
 import { Effect, Layer } from "effect";
 import type { RpcClientError } from "effect/rpc";
 import { RpcClient, RpcWorker } from "effect/rpc";
 
 import { layerHostLogPort } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
+import type { AcceptedEntry } from "@zotlit/resource-pack/pins.ts";
 import type { PackRead } from "@zotlit/resource-pack/reader.ts";
 import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
@@ -33,14 +36,20 @@ export interface WebWorkerPackLocation {
 
 export interface WebWorkerPack {
   readonly locate: Effect.Effect<WebWorkerPackLocation | null>;
+  accepted(name: string): Effect.Effect<AcceptedEntry>;
   readEntry(
     location: WebWorkerPackLocation,
     name: string,
   ): Effect.Effect<PackRead>;
 }
 
+export interface WebWorkerEngine {
+  readonly wasm: Uint8Array<ArrayBuffer>;
+  readonly tokenizerVersion: number;
+}
+
 export type WebWorkerWasm =
-  | { readonly kind: "ready"; readonly wasm: Uint8Array<ArrayBuffer> }
+  | ({ readonly kind: "ready" } & WebWorkerEngine)
   | PackBinaryRefusal;
 
 export interface WebWorkerCode {
@@ -48,45 +57,37 @@ export interface WebWorkerCode {
   readonly floor: Blob;
 }
 
-const ENGINE_VERSION = regex(
-  "^(?<major>0|[1-9]\\d*)\\.(?<minor>0|[1-9]\\d*)\\.(?<patch>0|[1-9]\\d*)-build(?<build>0|[1-9]\\d*)$",
-);
-
-function engineVersion(text: string): readonly number[] | undefined {
-  const match = ENGINE_VERSION.exec(text);
-  if (!match) return undefined;
-  const { major, minor, patch, build } = match.groups;
-  return [major, minor, patch, build].map(Number);
-}
-
 export function replicaDirectory(vaultId: string): string {
   return `/zotlit/${vaultId}`;
 }
 
+const ENGINE_TOKENIZER = "-search";
+
+export const engineTokenizerVersion = (version: string): number => {
+  const at = version.indexOf(ENGINE_TOKENIZER);
+  const tokenizer =
+    at === -1
+      ? Number.NaN
+      : Number.parseInt(version.slice(at + ENGINE_TOKENIZER.length), 10);
+  if (!Number.isInteger(tokenizer))
+    throw new Error(
+      `The accepted ${SQLITE_ENGINE_ENTRY} entry states version ${version}, which names no Search Tokenizer version after "${ENGINE_TOKENIZER}"`,
+    );
+  return tokenizer;
+};
+
 export const readWebWorkerWasm = Effect.fn("ZoteroReadsWeb.readWasm")(
-  function* (
-    pack: WebWorkerPack,
-    glueVersion: string,
-  ): Effect.fn.Return<WebWorkerWasm> {
+  function* (pack: WebWorkerPack): Effect.fn.Return<WebWorkerWasm> {
     const location = yield* pack.locate;
     if (!location) return { kind: "pack-absent" };
     const engine = yield* pack.readEntry(location, SQLITE_ENGINE_ENTRY);
     if (!engine.ok) return refusalStatus(engine.failure);
-    if (engine.upstreamVersion === undefined) return { kind: "pack-outdated" };
-    const packed = engineVersion(engine.upstreamVersion);
-    if (!packed) return { kind: "pack-damaged" };
-    const glue = engineVersion(glueVersion);
-    if (!glue)
-      return yield* Effect.die(
-        `The bundled glue version ${glueVersion} is malformed`,
-      );
-    const order = packed.reduce(
-      (found, part, i) => found || part - glue[i]!,
-      0,
-    );
-    if (order < 0) return { kind: "pack-outdated" };
-    if (order > 0) return { kind: "plugin-outdated" };
-    return { kind: "ready", wasm: engine.bytes };
+    const { version } = yield* pack.accepted(SQLITE_ENGINE_ENTRY);
+    return {
+      kind: "ready",
+      wasm: engine.bytes,
+      tokenizerVersion: engineTokenizerVersion(version),
+    };
   },
 );
 
@@ -101,6 +102,7 @@ export interface StartWebWorkerOptions {
 export interface StartReplicaWorkerOptions {
   readonly config: WebApiReadsConfig;
   readonly replicaPath: string;
+  readonly searchTokenizer: ReplicaWorkerInit["searchTokenizer"];
   readonly spawn?: (url: string) => Worker;
 }
 
@@ -142,10 +144,7 @@ const connectWebApiWorker = Effect.fnUntraced(function* (
 });
 
 export const startWebWorker = Effect.fnUntraced(function* (
-  ready: {
-    readonly code: WebWorkerCode;
-    readonly wasm: Uint8Array<ArrayBuffer>;
-  },
+  ready: WebWorkerEngine & { readonly code: WebWorkerCode },
   {
     config,
     storage = "opfs-sahpool",
@@ -162,7 +161,13 @@ export const startWebWorker = Effect.fnUntraced(function* (
     (logs) =>
       RpcWorker.layerInitialMessage(
         WebWorkerInitSchema,
-        Effect.succeed({ wasm: ready.wasm, storage, config, logs }),
+        Effect.succeed({
+          wasm: ready.wasm,
+          tokenizerVersion: ready.tokenizerVersion,
+          storage,
+          config,
+          logs,
+        }),
       ),
   );
 });
@@ -172,6 +177,7 @@ export const startReplicaWorker = Effect.fnUntraced(function* (
   {
     config,
     replicaPath,
+    searchTokenizer,
     spawn = (url) => new Worker(url, { name: REPLICA_WORKER }),
   }: StartReplicaWorkerOptions,
 ) {
@@ -181,7 +187,7 @@ export const startReplicaWorker = Effect.fnUntraced(function* (
     (logs) =>
       RpcWorker.layerInitialMessage(
         ReplicaWorkerInitSchema,
-        Effect.succeed({ replicaPath, config, logs }),
+        Effect.succeed({ replicaPath, searchTokenizer, config, logs }),
       ),
   );
 });

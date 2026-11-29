@@ -36,6 +36,10 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import {
+  layerSearchComponentInEngine,
+  SearchComponent,
+} from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { serviceGroup } from "@zotlit/plugin-shell/obsidian/feature.ts";
@@ -61,6 +65,11 @@ const prefSnapshot: ZoteroPrefSnapshot = {
 };
 
 export const mobileStandIns = [
+  serviceGroup(
+    "SearchComponent",
+    { provides: [SearchComponent] },
+    layerSearchComponentInEngine,
+  ),
   serviceGroup(
     "FileSystem",
     { provides: [FileSystem.FileSystem] },

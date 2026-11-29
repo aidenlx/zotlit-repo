@@ -31,8 +31,9 @@ runs, and the notice.
 | In the pack file, change `"compat":1` on line 1 to `"compat":0`. Open the row. | The row says the installed pack is too old and asks you to update ZotLit Resource Pack. |
 | Change the value to `"compat":2`. Open the row. | The row says the installed pack is too new and asks you to update ZotLit. **Open in Community plugins** now opens the page of ZotLit (`obsidian://show-plugin?id=zotlit`). |
 | Restore `"compat":1`, then change one letter in the last long line of the file. Open the row. | The row says ZotLit Resource Pack is damaged and asks you to uninstall it and install it again. |
-| Write a pack that has no `pandoc-engine` entry (command B on the page `resource-pack-chinese-segmenter.md`). Open the row. | The row says the installed pack is too old and asks you to update ZotLit Resource Pack. |
-| Write a pack whose `pandoc-engine` entry is not a WebAssembly module (command A on that page, with `pandoc-engine` as the last argument). Open the row. | The row says **Ready**: a status read does not start the engine. Run the export below: its notice says **It did not start:** and the reason. Open the row again: it says the same. |
+| Write a pack that has no `pandoc-engine` entry (command B on the page `resource-pack-search-tokenizer.md`). Open the row. | The row says the installed pack is too old and asks you to update ZotLit Resource Pack. |
+| Write a pack whose `pandoc-engine` entry holds other bytes than the binary ZotLit accepts (command A on that page, with `pandoc-engine` as the entry), at the version that ZotLit accepts: the `version` of `pandoc-engine` under `packEntries` in `apps/resources/package.json`. Open the row. | The row says ZotLit Resource Pack is damaged and asks you to uninstall it and install it again. |
+| Write the same pack at version `99.0`. Open the row. | The row says the installed pack is too new and asks you to update ZotLit. |
 
 ## The export, with the network off
 

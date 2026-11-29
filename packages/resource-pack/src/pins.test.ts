@@ -8,11 +8,11 @@ describe("parsePackPins", () => {
       parsePackPins({
         name: "@zotlit/resources",
         packEntries: {
-          "chinese-segmenter": { version: "2.4.0", sha256: "ab".repeat(32) },
+          "pandoc-engine": { version: "1.0.0", sha256: "ab".repeat(32) },
         },
       }),
     ).toEqual({
-      "chinese-segmenter": { version: "2.4.0", sha256: "ab".repeat(32) },
+      "pandoc-engine": { version: "1.0.0", sha256: "ab".repeat(32) },
     });
   });
 

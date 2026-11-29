@@ -642,20 +642,27 @@ ZotLit saves the permission for this vault on this device only, in Obsidian's Ke
 
 ### Search [#search]
 
-| Label                                                  | Key              | Control                                            | Default       | Storage                                      |
-| ------------------------------------------------------ | ---------------- | -------------------------------------------------- | ------------- | -------------------------------------------- |
-| <UiLabel name={m.settings_chinese_segmenter_name()} /> | (managed binary) | <UiLabel name={m.settings_resource_pack_open()} /> | Not installed | The ZotLit Resource Pack plugin of the vault |
+| Label                                                 | Key              | Control                                            | Default       | Storage                                      |
+| ----------------------------------------------------- | ---------------- | -------------------------------------------------- | ------------- | -------------------------------------------- |
+| <UiLabel name={m.settings_search_index_name()} />     | (device-local)   | Status line                                        | Not built     | This device                                  |
+| <UiLabel name={m.settings_search_tokenizer_name()} /> | (managed binary) | <UiLabel name={m.settings_resource_pack_open()} /> | Not installed | The ZotLit Resource Pack plugin of the vault |
 
-#### Chinese word search [#chinese-segmenter]
+#### Search index [#search-index]
 
-<UiLabel name={m.settings_chinese_segmenter_name()} /> is a managed binary that
-splits Chinese titles into words. It comes with the ZotLit Resource Pack plugin:
-install that plugin from Obsidian's community plugins. You do not need to turn
-it on. Until you install it, search splits Chinese titles with built-in rules,
-which miss some words. With it, the Library View, citation suggester, and quick
-switcher find more papers whose title holds your search term in the middle.
+<UiLabel name={m.settings_search_index_name()} /> shows the state of the search
+index on this device. ZotLit builds the index with ZotLit Resource Pack, for the
+Zotero online library and for the Zotero database file. On desktop, while the
+<UiLabel name={m.settings_search_tokenizer_name()} /> row shows a state other
+than ready, this row shows the same state. See [Search needs the
+pack](#resource-pack-search).
 
-The row shows the state of the pack. See [ZotLit Resource Pack](#resource-pack) for the install steps and each state.
+#### Search component [#search-component]
+
+<UiLabel name={m.settings_search_tokenizer_name()} /> is a managed binary for
+the desktop app. It splits names, titles and citation keys into search words in
+the same way on every computer. Search on desktop needs it, for the Zotero
+online library and for the Zotero database file. See [Search needs the
+pack](#resource-pack-search).
 
 ## Attachments
 
@@ -879,7 +886,7 @@ Earlier versions of ZotLit had this setting on their own Reader page, as <UiLabe
 
 ## ZotLit Resource Pack [#resource-pack]
 
-ZotLit Resource Pack is a separate plugin. It holds the <UiLabel name={m.settings_citation_engine_name()} /> and the <UiLabel name={m.settings_chinese_segmenter_name()} />, and it has no settings tab. ZotLit reads the two parts from the plugin's file, so the plugin works while it is turned off.
+ZotLit Resource Pack is a separate plugin. It holds the <UiLabel name={m.settings_citation_engine_name()} /> and, for the desktop app, the <UiLabel name={m.settings_search_tokenizer_name()} />. It has no settings tab. ZotLit reads these parts from the plugin's file, so the plugin works while it is turned off.
 
 To install it:
 
@@ -889,7 +896,7 @@ To install it:
 
 Obsidian updates ZotLit Resource Pack with your other plugins. ZotLit sees a pack that you install, update or uninstall while Obsidian runs, so no restart is necessary.
 
-The <UiLabel name={m.settings_citation_engine_name()} /> row and the <UiLabel name={m.settings_chinese_segmenter_name()} /> row each show one of these states:
+The <UiLabel name={m.settings_citation_engine_name()} /> and <UiLabel name={m.settings_search_tokenizer_name()} /> rows each show one of these states:
 
 | Row text                                                                       | Meaning                                                                                             | What to do                                                                                                           |
 | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -901,6 +908,28 @@ The <UiLabel name={m.settings_citation_engine_name()} /> row and the <UiLabel na
 | <UiLabel name={m.settings_resource_pack_status_failed({ detail: "…" })} />     | The pack is correct, but the part did not start. The text after the colon is the reason.            | Restart Obsidian. If the row shows the same text, report it with your [debug logs](/docs/how-to/collect-debug-logs). |
 
 In each state except the first, the row also says what ZotLit does without the part. <UiLabel name={m.settings_resource_pack_open()} /> opens the page of the plugin to install or update in Obsidian's community plugin browser.
+
+### Search needs the pack [#resource-pack-search]
+
+On desktop, search needs ZotLit Resource Pack, for the Zotero online library and for the Zotero database file. Without it, the citation suggester, <Command name={m.command_insert_citation_name()} />, <Command name={m.command_open_lit_note_name()} /> and the Library View search show one sentence in place of results:
+
+> <UiLabel name={m.item_search_component_missing()} />
+
+Select <UiLabel name={m.settings_resource_pack_open()} /> to open the pack in Obsidian's community plugins, then install it. The next search after the install finds your papers, with no restart. A suggester or dialog that is open when the pack arrives keeps the sentence until you close it.
+
+A pack that does not fit your version of ZotLit shows the row text of the table above, which names the plugin to update. When the pack is installed but the search component did not start, the sentence is <UiLabel name={m.item_search_component_failed()} /> Select <UiLabel name={m.item_search_component_open_settings()} /> to open the <UiLabel name={m.settings_search_tokenizer_name()} /> row, which shows the reason.
+
+For <UiLabel name={m.settings_library_source_file()} />, ZotLit keeps a search index of the Zotero database file for each vault, so the search gives the same results as the online library. ZotLit starts to build the index when it starts in the vault for the first time. After a change in Zotero, ZotLit updates only the items that changed. During a large change, such as an import of many items, search shows results while ZotLit updates, and the results can miss part of the change until the update ends. ZotLit builds the index again after an update of ZotLit that changes how search reads your items, and when you choose another Zotero data directory. After you restore a Zotero backup, ZotLit usually checks every item again. With Zotero 9, ZotLit also checks every item again after you delete the entry that changed last in Zotero, of any kind: an item, a note, an attachment, or the entries of the trash when you empty it. While it builds or checks, the places above show this line in place of results, with the number of items done:
+
+> <UiLabel name={m.item_search_index_building({ done: 120, total: 7000 })} />
+
+The line shows the progress as the build continues. When the build ends, the results show with no keystroke.
+
+When ZotLit could not write part of the search index, the places above show this sentence in place of results:
+
+> <UiLabel name={m.item_search_index_incomplete_row()} />
+
+For the online library, ZotLit writes the missing items again after the next sync that brings changes. For the Zotero database file, it tries again after the next change in Zotero. ZotLit also tries again when Obsidian starts again. Search shows results when that succeeds. Select <UiLabel name={m.item_search_component_open_settings()} /> to open the <UiLabel name={m.settings_search_index_name()} /> row, which shows the reason.
 
 ## Where settings moved [#moved]
 

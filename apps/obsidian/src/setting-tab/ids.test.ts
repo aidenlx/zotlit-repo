@@ -13,9 +13,9 @@ import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { ChineseSegmenter } from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { SearchIndex } from "@zotlit/plugin-services/obsidian/search-index/service.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
@@ -85,8 +85,8 @@ function ctx(): SettingTabContext {
           }),
         ),
         Context.add(
-          ChineseSegmenter,
-          stubService<ChineseSegmenter["Service"]>("ChineseSegmenter", {
+          SearchIndex,
+          stubService<SearchIndex["Service"]>("SearchIndex", {
             check: Effect.succeed({ kind: "pack-absent" }),
             changes: Stream.empty,
           }),

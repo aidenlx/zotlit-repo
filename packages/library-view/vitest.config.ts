@@ -39,6 +39,7 @@ export default defineConfig({
     __DEV__: JSON.stringify(true),
     __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
     __DOCS_SITE_URL__: JSON.stringify("https://zotlit.aidenlx.site"),
+    __ACCEPTED_BINARIES__: JSON.stringify({}),
   },
   plugins: [
     effectEntry("renderer", { vitest: true, scopes: pluginCode }),

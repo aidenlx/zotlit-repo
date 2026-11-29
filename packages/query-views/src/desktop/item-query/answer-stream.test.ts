@@ -5,6 +5,7 @@ import { it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import { describe, expect } from "vitest";
 
+import { layerFixtureItemSearch } from "@zotlit/zotero-reads/__fixtures__/full-text-search.ts";
 import {
   fileConfig,
   memoryOpener,
@@ -56,6 +57,7 @@ describe("the answer stream over the Worker channel", () => {
           {
             connection: () => layerRcRef(memoryOpener(() => "").open),
             fileSystem: NodeFileSystem.layer,
+            itemSearch: () => layerFixtureItemSearch,
             handlers: {
               snapshotRevision,
               queryJobs: {

@@ -4,9 +4,16 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { connectClient } from "@zotlit/db/client/node";
+import { searchSizes } from "@zotlit/db/search";
+
+import { loadSearchTokenizer } from "./search-tokenizer.ts";
+
+import { SEARCH_BUDGET_MIB } from "#worker/replica-driver.ts";
 
 const JOURNAL_SIZE_LIMIT = 4 * 1024 * 1024;
 const STAGING_CHECKPOINT_PAGES = 1_000;
+
+const SEARCH_SIZES = searchSizes(SEARCH_BUDGET_MIB);
 
 const PRAGMAS = [
   "pragma locking_mode = exclusive",
@@ -15,15 +22,34 @@ const PRAGMAS = [
   "pragma synchronous = normal",
   `pragma journal_size_limit = ${JOURNAL_SIZE_LIMIT}`,
   "pragma foreign_keys = off",
-  "pragma temp_store = memory",
+  "pragma temp_store = file",
+  `pragma cache_size = -${SEARCH_SIZES.cacheKiB}`,
 ].join("; ");
 
-export function nodeReplicaDriver(directory: string): ReplicaDriver {
+export interface SearchTokenizerFile {
+  readonly library: string;
+  readonly version: number;
+}
+
+export function nodeReplicaDriver(
+  directory: string,
+  searchTokenizer: SearchTokenizerFile | null = null,
+): ReplicaDriver {
   return {
+    ...(searchTokenizer !== null && {
+      fullText: {
+        tokenizerVersion: searchTokenizer.version,
+        sizes: SEARCH_SIZES,
+      },
+    }),
     open: (file): ReplicaHandle => {
       mkdirSync(directory, { recursive: true });
-      const sqlite = new DatabaseSync(join(directory, file));
+      const sqlite = new DatabaseSync(join(directory, file), {
+        allowExtension: searchTokenizer !== null,
+      });
       try {
+        if (searchTokenizer !== null)
+          loadSearchTokenizer(sqlite, searchTokenizer.library);
         sqlite.exec(PRAGMAS);
         sqlite.exec("begin immediate; commit");
       } catch (cause) {

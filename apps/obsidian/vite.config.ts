@@ -24,7 +24,6 @@ import {
   pluginBuildBase,
   pluginCode,
 } from "./scripts/build-base.ts";
-import { chineseSegmenterGlue } from "./scripts/chinese-segmenter.ts";
 import { embeddedWorker } from "./scripts/embedded-worker.ts";
 import { floorSyntax } from "./scripts/floor-syntax.ts";
 import { MOBILE_FLOOR_TARGETS } from "./scripts/floor-targets.ts";
@@ -121,7 +120,6 @@ export default defineConfig(({ mode }) => {
           plugins: [
             effectEntry("worker", { scopes: pluginCode }),
             effectEntryCheck("worker"),
-            chineseSegmenterGlue(),
           ],
           minify: isProd,
           sourcemap: isProd ? false : "inline",

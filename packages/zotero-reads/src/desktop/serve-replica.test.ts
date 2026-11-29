@@ -26,6 +26,7 @@ const startReads = (api: ReturnType<typeof seededApi>, replicaPath: string) =>
     return yield* startReplicaWorker("/* worker */", {
       config: webApiConfig(api.key),
       replicaPath,
+      searchTokenizer: null,
       spawn: channel.spawn,
     });
   });

@@ -356,6 +356,8 @@ declare module "obsidian" {
   }
   interface EditorSuggest<T> {
     suggestions: { useSelectedItem(evt: KeyboardEvent | MouseEvent): void };
+    isOpen: boolean;
+    trigger(editor: Editor, file: TFile | null, force: boolean): boolean;
   }
   enum PopoverState {
     Showing = 0,

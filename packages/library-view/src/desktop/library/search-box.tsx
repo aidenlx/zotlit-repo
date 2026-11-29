@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { Component } from "obsidian";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useSyncExternalStore } from "react";
@@ -8,6 +9,17 @@ import { SearchInput } from "@zotlit/obsidian-kit/components/obsidian/search-inp
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import {
+  indexBuildingSentence,
+  indexIncompleteSentence,
+  missingComponentAction,
+  missingComponentSentence,
+} from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import {
+  isIndexBuilding,
+  isIndexIncomplete,
+} from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
+import type { SearchNotice } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
 import { useUniqueId } from "@zotlit/ui";
 import type {
@@ -38,6 +50,7 @@ export interface SearchFound {
   readonly text: string;
   readonly keys?: readonly string[];
   readonly everywhere?: readonly LibrarySelector[];
+  readonly missing?: SearchNotice;
 }
 
 export interface LibrarySearchHost {
@@ -286,6 +299,10 @@ function EmptyList({
   const text = useSearchState((s) => s.text.trim());
   const everywhere = useSearchState((s) => s.everywhere);
   const filters = useTreeState((s) => s.facets.length + s.tags.length);
+  const missing = useAtomValue(
+    search.model.found,
+    (found) => found?.missing ?? null,
+  );
   if (text === "")
     return filters === 0 ? (
       fallback
@@ -293,6 +310,54 @@ function EmptyList({
       <p className="zt:m-0" data-library-empty="">
         {m.library_view_empty_facets()}
       </p>
+    );
+  if (missing && isIndexBuilding(missing))
+    return (
+      <p
+        className="zt:m-0 zt:text-balance zt:text-muted-foreground"
+        data-library-empty=""
+        data-search-index="building"
+      >
+        {indexBuildingSentence(missing)}
+      </p>
+    );
+  if (missing && isIndexIncomplete(missing))
+    return (
+      <div className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground">
+        <p
+          className="zt:m-0 zt:text-balance"
+          data-library-empty=""
+          data-search-index="incomplete"
+        >
+          {indexIncompleteSentence()}
+        </p>
+        <TextAction
+          data-library-empty-action="open-settings"
+          onActivate={missing.open}
+        >
+          {m.item_search_component_open_settings()}
+        </TextAction>
+      </div>
+    );
+  if (missing)
+    return (
+      <div className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground">
+        <p
+          className="zt:m-0 zt:text-balance"
+          data-library-empty=""
+          data-search-component={missing.status.kind}
+        >
+          {missingComponentSentence(missing.status)}
+        </p>
+        <TextAction
+          data-library-empty-action={
+            missing.status.kind === "failed" ? "open-settings" : "open-pack"
+          }
+          onActivate={missing.open}
+        >
+          {missingComponentAction(missing.status)}
+        </TextAction>
+      </div>
     );
   const widen = !everywhere && !search.onRecent;
   return (

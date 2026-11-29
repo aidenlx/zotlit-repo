@@ -71,7 +71,24 @@ jobs:
       - name: Let the Electron of the renderer tests start its sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      - name: Playwright version of the search parity test
+        id: playwright
+        if: matrix.shard == strategy.job-total
+        run: |
+          echo "version=$(sed -n 's/^  playwright-core: //p' pnpm-workspace.yaml)" >> "$GITHUB_OUTPUT"
+      - name: WebKit of the search parity test
+        if: matrix.shard == strategy.job-total
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: webkit-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install WebKit and its system libraries
+        if: matrix.shard == strategy.job-total
+        run: pnpm --filter @zotlit/obsidian exec playwright-core install --with-deps webkit
+
       - name: pnpm verify --pr
+        env:
+          ZOTLIT_TEST_WEBKIT: ${{ matrix.shard == strategy.job-total && 'required' || 'optional' }}
         run: pnpm verify --pr --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   tests:

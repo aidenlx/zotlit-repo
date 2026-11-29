@@ -7,9 +7,9 @@ import type {
   QueryAnswerPart,
   QueryFailed,
   ReadsConfig,
-  SegmenterBinary,
   WorkLabelSource,
 } from "#contract/rpc.ts";
+import type { DbUnavailable } from "#contract/rpc.ts";
 import type { SourceIdentity } from "#contract/source-identity.ts";
 import { chunk } from "@std/collections/chunk";
 import {
@@ -71,26 +71,17 @@ import type {
   TagMemo,
   ZoteroDatabase,
 } from "@zotlit/db";
-import { ItemIndex, layerItemIndex } from "@zotlit/item-lookup";
-import type { ItemSource } from "@zotlit/item-lookup";
 
 import { CITEKEY_WINDOW, makeCitationLookup } from "./citation-lookup.ts";
 import { Connection, read } from "./connection.ts";
 import { readIndexedItemIDs } from "./item-scan.ts";
-import { layerConnectionItemSource } from "./item-source.ts";
+import { ItemSearch } from "./item-search.ts";
 import { itemsByIndexedKeys } from "./items-by-indexed-keys.ts";
 import { listCollectionChoices } from "./membership.ts";
-import type { ReadSegmenter } from "./segmenter.ts";
-import { layerSegmenterBinaryReader } from "./segmenter.ts";
 import type { SnapshotRevision } from "./snapshot/export.ts";
 import { exportItemSnapshot } from "./snapshot/export.ts";
 
-import {
-  DbUnavailable,
-  SnapshotExpired,
-  SnapshotId,
-  ZoteroReads,
-} from "#contract/rpc.ts";
+import { SnapshotExpired, SnapshotId, ZoteroReads } from "#contract/rpc.ts";
 
 const COLLECTION_SCOPE_QUERIES = {
   "literature-items": getIndexedItemIDsByCollection,
@@ -124,13 +115,10 @@ export const DEFAULT_SLICE_SIZE = 500;
 export interface HandlersOptions {
   sliceSize?: number;
   citationWindowSize?: number;
-  locale?: string | null;
-  chineseSegmenter?: SegmenterBinary | null;
-  readSegmenter?: ReadSegmenter;
   applyLogLevel?: (level: ReadsConfig["logLevel"]) => Effect.Effect<void>;
   queryJobs?: QueryJobRunner;
   snapshotRevision: SnapshotRevision;
-  itemSource?: Layer.Layer<ItemSource, never, Connection>;
+  itemSearch: Layer.Layer<ItemSearch, never, Connection>;
   onSnapshotReleased?: (snapshot: SnapshotId) => Effect.Effect<void>;
 }
 
@@ -253,31 +241,20 @@ export function handlersLayer(options: HandlersOptions) {
     });
   };
 
-  const itemIndexLayer = layerItemIndex({
-    locale: options.locale ?? null,
-    segmenterBinary: options.chineseSegmenter ?? null,
-  }).pipe(
-    Layer.provide([
-      options.itemSource ?? layerConnectionItemSource,
-      layerSegmenterBinaryReader(options.readSegmenter),
-    ]),
-  );
+  const itemSearchLayer = options.itemSearch;
 
   const handlers = ZoteroReads.toLayer(
     Effect.gen(function* () {
       const connection = yield* Connection;
       const fs = yield* FileSystem.FileSystem;
-      const itemIndex = yield* Effect.flatMap(
-        Layer.build(itemIndexLayer),
-        (context) => Effect.provideContext(ItemIndex, context),
+      const itemSearch = yield* Effect.flatMap(
+        Layer.build(itemSearchLayer),
+        (context) => Effect.provideContext(ItemSearch, context),
       );
       const configuring = yield* Semaphore.make(1);
       const configure = (config: ReadsConfig) =>
-        itemIndex
-          .configure({
-            locale: config.locale,
-            segmenterBinary: config.chineseSegmenter,
-          })
+        itemSearch
+          .configure(config)
           .pipe(
             Effect.andThen(connection.configure(config)),
             Effect.andThen(
@@ -543,7 +520,12 @@ export function handlersLayer(options: HandlersOptions) {
             );
           }),
 
-        Changes: () => connection.changes,
+        Changes: () =>
+          itemSearch.changes === undefined
+            ? connection.changes
+            : Stream.merge(connection.changes, itemSearch.changes, {
+                haltStrategy: "left",
+              }),
 
         Snapshot: () =>
           Stream.unwrap(
@@ -586,7 +568,7 @@ export function handlersLayer(options: HandlersOptions) {
         Refresh: () => connection.refresh,
         NotifyExternalChange: () => connection.notifyExternalChange,
         Configure: configure,
-        CheckChineseSegmenter: ({ binary }) => itemIndex.checkSegmenter(binary),
+        SearchIndexStatus: () => itemSearch.status,
 
         Ping: () => Effect.void,
 
@@ -755,14 +737,7 @@ export function handlersLayer(options: HandlersOptions) {
             ).map(({ path }) => path),
           ),
 
-        SearchItems: ({ libraryIDs, query, limit, uses, cited }) =>
-          itemIndex
-            .search(libraryIDs, query, { limit, uses, cited })
-            .pipe(
-              Effect.mapError(
-                (error) => new DbUnavailable({ message: error.message }),
-              ),
-            ),
+        SearchItems: (request) => itemSearch.search(request),
       });
     }),
   );

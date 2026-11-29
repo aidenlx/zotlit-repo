@@ -24,7 +24,12 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { LogRecord } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { buildItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__.ts";
-import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
+import type { SearchRow } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { SearchSessionOptions } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
+import type {
+  SearchHit,
+  SearchNotice,
+} from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { UseKind } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
@@ -548,6 +553,7 @@ describe("Citation Suggester document citations", () => {
         lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
           openSession: () => ({
             search,
+            missingComponent: () => null,
             close,
             [Symbol.dispose]: close,
           }),
@@ -672,9 +678,9 @@ describe("Citation Suggester document citations", () => {
         );
         using _close = { [Symbol.dispose]: () => suggest.close() };
         const close = vi.spyOn(suggest, "close");
-        const showSuggestions = (hits: SearchHit[]) => {
+        const showSuggestions = (hits: SearchRow[]) => {
           if (hits.length === 0) suggest.close();
-          return hits.map((hit) => hit.item.indexedKey);
+          return hits.map((hit) => ("item" in hit ? hit.item.indexedKey : ""));
         };
         const first = suggest
           .getSuggestions({ ...context, query: "missing" })
@@ -809,15 +815,21 @@ describe("Citation Suggester choices while the typed query's answer is pending",
       return answer;
     };
     const record = vi.fn<(key: string, kind: UseKind) => void>();
+    const missing: { current: SearchNotice | null } = { current: null };
+    const opened: SearchSessionOptions[] = [];
     const suggest = new CitationEditorSuggest(
       stubService<CitationSuggestDeps>("CitationSuggestDeps", {
         app: stubService<App>("App", {}),
         lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
-          openSession: () => ({
-            search: (query: string) => answerTo(query).promise,
-            close: () => {},
-            [Symbol.dispose]: () => {},
-          }),
+          openSession: (options?: SearchSessionOptions) => {
+            if (options) opened.push(options);
+            return {
+              search: (query: string) => answerTo(query).promise,
+              missingComponent: () => missing.current,
+              close: () => {},
+              [Symbol.dispose]: () => {},
+            };
+          },
         }),
         citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
           "CitationIndex",
@@ -843,9 +855,13 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         ),
       }),
     );
-    const shown = new Map<string, Promise<SearchHit[]>>();
+    const shown = new Map<string, Promise<SearchRow[]>>();
     return {
       suggest,
+      missing,
+      opened,
+      editor,
+      shown: (query: string) => shown.get(query),
       note: () => note,
       inserted: (text: string) => edited.until(() => note === text),
       record,
@@ -887,6 +903,121 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         await h.answer("ten simple", [rules, figures]);
         await h.inserted("[@rougier2024]");
         expect(h.record).toHaveBeenCalledWith("RUGIER24", "cited");
+      }),
+  );
+
+  effectIt.effect(
+    "answers with the search component sentence where results would be, and opens the pack in place of a citation",
+    () =>
+      Effect.promise(async () => {
+        const open = vi.fn();
+        using h = setup();
+        h.missing.current = { status: { kind: "pack-absent" }, open };
+        h.type("长江");
+        await h.answer("长江", []);
+        const rows = await h.shown("长江");
+
+        h.suggest.selectSuggestion(rows![0]!, click);
+
+        expect(rows).toEqual([h.missing.current]);
+        expect(open).toHaveBeenCalledOnce();
+        expect(h.note()).toBe("[@长江");
+        expect(h.record).not.toHaveBeenCalled();
+      }),
+  );
+
+  effectIt.effect(
+    "answers with the sentence that the search index is not complete, and opens the Search index row in place of a citation",
+    () =>
+      Effect.promise(async () => {
+        const open = vi.fn();
+        using h = setup();
+        h.missing.current = { incomplete: "disk I/O error", open };
+        h.type("长江");
+        await h.answer("长江", []);
+        const rows = await h.shown("长江");
+
+        h.suggest.selectSuggestion(rows![0]!, click);
+
+        expect(rows).toEqual([h.missing.current]);
+        expect(open).toHaveBeenCalledOnce();
+        expect(h.note()).toBe("[@长江");
+        expect(h.record).not.toHaveBeenCalled();
+      }),
+  );
+
+  effectIt.effect(
+    "shows the progress of the local search index in place of results, and asks again for the open query when the index changes",
+    () =>
+      Effect.promise(async () => {
+        using h = setup();
+        h.missing.current = { done: 3, total: 7 };
+        h.type("长江");
+        await h.answer("长江", []);
+
+        expect(await h.shown("长江")).toEqual([{ done: 3, total: 7 }]);
+        const trigger = vi.fn(() => true);
+        h.suggest.trigger = trigger;
+        h.suggest.isOpen = true;
+        h.opened[0]?.onIndexChange?.();
+        expect(trigger).toHaveBeenCalledWith(h.editor, undefined, true);
+        h.suggest.isOpen = false;
+        h.opened[0]?.onIndexChange?.();
+        expect(trigger).toHaveBeenCalledOnce();
+      }),
+  );
+
+  effectIt.effect(
+    "renders the row of a search component that did not start with its reason's place and the button that opens settings",
+    () =>
+      Effect.promise(async () => {
+        using h = setup();
+        h.missing.current = {
+          status: { kind: "failed", detail: "library load disallowed" },
+          open: vi.fn(),
+        };
+        h.type("长江");
+        await h.answer("长江", []);
+        const rows = await h.shown("长江");
+        const texts: string[] = [];
+        const attributes = new Map<string, string>();
+        const el = {
+          setAttribute: (name: string, value: string) =>
+            attributes.set(name, value),
+          createDiv: ({ text }: { text: string }) => texts.push(text),
+          createEl: (_tag: string, { text }: { text: string }) =>
+            texts.push(text),
+        } as unknown as HTMLElement;
+
+        h.suggest.renderSuggestion(rows![0]!, el);
+
+        expect(texts).toEqual([
+          m.item_search_component_failed(),
+          m.item_search_component_open_settings(),
+        ]);
+        expect(attributes.get("data-search-component")).toBe("failed");
+      }),
+  );
+
+  effectIt.effect(
+    "opens the pack when Enter comes before an answer that has only the search component sentence",
+    () =>
+      Effect.promise(async () => {
+        const opened = Promise.withResolvers<void>();
+        const open = vi.fn(() => opened.resolve());
+        using h = setup();
+        h.missing.current = { status: { kind: "pack-absent" }, open };
+        h.type("");
+        await h.answer("", [figures, rules]);
+        h.type("长江");
+
+        h.suggest.selectSuggestion(figures, enter);
+        await h.answer("长江", []);
+
+        await opened.promise;
+        expect(open).toHaveBeenCalledOnce();
+        expect(h.note()).toBe("[@长江");
+        expect(h.record).not.toHaveBeenCalled();
       }),
   );
 

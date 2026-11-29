@@ -1,16 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
-import {
-  and,
-  count,
-  eq,
-  gte,
-  inArray,
-  isNull,
-  lt,
-  notInArray,
-  sql,
-} from "drizzle-orm";
+import { and, count, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -175,7 +165,7 @@ const indexedItemsByIdsQuery = defineKeyedQuery<number>()(
   { keyOf: (row) => row.itemID },
 );
 
-const zoteroActivity = sql<number | null>`(select max(activity) from (
+export const zoteroActivity = sql<number | null>`(select max(activity) from (
   select unixepoch(${items}."dateAdded") * 1000 as activity
   union all
   select a.lastRead * 1000 from itemAttachments a
@@ -280,40 +270,6 @@ export function getIndexedItemCount(db: ZoteroDatabase): number {
   return indexedItemCountQuery.prepared(db).get()?.count ?? 0;
 }
 
-export interface IndexSignature {
-  count: number;
-  checksum: number;
-}
-
-const checksumTerm = sql<number>`unixepoch(${items.dateModified})
-  + coalesce(unixepoch(${items.clientDateModified}), 0)
-  + ${items.itemID}
-  + (coalesce(${zoteroActivity} / 1000, 0) * ((${items.itemID} % 997) + 1) % 2147483647)`;
-
-const indexSignatureRangeQuery = defineQuery<{
-  libraryID: number;
-  from: number;
-  to: number;
-}>()((db, { placeholder }) =>
-  db
-    .select({
-      count: count(),
-      checksum: sql<number>`coalesce(sum(${checksumTerm}), 0)`,
-    })
-    .from(items)
-    .innerJoin(itemTypes, eq(itemTypes.itemTypeID, items.itemTypeID))
-    .leftJoin(deletedItems, eq(deletedItems.itemID, items.itemID))
-    .where(
-      and(
-        sql`+${items.libraryID} = ${placeholder("libraryID")}`,
-        gte(items.itemID, placeholder("from")),
-        lt(items.itemID, placeholder("to")),
-        notInArray(itemTypes.typeName, [...CHILD_ITEM_TYPES]),
-        isNull(deletedItems.itemID),
-      ),
-    ),
-);
-
 const itemIDBoundsQuery = defineQuery<{ libraryID: number }>()(
   (db, { placeholder }) =>
     db
@@ -334,67 +290,9 @@ export function getItemIDBounds(
   return { min: row.min, max: row.max };
 }
 
-export function getIndexSignatureRange(
-  db: ZoteroDatabase,
-  libraryID: number,
-  { from, to }: ItemIDRange,
-): IndexSignature {
-  const row = indexSignatureRangeQuery
-    .prepared(db)
-    .get({ libraryID, from, to });
-  return {
-    count: row?.count ?? 0,
-    checksum: Number(row?.checksum ?? 0),
-  };
-}
-
 export interface ItemIDRange {
   from: number;
   to: number;
-}
-
-export function* sumSignatureRanges(
-  bounds: { min: number; max: number } | null,
-  size: number,
-): Generator<ItemIDRange, IndexSignature, IndexSignature> {
-  const total: IndexSignature = { count: 0, checksum: 0 };
-  if (!bounds) return total;
-  for (let from = bounds.min; from <= bounds.max; from += size) {
-    const part = yield { from, to: from + size };
-    total.count += part.count;
-    total.checksum += part.checksum;
-  }
-  return total;
-}
-
-const indexSignatureQuery = defineQuery<{ libraryID: number }>()(
-  (db, { placeholder }) =>
-    db
-      .select({
-        count: count(),
-        checksum: sql<number>`coalesce(sum(${checksumTerm}), 0)`,
-      })
-      .from(items)
-      .innerJoin(itemTypes, eq(itemTypes.itemTypeID, items.itemTypeID))
-      .leftJoin(deletedItems, eq(deletedItems.itemID, items.itemID))
-      .where(
-        and(
-          eq(items.libraryID, placeholder("libraryID")),
-          notInArray(itemTypes.typeName, [...CHILD_ITEM_TYPES]),
-          isNull(deletedItems.itemID),
-        ),
-      ),
-);
-
-export function getIndexSignature(
-  db: ZoteroDatabase,
-  libraryID: number,
-): IndexSignature {
-  const row = indexSignatureQuery.prepared(db).get({ libraryID });
-  return {
-    count: row?.count ?? 0,
-    checksum: Number(row?.checksum ?? 0),
-  };
 }
 
 function toIndexedItem(

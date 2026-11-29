@@ -20,6 +20,8 @@ import { getLibraries } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { checkDatabaseLayout } from "@zotlit/db/item-query";
 import { createReplica, ensureSyncTables } from "@zotlit/db/replica";
+import { ensureSearchIndex, searchIndexPending } from "@zotlit/db/search";
+import { writePendingDocuments } from "@zotlit/item-lookup";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import {
@@ -41,12 +43,13 @@ import {
 } from "./connection.ts";
 import { makeReadGate } from "./read-gate.ts";
 import type {
+  FullTextIndex,
   ReplicaDriver,
   ReplicaHandle,
   ReplicaWrites,
 } from "./replica-driver.ts";
 
-import { DbUnavailable } from "#contract/rpc.ts";
+import { DbUnavailable, SearchIndexIncomplete } from "#contract/rpc.ts";
 
 export const APPLY_SLICE_MILLIS = 8;
 
@@ -126,6 +129,7 @@ export interface ReplicaStore {
     libraryID: number,
   ) => object;
   readonly databaseGeneration: (client: ZoteroDatabase) => number;
+  readonly searchReady: Effect.Effect<void, SearchIndexIncomplete>;
 }
 
 type Phase =
@@ -212,11 +216,15 @@ function handleOf(phase: Phase): ReplicaHandle | null {
   return "handle" in phase ? phase.handle : null;
 }
 
-function prepare(db: ZoteroDatabase): void {
+function prepare(
+  db: ZoteroDatabase,
+  fullText: FullTextIndex | undefined,
+): void {
   const empty = db.get("select 1 from sqlite_master limit 1") === undefined;
   if (empty) createReplica(db);
   else ensureSyncTables(db);
   checkDatabaseLayout(db);
+  if (fullText) ensureSearchIndex(db, fullText.tokenizerVersion);
 }
 
 export const makeReplicaStore = Effect.fnUntraced(function* (
@@ -251,6 +259,17 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     fileProblem: null,
   };
   let moved = Deferred.makeUnsafe<void>();
+  let searchBuilt = Deferred.makeUnsafe<void>();
+  Deferred.doneUnsafe(searchBuilt, Exit.void);
+  let searchProblem: string | null = null;
+  let searchBuilder: ReplicaHandle | null = null;
+  const searchFailed = (message: string) =>
+    Effect.suspend(() => {
+      searchProblem = message;
+      return logWarning("The replica could not build its search index", {
+        problem: message,
+      });
+    });
 
   const move = (next: Partial<StoreState>) => {
     state = { ...state, ...next };
@@ -370,7 +389,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           const opened = yield* storage("The replica could not open", () => {
             const next = loaded.open(file);
             try {
-              prepare(next.db);
+              prepare(next.db, loaded.fullText);
               return next;
             } catch (cause) {
               next.close();
@@ -382,9 +401,77 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             lastCommitOf(opened.db),
           ).pipe(Effect.tapError(() => Effect.sync(() => opened.close())));
           transitions.served(opened, committed);
+          if (loaded.fullText) yield* startSearchBuild(opened, loaded.fullText);
         }),
       );
     }).pipe(Effect.tapError((problem) => becomeUnavailable(problem)));
+
+  const writeSearchBatch = (writer: ReplicaHandle, rows: number) => {
+    if (!searchIndexPending(writer.db)) return true;
+    writer.exec("begin immediate");
+    try {
+      writePendingDocuments(writer.db, rows).next();
+      writer.exec("commit");
+    } catch (cause) {
+      if (writer.inTransaction()) writer.exec("rollback");
+      throw cause;
+    }
+    return false;
+  };
+
+  const searchBatch = (writer: ReplicaHandle, fullText: FullTextIndex) =>
+    gate.exclusive(
+      Effect.suspend(() =>
+        handleOf(state.phase) === writer && state.phase._tag === "Open"
+          ? storage("The replica could not build its search index", () => {
+              try {
+                const built = writeSearchBatch(
+                  writer,
+                  fullText.sizes.batchRows,
+                );
+                if (built) searchBuilder = null;
+                return built;
+              } catch (cause) {
+                searchBuilder = null;
+                throw cause;
+              }
+            })
+          : Effect.succeed(true),
+      ),
+    );
+
+  const indexApplied = (writer: ReplicaHandle, fullText: FullTextIndex) =>
+    Effect.gen(function* () {
+      const elapsed = monotonicMillis(yield* Clock.Clock);
+      const slice = storage("The replica could not index the apply", () => {
+        const start = elapsed();
+        do {
+          if (writeSearchBatch(writer, fullText.sizes.changeRows)) return true;
+        } while (elapsed() - start < sliceMillis);
+        return false;
+      });
+      while (!(yield* slice)) yield* betweenSlices;
+      searchProblem = null;
+    }).pipe(Effect.catch((problem) => searchFailed(problem.message)));
+
+  const startSearchBuild = (writer: ReplicaHandle, fullText: FullTextIndex) =>
+    Effect.sync(() => {
+      const built = Deferred.makeUnsafe<void>();
+      searchBuilt = built;
+      searchBuilder = writer;
+      runFork(
+        Effect.gen(function* () {
+          while (!(yield* searchBatch(writer, fullText)))
+            yield* Effect.yieldNow;
+          searchProblem = null;
+        }).pipe(
+          Effect.catch((problem) => searchFailed(problem.message)),
+          Effect.ensuring(
+            Effect.sync(() => Deferred.doneUnsafe(built, Exit.void)),
+          ),
+        ),
+      );
+    });
 
   const closeQuietly = (writer: ReplicaHandle, why: string) =>
     Effect.sync(() => writer.close()).pipe(
@@ -608,6 +695,9 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         "The replica could not commit the apply",
         writer.commitApply,
       );
+      const fullText = driver?.fullText;
+      if (fullText && searchBuilder !== writer)
+        yield* indexApplied(writer, fullText);
       transitions.committed(writer);
       return {
         applied: done!,
@@ -774,5 +864,17 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       gate.exclusive(Effect.andThen(announce, removeFiles)),
     libraryRevision,
     databaseGeneration: generations.databaseGeneration,
+    searchReady: Effect.andThen(
+      Effect.suspend(() => Deferred.await(searchBuilt)),
+      Effect.suspend(() =>
+        searchProblem === null
+          ? Effect.void
+          : Effect.fail(
+              new SearchIndexIncomplete({
+                message: `The search index is not complete: ${searchProblem}`,
+              }),
+            ),
+      ),
+    ),
   } satisfies ReplicaStore;
 });

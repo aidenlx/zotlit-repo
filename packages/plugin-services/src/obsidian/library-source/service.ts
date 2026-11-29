@@ -18,9 +18,7 @@ import {
 import type { RpcClient, RpcClientError } from "effect/rpc";
 import type { SecretStorage } from "obsidian";
 
-import { sameSegmenterBinary } from "@zotlit/item-lookup";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
-import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
@@ -59,7 +57,6 @@ import type {
 } from "./tag.ts";
 import { LibrarySource, ZoteroFileSource } from "./tag.ts";
 
-import { segmenterBinaryOf } from "#obsidian/chinese-segmenter/service.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
@@ -115,6 +112,7 @@ export class ReplicaRoot extends Context.Service<
     removeOtherStoredReplica(
       id: string,
     ): Effect.Effect<void, DbUnavailable | OtherDataRefused>;
+    readonly searchArrived?: Effect.Effect<boolean>;
   }
 >()("zotlit/library-source/ReplicaRoot") {}
 
@@ -176,10 +174,8 @@ function sameConfig(a: WebApiReadsConfig, b: WebApiReadsConfig): boolean {
     a.baseUrl === b.baseUrl &&
     a.poolDirectory === b.poolDirectory &&
     a.zoteroLocale === b.zoteroLocale &&
-    a.locale === b.locale &&
     a.logLevel === b.logLevel &&
-    a.consentedUserID === b.consentedUserID &&
-    sameSegmenterBinary(a.chineseSegmenter, b.chineseSegmenter)
+    a.consentedUserID === b.consentedUserID
   );
 }
 
@@ -192,7 +188,6 @@ const makeLibrarySource = (
     const storage = yield* DeviceStorage;
     const settings = yield* PluginSettings;
     const pack = yield* ResourcePackPlatform;
-    const env = yield* ObsidianEnv;
     const lifetime = yield* Scope.Scope;
 
     const load = (key: string) =>
@@ -386,8 +381,6 @@ const makeLibrarySource = (
         baseUrl: url,
         poolDirectory: yield* ports.poolDirectory,
         zoteroLocale: (yield* language).effective,
-        locale: env.language,
-        chineseSegmenter: yield* segmenterBinaryOf(pack),
         logLevel: current["log.level"],
       } satisfies WebConfig;
     });
@@ -811,6 +804,13 @@ const makeLibrarySource = (
           yield* firstSync(yield* start);
         return;
       }
+      if (facade && ports.searchArrived && (yield* ports.searchArrived)) {
+        yield* Effect.logInfo(
+          "The online library starts again with the Search Tokenizer",
+        );
+        yield* firstSync(yield* facade.restart(Effect.andThen(stop, start)));
+        return;
+      }
       yield* configureNow(now);
     });
 
@@ -994,11 +994,7 @@ export const LibrarySourceActivity = Context.Reference<{
   defaultValue: () => ({ began: () => {}, ended: () => {} }),
 });
 
-type LibrarySourceEnv =
-  | DeviceStorage
-  | PluginSettings
-  | ResourcePackPlatform
-  | ObsidianEnv;
+type LibrarySourceEnv = DeviceStorage | PluginSettings | ResourcePackPlatform;
 
 export const layerLibrarySource = (
   ports: LibrarySourcePorts,

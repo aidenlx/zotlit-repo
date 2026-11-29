@@ -25,10 +25,6 @@ import type {
 } from "@zotlit/db";
 import type { AnnotationPositionRaw } from "@zotlit/db";
 import type {
-  SearchHit as ItemIndexHit,
-  SegmenterBinary as ItemIndexSegmenterBinary,
-} from "@zotlit/item-lookup";
-import type {
   PackBinaryRefusal,
   PackBinaryStatus,
 } from "@zotlit/resource-pack/status.ts";
@@ -52,6 +48,10 @@ import type {
 import type { LibraryScope } from "./library-scope.ts";
 import { libraryScopeWire } from "./library-scope.ts";
 import { DecodedQuery, DecodedValues } from "./query-codec.ts";
+import {
+  SearchIndexBuilding,
+  SearchIndexIncomplete,
+} from "./search-index-building.ts";
 import type { ItemSnapshot } from "./snapshot/types.ts";
 import { SourceIdentitySchema } from "./source-identity.ts";
 
@@ -94,7 +94,7 @@ function codeRequest(
   return Effect.mapError(request, (error) => error.issue);
 }
 
-export { DbUnavailable };
+export { DbUnavailable, SearchIndexBuilding, SearchIndexIncomplete };
 
 export class SnapshotExpired extends Schema.TaggedError<
   SnapshotExpired,
@@ -335,7 +335,6 @@ export const SearchHitSchema = Schema.Struct({
   ),
 });
 export type SearchHit = typeof SearchHitSchema.Type;
-type _SearchHit = Expect<Equals<SearchHit, ItemIndexHit>>;
 
 export const DatabaseIdentitySchema = Schema.Struct({
   userID: Schema.NullOr(Schema.Int),
@@ -379,13 +378,6 @@ export const ItemSnapshotRequestSchema = Schema.Struct({
   ),
 });
 
-export const SegmenterBinarySchema = Schema.Struct({
-  url: Schema.String,
-  entry: Schema.String,
-  version: Schema.String,
-});
-export type SegmenterBinary = typeof SegmenterBinarySchema.Type;
-
 export const PackBinaryRefusalSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("pack-absent") }),
   Schema.Struct({ kind: Schema.Literal("pack-outdated") }),
@@ -404,13 +396,8 @@ export const PackBinaryStatusSchema = Schema.Union([
 type _PackBinaryStatus = Expect<
   Equals<typeof PackBinaryStatusSchema.Type, PackBinaryStatus>
 >;
-type _SegmenterBinary = Expect<
-  Equals<SegmenterBinary, ItemIndexSegmenterBinary>
->;
 
 const readerConfig = {
-  locale: Schema.NullOr(Schema.String),
-  chineseSegmenter: Schema.NullOr(SegmenterBinarySchema),
   logLevel: Schema.NullOr(
     Schema.Literals(["trace", "debug", "info", "warning", "error", "fatal"]),
   ),
@@ -422,6 +409,15 @@ export const FileReadsConfigSchema = Schema.Struct({
   sourceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   readMode: Schema.Literals(["auto", "reflink", "copy", "immutable"]),
   autoRefresh: Schema.Boolean,
+  searchIndex: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        library: Schema.String,
+        version: Schema.Int,
+        path: Schema.String,
+      }),
+    ),
+  ),
   ...readerConfig,
 });
 export type FileReadsConfig = typeof FileReadsConfigSchema.Type;
@@ -485,6 +481,11 @@ export const ChangeEventSchema = Schema.Union([
   }),
   Schema.TaggedStruct("refreshing", { active: Schema.Boolean }),
   Schema.TaggedStruct("db-file-missing", {}),
+  Schema.TaggedStruct("search-index", {
+    building: Schema.NullOr(
+      Schema.Struct({ done: Schema.Int, total: Schema.Int }),
+    ),
+  }),
 ]);
 export type ChangeEvent = typeof ChangeEventSchema.Type;
 
@@ -688,10 +689,7 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("Refresh", { error: DbUnavailable }),
   Rpc.make("NotifyExternalChange", {}),
   Rpc.make("Configure", { payload: ReadsConfigSchema }),
-  Rpc.make("CheckChineseSegmenter", {
-    payload: { binary: Schema.NullOr(SegmenterBinarySchema) },
-    success: PackBinaryStatusSchema,
-  }),
+  Rpc.make("SearchIndexStatus", { success: PackBinaryStatusSchema }),
   Rpc.make("Ping", {}),
   Rpc.make("AttachmentsByKeys", {
     payload: {
@@ -711,7 +709,11 @@ export class ZoteroReads extends RpcGroup.make(
       cited: Schema.optionalKey(Schema.Array(Schema.String)),
     },
     success: Schema.Array(SearchHitSchema),
-    error: DbUnavailable,
+    error: Schema.Union([
+      DbUnavailable,
+      SearchIndexBuilding,
+      SearchIndexIncomplete,
+    ]),
   }),
   Rpc.make("DatabaseIdentity", {
     payload: snapshot,

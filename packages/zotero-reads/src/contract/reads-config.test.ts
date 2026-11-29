@@ -8,7 +8,7 @@ import { fileConfigOf, ReadsConfigSchema, ZOTERO_WEB_API_URL } from "./rpc.ts";
 
 const KEY = "testkey0123456789abcdef";
 
-const reader = { locale: null, chineseSegmenter: null, logLevel: null };
+const reader = { logLevel: null };
 
 const fileConfig = {
   databasePath: "/zotero/zotero.sqlite",

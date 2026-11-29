@@ -46,7 +46,7 @@ settings_pages
     settings_zotero_editing_group
       settings_zotero_editing
     settings_zotero_search
-      settings_chinese_segmenter
+      settings_search_index
   settings_page_advanced
     settings_update_notices
     settings_advanced_template_engine
@@ -163,7 +163,8 @@ settings_pages
     settings_zotero_editing_group
       settings_zotero_editing
     settings_zotero_search
-      settings_chinese_segmenter
+      settings_search_index
+      settings_search_tokenizer
   settings_page_attachments
     settings_attachment_import
     settings_attachment_folder

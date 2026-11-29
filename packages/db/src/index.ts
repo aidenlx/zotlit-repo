@@ -142,13 +142,10 @@ export {
   getIndexedItemRowsRange,
   getIndexedItemsByID,
   getIndexedItemCount,
-  getIndexSignatureRange,
   getItemIDBounds,
-  sumSignatureRanges,
   type IndexedCreator,
   type IndexedItem,
   type IndexedItemScanRow,
-  type IndexSignature,
 } from "./queries/index-items.ts";
 export { formatItemDate, parseItemDate, type ItemDate } from "./lib/zt-date.ts";
 export {

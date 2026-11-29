@@ -16,9 +16,10 @@ import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { ItemLookupHandle } from "./handle.ts";
 import { bindItemLookup } from "./handle.ts";
+import type { SearchComponent } from "./search-component.ts";
+import { layerSearchComponentInEngine } from "./search-component.ts";
 import { ItemLookup, layerItemLookup } from "./service.ts";
 
-import { ChineseSegmenter } from "#obsidian/chinese-segmenter/service.ts";
 import { LibraryScope } from "#obsidian/library-scope/service.ts";
 import { UseLedger } from "#obsidian/use-ledger/service.ts";
 
@@ -52,13 +53,11 @@ export function layerTestItemLookup(
   reads: Layer.Layer<ZoteroReads>,
   scope: Layer.Layer<LibraryScope>,
   {
-    segmenter = Layer.mock(ChineseSegmenter, {
-      current: Effect.succeed({ kind: "ready", version: "1.0.0" } as const),
-    }),
     notifier = testNotifier().layer,
+    component = layerSearchComponentInEngine,
   }: {
-    segmenter?: Layer.Layer<ChineseSegmenter>;
     notifier?: Layer.Layer<Notifier>;
+    component?: Layer.Layer<SearchComponent>;
   } = {},
 ): Layer.Layer<ItemLookup> {
   return layerItemLookup.pipe(
@@ -67,8 +66,8 @@ export function layerTestItemLookup(
         reads,
         scope,
         Layer.mock(UseLedger, { uses: Effect.succeed({}) }),
-        segmenter,
         notifier,
+        component,
         layerDeviceStorageFrom(new MemoryDeviceStorage()),
         testPluginHost({ manifest: { id: "zotlit" } }).layer,
       ),

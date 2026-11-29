@@ -54,8 +54,8 @@ export async function restoreRunPack(
         await app.plugins.loadManifest(manifest.dir);
         app.plugins.didChange();
       }
-      await zotlit.services.chineseSegmenter.runPromise(
-        zotlit.services.chineseSegmenter.binary.check,
+      await zotlit.services.searchIndex.runPromise(
+        zotlit.services.searchIndex.binary.check,
       );
     },
     { noticeKey: PACK_NOTICE_KEY, title: noticeTitle },

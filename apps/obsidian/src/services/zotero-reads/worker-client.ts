@@ -1,13 +1,17 @@
 import { Effect, FileSystem, Ref, Semaphore, Stream } from "effect";
 import workerSource from "virtual:zotero-reads-worker";
 
-import { sameSegmenterBinary } from "@zotlit/item-lookup";
+import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ZoteroReadMode } from "@zotlit/plugin-services/core/database/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { segmenterBinaryOf } from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
+import {
+  localSearchPath,
+  replicaFolder,
+} from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
+import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
@@ -38,13 +42,18 @@ const sourceOf = ({
   readonly sourceId: string | null;
 }) => ({ databasePath, sourceId });
 
+const sameSearchIndex = (
+  a: FileReadsConfig["searchIndex"],
+  b: FileReadsConfig["searchIndex"],
+) =>
+  a?.library === b?.library && a?.version === b?.version && a?.path === b?.path;
+
 const sameConfig = (a: FileReadsConfig, b: FileReadsConfig) =>
   a.databasePath === b.databasePath &&
   a.sourceId === b.sourceId &&
   a.readMode === b.readMode &&
   a.autoRefresh === b.autoRefresh &&
-  a.locale === b.locale &&
-  sameSegmenterBinary(a.chineseSegmenter, b.chineseSegmenter) &&
+  sameSearchIndex(a.searchIndex, b.searchIndex) &&
   a.logLevel === b.logLevel;
 
 const makeConfigurePush = (
@@ -98,18 +107,32 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const settings = yield* PluginSettings;
   const pref = yield* ZoteroPref;
   const pack = yield* ResourcePackPlatform;
-  const { language } = yield* ObsidianEnv;
+  const { appId } = yield* ObsidianEnv;
   const workspace = yield* Workspace;
   const fs = yield* FileSystem.FileSystem;
+  const tokenizer = yield* SearchTokenizer;
   yield* reapReadClones().pipe(Effect.forkScoped);
+  const searchIndexOf = Effect.map(tokenizer.library, (library) =>
+    library === null
+      ? null
+      : {
+          ...library,
+          path: localSearchPath(
+            replicaFolder(
+              requireElectronRemote().app.getPath("userData"),
+              appId,
+            ),
+          ),
+        },
+  );
+  const searchIndex = yield* Ref.make(yield* searchIndexOf);
   const configuration = Effect.gen(function* () {
     const current = yield* settings.current;
     return {
       ...sourceOf(yield* pref.current),
       readMode: current["zotero.read-mode"],
       autoRefresh: current["zotero.auto-refresh"],
-      locale: language,
-      chineseSegmenter: yield* segmenterBinaryOf(pack),
+      searchIndex: yield* Ref.get(searchIndex),
       logLevel: current["log.level"],
     } satisfies FileReadsConfig;
   });
@@ -139,11 +162,18 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
     [
       Stream.as(settings.changes, undefined),
       Stream.as(pref.changes, undefined),
-      pack.changes,
+      Stream.as(pack.changes, "pack" as const),
     ],
     { concurrency: "unbounded" },
   ).pipe(
-    Stream.runForEach(() => push),
+    Stream.runForEach((change) =>
+      change === "pack"
+        ? Effect.andThen(
+            Effect.flatMap(searchIndexOf, (next) => Ref.set(searchIndex, next)),
+            push,
+          )
+        : push,
+    ),
     Effect.forkScoped({ startImmediately: true }),
   );
   yield* push;

@@ -14,6 +14,10 @@ import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import {
+  layerSearchComponentInEngine,
+  SearchComponent,
+} from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import {
   defineHost,
@@ -72,6 +76,11 @@ export const readerCapabilities = defineFeature({
       changes: Stream.never,
     }),
     stub(ZoteroHttp),
+    serviceGroup(
+      "stub SearchComponent",
+      { provides: [SearchComponent] },
+      layerSearchComponentInEngine,
+    ),
     stub(LocalServer, {
       available: Effect.succeed(false),
       availableChanges: Stream.never,

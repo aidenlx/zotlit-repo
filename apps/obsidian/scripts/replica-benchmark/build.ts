@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 import {
@@ -8,6 +9,7 @@ import {
   getWorkspaceRoot,
 } from "@zotlit/scripts/package-roots";
 
+import { ACCEPTED_BINARIES } from "../accepted-binaries.ts";
 import { embeddedWorker } from "../embedded-worker.ts";
 import { webWorkerRoots } from "../web-worker.ts";
 
@@ -47,9 +49,11 @@ export async function buildWorker(outDir: string, label: string) {
   const [source = "", floor = ""] = texts;
   await writeFile(join(outDir, "worker-source.js"), source);
   await writeFile(join(outDir, "worker-floor.js"), floor);
-  const sqlite = join(packageRoot, "node_modules/@sqlite.org/sqlite-wasm");
   await copyFile(
-    join(sqlite, "dist/sqlite3.wasm"),
+    fileURLToPath(
+      import.meta
+        .resolve("@zotlit/search-tokenizer/libraries/sqlite-engine.wasm"),
+    ),
     join(outDir, "sqlite3.wasm"),
   );
   const info = {
@@ -57,11 +61,7 @@ export async function buildWorker(outDir: string, label: string) {
     branch: git("rev-parse", "--abbrev-ref", "HEAD"),
     commit: git("rev-parse", "HEAD"),
     dirty: git("status", "--porcelain", "--untracked-files=no") !== "",
-    sqliteWasm: (
-      JSON.parse(await readFile(join(sqlite, "package.json"), "utf8")) as {
-        version: string;
-      }
-    ).version,
+    sqliteEngine: ACCEPTED_BINARIES["sqlite-engine"]!.version,
     workerBytes: Buffer.byteLength(source),
     builtAt: Temporal.Now.instant().toString(),
   };

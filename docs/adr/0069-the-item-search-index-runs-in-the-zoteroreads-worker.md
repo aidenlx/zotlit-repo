@@ -1,8 +1,10 @@
 ---
-status: amended by ADR-0101
+status: amended by ADR-0101, superseded in part by ADR-0122
 ---
 
 # The item search index runs in the ZoteroReads worker
+
+> **Superseded in part by [ADR 0122](0122-item-search-has-one-engine-a-sqlite-full-text-index-with-the-search-tokenizer.md).** The worker answers `SearchItems` from a SQLite full-text index with the Search Tokenizer, for every library source. The MiniSearch index, its ranking, the locale configuration for it and the Chinese Segmenter are gone. The one operation, the hydrated hits, the worker placement and the cancellation stand.
 
 > **Amended by [ADR 0101](0101-managed-binaries-ship-in-the-resource-pack.md).** The Managed Binary parts are revised: the Chinese Segmenter and the Pandoc Engine ship in the Resource Pack, a third plugin installed from Obsidian's community plugins. ZotLit downloads no binary, asks for no consent and keeps no device-wide OPFS store; the worker reads and verifies the Chinese Segmenter from the pack file. The index, ranking and worker decisions stand.
 

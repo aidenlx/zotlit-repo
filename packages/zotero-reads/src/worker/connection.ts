@@ -2,6 +2,7 @@ import type {
   ChangeEvent,
   FileReadsConfig,
   ReadsConfig,
+  SearchIndexIncomplete,
 } from "#contract/rpc.ts";
 import type { SourceIdentity } from "#contract/source-identity.ts";
 import type { Stream } from "effect";
@@ -23,12 +24,15 @@ import {
   checkDatabaseLayout,
   ItemQueryLayoutError,
 } from "@zotlit/db/item-query";
-import { SourceChanged } from "@zotlit/item-lookup";
 
 import { makeChangeFeed } from "#contract/change-feed.ts";
 import { DbUnavailable, fileConfigOf } from "#contract/rpc.ts";
 import { webApiSourceId } from "#contract/source-identity.ts";
 
+export class SourceChanged extends Schema.TaggedError<
+  SourceChanged,
+  { readonly brand: unique symbol }
+>()("SourceChanged", {}) {}
 export class Connection extends Context.Service<
   Connection,
   {
@@ -46,8 +50,15 @@ export class Connection extends Context.Service<
       client: ZoteroDatabase,
     ) => Effect.Effect<SourceIdentity, DbUnavailable>;
     readonly pendingIdentity?: Effect.Effect<SourceIdentity | null>;
+    readonly searchReady?: Effect.Effect<void, SearchIndexIncomplete>;
+    readonly readCopy?: (client: ZoteroDatabase) => ReadCopy | null;
   }
 >()("zotlit/zotero-reads/Connection") {}
+
+export interface ReadCopy {
+  readonly uri: string;
+  readonly sequence: number;
+}
 
 export function makeDatabaseGenerations() {
   const generations = new Map<string, number>();

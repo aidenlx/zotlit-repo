@@ -27,6 +27,7 @@ export interface WorkbenchSuggesterOption {
   readonly label: string;
   readonly hint?: string;
   readonly icon?: IconName;
+  readonly inert?: boolean;
 }
 
 export interface WorkbenchSuggesterGroup {
@@ -194,6 +195,7 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
     value: GroupedSuggestion,
     event: MouseEvent | KeyboardEvent,
   ): void {
+    if (value.inert) return;
     this.#current.choose(value, event, (option) => {
       this.#picked = true;
       super.selectSuggestion(option, event);

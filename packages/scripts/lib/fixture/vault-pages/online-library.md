@@ -133,17 +133,77 @@ Expected: the download runs again, and the date reads 1 February 2020.
 
 ## Resource Pack
 
-1. Uninstall ZotLit Resource Pack and reload Obsidian.
+1. Uninstall ZotLit Resource Pack and reload Obsidian. Run **ZotLit: Insert citation** and type the title of an item, then open a literature note of an item.
 
-Expected: on desktop, **Online library** still shows "Up to date" and search finds your items: the desktop keeps the library in a normal SQLite file and needs nothing from the pack.
+Expected: on desktop, **Online library** still shows "Up to date", and literature notes, citations and Query Views read your items. The search lists no item. Where the results would be, it says "To search your library on this computer, ZotLit needs the search component of ZotLit Resource Pack." with the button **Open in Community plugins**, which opens the pack's page. The notice of the Resource Pack shows once. In the editor, `[@` followed by a title word shows one row with the same sentence and button; select it, or press `Enter`: the pack's page opens and nothing is inserted. The search box of the Library View shows the same sentence and **Open in Community plugins** in place of the list.
 
-2. In a development build, run `app.saveLocalStorage("zotlit-online-library-root", "web")` in the console and reload Obsidian. This runs the Mobile engine on desktop.
+2. Install the pack again (from **Open in Community plugins**, or with `--install zotlit-resources`) with no reload, then type the title again in **ZotLit: Insert citation**, and type `[@` with a part of a Chinese title in a note.
+
+Expected: the search finds the item, with no reload of Obsidian. The ZotLit log says "The online library starts again with the Search Tokenizer". Select the item in the `[@` list: the note holds its citation key.
+
+3. Write a pack that is too new for this ZotLit (command A of `resource-pack-search-tokenizer.md`, with the `compat` number of the index raised by one), reload Obsidian, and type a title word in **ZotLit: Insert citation**, after `[@`, and in the Library View.
+
+Expected: each place says "ZotLit Resource Pack is too new for this version of ZotLit. Update ZotLit." with **Open in Community plugins**, which opens the page of ZotLit. A pack that is too old says "Update ZotLit Resource Pack."; a damaged pack says to uninstall and install it again. Install the correct pack afterward.
+
+4. On macOS, quit Obsidian, mark the search component file as downloaded (`resource-pack-search-tokenizer.md`, last case), start Obsidian, and type a title word in **ZotLit: Insert citation**, after `[@`, and in the Library View.
+
+Expected: each place says "Search could not start. The Search component row in ZotLit's settings says why." with **Open settings**, which opens **Settings → ZotLit → Zotero** at the **Search component** row and its reason. Remove the mark afterward.
+
+5. In a development build, run `app.saveLocalStorage("zotlit-online-library-root", "web")` in the console and reload Obsidian. This runs the Mobile engine on desktop.
 
 Expected: **Online library** says "ZotLit Resource Pack is not installed. Install it from Community plugins. You do not need to turn it on."
 
-3. Install it again.
+6. Install it again.
 
 Expected: the online library starts with no reload, and **Online library** shows "Up to date". Run `app.saveLocalStorage("zotlit-online-library-root", null)` and reload to go back to the desktop engine; that engine downloads the library again into its own file.
+
+## Search the online library on desktop
+
+Use the online library on desktop with ZotLit Resource Pack installed and an up-to-date library. Type each search in **ZotLit: Insert citation**, and use items of your own library in place of the examples.
+
+1. Type a surname (`kahneman`), a surname and a year (`kahneman 1979`), and the first words of a title (`prospect theo`).
+
+Expected: the item is in the first rows. The matched title words are highlighted, the whole word also for an unfinished last word (**Prospect** and **Theory**).
+
+2. Type a part of a Chinese, Japanese or Korean title, for example `京大` for 東京大学の歴史, or one character of it.
+
+Expected: the item is listed, and only the typed characters are highlighted.
+
+3. Type a citation key or its start (`kahneman1979`), then a Zotero key in capital or small letters (`ABCD2345`).
+
+Expected: the item with that citation key is first; a Zotero key gives that item alone.
+
+4. Type a surname with one wrong, missing, extra or swapped letter (`tverksy`, `kahnemann`).
+
+Expected: the item is listed, when no word starts with the typed letters. A slip in the first letter finds nothing.
+
+5. Type one or two letters (`c`, `th`).
+
+Expected: the list shows only items with a word that starts with these letters, newest change first.
+
+6. Change the title of an item in Zotero, select **Sync now**, and type a word of the new title.
+
+Expected: the search finds the item by its new title as soon as **Online library** says "Up to date", and no longer by a word that only the old title had. An item that you move to the trash in Zotero is not found after the sync.
+
+7. Quit and start Obsidian.
+
+Expected: search answers at once; the ZotLit log shows no build of the search index. After an update of ZotLit Resource Pack that changes the search component, the first start builds the index once (a few seconds for a large library), and searches wait for it.
+
+## Search the online library on Mobile
+
+Use the online library on Obsidian Mobile with ZotLit Resource Pack installed. On desktop, a development build runs the Mobile engine after `app.saveLocalStorage("zotlit-online-library-root", "web")` in the console and a reload; `null` in place of `"web"` goes back. Type each search in **ZotLit: Insert citation**.
+
+1. Repeat steps 1 to 5 of "Search the online library on desktop" with the same items.
+
+Expected: each search gives the same list in the same order as on desktop, with the same highlighted title parts. A part of a Chinese, Japanese or Korean title finds the item.
+
+2. Open the vault of a phone that synced its online library with an earlier ZotLit, update ZotLit and ZotLit Resource Pack, and type a surname at once.
+
+Expected: the first search waits while ZotLit builds the search index, then lists the items. Obsidian stays open. Until the build ends, **Search index** in **Settings → ZotLit → Zotero** says "Preparing the search index…"; then it says "Ready.". Later searches answer at once, also after a restart of Obsidian.
+
+3. Keep the earlier ZotLit Resource Pack and update ZotLit only.
+
+Expected: the online library does not start. **Online library** says "ZotLit Resource Pack is too old for this version of ZotLit. Update ZotLit Resource Pack."
 
 ## Where the library is stored on desktop
 

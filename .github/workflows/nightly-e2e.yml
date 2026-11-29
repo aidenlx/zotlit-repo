@@ -96,3 +96,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node packages/scripts/scripts/report-nightly-e2e.ts
+
+  memory-gate:
+    if: github.ref == 'refs/heads/main'
+    name: Memory gate of the search index at every library size
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Run the tests of @zotlit/zotero-reads with the large libraries
+        id: gate
+        env:
+          ZOTLIT_TEST_LARGE_LIBRARIES: required
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-e2e"
+          pnpm exec turbo run test --filter=@zotlit/zotero-reads --force 2>&1 | tee "$RUNNER_TEMP/nightly-e2e/console.log"
+
+      - name: Report failures
+        if: failure() && steps.gate.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/scripts/scripts/report-nightly-e2e.ts

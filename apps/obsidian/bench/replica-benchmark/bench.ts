@@ -32,6 +32,7 @@ export interface BenchInput {
   readonly source: string;
   readonly floor: string;
   readonly wasm: Uint8Array<ArrayBuffer>;
+  readonly tokenizerVersion: number;
 }
 
 export interface StorageUse {
@@ -152,6 +153,7 @@ export async function startBenchWorker(
             floor: new Blob([input.floor], { type: "text/javascript" }),
           },
           wasm: input.wasm.slice(),
+          tokenizerVersion: input.tokenizerVersion,
         },
         {
           spawn(url) {
@@ -175,8 +177,6 @@ export async function startBenchWorker(
             baseUrl: config.apiUrl,
             poolDirectory: config.poolDirectory,
             consentedUserID: input.account?.userID ?? BENCH_USER_ID,
-            locale: null,
-            chineseSegmenter: null,
             logLevel: null,
           },
         },

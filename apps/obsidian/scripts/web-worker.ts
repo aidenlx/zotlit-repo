@@ -29,10 +29,7 @@ const NOTICES = {
   ),
 };
 
-const WASM_GLUE = [
-  /[\\/]@sqlite\.org[\\/]sqlite-wasm[\\/]dist[\\/]/,
-  /[\\/]jieba-wasm[\\/]pkg[\\/]web[\\/]/,
-];
+const WASM_GLUE = [/[\\/]@sqlite\.org[\\/]sqlite-wasm[\\/]dist[\\/]/];
 
 function wasmGlueUrls(): Plugin {
   return {

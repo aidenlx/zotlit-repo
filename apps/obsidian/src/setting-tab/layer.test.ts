@@ -13,10 +13,10 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { ChineseSegmenter } from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import type { LanguagePackSituation } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { SearchIndex } from "@zotlit/plugin-services/obsidian/search-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { layerSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/layer.ts";
 
@@ -106,8 +106,8 @@ const tabLayer = Effect.gen(function* () {
       stubService<PandocEngine["Service"]>("PandocEngine", quiet),
     ),
     Context.add(
-      ChineseSegmenter,
-      stubService<ChineseSegmenter["Service"]>("ChineseSegmenter", quiet),
+      SearchIndex,
+      stubService<SearchIndex["Service"]>("SearchIndex", quiet),
     ),
     Context.add(
       LibraryScope,

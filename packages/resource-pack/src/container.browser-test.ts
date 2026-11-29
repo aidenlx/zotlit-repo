@@ -1,4 +1,5 @@
 import type { RangeFetch } from "#fetch-range.ts";
+import type { AcceptedEntry } from "#pins.ts";
 import type { ReadRange } from "#reader.ts";
 import { regex } from "arkregex";
 
@@ -24,6 +25,14 @@ function noise(length: number, seed: number): Uint8Array<ArrayBuffer> {
 const ALPHA = new TextEncoder().encode("\0asm alpha ".repeat(40));
 const BETA = noise(300_000, 42);
 
+async function accepted(
+  name: string,
+  bytes: Uint8Array,
+  version: string,
+): Promise<AcceptedEntry> {
+  return { name, version, sha256: await sha256Hex(bytes) };
+}
+
 async function fixturePack(compat?: number): Promise<Uint8Array<ArrayBuffer>> {
   return writePack({
     compat,
@@ -35,7 +44,12 @@ async function fixturePack(compat?: number): Promise<Uint8Array<ArrayBuffer>> {
         sha256: await sha256Hex(ALPHA),
         upstreamVersion: "2.4.0",
       },
-      { name: "beta", bytes: BETA, sha256: await sha256Hex(BETA) },
+      {
+        name: "beta",
+        bytes: BETA,
+        sha256: await sha256Hex(BETA),
+        upstreamVersion: "3.54.1-build1",
+      },
     ],
   });
 }
@@ -53,18 +67,24 @@ function same(left: Uint8Array, right: Uint8Array): boolean {
 
 async function outcome(
   read: ReadRange,
-  name: string,
+  entry: AcceptedEntry,
   source: Uint8Array,
 ): Promise<string> {
-  const result = await readPackEntry(read, name);
+  const result = await readPackEntry(read, entry);
   if (!result.ok) return result.failure.kind;
   return same(result.bytes, source) ? "same" : "different";
 }
 
+const alphaAccepted = () => accepted("alpha", ALPHA, "2.4.0");
+
 async function both(read: ReadRange) {
   return {
-    alpha: await outcome(read, "alpha", ALPHA),
-    beta: await outcome(read, "beta", BETA),
+    alpha: await outcome(read, await alphaAccepted(), ALPHA),
+    beta: await outcome(
+      read,
+      await accepted("beta", BETA, "3.54.1-build1"),
+      BETA,
+    ),
   };
 }
 
@@ -124,17 +144,67 @@ export const cases: readonly ContainerCase[] = [
     expected: { tail: true, sourceMapLine: false, alpha: "same", beta: "same" },
   },
   {
-    name: "reads entries with and without a recorded upstream version",
+    name: "reads an entry that records no version when its bytes have the accepted hash",
+    run: async () =>
+      outcome(
+        bytesRange(
+          await writePack({
+            entries: [
+              { name: "alpha", bytes: ALPHA, sha256: await sha256Hex(ALPHA) },
+            ],
+          }),
+        ),
+        await alphaAccepted(),
+        ALPHA,
+      ),
+    expected: "same",
+  },
+  {
+    name: "refuses bytes without the accepted hash as too old, too new or damaged by the entry's version",
     run: async () => {
       const read = bytesRange(await fixturePack());
-      const alpha = await readPackEntry(read, "alpha");
-      const beta = await readPackEntry(read, "beta");
+      const other = (version: string) => accepted("alpha", BETA, version);
       return {
-        alpha: alpha.ok && alpha.upstreamVersion,
-        beta: beta.ok && beta.upstreamVersion,
+        acceptedVersion: await outcome(read, await other("2.4.0"), ALPHA),
+        newerAccepted: await outcome(read, await other("2.10.0"), ALPHA),
+        olderAccepted: await outcome(read, await other("2.3.9"), ALPHA),
+        newerBuildAccepted: await outcome(
+          read,
+          await accepted("beta", ALPHA, "3.54.1-build10"),
+          BETA,
+        ),
+        noVersion: await outcome(
+          bytesRange(
+            await writePack({
+              entries: [
+                { name: "alpha", bytes: ALPHA, sha256: await sha256Hex(ALPHA) },
+              ],
+            }),
+          ),
+          await other("2.4.0"),
+          ALPHA,
+        ),
       };
     },
-    expected: { alpha: "2.4.0", beta: undefined },
+    expected: {
+      acceptedVersion: "entry-damaged",
+      newerAccepted: "entry-older",
+      olderAccepted: "entry-newer",
+      newerBuildAccepted: "entry-older",
+      noVersion: "entry-older",
+    },
+  },
+  {
+    name: "takes the hash from ZotLit, and not from the pack index",
+    run: async () => {
+      const pack = await fixturePack();
+      const head = text(pack.subarray(0, PACK_INDEX_BYTES));
+      const alpha = parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!.entries[0]!;
+      const at = head.indexOf(alpha.sha256);
+      pack.set(bytesOf("0".repeat(64)), at);
+      return outcome(bytesRange(pack), await alphaAccepted(), ALPHA);
+    },
+    expected: "same",
   },
   {
     name: "states the compatibility integer and each entry's name, offset, length and SHA-256 on line 1",
@@ -227,15 +297,27 @@ export const cases: readonly ContainerCase[] = [
   {
     name: "tells a pack that is too old from one that is too new",
     run: async () => ({
-      lower: await outcome(bytesRange(await fixturePack(0)), "alpha", ALPHA),
-      higher: await outcome(bytesRange(await fixturePack(2)), "alpha", ALPHA),
+      lower: await outcome(
+        bytesRange(await fixturePack(0)),
+        await alphaAccepted(),
+        ALPHA,
+      ),
+      higher: await outcome(
+        bytesRange(await fixturePack(2)),
+        await alphaAccepted(),
+        ALPHA,
+      ),
     }),
     expected: { lower: "pack-outdated", higher: "plugin-outdated" },
   },
   {
     name: "reports an entry the pack does not hold as missing",
     run: async () =>
-      outcome(bytesRange(await fixturePack()), "pandoc-engine", ALPHA),
+      outcome(
+        bytesRange(await fixturePack()),
+        await accepted("pandoc-engine", ALPHA, "3.10"),
+        ALPHA,
+      ),
     expected: "entry-missing",
   },
   {
@@ -243,20 +325,24 @@ export const cases: readonly ContainerCase[] = [
     run: async () => ({
       otherPlugin: await outcome(
         bytesRange(bytesOf("module.exports = class {};\n".repeat(400))),
-        "alpha",
+        await alphaAccepted(),
         ALPHA,
       ),
-      emptyFile: await outcome(bytesRange(new Uint8Array()), "alpha", ALPHA),
+      emptyFile: await outcome(
+        bytesRange(new Uint8Array()),
+        await alphaAccepted(),
+        ALPHA,
+      ),
       failedRead: await outcome(
         () => Promise.reject(new Error("EIO")),
-        "alpha",
+        await alphaAccepted(),
         ALPHA,
       ),
       serverError: await outcome(
         fetchRange("pack", {
           fetch: async () => new Response(null, { status: 500 }),
         }),
-        "alpha",
+        await alphaAccepted(),
         ALPHA,
       ),
     }),
@@ -274,7 +360,7 @@ export const cases: readonly ContainerCase[] = [
         fetchRange("pack", {
           fetch: async () => new Response(null, { status: 404 }),
         }),
-        "alpha",
+        await alphaAccepted(),
         ALPHA,
       ),
     expected: "pack-absent",

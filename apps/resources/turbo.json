@@ -4,7 +4,12 @@
   "tasks": {
     "build": {
       "env": ["$TURBO_EXTENDS$", "MIN_APP_VERSION"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/licences/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/licences/**",
+        "$TURBO_ROOT$/packages/search-tokenizer/libraries/**",
+        "$TURBO_ROOT$/packages/search-tokenizer/NOTICE"
+      ]
     },
     "build:dev": {
       "cache": false,

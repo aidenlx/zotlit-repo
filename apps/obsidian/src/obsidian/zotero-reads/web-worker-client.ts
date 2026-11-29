@@ -4,6 +4,7 @@ import type { RpcClient, RpcClientError } from "effect/rpc";
 
 import type {
   StartWebWorkerOptions,
+  WebWorkerEngine,
   WebWorkerPack,
   WebWorkerWasm,
 } from "@zotlit/zotero-reads/client/web-worker.ts";
@@ -25,7 +26,7 @@ export class ZoteroReadsWebWorker extends Context.Service<
   {
     readWasm(pack: WebWorkerPack): Effect.Effect<WebWorkerWasm>;
     start(
-      wasm: Uint8Array<ArrayBuffer>,
+      engine: WebWorkerEngine,
       options: StartWebWorkerOptions,
     ): Effect.Effect<
       RpcClient.FromGroup<typeof ZoteroReadsWeb, RpcClientError.RpcClientError>,
@@ -56,14 +57,14 @@ export const layerZoteroReadsWebWorker = Layer.succeed(
       const { readWebWorkerWasm } = yield* Effect.promise(
         () => import("@zotlit/zotero-reads/client/web-worker.ts"),
       );
-      return yield* readWebWorkerWasm(pack, __SQLITE_ENGINE_VERSION__);
+      return yield* readWebWorkerWasm(pack);
     }),
-    start: Effect.fn("ZoteroReadsWebWorker.start")(function* (wasm, options) {
+    start: Effect.fn("ZoteroReadsWebWorker.start")(function* (engine, options) {
       const { startWebWorker, code } = yield* Effect.tryPromise({
         try: () => loadWebWorker(),
         catch: (cause) => new WebWorkerCodeUnreadable({ cause }),
       });
-      return yield* startWebWorker({ code, wasm }, options);
+      return yield* startWebWorker({ code, ...engine }, options);
     }),
   }),
 );

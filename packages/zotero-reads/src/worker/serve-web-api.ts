@@ -9,12 +9,11 @@ import {
 } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
 import type { WebApiFetch } from "@zotlit/web-library";
 
+import type { Connection } from "./connection.ts";
 import type { QueryJobRunner } from "./handlers.ts";
 import { handlersLayer } from "./handlers.ts";
-import { layerUnpinnedConnectionItemSource } from "./item-source.ts";
+import type { ItemSearch } from "./item-search.ts";
 import type { ReplicaDriver } from "./replica-driver.ts";
-import type { ReadSegmenter } from "./segmenter.ts";
-import { readSegmenterFromPack } from "./segmenter.ts";
 import { sha256Hex } from "./snapshot/sha256.ts";
 import { layerWebApiSource, WebLibrarySync } from "./web-api-source.ts";
 import type { WorkerScope } from "./worker-launch.ts";
@@ -42,7 +41,6 @@ export const layerReplicaRequests = ReplicaRequests.toLayer(
 export interface WebRootOptions {
   readonly fetch?: WebApiFetch;
   readonly queryJobs: QueryJobRunner;
-  readonly readSegmenter?: ReadSegmenter;
 }
 
 type WebApiInit = Schema.Decoder<{
@@ -56,16 +54,15 @@ export interface WebApiRoot<S extends WebApiInit> {
     init: S["Type"],
   ) => Effect.Effect<ReplicaDriver, DbUnavailable>;
   readonly file?: (init: S["Type"]) => string;
+  readonly itemSearch: (
+    init: S["Type"],
+  ) => Layer.Layer<ItemSearch, never, Connection>;
 }
 
 export function serveWebApiReads<S extends WebApiInit>(
   scope: WorkerScope,
   root: WebApiRoot<S>,
-  {
-    fetch = globalFetch,
-    queryJobs,
-    readSegmenter = readSegmenterFromPack,
-  }: WebRootOptions,
+  { fetch = globalFetch, queryJobs }: WebRootOptions,
 ): void {
   const handlers = Layer.unwrap(
     RpcWorker.initialMessage(root.init).pipe(
@@ -83,12 +80,9 @@ export function serveWebApiReads<S extends WebApiInit>(
         return Layer.mergeAll(
           handlersLayer({
             snapshotRevision: sha256Hex,
-            locale: init.config.locale,
-            chineseSegmenter: init.config.chineseSegmenter,
             applyLogLevel: (next) => Ref.set(level, next),
-            itemSource: layerUnpinnedConnectionItemSource,
             queryJobs,
-            readSegmenter,
+            itemSearch: root.itemSearch(init),
           }),
           layerReplicaRequests,
         ).pipe(

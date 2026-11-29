@@ -1,11 +1,14 @@
 import type { WebWorkerInit } from "#contract/web-worker-rpc.ts";
 import { Effect } from "effect";
 
+import { searchSizes } from "@zotlit/db/search";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 
 import { toDbUnavailable } from "./connection.ts";
+import { layerFullTextItemSearch } from "./item-search.ts";
 import { wasmReplicaDriver } from "./replica-driver-wasm.ts";
+import { SEARCH_BUDGET_MIB } from "./replica-driver.ts";
 import type { WebRootOptions } from "./serve-web-api.ts";
 import { serveWebApiReads } from "./serve-web-api.ts";
 import type { WorkerScope } from "./worker-launch.ts";
@@ -33,7 +36,16 @@ export function serveZoteroReadsWeb(
         Effect.tryPromise({
           try: () => loadEngine(init),
           catch: toDbUnavailable,
-        }).pipe(Effect.map((engine) => wasmReplicaDriver(engine))),
+        }).pipe(
+          Effect.map((engine) =>
+            wasmReplicaDriver(engine, init.tokenizerVersion),
+          ),
+        ),
+      itemSearch: (init) =>
+        layerFullTextItemSearch({
+          slipTerms: searchSizes(SEARCH_BUDGET_MIB).slipTerms,
+          tokenizerVersion: init.tokenizerVersion,
+        }),
     },
     options,
   );

@@ -9,13 +9,15 @@ import {
   FiberSet,
   Layer,
   Scope,
+  Stream,
+  SubscriptionRef,
 } from "effect";
 
-import { hasChineseRun } from "@zotlit/item-lookup";
 import { awaitOwned } from "@zotlit/plugin-kernel/effect-fiber.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { searchIndex } from "@zotlit/zotero-reads/client/events.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { selectorKey } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
@@ -24,7 +26,13 @@ import type {
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { SearchHit as ReadsSearchHit } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { segmenterNeed } from "#obsidian/chinese-segmenter/need.ts";
+import type {
+  ComponentNeed,
+  IndexNotice,
+  SearchNotice,
+} from "./search-component.ts";
+import { incompleteIndex, missingComponent } from "./search-component.ts";
+
 import { LibraryScope, scopeChanges } from "#obsidian/library-scope/service.ts";
 import { UseLedger } from "#obsidian/use-ledger/service.ts";
 
@@ -43,13 +51,22 @@ export interface SearchHit extends ReadsSearchHit {
 
 export interface ItemLookupSession {
   search(query: string, opts?: SearchOptions): Effect.Effect<SearchHit[]>;
+  readonly missingComponent: Effect.Effect<SearchNotice | null>;
 }
+
+export type {
+  IndexBuilding,
+  IndexNotice,
+  MissingComponent,
+  SearchNotice,
+} from "./search-component.ts";
 
 export class ItemLookup extends Context.Service<
   ItemLookup,
   {
     search(query: string, opts?: SearchOptions): Effect.Effect<SearchHit[]>;
     readonly openSession: Effect.Effect<ItemLookupSession, never, Scope.Scope>;
+    readonly indexChanges: Stream.Stream<IndexNotice | null>;
   }
 >()("zotlit/item-lookup/ItemLookup") {}
 
@@ -74,19 +91,35 @@ const runSearch = (fork: Effect.Effect<Fiber.Fiber<SearchHit[]>>) =>
 export const layerItemLookup = Layer.effect(
   ItemLookup,
   Effect.gen(function* () {
-    const { reads } = yield* ZoteroReads;
+    const zoteroReads = yield* ZoteroReads;
+    const { reads } = zoteroReads;
     const libraryScope = yield* LibraryScope;
     const useLedger = yield* UseLedger;
-    const needSegmenter = yield* segmenterNeed;
+    const missing = yield* missingComponent;
+    const incomplete = yield* incompleteIndex;
     const scope = yield* Scope.Scope;
     const oneShots = yield* FiberSet.make<SearchHit[]>();
     const prewarms = yield* FiberSet.make<void>();
     const sessions = new Set<FiberHandle.FiberHandle<SearchHit[]>>();
+    const index = yield* SubscriptionRef.make<IndexNotice | null>(null);
+    const setIndex = (next: IndexNotice | null) =>
+      SubscriptionRef.update(index, (current) =>
+        sameNotice(current, next) ? current : next,
+      );
+    yield* forkEach(searchIndex(zoteroReads), setIndex);
 
     const searchItems = (
       libraries: readonly AvailableLibrary[],
       query: string,
-      { limit, cited }: { limit: number; cited?: readonly string[] },
+      {
+        limit,
+        cited,
+        component,
+      }: {
+        limit: number;
+        cited?: readonly string[];
+        component: ComponentNeed;
+      },
     ): Effect.Effect<SearchHit[]> =>
       Effect.gen(function* () {
         const labels =
@@ -94,7 +127,11 @@ export const layerItemLookup = Layer.effect(
             ? new Map(libraries.map((library) => [library.libraryID, library]))
             : null;
         const citedKeys = new Set(cited);
-        if (hasChineseRun(query)) yield* Effect.forkIn(needSegmenter, scope);
+        if (
+          (yield* query.trim() === "" ? component.status : component.need) !==
+          null
+        )
+          return [];
         const t0 = yield* Clock.currentTimeMillis;
         const hits = yield* reads.SearchItems({
           libraryIDs: libraries.map((library) => library.libraryID),
@@ -104,6 +141,7 @@ export const layerItemLookup = Layer.effect(
             ? { uses: yield* useLedger.uses, ...(cited ? { cited } : {}) }
             : {}),
         });
+        yield* setIndex(null);
         yield* Effect.logDebug("Search completed").pipe(
           Effect.annotateLogs({
             libraries: libraries.length,
@@ -118,12 +156,21 @@ export const layerItemLookup = Layer.effect(
           cited: citedKeys.has(hit.item.indexedKey),
         }));
       }).pipe(
-        Effect.catchTag("DbUnavailable", (error) =>
-          Effect.logDebug("Search answered empty; database unavailable").pipe(
-            Effect.annotateLogs({ error }),
-            Effect.as([]),
-          ),
-        ),
+        Effect.catchTags({
+          SearchIndexBuilding: ({ done, total }) =>
+            Effect.as(setIndex({ done, total }), []),
+          SearchIndexIncomplete: ({ message }) =>
+            Effect.logDebug("Search answered empty; index not complete").pipe(
+              Effect.annotateLogs({ problem: message }),
+              Effect.andThen(setIndex(incomplete(message))),
+              Effect.as([]),
+            ),
+          DbUnavailable: (error) =>
+            Effect.logDebug("Search answered empty; database unavailable").pipe(
+              Effect.annotateLogs({ error }),
+              Effect.as([]),
+            ),
+        }),
         Effect.catch((error) => logFailure(error)),
         Effect.catchDefect((defect) => logFailure(defect)),
         withLogCategory("item-lookup"),
@@ -132,12 +179,17 @@ export const layerItemLookup = Layer.effect(
     const requestOf = (
       query: string,
       opts: SearchOptions | undefined,
+      component: ComponentNeed,
     ): Effect.Effect<Effect.Effect<SearchHit[]> | undefined> =>
       Effect.map(libraryScope.current, (current) => {
         const limit = opts?.limit ?? DEFAULT_LIMIT;
         const libraries = opts?.libraries ?? current?.available ?? [];
         if (limit <= 0 || libraries.length === 0) return undefined;
-        return searchItems(libraries, query, { limit, cited: opts?.cited });
+        return searchItems(libraries, query, {
+          limit,
+          cited: opts?.cited,
+          component,
+        });
       });
 
     const prewarm = (resolved: ResolvedLibraryScope | null) => {
@@ -145,7 +197,9 @@ export const layerItemLookup = Layer.effect(
       if (libraries.length === 0) return Effect.void;
       return FiberSet.run(
         prewarms,
-        Effect.asVoid(searchItems(libraries, "", { limit: 1 })),
+        Effect.asVoid(
+          searchItems(libraries, "", { limit: 1, component: missing }),
+        ),
       ).pipe(Effect.asVoid);
     };
 
@@ -153,7 +207,7 @@ export const layerItemLookup = Layer.effect(
       query: string,
       opts?: SearchOptions,
     ) {
-      const request = yield* requestOf(query, opts);
+      const request = yield* requestOf(query, opts, missing);
       if (request === undefined) return [];
       const exit = yield* runSearch(
         FiberSet.run(oneShots, request, deferredStart),
@@ -175,13 +229,22 @@ export const layerItemLookup = Layer.effect(
         Effect.sync(() => sessions.delete(handle)),
       );
       let latest: Deferred.Deferred<SearchHit[]> | undefined;
+      const component: ComponentNeed = {
+        status: yield* Effect.cached(missing.status),
+        need: yield* Effect.cached(missing.need),
+      };
       const session: ItemLookupSession = {
+        missingComponent: Effect.filterOrElse(
+          component.need as Effect.Effect<SearchNotice | null>,
+          (need) => need !== null,
+          () => SubscriptionRef.get(index),
+        ),
         search: Effect.fn("ItemLookup.session.search")(function* (
           query: string,
           opts?: SearchOptions,
         ) {
           if (isScopeClosed(sessionScope)) return [];
-          const request = yield* requestOf(query, opts);
+          const request = yield* requestOf(query, opts, component);
           const answer = yield* Deferred.make<SearchHit[]>();
           latest = answer;
           const settled = yield* Effect.gen(function* () {
@@ -227,9 +290,22 @@ export const layerItemLookup = Layer.effect(
 
     yield* Effect.logInfo("Item lookup ready");
     yield* prewarm(yield* libraryScope.current);
-    return ItemLookup.of({ search, openSession });
+    return ItemLookup.of({
+      search,
+      openSession,
+      indexChanges: Stream.changes(SubscriptionRef.changes(index)),
+    });
   }).pipe(withLogCategory("item-lookup")),
 );
+
+function sameNotice(a: IndexNotice | null, b: IndexNotice | null): boolean {
+  if (a === null || b === null) return a === b;
+  if ("total" in a && "total" in b)
+    return a.done === b.done && a.total === b.total;
+  return (
+    "incomplete" in a && "incomplete" in b && a.incomplete === b.incomplete
+  );
+}
 
 function logFailure(error: unknown): Effect.Effect<SearchHit[]> {
   return Effect.logError("Search failed").pipe(

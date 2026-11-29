@@ -1,19 +1,6 @@
 import { itemBaseFields, resolveVenue } from "@zotlit/db";
-import type { BaseItem, Creator, IndexedItem, Item } from "@zotlit/db";
+import type { BaseItem, Creator, Item } from "@zotlit/db";
 import type { ItemFields, JournalArticleFields } from "@zotlit/zotero-types";
-
-import type { MemoryItemRow } from "./memory-item-source.ts";
-
-export {
-  makeMemoryItemSource,
-  type MemoryItemRow,
-  type MemoryItemSource,
-  type MemoryItemSourceReads,
-} from "./memory-item-source.ts";
-export {
-  makeMemorySegmenterBinaryReader,
-  type MemorySegmenterBinaryReader,
-} from "./memory-segmenter-binary-reader.ts";
 
 type FieldsOf<TType extends ItemFields["itemType"]> = Omit<
   Extract<ItemFields, { itemType: TType }>,
@@ -46,34 +33,6 @@ export type TypedItemFixtureOptions<TType extends ItemFields["itemType"]> =
     itemType: TType;
     fields?: FieldsOf<TType>;
   };
-
-export function makeIndexedItem(options: ItemFixtureOptions): IndexedItem {
-  const creators = options.creators ?? [];
-  return {
-    itemID: options.itemID ?? options.key.charCodeAt(0),
-    libraryID: options.libraryID ?? 1,
-    key: options.key,
-    indexedKey: options.key,
-    dateModified: Temporal.Instant.from(
-      options.dateModified ?? "1970-01-01T00:00:00Z",
-    ),
-    lastActivity: options.lastActivity ?? null,
-    itemType: options.itemType ?? "book",
-    primaryCreator: creators[0] ?? null,
-    creators,
-    language: options.language ?? null,
-    title: options.title ?? null,
-    publicationTitle: options.publicationTitle ?? null,
-    shortTitle: options.shortTitle ?? null,
-    court: options.court ?? null,
-    citationKey: options.citationKey ?? null,
-    date: options.date ?? null,
-  };
-}
-
-export function makeMemoryItemRow(options: ItemFixtureOptions): MemoryItemRow {
-  return { indexed: makeIndexedItem(options), item: makeItem(options) };
-}
 
 export function makeItem(options: ItemFixtureOptions): Item;
 export function makeItem<TType extends ItemFields["itemType"]>(

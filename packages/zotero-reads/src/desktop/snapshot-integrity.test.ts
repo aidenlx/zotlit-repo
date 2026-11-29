@@ -60,7 +60,7 @@ function start(worker: typeof Worker | typeof FakeWorker = FakeWorker) {
   vi.stubGlobal("Worker", worker);
   const createUrl = vi.spyOn(URL, "createObjectURL");
   const revoke = vi.spyOn(URL, "revokeObjectURL");
-  const result = snapshotVerifier(workerUrl)(path);
+  const result = snapshotVerifier(workerUrl)(path, "quick");
   const released = () => {
     expect(FakeWorker.last.terminate).toHaveBeenCalledOnce();
     expect(createUrl).not.toHaveBeenCalled();
@@ -83,7 +83,7 @@ describe("snapshot integrity worker lifecycle", () => {
       expect(FakeWorker.last.url).toBe(workerUrl);
       expect(FakeWorker.last.options.name).toBe(SNAPSHOT_INTEGRITY_WORKER);
       expect(call.tag).toBe("Check");
-      expect(call.payload).toEqual({ path });
+      expect(call.payload).toEqual({ path, check: "quick" });
       FakeWorker.last.reply(call, encodeReply(Exit.void));
       yield* Fiber.join(fiber);
       released();
@@ -218,14 +218,14 @@ describe("snapshot integrity Node fallback", () => {
         vi.stubGlobal("Worker", undefined);
         const dispose = vi.spyOn(DatabaseSync.prototype, Symbol.dispose);
         const verify = snapshotVerifier("unused");
-        yield* verify(":memory:");
+        yield* verify(":memory:", "quick");
         expect(dispose).toHaveBeenCalledOnce();
         vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementationOnce(
           () => {
             throw new Error("Cannot read snapshot");
           },
         );
-        const error = yield* Effect.flip(verify(":memory:"));
+        const error = yield* Effect.flip(verify(":memory:", "quick"));
         expect(error.message).toBe("Cannot read snapshot");
         expect(dispose).toHaveBeenCalledTimes(2);
       }),

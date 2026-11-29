@@ -10,6 +10,7 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { CurrentAnswer, takeEnter } from "./current-answer.ts";
+import { renderSearchNotice, searchNoticeAction } from "./guidance.ts";
 import type { ItemLookupHandle, SearchSession } from "./handle.ts";
 import { renderSuggestion as renderSearchHit } from "./render-hit.ts";
 import type { SearchHit, SearchOptions } from "./service.ts";
@@ -48,7 +49,9 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
 
   override onOpen(): void {
     this.#firstAnswer.open();
-    this.#session = this.#search.lookup.openSession();
+    this.#session = this.#search.lookup.openSession({
+      onIndexChange: () => this.inputEl.dispatchEvent(new Event("input")),
+    });
     void super.onOpen();
   }
 
@@ -90,6 +93,20 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
     if (this.answersTypedQuery) super.selectSuggestion(value, evt);
     else
       this.#answer.choose(value, evt, (hit) => this.selectSuggestion(hit, evt));
+  }
+
+  override onNoSuggestion(): void {
+    const missing = this.#session?.missingComponent() ?? null;
+    if (missing === null) {
+      super.onNoSuggestion();
+      return;
+    }
+    this.resultContainerEl.replaceChildren();
+    const empty = this.resultContainerEl.createDiv({ cls: "suggestion-empty" });
+    const action = renderSearchNotice(empty, missing);
+    const open = searchNoticeAction(missing);
+    if (action !== null && open !== null)
+      action.addEventListener("click", open);
   }
 
   override renderSuggestion(hit: SearchHit, el: HTMLElement): void {

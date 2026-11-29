@@ -24,12 +24,13 @@ import { settingTabHarness } from "@zotlit/plugin-services/__fixtures__/setting-
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { ChineseSegmenter } from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
+import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import type { LibrarySourceView } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { SearchIndex } from "@zotlit/plugin-services/obsidian/search-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { Customize } from "@zotlit/template-workbench/desktop/view/customize.ts";
@@ -79,7 +80,8 @@ export const unimplementedTabServices = Layer.mergeAll(
   Layer.succeed(ObsidianApp, stubService<ObsidianApp["Service"]>("App", {})),
   Layer.mock(CitationIndex)({}),
   Layer.mock(PandocEngine)({}),
-  Layer.mock(ChineseSegmenter)({}),
+  Layer.mock(SearchIndex)({}),
+  Layer.mock(SearchTokenizer)({}),
   Layer.mock(AttachmentImport)({}),
   Layer.mock(Customize)({}),
   Layer.mock(TemplateWorkbenchLauncher)({}),

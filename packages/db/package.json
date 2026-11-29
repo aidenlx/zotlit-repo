@@ -21,6 +21,7 @@
     "./replica/parity-pair": "./src/replica/__fixtures__/parity.ts",
     "./replica/staging-invariants": "./src/replica/__fixtures__/staging-invariants.ts",
     "./replica/web-api-public-group.json": "./src/replica/__fixtures__/web-api-public-group.json",
+    "./search": "./src/search/index.ts",
     "./template-data": "./src/template-data/index.ts",
     "./contract/ir.json": "./src/contract/generated/ir.json",
     "./contract/ir.runtime.json": "./src/contract/generated/ir.runtime.json",

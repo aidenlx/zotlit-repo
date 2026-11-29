@@ -25,16 +25,24 @@ import {
 } from "@zotlit/plugin-services/desktop/database/settings-rows.ts";
 import { layerLocalServer } from "@zotlit/plugin-services/desktop/local-server/layer.ts";
 import { openLogFileItem } from "@zotlit/plugin-services/desktop/log/open-file.ts";
+import { layerSearchComponent } from "@zotlit/plugin-services/desktop/search-tokenizer/search-component.ts";
+import {
+  layerSearchTokenizer,
+  SearchTokenizer,
+} from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
+import { searchTokenizerDefinition } from "@zotlit/plugin-services/desktop/search-tokenizer/settings-row.ts";
 import {
   layerZoteroPref,
   layerZoteroPrefFiles,
 } from "@zotlit/plugin-services/desktop/zotero-pref/layer.ts";
+import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { fileSourceActive } from "@zotlit/plugin-services/obsidian/library-source/settings-rows.ts";
 import {
   liveUpdatesItems,
   localServerItems,
 } from "@zotlit/plugin-services/obsidian/local-server/settings-rows.ts";
+import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -74,6 +82,19 @@ export const desktopPlatform = defineFeature({
         requires: [ZoteroPref, NoteIndex, LibrarySource],
       },
       layerLocalServer,
+    ),
+    serviceGroup(
+      "SearchTokenizer",
+      { provides: [SearchTokenizer], requires: [ResourcePackPlatform] },
+      layerSearchTokenizer,
+    ),
+    serviceGroup(
+      "SearchComponent",
+      {
+        provides: [SearchComponent],
+        requires: [SearchTokenizer],
+      },
+      layerSearchComponent,
     ),
     serviceGroup(
       "AttachmentImport",
@@ -141,6 +162,7 @@ export const desktopPlatform = defineFeature({
           items: databaseSyncItems(liveUpdatesItems(ctx)),
         },
       ],
+      [zoteroPageSlots.search]: (ctx) => [searchTokenizerDefinition(ctx)],
       [advancedPageSlots.localServer]: (ctx) => [
         {
           type: "group",

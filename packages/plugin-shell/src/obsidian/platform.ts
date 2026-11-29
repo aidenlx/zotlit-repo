@@ -20,15 +20,12 @@ import {
   AttachmentResolver,
   layerAttachmentResolver,
 } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
-import {
-  ChineseSegmenter,
-  layerChineseSegmenter,
-} from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
 import { layerDatabaseActions } from "@zotlit/plugin-services/obsidian/database/actions.ts";
 import { libraryTagNamesOf } from "@zotlit/plugin-services/obsidian/database/library-tag-names.ts";
 import { addIndexedKeyActions } from "@zotlit/plugin-services/obsidian/indexed-key/actions.ts";
 import { indexedKeyFileMenu } from "@zotlit/plugin-services/obsidian/indexed-key/menu.ts";
 import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
+import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import {
   ItemLookup,
   layerItemLookup,
@@ -53,6 +50,10 @@ import {
   layerNoteIndex,
   NoteIndex,
 } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import {
+  layerSearchIndex,
+  SearchIndex,
+} from "@zotlit/plugin-services/obsidian/search-index/service.ts";
 import {
   layerUseLedger,
   UseLedger,
@@ -85,12 +86,12 @@ export const platform = extendFeature(platformBase, {
       layerResourcePackPlatform,
     ),
     serviceGroup(
-      "ChineseSegmenter",
+      "SearchIndex",
       {
-        provides: [ChineseSegmenter],
-        requires: [ResourcePackPlatform, ZoteroReads],
+        provides: [SearchIndex],
+        requires: [ResourcePackPlatform, ZoteroReads, SearchComponent],
       },
-      layerChineseSegmenter,
+      layerSearchIndex,
     ),
     serviceGroup(
       "OldStoreCleanup",
@@ -149,7 +150,7 @@ export const platform = extendFeature(platformBase, {
       "ItemLookup",
       {
         provides: [ItemLookup],
-        requires: [ZoteroReads, LibraryScope, UseLedger, ChineseSegmenter],
+        requires: [ZoteroReads, LibraryScope, UseLedger, SearchComponent],
       },
       layerItemLookup,
     ),
@@ -171,7 +172,7 @@ export const platform = extendFeature(platformBase, {
       useLedger: read(UseLedger),
       queryClient: read(QueryClients),
       noteIndex: read(NoteIndex),
-      chineseSegmenter: bindManagedBinary(bridge, read(ChineseSegmenter)),
+      searchIndex: bindManagedBinary(bridge, read(SearchIndex)),
       oldStoreCleanup: read(OldStoreCleanup),
       zoteroReads,
       acquireZoteroRead: () => acquireReadLease(zoteroReads, bridge),

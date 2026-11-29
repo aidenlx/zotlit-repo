@@ -105,6 +105,10 @@ The page has no memory API. Read memory from the Mac:
 
 Obsidian's own number for each plugin is the `communityPlugins.<id>` row of Settings → General → "Check for slow startup" → timer button. [Start a fresh process](#start-a-fresh-process) once per sample, then read the breakdown with [`mobile/startup-time.js`](mobile/startup-time.js). The first start after a new `main.js` is the "first start after an update"; later ones are daily starts.
 
+## Search pass
+
+`pnpm --filter @zotlit/obsidian measure:phone-search` runs the release check of the search on the phone and writes its report; `CONTRIBUTING.md` (How to release) gives the modes.
+
 ## Clean up
 
 Stop the file server and any monitor. Leave the test vault to the owner, and name what is still installed in it.

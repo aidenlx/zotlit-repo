@@ -22,7 +22,10 @@ import {
   floorWorker,
   ROOTS,
 } from "#scripts/__fixtures__/floor-worker.ts";
-import { SQLITE_ENGINE_PIN } from "#scripts/__fixtures__/pack-pins.ts";
+import {
+  PACK_PINS,
+  SQLITE_ENGINE_PIN,
+} from "#scripts/__fixtures__/pack-pins.ts";
 
 const texts = vi.hoisted(() => ({ worker: "", floor: "" }));
 vi.mock("virtual:zotero-reads-web-worker", () => ({
@@ -38,8 +41,10 @@ beforeAll(async () => {
   texts.floor = floor!;
 }, 120_000);
 
-async function packWithEngine(version: string): Promise<WebWorkerPack> {
-  const bytes = await floorWasm();
+async function packWithEngine(
+  version: string,
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<WebWorkerPack> {
   const pack = await writePack({
     entries: [
       {
@@ -52,8 +57,11 @@ async function packWithEngine(version: string): Promise<WebWorkerPack> {
   });
   return {
     locate: Effect.succeed({ version: "1.0.0", url: "app://pack/main.js" }),
+    accepted: (name) => Effect.succeed({ name, ...PACK_PINS[name]! }),
     readEntry: (_location, name) =>
-      Effect.promise(() => readPackEntry(bytesRange(pack), name)),
+      Effect.promise(() =>
+        readPackEntry(bytesRange(pack), { name, ...PACK_PINS[name]! }),
+      ),
   };
 }
 
@@ -71,10 +79,12 @@ describe("ZoteroReadsWebWorker", () => {
       Effect.gen(function* () {
         const service = yield* ZoteroReadsWebWorker;
         const read = yield* service.readWasm(
-          yield* Effect.promise(() => packWithEngine(SQLITE_ENGINE_PIN)),
+          yield* Effect.promise(async () =>
+            packWithEngine(SQLITE_ENGINE_PIN, await floorWasm()),
+          ),
         );
         if (read.kind !== "ready") return yield* Effect.die(read.kind);
-        const reads = yield* service.start(read.wasm, {
+        const reads = yield* service.start(read, {
           config: floorConfig(scenario.key, "https://api.zotero.test"),
           storage: "memory",
           spawn: (url) => floorWorker(url, floorOf(), scenario.api),
@@ -86,12 +96,14 @@ describe("ZoteroReadsWebWorker", () => {
     expect(libraries.length).toBeGreaterThan(1);
   }, 60_000);
 
-  it("states that the pack is outdated for an engine older than the bundled glue", async () => {
+  it("states that the pack is outdated for an older engine than the one ZotLit accepts", async () => {
     const read = await run(
       Effect.gen(function* () {
         const service = yield* ZoteroReadsWebWorker;
         return yield* service.readWasm(
-          yield* Effect.promise(() => packWithEngine("3.48.0-build4")),
+          yield* Effect.promise(async () =>
+            packWithEngine("3.48.0-build4", (await floorWasm()).slice(1)),
+          ),
         );
       }),
     );
@@ -106,12 +118,15 @@ describe("ZoteroReadsWebWorker", () => {
         Effect.gen(function* () {
           const service = yield* ZoteroReadsWebWorker;
           return yield* Effect.flip(
-            service.start(new Uint8Array(), {
-              config: floorConfig(
-                "unusedkey000000000000000",
-                "http://127.0.0.1:9",
-              ),
-            }),
+            service.start(
+              { wasm: new Uint8Array(), tokenizerVersion: 1 },
+              {
+                config: floorConfig(
+                  "unusedkey000000000000000",
+                  "http://127.0.0.1:9",
+                ),
+              },
+            ),
           );
         }),
       );

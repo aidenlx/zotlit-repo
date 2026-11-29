@@ -2,7 +2,7 @@
   "name": "@zotlit/resources",
   "version": "1.0.0-beta.0",
   "private": true,
-  "description": "Data files for ZotLit: the Pandoc engine for the built-in export and reference formatting, and the Chinese word segmenter for item search. ZotLit reads them when the pack is installed.",
+  "description": "Data files for ZotLit: the Pandoc engine for the built-in export and reference formatting, and the search component for item search. ZotLit reads them when the pack is installed.",
   "author": "AidenLx",
   "type": "module",
   "scripts": {
@@ -13,13 +13,12 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@sqlite.org/sqlite-wasm": "catalog:",
     "@types/node": "catalog:",
     "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",
-    "jieba-wasm": "catalog:",
+    "@zotlit/search-tokenizer": "workspace:*",
     "oxlint": "catalog:",
     "pandoc-wasm": "catalog:",
     "typescript": "catalog:",
@@ -37,17 +36,37 @@
     }
   },
   "packEntries": {
-    "chinese-segmenter": {
-      "version": "2.4.0",
-      "sha256": "f285288e12b2fee4966e2f766cb30cc465637d8679af7006269dfa25871adbf5"
-    },
     "pandoc-engine": {
       "version": "3.10",
       "sha256": "b47c9de52b5b45f103c2dac6fea52591aeafe3dd6cafed13331b67575233a2ff"
     },
+    "search-tokenizer-darwin-arm64": {
+      "version": "1.6",
+      "sha256": "15ce2b1f4b4a1708d8de6ea559a4f3d07260ff0e10cff3ef713d078dfe0993e5"
+    },
+    "search-tokenizer-darwin-x64": {
+      "version": "1.6",
+      "sha256": "c6d8080f0f508f6f032c0283930b627a58839ec9a7c2c34621c306688dc72314"
+    },
+    "search-tokenizer-linux-arm64": {
+      "version": "1.6",
+      "sha256": "9ee8b5dfa2412078087d85f70ccec5a7a56a96968561b2a5586f78361c8f0ca4"
+    },
+    "search-tokenizer-linux-x64": {
+      "version": "1.6",
+      "sha256": "2c46f30f739aa9e69adcbe247f223d6cd516d86736759524acbba0451537b3d1"
+    },
+    "search-tokenizer-win32-arm64": {
+      "version": "1.6",
+      "sha256": "b517ea1660fd4234fe890841bdc0a949f3fb6997111a93659ced6da00feb0032"
+    },
+    "search-tokenizer-win32-x64": {
+      "version": "1.6",
+      "sha256": "5b00f2fea6fb56e575eed0b0dd8399c2bca991782bc744d79cd87b0203a6445b"
+    },
     "sqlite-engine": {
-      "version": "3.54.1-build1",
-      "sha256": "b8a92a19f441a90ff2339fe988fbe317c4adf3ed844096f12aee04aa72d58257"
+      "version": "3.54.1-search1.4",
+      "sha256": "69249c40219b3384b50a77fb19870cff73ef2199d4bce53b8e04ffa90ee68a7e"
     }
   }
 }

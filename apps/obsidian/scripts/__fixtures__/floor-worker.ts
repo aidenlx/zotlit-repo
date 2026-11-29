@@ -158,6 +158,18 @@ process.on("uncaughtException", (error) =>
 );
 const requested = new Int32Array(workerData.requested);
 const closed = new Int32Array(workerData.closed);
+const wasmBytes = new Int32Array(workerData.wasmBytes);
+const instantiate = WebAssembly.instantiate;
+let wasmMemory;
+WebAssembly.instantiate = (source, imports) => {
+  wasmMemory = imports?.env?.memory ?? wasmMemory;
+  return instantiate(source, imports);
+};
+const post = globalThis.postMessage;
+globalThis.postMessage = (message, options) => {
+  if (wasmMemory) Atomics.store(wasmBytes, 0, wasmMemory.buffer.byteLength);
+  post(message, options);
+};
 globalThis.close = () => {
   Atomics.add(closed, 0, 1);
   parentPort.close();
@@ -182,6 +194,7 @@ export interface Floor {
   readonly apis: readonly PostFloorApi[];
   readonly requested: Int32Array<SharedArrayBuffer>;
   readonly closed: Int32Array<SharedArrayBuffer>;
+  readonly wasmBytes: Int32Array<SharedArrayBuffer>;
   readonly exited: PromiseWithResolvers<void>;
 }
 
@@ -189,6 +202,7 @@ export const floorOf = (apis: readonly PostFloorApi[] = POST_FLOOR_APIS): Floor 
   apis,
   requested: new Int32Array(new SharedArrayBuffer(4)),
   closed: new Int32Array(new SharedArrayBuffer(4)),
+  wasmBytes: new Int32Array(new SharedArrayBuffer(4)),
   exited: Promise.withResolvers<void>(),
 });
 
@@ -215,6 +229,7 @@ async function floorThread(
       scripts,
       requested: floor.requested.buffer,
       closed: floor.closed.buffer,
+      wasmBytes: floor.wasmBytes.buffer,
       apis: floor.apis,
       fetchPort,
     },
@@ -334,8 +349,6 @@ export const floorConfig = (key: string, baseUrl: string): WebApiReadsConfig => 
   apiKey: Redacted.make(key),
   baseUrl,
   poolDirectory: "/zotlit/floor",
-  locale: null,
-  chineseSegmenter: null,
   logLevel: null,
   consentedUserID: PARITY_USER.userID,
 });
@@ -344,8 +357,9 @@ export const floorWasm = async (): Promise<Uint8Array<ArrayBuffer>> =>
   new Uint8Array(
     await readFile(
       new URL(
-        "../../node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm",
-        import.meta.url,
+        import.meta.resolve(
+          "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm",
+        ),
       ),
     ),
   );

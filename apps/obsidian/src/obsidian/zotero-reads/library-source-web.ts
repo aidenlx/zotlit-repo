@@ -36,7 +36,7 @@ export const layerWebReplicaRoot = Layer.effect(
       startWeb: Effect.fn("ReplicaRoot.startWeb")(function* (config) {
         const read = yield* worker.readWasm(pack);
         if (read.kind !== "ready") return read;
-        return yield* worker.start(read.wasm, { config }).pipe(
+        return yield* worker.start(read, { config }).pipe(
           Effect.map((client): WebStart => ({ kind: "ready", client })),
           Effect.catchTag("WebWorkerCodeUnreadable", (error) =>
             Effect.as(

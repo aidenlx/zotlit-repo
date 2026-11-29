@@ -1,0 +1,384 @@
+import type { SyntheticPaper } from "#__fixtures__/synthetic-library.ts";
+import { it as effect } from "@effect/vitest";
+import { Context, Effect, Layer } from "effect";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { describe, expect, it } from "vitest";
+
+import { createFixtureSchema } from "@zotlit/db-testing";
+import { openWasmClient } from "@zotlit/db/client/wasm";
+import type { WasmDatabaseClient } from "@zotlit/db/client/wasm";
+import type { LocalSearchFollow } from "@zotlit/db/search";
+import {
+  followLocalSearchIndex,
+  localSearchPragmas,
+  prepareLocalSearchRecords,
+  searchSizes,
+  storeLocalSearchMark,
+  writeLocalSearchBatch,
+} from "@zotlit/db/search";
+import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+
+import { Connection } from "./connection.ts";
+import { ItemSearch, layerFullTextItemSearch } from "./item-search.ts";
+import { SEARCH_BUDGET_MIB } from "./replica-driver.ts";
+
+import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
+import {
+  syntheticApi,
+  syntheticLibrary,
+} from "#__fixtures__/synthetic-library.ts";
+import {
+  keptEngine,
+  loadSearchEngine,
+  memoryWebApiSource,
+  mobileWebApiSource,
+} from "#__fixtures__/web-api.ts";
+import { REPLICA_FILE } from "#contract/web-worker.ts";
+
+const require = createRequire(import.meta.url);
+const GLUE_WASM = readFileSync(
+  require.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm"),
+);
+const ENGINE_WASM = readFileSync(
+  require.resolve("@zotlit/search-tokenizer/libraries/sqlite-engine.wasm"),
+);
+
+const named = (
+  entries: readonly { module?: string; name: string; kind: string }[],
+) =>
+  entries
+    .map(({ module, name, kind }) => `${module ?? ""} ${name} ${kind}`)
+    .toSorted();
+
+const interfaceOf = (bytes: Uint8Array<ArrayBuffer>) => {
+  const module = new WebAssembly.Module(bytes);
+  return {
+    imports: named(WebAssembly.Module.imports(module)),
+    exports: named(WebAssembly.Module.exports(module)),
+  };
+};
+
+async function sourceOf(wasm: Uint8Array) {
+  using engine = await loadSqliteWasm({ wasm, storage: "memory" });
+  using database = engine.open({ file: "source.sqlite" });
+  return database.db.get<{ version: string; source: string }>(
+    "select sqlite_version() as version, sqlite_source_id() as source",
+  );
+}
+
+describe("the SQLite Engine of the Resource Pack", () => {
+  it("has the imports and exports of the binary that the glue of @sqlite.org/sqlite-wasm was built for", () => {
+    expect(interfaceOf(ENGINE_WASM)).toEqual(interfaceOf(GLUE_WASM));
+  });
+
+  it("is built from the SQLite source of that binary", async () => {
+    expect(await sourceOf(ENGINE_WASM)).toEqual(await sourceOf(GLUE_WASM));
+  });
+});
+
+const MiB = 1024 * 1024;
+
+type EngineExports = Record<string, (...args: number[]) => number>;
+let loaded: { exports: EngineExports; memory: WebAssembly.Memory } | undefined;
+const instantiate = WebAssembly.instantiate.bind(WebAssembly);
+WebAssembly.instantiate = (async (
+  source: BufferSource,
+  imports?: WebAssembly.Imports,
+) => {
+  const made = await instantiate(source, imports);
+  loaded = {
+    exports: made.instance.exports as unknown as EngineExports,
+    memory: imports!.env!.memory as WebAssembly.Memory,
+  };
+  return made;
+}) as typeof WebAssembly.instantiate;
+
+const SQLITE_STATUS_MEMORY_USED = 0;
+
+function heapPeak(engine: NonNullable<typeof loaded>): number {
+  const pointer = engine.exports.sqlite3_malloc!(8);
+  engine.exports.sqlite3_status!(
+    SQLITE_STATUS_MEMORY_USED,
+    pointer,
+    pointer + 4,
+    1,
+  );
+  const [, highwater] = new Int32Array(engine.memory.buffer, pointer, 2);
+  engine.exports.sqlite3_free!(pointer);
+  return highwater!;
+}
+
+const ACCOUNT = { userID: 42, username: "reader" } as const;
+const BUDGET = SEARCH_BUDGET_MIB * MiB;
+const UPDATED = 5_000;
+const LARGE_LIBRARIES = process.env.ZOTLIT_TEST_LARGE_LIBRARIES === "required";
+
+const synced = new Map<number, Uint8Array>();
+
+const replicaOf = (papers: readonly SyntheticPaper[]) =>
+  Effect.gen(function* () {
+    const kept = synced.get(papers.length);
+    if (kept) return kept;
+    synced.clear();
+    const engine = keptEngine(yield* Effect.promise(() => loadSearchEngine()));
+    yield* Effect.scoped(
+      Effect.flatMap(
+        Layer.build(
+          memoryWebApiSource(syntheticApi(papers, ACCOUNT), {
+            engine: Effect.succeed(engine.engine),
+          }),
+        ),
+        (context) => Context.get(context, Connection).refresh,
+      ),
+    );
+    using database = engine.engine.open({ file: REPLICA_FILE });
+    const bytes = database.export();
+    synced.set(papers.length, bytes);
+    return bytes;
+  });
+
+const replicaWithoutIndex = (papers: readonly SyntheticPaper[]) =>
+  Effect.gen(function* () {
+    const replica = yield* replicaOf(papers);
+    const seeded = syntheticApi(papers, ACCOUNT);
+    const fresh = keptEngine(yield* Effect.promise(() => loadSearchEngine()));
+    const engine = loaded!;
+    {
+      using database = fresh.engine.open({ file: REPLICA_FILE });
+      database.import(replica);
+    }
+    const context = yield* Layer.build(
+      Layer.provideMerge(
+        layerFullTextItemSearch({ slipTerms: 8, tokenizerVersion: 1 }),
+        mobileWebApiSource(seeded, { engine: Effect.succeed(fresh.engine) }),
+      ),
+    );
+    const revise = Effect.gen(function* () {
+      const library = seeded.api.library({ type: "user", id: ACCOUNT.userID });
+      const step = Math.floor(papers.length / UPDATED);
+      for (let index = 0; index < UPDATED; index++)
+        library.updateItem(papers[index * step]!.key, {
+          title: `${papers[index * step]!.title} revision${index}`,
+        });
+      yield* Context.get(context, Connection).refresh;
+    });
+    const withinBudget = () => {
+      const peak = heapPeak(engine);
+      expect(peak).toBeGreaterThan(MiB);
+      expect(peak).toBeLessThanOrEqual(BUDGET);
+    };
+    const revised = Effect.gen(function* () {
+      const last = papers[(UPDATED - 1) * Math.floor(papers.length / UPDATED)]!;
+      const found = yield* Context.get(context, ItemSearch).search({
+        libraryIDs: [1],
+        query: `revision${UPDATED - 1}`,
+        limit: 5,
+      });
+      expect(found.map((hit) => hit.item.key)).toEqual([last.key]);
+    });
+    return {
+      engine,
+      connection: Context.get(context, Connection),
+      search: Context.get(context, ItemSearch),
+      revise,
+      revised,
+      withinBudget,
+    };
+  });
+
+const queriesOf = (papers: readonly SyntheticPaper[]) =>
+  papers
+    .slice(0, 60)
+    .flatMap((paper) => [
+      paper.title.slice(0, 1),
+      paper.title.slice(0, 2),
+      paper.title.split(" ")[0]!,
+      `${paper.creators[0]?.[1] ?? paper.title.slice(0, 3)} ${paper.year}`,
+    ]);
+
+const sizeCases = (count: number) => {
+  let generated: readonly SyntheticPaper[] | undefined;
+  const library = () => (generated ??= syntheticLibrary(count));
+
+  effect.effect(
+    `builds the index of a replica that has none, answers queries and applies a sync that changes ${UPDATED} indexed items across the library`,
+    () =>
+      Effect.gen(function* () {
+        const papers = library();
+        const { engine, search, revise, revised, withinBudget } =
+          yield* replicaWithoutIndex(papers);
+        heapPeak(engine);
+        const found = yield* search.search({
+          libraryIDs: [1],
+          query: papers[0]!.title.slice(0, 1),
+          limit: 50,
+        });
+        expect(found.length).toBe(50);
+        withinBudget();
+        for (const query of queriesOf(papers))
+          yield* search.search({ libraryIDs: [1], query, limit: 50 });
+        withinBudget();
+        yield* revise;
+        withinBudget();
+        yield* revised;
+        withinBudget();
+      }),
+    300_000,
+  );
+
+  effect.effect(
+    "applies a sync while the index of the whole library is pending",
+    () =>
+      Effect.gen(function* () {
+        const { engine, revise, revised, withinBudget } =
+          yield* replicaWithoutIndex(library());
+        heapPeak(engine);
+        yield* revise;
+        withinBudget();
+        yield* revised;
+        withinBudget();
+      }),
+    300_000,
+  );
+};
+
+const TITLE =
+  "the full-text index of %i items on the SQLite Engine, at the search budget";
+
+describe.each([10_000])(TITLE, sizeCases);
+
+describe.skipIf(!LARGE_LIBRARIES).each([50_000, 100_000])(
+  `${TITLE}${LARGE_LIBRARIES ? "" : " (skipped: set ZOTLIT_TEST_LARGE_LIBRARIES=required)"}`,
+  sizeCases,
+);
+
+const LOCAL_SIZES = searchSizes(SEARCH_BUDGET_MIB);
+const LOCAL_PRAGMAS = localSearchPragmas(LOCAL_SIZES.cacheKiB);
+
+function followLocal(index: WasmDatabaseClient): LocalSearchFollow {
+  index.exec("attach database 'zotero.sqlite' as zotero");
+  index.exec(LOCAL_PRAGMAS.clone("zotero"));
+  prepareLocalSearchRecords(index.db);
+  const follow = followLocalSearchIndex(index.db, {
+    tokenizerVersion: 1,
+    directory: "zotero",
+  });
+  for (;;) {
+    index.exec("begin immediate");
+    const written = writeLocalSearchBatch(
+      index.db,
+      follow,
+      LOCAL_SIZES.batchRows,
+    );
+    index.exec("commit");
+    if (written === 0) break;
+  }
+  if (follow._tag === "update") storeLocalSearchMark(index.db, follow.mark);
+  index.exec("detach database zotero");
+  return follow;
+}
+
+const localCases = (count: number) => {
+  it("builds, follows a save of 5,000 items and compares a restored backup", async () => {
+    using sqlite = await loadSearchEngine();
+    const engine = loaded!;
+    let backup: Uint8Array;
+    {
+      using zotero = sqlite.open({ file: "zotero.sqlite" });
+      createFixtureSchema(zotero);
+      zotero.exec(
+        "create unique index itemCreatorsOrder on itemCreators (itemID, orderIndex)",
+      );
+      zotero.exec(matchRuleSeed(syntheticLibrary(count)));
+      backup = zotero.export();
+    }
+    using index = openWasmClient(sqlite, { file: "search.sqlite" });
+    index.exec(LOCAL_PRAGMAS.index);
+    const withinBudget = () => {
+      heapPeak(engine);
+      const follow = followLocal(index);
+      const peak = heapPeak(engine);
+      expect(peak).toBeGreaterThan(MiB);
+      expect(peak).toBeLessThanOrEqual(BUDGET);
+      return follow;
+    };
+    expect(withinBudget()).toMatchObject({ _tag: "build", done: 0 });
+    {
+      using zotero = sqlite.open({ file: "zotero.sqlite" });
+      zotero.exec(`
+          update libraries set clientVersion = clientVersion + 1;
+          insert into itemDataValues (value)
+            select 'Saved again ' || itemID from items where itemID % ${Math.floor(count / UPDATED)} = 0 limit ${UPDATED};
+          update itemData set valueID = (select valueID from itemDataValues where value = 'Saved again ' || itemData.itemID)
+            where fieldID = (select fieldID from fieldsCombined where fieldName = 'title')
+            and itemID in (select itemID from items where itemID % ${Math.floor(count / UPDATED)} = 0 limit ${UPDATED});
+          update items set clientVersion = (select clientVersion from libraries where libraryID = items.libraryID)
+            where itemID in (select itemID from items where itemID % ${Math.floor(count / UPDATED)} = 0 limit ${UPDATED});
+          delete from items where itemID = 1;`);
+    }
+    expect(withinBudget()).toMatchObject({
+      _tag: "update",
+      changes: UPDATED + 1,
+    });
+    expect(
+      index.db.get<{ count: number }>(
+        "select count(*) as count from replicaSearch where replicaSearch match 'saved'",
+      )?.count,
+    ).toBe(UPDATED);
+    {
+      using zotero = sqlite.open({ file: "zotero.sqlite" });
+      zotero.import(backup);
+    }
+    expect(withinBudget()).toMatchObject({ _tag: "build", done: 0 });
+    expect(
+      index.db.get<{ count: number }>(
+        "select count(*) as count from replicaSearch where replicaSearch match 'saved'",
+      )?.count,
+    ).toBe(0);
+  }, 300_000);
+};
+
+const LOCAL_TITLE =
+  "the index of a local Zotero database of %i items on the SQLite Engine, at the search budget";
+
+describe.each([10_000])(LOCAL_TITLE, localCases);
+
+describe.skipIf(!LARGE_LIBRARIES).each([50_000, 100_000])(
+  `${LOCAL_TITLE}${LARGE_LIBRARIES ? "" : " (skipped: set ZOTLIT_TEST_LARGE_LIBRARIES=required)"}`,
+  localCases,
+);
+
+describe("a failed index write on the SQLite Engine", () => {
+  effect.effect(
+    "fails each search with the cause and reports the index as failed",
+    () =>
+      Effect.gen(function* () {
+        const papers = syntheticLibrary(500);
+        const { connection, search, revise } =
+          yield* replicaWithoutIndex(papers);
+        expect(
+          yield* search.search({ libraryIDs: [1], query: "a", limit: 1 }),
+        ).toHaveLength(1);
+        yield* Effect.scoped(
+          Effect.map(connection.borrow, (db) =>
+            db.run(
+              "create trigger refuseIndexRow before insert on replicaSearchItems begin select raise(abort, 'refused'); end",
+            ),
+          ),
+        );
+        yield* revise;
+        const failed = yield* Effect.flip(
+          search.search({ libraryIDs: [1], query: "a", limit: 1 }),
+        );
+        expect(failed).toMatchObject({
+          _tag: "SearchIndexIncomplete",
+          message: expect.stringContaining("The search index is not complete"),
+        });
+        expect(yield* search.status).toMatchObject({
+          kind: "failed",
+        });
+      }),
+    60_000,
+  );
+});

@@ -112,7 +112,10 @@ export async function makeExplorerHost(
       Layer.mock(ItemLookup, {
         search: () =>
           Effect.suspend(() => reads.recent?.() ?? Effect.succeed([])),
-        openSession: Effect.succeed({ search: () => Effect.succeed([]) }),
+        openSession: Effect.succeed({
+          search: () => Effect.succeed([]),
+          missingComponent: Effect.succeed(null),
+        }),
       }),
       Layer.mock(TemplateDataReads, {
         read: (indexedKey, root) =>

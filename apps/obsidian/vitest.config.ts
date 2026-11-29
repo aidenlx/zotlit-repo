@@ -9,7 +9,7 @@ import { obsidianMock, obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 
-import { SQLITE_ENGINE_VERSION } from "./scripts/sqlite-engine.ts";
+import { ACCEPTED_BINARIES } from "./scripts/accepted-binaries.ts";
 
 const packageRoot = import.meta.dirname;
 
@@ -53,7 +53,7 @@ export default defineConfig({
     __DEV__: JSON.stringify(true),
     __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
     __DOCS_SITE_URL__: JSON.stringify("https://zotlit.aidenlx.site"),
-    __SQLITE_ENGINE_VERSION__: JSON.stringify(SQLITE_ENGINE_VERSION),
+    __ACCEPTED_BINARIES__: JSON.stringify(ACCEPTED_BINARIES),
   },
   plugins: [
     effectEntry("renderer", {

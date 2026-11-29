@@ -121,8 +121,12 @@ describe("the node:sqlite replica driver", () => {
     const folder = nextFolder();
     committedReplica(folder);
     const handle = openInTest(folder);
+    const cacheBytes =
+      -handle.db.get<{ cache_size: number }>("pragma cache_size")!.cache_size *
+      1024;
+    const rows = Math.ceil((2 * Math.max(cacheBytes, JOURNAL_LIMIT)) / 1_000);
     handle.exec("begin immediate");
-    for (let row = 0; row < 10_000; row++)
+    for (let row = 0; row < rows; row++)
       handle.db.run(`insert into notes (body) values ('${"x".repeat(1_000)}')`);
     expect(statSync(join(folder, `${FILE}-wal`)).size).toBeGreaterThan(
       JOURNAL_LIMIT,

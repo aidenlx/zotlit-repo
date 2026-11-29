@@ -21,6 +21,7 @@ export interface ReadsFacade {
     lost: Effect.Effect<void>,
   ): Effect.Effect<void, never, Scope.Scope>;
   absent(error: DbUnavailable): Effect.Effect<void>;
+  restart<A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E>;
 }
 
 const answerWithoutWorker: Partial<
@@ -30,7 +31,7 @@ const answerWithoutWorker: Partial<
   NotifyExternalChange: () => Effect.void,
   Configure: () => Effect.void,
   Ping: () => Effect.void,
-  CheckChineseSegmenter: (error) =>
+  SearchIndexStatus: (error) =>
     Effect.succeed({ kind: "failed", detail: error.message }),
 };
 
@@ -56,6 +57,9 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
   let error = starting;
   let state: ChangeEvent = { _tag: "state", state: "loading", error: null };
   const decided = yield* Latch.make(false);
+  let held = false;
+  let restarts = 0;
+  const open = Effect.suspend(() => (held ? Effect.void : decided.open));
   const bus = yield* Effect.acquireRelease(
     PubSub.unbounded<ChangeEvent>(),
     (pubsub) => PubSub.shutdown(pubsub),
@@ -80,10 +84,24 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
       if (!stream) return Effect.fail(error);
       return streamOrQueue(Stream.fail(error), options);
     };
-    const answer = (payload?: object, options?: StreamOptions) =>
+    const answer = (
+      payload?: object,
+      options?: StreamOptions,
+    ): Effect.Effect<unknown, unknown> =>
       Effect.andThen(
         decided.await,
-        Effect.suspend(() => call(payload, options) as Effect.Effect<unknown>),
+        Effect.suspend(() => {
+          if (held) return answer(payload, options);
+          const asked = call(payload, options) as Effect.Effect<unknown>;
+          const begun = restarts;
+          return stream
+            ? asked
+            : Effect.catchCause(asked, (cause) =>
+                restarts === begun
+                  ? Effect.failCause(cause)
+                  : answer(payload, options),
+              );
+        }),
       );
     client[tag] = stream
       ? (payload?: object, options?: StreamOptions) =>
@@ -118,7 +136,7 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
       error = next;
       return Effect.andThen(
         publish({ _tag: "state", state: "degraded", error: next }),
-        decided.open,
+        open,
       );
     });
 
@@ -133,7 +151,7 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
         current === next ? absent(stopped) : Effect.void,
       );
       current = next;
-      yield* decided.open;
+      yield* open;
       yield* Stream.runForEach(next.Changes(), (event) =>
         Effect.gen(function* () {
           yield* publish(event);
@@ -155,6 +173,22 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
     client: client as unknown as ZoteroReadsClient,
     attach,
     absent,
+    restart: (effect) =>
+      Effect.andThen(
+        Effect.sync(() => {
+          restarts++;
+          held = true;
+          decided.closeUnsafe();
+        }),
+        effect,
+      ).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            held = false;
+            return decided.open;
+          }),
+        ),
+      ),
   } satisfies ReadsFacade;
 });
 

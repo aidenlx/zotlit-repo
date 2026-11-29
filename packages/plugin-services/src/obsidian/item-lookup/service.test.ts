@@ -1,4 +1,3 @@
-import type { ResourcePackHostPorts } from "#obsidian/managed-binary/pack-platform.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import {
@@ -8,35 +7,34 @@ import {
   Exit,
   Fiber,
   Layer,
-  Logger,
   Queue,
-  References,
+  Ref,
   Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
-import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect } from "vitest";
 
 import { USER_LIBRARY_ID } from "@zotlit/db";
-import {
-  layerSignalling,
-  testNotifier,
-} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { PACK_COMPAT } from "@zotlit/resource-pack/format.ts";
-import type { ReadRange } from "@zotlit/resource-pack/reader.ts";
+import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import {
   inProcessClient,
   memoryOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { AvailableLibrary } from "@zotlit/zotero-reads/contract/library-scope.ts";
-import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
+import type {
+  ChangeEvent,
+  ZoteroReadsClient,
+} from "@zotlit/zotero-reads/contract/rpc.ts";
+import {
+  SearchIndexBuilding,
+  SearchIndexIncomplete,
+} from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 import type { HandlersOptions } from "@zotlit/zotero-reads/worker/handlers.ts";
 
@@ -45,255 +43,239 @@ import {
   layerTestItemLookup,
   scopeState,
 } from "./__fixtures__.ts";
+import {
+  layerSearchComponentInEngine,
+  SEARCH_INDEX_ROW,
+  SearchComponent,
+} from "./search-component.ts";
 import type { SearchHit } from "./service.ts";
 import { ItemLookup } from "./service.ts";
 
-import {
-  layerDeviceSegmenter,
-  segmenterHandlers,
-} from "#obsidian/chinese-segmenter/__fixtures__.ts";
-import { ChineseSegmenter } from "#obsidian/chinese-segmenter/service.ts";
-import { packDevice, packFile } from "#obsidian/managed-binary/__fixtures__.ts";
-
-const withIndexBuilds = <A, E, R>(
-  body: (built: Effect.Effect<void>) => Effect.Effect<A, E, R>,
-) =>
-  Effect.gen(function* () {
-    const builds = yield* Queue.unbounded<void>();
-    const logger = Logger.make(({ message }) => {
-      const parts = Array.isArray(message) ? message : [message];
-      if (parts.includes("Item index built"))
-        Queue.offerUnsafe(builds, undefined);
-    });
-    return yield* body(Queue.take(builds)).pipe(
-      Effect.provide(Logger.layer([logger], { mergeWithExisting: true })),
-      Effect.provideService(References.MinimumLogLevel, "All"),
-    );
-  });
-
 const keys = (hits: readonly SearchHit[]) => hits.map((hit) => hit.item.key);
 
-const JIEBA = new Uint8Array(
-  await readFile(
-    join(
-      dirname(createRequire(import.meta.url).resolve("jieba-wasm/web")),
-      "jieba_rs_wasm_bg.wasm",
-    ),
-  ),
-);
-
-const CHINESE_TITLE = "长江流域的城市化研究";
-
 describe("ItemLookup", () => {
-  it.effect("signals each build of the item index in the worker", () =>
-    withIndexBuilds((built) =>
+  it.effect(
+    "answers no rows and names the Resource Pack once while the online library has no search component, asks a dialog session once, and searches once it has one",
+    () =>
       Effect.gen(function* () {
         const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const { lookup } = yield* lookupOver(reads);
-        const first = yield* Effect.forkChild(built, {
-          startImmediately: true,
+        const notifier = testNotifier();
+        const missing = yield* Ref.make<PackBinaryStatus | null>({
+          kind: "pack-absent",
         });
-        expect(first.pollUnsafe()).toBeUndefined();
-        yield* lookup.search("Alpha");
-        yield* Fiber.join(first);
-      }),
-    ),
-  );
-
-  it.effect(
-    "states the Chinese Segmenter that the worker runs when the worker cannot read the pack",
-    () =>
-      Effect.gen(function* () {
-        const device = packDevice(
-          yield* Effect.promise(() => packFile({ "chinese-segmenter": JIEBA })),
-        );
-        const reads = yield* readsOver(
-          () => seed(perLibraryRows(), CHINESE_TITLE),
-          {
-            chineseSegmenter: {
-              ...(yield* device.locate)!,
-              entry: "chinese-segmenter",
+        const asked = yield* Ref.make(0);
+        const context = yield* Layer.build(
+          layerTestItemLookup(
+            layerZoteroReads(reads.client),
+            layerLibraryScopeOf(
+              yield* SubscriptionRef.make(
+                scopeState([library(USER_LIBRARY_ID)]),
+              ),
+            ),
+            {
+              notifier: notifier.layer,
+              component: Layer.succeed(
+                SearchComponent,
+                SearchComponent.of({
+                  missing: Effect.andThen(
+                    Ref.update(asked, (n) => n + 1),
+                    Ref.get(missing),
+                  ),
+                  indexRow: SEARCH_INDEX_ROW,
+                }),
+              ),
             },
-            readSegmenter: () =>
-              Effect.fail({
-                kind: "pack-unreadable",
-                detail: "The worker's request for the pack file failed",
-              } as const),
-          },
-        );
-        const { lookup, segmenter } = yield* lookupOver(
-          reads,
-          [library(USER_LIBRARY_ID)],
-          device,
-        );
-
-        expect(keys(yield* lookup.search("长江流域"))).toEqual(["LIBRARY2"]);
-        expect(keys(yield* lookup.search("流域"))).toEqual([]);
-        expect(yield* segmenter!.check).toEqual({ kind: "pack-damaged" });
-      }),
-  );
-
-  it.effect(
-    "stops the binary in the worker at a status read that finds the pack gone, with no report from Obsidian",
-    () =>
-      withIndexBuilds((built) =>
-        Effect.gen(function* () {
-          const device = packDevice(
-            yield* Effect.promise(() =>
-              packFile({ "chinese-segmenter": JIEBA }),
-            ),
-          );
-          const reads = yield* readsOver(
-            () => seed(perLibraryRows(), CHINESE_TITLE),
-            segmenterHandlers(device),
-          );
-          const { lookup, segmenter } = yield* lookupOver(
-            reads,
-            [library(USER_LIBRARY_ID)],
-            device,
-          );
-          expect(yield* segmenter!.check).toEqual({
-            kind: "ready",
-            version: "1.0.0",
-          });
-          expect(keys(yield* lookup.search("长江流域"))).toEqual(["LIBRARY2"]);
-          while (keys(yield* lookup.search("流域")).length === 0) yield* built;
-
-          device.install(null);
-
-          expect(yield* segmenter!.check).toEqual({ kind: "pack-absent" });
-          while (keys(yield* lookup.search("流域")).length > 0) yield* built;
-        }),
-      ),
-  );
-
-  it.effect(
-    "names the Resource Pack once when a search of Chinese text finds no pack",
-    () =>
-      Effect.gen(function* () {
-        const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const { lookup, notices, notice } = yield* lookupOver(
-          reads,
-          [library(USER_LIBRARY_ID)],
-          packDevice(null),
-        );
-
-        yield* lookup.search("Alpha");
-        expect(notices()).toEqual([]);
-        yield* lookup.search("长江");
-        yield* lookup.search("流域");
-
-        yield* notice;
-        expect(notices()).toEqual([
-          `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_absent()}`,
-        ]);
-      }),
-  );
-
-  it.effect(
-    "reads the installed pack at the first search of Chinese text, and names the plugin to update when the pack is too new",
-    () =>
-      Effect.gen(function* () {
-        const device = packDevice(
-          yield* Effect.promise(() =>
-            packFile(
-              { "chinese-segmenter": new Uint8Array([0]) },
-              PACK_COMPAT + 1,
-            ),
           ),
         );
-        const reads = yield* readsOver(
-          () => seed(perLibraryRows()),
-          segmenterHandlers(device),
-        );
-        const { lookup, notices, notice } = yield* lookupOver(
-          reads,
-          [library(USER_LIBRARY_ID)],
-          device,
-        );
+        const lookup = Context.get(context, ItemLookup);
 
-        yield* lookup.search("长江");
-
-        yield* notice;
-        expect(notices()).toEqual([
-          `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_plugin_outdated()}`,
+        expect(yield* lookup.search("Alpha")).toEqual([]);
+        expect(yield* lookup.search("Beta")).toEqual([]);
+        expect(
+          notifier.notices.map(({ messages }) => noticeText(messages[0]!)),
+        ).toEqual([
+          `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_absent()}`,
         ]);
+
+        const dialog = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* lookup.openSession;
+            const before = yield* Ref.get(asked);
+            for (const query of ["", "A", "Al", "Alp", "Alph"])
+              expect(yield* session.search(query)).toEqual([]);
+            const shown = yield* session.missingComponent;
+            return { shown, asked: (yield* Ref.get(asked)) - before };
+          }),
+        );
+        expect(dialog.shown).toMatchObject({ status: { kind: "pack-absent" } });
+        expect(dialog.asked).toBe(2);
+
+        yield* Ref.set(missing, null);
+        expect((yield* lookup.search("Alpha")).length).toBeGreaterThan(0);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* lookup.openSession;
+            expect((yield* session.search("Alpha")).length).toBeGreaterThan(0);
+            expect(yield* session.missingComponent).toBeNull();
+          }),
+        );
       }),
   );
 
-  for (const [name, searches] of [
-    [
-      "one-shot searches started together",
-      (lookup: ItemLookup["Service"]) =>
-        Effect.forEach(
-          ["长", "长江", "长江流"],
-          (query) => lookup.search(query),
-          {
-            concurrency: "unbounded",
-          },
-        ),
-    ],
-    [
-      "the keystrokes of one Search Session, each a turn after the one before",
-      (lookup: ItemLookup["Service"]) =>
-        Effect.gen(function* () {
-          const session = yield* lookup.openSession;
-          const typed = yield* Effect.forEach(
-            ["长", "长江", "长江流"],
-            (query) =>
-              Effect.forkChild(session.search(query), {
-                startImmediately: true,
-              }),
-          );
-          yield* Fiber.joinAll(typed);
-        }).pipe(Effect.scoped),
-    ],
-  ] as const) {
-    it.effect(
-      `asks the worker for one read of the installed pack for ${name} while the Segmenter's status is unknown`,
-      () =>
-        Effect.gen(function* () {
-          const installed = packDevice(
-            yield* Effect.promise(() =>
-              packFile({ "chinese-segmenter": JIEBA }),
-            ),
-          );
-          const held = Promise.withResolvers<void>();
-          let packReads = 0;
-          const device = {
-            ...installed,
-            open: (url: string): ReadRange => {
-              const range = installed.open(url);
-              return async (offset, length) => {
-                if (offset === 0) packReads += 1;
-                await held.promise;
-                return range(offset, length);
-              };
-            },
+  it.effect(
+    "keeps the progress of the local search index for the index, so every session states it until the index says it is ready, then answers its hits",
+    () =>
+      Effect.gen(function* () {
+        const reads = yield* readsOver(() => seed(perLibraryRows()));
+        const building = yield* Ref.make(true);
+        const indexEvents = yield* Queue.unbounded<ChangeEvent>();
+        const client = Effect.map(reads.client, (inner): ZoteroReadsClient => {
+          const searchItems = inner.SearchItems as (
+            payload: SearchPayload,
+            options?: object,
+          ) => Effect.Effect<unknown, unknown>;
+          const answer = (
+            payload: SearchPayload,
+            options?: object,
+          ): Effect.Effect<unknown, unknown> =>
+            Effect.flatMap(Ref.get(building), (busy) =>
+              busy
+                ? Effect.fail(new SearchIndexBuilding({ done: 3, total: 7 }))
+                : searchItems(payload, options),
+            );
+          const changes = () =>
+            Stream.merge(inner.Changes(), Stream.fromQueue(indexEvents));
+          return {
+            ...inner,
+            SearchItems: answer as unknown as ZoteroReadsClient["SearchItems"],
+            Changes: changes as unknown as ZoteroReadsClient["Changes"],
           };
-          const reads = yield* readsOver(
-            () => seed(perLibraryRows()),
-            segmenterHandlers(device),
-          );
-          const { lookup, segmenter } = yield* lookupOver(
-            reads,
-            [library(USER_LIBRARY_ID)],
-            device,
-          );
-
-          yield* searches(lookup);
-          held.resolve();
-
-          yield* Stream.runHead(
-            Stream.filter(
-              segmenter!.changes,
-              (status) => status.kind === "ready",
+        });
+        const { lookup } = yield* lookupOver({ ...reads, client });
+        const shownBy = (
+          session: Effect.Success<typeof lookup.openSession>,
+          expected: unknown,
+        ) =>
+          Effect.andThen(
+            Stream.runHead(
+              Stream.filter(
+                lookup.indexChanges,
+                (notice) => JSON.stringify(notice) === JSON.stringify(expected),
+              ),
             ),
+            session.missingComponent,
           );
-          expect(packReads).toBe(1);
-        }),
-    );
-  }
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* lookup.openSession;
+            const second = yield* lookup.openSession;
+            expect(yield* first.search("Alpha")).toEqual([]);
+            expect(yield* first.missingComponent).toEqual({
+              done: 3,
+              total: 7,
+            });
+            expect(yield* second.missingComponent).toEqual({
+              done: 3,
+              total: 7,
+            });
+            yield* Queue.offer(indexEvents, {
+              _tag: "search-index",
+              building: { done: 5, total: 7 },
+            });
+            expect(yield* shownBy(second, { done: 5, total: 7 })).toEqual({
+              done: 5,
+              total: 7,
+            });
+            yield* Ref.set(building, false);
+            yield* Queue.offer(indexEvents, {
+              _tag: "search-index",
+              building: null,
+            });
+            expect(yield* shownBy(first, null)).toBeNull();
+            expect(yield* second.missingComponent).toBeNull();
+            expect((yield* first.search("Alpha")).length).toBeGreaterThan(0);
+          }),
+        );
+      }),
+  );
+
+  it.effect(
+    "states in every session that the search index is not complete while the Worker says so, names the Search index row, and answers hits once a search succeeds",
+    () =>
+      Effect.gen(function* () {
+        const reads = yield* readsOver(() => seed(perLibraryRows()));
+        const incomplete = yield* Ref.make(true);
+        const client = Effect.map(reads.client, (inner): ZoteroReadsClient => {
+          const searchItems = inner.SearchItems as (
+            payload: SearchPayload,
+            options?: object,
+          ) => Effect.Effect<unknown, unknown>;
+          const answer = (
+            payload: SearchPayload,
+            options?: object,
+          ): Effect.Effect<unknown, unknown> =>
+            Effect.flatMap(Ref.get(incomplete), (failing) =>
+              failing
+                ? Effect.fail(
+                    new SearchIndexIncomplete({
+                      message:
+                        "The search index is not complete: disk I/O error",
+                    }),
+                  )
+                : searchItems(payload, options),
+            );
+          return {
+            ...inner,
+            SearchItems: answer as unknown as ZoteroReadsClient["SearchItems"],
+          };
+        });
+        const shownOn = (component: Layer.Layer<SearchComponent>) =>
+          Effect.gen(function* () {
+            const context = yield* Layer.build(
+              layerTestItemLookup(
+                layerZoteroReads(client),
+                layerLibraryScopeOf(
+                  yield* SubscriptionRef.make(
+                    scopeState([library(USER_LIBRARY_ID)]),
+                  ),
+                ),
+                { component },
+              ),
+            );
+            const lookup = Context.get(context, ItemLookup);
+            return yield* Effect.scoped(
+              Effect.gen(function* () {
+                const first = yield* lookup.openSession;
+                expect(yield* first.search("Alpha")).toEqual([]);
+                const second = yield* lookup.openSession;
+                return {
+                  first: yield* first.missingComponent,
+                  second: yield* second.missingComponent,
+                };
+              }),
+            );
+          });
+
+        const shown = yield* shownOn(layerSearchComponentInEngine);
+        expect(shown.first).toMatchObject({
+          incomplete: "The search index is not complete: disk I/O error",
+          open: expect.any(Function),
+        });
+        expect(shown.second).toMatchObject({
+          incomplete: "The search index is not complete: disk I/O error",
+        });
+
+        yield* Ref.set(incomplete, false);
+        const { lookup } = yield* lookupOver({ ...reads, client });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const session = yield* lookup.openSession;
+            expect((yield* session.search("Alpha")).length).toBeGreaterThan(0);
+            expect(yield* session.missingComponent).toBeNull();
+          }),
+        );
+      }),
+  );
 
   it.effect("answers through SearchItems with the Library Scope's ids", () =>
     Effect.gen(function* () {
@@ -720,29 +702,21 @@ describe("ItemLookup", () => {
 const lookupOver = Effect.fnUntraced(function* (
   reads: ObservedReads,
   libraries: readonly AvailableLibrary[] | null = [library(USER_LIBRARY_ID)],
-  pack?: ResourcePackHostPorts,
 ) {
   const state = yield* SubscriptionRef.make(scopeState(libraries));
   const notifier = testNotifier();
-  const shown = yield* Queue.unbounded<void>();
   const zoteroReads = Layer.succeedContext(
     yield* Layer.build(layerZoteroReads(reads.client)),
   );
-  const segmenter = pack
-    ? yield* Layer.build(layerDeviceSegmenter(pack, zoteroReads))
-    : undefined;
   const context = yield* Layer.build(
     layerTestItemLookup(zoteroReads, layerLibraryScopeOf(state), {
-      notifier: layerSignalling(notifier.service, shown),
-      ...(segmenter ? { segmenter: Layer.succeedContext(segmenter) } : {}),
+      notifier: notifier.layer,
     }),
   );
   return {
     notices: () =>
       notifier.notices.map(({ messages }) => noticeText(messages[0]!)),
-    notice: Queue.take(shown),
     lookup: Context.get(context, ItemLookup),
-    segmenter: segmenter && Context.get(segmenter, ChineseSegmenter),
     setLibraries: (next: readonly AvailableLibrary[]) =>
       Effect.gen(function* () {
         yield* SubscriptionRef.set(state, scopeState(next));

@@ -293,6 +293,7 @@ export function makeWorkbenchHost<Unread = never>(
           (session) => ({
             search: (query: string, opts?: SearchOptions) =>
               Effect.promise(() => session.search(query, opts)),
+            missingComponent: Effect.sync(() => session.missingComponent()),
           }),
         ),
       }),

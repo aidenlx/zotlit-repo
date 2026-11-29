@@ -61,6 +61,7 @@ function viewDeps(): ExplorerViewDeps {
       search: async () => [],
       openSession: () => ({
         search: async () => [],
+        missingComponent: () => null,
         close: () => {},
         [Symbol.dispose]() {},
       }),

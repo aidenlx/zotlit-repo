@@ -628,18 +628,25 @@ ZotLit 仅将此授权保存在本设备上该仓库的 Obsidian 密钥链（Key
 
 ### 搜索 [#search]
 
-| 标签                                                   | 键名               | 控件                                               | 默认值 | 存储                               |
-| ------------------------------------------------------ | ------------------ | -------------------------------------------------- | ------ | ---------------------------------- |
-| <UiLabel name={m.settings_chinese_segmenter_name()} /> | （托管二进制文件） | <UiLabel name={m.settings_resource_pack_open()} /> | 未安装 | 仓库中的 ZotLit Resource Pack 插件 |
+| 标签                                                  | 键名               | 控件                                               | 默认值 | 存储                               |
+| ----------------------------------------------------- | ------------------ | -------------------------------------------------- | ------ | ---------------------------------- |
+| <UiLabel name={m.settings_search_index_name()} />     | （仅限本设备）     | 状态行                                             | 未建立 | 此设备                             |
+| <UiLabel name={m.settings_search_tokenizer_name()} /> | （托管二进制文件） | <UiLabel name={m.settings_resource_pack_open()} /> | 未安装 | 仓库中的 ZotLit Resource Pack 插件 |
 
-#### 中文分词搜索 [#chinese-segmenter]
+#### 搜索索引 [#search-index]
 
-<UiLabel name={m.settings_chinese_segmenter_name()} />
-是一个负责将中文标题切分为词语的托管二进制文件，由 ZotLit Resource Pack
-插件提供：在 Obsidian
-的第三方插件中安装该插件即可，无需启用。在安装它之前，搜索会使用内置规则切分中文标题，可能会遗漏某些词语。安装后，文库视图、引文建议器和快速切换器能够更准确地找到标题中间包含搜索词的文献。
+<UiLabel name={m.settings_search_index_name()} />
+显示此设备上搜索索引的状态。ZotLit 借助 ZotLit Resource Pack 建立索引，用于
+Zotero 在线文库和 Zotero 数据库文件。在桌面端，当
+<UiLabel name={m.settings_search_tokenizer_name()} />
+一行显示的不是已就绪状态时，此行显示相同的状态。参见[搜索需要资源包](#resource-pack-search)。
 
-该行显示资源包的当前状态。安装步骤和各种状态参见 [ZotLit Resource Pack](#resource-pack)。
+#### 搜索组件 [#search-component]
+
+<UiLabel name={m.settings_search_tokenizer_name()} />
+是桌面端使用的托管二进制文件。它在每台电脑上以相同方式把作者名、标题和引用键切分为搜索词。桌面端搜索需要它，包括搜索
+Zotero 在线文库和 Zotero
+数据库文件。参见[搜索需要资源包](#resource-pack-search)。
 
 ## 附件 [#attachments]
 
@@ -862,7 +869,7 @@ PDF](/docs/how-to/read-pdfs-in-zotlit-reader#open-all-pdfs)。
 
 ## ZotLit Resource Pack [#resource-pack]
 
-ZotLit Resource Pack 是一个独立的插件。它提供 <UiLabel name={m.settings_citation_engine_name()} /> 和 <UiLabel name={m.settings_chinese_segmenter_name()} />，没有自己的设置标签页。ZotLit 直接从该插件的文件中读取这两个组件，因此插件无需启用即可使用。
+ZotLit Resource Pack 是一个独立的插件。它提供 <UiLabel name={m.settings_citation_engine_name()} />，以及桌面端使用的 <UiLabel name={m.settings_search_tokenizer_name()} />，没有自己的设置标签页。ZotLit 直接从该插件的文件中读取这些组件，因此插件无需启用即可使用。
 
 安装步骤：
 
@@ -872,8 +879,8 @@ ZotLit Resource Pack 是一个独立的插件。它提供 <UiLabel name={m.setti
 
 Obsidian 会将 ZotLit Resource Pack 与其他插件一同更新。在 Obsidian 运行期间安装、更新或卸载资源包，ZotLit 都能识别，无需重启。
 
-<UiLabel name={m.settings_citation_engine_name()} /> 一行和
-<UiLabel name={m.settings_chinese_segmenter_name()} /> 一行各显示以下状态之一：
+<UiLabel name={m.settings_citation_engine_name()} /> 和
+<UiLabel name={m.settings_search_tokenizer_name()} /> 两行各显示以下状态之一：
 
 | 行内文字                                                                       | 含义                                                                      | 处理方法                                                                                           |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -885,6 +892,28 @@ Obsidian 会将 ZotLit Resource Pack 与其他插件一同更新。在 Obsidian 
 | <UiLabel name={m.settings_resource_pack_status_failed({ detail: "…" })} />     | 资源包本身正确，但组件未能启动。冒号后的文字是原因。                      | 重启 Obsidian。如果该行仍显示相同文字，请附上[调试日志](/docs/how-to/collect-debug-logs)进行反馈。 |
 
 除第一种状态外，该行还会说明缺少该组件时 ZotLit 的行为。<UiLabel name={m.settings_resource_pack_open()} /> 会在 Obsidian 的第三方插件浏览器中打开需要安装或更新的插件页面。
+
+### 搜索需要资源包 [#resource-pack-search]
+
+在桌面端，搜索 Zotero 在线文库和 Zotero 数据库文件都需要 ZotLit Resource Pack。未安装时，引文建议器、<Command name={m.command_insert_citation_name()} />、<Command name={m.command_open_lit_note_name()} /> 和文库视图的搜索都会在结果位置显示一句话：
+
+> <UiLabel name={m.item_search_component_missing()} />
+
+选择 <UiLabel name={m.settings_resource_pack_open()} />，在 Obsidian 的第三方插件中打开资源包并安装。安装后的下一次搜索即可找到文献，无需重启。安装时已经打开的引文建议器或对话框会一直显示这句话，直到你关闭它。
+
+如果资源包与当前版本的 ZotLit 不匹配，结果位置会显示上表中的行内文字，说明需要更新哪个插件。如果资源包已安装但搜索组件未能启动，这句话会是 <UiLabel name={m.item_search_component_failed()} /> 选择 <UiLabel name={m.item_search_component_open_settings()} /> 即可打开 <UiLabel name={m.settings_search_tokenizer_name()} /> 一行，查看原因。
+
+对于 <UiLabel name={m.settings_library_source_file()} />，ZotLit 会为每个仓库保存一份 Zotero 数据库文件的搜索索引，使搜索结果与在线文库相同。ZotLit 首次在仓库中启动时开始建立索引。Zotero 中有变化后，ZotLit 只更新有变化的条目。变化较大时（例如导入大量条目），更新期间搜索照常显示结果，但在更新结束前，结果可能缺少部分变化。ZotLit 更新后若改变了搜索读取条目的方式，或你选择了另一个 Zotero 数据目录，ZotLit 会重新建立索引。恢复 Zotero 备份后，ZotLit 通常会重新检查每个条目。使用 Zotero 9 时，删除 Zotero 中最后修改的任何内容（条目、笔记、附件，或清空回收站时其中的内容）后，ZotLit 也会重新检查每个条目。建立或检查期间，上述位置会以下面这行代替结果，并显示已完成的条目数：
+
+> <UiLabel name={m.item_search_index_building({ done: 120, total: 7000 })} />
+
+这行文字会随建立进度更新。建立完成后，结果会自动显示，无需再次输入。
+
+如果 ZotLit 未能写入搜索索引的一部分，上述位置会以下面这句话代替结果：
+
+> <UiLabel name={m.item_search_index_incomplete_row()} />
+
+对于在线文库，下次同步带来更改后，ZotLit 会再次写入缺少的条目。对于 Zotero 数据库文件，Zotero 中下次有变化后，ZotLit 会再次尝试。Obsidian 再次启动时，ZotLit 也会再次尝试。成功后搜索会显示结果。选择 <UiLabel name={m.item_search_component_open_settings()} /> 即可打开 <UiLabel name={m.settings_search_index_name()} /> 一行，查看原因。
 
 ## 设置项位置变动 [#moved]
 

@@ -49,6 +49,10 @@ import type {
   SearchOptions,
 } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
+import type {
+  IndexBuilding,
+  SearchNotice,
+} from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { resolvedLibraryScopeAtom } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
 import { LibraryScope as LibraryScopeService } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { notedItemKeysAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
@@ -608,7 +612,8 @@ async function pluginData(
   };
   const uses = { current: {} as Ledger };
   const usesChanged = testEvent<Ledger>();
-  const searchRun = { search };
+  const searchRun = { search, missing: null as SearchNotice | null };
+  const searchIndex = testEvent<IndexBuilding | null>();
   const welcomeHost = cleanup.use(
     await makeLibraryHost({
       services: Layer.mergeAll(
@@ -633,10 +638,14 @@ async function pluginData(
           ),
         }),
         Layer.mock(ItemLookup, {
-          search: (words, options) =>
-            Effect.promise((signal) =>
-              searchRun.search(words, options, signal),
-            ),
+          openSession: Effect.succeed({
+            search: (words: string, options?: SearchOptions) =>
+              Effect.promise((signal) =>
+                searchRun.search(words, options, signal),
+              ),
+            missingComponent: Effect.sync(() => searchRun.missing),
+          }),
+          indexChanges: searchIndex.stream,
         }),
         Layer.mock(QueryService, {
           run: (request) => Effect.promise((signal) => run(request, signal)),
@@ -855,6 +864,7 @@ async function pluginData(
       );
     },
     searchRun,
+    searchIndex,
   };
 }
 
@@ -2524,6 +2534,94 @@ it("says how to recover from a search that finds nothing, offering to search all
   });
   expect(searchBox(view).value).toBe("");
   expect(shown(view)).toHaveLength(5);
+});
+
+it("says that online library search needs the search component where the search results would be, and opens the pack", async () => {
+  const open = vi.fn();
+  const { deps, searchRun } = await pluginData(ON_MY_LIBRARY);
+  searchRun.missing = { status: { kind: "pack-absent" }, open };
+  const view = await openTab(deps);
+  await type(view, "Engelbart");
+  const empty = () =>
+    view.contentEl.querySelector<HTMLElement>("[data-query-empty]");
+
+  expect(shown(view)).toEqual([]);
+  expect(empty()?.textContent).toBe(
+    `${m.item_search_component_missing()}${m.settings_resource_pack_open()}`,
+  );
+  await act(() => {
+    empty()!.querySelector<HTMLElement>("[data-library-empty-action]")!.click();
+  });
+  expect(open).toHaveBeenCalledOnce();
+});
+
+it("says that the search index is not complete where the search results would be, and opens the Search index row", async () => {
+  const open = vi.fn();
+  const { deps, searchRun } = await pluginData(ON_MY_LIBRARY);
+  searchRun.search = () => Promise.resolve([]);
+  searchRun.missing = { incomplete: "disk I/O error", open };
+  const view = await openTab(deps);
+  await type(view, "Engelbart");
+  const empty = () =>
+    view.contentEl.querySelector<HTMLElement>("[data-query-empty]");
+
+  expect(shown(view)).toEqual([]);
+  expect(empty()?.textContent).toBe(
+    `${m.item_search_index_incomplete_row()}${m.item_search_component_open_settings()}`,
+  );
+  await act(() => {
+    empty()!.querySelector<HTMLElement>("[data-library-empty-action]")!.click();
+  });
+  expect(open).toHaveBeenCalledOnce();
+});
+
+it("states the progress of the local search index where the search results would be, and shows the results when the build ends with no keystroke", async () => {
+  const { deps, searchRun, searchIndex } = await pluginData(ON_MY_LIBRARY);
+  const search = searchRun.search;
+  searchRun.search = () => Promise.resolve([]);
+  searchRun.missing = { done: 3, total: 7 };
+  const view = await openTab(deps);
+  await type(view, "figures");
+  const empty = () =>
+    view.contentEl.querySelector<HTMLElement>("[data-query-empty]");
+
+  expect(shown(view)).toEqual([]);
+  expect(
+    empty()?.querySelector("[data-search-index='building']")?.textContent,
+  ).toBe(m.item_search_index_building({ done: 3, total: 7 }));
+
+  await act(() => searchIndex.emit({ done: 3, total: 7 }));
+  const answered = Promise.withResolvers<void>();
+  searchRun.search = async (...args: Parameters<typeof search>) => {
+    const hits = await search(...args);
+    answered.resolve();
+    return hits;
+  };
+  searchRun.missing = null;
+  await act(() => searchIndex.emit(null));
+  await act(() => answered.promise);
+  expect(shown(view)).toEqual(["DDDDDDDD", "CCCCCCCC", "AAAAAAAA"]);
+});
+
+it("says where to read why search could not start when the installed search component did not start, and opens that row", async () => {
+  const open = vi.fn();
+  const { deps, searchRun } = await pluginData(ON_MY_LIBRARY);
+  searchRun.missing = {
+    status: { kind: "failed", detail: "library load disallowed" },
+    open,
+  };
+  const view = await openTab(deps);
+  await type(view, "Engelbart");
+  const empty = () =>
+    view.contentEl.querySelector<HTMLElement>("[data-query-empty]");
+
+  expect(empty()?.textContent).toBe(
+    `${m.item_search_component_failed()}${m.item_search_component_open_settings()}`,
+  );
+  await act(() => {
+    empty()!.querySelector<HTMLElement>("[data-library-empty-action]")!.click();
+  });
+  expect(open).toHaveBeenCalledOnce();
 });
 
 it("says the facets left nothing to list where no paper passes them", async () => {

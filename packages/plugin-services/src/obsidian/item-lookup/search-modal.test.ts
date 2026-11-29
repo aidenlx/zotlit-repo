@@ -5,8 +5,10 @@ import { SuggestModal } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { SearchSession } from "./handle.ts";
+import type { SearchSession, SearchSessionOptions } from "./handle.ts";
+import type { SearchNotice } from "./search-component.ts";
 import type { ItemSearchDeps } from "./search-modal.ts";
 import { ItemSearchModal, pickItem } from "./search-modal.ts";
 import type { SearchHit } from "./service.ts";
@@ -35,9 +37,11 @@ class TestModal extends ItemSearchModal {
   }
 }
 
-function searches() {
+function searches(missing: SearchNotice | null = null) {
   const answers = new Map<string, PromiseWithResolvers<SearchHit[]>>();
+  const opened: SearchSessionOptions[] = [];
   const session: SearchSession = {
+    missingComponent: () => missing,
     search: (query) => {
       const answer = Promise.withResolvers<SearchHit[]>();
       answers.set(query, answer);
@@ -48,7 +52,12 @@ function searches() {
   };
   const deps: ItemSearchDeps = {
     app: stubService<App>("App", {}),
-    lookup: { openSession: () => session },
+    lookup: {
+      openSession: (options) => {
+        if (options) opened.push(options);
+        return session;
+      },
+    },
     settings: stubService<Pick<PluginSettings["Service"], "current">>(
       "PluginSettings",
       {
@@ -57,7 +66,7 @@ function searches() {
     ),
     bridge: { runSync: Effect.runSync },
   };
-  return { answers, deps };
+  return { answers, deps, opened };
 }
 
 function driver(
@@ -97,6 +106,103 @@ function setup() {
 }
 
 describe("ItemSearchModal", () => {
+  const showMissing = (missing: SearchNotice) => {
+    const { deps, opened } = searches(missing);
+    const modal = new TestModal(deps);
+    const shown: { text: string; press?: () => void }[] = [];
+    const empty = {
+      setAttribute: () => undefined,
+      createDiv: ({ text }: { text: string }) => shown.push({ text }),
+      createEl: (_tag: string, { text }: { text: string }) => {
+        const row: { text: string; press?: () => void } = { text };
+        shown.push(row);
+        return {
+          addEventListener: (_type: string, press: () => void) => {
+            row.press = press;
+          },
+        };
+      },
+    };
+    Object.defineProperty(modal, "resultContainerEl", {
+      value: {
+        setAttribute: () => undefined,
+        removeAttribute: () => undefined,
+        replaceChildren: () => {
+          shown.length = 0;
+        },
+        createDiv: () => empty,
+      },
+    });
+    modal.onOpen();
+    modal.onNoSuggestion();
+    return Object.assign(shown, { modal, opened });
+  };
+
+  it("shows the progress where the rows would be while the index of the local database builds, and searches again when the index changes", () => {
+    const shown = showMissing({ done: 3, total: 7 });
+    const typed = vi.fn<(event: Event) => boolean>(() => true);
+    Object.defineProperty(shown.modal, "inputEl", {
+      value: { dispatchEvent: typed },
+    });
+
+    expect(shown.map(({ text }) => text)).toEqual([
+      m.item_search_index_building({ done: 3, total: 7 }),
+    ]);
+    shown.opened[0]?.onIndexChange?.();
+    expect(typed.mock.calls.map(([event]) => event.type)).toEqual(["input"]);
+  });
+
+  it("names the Search index row when the index is not complete, with the button that opens it", () => {
+    const open = vi.fn();
+    const shown = showMissing({ incomplete: "disk I/O error", open });
+
+    expect(shown.map(({ text }) => text)).toEqual([
+      m.item_search_index_incomplete_row(),
+      m.item_search_component_open_settings(),
+    ]);
+    shown[1]?.press?.();
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("shows where the rows would be that search needs the search component, with the button that opens the pack", () => {
+    const open = vi.fn();
+    const shown = showMissing({ status: { kind: "pack-absent" }, open });
+
+    expect(shown.map(({ text }) => text)).toEqual([
+      m.item_search_component_missing(),
+      m.settings_resource_pack_open(),
+    ]);
+    shown[1]?.press?.();
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("says that search could not start, with the button that opens its settings row, when the installed search component did not start", () => {
+    const open = vi.fn();
+    const shown = showMissing({
+      status: { kind: "failed", detail: "library load disallowed" },
+      open,
+    });
+
+    expect(shown.map(({ text }) => text)).toEqual([
+      m.item_search_component_failed(),
+      m.item_search_component_open_settings(),
+    ]);
+    shown[1]?.press?.();
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("names the plugin to update where the rows would be when the pack does not fit this ZotLit", () => {
+    const shown = showMissing({
+      status: { kind: "plugin-outdated" },
+      open: vi.fn(),
+    });
+
+    expect(shown.map(({ text }) => text)).toEqual([
+      m.settings_resource_pack_status_plugin_outdated(),
+      m.settings_resource_pack_open(),
+    ]);
+  });
+
   it("chooses a row at once when its answer is the typed query's", async () => {
     const { modal, type, answer } = setup();
     type("ten simple");

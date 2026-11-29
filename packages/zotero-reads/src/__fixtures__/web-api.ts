@@ -18,6 +18,8 @@ import {
 } from "@zotlit/web-library/fake-zotero-api/scenario";
 
 import type { DbUnavailable, WebApiReadsConfig } from "#contract/rpc.ts";
+import type { SearchTokenizerFile } from "#desktop/replica-driver-node.ts";
+import { nodeReplicaDriver } from "#desktop/replica-driver-node.ts";
 import { wasmReplicaDriver } from "#worker/replica-driver-wasm.ts";
 import { layerWebApiSource } from "#worker/web-api-source.ts";
 import type { WebApiSourceOptions } from "#worker/web-api-source.ts";
@@ -25,6 +27,9 @@ import type { WebApiSourceOptions } from "#worker/web-api-source.ts";
 const require = createRequire(import.meta.url);
 const wasm = readFileSync(
   require.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm"),
+);
+const engineWasm = readFileSync(
+  require.resolve("@zotlit/search-tokenizer/libraries/sqlite-engine.wasm"),
 );
 
 export const FAKE_API_URL = "http://zotero-api.test";
@@ -83,8 +88,6 @@ export function webApiConfig(
     apiKey: Redacted.make(key),
     baseUrl: FAKE_API_URL,
     poolDirectory: "/zotlit/test",
-    locale: null,
-    chineseSegmenter: null,
     logLevel: null,
     consentedUserID: 42,
     ...patch,
@@ -93,6 +96,9 @@ export function webApiConfig(
 
 export const loadMemoryEngine = (): Promise<SqliteWasm> =>
   loadSqliteWasm({ wasm, storage: "memory" });
+
+export const loadSearchEngine = (): Promise<SqliteWasm> =>
+  loadSqliteWasm({ wasm: engineWasm, storage: "memory" });
 
 export interface CountedEngine {
   readonly engine: SqliteWasm;
@@ -132,6 +138,42 @@ export function memoryWebApiSource(
 ) {
   return layerWebApiSource({
     driver: Effect.map(engine, (loaded) => wasmReplicaDriver(loaded)),
+    fetch: seeded.fetch,
+    initial: webApiConfig(seeded.key, { consentedUserID: keyOwner(seeded) }),
+    ...options,
+  });
+}
+
+export function mobileWebApiSource(
+  seeded: SeededApi,
+  {
+    engine = Effect.promise(() => loadSearchEngine()),
+    ...options
+  }: Partial<WebApiSourceOptions> & {
+    readonly engine?: Effect.Effect<SqliteWasm, DbUnavailable>;
+  } = {},
+) {
+  return layerWebApiSource({
+    driver: Effect.map(engine, (loaded) => wasmReplicaDriver(loaded, 1)),
+    fetch: seeded.fetch,
+    initial: webApiConfig(seeded.key, { consentedUserID: keyOwner(seeded) }),
+    ...options,
+  });
+}
+
+export function nodeWebApiSource(
+  seeded: SeededApi,
+  {
+    directory,
+    searchTokenizer,
+    ...options
+  }: Partial<WebApiSourceOptions> & {
+    readonly directory: string;
+    readonly searchTokenizer: SearchTokenizerFile | null;
+  },
+) {
+  return layerWebApiSource({
+    driver: Effect.sync(() => nodeReplicaDriver(directory, searchTokenizer)),
     fetch: seeded.fetch,
     initial: webApiConfig(seeded.key, { consentedUserID: keyOwner(seeded) }),
     ...options,

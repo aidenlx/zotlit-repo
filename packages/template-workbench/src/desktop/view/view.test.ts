@@ -3548,6 +3548,7 @@ describe("Template Workbench Item choice", () => {
               ],
               openSession: () => ({
                 search: async () => [],
+                missingComponent: () => null,
                 close: () => {},
                 [Symbol.dispose]() {},
               }),
@@ -3587,6 +3588,100 @@ describe("Template Workbench Item choice", () => {
       }),
   );
   it.effect(
+    "lists the sentence that the search index is not complete in place of found papers, and opens the Search index row in place of a paper",
+    () =>
+      Effect.gen(function* () {
+        const open = vi.fn();
+        const { view } = setup({
+          runtime: testRuntime(),
+          itemLookup: stubService<TemplateWorkbenchDeps["itemLookup"]>(
+            "ItemLookup",
+            {
+              search: async () => [],
+              openSession: () => ({
+                search: async () => [],
+                missingComponent: () => ({
+                  incomplete: "disk I/O error",
+                  open,
+                }),
+                close: () => {},
+                [Symbol.dispose]() {},
+              }),
+            },
+          ),
+        });
+        const shown = yield* watchModal("open");
+        const chosen = yield* Effect.forkChild(view.chooseItem(), {
+          startImmediately: true,
+        });
+        yield* shown.next;
+        expect(shown).toHaveBeenCalledOnce();
+        const chooser = shown.mock.contexts[0] as SuggestModal<{
+          id: string;
+          label: string;
+        }>;
+        const rows = yield* Effect.promise(async () =>
+          chooser.getSuggestions("Engelbart"),
+        );
+        const notice = rows.find((row) => row.id === "search-notice");
+
+        expect(notice?.label).toBe(m.item_search_index_incomplete_row());
+        chooser.selectSuggestion(
+          notice!,
+          new KeyboardEvent("keydown", { key: "Enter" }),
+        );
+        expect(yield* Fiber.join(chosen)).toBe(false);
+        expect(open).toHaveBeenCalledOnce();
+      }),
+  );
+  it.effect(
+    "keeps the chooser open when the progress line of the search index is chosen",
+    () =>
+      Effect.gen(function* () {
+        const { view } = setup({
+          runtime: testRuntime(),
+          itemLookup: stubService<TemplateWorkbenchDeps["itemLookup"]>(
+            "ItemLookup",
+            {
+              search: async () => [],
+              openSession: () => ({
+                search: async () => [],
+                missingComponent: () => ({ done: 120, total: 7000 }),
+                close: () => {},
+                [Symbol.dispose]() {},
+              }),
+            },
+          ),
+        });
+        const shown = yield* watchModal("open");
+        using closed = vi.spyOn(SuggestModal.prototype, "close");
+        const chosen = yield* Effect.forkChild(view.chooseItem(), {
+          startImmediately: true,
+        });
+        yield* shown.next;
+        expect(shown).toHaveBeenCalledOnce();
+        const chooser = shown.mock.contexts[0] as SuggestModal<{
+          id: string;
+          label: string;
+        }>;
+        const rows = yield* Effect.promise(async () =>
+          chooser.getSuggestions("Engelbart"),
+        );
+        const progress = rows.find((row) => row.id === "search-notice");
+
+        expect(progress?.label).toBe(
+          m.item_search_index_building({ done: 120, total: 7000 }),
+        );
+        chooser.selectSuggestion(
+          progress!,
+          new KeyboardEvent("keydown", { key: "Enter" }),
+        );
+        expect(closed).not.toHaveBeenCalled();
+        chooser.close();
+        expect(yield* Fiber.join(chosen)).toBe(false);
+      }),
+  );
+  it.effect(
     "closes the Zotero search when the view closes while it is open",
     () =>
       Effect.gen(function* () {
@@ -3598,6 +3693,7 @@ describe("Template Workbench Item choice", () => {
               search: async () => [],
               openSession: () => ({
                 search: async () => [],
+                missingComponent: () => null,
                 close: () => {},
                 [Symbol.dispose]() {},
               }),

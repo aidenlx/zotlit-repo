@@ -1,0 +1,11 @@
+{
+  "extends": ["@zotlit/config/tsconfig", "@zotlit/config/tsconfig.node26"],
+  "compilerOptions": {
+    "isolatedDeclarations": false,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["./scripts/**/*.ts", "./oxlint.config.ts", "./vitest.config.ts"],
+  "exclude": ["./node_modules"]
+}

@@ -22,6 +22,12 @@ export function replicaPath(folder: string): string {
   return join(folder, REPLICA_FILE);
 }
 
+const SEARCH_FILE = "zotero-search.sqlite";
+
+export function localSearchPath(folder: string): string {
+  return join(folder, SEARCH_FILE);
+}
+
 const VaultRegistry = Schema.fromJsonString(
   Schema.Struct({
     vaults: Schema.Record(
@@ -166,7 +172,10 @@ const goneVaultFolder = Effect.fn("LibrarySource.goneVaultFolder")(function* ({
   const id = entry.name;
   if (!isVaultId(id) || id === root.thisVault || known.has(id)) return false;
   const inside = yield* entriesOf(replicaFolder(root.userData, id));
-  return typeIn(inside, REPLICA_FILE) === "File";
+  return (
+    typeIn(inside, REPLICA_FILE) === "File" ||
+    typeIn(inside, SEARCH_FILE) === "File"
+  );
 });
 
 const folderUse = (

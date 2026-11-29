@@ -16,7 +16,9 @@
     "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
+    "check:local-index": "node scripts/check-local-index.ts",
     "test": "vitest run",
+    "test:large-libraries": "ZOTLIT_TEST_LARGE_LIBRARIES=required vitest run src/worker/replica-driver-wasm.test.ts",
     "generate:machine-table": "node scripts/generate-machine-table.ts && oxfmt src/worker/web-api-machine.table.md"
   },
   "dependencies": {
@@ -45,8 +47,8 @@
     "@types/node-24": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
+    "@zotlit/search-tokenizer": "workspace:*",
     "ajv": "catalog:",
-    "jieba-wasm": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
     "typescript": "catalog:",

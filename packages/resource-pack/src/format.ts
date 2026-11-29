@@ -32,6 +32,12 @@ export type PackFailure =
     }
   | { readonly kind: "entry-missing"; readonly name: string }
   | {
+      readonly kind: "entry-older" | "entry-newer";
+      readonly name: string;
+      readonly version: string | undefined;
+      readonly accepted: string;
+    }
+  | {
       readonly kind: "entry-damaged";
       readonly name: string;
       readonly detail: string;

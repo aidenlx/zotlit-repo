@@ -23,6 +23,7 @@ async function pack(...entries: [name: string, bytes: Uint8Array][]) {
         name,
         bytes: new Uint8Array(bytes),
         sha256: sha256(bytes),
+        upstreamVersion: "1.0.0",
       })),
     }),
   );
@@ -49,7 +50,7 @@ describe("checkPack", () => {
       alpha: pin(ALPHA),
     });
     expect(report.failures).toEqual([
-      `Pack Entry "alpha" reads back as ${sha256(BETA)}, and its pin is ${sha256(ALPHA)}`,
+      'Pack Entry "alpha" does not read back as its pin: entry-damaged',
     ]);
   });
 
@@ -59,7 +60,7 @@ describe("checkPack", () => {
       beta: pin(BETA),
     });
     expect(report.failures).toEqual([
-      'Pack Entry "beta" does not read back: entry-missing',
+      'Pack Entry "beta" does not read back as its pin: entry-missing',
     ]);
   });
 
@@ -83,7 +84,7 @@ describe("checkPack", () => {
       { alpha: pin(ALPHA) },
     );
     expect(report.failures).toEqual([
-      'Pack Entry "alpha" does not read back: entry-damaged',
+      'Pack Entry "alpha" does not read back as its pin: entry-damaged',
     ]);
   });
 

@@ -4,9 +4,11 @@ import { DatabaseSync } from "node:sqlite";
 
 import { DbUnavailable } from "#contract/db-unavailable.ts";
 
+export type SnapshotCheck = "quick" | "full";
+
 export const SnapshotIntegrity = RpcGroup.make(
   Rpc.make("Check", {
-    payload: { path: Schema.String },
+    payload: { path: Schema.String, check: Schema.Literals(["quick", "full"]) },
     error: DbUnavailable,
   }),
 );
@@ -19,6 +21,7 @@ export function snapshotFailure(error: unknown): DbUnavailable {
 
 export const verifySnapshotInProcess = Effect.fnUntraced(function* (
   path: string,
+  check: SnapshotCheck,
 ): Effect.fn.Return<void, DbUnavailable> {
   const result = yield* Effect.try({
     try: () => {
@@ -26,7 +29,12 @@ export const verifySnapshotInProcess = Effect.fnUntraced(function* (
         readOnly: true,
         timeout: 1_000,
       });
-      return sqlite.prepare("PRAGMA integrity_check").get()?.integrity_check;
+      const row = sqlite
+        .prepare(
+          check === "quick" ? "PRAGMA quick_check" : "PRAGMA integrity_check",
+        )
+        .get();
+      return row && Object.values(row)[0];
     },
     catch: snapshotFailure,
   });

@@ -2,9 +2,6 @@ import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer, Stream } from "effect";
-import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
 import { afterEach, describe, vi } from "vitest";
 
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
@@ -12,47 +9,52 @@ import { renderRow } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { PACK_COMPAT } from "@zotlit/resource-pack/format.ts";
+import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
-import { packDevice, packFile } from "./__fixtures__.ts";
+import {
+  acceptedPins,
+  layerPackDevice,
+  packDevice,
+  packFile,
+} from "./__fixtures__.ts";
+import type { PackBinary, PackBinaryApi } from "./pack-binary.ts";
+import { layerPackBinary } from "./pack-binary.ts";
+import type { PackBinaryTag } from "./pack-row.ts";
+import { packBinaryDefinition } from "./pack-row.ts";
 
 import { button } from "#__fixtures__/managed-binary-rows.ts";
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
-import { layerDeviceSegmenter } from "#obsidian/chinese-segmenter/__fixtures__.ts";
-import { ChineseSegmenter } from "#obsidian/chinese-segmenter/service.ts";
-import { chineseSegmenterDefinition } from "#obsidian/chinese-segmenter/settings-row.ts";
+import { layerSearchComponentInEngine } from "#obsidian/item-lookup/search-component.ts";
+import { layerSearchIndex } from "#obsidian/search-index/service.ts";
+import { searchIndexDefinition } from "#obsidian/search-index/settings-row.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const JIEBA = new Uint8Array(
-  await readFile(
-    join(
-      dirname(createRequire(import.meta.url).resolve("jieba-wasm/web")),
-      "jieba_rs_wasm_bg.wasm",
-    ),
-  ),
-);
+const BINARY = new TextEncoder().encode("test binary");
+const PINS = await acceptedPins({ "test-binary": BINARY });
+const FALLBACK = "Without it, ZotLit uses its own reader.";
 
-const segmenterRow = Effect.fnUntraced(function* (
-  pack: Uint8Array | ReturnType<typeof packDevice> | null,
-) {
-  const services = yield* Layer.build(
-    Layer.merge(
-      layerDeviceSegmenter(
-        pack === null || pack instanceof Uint8Array
-          ? packDevice(pack, "1.2.0")
-          : pack,
-      ),
-      testPluginHost({ manifest: { id: "zotlit" } }).layer,
-    ),
-  );
-  const { tab } = yield* scopedSettingTab(services);
-  const row = chineseSegmenterDefinition(
-    stubService<SettingTabContext>("SettingTabContext", { tab }),
-  );
-  const setting = renderRow(row);
-  yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
+interface Started extends Disposable {
+  readonly bytes: Uint8Array;
+}
+
+const TEST_BINARY: PackBinary<Started> = {
+  id: "test-binary",
+  label: "Test binary",
+  logCategory: ["managed-binary", "test-binary"],
+  createEngine: (bytes) =>
+    Promise.resolve({ bytes, [Symbol.dispose]: () => undefined }),
+};
+
+class TestBinary extends Context.Service<TestBinary, PackBinaryApi<Started>>()(
+  "zotlit/managed-binary/TestBinary",
+) {}
+
+const statusSignals = (setting: ReturnType<typeof renderRow>) => {
   const status = () =>
     (setting.desc as unknown as DocumentFragment).querySelector("[role=status]")
       ?.textContent;
@@ -76,54 +78,72 @@ const segmenterRow = Effect.fnUntraced(function* (
       statusUntil((text) => text === expected),
       Effect.sync(() => expect(status()).toBe(expected)),
     );
-  const segmenter = Context.get(services, ChineseSegmenter);
+  return { status, statusUntil, statusBecomes };
+};
+
+const showRow = Effect.fnUntraced(function* (
+  pack: Uint8Array | ReturnType<typeof packDevice> | null,
+) {
+  const device =
+    pack === null || pack instanceof Uint8Array
+      ? packDevice(pack, "1.2.0", PINS)
+      : pack;
+  const services = yield* Layer.build(
+    Layer.merge(
+      layerPackBinary(TestBinary, TEST_BINARY).pipe(
+        Layer.provide(layerPackDevice(device)),
+      ),
+      testPluginHost({ manifest: { id: "zotlit" } }).layer,
+    ),
+  );
+  const { tab } = yield* scopedSettingTab(services);
+  const row = packBinaryDefinition(
+    tab,
+    TestBinary as unknown as PackBinaryTag,
+    {
+      id: "settings_test_binary",
+      name: "Test binary",
+      desc: "Reads test files.",
+      fallback: FALLBACK,
+    },
+  );
+  const setting = renderRow(row);
+  yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
+  const { status, statusUntil, statusBecomes } = statusSignals(setting);
   const ready = Stream.runHead(
-    Stream.filter(segmenter.changes, ({ kind }) => kind === "ready"),
+    Stream.filter(
+      Context.get(services, TestBinary).changes,
+      ({ kind }) => kind === "ready",
+    ),
   );
   return { row, setting, status, statusUntil, statusBecomes, ready };
 });
 
-describe("the Chinese Segmenter row", () => {
-  it.effect("names the binary and its pack before the pack is read", () =>
+describe("the row of a Managed Binary of the pack", () => {
+  it.effect("says that it checks the pack until the status is known", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { row } = yield* segmenterRow(null);
+        const file = yield* Effect.promise(() =>
+          packFile({ "test-binary": BINARY }),
+        );
+        const { status, statusBecomes, ready } = yield* showRow(file);
 
-        expect(row).toMatchObject({
-          id: "settings_chinese_segmenter",
-          name: m.settings_chinese_segmenter_name(),
-          desc: m.settings_chinese_segmenter_desc(),
-        });
+        expect(status()).toBe(m.settings_resource_pack_status_checking());
+        yield* ready;
+        yield* statusBecomes(
+          m.settings_resource_pack_status_ready({ version: "1.2.0" }),
+        );
       }),
     ),
-  );
-
-  it.effect(
-    "says that it checks the pack until the worker states the status",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const file = yield* Effect.promise(() =>
-            packFile({ "chinese-segmenter": JIEBA }),
-          );
-          const { status, statusBecomes, ready } = yield* segmenterRow(file);
-
-          expect(status()).toBe(m.settings_resource_pack_status_checking());
-          yield* ready;
-          yield* statusBecomes(
-            m.settings_resource_pack_status_ready({ version: "1.2.0" }),
-          );
-        }),
-      ),
   );
 
   it.effect("asks to install the pack and opens its page", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { setting, statusBecomes } = yield* segmenterRow(null);
+        const { setting, statusBecomes } = yield* showRow(null);
 
         yield* statusBecomes(
-          `${m.settings_resource_pack_status_absent()} ${m.settings_chinese_segmenter_fallback()}`,
+          `${m.settings_resource_pack_status_absent()} ${FALLBACK}`,
         );
         const open = vi.spyOn(window, "open").mockReturnValue(null);
         const action = button(setting);
@@ -154,13 +174,11 @@ describe("the Chinese Segmenter row", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const file = yield* Effect.promise(() =>
-            packFile({ "chinese-segmenter": JIEBA }, compat),
+            packFile({ "test-binary": BINARY }, compat),
           );
-          const { setting, statusBecomes } = yield* segmenterRow(file);
+          const { setting, statusBecomes } = yield* showRow(file);
 
-          yield* statusBecomes(
-            `${sentence()} ${m.settings_chinese_segmenter_fallback()}`,
-          );
+          yield* statusBecomes(`${sentence()} ${FALLBACK}`);
           const open = vi.spyOn(window, "open").mockReturnValue(null);
           button(setting).click();
           expect(open.mock.calls).toEqual([[page]]);
@@ -174,9 +192,9 @@ describe("the Chinese Segmenter row", () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const device = packDevice(null, "1.2.0");
+          const device = packDevice(null, "1.2.0", PINS);
           const { status, statusUntil, statusBecomes, ready } =
-            yield* segmenterRow(device);
+            yield* showRow(device);
           yield* statusUntil(
             (text) =>
               text?.includes(m.settings_resource_pack_status_absent()) ?? false,
@@ -184,9 +202,7 @@ describe("the Chinese Segmenter row", () => {
           expect(status()).toContain(m.settings_resource_pack_status_absent());
 
           device.install(
-            yield* Effect.promise(() =>
-              packFile({ "chinese-segmenter": JIEBA }),
-            ),
+            yield* Effect.promise(() => packFile({ "test-binary": BINARY })),
           );
           device.announce();
 
@@ -201,34 +217,82 @@ describe("the Chinese Segmenter row", () => {
   it.effect("asks to reinstall a pack that is no pack file", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { statusBecomes } = yield* segmenterRow(
+        const { statusBecomes } = yield* showRow(
           new TextEncoder().encode("module.exports = {};\n"),
         );
 
         yield* statusBecomes(
-          `${m.settings_resource_pack_status_damaged()} ${m.settings_chinese_segmenter_fallback()}`,
+          `${m.settings_resource_pack_status_damaged()} ${FALLBACK}`,
         );
       }),
     ),
   );
+});
 
-  it.effect("names why a verified binary did not start", () =>
+const searchIndexRow = Effect.fnUntraced(function* (answer: PackBinaryStatus) {
+  const services = yield* Layer.build(
+    Layer.merge(
+      layerSearchIndex.pipe(
+        Layer.provide([
+          layerPackDevice(
+            packDevice(
+              yield* Effect.promise(() => packFile({ "test-binary": BINARY })),
+              "1.2.0",
+              PINS,
+            ),
+          ),
+          layerSearchComponentInEngine,
+          Layer.mock(ZoteroReads, {
+            changes: Stream.never,
+            reads: stubService<ZoteroReadsApi>("ZoteroReadsApi", {
+              SearchIndexStatus: () => Effect.succeed(answer) as never,
+            }),
+          }),
+        ]),
+      ),
+      testPluginHost({ manifest: { id: "zotlit" } }).layer,
+    ),
+  );
+  const { tab } = yield* scopedSettingTab(services);
+  const row = searchIndexDefinition(
+    stubService<SettingTabContext>("SettingTabContext", { tab }),
+  );
+  const setting = renderRow(row);
+  yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
+  const { statusBecomes } = statusSignals(setting);
+  return { row, statusBecomes };
+});
+
+describe("the Search index row", () => {
+  it.effect("shows the state of the search index", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const notWasm = new Uint8Array(new TextEncoder().encode("not wasm"));
-        const detail = yield* Effect.promise(() =>
-          WebAssembly.compile(notWasm).then(
-            () => "compiled",
-            (error: Error) => error.message,
-          ),
-        );
-        const file = yield* Effect.promise(() =>
-          packFile({ "chinese-segmenter": notWasm }),
-        );
-        const { statusBecomes } = yield* segmenterRow(file);
+        const { row, statusBecomes } = yield* searchIndexRow({
+          kind: "ready",
+          version: "1",
+        });
+
+        expect(row).toMatchObject({
+          id: "settings_search_index",
+          name: m.settings_search_index_name(),
+          desc: m.settings_search_index_desc(),
+        });
+        yield* statusBecomes(m.settings_search_index_ready());
+      }),
+    ),
+  );
+
+  it.effect("names why the search index is not complete", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const detail = "The search index is not complete: disk I/O error";
+        const { statusBecomes } = yield* searchIndexRow({
+          kind: "failed",
+          detail,
+        });
 
         yield* statusBecomes(
-          `${m.settings_resource_pack_status_failed({ detail })} ${m.settings_chinese_segmenter_fallback()}`,
+          m.settings_resource_pack_status_failed({ detail }),
         );
       }),
     ),

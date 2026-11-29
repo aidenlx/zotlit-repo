@@ -121,6 +121,30 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
       ),
   );
 
+  it.effect(
+    "lists and removes the folder of a gone vault that holds only the search index of its Zotero database",
+    () =>
+      onDisk(
+        Effect.gen(function* () {
+          const { folder, list, remove } = yield* setUp(registryOf(THIS_VAULT));
+          const path = folder(REMOVED_VAULT, {
+            "zotero-search.sqlite": ["123456", at("2026-09-02T09:00:00Z")],
+            "zotero-search.sqlite-wal": ["1234", at("2026-09-02T09:30:00Z")],
+          });
+
+          expect(yield* list()).toEqual([
+            {
+              id: REMOVED_VAULT,
+              bytes: 10,
+              changed: DateTime.makeUnsafe("2026-09-02T09:30:00Z"),
+            },
+          ]);
+          yield* remove(REMOVED_VAULT);
+          expect(existsSync(path)).toBe(false);
+        }),
+      ),
+  );
+
   it.effect("lists nothing when no vault has synced an online library", () =>
     onDisk(
       Effect.gen(function* () {

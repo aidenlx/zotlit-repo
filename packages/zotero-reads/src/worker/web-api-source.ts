@@ -704,6 +704,7 @@ export function layerWebApiSource(
           configure,
           libraryRevision: store.libraryRevision,
           databaseGeneration: store.databaseGeneration,
+          searchReady: store.searchReady,
           identity: webApiSourceIdentity,
           pendingIdentity: Effect.sync(() => {
             if (readState(machine).state === "loading")

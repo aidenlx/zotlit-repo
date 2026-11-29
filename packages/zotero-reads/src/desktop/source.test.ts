@@ -20,9 +20,16 @@ import {
   SubscriptionRef,
 } from "effect";
 import { TestClock } from "effect/testing";
+import {
+  closeSync,
+  openSync,
+  readFileSync,
+  statSync,
+  writeSync,
+} from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
@@ -33,13 +40,47 @@ import { ZOTERO_DB_READ_PARENT_DIRNAME } from "@zotlit/plugin-kernel/constants.t
 
 import type { PreparedRead, SourceFingerprint } from "./read-source.ts";
 import { prepareRead, snapshotSource } from "./read-source.ts";
+import type { SnapshotCheck } from "./snapshot-integrity-check.ts";
+import { verifySnapshotInProcess } from "./snapshot-integrity-check.ts";
+import type { VerifySnapshot } from "./snapshot-integrity.ts";
 import { snapshotRevision } from "./snapshot-revision.ts";
 import type { SourceOptions, SourcePorts } from "./source.ts";
 import { layerSource } from "./source.ts";
 
+import { layerFixtureItemSearch } from "#__fixtures__/full-text-search.ts";
 import { DbUnavailable } from "#contract/rpc.ts";
 import { Connection } from "#worker/connection.ts";
 import { makeInProcessClient } from "#worker/in-process.ts";
+
+const fileReads = vi.hoisted(() => new Map<string, number>());
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    async open(...args: Parameters<typeof actual.open>) {
+      const handle = await actual.open(...args);
+      const path = String(args[0]);
+      const read = handle.read.bind(handle) as (
+        ...readArgs: unknown[]
+      ) => Promise<{ bytesRead: number }>;
+      Object.assign(handle, {
+        read: async (...readArgs: unknown[]) => {
+          const result = await read(...readArgs);
+          fileReads.set(path, (fileReads.get(path) ?? 0) + result.bytesRead);
+          return result;
+        },
+      });
+      return handle;
+    },
+  };
+});
+
+function databaseDigests(): number {
+  let bytes = 0;
+  for (const [path, read] of fileReads)
+    if (basename(path) === "zotero.sqlite") bytes += read;
+  return bytes / statSync(dbPath).size;
+}
 
 let watchers: FakeWatcher[] = [];
 let unwatchable = new Map<string, "fail" | "die" | "hang">();
@@ -153,13 +194,36 @@ function seedLibrary(sqlite: DatabaseSync): void {
   );
 }
 
+function breakNotNull(path: string): void {
+  using sqlite = new DatabaseSync(path, { defensive: false });
+  sqlite.exec(`
+    CREATE TABLE checked (value INTEGER);
+    INSERT INTO checked VALUES (NULL);
+    PRAGMA writable_schema = ON;
+    UPDATE sqlite_schema
+      SET sql = 'CREATE TABLE checked (value INTEGER NOT NULL)'
+      WHERE name = 'checked';
+  `);
+}
+
+function damage(path: string): void {
+  const size = statSync(path).size;
+  const header = readFileSync(path).subarray(0, 100);
+  header.writeUInt32BE(header.readUInt32BE(24) + 1, 24);
+  const fd = openSync(path, "r+");
+  try {
+    writeSync(fd, Buffer.alloc(size - 4096, 0xab), 0, size - 4096, 4096);
+    writeSync(fd, header, 0, header.byteLength, 0);
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function config(patch: Partial<FileReadsConfig> = {}): FileReadsConfig {
   return {
     databasePath: dbPath,
     readMode: "copy",
     autoRefresh: true,
-    locale: null,
-    chineseSegmenter: null,
     logLevel: null,
     ...patch,
   };
@@ -177,6 +241,13 @@ interface FakeWatcher {
 function testPorts() {
   const reads: PreparedRead[] = [];
   const releases: PreparedRead[] = [];
+  const checks: SnapshotCheck[] = [];
+  const verifySnapshot = vi.fn<VerifySnapshot>((path, check) =>
+    Effect.andThen(
+      Effect.sync(() => checks.push(check)),
+      verifySnapshotInProcess(path, check),
+    ),
+  );
   const releaseGate = Ref.makeUnsafe<{
     entered: Deferred.Deferred<void>;
     release: Deferred.Deferred<void>;
@@ -184,9 +255,15 @@ function testPorts() {
   const trackRead = (
     mode: FileReadsConfig["readMode"],
     path: string,
-    landing: (read: PreparedRead) => Effect.Effect<void> = () => Effect.void,
+    {
+      fingerprint,
+      landing = () => Effect.void,
+    }: {
+      readonly fingerprint: SourceFingerprint | null;
+      readonly landing?: (read: PreparedRead) => Effect.Effect<void>;
+    },
   ) =>
-    prepareRead(mode, path).pipe(
+    prepareRead(mode, path, { verifySnapshot, fingerprint }).pipe(
       Effect.tap((read) => Effect.sync(() => reads.push(read))),
       Effect.flatMap((read) =>
         Effect.acquireRelease(Effect.succeed(read), () =>
@@ -206,13 +283,14 @@ function testPorts() {
       Effect.tap(landing),
     );
   const ports = {
-    prepareRead: vi.fn<SourcePorts["prepareRead"]>((mode, path) =>
-      trackRead(mode, path),
+    prepareRead: vi.fn<SourcePorts["prepareRead"]>((mode, path, fingerprint) =>
+      trackRead(mode, path, { fingerprint }),
     ),
     snapshotSource: vi.fn<SourcePorts["snapshotSource"]>(snapshotSource),
     reapReadClones: vi.fn<SourcePorts["reapReadClones"]>(() => Effect.void),
+    verifySnapshot,
   } satisfies Partial<SourcePorts>;
-  return { ports, watchers, reads, releases, releaseGate, trackRead };
+  return { ports, watchers, reads, releases, releaseGate, checks, trackRead };
 }
 
 const reach = (count: SubscriptionRef.SubscriptionRef<number>, n: number) =>
@@ -234,16 +312,27 @@ const startSource = Effect.fnUntraced(function* (
   const calls = {
     prepareRead: yield* SubscriptionRef.make(0),
     snapshotSource: yield* SubscriptionRef.make(0),
+    verifySnapshot: yield* SubscriptionRef.make(0),
   };
   const counted: Partial<SourcePorts> = {
     ...ports,
     ...(ports.prepareRead && {
-      prepareRead: (mode, path) =>
-        Effect.andThen(bump(calls.prepareRead), ports.prepareRead!(mode, path)),
+      prepareRead: (mode, path, fingerprint) =>
+        Effect.andThen(
+          bump(calls.prepareRead),
+          ports.prepareRead!(mode, path, fingerprint),
+        ),
     }),
     ...(ports.snapshotSource && {
       snapshotSource: (path) =>
         Effect.andThen(bump(calls.snapshotSource), ports.snapshotSource!(path)),
+    }),
+    ...(ports.verifySnapshot && {
+      verifySnapshot: (path, check) =>
+        Effect.andThen(
+          bump(calls.verifySnapshot),
+          ports.verifySnapshot!(path, check),
+        ),
     }),
   };
   const clock = yield* Clock.Clock;
@@ -261,6 +350,7 @@ const startSource = Effect.fnUntraced(function* (
   );
   const reads: ZoteroReadsClient = yield* makeInProcessClient({
     snapshotRevision,
+    itemSearch: layerFixtureItemSearch,
   }).pipe(Effect.provideContext(context), Scope.provide(scope));
   const events: ChangeEvent[] = [];
   const seen = yield* SubscriptionRef.make(0);
@@ -305,10 +395,7 @@ const startSource = Effect.fnUntraced(function* (
         const armed = debounced();
         return Effect.andThen(deliverDirEvent(filename), armed);
       }),
-    notifyExternalChange: Effect.suspend(() => {
-      const armed = debounced();
-      return Effect.andThen(reads.NotifyExternalChange(), armed);
-    }),
+    notifyExternalChange: reads.NotifyExternalChange(),
     sawTags: (expected: ChangeEvent["_tag"][], start = 1) =>
       Effect.andThen(
         until(() => events.length - start >= expected.length),
@@ -361,7 +448,11 @@ describe("ZoteroReads source", () => {
       const source = yield* startSource(config(), ports);
       expect(yield* source.version()).toBe(1);
       yield* source.sawTags(["refreshing", "changed", "refreshing"]);
-      expect(ports.prepareRead).toHaveBeenCalledExactlyOnceWith("copy", dbPath);
+      expect(ports.prepareRead).toHaveBeenCalledOnce();
+      expect(ports.prepareRead.mock.calls[0]!.slice(0, 2)).toEqual([
+        "copy",
+        dbPath,
+      ]);
     }),
   );
 
@@ -369,7 +460,10 @@ describe("ZoteroReads source", () => {
     Effect.gen(function* () {
       const { ports } = testPorts();
       const version = yield* Effect.gen(function* () {
-        const reads = yield* makeInProcessClient({ snapshotRevision });
+        const reads = yield* makeInProcessClient({
+          snapshotRevision,
+          itemSearch: layerFixtureItemSearch,
+        });
         return yield* reads.Libraries({});
       }).pipe(
         Effect.scoped,
@@ -593,7 +687,11 @@ describe("ZoteroReads source", () => {
         });
         yield* source.reads.Refresh();
 
-        expect(ports.prepareRead.mock.calls.slice(0, 3)).toEqual([
+        expect(
+          ports.prepareRead.mock.calls
+            .slice(0, 3)
+            .map(([mode, path]) => [mode, path]),
+        ).toEqual([
           ["copy", dbPath],
           ["immutable", dbPath],
           ["immutable", next],
@@ -666,13 +764,8 @@ describe("ZoteroReads source", () => {
         yield* TestClock.adjust("2 seconds");
 
         yield* startup.release();
-        yield* source.sawTags([
-          "refreshing",
-          "changed",
-          "changed",
-          "refreshing",
-        ]);
-        expect(ports.prepareRead).toHaveBeenCalledTimes(2);
+        yield* source.sawTags(["refreshing", "changed", "refreshing"]);
+        expect(ports.prepareRead).toHaveBeenCalledOnce();
         expect(yield* source.version()).toBe(1);
       }),
   );
@@ -823,7 +916,7 @@ describe("ZoteroReads source", () => {
     );
 
     it.effect(
-      "gives a push that arrives during a refresh its trailing read even when the source is unchanged",
+      "ends a push that arrives during a refresh at the fingerprint check when the source is unchanged",
       () =>
         Effect.gen(function* () {
           const { ports } = testPorts();
@@ -835,6 +928,7 @@ describe("ZoteroReads source", () => {
             startImmediately: true,
           });
           yield* source.called("prepareRead", 2);
+
           yield* source.notifyExternalChange;
           yield* TestClock.adjust("2 seconds");
           yield* source.version();
@@ -842,7 +936,31 @@ describe("ZoteroReads source", () => {
           yield* Fiber.join(refresh);
           yield* source.idle();
 
-          expect(ports.prepareRead).toHaveBeenCalledTimes(3);
+          expect(ports.prepareRead).toHaveBeenCalledTimes(2);
+        }),
+    );
+
+    it.effect(
+      "gives a push that arrives during a refresh a trailing read when the source changed after the read began",
+      () =>
+        Effect.gen(function* () {
+          const { ports } = testPorts();
+          const source = yield* startSource(config(), ports);
+          yield* source.idle();
+          const held = holdRead(ports);
+
+          const refresh = yield* Effect.forkChild(source.reads.Refresh(), {
+            startImmediately: true,
+          });
+          yield* source.called("prepareRead", 2);
+          writeLibrary(dbPath, 2);
+          yield* source.reads.NotifyExternalChange();
+          yield* source.version();
+          yield* held.release();
+          yield* Fiber.join(refresh);
+          yield* source.idle();
+
+          expect(yield* source.version()).toBe(2);
         }),
     );
   });
@@ -1397,6 +1515,261 @@ describe("ZoteroReads source", () => {
     );
   });
 
+  describe("clone checks", () => {
+    it.effect(
+      "digests the database file once and runs only the quick check for a Companion refresh",
+      () =>
+        Effect.gen(function* () {
+          const { ports, checks } = testPorts();
+          const source = yield* startSource(config(), ports);
+          yield* source.idle();
+          writeLibrary(dbPath, 2);
+          checks.length = 0;
+          fileReads.clear();
+          const before = source.events.length;
+
+          yield* source.reads.NotifyExternalChange();
+          yield* source.sawTags(
+            ["refreshing", "changed", "refreshing"],
+            before,
+          );
+
+          expect(yield* source.version()).toBe(2);
+          expect(checks).toEqual(["quick"]);
+          expect(databaseDigests()).toBe(1);
+        }),
+    );
+
+    it.effect(
+      "reads a reflink clone through once and accepts it after the quick check",
+      () =>
+        Effect.gen(function* () {
+          const { ports, checks, reads } = testPorts();
+          const source = yield* startSource(
+            config({ readMode: "auto" }),
+            ports,
+          );
+          yield* source.idle();
+          writeLibrary(dbPath, 2);
+          checks.length = 0;
+          fileReads.clear();
+          const before = source.events.length;
+
+          yield* source.reads.NotifyExternalChange();
+          yield* source.sawTags(
+            ["refreshing", "changed", "refreshing"],
+            before,
+          );
+
+          expect(yield* source.version()).toBe(2);
+          expect(checks).toEqual(["quick"]);
+          const clone = reads.at(-1)!;
+          const size = statSync(dbPath).size;
+          expect((fileReads.get(dbPath) ?? 0) / size).toBe(1);
+          expect(fileReads.get(clone.path) ?? 0).toBe(
+            clone.effectiveMode === "reflink" ? statSync(clone.path).size : 0,
+          );
+        }),
+    );
+
+    it.effect(
+      "rejects a clone that fails the quick check and keeps the last good client",
+      () =>
+        Effect.gen(function* () {
+          const { ports, checks } = testPorts();
+          const source = yield* startSource(config(), ports);
+          yield* source.idle();
+          breakNotNull(dbPath);
+          const before = source.events.length;
+
+          yield* source.reads.NotifyExternalChange();
+          yield* source.sawTags(
+            ["refreshing", "refresh-failed", "refreshing"],
+            before,
+          );
+
+          expect(
+            source.events.find((event) => event._tag === "refresh-failed"),
+          ).toHaveProperty(
+            "error.message",
+            "SQLite rejected the database read snapshot",
+          );
+          expect(checks).toEqual(["quick", "quick"]);
+          expect(yield* source.version()).toBe(1);
+        }),
+    );
+  });
+
+  describe("damage found by a read", () => {
+    it.effect(
+      "runs the full check on a clone that reports damage and refreshes from the source",
+      () =>
+        Effect.gen(function* () {
+          const { ports, reads, checks } = testPorts();
+          const source = yield* startSource(config(), ports);
+          expect(yield* source.version()).toBe(1);
+          yield* source.idle();
+          damage(reads.at(-1)!.path);
+          const before = source.events.length;
+
+          const error = yield* Effect.flip(source.reads.Libraries({}));
+
+          expect(error).toMatchObject({ _tag: "DbUnavailable" });
+          yield* source.sawTags(
+            ["refreshing", "changed", "refreshing"],
+            before,
+          );
+          expect(checks).toEqual(["quick", "full", "quick"]);
+          expect(yield* source.version()).toBe(1);
+        }),
+    );
+
+    it.effect(
+      "keeps the clone when the full check passes after a read error",
+      () =>
+        Effect.gen(function* () {
+          const { ports, reads, releases } = testPorts();
+          const source = yield* startSource(config(), ports);
+          expect(yield* source.version()).toBe(1);
+          yield* source.idle();
+          damage(reads.at(-1)!.path);
+          ports.verifySnapshot.mockImplementationOnce(() => Effect.void);
+          const before = source.events.length;
+
+          yield* Effect.flip(source.reads.Libraries({}));
+          yield* source.called("verifySnapshot", 1);
+          expect(ports.verifySnapshot).toHaveBeenCalledTimes(2);
+          const again = yield* Effect.flip(source.reads.Libraries({}));
+          yield* source.idle();
+
+          expect(again).toMatchObject({ _tag: "DbUnavailable" });
+          expect(tagsSince(source.events, before)).toEqual([]);
+          expect(reads).toHaveLength(1);
+          expect(releases).toEqual([]);
+        }),
+    );
+  });
+
+  describe("clone taken during a write", () => {
+    it.effect(
+      "rejects a clone of a source that changes during the copy and serves the next one",
+      () =>
+        Effect.gen(function* () {
+          let writeDuringCopy = false;
+          const written = Deferred.makeUnsafe<void>();
+          const fileSystem = layerNodeFileSystemWith((fs) => ({
+            watch: fakeWatch,
+            copyFile: (from, to) =>
+              Effect.andThen(
+                fs.copyFile(from, to),
+                Effect.sync(() => {
+                  if (writeDuringCopy && from === dbPath) {
+                    writeDuringCopy = false;
+                    writeLibrary(dbPath, 3);
+                    Deferred.doneUnsafe(written, Exit.void);
+                  }
+                }),
+              ),
+          }));
+          const { ports } = testPorts();
+          const source = yield* startSource(config(), ports, fileSystem);
+          yield* source.idle();
+          writeLibrary(dbPath, 2);
+          writeDuringCopy = true;
+          const before = source.events.length;
+          const retry = source.debounced();
+
+          yield* source.reads.NotifyExternalChange();
+          yield* Deferred.await(written);
+          yield* retry;
+          yield* TestClock.adjust("25 millis");
+          yield* source.sawTags(
+            ["refreshing", "changed", "refreshing"],
+            before,
+          );
+
+          expect(yield* source.version()).toBe(3);
+        }),
+    );
+  });
+
+  describe("refresh wait", () => {
+    it.effect(
+      "gives one clone for a Companion signal during a watcher refresh",
+      () =>
+        Effect.gen(function* () {
+          const { ports } = testPorts();
+          const source = yield* startSource(config(), ports);
+          yield* source.idle();
+          writeLibrary(dbPath, 2);
+          const held = holdRead(ports);
+          const before = source.events.length;
+
+          yield* source.emitDirEvent("zotero.sqlite");
+          yield* TestClock.adjust("300 millis");
+          yield* source.called("prepareRead", 2);
+          yield* source.reads.NotifyExternalChange();
+          yield* source.version();
+          yield* held.release();
+          yield* source.sawTags(
+            ["refreshing", "changed", "refreshing"],
+            before,
+          );
+          yield* source.idle();
+
+          expect(yield* source.version()).toBe(2);
+          expect(ports.prepareRead).toHaveBeenCalledTimes(2);
+        }),
+    );
+
+    it.effect("starts a refresh for a Companion signal without a wait", () =>
+      Effect.gen(function* () {
+        const { ports } = testPorts();
+        const source = yield* startSource(config(), ports);
+        yield* source.idle();
+        writeLibrary(dbPath, 2);
+        const before = source.events.length;
+
+        yield* source.reads.NotifyExternalChange();
+        yield* source.sawTags(["refreshing", "changed", "refreshing"], before);
+
+        expect(yield* source.version()).toBe(2);
+      }),
+    );
+
+    it.effect(
+      "gives one refresh for a burst of watcher events after 300 ms",
+      () =>
+        Effect.gen(function* () {
+          const { ports } = testPorts();
+          const source = yield* startSource(config(), ports);
+          yield* source.idle();
+          writeLibrary(dbPath, 2);
+          fileReads.clear();
+          const before = source.events.length;
+
+          yield* source.emitDirEvent("zotero.sqlite");
+          yield* source.emitDirEvent("zotero.sqlite");
+          yield* source.emitDirEvent("zotero.sqlite");
+          yield* TestClock.adjust("299 millis");
+          yield* source.version();
+          expect(ports.prepareRead).toHaveBeenCalledOnce();
+
+          yield* TestClock.adjust("1 millis");
+          yield* source.called("prepareRead", 2);
+          yield* source.sawTags(
+            ["refreshing", "changed", "refreshing"],
+            before,
+          );
+          expect(yield* source.version()).toBe(2);
+          yield* TestClock.adjust("2 seconds");
+          yield* source.idle();
+          expect(ports.prepareRead).toHaveBeenCalledTimes(2);
+          expect(databaseDigests()).toBe(1);
+        }),
+    );
+  });
+
   describe("lifetime guards", () => {
     it.effect("drops a tick whose gate check outlives teardown", () =>
       Effect.gen(function* () {
@@ -1431,15 +1804,17 @@ describe("ZoteroReads source", () => {
 
           const acquired = Deferred.makeUnsafe<PreparedRead>();
           const late = Deferred.makeUnsafe<void>();
-          ports.prepareRead.mockImplementationOnce((mode, path) =>
-            trackRead(mode, path, (read) =>
-              Effect.uninterruptible(
-                Effect.andThen(
-                  Deferred.succeed(acquired, read),
-                  Deferred.await(late),
+          ports.prepareRead.mockImplementationOnce((mode, path, fingerprint) =>
+            trackRead(mode, path, {
+              fingerprint,
+              landing: (read) =>
+                Effect.uninterruptible(
+                  Effect.andThen(
+                    Deferred.succeed(acquired, read),
+                    Deferred.await(late),
+                  ),
                 ),
-              ),
-            ),
+            }),
           );
           yield* source.idle();
           const before = source.events.length;
@@ -1551,7 +1926,10 @@ describe("ZoteroReads source", () => {
         Effect.gen(function* () {
           const { ports } = testPorts();
           const seed = yield* Effect.gen(function* () {
-            const reads = yield* makeInProcessClient({ snapshotRevision });
+            const reads = yield* makeInProcessClient({
+              snapshotRevision,
+              itemSearch: layerFixtureItemSearch,
+            });
             yield* Effect.flip(reads.Libraries({}));
             const pull = yield* Stream.toPull(reads.Changes());
             return yield* pull;

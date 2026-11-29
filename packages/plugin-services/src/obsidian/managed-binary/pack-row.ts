@@ -26,7 +26,9 @@ export interface PackBinaryCopy {
   id: string;
   name: string;
   desc: string;
-  fallback: string;
+  fallback?: string;
+  checking?: string;
+  ready?: string;
   licence?: { text: string; source: { text: string; url: string } };
 }
 
@@ -83,7 +85,7 @@ function renderStatus(
 ): () => void {
   const statusEl = createDiv({
     attr: { role: "status" },
-    text: m.settings_resource_pack_status_checking(),
+    text: copy.checking ?? m.settings_resource_pack_status_checking(),
   });
   const desc = createFragment();
   desc.append(copy.desc);
@@ -111,8 +113,10 @@ function renderStatus(
         shown = status;
         statusEl.setText(
           status.kind === "ready"
-            ? packStatusSentence(status)
-            : `${packStatusSentence(status)} ${copy.fallback}`,
+            ? (copy.ready ?? packStatusSentence(status))
+            : copy.fallback === undefined
+              ? packStatusSentence(status)
+              : `${packStatusSentence(status)} ${copy.fallback}`,
         );
       });
     }),

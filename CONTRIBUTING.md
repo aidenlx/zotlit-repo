@@ -172,7 +172,20 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
                 official Obsidian action ─▶ publish the release
 ```
 
-1. Check out `main` at the tip of `origin/main`, with a clean tree.
+1. Check out `main` at the tip of `origin/main`, with a clean tree. The
+   release gate refuses a tree whose Search Tokenizer libraries and SQLite engine
+   (`packages/search-tokenizer/libraries/`) do not all come from one run of
+   `search-tokenizer.yml`. Take the artifact of that run and land it first:
+   `apps/resources/AGENTS.md` → Update a binary.
+   For a release that changes search, the SQLite Engine or the Worker, run
+   the phone search pass with an iPhone connected and Obsidian unlocked in
+   the foreground: `pnpm --filter @zotlit/obsidian measure:phone-search`.
+   It relaunches Obsidian for each library size, compares the phone's
+   answers with the Mac's, and fails on a difference or on a SQLite heap
+   above the search budget. Paste the `report.md` that it names into the
+   record PR of the release. `PHONE_MODE=webkit` runs the same pass in WebKit on
+   the Mac, with no phone; `PHONE_MODE=clean` removes the OPFS pools of
+   earlier passes from the phone.
 2. Run `pnpm release`. The interactive script bumps the versions, syncs the
    root `manifest.json` and `versions.json` for a stable plugin release,
    refreshes the lockfile, commits on a local release branch, and lands that

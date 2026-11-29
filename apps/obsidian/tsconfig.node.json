@@ -25,6 +25,9 @@
     "./node_modules",
     "./src/**/*",
     "./scripts/web-worker.test.ts",
-    "./scripts/__fixtures__/floor-worker.ts"
+    "./scripts/__fixtures__/floor-worker.ts",
+    "./scripts/__fixtures__/search-pass/**",
+    "./scripts/phone-search/**",
+    "./scripts/search-parity.test.ts"
   ]
 }
