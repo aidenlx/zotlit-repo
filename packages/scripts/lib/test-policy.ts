@@ -1,12 +1,15 @@
+import type { Operand } from "#scope-walk";
 import { regex } from "arkregex";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseSync as parseProgram } from "vite";
 import { $ } from "zx";
 
 import { affectedBase } from "#affected-base";
+import { literalOf, walkScopes } from "#scope-walk";
 
 const baselineFile = "packages/config/oxlint-tests-baseline.json";
 const sourceFile = regex("\\.[cm]?[jt]sx?$");
@@ -20,21 +23,17 @@ const rule = regex(
   "\\bzotlit-tests/(?:no-source-text|no-internal-mock|no-markup-assertion)\\b",
 );
 const fakeRule = regex("\\bzotlit-effect-tests/typed-fake\\b");
-const disabledRule = regex(
-  "['\"](zotlit-tests/(?:no-source-text|no-internal-mock|no-markup-assertion))['\"]\\s*\\]?\\s*:",
-  "g",
-);
-const disabledFakeRule = regex(
-  "['\"](zotlit-effect-tests/typed-fake)['\"]\\s*\\]?\\s*:",
-  "g",
-);
+const guardedRules = new Set([
+  "zotlit-tests/no-source-text",
+  "zotlit-tests/no-internal-mock",
+  "zotlit-tests/no-markup-assertion",
+  "zotlit-effect-tests/typed-fake",
+]);
+const enabledSeverities = new Set<unknown>(["warn", "error", "deny", 1, 2]);
 const environmentDirective = regex(
   "^\\s*\\*?\\s*@vitest-environment\\s+(\\S+)",
 );
 const testSource = regex("\\.test\\.[cm]?[jt]sx?$");
-const disabledSeverity = regex(
-  "^\\s*(?:\\[\\s*)?(?:['\"](?:off|allow)['\"]|0\\b)",
-);
 
 export type Baseline = Record<string, Record<string, number>>;
 
@@ -237,6 +236,35 @@ async function renamesSince(
   return moved;
 }
 
+export function disabledTestRuleErrors(file: string, source: string): string[] {
+  const disabled = new Set<string>();
+  walkScopes(parseProgram(file, source).program, ({ node, resolve }) => {
+    if (node.type !== "Property") return;
+    const follow = (start: Operand | null | undefined) => {
+      const seen = new Set<string>();
+      let operand = start;
+      while (operand?.type === "Identifier" && !seen.has(operand.name)) {
+        seen.add(operand.name);
+        operand = resolve(operand.name)?.init;
+      }
+      return operand ?? undefined;
+    };
+    const name = node.computed
+      ? literalOf(follow(node.key as Operand))
+      : node.key.type === "Identifier"
+        ? node.key.name
+        : literalOf(node.key as Operand);
+    if (name === undefined || !guardedRules.has(name)) return;
+    const value = follow(node.value as Operand);
+    const severity = follow(
+      value?.type === "ArrayExpression" ? value.elements[0] : value,
+    );
+    if (severity?.type !== "Literal" || !enabledSeverities.has(severity.value))
+      disabled.add(name);
+  });
+  return [...disabled].map((name) => `${file}: ${name} must stay enabled`);
+}
+
 export async function checkTestPolicy(
   root: string,
   files: string[],
@@ -333,20 +361,7 @@ export async function checkTestPolicy(
         }
       }
     }
-    if (config) {
-      let code = source;
-      for (const comment of comments.toReversed())
-        code =
-          code.slice(0, comment.start) +
-          " ".repeat(comment.end - comment.start) +
-          code.slice(comment.end);
-      for (const match of [
-        ...code.matchAll(disabledRule),
-        ...code.matchAll(disabledFakeRule),
-      ])
-        if (disabledSeverity.test(code.slice(match.index + match[0].length)))
-          errors.push(`${file}: ${match[1]} must stay enabled`);
-    }
+    if (config) errors.push(...disabledTestRuleErrors(file, source));
   }
   errors.push(...domTestErrors({ projects, directives, files }, baseline));
   for (const { file, environment } of directives)
