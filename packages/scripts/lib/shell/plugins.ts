@@ -1,6 +1,7 @@
 import type { Runtime } from "#runtime-table";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
+import type { ZoneName } from "@zotlit/config/runtime-zones";
 
 import type { PluginProfile } from "./profiles.ts";
 import { bundledPlugin, CONTAINER_PLUGIN } from "./profiles.ts";
@@ -103,8 +104,36 @@ export type PublishedPluginName = keyof typeof PUBLISHED_PLUGINS;
 
 export const BUNDLE_PACKAGE_DIR = "dist/package";
 
-export const MOBILE_HOST_BUNDLE = {
-  app: "apps/obsidian",
-  file: "dist-mobile/main.js",
-  runtime: RUNTIMES.mobileRenderer,
-} as const;
+export interface BuiltRoot {
+  readonly title: string;
+  readonly app: string;
+  readonly entry: string;
+  readonly zone: ZoneName;
+  readonly runtime: Runtime;
+  readonly output?: string;
+}
+
+export const BUILT_ROOTS = {
+  mobileHost: {
+    title: "mobile host",
+    app: "apps/obsidian",
+    entry: "src/obsidian/mobile/body.ts",
+    zone: "obsidian",
+    runtime: RUNTIMES.mobileRenderer,
+    output: "dist-mobile/main.js",
+  },
+  floor: {
+    title: "Mobile floor check",
+    app: "apps/obsidian",
+    entry: "src/obsidian/floor.ts",
+    zone: "obsidian",
+    runtime: RUNTIMES.mobileRenderer,
+  },
+  belowFloor: {
+    title: "below-floor notice",
+    app: "apps/obsidian",
+    entry: "src/obsidian/below-floor.ts",
+    zone: "obsidian",
+    runtime: RUNTIMES.mobileRenderer,
+  },
+} as const satisfies Record<string, BuiltRoot>;

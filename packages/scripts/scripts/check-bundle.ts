@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import type { PublishedPlugin } from "#shell/plugins";
+import type { BuiltRoot, PublishedPlugin } from "#shell/plugins";
 import { join } from "node:path";
 import { $ } from "zx";
 
@@ -11,7 +11,7 @@ import {
   developmentOnlyFailures,
 } from "#bundle-gate";
 import { getWorkspaceRoot } from "#package-roots";
-import { MOBILE_HOST_BUNDLE, PUBLISHED_PLUGINS } from "#shell/plugins";
+import { BUILT_ROOTS, PUBLISHED_PLUGINS } from "#shell/plugins";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const plugins = Object.entries<PublishedPlugin>(PUBLISHED_PLUGINS).map(
@@ -29,16 +29,25 @@ const reports = [
       checkBundle(name, plugin, join(workspaceRoot, plugin.app)),
     ),
   )),
-  checkBundleRuntime(
-    "mobile host",
-    {
-      ...(await bundleFile(
-        join(workspaceRoot, MOBILE_HOST_BUNDLE.app, MOBILE_HOST_BUNDLE.file),
-      )),
-      developmentOnly: PUBLISHED_PLUGINS.desktop.developmentOnly,
-    },
-    MOBILE_HOST_BUNDLE.runtime,
-  ),
+  ...(await Promise.all(
+    Object.values<BuiltRoot>(BUILT_ROOTS).flatMap(
+      ({ title, app, runtime, output }) =>
+        output
+          ? [
+              bundleFile(join(workspaceRoot, app, output)).then((bundle) =>
+                checkBundleRuntime(
+                  title,
+                  {
+                    ...bundle,
+                    developmentOnly: PUBLISHED_PLUGINS.desktop.developmentOnly,
+                  },
+                  runtime,
+                ),
+              ),
+            ]
+          : [],
+    ),
+  )),
 ];
 
 const desktop = PUBLISHED_PLUGINS.desktop;
