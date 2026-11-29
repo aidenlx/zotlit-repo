@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-import { keptOf, keptValues } from "#/obsidian/kept.ts";
+import { fileOf, keptOf, keptValues } from "#/obsidian/kept.ts";
 
 it("gives an extension's kept values back, and reports a change only when a value changes", () => {
   const values = new Map<string, string>();
@@ -19,11 +19,12 @@ it("gives an extension's kept values back, and reports a change only when a valu
 
 it("reads the kept values of a saved view state and skips values that are not text", () => {
   expect([
-    ...keptOf({
+    ...(keptOf({
       file: "papers/shared.pdf",
       kept: { "zotlit-attachment": "SHRDKEY2", page: 3 },
-    }),
+    }) ?? []),
   ]).toEqual([["zotlit-attachment", "SHRDKEY2"]]);
-  expect(keptOf({ file: "papers/shared.pdf" }).size).toBe(0);
-  expect(keptOf(null).size).toBe(0);
+  expect(keptOf({ file: "papers/shared.pdf" })).toBeNull();
+  expect(keptOf(null)).toBeNull();
+  expect(fileOf({ file: "papers/shared.pdf" })).toBe("papers/shared.pdf");
 });

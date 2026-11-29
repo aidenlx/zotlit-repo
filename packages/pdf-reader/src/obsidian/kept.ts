@@ -15,12 +15,20 @@ export function keptValues(
   };
 }
 
-export function keptOf(state: unknown): Map<string, string> {
-  const kept =
-    typeof state === "object" && state !== null
-      ? (state as Record<string, unknown>).kept
-      : undefined;
-  if (typeof kept !== "object" || kept === null) return new Map();
+function fieldOf(state: unknown, name: string): unknown {
+  return typeof state === "object" && state !== null
+    ? (state as Record<string, unknown>)[name]
+    : undefined;
+}
+
+export function fileOf(state: unknown): string | null {
+  const file = fieldOf(state, "file");
+  return typeof file === "string" ? file : null;
+}
+
+export function keptOf(state: unknown): Map<string, string> | null {
+  const kept = fieldOf(state, "kept");
+  if (typeof kept !== "object" || kept === null) return null;
   return new Map(
     Object.entries(kept).filter(
       (entry): entry is [string, string] => typeof entry[1] === "string",

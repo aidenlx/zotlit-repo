@@ -3,7 +3,7 @@ import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
 import type { Menu, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
 import { EditableFileView, Scope } from "obsidian";
 
-import { keptOf, keptValues } from "#/obsidian/kept.ts";
+import { fileOf, keptOf, keptValues } from "#/obsidian/kept.ts";
 import { bindReaderKeys } from "#/obsidian/keys.ts";
 
 interface PendingMount {
@@ -114,8 +114,11 @@ export abstract class PdfReaderView extends EditableFileView {
     state: unknown,
     result: ViewStateResult,
   ): Promise<void> {
-    this.#kept.clear();
-    for (const [key, value] of keptOf(state)) this.#kept.set(key, value);
+    const kept = keptOf(state);
+    if (kept !== null || fileOf(state) !== this.file?.path) {
+      this.#kept.clear();
+      for (const [key, value] of kept ?? []) this.#kept.set(key, value);
+    }
     await super.setState(state, result);
   }
 
