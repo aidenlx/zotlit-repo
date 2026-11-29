@@ -237,7 +237,6 @@ function renderJsTemplatesButton(
       btn.setButtonText(m.settings_template_js_turn_on()).setWarning();
     }
     btn.onClick(() => {
-      btn.buttonEl.blur();
       void ctx.tab.run(
         applyJsTemplatesFlag(ctx, !enabled).pipe(Effect.ensuring(rebuild)),
         m.settings_failed_js_templates(),

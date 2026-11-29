@@ -1,6 +1,6 @@
 import type { CitationTemplateStatus } from "#obsidian/template/service.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Queue } from "effect";
 import type { App } from "obsidian";
 import { expect } from "vitest";
 
@@ -15,7 +15,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
-import { citationTextItems } from "./settings-rows.ts";
+import { citationTextItems, templateEngineGroup } from "./settings-rows.ts";
 
 import { rebuildingSettingTab } from "#__fixtures__/setting-tab.ts";
 import { Template } from "#obsidian/template/service.ts";
@@ -122,5 +122,37 @@ it.effect(
         compileError: "Unexpected token",
       });
       expect(description(broken).textContent).toContain("Unexpected token");
+    }),
+);
+
+it.effect(
+  "keeps focus on the JavaScript templates button until the tab rebuilds",
+  () =>
+    Effect.gen(function* () {
+      const { ctx, rebuilt } = yield* tabOver({
+        loaded: Effect.succeed(false),
+        javascriptTemplatesEnabled: Effect.succeed(true),
+        setJavascriptTemplatesEnabled: () => Effect.void,
+      });
+      const row = templateEngineGroup(ctx).items?.find(
+        (item) => "id" in item && item.id === "settings_template_js_enable",
+      );
+      if (!row) throw new Error("Expected the JavaScript templates row");
+      const setting = renderRow(row);
+      const toggle = setting.components.find(
+        (control) => control instanceof ButtonComponent,
+      );
+      if (!(toggle instanceof ButtonComponent))
+        throw new Error("Expected the JavaScript templates button");
+      const button = document.createElement("button");
+      toggle.buttonEl = button;
+      document.body.append(button);
+      button.focus();
+
+      toggle.click();
+      yield* Queue.take(rebuilt);
+
+      expect(document.activeElement).toBe(button);
+      button.remove();
     }),
 );
