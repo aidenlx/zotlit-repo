@@ -53,13 +53,13 @@ export default defineConfig({
     {
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": [
+        "no-restricted-imports": ["error", { patterns: [datePattern] }],
+        "zotlit-imports/no-restricted-module": [
           "error",
           {
-            patterns: [
-              datePattern,
+            modules: [
               {
-                group: ["../src/**", "#*", "#*/**", "!#scripts/**"],
+                files: ["**/apps/obsidian/src/**"],
                 allowTypeImports: true,
                 message:
                   "Scripts stay independent of plugin code; a check of plugin code is a Vitest test under src/.",
