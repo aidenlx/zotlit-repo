@@ -24,33 +24,14 @@ invalidates cached tasks even when package source files are unchanged. A shell
 that mise did not activate in the repository has no `ZOTLIT_TOOLCHAIN`, so its
 turbo runs hash apart from the others; run them under `mise exec --`.
 
-## Turborepo Remote Cache
+## Turborepo cache for Record PR
 
-The shard jobs of `.github/workflows/record-pr.yml` read and write
-the Vercel Remote Cache of the maintainer's Vercel account, which the
-maintainer's Mac also uses. The team is `remoteCache.teamSlug` in
-`turbo.json` (`aidenlxs-projects`), so every checkout and worktree, and the
-CI jobs, name the same team. Its `vercel/setup-turborepo-remote-cache-action`
-step exchanges the job's OIDC token for a short-lived Turborepo token. On a
-PR from a fork, or when the exchange fails, the job runs with the local
-`.turbo` cache only.
+The Record PR shards restore and save their local `.turbo` cache through
+GitHub Actions. This keeps their task results separate from the Vercel Remote
+Cache that the maintainer uses on the Mac.
 
-To set it up:
-
-1. On vercel.com, open the team's Settings → Build and Deployment → OIDC
-   Policies for CLI Access, and add a Turborepo CLI policy for the GitHub
-   repository `aidenlx/zotlit-repo`, restricted to the workflow `Record PR`.
-   The policy matches the workflow's `name:` field, not its file path. Set no
-   branch restriction, because the job runs on the ref of each pull request.
-   Keep the default audience.
-2. On each machine, run `pnpm exec turbo login` once; it keeps the token in
-   the user's Turborepo configuration. A turbo run in any worktree then logs
-   `Remote caching enabled`.
-
-A run with the Remote Cache logs `Remote caching enabled`. The `test` task
-hashes `GITHUB_ACTIONS` and `ZOTLIT_TEST_ELECTRON_PATH`, so a test result of the
-Mac does not serve the CI job, and the CI job's test results come from earlier
-CI runs. Build, generate and typecheck results are shared both ways.
+On each development machine, run `pnpm exec turbo login` once to use the Vercel
+Remote Cache. The team comes from `remoteCache.teamSlug` in `turbo.json`.
 
 The shards of `Record PR` run the Electron renderer tests (`it.skipIf(!testElectron)`):
 `pnpm verify --pr` sets `ZOTLIT_TEST_ELECTRON_PATH` to the Electron of
@@ -302,4 +283,4 @@ fail threshold.
 
 The setup action exports the effective runtime in `ZOTLIT_TOOLCHAIN` with the same value format as Mise. Turbo includes that value in its global hash, so changing Node invalidates cache entries even if package source is unchanged. The root package uses path-based task inputs for scripts shared across workspaces. A root workspace dependency would instead hash that package's source for every task and widen the affected set.
 
-The record workflow checks out the PR head that the land can put on `main`. It uses the full commit history for the merge base and a blob filter to fetch the files needed by the checkout. The docs deployment seeds the Git LFS cache from its complete download. The object list supplies the shared cache key. PRs can restore the cache from `main`, and `git lfs pull` fetches the remaining objects. The job restores the pnpm and local Turborepo caches before initialization. Only repository-owned PRs exchange the workflow OIDC token. If the exchange fails, the job can still use its local cache.
+The record workflow checks out the PR head that the land can put on `main`. It uses the full commit history for the merge base and a blob filter to fetch the files needed by the checkout. The docs deployment seeds the Git LFS cache from its complete download. The object list supplies the shared cache key. PRs can restore the cache from `main`, and `git lfs pull` fetches the remaining objects. The job restores the pnpm and local Turborepo caches before initialization.

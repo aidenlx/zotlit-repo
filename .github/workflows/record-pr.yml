@@ -20,9 +20,6 @@ jobs:
         shard: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,17 +37,6 @@ jobs:
           restore-keys: lfs-
       - name: Git LFS objects
         run: git lfs pull
-
-      - name: Team of the Turborepo Remote Cache
-        id: turbo-team
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        run: echo "slug=$(jq -r '.remoteCache.teamSlug // empty' turbo.json)" >> "$GITHUB_OUTPUT"
-      - name: Set up Turborepo Remote Cache
-        if: steps.turbo-team.outputs.slug != ''
-        continue-on-error: true
-        uses: vercel/setup-turborepo-remote-cache-action@49d7b1b46ba4c9251e1977986bfe18336feabc8f # v1.1.0
-        with:
-          team: ${{ steps.turbo-team.outputs.slug }}
 
       - name: Obsidian app archive of the renderer tests
         run: |
