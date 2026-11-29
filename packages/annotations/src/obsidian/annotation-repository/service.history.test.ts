@@ -26,7 +26,7 @@ import type { AnnotationRepository } from "./service.ts";
 import {
   collect,
   NOW,
-  eventually,
+  draftUntil,
   scopedStack,
   settledDraft,
   writable,
@@ -1622,8 +1622,9 @@ it.effect(
       zotero.refuseNextWrite();
       yield* service.editTextField("comment", "PUPR5FG5", "Worth citing twice");
       yield* adjustLayerClock("1 second");
-      yield* eventually(
-        service.textDraftFor("comment", "PUPR5FG5"),
+      yield* draftUntil(
+        service,
+        { field: "comment", annotationKey: "PUPR5FG5" },
         (draft) => draft?.state.kind === "conflict",
       );
       yield* service.retryTextDraft("comment", "PUPR5FG5");

@@ -31,7 +31,7 @@ import {
   zoteroLibrary,
   colorOf,
   collect,
-  eventually,
+  draftUntil,
   settledDraft,
   scopedStack,
   zoteroTagging,
@@ -671,8 +671,9 @@ it.effect(
 
       yield* service.editTextField("comment", "PUPR5FG5", "keep me");
       yield* adjustLayerClock("1000 millis");
-      yield* eventually(
-        service.textDraftFor("comment", "PUPR5FG5"),
+      yield* draftUntil(
+        service,
+        { field: "comment", annotationKey: "PUPR5FG5" },
         (draft) => draft?.state.kind === "failed",
       );
       yield* adjustLayerClock("30000 millis");
@@ -982,8 +983,11 @@ it.effect(
           }),
         );
       const warnings: unknown[] = [];
+      const warned = yield* Deferred.make<void>();
       const collector = Logger.make(({ message, logLevel }) => {
-        if (logLevel === "Warn") warnings.push(...[message].flat());
+        if (logLevel !== "Warn") return;
+        warnings.push(...[message].flat());
+        Deferred.doneUnsafe(warned, Exit.void);
       });
 
       yield* service
@@ -997,12 +1001,8 @@ it.effect(
       acquireRead.mockRejectedValueOnce(new Error("database gone"));
       reply.resolve(writeAccepted(20));
 
-      expect(
-        yield* eventually(
-          Effect.succeed(warnings),
-          (logged) => logged.length > 0,
-        ),
-      ).toEqual(["An automatic text save failed"]);
+      yield* Deferred.await(warned);
+      expect(warnings).toEqual(["An automatic text save failed"]);
     }),
 );
 

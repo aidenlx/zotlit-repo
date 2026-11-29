@@ -7,6 +7,7 @@ import {
   Exit,
   Layer,
   PubSub,
+  Queue,
   Scope,
   Stream,
 } from "effect";
@@ -72,6 +73,7 @@ import type {
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
 import { layerAnnotationRepository, AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import type { TextFieldDraft } from "#obsidian/annotation-repository/core/model.ts";
 import type { GeometryEdit, TextField } from "#obsidian/annotation-repository/write.ts";
 
 export const NOW = toInstant(DateTime.makeUnsafe("2026-09-16T15:52:21Z"));
@@ -325,13 +327,24 @@ export const scopedStack = Effect.acquireRelease(
   (stack) => Effect.promise(() => stack.disposeAsync()),
 );
 
-export function eventually<A, E, R>(
-  read: Effect.Effect<A, E, R>,
-  done: (value: A) => boolean,
-): Effect.Effect<A, E, R> {
-  return Effect.yieldNow.pipe(
-    Effect.andThen(read),
-    Effect.repeat({ until: done }),
+export function draftUntil(
+  service: AnnotationRepository["Service"],
+  { field, annotationKey }: { field: TextField; annotationKey: string },
+  done: (draft: TextFieldDraft | null) => boolean,
+): Effect.Effect<TextFieldDraft | null> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const changed = yield* Queue.unbounded<void>();
+      yield* Stream.runForEach(service.annotationChanged, (key) =>
+        key === annotationKey ? Queue.offer(changed, undefined) : Effect.void,
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      let draft = yield* service.textDraftFor(field, annotationKey);
+      while (!done(draft)) {
+        yield* Queue.take(changed);
+        draft = yield* service.textDraftFor(field, annotationKey);
+      }
+      return draft;
+    }),
   );
 }
 
@@ -340,10 +353,7 @@ export function settledDraft(
   field: TextField,
   annotationKey = "PUPR5FG5",
 ) {
-  return eventually(
-    service.textDraftFor(field, annotationKey),
-    (draft) => !draft,
-  );
+  return draftUntil(service, { field, annotationKey }, (draft) => !draft);
 }
 
 type FixtureEvents = {
