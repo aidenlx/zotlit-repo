@@ -1567,14 +1567,12 @@ process.stdin.on("end", () => { held.release(); process.exit(0); });`,
         message: "fix: task README",
       });
       const waiter = landChild(cwd, { conflictCheckMs: 50 });
+      const exited = once(waiter, "exit");
       const result = text(waiter.stdout!);
       await until(async () => (await tickets()) === 1, "the land ticket");
       const upstream = await moveMain("README.md", "upstream\n");
 
-      await until(
-        async () => waiter.exitCode !== null,
-        "the queued land to exit",
-      );
+      await exited;
       expect(holder.exitCode).toBeNull();
       expect(JSON.parse(await result)).toMatchObject({
         ok: false,
@@ -1694,6 +1692,7 @@ process.stdin.on("end", () => { held.release(); process.exit(0); });`,
         conflictCheckMs: 50,
         conflictFetchTimeoutMs: 200,
       });
+      const exited = once(waiter, "exit");
       const result = text(waiter.stdout!);
 
       await until(
@@ -1704,10 +1703,7 @@ process.stdin.on("end", () => { held.release(); process.exit(0); });`,
       holder.stdin!.end();
       await once(holder, "exit");
 
-      await until(
-        async () => waiter.exitCode !== null,
-        "the queued land to finish",
-      );
+      await exited;
       expect(JSON.parse(await result)).toMatchObject({ ok: true });
     },
     SLOW,

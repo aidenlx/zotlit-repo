@@ -171,6 +171,7 @@ export type DesktopSlotOptions = HoldKind & {
   log?: (message: string) => void;
   signals?: boolean;
   onLeaseEnd?: (owner: SlotOwner) => void;
+  onLeaseCheck?: () => void;
 };
 
 export interface DesktopSlot extends Disposable {
@@ -205,6 +206,7 @@ export async function acquireDesktopSlot(
     log,
     slotName,
     onEnd: options.onLeaseEnd ?? leaseEnded(log, slotName, now),
+    onCheck: options.onLeaseCheck,
   };
 
   const inherited = process.env[admission.tokenEnv];
@@ -1111,10 +1113,11 @@ interface LeaseWatch {
   log: (message: string) => void;
   slotName: string;
   onEnd: (owner: SlotOwner) => void;
+  onCheck?: () => void;
 }
 
 function watchLease(
-  { dir, now, pollMs, log, slotName, onEnd }: LeaseWatch,
+  { dir, now, pollMs, log, slotName, onEnd, onCheck }: LeaseWatch,
   owner: SlotOwner,
   { reused }: { reused: boolean },
 ): () => void {
@@ -1151,6 +1154,7 @@ function watchLease(
     busy = true;
     void check().finally(() => {
       busy = false;
+      onCheck?.();
     });
   }, pollMs);
   timer.unref();

@@ -37,7 +37,7 @@ function generatorsOf(checks: readonly string[]): string[] {
   return [...scheduled(checks)].filter((task) => !TYPE_CHECK.test(task)).sort();
 }
 
-describe("turbo.json root task dependencies", () => {
+describe("turbo.json root task dependencies", { timeout: 30_000 }, () => {
   it.each([
     ["//#lint:repo:deps", ["typecheck", "typecheck:test", "typecheck:node"]],
     ["//#review:plugin:deps", ["@zotlit/obsidian#typecheck"]],
@@ -222,7 +222,7 @@ function affectedTests(head: string): Set<string> {
   );
 }
 
-describe("the @zotlit/scripts transit inputs", () => {
+describe("the @zotlit/scripts transit inputs", { timeout: 30_000 }, () => {
   it("hold every file that another workspace imports or runs", () => {
     const inputs = transitInputs();
     expect(

@@ -193,9 +193,11 @@ describe("Paired Run", () => {
 
   it("starts Paired Zotero after the generated profile is ready", async () => {
     const vaultCanFinish = Promise.withResolvers<void>();
+    const vaultStarted = Promise.withResolvers<void>();
     let openedZotero = false;
     const ports = testPorts({
       prepareDevelopmentVault: async () => {
+        vaultStarted.resolve();
         await vaultCanFinish.promise;
         return {
           id: "fixture-vault-test-fixture",
@@ -212,7 +214,7 @@ describe("Paired Run", () => {
       { mode: "open", scopeCase: "all", purge: false },
       ports,
     );
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    await vaultStarted.promise;
     expect(openedZotero).toBe(false);
     vaultCanFinish.resolve();
     await running;

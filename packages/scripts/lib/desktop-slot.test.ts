@@ -286,6 +286,15 @@ desktopOnly("a free slot", () => {
     expect((await readDesktopSlotStatus()).holders).toEqual([]);
     expect(process.env[DESKTOP_SLOT_ENV]).toBeUndefined();
   });
+
+  it("signals each finished Lease check of its holder", async () => {
+    const checked = Promise.withResolvers<void>();
+    using _slot = await acquireDesktopSlot({
+      ...IN_TEST,
+      onLeaseCheck: checked.resolve,
+    });
+    await checked.promise;
+  });
 });
 
 desktopOnly("the Desktop Queue", () => {
@@ -648,12 +657,15 @@ setInterval(() => {}, 1000);`,
   it("keeps a healthy run that lasts longer than the old fixed Lease of 20 min", async () => {
     const holder = child(
       `let shift = 0;
-const held = await slot.acquireDesktopSlot({ silenceMs: slot.SILENCE_LIMIT_MS.e2e, pollMs: 10, now: () => Temporal.Now.instant().epochMilliseconds + shift, log: (message) => console.log(message) });
+let checked = () => {};
+const held = await slot.acquireDesktopSlot({ silenceMs: slot.SILENCE_LIMIT_MS.e2e, pollMs: 10, now: () => Temporal.Now.instant().epochMilliseconds + shift, log: (message) => console.log(message), onLeaseCheck: () => checked() });
+const alive = setInterval(() => {}, 1000);
 for (let step = 1; step <= 12; step++) {
   shift += 5 * 60_000;
   held.progress("step " + step);
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await new Promise((resolve) => (checked = resolve));
 }
+clearInterval(alive);
 console.log("finished after " + shift / 60_000 + " min");
 held.release();`,
     );
@@ -745,12 +757,10 @@ function behindByNotice(leftMs: number): () => number {
 desktopOnly("the Lease of a manual hold", () => {
   it("has no end while no run waits, past any old cap", async () => {
     const holder = child(
-      `await slot.acquireDesktopSlot({ manual: true, command: "manual", pollMs: 10, now: () => Temporal.Now.instant().add({ hours: 3 }).epochMilliseconds, log: (message) => console.log(message) });
-console.log("held");
+      `await slot.acquireDesktopSlot({ manual: true, command: "manual", pollMs: 10, now: () => Temporal.Now.instant().add({ hours: 3 }).epochMilliseconds, log: (message) => console.log(message), onLeaseCheck: () => console.log("checked") });
 setInterval(() => {}, 1000);`,
     );
-    await printed(holder, "held");
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await printed(holder, "checked");
     expect(isAlive(holder.pid!)).toBe(true);
     const [status] = (
       await readDesktopSlotStatus({

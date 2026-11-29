@@ -110,7 +110,6 @@ async function assertions(): Promise<number[]> {
 
 async function node(
   args: string[],
-  { onLine }: { onLine?: (line: string) => void } = {},
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const child = spawn(process.execPath, ["--import", OS, ...args], {
     env: {
@@ -127,12 +126,7 @@ async function node(
   });
   let stdout = "";
   let stderr = "";
-  child.stdout.on("data", (chunk: Buffer) => {
-    stdout += String(chunk);
-    for (const line of String(chunk).split("\n").filter(Boolean)) {
-      onLine?.(line);
-    }
-  });
+  child.stdout.on("data", (chunk: Buffer) => (stdout += String(chunk)));
   child.stderr.on("data", (chunk: Buffer) => (stderr += String(chunk)));
   const [code] = (await once(child, "exit")) as [number | null];
   return { code, stdout, stderr };
@@ -169,7 +163,6 @@ desktopOnly("desktop admission", () => {
     const { code, stdout } = await node(
       script(`const held = ${AUTOMATED};
 console.log("admitted " + process.pid);
-await new Promise((resolve) => setTimeout(resolve, 200));
 held.release();`),
     );
     expect(code).toBe(0);
@@ -201,19 +194,11 @@ held.release();`),
   it("names the machine state after a failed run when the display went dark during it", async () => {
     await setDesktop("normal");
     const { code, stdout } = await node(
-      script(`const { readFileSync } = await import("node:fs");
+      script(`const { writeFileSync } = await import("node:fs");
 const held = ${AUTOMATED};
-console.log("admitted");
-while (readFileSync(${JSON.stringify(desktop)}, "utf8") !== "lid closed") {
-  await new Promise((resolve) => setTimeout(resolve, 10));
-}
+writeFileSync(${JSON.stringify(desktop)}, "lid closed");
 console.log(String(await paint.paintAfterFailure()));
 held.release();`),
-      {
-        onLine: (line) => {
-          if (line === "admitted") void setDesktop("lid closed");
-        },
-      },
     );
     expect(code).toBe(0);
     expect(stdout).toContain(

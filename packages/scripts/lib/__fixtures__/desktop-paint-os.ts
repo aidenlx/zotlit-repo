@@ -1,6 +1,6 @@
 import type { DesktopState } from "./desktop-states.ts";
 import childProcess from "node:child_process";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 
 import { DESKTOP_STATES } from "./desktop-states.ts";
@@ -35,12 +35,16 @@ childProcess.execFile = new Proxy(childProcess.execFile, {
 childProcess.spawn = new Proxy(childProcess.spawn, {
   apply(target, receiver, args: Parameters<typeof childProcess.spawn>) {
     if (args[0] !== "caffeinate") return Reflect.apply(target, receiver, args);
-    const record = `require("node:fs").appendFileSync(${JSON.stringify(process.env.ZOTLIT_TEST_CAFFEINATE)}, process.pid + " " + ${JSON.stringify((args[1] as string[]).join(" "))} + "\\n"); setInterval(() => {}, 1000);`;
-    return Reflect.apply(target, receiver, [
+    const assertion = Reflect.apply(target, receiver, [
       process.execPath,
-      ["-e", record],
+      ["-e", "setInterval(() => {}, 1000);"],
       args[2],
     ]);
+    appendFileSync(
+      process.env.ZOTLIT_TEST_CAFFEINATE!,
+      `${assertion.pid} ${(args[1] as string[]).join(" ")}\n`,
+    );
+    return assertion;
   },
 });
 syncBuiltinESMExports();
