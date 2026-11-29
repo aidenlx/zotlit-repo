@@ -64,6 +64,7 @@
     "@electron/asar": "^4.2.0",
     "@eslint/js": "^10.0.1",
     "@eslint/json": "^2.0.1",
+    "@tailwindcss/node": "catalog:",
     "@types/node": "catalog:",
     "eslint": "^10.8.0",
     "eslint-plugin-obsidianmd": "^0.5.1",

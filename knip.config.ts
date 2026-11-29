@@ -1,7 +1,21 @@
+import { compile } from "@tailwindcss/node";
 import type { KnipConfig } from "knip";
 
 const config: KnipConfig = {
-  include: ["exports", "types", "enumMembers"],
+  include: ["files", "exports", "types", "enumMembers"],
+  asyncCompilers: {
+    css: async (text: string, path: string) => {
+      const dependencies: string[] = [];
+      await compile(text, {
+        base: path.slice(0, path.lastIndexOf("/")),
+        from: path,
+        onDependency: (dependency) => dependencies.push(dependency),
+      }).catch(() => undefined);
+      return dependencies
+        .map((dependency) => `import ${JSON.stringify(dependency)};`)
+        .join("\n");
+    },
+  },
   ignoreExportsUsedInFile: true,
   ignoreWorkspaces: ["packages/pdfjs-dist", "packages/pdfjs", "video"],
   ignore: ["packages/pdf-structure/src/vendor/**"],
@@ -102,6 +116,8 @@ const config: KnipConfig = {
         "src/**/*.browser-test.ts",
         "test/host.ts",
         "build/*.ts",
+        "src/core/styles/*.css",
+        "src/obsidian/embed.css",
       ],
     },
     "packages/scripts": {
