@@ -1666,7 +1666,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       300_000,
     );
 
-    it("removes the online library data while its Worker runs and keeps the secret: on desktop the folder of this vault goes away, and on the web engine only an empty replica stays, with no item, no synced library and no account of Zotero", async () => {
+    it("removes the online library data while its Worker runs and keeps the secret: the folder of this vault goes away, with no item, no synced library and no account of Zotero, and the next sync builds the library again", async () => {
       await ensureOnline("second");
       const restarted = api.requests().length;
       await turnZotlitOff(vaultId);
@@ -1714,12 +1714,11 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         await shortenSyncInterval(vaultId, null);
       }
 
-      const left = onWasm
-        ? ((await replicaPoolNames(vaultId)) ?? []).filter((name) =>
-            [REPLICA_FILE, REPLICA_JOURNAL].includes(name),
-          )
-        : await replicaFolderFiles(vaultId);
-      expect(left).toEqual(onWasm ? [] : null);
+      expect(await stored.files()).toBeNull();
+
+      await ensureOnline("second");
+      expect(await titleOf(SECOND_ITEM.key)).not.toBeNull();
+      expect(await stored.files()).not.toBeNull();
     }, 240_000);
 
     it("reads the Zotero database file again after the source returns to Zotero on this computer", async () => {
