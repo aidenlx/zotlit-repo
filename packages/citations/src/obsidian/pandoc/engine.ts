@@ -108,8 +108,12 @@ const PROPERTIES_FILE = "document-properties.yaml";
 
 export async function createCitationEngine(
   wasmBinary: Blob | Uint8Array<ArrayBuffer>,
+  { onConvertStart = () => {} }: { readonly onConvertStart?: () => void } = {},
 ): Promise<CitationEngine> {
-  return new PandocCitationEngine(await createPandocRuntime(wasmBinary));
+  return new PandocCitationEngine(
+    await createPandocRuntime(wasmBinary),
+    onConvertStart,
+  );
 }
 
 interface ConversionRequest extends SupersedableRequest {
@@ -122,9 +126,11 @@ class PandocCitationEngine implements CitationEngine {
   #runtime: PandocRuntime | undefined;
   #queue: Promise<unknown> = Promise.resolve();
   readonly #claims = new Map<string, object>();
+  readonly #onConvertStart: () => void;
 
-  constructor(runtime: PandocRuntime) {
+  constructor(runtime: PandocRuntime, onConvertStart: () => void) {
     this.#runtime = runtime;
+    this.#onConvertStart = onConvertStart;
   }
 
   async renderBibliography(
@@ -311,6 +317,7 @@ class PandocCitationEngine implements CitationEngine {
         }
         this.#claims.delete(supersedes);
       }
+      this.#onConvertStart();
       const runtime = this.#runtime;
       if (!runtime) throw new CitationEngineError("The engine is disposed");
 

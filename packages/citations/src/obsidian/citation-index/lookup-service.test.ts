@@ -205,7 +205,6 @@ it.effect("waits for every overlapping refresh before reporting resolved", () =>
     second.release.resolve();
     await second.finished.promise;
     await secondApplied;
-    await lookup.bridge.runPromise(Effect.yieldNow);
     const resolvedBeforeFirstFinished = waiting.pollUnsafe() !== undefined;
 
     first.release.resolve();

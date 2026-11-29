@@ -50,8 +50,11 @@ class WorkerPort extends EventTarget {
     );
   }
 
+  readonly stopped = Promise.withResolvers<void>();
+
   terminate() {
     this.terminated = true;
+    this.stopped.resolve();
   }
 }
 
@@ -195,6 +198,7 @@ it.effect(
         first.dispatchEvent(
           Object.assign(new Event("error"), { message: "Worker crashed" }),
         );
+        yield* Effect.promise(() => first.stopped.promise);
         yield* TestClock.adjust(100);
         const second = yield* Queue.take(spawned);
         second.dispatchEvent(new MessageEvent("message", { data: [0] }));

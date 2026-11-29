@@ -1096,13 +1096,37 @@ describe("CitationIndex resolution", () => {
         { settingsService: settings },
       );
       const snapshots: CitedBySnapshot[] = [];
+      const round = Promise.withResolvers<void>();
       const stop = index.bridge.runSync(
-        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
+        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot), {
+          onRound: round.resolve,
+        }),
       );
 
       stop();
 
-      await expect.poll(() => snapshots).toEqual([]);
+      await round.promise;
+      expect(snapshots).toEqual([]);
+    }),
+  );
+
+  it.effect("signals a publish round after its publication", () =>
+    Effect.promise(async () => {
+      await using settings = await buildSeededSettings();
+      const { index } = await makeHarness(
+        { "draft.md": "@doe2024." },
+        { settingsService: settings },
+      );
+      const snapshots: CitedBySnapshot[] = [];
+      const round = Promise.withResolvers<void>();
+      index.bridge.runSync(
+        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot), {
+          onRound: round.resolve,
+        }),
+      );
+
+      await round.promise;
+      expect(snapshots).toMatchObject([{ resolution: "fresh" }]);
     }),
   );
 
@@ -1484,9 +1508,9 @@ describe("CitationIndex resolution", () => {
         });
         const snapshots: CitedBySnapshot[] = [];
         index.bridge.runSync(
-          index.observeCitedBy(KEY_A, record(snapshots), (file) =>
-            file.path.startsWith("Keep/"),
-          ),
+          index.observeCitedBy(KEY_A, record(snapshots), {
+            includeNote: (file) => file.path.startsWith("Keep/"),
+          }),
         );
 
         workspace.layoutReady();
@@ -1645,7 +1669,12 @@ describe("CitationIndex resolution", () => {
         const { draft, index, metadataCache, runtime, vault, workspace } =
           await makeHarness({ "draft.md": "@doe2024." });
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
+        let round: PromiseWithResolvers<void> | undefined;
+        index.bridge.runSync(
+          index.observeCitedBy(KEY_A, record(snapshots), {
+            onRound: () => round?.resolve(),
+          }),
+        );
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
         const release = vault.hold(draft.path);
@@ -1663,7 +1692,10 @@ describe("CitationIndex resolution", () => {
 
         release();
         await index.bridge.runPromise(index.whenIndexed);
-        await expect.poll(() => snapshots.at(-1)?.groups).toEqual([]);
+        round = Promise.withResolvers<void>();
+        metadataCache.resolve(draft);
+        await round.promise;
+        expect(snapshots.at(-1)?.groups).toEqual([]);
       }),
   );
 
@@ -1676,9 +1708,11 @@ describe("CitationIndex resolution", () => {
         const snapshots: CitedBySnapshot[] = [];
         let observed: PromiseWithResolvers<void> | undefined;
         index.bridge.runSync(
-          index.observeCitedBy(KEY_A, record(snapshots), () => {
-            observed?.resolve();
-            return true;
+          index.observeCitedBy(KEY_A, record(snapshots), {
+            includeNote: () => {
+              observed?.resolve();
+              return true;
+            },
           }),
         );
         workspace.layoutReady();
@@ -1776,9 +1810,11 @@ describe("CitationIndex resolution", () => {
               publications++;
               publishing.notify();
             },
-            () => {
-              observed?.resolve();
-              return true;
+            {
+              includeNote: () => {
+                observed?.resolve();
+                return true;
+              },
             },
           ),
         );

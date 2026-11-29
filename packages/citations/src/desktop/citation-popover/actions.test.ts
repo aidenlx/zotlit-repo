@@ -54,10 +54,12 @@ function actions(prepare?: CitationPopoverActionDeps["prepare"]) {
   const hide = vi.fn();
   const showInLibrary = vi.fn();
   const notifier = testNotifier();
+  const settled = Promise.withResolvers<boolean>();
   return {
     opened,
     hide,
     showInLibrary,
+    settled: settled.promise,
     notices: notifier.notices,
     ...createCitationPopoverActions({
       host: {
@@ -68,6 +70,7 @@ function actions(prepare?: CitationPopoverActionDeps["prepare"]) {
       showInLibrary,
       switchProfile: vi.fn(),
       prepare,
+      onDoneSettled: settled.resolve,
       showNotice: (message: string) => {
         Effect.runSync(notifier.service.show(message));
       },
@@ -135,10 +138,12 @@ describe("createCitationPopoverActions", () => {
 
   it("keeps the popover open when the last Attachment disappears before opening", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
-    const { onOpenAttachment, onDone, hide } = actions(async (current) => ({
-      ...current,
-      attachments: [],
-    }));
+    const { onOpenAttachment, onDone, hide, settled } = actions(
+      async (current) => ({
+        ...current,
+        attachments: [],
+      }),
+    );
 
     onOpenAttachment(
       block({
@@ -147,12 +152,23 @@ describe("createCitationPopoverActions", () => {
       click(),
     );
     onDone();
-    await Promise.resolve();
-    await Promise.resolve();
+    await settled;
 
     expect(menuMock.instances).toEqual([]);
     expect(open).not.toHaveBeenCalled();
     expect(hide).not.toHaveBeenCalled();
+  });
+
+  it("signals once Done has hidden the popover after a prepared action", async () => {
+    const { onOpenNote, onDone, hide, settled } = actions(
+      async (current) => current,
+    );
+
+    onOpenNote(block(), click());
+    onDone();
+
+    expect(await settled).toBe(true);
+    expect(hide).toHaveBeenCalledOnce();
   });
 
   it.each(["fresh", "displayed"])(
@@ -161,7 +177,7 @@ describe("createCitationPopoverActions", () => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
       const fresh = read === "fresh";
       const attachment = { key: "ATT1", groupID: null, label: "paper.pdf" };
-      const { onOpenAttachment, onDone, hide, notices } = actions(
+      const { onOpenAttachment, onDone, hide, notices, settled } = actions(
         fresh
           ? async (current) => ({ ...current, attachments: "unreadable" })
           : undefined,
@@ -172,8 +188,7 @@ describe("createCitationPopoverActions", () => {
         click(),
       );
       onDone();
-      await Promise.resolve();
-      await Promise.resolve();
+      await settled;
 
       expect(hide).not.toHaveBeenCalled();
       expect(menuMock.instances).toEqual([]);

@@ -25,6 +25,7 @@ import {
 
 import type { WorkHoverRequest } from "./service.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { citationPopoverFixture } from "#__fixtures__/citation-popover.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { defaults } from "#__fixtures__/settings.ts";
@@ -71,7 +72,8 @@ function harness() {
       options: { signal: AbortSignal },
     ) => Promise<BibliographyRenderResult | null>
   >(async () => null);
-  const open = vi.fn();
+  const progress = changeSignal();
+  const open = vi.fn(() => progress.notify());
   const textReads: AbortSignal[] = [];
   const db = reads();
   const popover = citationPopoverFixture({
@@ -105,6 +107,7 @@ function harness() {
     citationText: {
       read: (_path: string, { signal }: { signal: AbortSignal }) => {
         textReads.push(signal);
+        progress.notify();
         return new Promise<never>((_resolve, reject) => {
           signal.addEventListener("abort", () =>
             reject(new Error("aborted", { cause: signal.reason })),
@@ -117,7 +120,13 @@ function harness() {
     bibliographyRender: {
       ...events.streams,
       render,
-      readBibliography,
+      readBibliography: (
+        ...args: Parameters<typeof readBibliography>
+      ): ReturnType<typeof readBibliography> => {
+        const read = readBibliography(...args);
+        progress.notify();
+        return read;
+      },
       vaultPresentation: { styleId: null, locale: null },
     },
   });
@@ -135,6 +144,16 @@ function harness() {
     open,
     events,
     textReads,
+    textReadsStarted: (count: number) =>
+      progress.until(() => textReads.length >= count),
+    bibliographyReadsStarted: (count: number) =>
+      progress.until(() => readBibliography.mock.calls.length >= count),
+    opened: () => progress.until(() => open.mock.calls.length > 0),
+    aborted: (signal: AbortSignal) =>
+      new Promise<void>((resolve) => {
+        if (signal.aborted) resolve();
+        else signal.addEventListener("abort", () => resolve());
+      }),
     async show(
       work: string | WorkHoverRequest["work"],
       targetEl = first,
@@ -184,7 +203,9 @@ describe("Citation Popover visits", () => {
   it("keeps the visible card mounted when the hovered work changes", async () => {
     await using run = harness();
     await run.show("alpha");
-    await vi.advanceTimersByTimeAsync(300);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     const popover = run.parent.hoverPopover!;
     const card = popover.hoverEl;
 
@@ -197,7 +218,9 @@ describe("Citation Popover visits", () => {
     expect(card.textContent).toBe(
       m.references_citekey_unresolved({ citekey: "beta" }),
     );
-    await vi.advanceTimersByTimeAsync(300);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     expect(run.parent.hoverPopover!.hoverEl).toBe(card);
     expect(document.querySelectorAll(".zt-citation-popover")).toHaveLength(1);
   });
@@ -205,24 +228,34 @@ describe("Citation Popover visits", () => {
   it("keeps the first opening deadline while switching pending targets", async () => {
     await using run = harness();
     await run.show("alpha");
-    await vi.advanceTimersByTimeAsync(200);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
     await run.show("beta", run.second);
-    await vi.advanceTimersByTimeAsync(100);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
     const card = run.parent.hoverPopover!.hoverEl;
     expect(card.textContent).toBe(
       m.references_citekey_unresolved({ citekey: "beta" }),
     );
-    await vi.advanceTimersByTimeAsync(300);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     expect(run.parent.hoverPopover!.hoverEl).toBe(card);
   });
 
   it("keeps the card open through a pending close and entry into its content", async () => {
     await using run = harness();
     await run.show("alpha");
-    await vi.advanceTimersByTimeAsync(300);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     const card = run.parent.hoverPopover!.hoverEl;
     run.first.dispatchEvent(new MouseEvent("mouseout"));
-    await vi.advanceTimersByTimeAsync(200);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
     await run.show("beta", run.second);
     run.second.dispatchEvent(
       new MouseEvent("mouseout", { relatedTarget: card }),
@@ -230,10 +263,14 @@ describe("Citation Popover visits", () => {
     card.dispatchEvent(
       new MouseEvent("mouseover", { relatedTarget: run.second }),
     );
-    await vi.advanceTimersByTimeAsync(400);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400);
+    });
     expect(card.isConnected).toBe(true);
     card.dispatchEvent(new MouseEvent("mouseout"));
-    await vi.advanceTimersByTimeAsync(300);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     expect(run.parent.hoverPopover).toBeNull();
     expect(card.isConnected).toBe(false);
   });
@@ -243,7 +280,9 @@ describe("Citation Popover visits", () => {
     const other: HoverParent = { hoverPopover: null };
     await run.show("alpha");
     await run.show("beta", run.second, other);
-    await vi.advanceTimersByTimeAsync(300);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     const firstCard = run.parent.hoverPopover!.hoverEl;
     const otherCard = other.hoverPopover!.hoverEl;
     expect(otherCard).not.toBe(firstCard);
@@ -252,7 +291,9 @@ describe("Citation Popover visits", () => {
     await run.show("gamma");
     expect(firstCard.isConnected).toBe(false);
     expect(otherCard.isConnected).toBe(true);
-    await vi.advanceTimersByTimeAsync(300);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     expect(run.parent.hoverPopover!.hoverEl).not.toBe(firstCard);
     expect(run.parent.hoverPopover!.hoverEl.textContent).toBe(
       m.references_citekey_unresolved({ citekey: "gamma" }),
@@ -263,7 +304,9 @@ describe("Citation Popover visits", () => {
     await using run = harness();
     await run.show("alpha");
     await run.close();
-    await vi.advanceTimersByTimeAsync(1000);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
     expect(run.parent.hoverPopover).toBeNull();
     expect(document.querySelector(".zt-citation-popover")).toBeNull();
     expect(run.events.subscribers("invalidated")).toBe(0);
@@ -281,7 +324,9 @@ describe("Citation Popover visits", () => {
       open: run.open,
     });
     await run.show("beta", run.second);
-    await vi.advanceTimersByTimeAsync(300);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     expect(run.parent.hoverPopover!.hoverEl.textContent).toBe(
       m.references_citekey_unresolved({ citekey: "beta" }),
     );
@@ -296,15 +341,15 @@ describe("Citation Popover visits", () => {
     const old = Promise.withResolvers<BibliographyRenderResult | null>();
     const next = Promise.withResolvers<BibliographyRenderResult | null>();
     await run.show({ kind: "item", indexedKey: "ABCD2345" });
-    await vi.advanceTimersByTimeAsync(300);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
     const card = run.parent.hoverPopover!.hoverEl;
     expect(card.textContent).toContain("Alpha");
 
     run.readBibliography.mockReturnValueOnce(old.promise);
     run.events.emit("invalidated");
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
+    await act(() => run.bibliographyReadsStarted(2));
     expect(run.readBibliography).toHaveBeenCalledTimes(2);
     run.readBibliography.mockReturnValueOnce(next.promise);
     const showing = run.show(
@@ -318,11 +363,9 @@ describe("Citation Popover visits", () => {
       next.resolve(null);
     });
     await showing;
+    await act(() => run.aborted(run.readBibliography.mock.calls[1]![1].signal));
     await act(async () => {
       old.reject(new Error("Stale render failed"));
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
     });
     expect(run.parent.hoverPopover!.hoverEl).toBe(card);
     expect(card.textContent).toContain("Beta");
@@ -331,9 +374,7 @@ describe("Citation Popover visits", () => {
       '[data-citation-popover-actions] [role="button"]',
     )!;
     await act(() => openNote.click());
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
+    await act(() => run.opened());
     expect(run.open).toHaveBeenCalledWith("BCDE3456", false);
     expect(run.parent.hoverPopover).toBeNull();
   });
@@ -350,14 +391,12 @@ describe("Citation Popover visits", () => {
         open: run.open,
       }),
     );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
+    await act(() => run.textReadsStarted(1));
     expect(run.textReads).toHaveLength(1);
 
     await act(async () => {
       run.events.emit("invalidated");
-      await vi.advanceTimersByTimeAsync(0);
+      await run.textReadsStarted(2);
     });
 
     expect(run.textReads).toHaveLength(2);
@@ -410,14 +449,12 @@ describe("Citation Popover visits", () => {
         open: run.open,
       }),
     );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
+    await act(() => run.textReadsStarted(1));
     expect(run.textReads).toHaveLength(1);
 
     await act(async () => {
       run.hide(run.parent);
-      await vi.advanceTimersByTimeAsync(0);
+      await run.aborted(run.textReads[0]!);
     });
 
     expect(run.textReads[0]!.aborted).toBe(true);
@@ -442,7 +479,7 @@ describe("Citation Popover visits", () => {
           open: run.open,
         }),
       );
-      await vi.advanceTimersByTimeAsync(0);
+      await act(() => run.textReadsStarted(1));
       expect(run.textReads).toHaveLength(1);
       expect(run.textReads[0]!.aborted).toBe(false);
 
@@ -452,7 +489,7 @@ describe("Citation Popover visits", () => {
         else await run.close();
       });
 
-      await vi.advanceTimersByTimeAsync(0);
+      await act(() => run.aborted(run.textReads[0]!));
       expect(run.textReads[0]!.aborted).toBe(true);
     },
   );
@@ -515,7 +552,9 @@ describe("Citation Popover visits", () => {
       await act(() =>
         renderer.onNodeHover(new MouseEvent("mouseover"), workId, "unresolved"),
       );
-      await vi.advanceTimersByTimeAsync(wait);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(wait);
+      });
       const card = engine.hoverPopover?.hoverEl;
       expect(card !== undefined).toBe(shown);
 
@@ -532,7 +571,9 @@ describe("Citation Popover visits", () => {
 
       expect(card?.isConnected ?? false).toBe(false);
       expect(engine.hoverPopover).toBeNull();
-      await vi.advanceTimersByTimeAsync(1000);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
       expect(document.querySelector(".zt-citation-popover")).toBeNull();
     },
   );

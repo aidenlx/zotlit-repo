@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { CslItemData } from "@zotlit/db";
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 
 import type {
   CitationEngine,
@@ -155,8 +154,10 @@ const LOCALE_STYLE = `<?xml version="1.0" encoding="utf-8"?>
 const RESOLVE_MAP = JSON.stringify({ citations: { "Zeta 2020": ZETA.id } });
 const DOCUMENT = "Cited here [[Zeta 2020]].\n\n# References\n";
 
-async function openEngine(): Promise<CitationEngine> {
-  return createCitationEngine(new Blob([await readFile(WASM_PATH)]));
+async function openEngine(
+  options?: Parameters<typeof createCitationEngine>[1],
+): Promise<CitationEngine> {
+  return createCitationEngine(new Blob([await readFile(WASM_PATH)]), options);
 }
 
 function plainText(inlines: Inlines): string {
@@ -555,13 +556,38 @@ describe("createCitationEngine", { timeout: TIMEOUT }, () => {
     await expect(newest).resolves.toHaveLength(1);
   });
 
-  it("keeps the running request when a newer one claims its slot", async () => {
-    const running = engine.renderBibliography({
+  it("signals a conversion as it starts, and not for a superseded request", async () => {
+    let started = 0;
+    await using counted = await openEngine({
+      onConvertStart: () => {
+        started += 1;
+      },
+    });
+    const superseded = counted.renderBibliography({
       items: [ZETA],
       supersedes: "sidebar",
     });
-    await yieldToMain();
-    const newest = engine.renderBibliography({
+    const newest = counted.renderBibliography({
+      items: [ADAMS],
+      supersedes: "sidebar",
+    });
+
+    await expect(superseded).rejects.toBeInstanceOf(
+      CitationRequestSupersededError,
+    );
+    await newest;
+    expect(started).toBe(1);
+  });
+
+  it("keeps the running request when a newer one claims its slot", async () => {
+    const started = Promise.withResolvers<void>();
+    await using slotted = await openEngine({ onConvertStart: started.resolve });
+    const running = slotted.renderBibliography({
+      items: [ZETA],
+      supersedes: "sidebar",
+    });
+    await started.promise;
+    const newest = slotted.renderBibliography({
       items: [ADAMS],
       supersedes: "sidebar",
     });

@@ -85,8 +85,6 @@ const hostEffect = () =>
   );
 const open = (host: ReferencesHost) =>
   Effect.acquireDisposable(Effect.sync(() => host.openSession()));
-const waitFor = (assertion: () => void) =>
-  Effect.promise(() => vi.waitFor(assertion));
 const until = (
   signal: ReturnType<typeof changeSignal>,
   assertion: () => void,
@@ -284,7 +282,7 @@ it.effect("updates entry serials from the followed note's citation text", () =>
     host.follow("draft.md");
     const session = yield* open(host);
     yield* ready(host, session);
-    yield* waitFor(() => expect(host.text.subscribers).toBeGreaterThan(0));
+    yield* host.text.awaitSubscribers((count) => count > 0);
     host.setCitationText("draft.md", {
       lookup: set.lookup,
       entrySerials: true,

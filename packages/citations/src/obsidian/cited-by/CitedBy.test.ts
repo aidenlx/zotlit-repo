@@ -5,6 +5,7 @@ import type {
   CitedBySnapshot,
 } from "#obsidian/citation-index/service.ts";
 import { Effect } from "effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type {
   LinkCache,
   ListItemCache,
@@ -30,7 +31,7 @@ import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { previewAtom } from "./atoms.ts";
+import { openOccurrenceCommand, previewAtom } from "./atoms.ts";
 import { CitedBy } from "./CitedBy.tsx";
 import type { CitedByLayout } from "./model.ts";
 import {
@@ -326,6 +327,19 @@ async function render(options: {
       openLinkText(linktext, sourcePath, newLeaf),
   );
   const setActiveLeaf = vi.spyOn(workspace, "setActiveLeaf");
+  const opened = () =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        const result = registry.get(openOccurrenceCommand);
+        return AsyncResult.isSuccess(result) && !result.waiting;
+      };
+      if (done()) return resolve();
+      const off = registry.subscribe(openOccurrenceCommand, () => {
+        if (!done()) return;
+        off();
+        resolve();
+      });
+    });
 
   registry.mount(activeCitedByAtom);
   const retarget = async (
@@ -378,7 +392,7 @@ async function render(options: {
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => {
+  await act(() => {
     root!.render(
       createElement(
         ViewRegistryProvider,
@@ -390,7 +404,6 @@ async function render(options: {
         ),
       ),
     );
-    await Promise.resolve();
   });
   const previewPaths =
     options.previewsPending || options.indexedKey === null
@@ -412,6 +425,7 @@ async function render(options: {
     container,
     file,
     metadataCache,
+    opened,
     openLinkText,
     oldSetEphemeralState,
     model,
@@ -557,9 +571,25 @@ describe("CitedBy", () => {
     );
   });
 
+  it("holds the preview-idle signal until a pending preview read ends", async () => {
+    const gate = Promise.withResolvers<string>();
+    const { read } = await render({
+      previewsPending: true,
+      read: () => gate.promise,
+    });
+    await act(() => waitForState(() => expect(read).toHaveBeenCalledOnce()));
+    expect(host!.pendingPreviewReads).toBe(1);
+    const idle = host!.whenPreviewsIdle();
+
+    gate.resolve(body);
+    await act(() => idle);
+
+    expect(host!.pendingPreviewReads).toBe(0);
+  });
+
   it("reads context for a collapsed group, then expands it without a load wait", async () => {
     const { controls, container, read } = await render({ collapsed: true });
-    await act(async () => Promise.resolve());
+    await act(() => host!.whenPreviewsIdle());
     expect(read).toHaveBeenCalledOnce();
     expect(container.querySelector("[data-occurrence]")).toBeNull();
 
@@ -571,7 +601,7 @@ describe("CitedBy", () => {
     await act(async () => {
       controls.collapseAll();
       controls.expandAll();
-      await Promise.resolve();
+      await host!.whenPreviewsIdle();
     });
     expect(read).toHaveBeenCalledOnce();
   });
@@ -633,7 +663,7 @@ describe("CitedBy", () => {
 
     const reads = read.mock.calls.length;
     root = createRoot(container);
-    await act(async () => {
+    await act(() => {
       root!.render(
         createElement(
           ViewRegistryProvider,
@@ -645,7 +675,6 @@ describe("CitedBy", () => {
           ),
         ),
       );
-      await Promise.resolve();
     });
     await act(() =>
       waitForState(() => expect(read.mock.calls.length).toBeGreaterThan(reads)),
@@ -654,12 +683,11 @@ describe("CitedBy", () => {
 
   it("reads a note again when Obsidian indexes it again", async () => {
     const { file, metadataCache, read } = await render({});
-    await act(async () => Promise.resolve());
+    await act(() => host!.whenPreviewsIdle());
     expect(read).toHaveBeenCalledOnce();
 
-    await act(async () => {
+    await act(() => {
       metadataCache.change(file, { links: [] });
-      await Promise.resolve();
     });
 
     await act(() => waitForState(() => expect(read).toHaveBeenCalledTimes(2)));
@@ -677,15 +705,12 @@ describe("CitedBy", () => {
     });
     expect(container.textContent).not.toContain("Preview unavailable");
 
-    await act(async () => {
+    await act(() => {
       metadataCache.change(file, { links: [] });
-      await Promise.resolve();
     });
 
-    await act(() =>
-      waitForState(() =>
-        expect(container.textContent).toContain("Preview unavailable"),
-      ),
+    await waitForState(() =>
+      expect(container.textContent).toContain("Preview unavailable"),
     );
   });
 
@@ -712,7 +737,9 @@ describe("CitedBy", () => {
   });
 
   it("activates card navigation from the keyboard and from a mod-click", async () => {
-    const { container, openLinkText, setEphemeralState } = await render({});
+    const { container, opened, openLinkText, setEphemeralState } = await render(
+      {},
+    );
     const card = container.querySelector("[data-occurrence]") as HTMLElement;
 
     await act(() => {
@@ -720,13 +747,13 @@ describe("CitedBy", () => {
         new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
       );
     });
-    await act(async () => Promise.resolve());
+    await act(opened);
     expect(openLinkText).toHaveBeenLastCalledWith(group.path, "", false);
     expect(setEphemeralState).toHaveBeenCalledOnce();
 
     vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
     await act(() => card.click());
-    await act(async () => Promise.resolve());
+    await act(opened);
     expect(openLinkText).toHaveBeenLastCalledWith(group.path, "", "tab");
     expect(setEphemeralState).toHaveBeenCalledTimes(2);
   });
@@ -743,7 +770,6 @@ describe("CitedBy", () => {
     expect(openLinkText).not.toHaveBeenCalled();
 
     await act(() => toggle.click());
-    await act(async () => Promise.resolve());
     expect(container.querySelector("[data-occurrence]")).not.toBeNull();
 
     await act(() =>
@@ -764,6 +790,7 @@ describe("CitedBy", () => {
     const {
       container,
       oldSetEphemeralState,
+      opened,
       setActiveLeaf,
       setEphemeralState,
     } = await render({ duplicateSourceLeaf: true });
@@ -771,7 +798,7 @@ describe("CitedBy", () => {
     await act(() =>
       (container.querySelector("[data-occurrence]") as HTMLElement).click(),
     );
-    await act(async () => Promise.resolve());
+    await act(opened);
 
     expect(setEphemeralState).toHaveBeenCalledOnce();
     expect(oldSetEphemeralState).not.toHaveBeenCalled();
@@ -785,7 +812,7 @@ describe("CitedBy", () => {
         current.container.querySelector("[data-occurrence]") as HTMLElement
       ).click(),
     );
-    await act(async () => Promise.resolve());
+    await act(current.opened);
     expect(current.openLinkText).toHaveBeenLastCalledWith(
       group.path,
       "",
@@ -806,15 +833,8 @@ describe("CitedBy", () => {
         stale.container.querySelector("[data-occurrence]") as HTMLElement
       ).click(),
     );
-    await act(() =>
-      waitForState(() =>
-        expect(stale.openLinkText).toHaveBeenLastCalledWith(
-          group.path,
-          "",
-          false,
-        ),
-      ),
-    );
+    await act(stale.opened);
+    expect(stale.openLinkText).toHaveBeenLastCalledWith(group.path, "", false);
     expect(stale.setEphemeralState).not.toHaveBeenCalled();
   });
 
@@ -862,16 +882,18 @@ describe("CitedBy", () => {
       path: group.path,
       occurrences: [{ kind: "wikilink", raw: "Doe 2024", position }],
     };
-    const { container, openLinkText, setEphemeralState } = await render({
-      snapshot: snapshot({ groups: [wikilinkGroup] }),
-      read: () => Promise.resolve(source),
-    });
+    const { container, opened, openLinkText, setEphemeralState } = await render(
+      {
+        snapshot: snapshot({ groups: [wikilinkGroup] }),
+        read: () => Promise.resolve(source),
+      },
+    );
 
     expect(container.querySelector("mark")?.textContent).toBe("[[Doe 2024]]");
     await act(() =>
       (container.querySelector("[data-occurrence]") as HTMLElement).click(),
     );
-    await act(async () => Promise.resolve());
+    await act(opened);
     expect(openLinkText).toHaveBeenLastCalledWith(group.path, "", false);
     expect(setEphemeralState).toHaveBeenLastCalledWith({
       startLoc: position.start,
@@ -982,7 +1004,6 @@ describe("CitedBy", () => {
         ],
       }),
     });
-    await act(async () => Promise.resolve());
     const toggle = container.querySelector(
       "[data-cited-by-collapse-results]",
     ) as HTMLElement;
@@ -1002,14 +1023,12 @@ describe("CitedBy", () => {
     expect(toggle.classList).toContain("is-active");
 
     await act(() => toggle.click());
-    await act(async () => Promise.resolve());
     expect(expanded()).toEqual(["true", "true"]);
     expect(toggle.classList).not.toContain("is-active");
   });
 
   it("activates the toolbar toggle from the keyboard", async () => {
     const { container, registry, model } = await render({});
-    await act(async () => Promise.resolve());
     const toggle = container.querySelector(
       "[data-cited-by-collapse-results]",
     ) as HTMLElement;
@@ -1040,7 +1059,6 @@ describe("CitedBy", () => {
 
   it("filters by note path and by loaded context, collapsed groups included", async () => {
     const { container, setLayout } = await render({ collapsed: true });
-    await act(async () => Promise.resolve());
 
     await act(() => setLayout({ search: "notes/draft" }));
     expect(container.querySelector("[data-source]")).not.toBeNull();
@@ -1058,7 +1076,6 @@ describe("CitedBy", () => {
       read: () => Promise.resolve(paragraphBody),
       sections: paragraphSections,
     });
-    await act(async () => Promise.resolve());
     const card = () => container.querySelector("[data-occurrence]");
     const toggle = container.querySelector(
       "[data-cited-by-show-more-context]",
@@ -1082,7 +1099,6 @@ describe("CitedBy", () => {
       sections: listSections,
       listItems,
     });
-    await act(async () => Promise.resolve());
     const card = () => container.querySelector("[data-occurrence]");
     expect(card()?.textContent).toBe("- Alpha cites @doe2024 here.");
 
@@ -1105,7 +1121,6 @@ describe("CitedBy", () => {
       read: () => Promise.resolve(headingBody),
       sections: headingSections,
     });
-    await act(async () => Promise.resolve());
     const card = () => container.querySelector("[data-occurrence]");
     expect(card()?.textContent).toBe("# Heading cites @doe2024 here");
 
@@ -1126,7 +1141,6 @@ describe("CitedBy", () => {
       read: () => Promise.resolve(longLineBody),
       sections: longLineSections,
     });
-    await act(async () => Promise.resolve());
     const card = () => container.querySelector("[data-occurrence]");
     const compactText = `…${"x ".repeat(COMPACT_CAP / 2)}@doe2024${" y".repeat(COMPACT_CAP / 2)}…`;
 
@@ -1153,7 +1167,6 @@ describe("CitedBy", () => {
 
   it("offers no chevron on a card that already shows the whole note", async () => {
     const { container } = await render({});
-    await act(async () => Promise.resolve());
 
     expect(container.querySelector("[data-occurrence]")?.textContent).toBe(
       "A reason cites @doe2024 here.",
@@ -1168,7 +1181,6 @@ describe("CitedBy", () => {
       sections: expansionSections,
       listItems: expansionListItems,
     });
-    await act(async () => Promise.resolve());
     const card = () => container.querySelector("[data-occurrence]");
     expect(card()?.textContent).toBe("- Alpha cites @doe2024 here.");
     const chevron = container.querySelector(
@@ -1213,7 +1225,6 @@ describe("CitedBy", () => {
       snapshot: snapshot({ groups: [citedIn(multiBody)] }),
       read: () => Promise.resolve(multiBody),
     });
-    await act(async () => Promise.resolve());
     const card = () => container.querySelector("[data-occurrence]");
     expect(card()?.textContent).toBe("Alpha cites @doe2024 here.");
     expect(
@@ -1231,7 +1242,6 @@ describe("CitedBy", () => {
       snapshot: snapshot({ groups: [citedIn(multiBody)] }),
       read: () => Promise.resolve(multiBody),
     });
-    await act(async () => Promise.resolve());
     const chevron = container.querySelector(
       '[data-cited-by-expand="after"]',
     ) as HTMLElement;
@@ -1250,7 +1260,6 @@ describe("CitedBy", () => {
 
   it("marks the context mode active and toggles it from the keyboard", async () => {
     const { container, registry, model } = await render({});
-    await act(async () => Promise.resolve());
     const toggle = container.querySelector(
       "[data-cited-by-show-more-context]",
     ) as HTMLElement;
@@ -1303,7 +1312,6 @@ describe("CitedBy", () => {
     const { container, model, registry, setLayout } = await render({
       searchVisible: true,
     });
-    await act(async () => Promise.resolve());
     await act(() => setLayout({ search: "not present" }));
     expect(container.querySelector("[data-cited-by-result]")).toBeNull();
 
@@ -1323,7 +1331,6 @@ describe("CitedBy", () => {
       snapshot: snapshot({ groups: [multiGroup] }),
       read: () => Promise.resolve(multiBody),
     });
-    await act(async () => Promise.resolve());
 
     await act(() => setLayout({ search: "draft" }));
 
@@ -1336,7 +1343,7 @@ describe("CitedBy", () => {
       snapshot: snapshot({ groups: [multiGroup] }),
       read: () => Promise.resolve(multiBody),
     });
-    await act(async () => Promise.resolve());
+    await act(() => host!.whenPreviewsIdle());
     expect(read).toHaveBeenCalledOnce();
 
     await act(() => setLayout({ search: "beta cites" }));
@@ -1354,7 +1361,6 @@ describe("CitedBy", () => {
     const { container, model, registry } = await render({
       searchVisible: true,
     });
-    await act(async () => Promise.resolve());
     vi.useFakeTimers();
     const input = container.querySelector(
       "[data-cited-by-search] input",
@@ -1377,7 +1383,6 @@ describe("CitedBy", () => {
 
   it("expands and collapses all visible source groups", async () => {
     const { controls, container } = await render({});
-    await act(async () => Promise.resolve());
     expect(container.querySelector("[data-occurrence]")).not.toBeNull();
 
     await act(() => controls.collapseAll());
@@ -1385,14 +1390,12 @@ describe("CitedBy", () => {
     expect(container.querySelector("[aria-expanded=false]")).not.toBeNull();
 
     await act(() => controls.expandAll());
-    await act(async () => Promise.resolve());
     expect(container.querySelector("[data-occurrence]")).not.toBeNull();
   });
 
   it("preserves search and expands groups when the target changes", async () => {
     const { controls, container, model, read, registry, retarget } =
       await render({ search: "draft" });
-    await act(async () => Promise.resolve());
     await act(() => controls.collapseAll());
     const nextGroup: CitedByGroup = {
       ...group,
@@ -1403,7 +1406,6 @@ describe("CitedBy", () => {
       await retarget("NEXT2345", "Other.md", snapshot({ groups: [nextGroup] }));
       registry.set(model.note, EMPTY_CITED_BY_NOTE_STATE);
     });
-    await act(async () => Promise.resolve());
 
     expect(registry.get(model.layout).search).toBe("draft");
     expect(container.querySelector("[aria-expanded=true]")).not.toBeNull();
@@ -1551,7 +1553,6 @@ describe("CitedBy", () => {
         "B/second.md": { ctime: 2, mtime: 1 },
       },
     });
-    await act(async () => Promise.resolve());
     const excerpts = () =>
       [...container.querySelectorAll("[data-occurrence]")].map(
         (card) => card.textContent,
@@ -1580,7 +1581,6 @@ describe("CitedBy", () => {
     const { container, registry, model, retarget, setLayout } = await render(
       {},
     );
-    await act(async () => Promise.resolve());
     await act(() => setLayout({ search: "reason cites" }));
     expect(container.querySelector("[data-source]")).not.toBeNull();
     const nextGroup: CitedByGroup = {

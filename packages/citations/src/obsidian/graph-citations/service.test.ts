@@ -73,6 +73,7 @@ import { citedWorkNodeId } from "./adapter.ts";
 import { GRAPH_CORE_PLUGIN_ID } from "./install.ts";
 import { GraphCitations, layerGraphCitations } from "./service.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { CitationLookupStub } from "#__fixtures__/citation-index/citation-lookup.ts";
 import {
   FakeColorGroupSection,
@@ -365,6 +366,8 @@ function containerOn(timers: FakeWindowTimers): HTMLElement {
   return containerEl;
 }
 
+const rendererChanged = changeSignal();
+
 class FakeRenderer {
   onNodeClick!: (evt: MouseEvent, id: string, type: string) => void;
   onNodeRightClick!: (evt: MouseEvent, id: string, type: string) => void;
@@ -397,6 +400,7 @@ class FakeRenderer {
 
   changed(): void {
     this.pending = true;
+    rendererChanged.notify();
   }
 
   drawEdges(pairs: readonly (readonly [string, string])[], built = true): void {
@@ -3942,7 +3946,9 @@ describe("Graph Work Labels", () => {
             fields: { title: "Graph study", date: "2025" },
           },
         ]);
-        yield* fixture.advance(0);
+        yield* Effect.promise(() =>
+          rendererChanged.until(() => labelLines(doe)[0]?.text === "Lee 2025"),
+        );
         expect(labelLines(doe)[0]!.text).toBe("Lee 2025");
       }),
   );

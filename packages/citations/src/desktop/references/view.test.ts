@@ -408,7 +408,9 @@ describe("ReferencesView citekey resolution", () => {
     citekeyResolution = "failed";
     await act(async () => {
       scans.at(-1)!.reject(new Error("lookup unavailable"));
-      await Promise.resolve();
+      await vi.waitFor(() =>
+        expect(host.registry.get(view!.model.scanned).waiting).toBe(false),
+      );
     });
     const failedScan = scans.at(-1);
     citekeyResolution = "fresh";

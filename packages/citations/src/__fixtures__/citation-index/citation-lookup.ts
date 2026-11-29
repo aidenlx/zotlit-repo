@@ -148,12 +148,20 @@ export class CitationLookupStub implements LookupService {
   }
 }
 
+const observedStubs = new Set<CitationLookupStub>();
+
+export async function lookupObservationsDelivered(): Promise<void> {
+  await Promise.all([...observedStubs].map((stub) => stub.settle()));
+}
+
 export function lookupObservation(
   answer: ConstructorParameters<typeof CitationLookupStub>[0],
   changed: () => void,
   released: () => void = () => undefined,
 ): CitationLookupObservation {
-  const observation = Effect.runSync(new CitationLookupStub(answer).observe(changed));
+  const stub = new CitationLookupStub(answer);
+  observedStubs.add(stub);
+  const observation = Effect.runSync(stub.observe(changed));
   return {
     get current() {
       return observation.current;
@@ -161,6 +169,7 @@ export function lookupObservation(
     set: (request) => observation.set(request),
     [Symbol.dispose]() {
       observation[Symbol.dispose]();
+      observedStubs.delete(stub);
       released();
     },
   };

@@ -22,6 +22,8 @@ export interface CitedByHost {
   readonly started: readonly string[];
   readonly stopped: readonly string[];
   readonly shownInLibrary: readonly string[];
+  readonly pendingPreviewReads: number;
+  whenPreviewsIdle(): Promise<void>;
   publish(key: string, snapshot: CitedBySnapshot): boolean;
   follow(path: string | null, key?: string | null): TFile | null;
   rename(path: string, next: string): void;
@@ -43,6 +45,11 @@ export async function makeCitedByHost(
   const stopped: string[] = [];
   const shownInLibrary: string[] = [];
   const observers = new Map<string, (snapshot: CitedBySnapshot) => void>();
+  const parse =
+    options.getParsedNote ??
+    ((file: TFile) => Effect.die(new Error(`no parse for ${file.path}`)));
+  let pendingPreviewReads = 0;
+  const idleWaiters = new Set<() => void>();
   const stack = new AsyncDisposableStack();
   const runtime = buildRuntime(
     Layer.mergeAll(
@@ -55,9 +62,20 @@ export async function makeCitedByHost(
           }),
       }),
       Layer.mock(CitationIndex, {
-        getParsedNote:
-          options.getParsedNote ??
-          ((file) => Effect.die(new Error(`no parse for ${file.path}`))),
+        getParsedNote: (file) =>
+          Effect.acquireUseRelease(
+            Effect.sync(() => {
+              pendingPreviewReads += 1;
+            }),
+            () => parse(file),
+            () =>
+              Effect.sync(() => {
+                pendingPreviewReads -= 1;
+                if (pendingPreviewReads > 0) return;
+                for (const resolve of idleWaiters) resolve();
+                idleWaiters.clear();
+              }),
+          ),
         citedBy: (key) =>
           Stream.callback<CitedBySnapshot>((queue) =>
             Effect.acquireRelease(
@@ -87,6 +105,15 @@ export async function makeCitedByHost(
     started,
     stopped,
     shownInLibrary,
+    get pendingPreviewReads() {
+      return pendingPreviewReads;
+    },
+    whenPreviewsIdle: () =>
+      pendingPreviewReads === 0
+        ? Promise.resolve()
+        : new Promise((resolve) => {
+            idleWaiters.add(resolve);
+          }),
     publish: (key, snapshot) => {
       const observer = observers.get(key);
       observer?.(snapshot);

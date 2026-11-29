@@ -535,7 +535,13 @@ function makeCitationIndex(
     const observeCitedBy = Effect.fn("CitationIndex.observeCitedBy")(function* (
       indexedKey: string,
       callback: (snapshot: CitedBySnapshot) => void,
-      includeNote: (file: TFile) => boolean = () => true,
+      {
+        includeNote = () => true,
+        onRound = () => {},
+      }: {
+        readonly includeNote?: (file: TFile) => boolean;
+        readonly onRound?: () => void;
+      } = {},
     ): Effect.fn.Return<() => void> {
       if (stopped) return () => {};
       const observationScope = yield* Scope.fork(scope);
@@ -547,7 +553,9 @@ function makeCitationIndex(
         queued = true;
         queueMicrotask(() => {
           queued = false;
-          bridge.runAndForget(publish().pipe(recover));
+          bridge.runAndForget(
+            publish().pipe(recover, Effect.ensuring(Effect.sync(onRound))),
+          );
         });
       };
       const held = yield* Scope.provide(

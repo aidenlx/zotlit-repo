@@ -409,7 +409,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "renders the reading views again on disposal, which drops its citations",
     () =>
       Effect.gen(function* () {
@@ -427,7 +427,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.live("puts the engine's formatted citation in the source's place", () =>
+  it.effect("puts the engine's formatted citation in the source's place", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "Blah [see @alpha, p. 3] blah.",
@@ -441,7 +441,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "names an unavailable Imported Note Profile on its raw citation",
     () =>
       Effect.gen(function* () {
@@ -479,7 +479,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "updates and clears the Profile diagnostic on the same citation",
     () =>
       Effect.gen(function* () {
@@ -513,7 +513,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "adds a Profile diagnostic to a citation first rendered without one",
     () =>
       Effect.gen(function* () {
@@ -548,7 +548,7 @@ describe("CitekeyReading", () => {
   const IBID = (source: string, index: number): string =>
     index === 0 ? `«${source}»` : "ibid";
 
-  it.live(
+  it.effect(
     "shows each occurrence the text rendered for its own place in the document",
     () =>
       Effect.gen(function* () {
@@ -567,7 +567,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "shows first-occurrence text in a section Obsidian places nowhere",
     () =>
       Effect.gen(function* () {
@@ -583,7 +583,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.live("keeps source when no engine formats the citation", () =>
+  it.effect("keeps source when no engine formats the citation", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "Blah [see @alpha, p. 3] blah.",
@@ -597,7 +597,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live("keeps source while formatted citation presentation is off", () =>
+  it.effect("keeps source while formatted citation presentation is off", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "Blah [see @alpha, p. 3] blah.",
@@ -611,7 +611,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live("keeps source visible while citation text is pending", () =>
+  it.effect("keeps source visible while citation text is pending", () =>
     Effect.gen(function* () {
       const render = pendingRender();
       const h = yield* makeHarness({
@@ -629,7 +629,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "marks source as neutral while citation-key resolution is pending",
     () =>
       Effect.gen(function* () {
@@ -655,7 +655,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.live("leaves a citekey no Literature Note carries as written", () =>
+  it.effect("leaves a citekey no Literature Note carries as written", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "@ghost blah.",
@@ -669,7 +669,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "exposes the literal theme hooks for each literal Citation resolution state",
     () =>
       Effect.gen(function* () {
@@ -741,28 +741,32 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.live("shows the rendered citation's popover while navigation is off", () =>
-    Effect.gen(function* () {
-      const h = yield* makeHarness({
-        body: "Blah [@alpha].",
-        overrides: { "citation.open-as-links": false },
-      });
-      const el = section("<p>Blah [@alpha].</p>");
+  it.effect(
+    "shows the rendered citation's popover while navigation is off",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          body: "Blah [@alpha].",
+          overrides: { "citation.open-as-links": false },
+        });
+        const el = section("<p>Blah [@alpha].</p>");
 
-      h.process(el, h.viewedCtx(el));
-      const citationEl = el.querySelector<HTMLElement>(".zt-citation")!;
-      citationEl.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        h.process(el, h.viewedCtx(el));
+        const citationEl = el.querySelector<HTMLElement>(".zt-citation")!;
+        citationEl.dispatchEvent(
+          new MouseEvent("mouseover", { bubbles: true }),
+        );
 
-      expect(h.popoverRequests).toHaveLength(1);
-      expect(h.popoverRequests[0]).toMatchObject({
-        targetEl: citationEl,
-        works: [{ citekey: "alpha" }],
-        sourcePath: "note.md",
-      });
-    }),
+        expect(h.popoverRequests).toHaveLength(1);
+        expect(h.popoverRequests[0]).toMatchObject({
+          targetEl: citationEl,
+          works: [{ citekey: "alpha" }],
+          sourcePath: "note.md",
+        });
+      }),
   );
 
-  it.live(
+  it.effect(
     "leaves the rendered citation's plain click inert while navigation is off",
     () =>
       Effect.gen(function* () {
@@ -790,23 +794,25 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.live("states that a rendered citation opens while navigation is on", () =>
-    Effect.gen(function* () {
-      const h = yield* makeHarness({
-        body: "Blah [@alpha].",
-        overrides: { "citation.open-as-links": true },
-      });
-      const el = section("<p>Blah [@alpha].</p>");
+  it.effect(
+    "states that a rendered citation opens while navigation is on",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          body: "Blah [@alpha].",
+          overrides: { "citation.open-as-links": true },
+        });
+        const el = section("<p>Blah [@alpha].</p>");
 
-      h.process(el, h.viewedCtx(el));
+        h.process(el, h.viewedCtx(el));
 
-      expect(
-        el.querySelector<HTMLElement>(".zt-citation")!.dataset.ztClick,
-      ).toBe("open");
-    }),
+        expect(
+          el.querySelector<HTMLElement>(".zt-citation")!.dataset.ztClick,
+        ).toBe("open");
+      }),
   );
 
-  it.live("opens the work a Mod-click names while navigation is off", () =>
+  it.effect("opens the work a Mod-click names while navigation is off", () =>
     Effect.gen(function* () {
       vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
       vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
@@ -827,7 +833,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live("interrupts a pending open when the plugin unloads", () =>
+  it.effect("interrupts a pending open when the plugin unloads", () =>
     Effect.gen(function* () {
       let interrupted = false;
       const h = yield* makeHarness({
@@ -854,7 +860,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "opens the work a plain click names while Citations open as links",
     () =>
       Effect.gen(function* () {
@@ -874,7 +880,7 @@ describe("CitekeyReading", () => {
       }),
   );
 
-  it.live("keeps an unrendered citation opening as a link", () =>
+  it.effect("keeps an unrendered citation opening as a link", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "Blah [@alpha].",
@@ -895,7 +901,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live("leaves the reading view alone while the treatment is off", () =>
+  it.effect("leaves the reading view alone while the treatment is off", () =>
     Effect.gen(function* () {
       for (const overrides of [
         {
@@ -922,7 +928,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live("keeps the block element a reading-view flash targets", () =>
+  it.effect("keeps the block element a reading-view flash targets", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "Blah [@alpha] blah.",
@@ -938,7 +944,7 @@ describe("CitekeyReading", () => {
     }),
   );
 
-  it.live("formats a document once for every section that asks", () =>
+  it.effect("formats a document once for every section that asks", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({
         body: "One [@alpha].\n\nTwo [@alpha].",
@@ -953,7 +959,7 @@ describe("CitekeyReading", () => {
 });
 
 describe("CitekeyReading refresh", () => {
-  it.live(
+  it.effect(
     "refreshes a rendered citation in place when its document's text changes",
     () =>
       Effect.gen(function* () {
@@ -976,7 +982,7 @@ describe("CitekeyReading refresh", () => {
       }),
   );
 
-  it.live("leaves another document's sections alone", () =>
+  it.effect("leaves another document's sections alone", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Blah [@alpha]." });
       yield* h.read("other.md");
@@ -993,7 +999,7 @@ describe("CitekeyReading refresh", () => {
     }),
   );
 
-  it.live("fills a section in that rendered while its text was pending", () =>
+  it.effect("fills a section in that rendered while its text was pending", () =>
     Effect.gen(function* () {
       const render = pendingRender();
       const h = yield* makeHarness({
@@ -1014,7 +1020,7 @@ describe("CitekeyReading refresh", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "restores the source when a fresh read has no formatted citation",
     () =>
       Effect.gen(function* () {
@@ -1040,7 +1046,7 @@ describe("CitekeyReading refresh", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "restores the source and names the Profile when an Imported Note loses its Profile",
     () =>
       Effect.gen(function* () {
@@ -1098,7 +1104,7 @@ describe("CitekeyReading refresh", () => {
       }),
   );
 
-  it.live("keeps the formatted citation when a document read fails", () =>
+  it.effect("keeps the formatted citation when a document read fails", () =>
     Effect.gen(function* () {
       let fail = false;
       const h = yield* makeHarness({
@@ -1125,7 +1131,7 @@ describe("CitekeyReading refresh", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "keeps key state with the held document until its fresh read arrives",
     () =>
       Effect.gen(function* () {
@@ -1156,28 +1162,30 @@ describe("CitekeyReading refresh", () => {
       }),
   );
 
-  it.live("keeps a placed element across a refresh whose answer is equal", () =>
-    Effect.gen(function* () {
-      const h = yield* makeHarness({ body: "Blah [@alpha]." });
-      const el = section("<p>Blah [@alpha].</p>");
-      h.process(el, h.viewedCtx(el));
-      const element = el.querySelector<HTMLElement>(".zt-citation")!;
+  it.effect(
+    "keeps a placed element across a refresh whose answer is equal",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({ body: "Blah [@alpha]." });
+        const el = section("<p>Blah [@alpha].</p>");
+        h.process(el, h.viewedCtx(el));
+        const element = el.querySelector<HTMLElement>(".zt-citation")!;
 
-      const rebuilt = yield* h.settles("note.md");
-      h.rebuildResolution([]);
-      yield* rebuilt;
-      const changed = yield* h.settles("note.md");
-      h.changeFile("note.md");
-      yield* changed;
+        const rebuilt = yield* h.settles("note.md");
+        h.rebuildResolution([]);
+        yield* rebuilt;
+        const changed = yield* h.settles("note.md");
+        h.changeFile("note.md");
+        yield* changed;
 
-      expect(el.querySelector(".zt-citation")).toBe(element);
-      expect(el.textContent).toBe(`Blah «[@${ALPHA_KEY}]».`);
-      element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-      expect(h.popoverRequests).toHaveLength(1);
-    }),
+        expect(el.querySelector(".zt-citation")).toBe(element);
+        expect(el.textContent).toBe(`Blah «[@${ALPHA_KEY}]».`);
+        element.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+        expect(h.popoverRequests).toHaveLength(1);
+      }),
   );
 
-  it.live("answers one hover with one popover after a refresh", () =>
+  it.effect("answers one hover with one popover after a refresh", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Blah [@alpha]." });
       const el = section("<p>Blah [@alpha].</p>");
@@ -1196,7 +1204,7 @@ describe("CitekeyReading refresh", () => {
     }),
   );
 
-  it.live("leaves a section Obsidian tore down alone", () =>
+  it.effect("leaves a section Obsidian tore down alone", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ body: "Blah [@alpha]." });
       const el = section("<p>Blah [@alpha].</p>");

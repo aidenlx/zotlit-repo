@@ -53,7 +53,6 @@ import type {
 } from "#obsidian/citekey-navigation/index.ts";
 import { editorInfoField, Keymap } from "obsidian";
 
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type {
   CitekeyResolution,
@@ -67,7 +66,10 @@ import {
   citekeyEditorExtension,
 } from "./extension.ts";
 
-import { lookupObservation } from "#__fixtures__/citation-index/citation-lookup.ts";
+import {
+  lookupObservation,
+  lookupObservationsDelivered,
+} from "#__fixtures__/citation-index/citation-lookup.ts";
 import { occurrences, rendered } from "#__fixtures__/citation-text.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import {
@@ -140,7 +142,7 @@ async function editorView(
 ) {
   const view = new EditorView(options);
   vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
-  await yieldToMain();
+  await lookupObservationsDelivered();
   return Object.assign(view, { [Symbol.dispose]: () => view.destroy() });
 }
 

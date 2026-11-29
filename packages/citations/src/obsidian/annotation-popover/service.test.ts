@@ -365,10 +365,14 @@ describe("AnnotationPopover", () => {
       source: AnnotationSource;
       annotations: AnnotationRecord[];
     }>();
+    const readEnded = Promise.withResolvers<void>();
     const repository = stubService<AnnotationRepository["Service"]>(
       "AnnotationRepository",
       {
-        read: () => Effect.promise(() => held.promise),
+        read: () =>
+          Effect.promise(() => held.promise).pipe(
+            Effect.onExit(() => Effect.sync(() => readEnded.resolve())),
+          ),
         hold: () => Effect.succeed({ [Symbol.dispose]: () => {} }),
         annotationsChanged: Stream.never,
       },
@@ -436,8 +440,7 @@ describe("AnnotationPopover", () => {
       const shown = hoverParent.hoverPopover!;
       shown.hide();
       held.resolve({ source, annotations: [annotation] });
-      await held.promise;
-      await vi.advanceTimersByTimeAsync(0);
+      await readEnded.promise;
 
       expect(hoverParent.hoverPopover).toBeNull();
       expect(shown.hoverEl.textContent).toBe("");
