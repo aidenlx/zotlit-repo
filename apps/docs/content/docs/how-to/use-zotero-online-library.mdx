@@ -21,7 +21,7 @@ Use the online library on a phone or a tablet, where it is the only source, or o
 
 - Your Zotero library syncs to zotero.org with Zotero's own sync. ZotLit reads what zotero.org holds.
 - On a phone or a tablet, you have Android System WebView 133 or iOS 18.6 or newer, and Obsidian 1.15.1 or later.
-- On a phone or a tablet, the ZotLit Resource Pack plugin is installed in the vault. The online library reads its database engine from it there. See [ZotLit Resource Pack](/docs/reference/settings#resource-pack) for the install steps.
+- On a phone or a tablet, the ZotLit Resource Pack plugin is installed in the vault. ZotLit needs it there to read the online library. See [ZotLit Resource Pack](/docs/reference/settings#resource-pack) for the install steps.
 
 ## Set up the online library [#set-up]
 
@@ -84,20 +84,18 @@ When a sync fails, your notes keep the data of the last good sync. The status th
 
 ## Change the Zotero language [#zotero-language]
 
-<UiLabel name={m.settings_online_language_name()} /> is the language of your
-Zotero app. ZotLit reads dates such as 01/02/2020 in the order of this language.
-The default is
-<UiLabel name={m.settings_online_language_automatic({ language: "…" })} />.
+In <SettingsPath page={m.settings_page_zotero()} />, set <UiLabel name={m.settings_online_language_name()} /> to the language of your Zotero app. ZotLit then reads a date such as 01/02/2020 in the same day and month order as Zotero does. The default is <UiLabel name={m.settings_online_language_automatic({ language: "…" })} />.
 
 <Callout type="info">
-  A change of the Zotero language downloads the online library again.
+  When you change the Zotero language, ZotLit downloads the online library
+  again.
 </Callout>
 
 ## Remove the online library data [#remove-data]
 
-Select <UiLabel name={m.settings_online_remove_name()} />, then <UiLabel name={m.modal_online_remove_action()} /> in the dialog. ZotLit deletes the copy of your library from this device and stops using the key. The key stays in Obsidian's keychain; remove it there if you no longer need it. Your library on zotero.org does not change.
+In <SettingsPath page={m.settings_page_zotero()} />, select <UiLabel name={m.settings_online_remove_name()} />, then <UiLabel name={m.modal_online_remove_action()} /> in the dialog. ZotLit deletes the copy of your library from this device and stops using the key. The key stays in Obsidian's keychain; remove it there if you no longer need it. Your library on zotero.org does not change.
 
-To free disk space that other vaults left, open the group <UiLabel name={m.settings_online_data_heading()} /> in <SettingsPath page={m.settings_page_advanced()} /> and look under <UiLabel name={m.settings_online_data_others_name()} />.
+Vaults that you removed from Obsidian can leave their copy of the library on this device. To free that disk space, open the group <UiLabel name={m.settings_online_data_heading()} /> in <SettingsPath page={m.settings_page_advanced()} /> and look under <UiLabel name={m.settings_online_data_others_name()} />.
 
 To go back to Zotero on a computer, set <UiLabel name={m.settings_library_source_name()} /> to <UiLabel name={m.settings_library_source_file()} /> and reload Obsidian.
 
