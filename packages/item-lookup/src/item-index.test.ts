@@ -11,6 +11,8 @@ import {
   Logger,
   References,
   Scheduler,
+  Stream,
+  SubscriptionRef,
 } from "effect";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -19,8 +21,17 @@ import { describe, expect } from "vitest";
 import { USER_LIBRARY_ID } from "@zotlit/db";
 
 import { makeMemoryItemRow as item } from "./fixtures.ts";
-import type { IndexSettings, SearchHit } from "./item-index.ts";
-import { ItemIndex, layerItemIndex, SourceUnavailable } from "./item-index.ts";
+import type {
+  IndexSettings,
+  PinnedItemSource,
+  SearchHit,
+} from "./item-index.ts";
+import {
+  ItemIndex,
+  ItemSource,
+  layerItemIndex,
+  SourceUnavailable,
+} from "./item-index.ts";
 import type { MemoryItemRow, MemoryItemSource } from "./memory-item-source.ts";
 import { makeMemoryItemSource } from "./memory-item-source.ts";
 import type { MemorySegmenterBinaryReader } from "./memory-segmenter-binary-reader.ts";
@@ -134,6 +145,27 @@ interface Setup {
   bytesFor?: (binary: SegmenterBinary) => BufferSource | undefined;
 }
 
+let ticks: SubscriptionRef.SubscriptionRef<number>;
+
+const tick = Effect.suspend(() =>
+  SubscriptionRef.update(ticks, (value) => value + 1),
+);
+
+const countedSource = (source: MemoryItemSource) =>
+  Layer.effect(ItemSource)(
+    Effect.map(ItemSource, (inner) => ({
+      generation: Stream.tap(inner.generation, () => tick),
+      pinned: Effect.andThen(
+        Effect.addFinalizer(() => tick),
+        Effect.map(inner.pinned, (pinned): PinnedItemSource => ({
+          ...pinned,
+          whileCurrent: (publish) =>
+            Effect.ensuring(pinned.whileCurrent(publish), tick),
+        })),
+      ),
+    })),
+  ).pipe(Layer.provide(source.layer));
+
 function withIndex<A>(
   body: (harness: Harness) => Effect.Effect<A, unknown, Scope.Scope>,
   setup: Setup = {},
@@ -150,10 +182,11 @@ function withIndex<A>(
     const reader = yield* makeMemorySegmenterBinaryReader(
       setup.bytesFor ?? storedBytes,
     );
+    ticks = yield* SubscriptionRef.make(0);
     const context = yield* Layer.build(
       layerItemIndex(
         setup.initial ?? { locale: "en", segmenterBinary: null },
-      ).pipe(Layer.provide([source.layer, reader.layer])),
+      ).pipe(Layer.provide([countedSource(source), reader.layer])),
     );
     const { search, configure, checkSegmenter } = Context.get(
       context,
@@ -205,8 +238,7 @@ describe("Item Index", () => {
     Effect.gen(function* () {
       const reads = yield* withIndex(({ source }) =>
         Effect.gen(function* () {
-          yield* source.notify;
-          yield* Effect.yieldNow;
+          yield* ticked(source.notify);
           return { ...source.reads };
         }),
       );
@@ -452,8 +484,10 @@ describe("Item Index", () => {
             yield* source.held;
             yield* Fiber.interrupt(abandoned);
             yield* source.notify;
+            yield* source.closeGate;
             const group = yield* Effect.forkChild(search(GROUP, ""));
-            yield* eventually(() => source.waiting === 2);
+            yield* source.held;
+            expect(source.waiting).toBe(2);
             yield* source.notify;
             yield* eventually(() => source.reads.interrupted === 1);
             yield* source.openGate;
@@ -995,8 +1029,8 @@ describe("Item Index with the Chinese Segmenter", () => {
               yield* reader.held;
               const uninstall = yield* Effect.forkChild(
                 configure({ locale: "en", segmenterBinary: null }),
+                { startImmediately: true },
               );
-              yield* Effect.yieldNow;
               const waited = uninstall.pollUnsafe() === undefined;
               yield* reader.openGate;
               yield* Fiber.join(install);
@@ -1184,16 +1218,31 @@ function eventually(check: () => boolean): Effect.Effect<void> {
   return until(Effect.void, () => check()).pipe(Effect.asVoid);
 }
 
+function nextTick(after: number): Effect.Effect<void> {
+  return SubscriptionRef.changes(ticks).pipe(
+    Stream.filter((value) => value > after),
+    Stream.take(1),
+    Stream.runDrain,
+  );
+}
+
+function ticked(effect: Effect.Effect<void>): Effect.Effect<void> {
+  return Effect.suspend(() => {
+    const before = SubscriptionRef.getUnsafe(ticks);
+    return Effect.andThen(effect, nextTick(before));
+  });
+}
+
 function until<A, E>(
   probe: Effect.Effect<A, E>,
   check: (answer: A) => boolean,
 ): Effect.Effect<A, E> {
   return Effect.gen(function* () {
-    for (let attempt = 0; attempt < 200; attempt++) {
+    for (;;) {
+      const before = SubscriptionRef.getUnsafe(ticks);
       const answer = yield* probe;
       if (check(answer)) return answer;
-      yield* Effect.yieldNow;
+      yield* nextTick(before);
     }
-    return yield* Effect.die(new Error("condition never held"));
   });
 }
