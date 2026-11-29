@@ -159,32 +159,38 @@ function testPorts() {
     entered: Deferred.Deferred<void>;
     release: Deferred.Deferred<void>;
   } | null>(null);
-  const ports = {
-    prepareRead: vi.fn<SourcePorts["prepareRead"]>(
-      (mode: FileReadsConfig["readMode"], path: string) =>
-        prepareRead(mode, path).pipe(
-          Effect.tap((read) => Effect.sync(() => reads.push(read))),
-          Effect.flatMap((read) =>
-            Effect.acquireRelease(Effect.succeed(read), () =>
-              Ref.getAndSet(releaseGate, null).pipe(
-                Effect.flatMap((gate) =>
-                  gate
-                    ? Effect.andThen(
-                        Deferred.succeed(gate.entered, undefined),
-                        Deferred.await(gate.release),
-                      )
-                    : Effect.void,
-                ),
-                Effect.andThen(Effect.sync(() => releases.push(read))),
-              ),
+  const trackRead = (
+    mode: FileReadsConfig["readMode"],
+    path: string,
+    landing: (read: PreparedRead) => Effect.Effect<void> = () => Effect.void,
+  ) =>
+    prepareRead(mode, path).pipe(
+      Effect.tap((read) => Effect.sync(() => reads.push(read))),
+      Effect.flatMap((read) =>
+        Effect.acquireRelease(Effect.succeed(read), () =>
+          Ref.getAndSet(releaseGate, null).pipe(
+            Effect.flatMap((gate) =>
+              gate
+                ? Effect.andThen(
+                    Deferred.succeed(gate.entered, undefined),
+                    Deferred.await(gate.release),
+                  )
+                : Effect.void,
             ),
+            Effect.andThen(Effect.sync(() => releases.push(read))),
           ),
         ),
+      ),
+      Effect.tap(landing),
+    );
+  const ports = {
+    prepareRead: vi.fn<SourcePorts["prepareRead"]>((mode, path) =>
+      trackRead(mode, path),
     ),
     snapshotSource: vi.fn<SourcePorts["snapshotSource"]>(snapshotSource),
     reapReadClones: vi.fn<SourcePorts["reapReadClones"]>(() => Effect.void),
   } satisfies Partial<SourcePorts>;
-  return { ports, watchers, reads, releases, releaseGate };
+  return { ports, watchers, reads, releases, releaseGate, trackRead };
 }
 
 const waitFor = (assertion: () => void) =>
@@ -1372,7 +1378,7 @@ describe("ZoteroReads source", () => {
       "releases a read that lands after teardown and opens nothing on it",
       () =>
         Effect.gen(function* () {
-          const { ports, watchers } = testPorts();
+          const { ports, watchers, releases, trackRead } = testPorts();
           const source = yield* startSource(config(), ports);
           yield* source.version();
           const boundAtStartup = watchers.length;
@@ -1380,23 +1386,26 @@ describe("ZoteroReads source", () => {
           const acquired = Deferred.makeUnsafe<PreparedRead>();
           const late = Deferred.makeUnsafe<void>();
           ports.prepareRead.mockImplementationOnce((mode, path) =>
-            Effect.gen(function* () {
-              const read = yield* prepareRead(mode, path);
-              yield* Deferred.succeed(acquired, read);
-              yield* Deferred.await(late);
-              return read;
-            }),
+            trackRead(mode, path, (read) =>
+              Effect.uninterruptible(
+                Effect.andThen(
+                  Deferred.succeed(acquired, read),
+                  Deferred.await(late),
+                ),
+              ),
+            ),
           );
           yield* source.idle();
           const before = source.events.length;
           yield* Effect.forkScoped(source.reads.Refresh());
-          yield* waitFor(() =>
-            expect(ports.prepareRead).toHaveBeenCalledTimes(2),
-          );
-          yield* source.close();
-
           const read = yield* Deferred.await(acquired);
+          const closing = yield* Effect.forkChild(source.close(), {
+            startImmediately: true,
+          });
           yield* Deferred.succeed(late, undefined);
+          yield* Fiber.join(closing);
+
+          expect(releases).toContain(read);
           yield* Effect.promise(() =>
             expect(readdir(dirname(read.path))).rejects.toMatchObject({
               code: "ENOENT",
