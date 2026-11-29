@@ -79,6 +79,7 @@ export type LocalApiState =
 
 export interface WriteAuthorizationState {
   authorizing: boolean;
+  confirming: boolean;
   libraryReadOnly: boolean;
   cooldownUntil: DateTime.Utc | null;
 }
@@ -144,6 +145,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
   const authorizing = yield* Ref.make<Deferred.Deferred<
     LocalApiResult<void>
   > | null>(null);
+  const confirming = yield* Ref.make(false);
   const readOnlyLibraries = yield* Ref.make<ReadonlySet<string>>(new Set());
   const cooldownUntil = yield* Ref.make<DateTime.Utc | null>(null);
   const readQueues = new Map<string, ReadQueue>();
@@ -422,6 +424,8 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     serverID: string,
     save: () => Promise<void>,
   ): Effect.fn.Return<LocalApiResult<void>> {
+    yield* Ref.set(confirming, true);
+    yield* publish({ _tag: "capability-changed" });
     if (!(yield* confirmGrant)) {
       yield* Effect.logDebug(
         "The researcher did not confirm the write authorization",
@@ -516,6 +520,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       yield* authorizeBody.pipe(
         Effect.onExit((exit) =>
           Ref.set(authorizing, null).pipe(
+            Effect.andThen(Ref.set(confirming, false)),
             Effect.andThen(Deferred.done(done, exit)),
             Effect.andThen(publish({ _tag: "capability-changed" })),
           ),
@@ -771,6 +776,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         (yield* Ref.get(readOnlyLibraries)).has(libraryPath(parsed));
       return {
         authorizing: authorizingNow,
+        confirming: yield* Ref.get(confirming),
         libraryReadOnly,
         cooldownUntil: yield* Ref.get(cooldownUntil),
       };

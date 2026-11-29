@@ -289,7 +289,7 @@ describe("the header's indicators", () => {
   it("reports every capability that cannot write", () => {
     for (const capability of [
       { kind: "authorization-required" },
-      { kind: "authorizing" },
+      { kind: "authorizing", awaiting: "zotero" },
       { kind: "cooldown", retryAfter: RETRY_AFTER },
       { kind: "read-only", reason: "zotero-unavailable" },
       { kind: "read-only", reason: "library-read-only" },
@@ -605,7 +605,7 @@ describe("the header's menu", () => {
 
   it("reports a capability with no action, and offers none", () => {
     for (const capability of [
-      { kind: "authorizing" },
+      { kind: "authorizing", awaiting: "zotero" },
       { kind: "cooldown", retryAfter: RETRY_AFTER },
       { kind: "read-only", reason: "library-read-only" },
     ] as const) {

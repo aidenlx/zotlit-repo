@@ -140,9 +140,9 @@ ZotLit 会为 PDF.js 渲染的每个页面重建 `zt-pdf-annotation-overlay`，�
 
 ### 编辑指示器 [#pdf-capability]
 
-`zt-pdf-capability` 位于创建工具栏中，仅在两种状态下显示：<UiLabel name={m.capability_authorizing()} />（Zotero 权限对话框打开时）和<UiLabel name={m.capability_cooldown()} />（Zotero 短暂拒绝新的权限请求时）。在其他所有状态下，工具栏均不显示指示器。
+`zt-pdf-capability` 位于创建工具栏中，仅在三种状态下显示：<UiLabel name={m.capability_authorizing()} />（Zotero 权限对话框打开时）、<UiLabel name={m.capability_confirming()} />（ZotLit 在 Obsidian 中询问你是否开启编辑时）和<UiLabel name={m.capability_cooldown()} />（Zotero 短暂拒绝新的权限请求时）。在其他所有状态下，工具栏均不显示指示器。
 
-指示器是一条包含图标和状态标签的状态行。它不是按钮，点击不会有任何反应。在冷却期间，它还会显示剩余秒数。在这两种状态下，它均带有 `data-zt-capability-tone="busy"`，在等待 Zotero 时还带有 `aria-busy="true"`。
+指示器是一条包含图标和状态标签的状态行。它不是按钮，点击不会有任何反应。在冷却期间，它还会显示剩余秒数。在这三种状态下，它均带有 `data-zt-capability-tone="busy"`，在等待你在 Zotero 或 Obsidian 中作答时还带有 `aria-busy="true"`。
 
 如需为 ZotLit 授予编辑权限，请参阅[如何在 Obsidian 中编辑 PDF 标注](/docs/how-to/edit-pdf-annotations#before-you-edit)。
 

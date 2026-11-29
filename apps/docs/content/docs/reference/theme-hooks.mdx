@@ -140,9 +140,9 @@ While editing is on, a selected image region also carries eight `zt-pdf-annotati
 
 ### Editing indicator [#pdf-capability]
 
-`zt-pdf-capability` sits inside the Creation Toolbar and shows in two states only: <UiLabel name={m.capability_authorizing()} />, while Zotero's permission dialog is open, and <UiLabel name={m.capability_cooldown()} />, while Zotero refuses new permission requests for a short time. In every other state the toolbar holds no indicator.
+`zt-pdf-capability` sits inside the Creation Toolbar and shows in three states only: <UiLabel name={m.capability_authorizing()} />, while Zotero's permission dialog is open, <UiLabel name={m.capability_confirming()} />, while ZotLit asks you in Obsidian to turn on editing, and <UiLabel name={m.capability_cooldown()} />, while Zotero refuses new permission requests for a short time. In every other state the toolbar holds no indicator.
 
-The indicator is a status line with an icon and the state's label. It is not a button, and a click on it does nothing. During a cooldown it also shows the seconds left. It carries `data-zt-capability-tone="busy"` in both states, and `aria-busy="true"` while it waits for Zotero.
+The indicator is a status line with an icon and the state's label. It is not a button, and a click on it does nothing. During a cooldown it also shows the seconds left. It carries `data-zt-capability-tone="busy"` in all three states, and `aria-busy="true"` while it waits for your answer in Zotero or Obsidian.
 
 To give ZotLit permission to edit, see [How to edit PDF annotations in Obsidian](/docs/how-to/edit-pdf-annotations#before-you-edit).
 

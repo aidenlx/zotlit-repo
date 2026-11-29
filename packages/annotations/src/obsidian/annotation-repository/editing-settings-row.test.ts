@@ -48,8 +48,12 @@ it("reserves authorization for an available API and offers a separate connection
   expect(
     row({ kind: "read-only", reason: "local-api-disabled" }).check.shown,
   ).toBe(true);
-  expect(row({ kind: "authorizing" }).enable.disabled).toBe(true);
-  expect(row({ kind: "authorizing" }).check.shown).toBe(false);
+  expect(row({ kind: "authorizing", awaiting: "zotero" }).enable.disabled).toBe(
+    true,
+  );
+  expect(row({ kind: "authorizing", awaiting: "zotero" }).check.shown).toBe(
+    false,
+  );
   expect(row({ kind: "authorization-required" }).enable).toEqual({
     shown: true,
     disabled: false,
@@ -72,7 +76,9 @@ it("redraws on a clock only while a cooldown runs", () => {
     row({ kind: "cooldown", retryAfter: deadlineAfter(NOW, 30) }).countsDown,
   ).toBe(true);
   expect(row({ kind: "writable" }).countsDown).toBe(false);
-  expect(row({ kind: "authorizing" }).countsDown).toBe(false);
+  expect(row({ kind: "authorizing", awaiting: "zotero" }).countsDown).toBe(
+    false,
+  );
 });
 
 it.effect(

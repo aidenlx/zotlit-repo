@@ -637,6 +637,77 @@ it("says a request is in flight only while Zotero's dialog waits", async () => {
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(false);
 });
 
+it("moves the wait from Zotero's dialog to the confirmation in Obsidian", async () => {
+  await using stack = new AsyncDisposableStack();
+  const reply = Promise.withResolvers<Response>();
+  const confirmation = Promise.withResolvers<boolean>();
+  const { requested, service, bridge } = await setup(
+    stack,
+    { authorize: () => reply.promise },
+    { confirmGrant: () => confirmation.promise },
+  );
+  const moved = Promise.withResolvers<void>();
+  stack.defer(
+    bridge.subscribe(service.capabilityChanges, () => {
+      if (bridge.runSync(service.writeStateFor(null)).confirming)
+        moved.resolve();
+    }),
+  );
+
+  const gesture = bridge.runPromise(service.authorize);
+  await requested(atTheDialog);
+  expect(bridge.runSync(service.writeStateFor(null))).toMatchObject({
+    authorizing: true,
+    confirming: false,
+  });
+
+  reply.resolve(authorized({ remember: true }));
+  await moved.promise;
+  expect(bridge.runSync(service.writeStateFor(null))).toMatchObject({
+    authorizing: true,
+    confirming: true,
+  });
+
+  confirmation.resolve(true);
+  expect(await gesture).toEqual({ value: undefined });
+  expect(bridge.runSync(service.writeStateFor(null))).toMatchObject({
+    authorizing: false,
+    confirming: false,
+  });
+});
+
+it("waits in Obsidian alone to confirm an earlier saved grant", async () => {
+  await using stack = new AsyncDisposableStack();
+  const confirmation = Promise.withResolvers<boolean>();
+  const asked = Promise.withResolvers<void>();
+  const { service, bridge, requests } = await setup(
+    stack,
+    {},
+    {
+      key: "XmplApiKey0000000000000000000001",
+      unconfirmed: true,
+      confirmGrant: () => {
+        asked.resolve();
+        return confirmation.promise;
+      },
+    },
+  );
+
+  const gesture = bridge.runPromise(service.authorize);
+  await asked.promise;
+  expect(bridge.runSync(service.writeStateFor(null))).toMatchObject({
+    authorizing: true,
+    confirming: true,
+  });
+  confirmation.resolve(false);
+
+  expect(await gesture).toEqual({ failure: { kind: "not-confirmed" } });
+  expect(bridge.runSync(service.writeStateFor(null)).confirming).toBe(false);
+  expect(
+    requests.filter(({ url }) => url.pathname === "/api/local/authorize"),
+  ).toEqual([]);
+});
+
 it("answers a write with no session without reaching Zotero", async () => {
   await using stack = new AsyncDisposableStack();
   const { requests, service, bridge } = await setup(stack, {

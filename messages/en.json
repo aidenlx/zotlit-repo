@@ -335,6 +335,8 @@
   "capability_authorization_required_detail": "Select Allow editing in the annotation view or ZotLit settings.",
   "capability_authorizing": "Waiting for approval in Zotero",
   "capability_authorizing_detail": "In Zotero, choose Always Allow, then confirm in Obsidian. ZotLit cannot edit with Allow. To decline, choose Deny.",
+  "capability_confirming": "Waiting for confirmation in Obsidian",
+  "capability_confirming_detail": "In Obsidian, select Turn on editing. To decline, select Keep read-only.",
   "capability_cooldown": "Too many permission requests",
   "capability_cooldown_detail": [
     {

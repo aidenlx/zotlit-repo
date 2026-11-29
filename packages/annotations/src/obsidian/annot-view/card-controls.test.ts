@@ -39,7 +39,7 @@ const LIVE: EditingCapability = { kind: "writable" };
 
 const BLOCKED: EditingCapability[] = [
   { kind: "authorization-required" },
-  { kind: "authorizing" },
+  { kind: "authorizing", awaiting: "zotero" },
   { kind: "cooldown", retryAfter: deadlineAfter(NOW, 30) },
   ...(
     [
@@ -120,7 +120,9 @@ it("offers Allow editing to the one capability a gesture can change", () => {
     action: "allow-editing",
     source: "capability",
   });
-  expect(capabilityBlock({ kind: "authorizing" }, NOW)).toEqual({
+  expect(
+    capabilityBlock({ kind: "authorizing", awaiting: "zotero" }, NOW),
+  ).toEqual({
     reason: m.capability_authorizing_detail(),
     action: null,
     source: "capability",

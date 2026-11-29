@@ -898,7 +898,10 @@ it("keeps pending authorization informational in the PDF reader", async () => {
   await using _service = await PdfAnnotationEditor({
     app,
     attachments: attachmentReads(RESOLVED),
-    annotations: annotationReads([], { kind: "authorizing" }),
+    annotations: annotationReads([], {
+      kind: "authorizing",
+      awaiting: "zotero",
+    }),
     capabilityGestures: gestures,
     ...(await standingDeps()),
   });

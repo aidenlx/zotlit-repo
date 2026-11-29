@@ -1678,6 +1678,8 @@
   "capability_authorization_required_detail": "在标注视图或 ZotLit 设置中选择“允许编辑”。",
   "capability_authorizing": "等待在 Zotero 中确认",
   "capability_authorizing_detail": "在 Zotero 中选择“始终允许”，然后在 Obsidian 中确认。选择“允许”时 ZotLit 无法编辑。若不授权，请选择“拒绝”。",
+  "capability_confirming": "等待在 Obsidian 中确认",
+  "capability_confirming_detail": "在 Obsidian 中选择“开启编辑”。若不开启，请选择“保持只读”。",
   "capability_cooldown": "授权请求过于频繁",
   "capability_cooldown_detail": [
     {
