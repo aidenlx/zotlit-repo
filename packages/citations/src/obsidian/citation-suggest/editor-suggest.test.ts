@@ -43,6 +43,7 @@ import {
 } from "./editor-suggest.ts";
 import type { CitationSuggestDeps } from "./register.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import {
   createCitationIndexHarness,
   KEY_A,
@@ -783,6 +784,7 @@ describe("Citation Suggester choices while the typed query's answer is pending",
 
   function setup() {
     let note = "";
+    const edited = changeSignal();
     const editor = stubService<Editor>("Editor", {
       getValue: () => note,
       posToOffset: ({ ch }: { ch: number }) => ch,
@@ -793,6 +795,7 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         to: EditorPosition,
       ) => {
         note = note.slice(0, from.ch) + text + note.slice(to.ch);
+        edited.notify();
       },
       setCursor: () => {},
     });
@@ -844,6 +847,7 @@ describe("Citation Suggester choices while the typed query's answer is pending",
     return {
       suggest,
       note: () => note,
+      inserted: (text: string) => edited.until(() => note === text),
       record,
       type: (query: string) => {
         note = `[@${query}`;
@@ -881,7 +885,7 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         expect(h.note()).toBe("[@ten simple");
 
         await h.answer("ten simple", [rules, figures]);
-        await vi.waitFor(() => expect(h.note()).toBe("[@rougier2024]"));
+        await h.inserted("[@rougier2024]");
         expect(h.record).toHaveBeenCalledWith("RUGIER24", "cited");
       }),
   );
@@ -897,7 +901,7 @@ describe("Citation Suggester choices while the typed query's answer is pending",
       h.suggest.selectSuggestion(figures, enter);
       await h.answer("ten simple", [rules, figures]);
 
-      await vi.waitFor(() => expect(h.note()).toBe("[@rougier2024]"));
+      await h.inserted("[@rougier2024]");
       expect(h.record.mock.calls).toEqual([["RUGIER24", "cited"]]);
     }),
   );

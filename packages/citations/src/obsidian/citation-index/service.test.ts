@@ -17,6 +17,12 @@ import type { CitedBySnapshot, Citation } from "./service.ts";
 import { CitationIndex } from "./service.ts";
 
 import {
+  changeSignal,
+  reached,
+  record,
+  recorded,
+} from "#__fixtures__/change-signal.ts";
+import {
   GROUP_KEY,
   myLibraryRow,
   sameLibraryTwin,
@@ -105,12 +111,16 @@ describe("CitationIndex", () => {
         workspace.layoutReady();
         const snapshots: CitedBySnapshot[] = [];
         const stop = index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
+          index.observeCitedBy(KEY_A, record(snapshots)),
         );
-        await expect.poll(() => snapshots.at(-1)?.groups.length).toBe(1);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups.length).toBe(1),
+        );
         citekeys.error = new Error("unavailable");
         db.notifyChanged();
-        await expect.poll(() => snapshots.at(-1)?.resolution).toBe("failed");
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.resolution).toBe("failed"),
+        );
         metadataCache.change(draft, "@doe2024 @newKey");
         await index.bridge.runPromise(index.getFileScan(draft));
 
@@ -569,12 +579,13 @@ describe("CitationIndex", () => {
           ),
           Stream.map((event) => event.path),
         ),
-        (path) => changed.push(path),
+        record(changed),
       );
 
       metadataCache.change(draft, "As @doe2024 and @roe2025 wrote.");
 
-      await expect.poll(() => changed).toEqual(["draft.md"]);
+      await reached(changed, 1);
+      expect(changed).toEqual(["draft.md"]);
     }),
   );
 
@@ -602,17 +613,19 @@ describe("CitationIndex", () => {
           "draft.md": "As @doe2024 wrote.",
         });
         await citationsOf(index, draft);
+        const indexed = changeSignal();
+        subscribe(index.runtime, index.events, indexed.notify);
 
         metadataCache.change(draft, "As @roe2025 wrote.");
         vault.rename(draft, "Notes/paper.md");
 
-        await expect
-          .poll(() =>
+        await indexed.untilPasses(() =>
+          expect(
             [...index.bridge.runSync(index.citationsByPath(["citekey"]))].map(
               ([path, found]) => [path, found.map(({ raw }) => raw)],
             ),
-          )
-          .toEqual([["Notes/paper.md", ["roe2025"]]]);
+          ).toEqual([["Notes/paper.md", ["roe2025"]]]),
+        );
       }),
   );
 
@@ -624,17 +637,19 @@ describe("CitationIndex", () => {
           "draft.md": "As @doe2024 wrote.",
         });
         await citationsOf(index, draft);
+        const indexed = changeSignal();
+        subscribe(index.runtime, index.events, indexed.notify);
 
         vault.rename(draft, "Notes/paper.md");
         metadataCache.change(draft, "As @roe2025 wrote.");
 
-        await expect
-          .poll(() =>
+        await indexed.untilPasses(() =>
+          expect(
             [...index.bridge.runSync(index.citationsByPath(["citekey"]))].map(
               ([path, found]) => [path, found.map(({ raw }) => raw)],
             ),
-          )
-          .toEqual([["Notes/paper.md", ["roe2025"]]]);
+          ).toEqual([["Notes/paper.md", ["roe2025"]]]),
+        );
       }),
   );
 
@@ -851,7 +866,8 @@ describe("CitationIndex persistence", () => {
 
       metadataCache.change(draft, "As @doe2024 and @roe2025 wrote.");
 
-      await expect.poll(() => store.writes).toEqual(["draft.md"]);
+      await store.writeSignal.until(() => store.writes.length >= 1);
+      expect(store.writes).toEqual(["draft.md"]);
     }),
   );
 
@@ -902,7 +918,9 @@ describe("CitationIndex persistence", () => {
         );
         const release = vault.hold("draft.md");
         workspace.layoutReady();
-        await expect.poll(() => vault.reads).toContain("draft.md");
+        await vault.readSignal.untilPasses(() =>
+          expect(vault.reads).toContain("draft.md"),
+        );
 
         vault.write(draft, "As @roe2025 wrote.");
         await resetIndex(runtime);
@@ -973,23 +991,20 @@ describe("CitationIndex resolution", () => {
           "unresolved.md": "@missing.",
         });
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
-        await expect
-          .poll(() => snapshots.at(-1))
-          .toMatchObject({
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)).toMatchObject({
             coverage: "indexing",
             resolution: "fresh",
             groups: [],
-          });
+          }),
+        );
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
 
-        await expect
-          .poll(() => snapshots.at(-1))
-          .toMatchObject({
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)).toMatchObject({
             coverage: "complete",
             resolution: "fresh",
             groups: [
@@ -999,14 +1014,13 @@ describe("CitationIndex resolution", () => {
                 occurrences: [{ raw: "doe2024" }, { raw: "doe2024" }],
               },
             ],
-          });
-        await expect
-          .poll(
-            () =>
-              snapshots.at(-1)!.groups[1]!.occurrences[0]!.position.start
-                .offset,
-          )
-          .toBe(0);
+          }),
+        );
+        await recorded(snapshots, () =>
+          expect(
+            snapshots.at(-1)!.groups[1]!.occurrences[0]!.position.start.offset,
+          ).toBe(0),
+        );
       }),
   );
 
@@ -1039,25 +1053,23 @@ describe("CitationIndex resolution", () => {
           },
         );
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
 
-        await expect
-          .poll(() =>
+        await recorded(snapshots, () =>
+          expect(
             snapshots
               .at(-1)
               ?.groups[0]?.occurrences.map(
                 ({ kind, position }) => [kind, position.end.offset] as const,
               ),
-          )
-          .toEqual([
+          ).toEqual([
             ["citekey", 8],
             ["wikilink", 12],
-          ]);
+          ]),
+        );
       }),
   );
 
@@ -1069,13 +1081,10 @@ describe("CitationIndex resolution", () => {
         { settingsService: settings },
       );
       const snapshots: CitedBySnapshot[] = [];
-      index.bridge.runSync(
-        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-      );
+      index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
-      await expect
-        .poll(() => snapshots)
-        .toMatchObject([{ resolution: "fresh" }]);
+      await reached(snapshots, 1);
+      expect(snapshots).toMatchObject([{ resolution: "fresh" }]);
     }),
   );
 
@@ -1106,19 +1115,17 @@ describe("CitationIndex resolution", () => {
           { settings: { "citation.pandoc-citations": false } },
         );
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
 
-        await expect
-          .poll(() => snapshots.at(-1))
-          .toMatchObject({
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)).toMatchObject({
             groups: [],
             coverage: "complete",
-          });
+          }),
+        );
       }),
   );
 
@@ -1134,19 +1141,17 @@ describe("CitationIndex resolution", () => {
           links: [link("Doe 2024", body.indexOf("[["))],
         } satisfies CachedMetadata);
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
 
-        await expect
-          .poll(() => snapshots.at(-1))
-          .toMatchObject({
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)).toMatchObject({
             groups: [],
             coverage: "complete",
-          });
+          }),
+        );
       }),
   );
 
@@ -1157,23 +1162,23 @@ describe("CitationIndex resolution", () => {
         { settings: { "citation.pandoc-citations": false } },
       );
       const snapshots: CitedBySnapshot[] = [];
-      index.bridge.runSync(
-        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-      );
+      index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
       workspace.layoutReady();
       await index.bridge.runPromise(index.whenIndexed);
-      await expect.poll(() => snapshots.at(-1)).toMatchObject({ groups: [] });
+      await recorded(snapshots, () =>
+        expect(snapshots.at(-1)).toMatchObject({ groups: [] }),
+      );
 
       settings.bridge.runSync(
         settings.update({ "citation.pandoc-citations": true }),
       );
 
-      await expect
-        .poll(() => snapshots.at(-1))
-        .toMatchObject({
+      await recorded(snapshots, () =>
+        expect(snapshots.at(-1)).toMatchObject({
           groups: [{ path: "draft.md" }],
-        });
+        }),
+      );
     }),
   );
 
@@ -1187,13 +1192,10 @@ describe("CitationIndex resolution", () => {
       );
       const snapshots: CitedBySnapshot[] = [];
 
-      index.bridge.runSync(
-        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-      );
+      index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
-      await expect
-        .poll(() => snapshots)
-        .toMatchObject([{ coverage: "indexing", groups: [] }]);
+      await reached(snapshots, 1);
+      expect(snapshots).toMatchObject([{ coverage: "indexing", groups: [] }]);
     }),
   );
 
@@ -1205,19 +1207,17 @@ describe("CitationIndex resolution", () => {
       });
       vault.fail("z-bad.md");
       const snapshots: CitedBySnapshot[] = [];
-      index.bridge.runSync(
-        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-      );
+      index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
       workspace.layoutReady();
       await index.bridge.runPromise(index.whenIndexed);
 
-      await expect
-        .poll(() => snapshots.at(-1))
-        .toMatchObject({
+      await recorded(snapshots, () =>
+        expect(snapshots.at(-1)).toMatchObject({
           coverage: "degraded",
           groups: [{ path: "a-good.md" }],
-        });
+        }),
+      );
     }),
   );
 
@@ -1229,24 +1229,24 @@ describe("CitationIndex resolution", () => {
           "draft.md": "@doe2024.",
         });
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
 
-        await expect
-          .poll(() => snapshots.at(-1)?.groups)
-          .toMatchObject([{ path: "draft.md" }]);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toMatchObject([
+            { path: "draft.md" },
+          ]),
+        );
         citekeys.error = new Error("database read failed");
         db.notifyChanged();
 
-        await expect
-          .poll(() => snapshots.at(-1))
-          .toMatchObject({
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)).toMatchObject({
             resolution: "failed",
             groups: [{ path: "draft.md" }],
-          });
+          }),
+        );
       }),
   );
 
@@ -1266,29 +1266,27 @@ describe("CitationIndex resolution", () => {
           links: [link("Doe 2024", body.indexOf("[["))],
         } satisfies CachedMetadata);
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
-        await expect
-          .poll(() => snapshots.at(-1))
-          .toMatchObject({
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)).toMatchObject({
             resolution: null,
             groups: [{ path: draft.path, occurrences: [{ kind: "wikilink" }] }],
-          });
+          }),
+        );
 
         db.state = "degraded";
         pending.release();
         await lookup.bridge.runPromise(lookup.whenResolved);
 
-        await expect
-          .poll(() => snapshots.at(-1))
-          .toMatchObject({
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)).toMatchObject({
             resolution: "failed",
             groups: [{ path: draft.path, occurrences: [{ kind: "wikilink" }] }],
-          });
+          }),
+        );
       }),
   );
 
@@ -1298,20 +1296,22 @@ describe("CitationIndex resolution", () => {
         "draft.md": "@doe2024.",
       });
       const snapshots: CitedBySnapshot[] = [];
-      index.bridge.runSync(
-        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-      );
+      index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
       workspace.layoutReady();
       await index.bridge.runPromise(index.whenIndexed);
       const release = vault.hold("draft.md");
 
       await resetIndex(runtime);
 
-      await expect.poll(() => snapshots.at(-1)?.coverage).toBe("indexing");
+      await recorded(snapshots, () =>
+        expect(snapshots.at(-1)?.coverage).toBe("indexing"),
+      );
 
       release();
       await index.bridge.runPromise(index.whenIndexed);
-      await expect.poll(() => snapshots.at(-1)?.coverage).toBe("complete");
+      await recorded(snapshots, () =>
+        expect(snapshots.at(-1)?.coverage).toBe("complete"),
+      );
     }),
   );
 
@@ -1360,16 +1360,13 @@ describe("CitationIndex resolution", () => {
           ],
         } satisfies CachedMetadata);
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
 
-        await expect
-          .poll(() => snapshots.at(-1)?.groups)
-          .toMatchObject([
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toMatchObject([
             {
               path: draft.path,
               occurrences: [
@@ -1378,7 +1375,8 @@ describe("CitationIndex resolution", () => {
                 { kind: "wikilink", raw: "Doe 2024" },
               ],
             },
-          ]);
+          ]),
+        );
         settings.bridge.runSync(
           settings.update({
             "citation.pandoc-citations": false,
@@ -1386,7 +1384,9 @@ describe("CitationIndex resolution", () => {
           }),
         );
 
-        await expect.poll(() => snapshots.at(-1)?.groups).toEqual([]);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toEqual([]),
+        );
       }),
   );
 
@@ -1400,21 +1400,19 @@ describe("CitationIndex resolution", () => {
         links: [],
       } satisfies CachedMetadata);
       const snapshots: CitedBySnapshot[] = [];
-      index.bridge.runSync(
-        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-      );
+      index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
 
       workspace.layoutReady();
       await index.bridge.runPromise(index.whenIndexed);
 
-      await expect
-        .poll(() => snapshots.at(-1)?.groups)
-        .toMatchObject([
+      await recorded(snapshots, () =>
+        expect(snapshots.at(-1)?.groups).toMatchObject([
           {
             path: target.path,
             occurrences: [{ kind: "citekey", raw: "doe2024" }],
           },
-        ]);
+        ]),
+      );
     }),
   );
 
@@ -1455,21 +1453,24 @@ describe("CitationIndex resolution", () => {
           links: [link("Roe 2025", body.indexOf("[["))],
         } satisfies CachedMetadata);
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_B, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_B, record(snapshots)));
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
 
-        await expect
-          .poll(() => snapshots.at(-1)?.groups[0]?.occurrences)
-          .toMatchObject([{ kind: "wikilink" }]);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups[0]?.occurrences).toMatchObject([
+            { kind: "wikilink" },
+          ]),
+        );
 
         libraryScope.select([personalLibrary(), groupLibrary()]);
 
-        await expect
-          .poll(() => snapshots.at(-1)?.groups[0]?.occurrences)
-          .toMatchObject([{ kind: "citekey" }, { kind: "wikilink" }]);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups[0]?.occurrences).toMatchObject([
+            { kind: "citekey" },
+            { kind: "wikilink" },
+          ]),
+        );
       }),
   );
 
@@ -1483,19 +1484,19 @@ describe("CitationIndex resolution", () => {
         });
         const snapshots: CitedBySnapshot[] = [];
         index.bridge.runSync(
-          index.observeCitedBy(
-            KEY_A,
-            (snapshot) => snapshots.push(snapshot),
-            (file) => file.path.startsWith("Keep/"),
+          index.observeCitedBy(KEY_A, record(snapshots), (file) =>
+            file.path.startsWith("Keep/"),
           ),
         );
 
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
 
-        await expect
-          .poll(() => snapshots.at(-1)?.groups.map(({ path }) => path))
-          .toEqual(["Keep/a.md"]);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups.map(({ path }) => path)).toEqual([
+            "Keep/a.md",
+          ]),
+        );
       }),
   );
 
@@ -1507,25 +1508,25 @@ describe("CitationIndex resolution", () => {
           "draft.md": "@doe2024.",
         });
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
-        await expect.poll(() => snapshots.at(-1)?.resolution).toBe("fresh");
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.resolution).toBe("fresh"),
+        );
         const before = snapshots.length;
 
         metadataCache.change(draft, "moved @doe2024.");
         metadataCache.change(draft, "moved again @doe2024.");
 
-        await expect.poll(() => snapshots).toHaveLength(before + 1);
-        await expect
-          .poll(
-            () =>
-              snapshots.at(-1)?.groups[0]?.occurrences[0]?.position.start
-                .offset,
-          )
-          .toBe(12);
+        await recorded(snapshots, () =>
+          expect(snapshots).toHaveLength(before + 1),
+        );
+        await recorded(snapshots, () =>
+          expect(
+            snapshots.at(-1)?.groups[0]?.occurrences[0]?.position.start.offset,
+          ).toBe(12),
+        );
       }),
   );
 
@@ -1539,19 +1540,17 @@ describe("CitationIndex resolution", () => {
           { settings: { "citation.wikilink-citations": true } },
         );
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
 
         metadataCache.change(draft, body, [link("Doe 2024", 4)]);
 
-        await expect
-          .poll(() => snapshots.at(-1)?.groups)
-          .toMatchObject([
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toMatchObject([
             { path: "draft.md", occurrences: [{ kind: "wikilink" }] },
-          ]);
+          ]),
+        );
 
         const target = metadataCache.files.get("Doe 2024.md")!;
         metadataCache.fileCache.set("Doe 2024.md", {
@@ -1559,7 +1558,9 @@ describe("CitationIndex resolution", () => {
         } satisfies CachedMetadata);
         metadataCache.resolve(target);
 
-        await expect.poll(() => snapshots.at(-1)?.groups).toEqual([]);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toEqual([]),
+        );
       }),
   );
 
@@ -1578,24 +1579,30 @@ describe("CitationIndex resolution", () => {
         } satisfies CachedMetadata);
         const target = metadataCache.files.get("Doe 2024.md")!;
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
-        await expect.poll(() => snapshots.at(-1)?.groups).toHaveLength(1);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toHaveLength(1),
+        );
 
         vault.rename(target, "Literature/Moved.md");
 
-        await expect.poll(() => snapshots.at(-1)?.groups).toEqual([]);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toEqual([]),
+        );
 
         vault.rename(target, "Doe 2024.md");
 
-        await expect.poll(() => snapshots.at(-1)?.groups).toHaveLength(1);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toHaveLength(1),
+        );
 
         vault.deleteFile(target);
 
-        await expect.poll(() => snapshots.at(-1)?.groups).toEqual([]);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toEqual([]),
+        );
       }),
   );
 
@@ -1607,12 +1614,12 @@ describe("CitationIndex resolution", () => {
           "draft.md": "@doe2024.",
         });
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
-        await expect.poll(() => snapshots.at(-1)?.groups).toHaveLength(1);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toHaveLength(1),
+        );
 
         citekeys.rows = [
           {
@@ -1625,7 +1632,9 @@ describe("CitationIndex resolution", () => {
         ];
         db.notifyChanged();
 
-        await expect.poll(() => snapshots.at(-1)?.groups).toEqual([]);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toEqual([]),
+        );
       }),
   );
 
@@ -1636,19 +1645,21 @@ describe("CitationIndex resolution", () => {
         const { draft, index, metadataCache, runtime, vault, workspace } =
           await makeHarness({ "draft.md": "@doe2024." });
         const snapshots: CitedBySnapshot[] = [];
-        index.bridge.runSync(
-          index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-        );
+        index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
         const release = vault.hold(draft.path);
 
         await resetIndex(runtime);
 
-        await expect.poll(() => vault.reads.at(-1)).toBe(draft.path);
+        await vault.readSignal.untilPasses(() =>
+          expect(vault.reads.at(-1)).toBe(draft.path),
+        );
         metadataCache.change(draft, "@roe2025.");
 
-        await expect.poll(() => snapshots.at(-1)?.groups).toEqual([]);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toEqual([]),
+        );
 
         release();
         await index.bridge.runPromise(index.whenIndexed);
@@ -1665,18 +1676,16 @@ describe("CitationIndex resolution", () => {
         const snapshots: CitedBySnapshot[] = [];
         let observed: PromiseWithResolvers<void> | undefined;
         index.bridge.runSync(
-          index.observeCitedBy(
-            KEY_A,
-            (snapshot) => snapshots.push(snapshot),
-            () => {
-              observed?.resolve();
-              return true;
-            },
-          ),
+          index.observeCitedBy(KEY_A, record(snapshots), () => {
+            observed?.resolve();
+            return true;
+          }),
         );
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
-        await expect.poll(() => snapshots.at(-1)?.groups).toHaveLength(1);
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.groups).toHaveLength(1),
+        );
         observed = Promise.withResolvers<void>();
         vault.reads.length = 0;
         store.writes.length = 0;
@@ -1694,9 +1703,7 @@ describe("CitationIndex resolution", () => {
     Effect.promise(async () => {
       const { index, metadataCache, vault, workspace } = await makeHarness({});
       const snapshots: CitedBySnapshot[] = [];
-      index.bridge.runSync(
-        index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
-      );
+      index.bridge.runSync(index.observeCitedBy(KEY_A, record(snapshots)));
       workspace.layoutReady();
       await index.bridge.runPromise(index.whenIndexed);
 
@@ -1708,19 +1715,25 @@ describe("CitationIndex resolution", () => {
       created.stat = { ctime: 0, mtime: 0, size: 0 };
       metadataCache.change(created, "@doe2024.");
 
-      await expect
-        .poll(() => snapshots.at(-1)?.groups.map(({ path }) => path))
-        .toEqual(["created.md"]);
+      await recorded(snapshots, () =>
+        expect(snapshots.at(-1)?.groups.map(({ path }) => path)).toEqual([
+          "created.md",
+        ]),
+      );
 
       vault.rename(created, "Folder/moved.md");
 
-      await expect
-        .poll(() => snapshots.at(-1)?.groups.map(({ path }) => path))
-        .toEqual(["Folder/moved.md"]);
+      await recorded(snapshots, () =>
+        expect(snapshots.at(-1)?.groups.map(({ path }) => path)).toEqual([
+          "Folder/moved.md",
+        ]),
+      );
 
       vault.deleteFile(created);
 
-      await expect.poll(() => snapshots.at(-1)?.groups).toEqual([]);
+      await recorded(snapshots, () =>
+        expect(snapshots.at(-1)?.groups).toEqual([]),
+      );
     }),
   );
 
@@ -1750,6 +1763,7 @@ describe("CitationIndex resolution", () => {
             },
           );
         let publications = 0;
+        const publishing = changeSignal();
         index.bridge.runSync(
           index.observeCitedBy(KEY_A, () => {
             throw new Error("observer failed");
@@ -1758,7 +1772,10 @@ describe("CitationIndex resolution", () => {
         index.bridge.runSync(
           index.observeCitedBy(
             KEY_A,
-            () => publications++,
+            () => {
+              publications++;
+              publishing.notify();
+            },
             () => {
               observed?.resolve();
               return true;
@@ -1767,7 +1784,9 @@ describe("CitationIndex resolution", () => {
         );
         workspace.layoutReady();
         await index.bridge.runPromise(index.whenIndexed);
-        await expect.poll(() => publications).toBeGreaterThan(0);
+        await publishing.untilPasses(() =>
+          expect(publications).toBeGreaterThan(0),
+        );
         await lookup.bridge.runPromise(lookup.read({ citekeys: ["doe2024"] }));
 
         const before = publications;
@@ -1788,15 +1807,19 @@ describe("CitationIndex resolution", () => {
       await using h = await createCitationIndexHarness({});
       const snapshots: CitedBySnapshot[] = [];
       const stop = h.index.bridge.runSync(
-        h.index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
+        h.index.observeCitedBy(KEY_A, record(snapshots)),
       );
       try {
-        await expect.poll(() => snapshots.at(-1)?.resolution).toBe("fresh");
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.resolution).toBe("fresh"),
+        );
 
         h.citekeys.error = new Error("database read failed");
         h.db.notifyChanged();
         await h.lookup.bridge.runPromise(h.lookup.whenResolved);
-        await expect.poll(() => snapshots.at(-1)?.resolution).toBe("failed");
+        await recorded(snapshots, () =>
+          expect(snapshots.at(-1)?.resolution).toBe("failed"),
+        );
 
         stop();
         const before = snapshots.length;
@@ -1817,12 +1840,18 @@ describe("CitationIndex resolution", () => {
         "draft.md": "@doe2024.",
       });
       let publications = 0;
+      const publishing = changeSignal();
       const stop = index.bridge.runSync(
-        index.observeCitedBy(KEY_A, () => publications++),
+        index.observeCitedBy(KEY_A, () => {
+          publications++;
+          publishing.notify();
+        }),
       );
       workspace.layoutReady();
       await index.bridge.runPromise(index.whenIndexed);
-      await expect.poll(() => publications).toBeGreaterThan(0);
+      await publishing.untilPasses(() =>
+        expect(publications).toBeGreaterThan(0),
+      );
       const before = publications;
 
       metadataCache.change(draft, "@roe2025.");

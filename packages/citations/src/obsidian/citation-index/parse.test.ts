@@ -10,6 +10,7 @@ import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 
 import type { CitedBySnapshot } from "./service.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { effectTestParse } from "#__fixtures__/citation-index/parse-client.ts";
 import {
   createCitationIndexHarness,
@@ -213,12 +214,14 @@ it.effect.each(["edited", "new"])(
       harness.workspace.layoutReady();
       await harness.index.bridge.runPromise(harness.index.whenIndexed);
       const snapshots: CitedBySnapshot[] = [];
+      const published = changeSignal();
       harness.index.bridge.runSync(
-        harness.index.observeCitedBy(KEY_A, (snapshot) =>
-          snapshots.push(snapshot),
-        ),
+        harness.index.observeCitedBy(KEY_A, (snapshot) => {
+          snapshots.push(snapshot);
+          published.notify();
+        }),
       );
-      await expect.poll(() => snapshots.at(-1)?.coverage).toBe("complete");
+      await published.until(() => snapshots.at(-1)?.coverage === "complete");
       const file = source === "edited" ? harness.draft : makeFile("new.md", "");
       const saved = structuredClone(harness.store.records.get(file.path));
       outcome = "failure";
@@ -235,7 +238,7 @@ it.effect.each(["edited", "new"])(
         coverage: "degraded",
         groups: [{ path: "draft.md" }],
       });
-      await expect.poll(() => snapshots.at(-1)?.coverage).toBe("degraded");
+      await published.until(() => snapshots.at(-1)?.coverage === "degraded");
 
       outcome = "recovery";
       harness.metadataCache.change(file, "@doe2024");
@@ -255,15 +258,16 @@ it.effect.each(["edited", "new"])(
       await harness.index.bridge.runPromise(
         harness.index.getDocumentCitationSet(file),
       );
-      await expect
-        .poll(() => snapshots.at(-1))
-        .toMatchObject({
-          coverage: "complete",
-          groups:
-            source === "edited"
-              ? [{ path: "draft.md" }]
-              : [{ path: "draft.md" }, { path: "new.md" }],
-        });
+      const groups =
+        source === "edited"
+          ? [{ path: "draft.md" }]
+          : [{ path: "draft.md" }, { path: "new.md" }];
+      await published.until(
+        () =>
+          snapshots.at(-1)?.coverage === "complete" &&
+          snapshots.at(-1)?.groups.length === groups.length,
+      );
+      expect(snapshots.at(-1)).toMatchObject({ coverage: "complete", groups });
     }),
 );
 
@@ -492,6 +496,7 @@ it.effect(
       const release = Promise.withResolvers<void>();
       let active = 0;
       let peak = 0;
+      const parsing = changeSignal();
       await using harness = await createCitationIndexHarness(
         Object.fromEntries(
           Array.from({ length: 9 }, (_, i) => [`note-${i}.md`, "@roe2025"]),
@@ -503,6 +508,7 @@ it.effect(
             parse: effectTestParse(async (request, signal) => {
               active++;
               peak = Math.max(peak, active);
+              parsing.notify();
               try {
                 await release.promise;
                 return await Effect.runPromise(
@@ -518,7 +524,8 @@ it.effect(
       );
       harness.workspace.layoutReady();
       try {
-        await expect.poll(() => active).toBe(4);
+        await parsing.until(() => active >= 4);
+        expect(active).toBe(4);
         expect(harness.vault.reads).toHaveLength(4);
       } finally {
         release.resolve();
@@ -1001,14 +1008,8 @@ it.effect("settles backfill when the parse worker cannot start", () =>
     );
     harness.workspace.layoutReady();
     await entered.promise;
-    let indexed = false;
-    const settled = harness.index.bridge
-      .runPromise(harness.index.whenIndexed)
-      .then(() => {
-        indexed = true;
-      });
+    const settled = harness.index.bridge.runPromise(harness.index.whenIndexed);
     await recovery.advance(15_000);
-    await expect.poll(() => indexed).toBe(true);
     await settled;
     expect(
       await harness.index.bridge.runPromise(harness.index.getCitedBy(KEY_A)),
@@ -1066,14 +1067,7 @@ it.effect.each([SCANNER_REVISION, 0])(
       await attempts[1]!.promise;
       await recovery.advance(200);
       await attempts[2]!.promise;
-      let indexed = false;
-      const settled = harness.index.bridge
-        .runPromise(harness.index.whenIndexed)
-        .then(() => {
-          indexed = true;
-        });
-      await expect.poll(() => indexed).toBe(true);
-      await settled;
+      await harness.index.bridge.runPromise(harness.index.whenIndexed);
       expect(
         await harness.index.bridge.runPromise(harness.index.getCitedBy(KEY_A)),
       ).toMatchObject({

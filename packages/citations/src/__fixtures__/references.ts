@@ -14,6 +14,7 @@ import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 
+import { changeSignal } from "./change-signal.ts";
 import { layerUnreadViewServices } from "./view-atoms.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationLookupState } from "#obsidian/citation-index/lookup-service.ts";
@@ -68,6 +69,7 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
   const renders: PromiseWithResolvers<BibliographyRenderOutcome>[] = [];
   const cancelled: string[] = [];
   const cancelledRenders: number[] = [];
+  const changed = changeSignal();
   let heldCitations: DocumentCitations | null = null;
   const stack = new AsyncDisposableStack();
   const runtime = buildRuntime(
@@ -98,9 +100,11 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
                   file,
                 };
                 scans.push(scan);
-                signal.addEventListener("abort", () =>
-                  cancelled.push(file.path),
-                );
+                changed.notify();
+                signal.addEventListener("abort", () => {
+                  cancelled.push(file.path);
+                  changed.notify();
+                });
                 return scan.promise;
               },
               catch: vaultError("cachedRead", file.path),
@@ -134,9 +138,11 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
             Effect.tryPromise((signal) => {
               const render = Promise.withResolvers<BibliographyRenderOutcome>();
               const number = renders.push(render);
-              signal.addEventListener("abort", () =>
-                cancelledRenders.push(number),
-              );
+              changed.notify();
+              signal.addEventListener("abort", () => {
+                cancelledRenders.push(number);
+                changed.notify();
+              });
               return render.promise;
             })),
       }),
@@ -171,6 +177,7 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
     renders,
     cancelled,
     cancelledRenders,
+    changed,
     index,
     text,
     bibliography,

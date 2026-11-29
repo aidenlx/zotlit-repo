@@ -9,6 +9,7 @@ import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { scopedViewRegistry } from "@zotlit/obsidian-kit/__fixtures__/view-atoms.ts";
+import { activeNoteAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 
 import { activeCitedByAtom, citedByAtom } from "./atoms.ts";
 import type { CitedBySnapshot } from "./service.ts";
@@ -121,10 +122,14 @@ it.effect(
 
       vault.rename(paper, "moved.md");
       openNote("duplicate.md", "ABCD2345");
-      yield* Effect.yieldNow;
-      expect(started).toEqual(["ABCD2345"]);
+      yield* until(
+        registry,
+        activeNoteAtom,
+        (note) => note.path === "duplicate.md",
+      );
 
       openNote("second.md", "ZZZ99999g7");
+      expect(yield* Queue.take(starts)).toBe("ZZZ99999g7");
       expect(yield* Queue.take(stopped)).toBe("ABCD2345");
       expect(started).toEqual(["ABCD2345", "ZZZ99999g7"]);
 

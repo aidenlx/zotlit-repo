@@ -19,6 +19,7 @@ import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
 import * as lookupEvents from "./lookup-service.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { citationLookupFixture } from "#__fixtures__/citation-index.ts";
 import {
   GROUP_KEY,
@@ -149,14 +150,15 @@ it.effect("refetches an observed answer when shared reads change", () =>
   Effect.promise(async () => {
     const source = await fixture();
     await using lookup = source.reads;
-    using view = lookup.bridge.runSync(lookup.observe(() => undefined));
+    const changed = changeSignal();
+    using view = lookup.bridge.runSync(lookup.observe(changed.notify));
     view.set(request);
-    await expect.poll(() => view.current?.status).toBe("fresh");
+    await changed.until(() => view.current?.status === "fresh");
     const previous = view.current!.value;
     await source.change("second");
-    await expect
-      .poll(() => view.current?.value.citekeyOf("ITEMKEY1"))
-      .toBe("second");
+    await changed.until(
+      () => view.current?.value.citekeyOf("ITEMKEY1") === "second",
+    );
     expect(previous.citekeyOf("ITEMKEY1")).toBe("first");
   }),
 );
@@ -216,15 +218,21 @@ it.effect("waits for every overlapping refresh before reporting resolved", () =>
 it.effect("marks observed answers failed when shared reads degrade", () =>
   Effect.promise(async () => {
     await using h = await createCitationIndexHarness({});
-    using view = h.lookup.bridge.runSync(h.lookup.observe(() => undefined));
+    const changed = changeSignal();
+    using view = h.lookup.bridge.runSync(h.lookup.observe(changed.notify));
     view.set({ citekeys: ["doe2024"] });
-    await expect.poll(() => view.current?.status).toBe("fresh");
+    await changed.until(() => view.current?.status === "fresh");
     const previous = view.current!.value;
     h.db.degrade();
-    await expect
-      .poll(() => h.lookup.bridge.runSync(h.lookup.current).status)
-      .toBe("failed");
-    await expect.poll(() => view.current?.status).toBe("failed");
+    await h.lookup.bridge.runPromise(
+      Stream.runDrain(
+        h.lookup.changes.pipe(
+          Stream.filter((state) => state.status === "failed"),
+          Stream.take(1),
+        ),
+      ),
+    );
+    await changed.until(() => view.current?.status === "failed");
     expect(view.current!.value).toBe(previous);
     await expect(
       h.lookup.bridge.runPromise(h.lookup.read({ citekeys: ["doe2024"] })),
@@ -301,17 +309,18 @@ describe("Citation Lookup held reads", () => {
     () =>
       Effect.promise(async () => {
         const { lookup, citekeys, db } = await makeHarness({});
-        using view = lookup.bridge.runSync(lookup.observe(() => {}));
+        const changed = changeSignal();
+        using view = lookup.bridge.runSync(lookup.observe(changed.notify));
         view.set({ citekeys: ["doe2024"] });
-        await expect.poll(() => view.current?.status).toBe("fresh");
+        await changed.until(() => view.current?.status === "fresh");
         const previous = view.current!.value;
         citekeys.error = new Error("unavailable");
         db.notifyChanged();
-        await expect.poll(() => view.current?.status).toBe("failed");
+        await changed.until(() => view.current?.status === "failed");
         view.set({ citekeys: ["doe2024", "newKey"] });
         expect(view.current?.value).toBe(previous);
         expect(view.current?.status).toBe("revalidating");
-        await expect.poll(() => view.current?.status).toBe("failed");
+        await changed.until(() => view.current?.status === "failed");
         expect(view.current?.value).toBe(previous);
       }),
   );
@@ -323,18 +332,20 @@ describe("Citation Lookup held reads", () => {
         const db = new DatabaseStub({ readyImmediately: false });
         const { lookup } = await makeHarness({}, { db });
         let calls = 0;
+        const changed = changeSignal();
         const view = lookup.bridge.runSync(
           lookup.observe(() => {
             calls += 1;
+            changed.notify();
           }),
         );
         view.set({ citekeys: ["doe2024"] });
         view.set({ citekeys: ["roe2025"] });
         expect(view.current).toBeNull();
         db.settle();
-        await expect
-          .poll(() => view.current?.value.resolve("roe2025")?.kind)
-          .toBe("unique");
+        await changed.until(
+          () => view.current?.value.resolve("roe2025")?.kind === "unique",
+        );
         expect(() => view.current!.value.resolve("doe2024")).toThrow("doe2024");
         const beforeChange = calls;
         expect(beforeChange).toBeGreaterThan(0);
@@ -639,20 +650,21 @@ describe("Citation Lookup held reads", () => {
           {},
           { notes: false },
         );
-        using view = lookup.bridge.runSync(lookup.observe(() => {}));
+        const changed = changeSignal();
+        using view = lookup.bridge.runSync(lookup.observe(changed.notify));
         view.set({ citekeys: ["doe2024"] });
-        await expect.poll(() => view.current?.status).toBe("fresh");
+        await changed.until(() => view.current?.status === "fresh");
         const held = view.current!.value;
         citekeys.error = new Error("torn read");
         db.notifyChanged();
-        await expect.poll(() => view.current?.status).toBe("failed");
+        await changed.until(() => view.current?.status === "failed");
         expect(view.current!.value).toBe(held);
         await expect(
           lookup.bridge.runPromise(lookup.read({ citekeys: ["doe2024"] })),
         ).rejects.toThrow();
         citekeys.error = null;
         await lookup.bridge.runPromise(lookup.read({ citekeys: ["doe2024"] }));
-        await expect.poll(() => view.current?.status).toBe("fresh");
+        await changed.until(() => view.current?.status === "fresh");
       }),
   );
 
@@ -879,15 +891,16 @@ it.effect(
   () =>
     Effect.promise(async () => {
       await using h = await createCitationIndexHarness({});
-      using view = h.lookup.bridge.runSync(h.lookup.observe(() => undefined));
+      const changed = changeSignal();
+      using view = h.lookup.bridge.runSync(h.lookup.observe(changed.notify));
       view.set({ citekeys: ["roe2025"], indexedKeys: [KEY_B] });
-      await expect.poll(() => view.current?.status).toBe("fresh");
+      await changed.until(() => view.current?.status === "fresh");
       const previous = view.current!.value;
       h.libraryScope.select([personalLibrary()]);
       expect(view.current?.value).toBe(previous);
-      await expect
-        .poll(() => view.current?.value.resolve("roe2025").kind)
-        .toBe("missing");
+      await changed.until(
+        () => view.current?.value.resolve("roe2025").kind === "missing",
+      );
       expect(view.current!.value.resolve("roe2025")).toEqual({
         kind: "missing",
       });
@@ -910,9 +923,10 @@ it.live(
         }),
       });
       await using lookup = source.reads;
-      const view = lookup.bridge.runSync(lookup.observe(() => undefined));
+      const changed = changeSignal();
+      const view = lookup.bridge.runSync(lookup.observe(changed.notify));
       view.set(request);
-      await expect.poll(() => view.current?.status).toBe("fresh");
+      await changed.until(() => view.current?.status === "fresh");
       vi.useFakeTimers();
       try {
         await vi.advanceTimersByTimeAsync(
@@ -946,14 +960,15 @@ it.effect(
   () =>
     Effect.promise(async () => {
       await using h = await createCitationIndexHarness({});
-      using view = h.lookup.bridge.runSync(h.lookup.observe(() => undefined));
+      const changed = changeSignal();
+      using view = h.lookup.bridge.runSync(h.lookup.observe(changed.notify));
       view.set({ citekeys: ["doe2024"] });
-      await expect.poll(() => view.current?.status).toBe("fresh");
+      await changed.until(() => view.current?.status === "fresh");
       const earlier = view.current!.value;
       view.set({ citekeys: ["roe2025"] });
       expect(view.current?.value).toBe(earlier);
       expect(view.current?.status).toBe("revalidating");
-      await expect.poll(() => view.current?.status).toBe("fresh");
+      await changed.until(() => view.current?.status === "fresh");
       expect(view.current!.value.revision).toBe(earlier.revision);
       expect(view.current!.value.resolve("roe2025").kind).toBe("unique");
       expect(() => view.current!.value.resolve("doe2024")).toThrow("doe2024");

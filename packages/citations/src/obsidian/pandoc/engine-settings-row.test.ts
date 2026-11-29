@@ -5,7 +5,6 @@ import { afterEach, describe, vi } from "vitest";
 
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { renderRow } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { button } from "@zotlit/plugin-services/__fixtures__/managed-binary-rows.ts";
@@ -19,6 +18,7 @@ import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting
 import { pandocEngineDefinition } from "./engine-settings-row.ts";
 import { layerPandocEngine } from "./service.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 
 afterEach(() => {
@@ -41,11 +41,21 @@ const engineRow = Effect.fnUntraced(function* (file: Uint8Array | null) {
   const setting = renderRow(row);
   yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
   const desc = setting.desc as unknown as DocumentFragment;
+  const status = () => desc.querySelector("[role=status]")?.textContent;
+  const painted = changeSignal();
+  const statusEl = desc.querySelector<HTMLElement>("[role=status]")!;
+  const setText = statusEl.setText.bind(statusEl);
+  vi.spyOn(statusEl, "setText").mockImplementation((text) => {
+    setText(text);
+    painted.notify();
+  });
   return {
     row,
     setting,
     desc,
-    status: () => desc.querySelector("[role=status]")?.textContent,
+    status,
+    shows: (text: string) =>
+      Effect.promise(() => painted.until(() => status() === text)),
   };
 });
 
@@ -55,7 +65,7 @@ describe("the Pandoc engine row", () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const { row, setting, desc, status } = yield* engineRow(null);
+          const { row, setting, desc, shows } = yield* engineRow(null);
 
           expect(row).toMatchObject({
             id: "settings_citation_engine",
@@ -70,10 +80,8 @@ describe("the Pandoc engine row", () => {
           expect(source?.getAttribute("href")).toBe(
             "https://github.com/jgm/pandoc",
           );
-          yield* eventually(() =>
-            expect(status()).toBe(
-              `${m.settings_resource_pack_status_absent()} ${m.settings_citation_engine_fallback()}`,
-            ),
+          yield* shows(
+            `${m.settings_resource_pack_status_absent()} ${m.settings_citation_engine_fallback()}`,
           );
           const open = vi.spyOn(window, "open").mockReturnValue(null);
           const action = button(setting);
@@ -96,12 +104,10 @@ describe("the Pandoc engine row", () => {
             ),
           }),
         );
-        const { status } = yield* engineRow(file);
+        const { shows } = yield* engineRow(file);
 
-        yield* eventually(() =>
-          expect(status()).toBe(
-            m.settings_resource_pack_status_ready({ version: "1.2.0" }),
-          ),
+        yield* shows(
+          m.settings_resource_pack_status_ready({ version: "1.2.0" }),
         );
       }),
     ),

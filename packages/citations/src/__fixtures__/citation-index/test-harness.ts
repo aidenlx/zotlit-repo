@@ -52,6 +52,7 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { ParseClient } from "#core/citation-parse/client.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { buildSeededSettings } from "#__fixtures__/settings.ts";
 import type { SettingsFixture } from "#__fixtures__/settings.ts";
 
@@ -172,6 +173,7 @@ type VaultEventName = "create" | "modify" | "rename" | "delete";
 export class MockVault implements VaultSource {
   readonly bodies = new Map<string, string>();
   readonly reads: string[] = [];
+  readonly readSignal = changeSignal();
   readonly #listeners: Record<VaultEventName, Set<Callback>> = {
     create: new Set(),
     modify: new Set(),
@@ -243,6 +245,7 @@ export class MockVault implements VaultSource {
 
   cachedRead(file: TFile): Promise<string> {
     this.reads.push(file.path);
+    this.readSignal.notify();
     const failure = this.#failures.get(file.path);
     if (failure) return Promise.reject(failure);
     const body = this.bodies.get(file.path) ?? "";
@@ -620,6 +623,7 @@ function defaultCitekeys(): LibraryCitekey[] {
 export class MemoryStore implements CitekeyStore {
   readonly records = new Map<string, CitekeyRecord>();
   readonly writes: string[] = [];
+  readonly writeSignal = changeSignal();
 
   load(): Promise<CitekeyRecord[]> {
     return Promise.resolve([...this.records.values()]);
@@ -627,6 +631,7 @@ export class MemoryStore implements CitekeyStore {
 
   put(record: CitekeyRecord): Promise<void> {
     this.writes.push(record.path);
+    this.writeSignal.notify();
     this.records.set(record.path, structuredClone(record));
     return Promise.resolve();
   }

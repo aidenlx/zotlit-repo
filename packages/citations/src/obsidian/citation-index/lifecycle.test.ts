@@ -9,6 +9,7 @@ import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { CitationIndexState } from "./service.ts";
 import { CitationIndex } from "./service.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { effectTestParse } from "#__fixtures__/citation-index/parse-client.ts";
 import {
   createCitationIndexHarness,
@@ -180,6 +181,7 @@ it.effect(
       });
       const states: string[] = [];
       const memberships: string[] = [];
+      const delivered = changeSignal();
       let initial = true;
       const offState = subscribe(h.index.runtime, h.index.changes, (state) => {
         if (initial) {
@@ -187,6 +189,7 @@ it.effect(
           return;
         }
         states.push(state.syntaxes.citekey);
+        delivered.notify();
         throw new Error("state listener failed");
       });
       const offEvent = subscribe(
@@ -202,6 +205,7 @@ it.effect(
         ),
         () => {
           memberships.push(h.index.bridge.runSync(h.index.syntaxes()).citekey);
+          delivered.notify();
           throw new Error("event listener failed");
         },
       );
@@ -211,8 +215,11 @@ it.effect(
       h.settingsBridge.runSync(
         h.settings.update({ "citation.pandoc-citations": true }),
       );
-      await expect.poll(() => states).toEqual(["excluded", "included"]);
-      await expect.poll(() => memberships.length).toBe(2);
+      await delivered.until(
+        () => states.length >= 2 && memberships.length >= 2,
+      );
+      expect(states).toEqual(["excluded", "included"]);
+      expect(memberships).toHaveLength(2);
       offState();
       offEvent();
       h.settingsBridge.runSync(

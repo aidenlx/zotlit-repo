@@ -14,6 +14,7 @@ import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
 import * as lookupEvents from "./lookup-service.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { lookupFixture } from "#__fixtures__/citation-index.ts";
 
 it.effect(
@@ -58,11 +59,13 @@ it.effect(
       const next = [String(base + 1), String(base + 2)];
       const seen: string[] = [];
       let notifications = 0;
+      const delivered = changeSignal();
       const off = subscribe(
         f.runtime,
         Stream.drop(f.service.changes, 1),
         (state) => {
           seen.push(state.revision!);
+          delivered.notify();
           if (seen.length === 1) throw new Error("listener failed");
         },
       );
@@ -71,6 +74,7 @@ it.effect(
         lookupEvents.lookupChanged(f.service),
         () => {
           notifications++;
+          delivered.notify();
           if (notifications === 1) throw new Error("event listener failed");
         },
       );
@@ -80,9 +84,9 @@ it.effect(
           f.service.bridge.runPromise(f.service.read({})),
         ]),
       );
-      yield* Effect.promise(async () => {
-        await expect.poll(() => seen.length).toBe(2);
-      });
+      yield* Effect.promise(() =>
+        delivered.until(() => seen.length >= 2 && notifications >= 2),
+      );
       expect(seen).toEqual(next);
       expect(notifications).toBe(2);
       off();

@@ -26,6 +26,7 @@ import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 import * as lookupEvents from "./lookup-service.ts";
 import { CitationLookup, layerCitationLookup } from "./lookup-service.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { lookupFixture } from "#__fixtures__/citation-index.ts";
 import { layerSettings } from "#__fixtures__/settings.ts";
 
@@ -95,11 +96,12 @@ it.effect(
       yield* Effect.promise(() =>
         f.service.bridge.runPromise(f.service.whenResolved),
       );
-      const view = f.service.bridge.runSync(f.service.observe(() => {}));
+      const changed = changeSignal();
+      const view = f.service.bridge.runSync(f.service.observe(changed.notify));
       view.set({ citekeys: ["first"] });
-      yield* Effect.promise(async () => {
-        await expect.poll(() => view.current?.status).toBe("fresh");
-      });
+      yield* Effect.promise(() =>
+        changed.until(() => view.current?.status === "fresh"),
+      );
       const status = f.service.bridge.runSync(f.service.current).status;
       yield* Effect.promise(() => f.close());
       expect(view.current).toBeNull();
