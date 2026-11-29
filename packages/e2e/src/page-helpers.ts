@@ -6,7 +6,7 @@ import type { Effect as PluginEffect } from "@zotlit/plugin-kernel/effect.ts";
 import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
 import type { TemplateWorkbenchView } from "@zotlit/template-workbench/desktop/view/view.tsx";
 
-import type { RenameListener, PageApp } from "./page-host.ts";
+import type { PageApp } from "./page-host.ts";
 import type {
   LinkMarkdownView,
   LinkSettings,
@@ -41,7 +41,6 @@ export type QueryViewElement = HTMLElement & {
 };
 export interface PageScratch {
   windowBeforeReload?: boolean;
-  listenersBeforeReload?: Set<RenameListener>;
 }
 
 export function createPageHelpers(

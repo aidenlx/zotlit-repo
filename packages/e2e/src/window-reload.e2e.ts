@@ -19,28 +19,25 @@ import { reloadWindow } from "./window-reload.ts";
 
 const recordRename = async (
   { app, page }: ObsidianContext,
-  { listenerSources }: { listenerSources: string[] | null },
+  {
+    from,
+    to,
+    plugins,
+    toggle,
+  }: {
+    from: string;
+    to: string;
+    plugins: { id: string; releaseKey: string }[];
+    toggle: boolean;
+  },
 ) => {
   const listed = () => [...(app.vault._.rename ?? [])];
-  let selected: RenameListener[];
-  let from: string;
-  let to: string;
-  if (listenerSources === null) {
-    await app.vault.create("startup-order.md", "# Startup order\n");
-    await app.plugins.disablePlugin("zotlit");
-    const unloaded = new Set(listed());
-    await app.plugins.enablePlugin("zotlit");
-    selected = listed().filter((entry) => !unloaded.has(entry));
-    from = "startup-order.md";
-    to = "startup-order-moved.md";
-  } else {
-    const sources = new Set(listenerSources);
-    const before = page.scratch.listenersBeforeReload ?? new Set();
-    selected = listed().filter(
-      (entry) => !before.has(entry) && sources.has(String(entry.fn)),
-    );
-    from = "startup-order-moved.md";
-    to = "startup-order.md";
+  if (toggle) {
+    await app.vault.create(from, "# Startup order\n");
+    for (const { id } of plugins) {
+      await app.plugins.disablePlugin(id);
+      await app.plugins.enablePlugin(id);
+    }
   }
   const file = app.vault.getFileByPath(from)!;
   await page.until(
@@ -69,12 +66,17 @@ const recordRename = async (
       entry.fn = fns[i]!;
     });
   }
-  if (listenerSources === null)
-    page.scratch.listenersBeforeReload = new Set(listed());
-  return {
-    sources: selected.map((entry) => String(entry.fn)),
-    cached: selected.map((entry) => cached.get(entry)),
-  };
+  const owned: Record<string, (boolean | undefined)[]> = {};
+  for (const { id, releaseKey } of plugins) {
+    await app.plugins.disablePlugin(id);
+    await Reflect.get(app, Symbol.for(releaseKey));
+    const kept = new Set(listed());
+    owned[id] = entries
+      .filter((entry) => !kept.has(entry))
+      .map((entry) => cached.get(entry));
+    await app.plugins.enablePlugin(id);
+  }
+  return owned;
 };
 
 describe.skipIf(!reachable)("Window reload", () => {
@@ -163,18 +165,32 @@ describe.skipIf(!reachable)("Window reload", () => {
     ).toEqual({ loaded: true, reloaded: true });
   });
 
-  it("loads ZotLit in startup order, where its rename handlers run before the metadata cache moves the path", async () => {
+  it("loads ZotLit in startup order, where ZotLit Reader hears a rename before the metadata cache moves the path and ZotLit after it", async () => {
+    const plugins = ["zotlit", "zotlit-reader"].map((id) => ({
+      id,
+      releaseKey: releaseKeyDescription(id),
+    }));
     const toggled = await obRun(vaultId, recordRename, {
-      listenerSources: null,
+      from: "startup-order.md",
+      to: "startup-order-moved.md",
+      plugins,
+      toggle: true,
     });
-    expect(toggled.cached.length).toBeGreaterThan(0);
-    expect(toggled.cached).not.toContain(false);
+    for (const { id } of plugins) {
+      expect(toggled[id]!.length).toBeGreaterThan(0);
+      expect(toggled[id]).not.toContain(false);
+    }
 
     await reloadWindow(vaultId);
     const startup = await obRun(vaultId, recordRename, {
-      listenerSources: toggled.sources,
+      from: "startup-order-moved.md",
+      to: "startup-order.md",
+      plugins,
+      toggle: false,
     });
-    expect(startup.cached).toContain(false);
+    expect(startup.zotlit!.length).toBeGreaterThan(0);
+    expect(startup.zotlit).not.toContain(false);
+    expect(startup["zotlit-reader"]).toContain(false);
   }, 120000);
 
   it("opens a zotlit/open link that arrives while the database is still opening", async () => {
