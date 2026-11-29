@@ -9,7 +9,22 @@ import baseConfig, {
 } from "@zotlit/config/oxlint";
 
 const hostAgnostic =
-  "The reader core imports no ZotLit domain package. Reach the host through ReaderHost.";
+  "The reader core imports @zotlit/pdfjs and no other ZotLit package. Reach the host through ReaderHost (src/core/host.ts), and put the import in an adapter such as src/obsidian/.";
+
+const coreImports = (allowed: string[]) => ({
+  patterns: [
+    parentImportPattern,
+    datePattern,
+    {
+      group: [
+        "@zotlit/**",
+        ...allowed.flatMap((name) => [`!${name}`, `!${name}/**`]),
+      ],
+      message: hostAgnostic,
+    },
+  ],
+  paths: [...itemQuerySchemaPaths, ...uniqueIdPaths],
+});
 
 export default defineConfig({
   extends: [baseConfig],
@@ -33,26 +48,15 @@ export default defineConfig({
     {
       files: ["src/core/**"],
       rules: {
+        "no-restricted-imports": ["error", coreImports(["@zotlit/pdfjs"])],
+      },
+    },
+    {
+      files: ["src/core/**/*.test.ts"],
+      rules: {
         "no-restricted-imports": [
           "error",
-          {
-            patterns: [
-              parentImportPattern,
-              datePattern,
-              {
-                group: [
-                  "@zotlit/db",
-                  "@zotlit/db/**",
-                  "@zotlit/pdf-structure",
-                  "@zotlit/pdf-structure/**",
-                  "@zotlit/protocol",
-                  "@zotlit/protocol/**",
-                ],
-                message: hostAgnostic,
-              },
-            ],
-            paths: [...itemQuerySchemaPaths, ...uniqueIdPaths],
-          },
+          coreImports(["@zotlit/pdfjs", "@zotlit/scripts"]),
         ],
       },
     },

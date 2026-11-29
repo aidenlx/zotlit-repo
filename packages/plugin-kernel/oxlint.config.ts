@@ -16,7 +16,21 @@ export default defineConfig({
   extends: [baseConfig],
   settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
-  rules: pluginCodeRules(runtimeImports),
+  rules: pluginCodeRules(
+    withPatterns(runtimeImports, [
+      {
+        group: [
+          "./effect.ts",
+          "./effect-runtime.ts",
+          "./effect-worker.ts",
+          "./effect-worker-runtime.ts",
+          "./effect-vitest.ts",
+        ],
+        message:
+          'Import from "effect" or "@effect/vitest": the effectEntry Vite plugin (scripts/effect-entry.ts) resolves them to these wrappers.',
+      },
+    ]),
+  ),
   overrides: [
     ...pluginCodeOverrides({
       testImports: withPatterns(pluginTestImports, [

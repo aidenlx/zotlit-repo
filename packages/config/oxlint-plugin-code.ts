@@ -97,6 +97,23 @@ export const effectWrapperPaths: ImportPath[] = [
     message:
       'Import from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "effect" to this wrapper.',
   })),
+  ...["@zotlit/plugin-kernel/effect-worker.ts", "#effect-worker.ts"].map(
+    (name) => ({
+      name,
+      message:
+        'Import from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "effect" to this wrapper in a Worker.',
+    }),
+  ),
+  ...[
+    "@zotlit/plugin-kernel/effect-runtime.ts",
+    "#effect-runtime.ts",
+    "@zotlit/plugin-kernel/effect-worker-runtime.ts",
+    "#effect-worker-runtime.ts",
+  ].map((name) => ({
+    name,
+    message:
+      'Import Effect from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves the run functions of Effect to this wrapper.',
+  })),
   ...["@zotlit/plugin-kernel/effect-vitest.ts", "#effect-vitest.ts"].map(
     (name) => ({
       name,

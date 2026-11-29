@@ -298,19 +298,56 @@ export const workerRpc: Rule = {
 interface EventNode extends AstNode {
   readonly key?: AstNode;
   readonly source?: AstNode | null;
+  readonly specifiers?: readonly (AstNode & {
+    readonly imported?: AstNode;
+    readonly local?: AstNode;
+  })[];
 }
 
 export const noNanoevents: Rule = {
   meta: {
     type: "problem",
-    docs: { description: "Require Effect-native events over nanoevents." },
+    docs: {
+      description:
+        "Require Effect-native events over nanoevents and subclasses of Obsidian's Events.",
+    },
     messages: {
       nanoevents:
         "Expose events as Streams and state: a SubscriptionRef for watched state, a PubSub Stream for occurrences (policies/events.md).",
+      emitter:
+        "Expose events as Streams and state in place of an Obsidian `Events` subclass: a SubscriptionRef for watched state, a PubSub Stream for occurrences (policies/events.md).",
     },
     schema: [],
   },
   create(context) {
+    const emitters = new Set<string>();
+    const namespaces = new Set<string>();
+    const collect = (node: unknown) => {
+      const { source, specifiers } = node as EventNode;
+      if (typeof source?.value !== "string") return;
+      const path = resolveSource(source.value, context.filename);
+      if (path !== "obsidian" && !path.includes("/node_modules/obsidian/"))
+        return;
+      for (const specifier of specifiers ?? []) {
+        if (typeof specifier.local?.name !== "string") continue;
+        if (specifier.type === "ImportNamespaceSpecifier")
+          namespaces.add(specifier.local.name);
+        else if (specifier.imported?.name === "Events")
+          emitters.add(specifier.local.name);
+      }
+    };
+    const extended = ({ superClass }: { superClass?: AstNode | null }) => {
+      if (
+        (superClass?.type === "Identifier" &&
+          emitters.has(superClass.name as string)) ||
+        isMemberOf(
+          superClass ?? undefined,
+          namespaces,
+          (name) => name === "Events",
+        )
+      )
+        context.report({ node: superClass as never, messageId: "emitter" });
+    };
     const check = (node: unknown) => {
       const { source } = node as EventNode;
       if (
@@ -321,10 +358,15 @@ export const noNanoevents: Rule = {
         context.report({ node: source as never, messageId: "nanoevents" });
     };
     return {
-      ImportDeclaration: check,
+      ImportDeclaration(node) {
+        check(node);
+        collect(node);
+      },
       ExportNamedDeclaration: check,
       ExportAllDeclaration: check,
       ImportExpression: check,
+      ClassDeclaration: extended,
+      ClassExpression: extended,
     };
   },
 };
@@ -591,14 +633,19 @@ function collectEffectNames(names: Set<string>) {
   };
 }
 
-const CAPTURED_RUNNERS = new Set(["runPromiseWith", "runPromiseExitWith"]);
+const CAPTURED_RUNNERS = new Set([
+  "runPromiseWith",
+  "runPromiseExitWith",
+  "runForkWith",
+  "runCallbackWith",
+]);
 
 export const scopedRunner: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Forbid a Promise runner over a captured context in a service.",
+        "Forbid a Promise, fork or callback runner over a captured context in a service.",
     },
     messages: {
       captured:

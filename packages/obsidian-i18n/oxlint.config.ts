@@ -1,11 +1,40 @@
 import { defineConfig } from "oxlint";
 
-import { testBaselineOverrides } from "@zotlit/config/oxlint";
+import { baseImports, testBaselineOverrides } from "@zotlit/config/oxlint";
 import baseConfig, { nodeAllowed } from "@zotlit/config/oxlint";
+
+const buildFiles = [
+  "bin.mjs",
+  "src/cli-main.ts",
+  "src/cli.ts",
+  "src/compiler.ts",
+  "src/vite.ts",
+  "src/test-fixtures.ts",
+];
 
 export default defineConfig({
   overrides: [
-    nodeAllowed(["bin.mjs", "src/*.ts"]),
+    nodeAllowed(buildFiles),
+    {
+      files: ["src/**"],
+      excludeFiles: [...buildFiles, "**/*.test.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              ...baseImports.patterns,
+              {
+                group: ["@inlang/**"],
+                message:
+                  "Plugins bundle this file with the Language Pack runtime. Import the Inlang compiler in src/compiler.ts, behind the ./compiler and ./vite build entries.",
+              },
+            ],
+            paths: baseImports.paths,
+          },
+        ],
+      },
+    },
     ...testBaselineOverrides("packages/obsidian-i18n"),
   ],
   extends: [baseConfig],

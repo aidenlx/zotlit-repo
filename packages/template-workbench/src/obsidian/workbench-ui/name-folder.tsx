@@ -190,7 +190,6 @@ export function NameFolderPane({
   const statusId = useUniqueId();
   const previewLabelId = useUniqueId();
   const shown =
-    // oxlint-disable-next-line zotlit-errors/no-message-match -- the Example's condition text, not an error's message.
     example.message === null
       ? { filename, notePath }
       : example.retained
@@ -337,17 +336,11 @@ export function NameFolderPane({
                         ? m.workbench_name_path_empty()
                         : (example.message ?? m.workbench_property_unset()))}
                   </output>
-                  {
-                    // oxlint-disable-next-line zotlit-errors/no-message-match -- the Example's condition text, not an error's message.
-                    shown !== null && example.message !== null && (
-                      <span
-                        data-part="secondary"
-                        className={nameFolderSecondary}
-                      >
-                        {example.message}
-                      </span>
-                    )
-                  }
+                  {shown !== null && example.message !== null && (
+                    <span data-part="secondary" className={nameFolderSecondary}>
+                      {example.message}
+                    </span>
+                  )}
                 </span>
                 {example.failure !== null && onShowProblem && (
                   <button

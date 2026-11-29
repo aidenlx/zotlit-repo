@@ -129,6 +129,8 @@ tester.run("no-global-resize-observer", noGlobalResizeObserver, {
     "new (el.win as typeof window).ResizeObserver(measure)",
     "const { ResizeObserver } = win as typeof window; new ResizeObserver(measure)",
     "new MutationObserver(changed)",
+    "new (el.ownerDocument.defaultView as typeof window).ResizeObserver(measure)",
+    "function f(activeWindow: typeof window) { new activeWindow.ResizeObserver(measure) }",
   ],
   invalid: [
     {
@@ -141,6 +143,26 @@ tester.run("no-global-resize-observer", noGlobalResizeObserver, {
     },
     {
       code: "new globalThis.ResizeObserver(measure)",
+      errors: [{ messageId: "globalResizeObserver" }],
+    },
+    {
+      code: "new self.ResizeObserver(measure)",
+      errors: [{ messageId: "globalResizeObserver" }],
+    },
+    {
+      code: "new (activeWindow as typeof window).ResizeObserver(measure)",
+      errors: [{ messageId: "globalResizeObserver" }],
+    },
+    {
+      code: "new (window as Window & typeof globalThis).ResizeObserver(measure)",
+      errors: [{ messageId: "globalResizeObserver" }],
+    },
+    {
+      code: "new activeDocument.defaultView!.ResizeObserver(measure)",
+      errors: [{ messageId: "globalResizeObserver" }],
+    },
+    {
+      code: "const { ResizeObserver } = activeWindow as typeof window; new ResizeObserver(measure)",
       errors: [{ messageId: "globalResizeObserver" }],
     },
   ],

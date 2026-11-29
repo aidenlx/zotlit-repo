@@ -2,7 +2,7 @@
 
 The read-only sync engine of the Web Library Replica: it downloads the personal library and each group library that a Zotero API key reads from the Zotero Web API, and applies them to a replica made by `createReplica` of `@zotlit/db/replica`. This package holds the network and the order of a pass; the SQL lives in `@zotlit/db/replica`, and the Worker source of `@zotlit/zotero-reads` decides when to sync and which account the replica may hold.
 
-The package is in the Worker zone (`zotlit.layer: "worker"`). The caller passes `fetch`; the package reads no global `fetch`. `src/__fixtures__/` is test support and may use Node.
+The package is in the Worker zone (`zotlit.layer: "worker"`). `src/__fixtures__/` is test support and may use Node.
 
 ## Where a change goes
 

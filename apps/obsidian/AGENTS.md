@@ -12,7 +12,7 @@ ZotLit's desktop and Mobile Obsidian host. Feature code lives in packages; this 
 - `src/services/citations/`, `notes/`, and `template-workbench/` hold tests across feature packages. Change production behavior in the owning package.
 - `src/obsidian/` holds the app code that loads on Mobile. Import it as `#obsidian/*` so the runtime check follows it. `features.ts` lists the Obsidian feature values of both hosts. `mobile/` is the Mobile host; its `stand-ins.ts` gives each missing desktop service as a typed Layer: inert, an Obsidian adapter, or a desktop-only notice. Add one when a feature's Obsidian value requires a new desktop service. `tsconfig.mobile.json` (`host.check.ts`), `scripts/check-mobile-host.ts` and `pnpm check:bundle` check its services, its zone and its bundle (`vite.mobile.config.ts`).
 
-Packages do not import this app. Features register their service and settings types through declaration merging. Read [Services](policies/services.md) for services/features; use `/obsidian-settings` for settings pages. Settings are flat dot-notation keys in `PluginSettings` from `@zotlit/plugin-services/obsidian/settings/service.ts`; `src/obsidian/settings/schema.ts` composes the slices of each feature's Obsidian value.
+Features register their service and settings types through declaration merging. Read [Services](policies/services.md) for services/features; use `/obsidian-settings` for settings pages. Settings are flat dot-notation keys in `PluginSettings` from `@zotlit/plugin-services/obsidian/settings/service.ts`; `src/obsidian/settings/schema.ts` composes the slices of each feature's Obsidian value.
 
 ## Commands
 

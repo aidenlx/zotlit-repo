@@ -155,6 +155,9 @@ tester.run("no-nanoevents", noNanoevents, {
   valid: [
     'import { PubSub, SubscriptionRef } from "effect";',
     'import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";',
+    'import { Component } from "obsidian";\nclass Panel extends Component {}',
+    'import { Events } from "./events.ts";\nclass Feed extends Events {}',
+    "class Feed extends Events {}",
   ],
   invalid: [
     {
@@ -172,6 +175,18 @@ tester.run("no-nanoevents", noNanoevents, {
     {
       code: 'const events = await import("nanoevents");',
       errors: [{ messageId: "nanoevents" }],
+    },
+    {
+      code: 'import { Events } from "obsidian";\nclass Feed extends Events {}',
+      errors: [{ messageId: "emitter" }],
+    },
+    {
+      code: 'import { Events as Emitter } from "obsidian";\nconst Feed = class extends Emitter {};',
+      errors: [{ messageId: "emitter" }],
+    },
+    {
+      code: 'import * as obsidian from "obsidian";\nclass Feed extends obsidian.Events {}',
+      errors: [{ messageId: "emitter" }],
     },
   ],
 });
@@ -340,6 +355,7 @@ tester.run("scoped-runner", scopedRunner, {
     'import { Effect } from "effect";\nimport { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";\nEffect.gen(function* () { const bridge = yield* scopedBridge; bridge.runPromise(x); });',
     'import { Effect, FiberSet } from "effect";\nEffect.gen(function* () { const run = yield* FiberSet.makeRuntimePromise(); });',
     'import { Effect } from "effect";\nEffect.runSyncWith(ctx)(x);',
+    'import { Effect } from "effect";\nEffect.runSyncExitWith(ctx)(x);',
     "const Effect = { runPromiseWith: () => 0 };\nEffect.runPromiseWith(ctx);",
     'import { Effect } from "./not-effect";\nEffect.runPromiseWith(ctx);',
   ],
@@ -354,6 +370,14 @@ tester.run("scoped-runner", scopedRunner, {
     },
     {
       code: 'import { Effect as E } from "effect";\nawait E.runPromiseWith(ctx)(x);',
+      errors: [{ messageId: "captured" }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nconst run = Effect.runForkWith(ctx);',
+      errors: [{ messageId: "captured" }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nconst run = Effect.runCallbackWith(ctx);',
       errors: [{ messageId: "captured" }],
     },
   ],

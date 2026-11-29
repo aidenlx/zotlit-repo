@@ -1,5 +1,5 @@
 import type { Exit } from "effect";
-import { Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
+import { Effect, Fiber, FiberSet, Layer, Option, Schema, Stream } from "effect";
 
 import { Notifier, reportProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeHandle } from "@zotlit/obsidian-kit/notifier.ts";
@@ -84,10 +84,7 @@ export const layerLanguagePackNotices: Layer.Layer<
 const showInstallOffer = Effect.gen(function* () {
   const pack = yield* LanguagePack;
   const notifier = yield* Notifier;
-  const scope = yield* Effect.scope;
-  const run = Effect.runForkWith(
-    yield* Effect.context<LanguagePack | Notifier>(),
-  );
+  const run = yield* FiberSet.makeRuntime<LanguagePack | Notifier>();
   const notice: NoticeHandle = yield* notifier.show(
     {
       title: m.notice_language_pack_install({
@@ -99,11 +96,8 @@ const showInstallOffer = Effect.gen(function* () {
           label: m.notice_language_pack_decline_action(),
           run: () => {
             run(
-              Effect.forkIn(
-                pack.decline.pipe(
-                  logAndContinue("Language Pack decline failed", "i18n"),
-                ),
-                scope,
+              pack.decline.pipe(
+                logAndContinue("Language Pack decline failed", "i18n"),
               ),
             );
           },
@@ -111,7 +105,7 @@ const showInstallOffer = Effect.gen(function* () {
         {
           label: m.notice_language_pack_install_action(),
           run: () => {
-            run(Effect.forkIn(toastLanguagePackInstall, scope));
+            run(toastLanguagePackInstall);
           },
         },
       ],

@@ -32,7 +32,7 @@ async function startPluginBundle(
   Object.assign(globalThis, { __PLUGIN_ID__: id });
   const { currentLogOutputs, logServices, withLogCategory } =
     await import("@zotlit/plugin-kernel/effect-log.ts");
-  const runtime = await import("@zotlit/plugin-kernel/effect-runtime.ts");
+  const { Effect: runtime } = await import("effect");
   const { buildRuntime } =
     await import("@zotlit/plugin-kernel/effect-layer.ts");
   const { layerLogging, layerLogOutput } = await import("./service.ts");

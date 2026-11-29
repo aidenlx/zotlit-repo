@@ -1,4 +1,5 @@
 import obsidianmd from "eslint-plugin-obsidianmd";
+import { resolve } from "node:path";
 
 const typeAware = new Set([
   "no-plugin-as-component",
@@ -39,8 +40,38 @@ const restrictedGlobals: Record<string, string> = {
   fetch:
     "Use the built-in `requestUrl` function instead of `fetch` for network requests in Obsidian.",
   localStorage:
-    "Prefer `App#saveLocalStorage` / `App#loadLocalStorage` functions to write / read localStorage data that's unique to a vault.",
+    "Use DeviceStorage from @zotlit/obsidian-kit/obsidian-device-storage.ts in a service, or `App#saveLocalStorage` / `App#loadLocalStorage`; they keep the data of each vault apart, and the window's localStorage is shared by all vaults.",
 };
+
+const storageOwner = resolve(
+  import.meta.dirname,
+  "../obsidian-kit/src/obsidian-device-storage.ts",
+);
+const storageWindows = new Set([
+  "window",
+  "activeWindow",
+  "self",
+  "globalThis",
+]);
+
+function unwrapped(node: any): any {
+  let value = node;
+  while (
+    value.type === "TSAsExpression" ||
+    value.type === "TSSatisfiesExpression" ||
+    value.type === "TSNonNullExpression" ||
+    value.type === "TSTypeAssertion" ||
+    value.type === "ParenthesizedExpression"
+  )
+    value = value.expression;
+  return value;
+}
+
+function isNamed(node: any, computed: boolean, name: string): boolean {
+  return computed
+    ? node.type === "Literal" && node.value === name
+    : node.type === "Identifier" && node.name === name;
+}
 
 function isReference(node: any): boolean {
   const parent = node.parent;
@@ -74,18 +105,57 @@ rules["no-restricted-globals"] = {
     schema: [],
     messages: { restricted: "Unexpected use of '{{name}}'. {{message}}" },
   },
-  create: (context: any) => ({
-    Identifier(node: any) {
-      const message = restrictedGlobals[node.name];
-      if (message === undefined || !isReference(node)) return;
-      if (isDeclared(context.sourceCode.getScope(node), node.name)) return;
+  create: (context: any) => {
+    const owner = resolve(context.filename) === storageOwner;
+    const isWindow = (node: any): boolean => {
+      const value = unwrapped(node);
+      return (
+        value.type === "Identifier" &&
+        storageWindows.has(value.name) &&
+        !isDeclared(context.sourceCode.getScope(value), value.name)
+      );
+    };
+    const reportStorage = (node: any) =>
       context.report({
         node,
         messageId: "restricted",
-        data: { name: node.name, message },
+        data: {
+          name: "localStorage",
+          message: restrictedGlobals["localStorage"],
+        },
       });
-    },
-  }),
+    return {
+      Identifier(node: any) {
+        const message = restrictedGlobals[node.name];
+        if (message === undefined || !isReference(node)) return;
+        if (owner && node.name === "localStorage") return;
+        if (isDeclared(context.sourceCode.getScope(node), node.name)) return;
+        context.report({
+          node,
+          messageId: "restricted",
+          data: { name: node.name, message },
+        });
+      },
+      MemberExpression(node: any) {
+        if (
+          !owner &&
+          isNamed(node.property, node.computed, "localStorage") &&
+          isWindow(node.object)
+        )
+          reportStorage(node.property);
+      },
+      VariableDeclarator(node: any) {
+        if (owner || node.id.type !== "ObjectPattern" || !node.init) return;
+        if (!isWindow(node.init)) return;
+        for (const property of node.id.properties)
+          if (
+            property.type === "Property" &&
+            isNamed(property.key, property.computed, "localStorage")
+          )
+            reportStorage(property.key);
+      },
+    };
+  },
 } as unknown as Rule;
 
 export default { meta: { name: "obsidianmd" }, rules };
