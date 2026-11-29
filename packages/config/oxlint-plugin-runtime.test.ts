@@ -49,6 +49,11 @@ tester.run("no-node-builtin", noNodeBuiltin, {
       errors: [builtin("node:url"), builtin("zlib")],
     },
     {
+      code: 'import { readFile } from "node:fs/promises"; import { posix } from "path/posix";',
+      options,
+      errors: [builtin("node:fs/promises"), builtin("path/posix")],
+    },
+    {
       code: 'import { DatabaseSync } from "node:sqlite";',
       options,
       errors: [builtin("node:sqlite")],

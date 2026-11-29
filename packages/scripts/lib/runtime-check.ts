@@ -72,7 +72,7 @@ export type ZoneName = keyof typeof ZONES;
 
 type FileZone = ZoneName | "test-support";
 
-const LAYER_FOLDERS: Record<string, ZoneName> = {
+const FOLDER_ZONES: Record<string, ZoneName> = {
   worker: "worker",
   core: "host-free",
   obsidian: "obsidian",
@@ -146,7 +146,7 @@ function readWorkspace(workspaceRoot: string): Workspace {
       return {
         dir: dirname(resolve(workspaceRoot, file)),
         zone: pkg.zotlit?.layer,
-        layers: { ...LAYER_FOLDERS, ...pkg.zotlit?.layers },
+        layers: { ...FOLDER_ZONES, ...pkg.zotlit?.layers },
       };
     })
     .toSorted((a, b) => b.dir.length - a.dir.length);
