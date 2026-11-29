@@ -18,6 +18,8 @@ export const cn = createCn({
     classGroups: {
       shadow,
       ease: [{ ease: ["divider"] }],
+      tracking: [{ tracking: ["label"] }],
+      leading: [{ leading: ["title"] }],
       animate: [{ animate: [validators.isAny] }],
     },
   },

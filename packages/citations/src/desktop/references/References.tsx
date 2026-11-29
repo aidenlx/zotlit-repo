@@ -278,7 +278,7 @@ function Reference({
         {occurrenceCount > 1 && (
           <span
             aria-hidden
-            className="zt:pointer-events-none zt:absolute zt:top-0 zt:left-0 zt-references-occurrence-count zt:leading-none zt:text-muted-foreground zt:tabular-nums"
+            className="zt:pointer-events-none zt:absolute zt:top-0 zt:left-0 zt:text-2xs zt:leading-none zt:text-muted-foreground zt:tabular-nums"
           >
             {occurrenceCount}
           </span>

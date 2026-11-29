@@ -45,6 +45,8 @@ A class names a role: `background`, `card`, `foreground`,
 - A component that copies a native control reads that control's variable
   directly, in the variable syntax: `zt:bg-(--menu-background)`.
 - `primary` marks the one filled action of a view and the selected item.
+  `primary-subtle`, `primary-soft` and `primary-medium` are the accent at
+  7%, 14% and 35% opacity, for a tinted box, an icon ground and a tinted edge.
 - Status text uses the colours that themes tune for text: `--text-error`,
   `--text-warning`, `--text-success`. An icon or a rule accompanies the colour.
 - A Zotero colour (a highlight, a tag, a collection) is a runtime value. It
@@ -53,8 +55,10 @@ A class names a role: `background`, `card`, `foreground`,
 ## Typography
 
 The interface font and Obsidian's UI scale set all type: `text-xs` for hints
-and chrome, `text-sm` for the body of a pane, `text-base` for a title. The
-weights `font-medium` and `font-semibold` read Obsidian's weight variables.
+and chrome, `text-sm` for the body of a pane, `text-base` for a title,
+`text-2xs` for a count badge. `tracking-label` spaces an uppercase label;
+`leading-title` sets a title in the display font. The weights `font-medium`
+and `font-semibold` read Obsidian's weight variables.
 `font-mono` sets citekeys, template code and file names. `font-content` sets
 reference text that a note will hold. Numbers in columns use `tabular-nums`.
 A one-line label truncates and has a tooltip.

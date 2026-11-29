@@ -159,7 +159,7 @@ function StepRow({
       className={cn(
         HANGING,
         "zt:flex zt:flex-col zt:gap-0.5 zt:rounded-lg zt:border-transparent zt:py-1.5",
-        open && "zt-library-welcome-accent",
+        open && "zt:border-primary-medium zt:bg-primary-subtle",
       )}
     >
       <div className="zt:flex zt:min-h-7 zt:items-center zt:gap-2">
@@ -457,7 +457,7 @@ function HelpTile({
     >
       <span
         className={cn(
-          "zt:flex zt:items-center zt:justify-center zt:rounded-md zt-library-welcome-icon-tint zt:text-link",
+          "zt:flex zt:items-center zt:justify-center zt:rounded-md zt:bg-primary-soft zt:text-link",
           primary ? "zt:row-span-2 zt:size-8" : "zt:size-6",
         )}
       >
@@ -577,7 +577,7 @@ function Callout({
         HANGING,
         "zt:flex zt:flex-col zt:gap-0.5 zt:rounded-lg zt:py-2",
         tone === "muted" && "zt:border-border zt:bg-background",
-        tone === "accent" && "zt-library-welcome-accent",
+        tone === "accent" && "zt:border-primary-medium zt:bg-primary-subtle",
       )}
     >
       <div className="zt:flex zt:min-h-7 zt:flex-wrap zt:items-center zt:justify-between zt:gap-x-3 zt:gap-y-1.5">

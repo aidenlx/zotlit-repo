@@ -437,7 +437,7 @@ function CardBody({ card }: { card: ReadingCard }) {
           <div className="zt:flex zt:min-h-(--icon-size) zt:items-center zt:gap-(--size-2-2) zt:pe-(--size-4-8)">
             {item?.type && (
               <div
-                className="zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-1.5 zt:text-xs zt:font-(--font-medium) zt-library-card-type zt:text-muted-foreground zt:uppercase"
+                className="zt:flex zt:min-w-0 zt:flex-1 zt:items-center zt:gap-1.5 zt:text-xs zt:font-(--font-medium) zt:tracking-label zt:text-muted-foreground zt:uppercase"
                 data-library-card-part="type"
               >
                 <Icon
@@ -454,7 +454,7 @@ function CardBody({ card }: { card: ReadingCard }) {
             role="heading"
             aria-level={2}
             id={titleId}
-            className="zt:m-0 zt:mt-(--size-2-3) zt:font-(family-name:--zt-font-display) zt-library-card-title zt:text-base zt:font-(--font-semibold) zt:text-balance zt:break-words zt:text-(--text-normal) zt:select-text"
+            className="zt:m-0 zt:mt-(--size-2-3) zt:font-(family-name:--zt-font-display) zt:text-base zt:leading-title zt:font-(--font-semibold) zt:text-balance zt:break-words zt:text-(--text-normal) zt:select-text"
             data-library-card-title=""
           >
             {item?.title}
