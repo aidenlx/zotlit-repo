@@ -115,7 +115,15 @@ export function pluginGraph<F extends readonly Feature<any, any, any>[]>(
       built: options.built,
     }),
   );
-  const registrations = Layer.mergeAll(
+  return stackGroups(services, [pluginRegistrations(host)]) as Layer.Layer<
+    ProvidesOf<F> | ShellBase | ShellProvides
+  >;
+}
+
+export function pluginRegistrations<
+  F extends readonly Feature<any, any, any>[],
+>(host: HostDeclaration<F>) {
+  return Layer.mergeAll(
     layerProtocolHandlers(
       host.features.flatMap((feature) => feature.protocol),
     ).pipe(startingAs("ProtocolHandlers")),
@@ -130,9 +138,6 @@ export function pluginGraph<F extends readonly Feature<any, any, any>[]>(
   ).pipe(
     Layer.provideMerge(layerViewRegistry.pipe(startingAs("ViewRegistry"))),
   );
-  return stackGroups(services, [registrations]) as Layer.Layer<
-    ProvidesOf<F> | ShellBase | ShellProvides
-  >;
 }
 
 export function featureServices<F extends readonly Feature<any, any, any>[]>(

@@ -1,5 +1,5 @@
-import { Effect, Layer } from "effect";
-import type { App, SecretStorage } from "obsidian";
+import { Effect, Layer, Option } from "effect";
+import type { App, Plugin, PluginManifest, SecretStorage } from "obsidian";
 import { Events } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -15,6 +15,10 @@ import { makeGraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
 
 import type { mobileFeatures } from "#obsidian/mobile/features.ts";
 
+const pluginApp = stubService<App>("App", {
+  workspace: new Events() as unknown as App["workspace"],
+});
+
 export const mobileHostBase = (features: typeof mobileFeatures) =>
   Layer.mergeAll(
     layerHost(),
@@ -22,12 +26,33 @@ export const mobileHostBase = (features: typeof mobileFeatures) =>
     testNotifier().layer,
     testPluginHost({
       onViewCreated: () => Effect.succeed(false),
-      app: stubService<App>("App", {
-        workspace: new Events() as unknown as App["workspace"],
-      }),
+      registerObsidianProtocolHandler: () => {},
+      registerMarkdownPostProcessor: (processor) => processor,
+      registerEditorExtension: () => {},
+      registerHoverLinkSource: () => {},
+      registerCliCommand: () => {},
+      addSettingTab: (build) =>
+        Effect.sync(() =>
+          build(
+            stubService<Plugin>("Plugin", {
+              app: pluginApp,
+              manifest: stubService<PluginManifest>("PluginManifest", {
+                id: "zotlit",
+              }),
+            }),
+          ),
+        ),
+      closeSettings: Effect.void,
+      app: pluginApp,
       manifest: { id: "zotlit" },
     }).layer,
-    Layer.succeed(LanguagePack, stubService("LanguagePack", {})),
+    Layer.mock(LanguagePack)({
+      locale: "en",
+      plugin: "ZotLit",
+      endonym: "English",
+      refresh: Option.none(),
+      situation: Effect.succeed({ kind: "unavailable" }),
+    }),
     makeGraphBuilt().layer,
     Layer.succeed(
       ObsidianApp,

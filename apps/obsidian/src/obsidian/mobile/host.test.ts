@@ -5,13 +5,16 @@ import { Effect, Layer } from "effect";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
+import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import {
   featureServices,
+  pluginRegistrations,
   serviceOrder,
 } from "@zotlit/plugin-shell/obsidian/compose.ts";
 
 import { mobileHostBase } from "./__fixtures__/host-base.ts";
 import { mobileFeatures } from "./features.ts";
+import { mobileHost } from "./host.ts";
 
 const base = mobileHostBase(mobileFeatures);
 
@@ -37,5 +40,19 @@ it.effect(
       expect(context.mapUnsafe.has(AnnotationRepository.key)).toBe(true);
       expect(context.mapUnsafe.has(CitationIndex.key)).toBe(true);
       expect(context.mapUnsafe.has(Template.key)).toBe(true);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "starts the commands, views, protocol handlers and setting tab of the Mobile host on its services",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* Layer.build(
+        pluginRegistrations(mobileHost).pipe(
+          Layer.provideMerge(featureServices(mobileFeatures, base)),
+        ),
+      );
+      expect(context.mapUnsafe.has(ViewRegistry.key)).toBe(true);
+      expect(context.mapUnsafe.has(AnnotationRepository.key)).toBe(true);
     }).pipe(Effect.scoped),
 );
