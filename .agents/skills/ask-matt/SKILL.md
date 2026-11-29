@@ -24,10 +24,10 @@ The route most work travels. You have an idea and want it built.
 3. **Branch: is this a multi-session build?**
    - **Yes** → **`/to-spec`** (turn the thread into a spec), then **`/to-tickets`** to split it into tracer-bullet tickets, each declaring its **blocking edges**. Then work the tickets one of two ways:
      - **`/implement`** per ticket, **`/clear`ing context between each one**. On a local tracker that's one file per ticket under `.scratch/<feature>/issues/`, worked blockers-first by hand; on a real tracker the edges become native blocking links, so any ticket whose blockers are done can be grabbed. Each ticket is self-contained, so the last one's context is disposable.
-     - **`/implement-spec`** for the whole spec in one run. It reads the tickets as a **task graph**, runs implementer subagents across the ready **frontier** in parallel, and lands everything on one **integration branch**. Reach for it when you'd rather orchestrate the build than drive each ticket yourself.
+     - **`/implement-spec`** for the whole spec in one run. It reads the tickets as a **task graph**, runs implementer subagents across the ready **frontier** in parallel, and lands each ticket alone, or the whole spec from one **integration branch** when the tickets cannot land alone. Reach for it when you'd rather orchestrate the build than drive each ticket yourself.
    - **No** → **`/implement`** right here, in the same context window.
 
-   Either way, the work closes out with **`/code-review`**, a two-axis review (Standards + Spec) of the diff. `/implement` runs it per ticket, and `/implement-spec` runs one `/code-review` over the integration branch. Reach for **`/code-review`** on its own whenever you want to review a branch or PR against a fixed point.
+   Either way, the work closes out with **`/code-review`**, a review of the diff along separate axes. `/implement` runs it per ticket, and `/implement-spec` runs it once over the whole spec diff. Reach for **`/code-review`** on its own whenever you want to review a branch or PR against a fixed point.
 
    When the work is done, **`/land`** takes it to `main`: one land at a time rebases the branch, runs the gate, and pushes, and the skill says what to do when a land fails. It's model-invoked, so the agent reaches for it whenever a change should land.
 

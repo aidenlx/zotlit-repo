@@ -39,7 +39,7 @@ Closes #<n>
 
 ## Review
 
-<finding lines of each review round, with their outcomes (`code-review` → Finding lines)>
+<finding lines of each review, with their outcomes (`code-review` → Finding lines)>
 
 ## Open points
 
@@ -194,7 +194,7 @@ An open point is work that the change leaves undone. Give each one exit, as one 
 
 - `#<n>` or the issue URL, then one line: an issue holds the work. Open it as [the issue tracker guide](../../../docs/agents/issue-tracker.md) describes. An issue for a defect or a missing behavior states the impact and the expected result. When a lint, a type or a test can enforce the point, the issue asks for that check.
 - `dropped: <reason>`: the work is not worth doing.
-- `decision: <the question, and the pick of the author>`: only the maintainer can decide it.
+- `decision: <the question, and the pick of the author>`: the author took a choice that the maintainer can reverse.
 
 When no point is open, the section holds the line `None`. Indent a continuation line under its item.
 

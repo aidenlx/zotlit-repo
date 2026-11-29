@@ -113,7 +113,7 @@ Tool preference:
 
 ## Phase 5: Fix + regression test
 
-Fix at the **root**: change the design that let the bug happen — the module that owns the decision, the function every caller should share, the fake that hid it — over a guard at the symptom site. A local patch stands only where the root fix is out of scope; then record the root as an open point.
+Fix at the **root**: change the design that let the bug happen — the module that owns the decision, the function every caller should share, the fake that hid it — over a guard at the symptom site. A local patch stands only where the root fix is out of scope; then record the root as an open point (`pr` → Open points).
 
 Write the regression test **before the fix**, but only if there is a **correct seam** for it.
 

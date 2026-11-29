@@ -49,11 +49,11 @@ gh issue list --search "parent-issue:aidenlx/zotlit-repo#<parent> state:open no:
 
 ## Ticket updates
 
-A ticket gets one progress comment when its branch merges into the integration branch — what changed, the merge SHA, the tests run, the finding lines of its review rounds with their outcomes, open points with their exits ([`pr` skill, Open points](../../.agents/skills/pr/SKILL.md#open-points)) — and is closed right after. Comments and assignees otherwise wait for that merge.
+A ticket gets one progress comment when its branch lands, or merges into the integration branch of its spec — what changed, the landed or merge SHA, the tests run, the finding lines of its scan with their outcomes, open points with their exits ([`pr` skill, Open points](../../.agents/skills/pr/SKILL.md#open-points)) — and is closed right after. Comments and assignees otherwise wait for that point.
 
-After the [land](../../AGENTS.md#landing-a-change), use the merged record PR head for the progress comment. Close the spec and each ticket still open with `gh issue close`.
+After a [land](../../AGENTS.md#landing-a-change), the landed SHA is the merged record PR head. After the last land of a spec, close the spec and each ticket still open with `gh issue close`.
 
-A change too large for one review lands as a series of task branches, one land each, in order: each branch starts from `origin/main` after the land before it.
+The tickets of a spec land one by one, in dependency order: each branch starts from `origin/main` after the lands of its blockers. `implement-spec` step 2 names the case that takes one integration branch.
 
 ## Pull requests as a triage surface
 

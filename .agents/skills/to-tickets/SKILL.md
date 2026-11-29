@@ -73,6 +73,8 @@ Do NOT close or modify any parent issue.
 
 **Blocked by:** the numbers/titles of the tickets that gate this one, or "None (can start immediately)".
 
+**Lands alone:** how `main` stays correct when this ticket lands alone: complete by itself, switched off by <what>, or needs ticket <NN> in the same land.
+
 **Status:** ready-for-agent
 
 - [ ] Acceptance criterion 1
@@ -89,6 +91,10 @@ A reference to the parent issue on the tracker (if the source was an existing is
 ## What to build
 
 The end-to-end behaviour this ticket makes work, from the user's perspective, not layer-by-layer implementation.
+
+## Lands alone
+
+How `main` stays correct when this ticket lands alone: complete by itself, switched off by <what>, or needs ticket <n> in the same land.
 
 ## Acceptance criteria
 

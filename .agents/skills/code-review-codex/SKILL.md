@@ -9,4 +9,4 @@ Each axis brief is a file in `.scratch/` that holds:
 - that axis's step-4 sub-agent prompt;
 - a pointer to the smell baseline (`code-review` step 3) in place of a pasted copy, since Codex reads the repo.
 
-Codex writes each report with `-o .scratch/review-<axis>.md`, and step 5 aggregates the reports. Check each Codex finding against the Speculative robustness rule before you act on it, as `code-review` step 5 says.
+Codex writes each report with `-o .scratch/review-<axis>.md`, and step 5 aggregates the reports. Give each Codex finding its outcome as `code-review` step 5 says, `waived: speculative` included.
