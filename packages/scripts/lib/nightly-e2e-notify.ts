@@ -1,3 +1,4 @@
+import { regex } from "arkregex";
 import { parse } from "yaml";
 
 export const NIGHTLY_E2E_NOTIFY_WORKFLOW =
@@ -55,6 +56,15 @@ function sameList(value: unknown, expected: readonly string[]): boolean {
 
 function emptyPermissions(value: unknown): boolean {
   return sameKeys(value, []);
+}
+
+function stringsOf(value: unknown, at = ""): string[] {
+  if (typeof value === "string") return [`${at}: ${value}`];
+  if (!value || typeof value !== "object") return [];
+  return Object.entries(value).flatMap(([key, item]) => {
+    const path = at ? `${at}.${key}` : key;
+    return [...(Array.isArray(value) ? [] : [path]), ...stringsOf(item, path)];
+  });
 }
 
 function usesAction(value: unknown): boolean {
@@ -192,16 +202,13 @@ export function nightlyE2eNotifyProblems(text: string): string[] {
       "the workflow must not run an action or check out a repository",
     );
   }
-  const secretLines = text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.includes("secrets."))
+  const secretReads = stringsOf(workflow)
+    .filter((each) => regex("\\bsecrets\\b").test(each))
     .sort();
-  const allowedSecrets = [
-    `WEBHOOK_URL: ${WEBHOOK_ENV.WEBHOOK_URL}`,
-    `WEBHOOK_KEY: ${WEBHOOK_ENV.WEBHOOK_KEY}`,
-  ].sort();
-  if (secretLines.join("\n") !== allowedSecrets.join("\n")) {
+  const allowedSecrets = Object.entries(WEBHOOK_ENV)
+    .map(([key, value]) => `jobs.notify.steps.0.env.${key}: ${value}`)
+    .sort();
+  if (secretReads.join("\n") !== allowedSecrets.join("\n")) {
     problems.push(
       "the workflow must reference only the GROK_BOT_WEBHOOK_URL and GROK_BOT_WEBHOOK_KEY secrets",
     );

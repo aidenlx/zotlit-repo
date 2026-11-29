@@ -119,6 +119,38 @@ describe("nightlyE2eNotifyProblems", () => {
     ]);
   });
 
+  it.each([
+    "${{ secrets['GITHUB_TOKEN'] }}",
+    "${{ toJSON(secrets) }}",
+    "${{ secrets.GROK_BOT_WEBHOOK_KEY }}",
+  ])("reports a run script that reads %s", (expression) => {
+    expect(
+      nightlyE2eNotifyProblems(
+        once(
+          workflow,
+          'echo "Posted the Nightly End-to-end Run event."',
+          `echo "Posted the Nightly End-to-end Run event."\n          echo "${expression}"`,
+        ),
+      ),
+    ).toEqual([
+      expect.stringContaining(
+        "reference only the GROK_BOT_WEBHOOK_URL and GROK_BOT_WEBHOOK_KEY secrets",
+      ),
+    ]);
+  });
+
+  it("reads the secrets of the workflow values, not of its comments", () => {
+    expect(
+      nightlyE2eNotifyProblems(
+        once(
+          workflow,
+          "permissions: {}\n\njobs:",
+          "permissions: {}\n\n# WEBHOOK_KEY: ${{ secrets.GROK_BOT_WEBHOOK_KEY }}\njobs:",
+        ),
+      ),
+    ).toEqual([]);
+  });
+
   it("reports a post step that drops bearer transport", () => {
     expect(
       nightlyE2eNotifyProblems(once(workflow, "curl -q \\", "curl \\")),
