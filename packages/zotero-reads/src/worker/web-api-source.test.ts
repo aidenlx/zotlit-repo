@@ -1,5 +1,6 @@
 import type { SeededApi } from "#__fixtures__/web-api.ts";
 import type { ChangeEvent } from "#contract/rpc.ts";
+import type { SnapshotId } from "#contract/rpc.ts";
 import type { WebSyncStatus } from "#contract/web-worker-rpc.ts";
 import { it } from "@effect/vitest";
 import {
@@ -39,6 +40,7 @@ import { browserScheduler } from "@zotlit/plugin-kernel/browser-scheduler.ts";
 import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api/scenario";
 
 import { Connection } from "./connection.ts";
+import type { QueryJobRunner } from "./handlers.ts";
 import { makeInProcessClient } from "./in-process.ts";
 import { layerUnpinnedConnectionItemSource } from "./item-source.ts";
 import { wasmReplicaDriver } from "./replica-driver-wasm.ts";
@@ -56,7 +58,7 @@ import {
   seededApi,
   webApiConfig,
 } from "#__fixtures__/web-api.ts";
-import { DbUnavailable } from "#contract/rpc.ts";
+import { DbUnavailable, SnapshotExpired } from "#contract/rpc.ts";
 import { nodeReplicaDriver } from "#desktop/replica-driver-node.ts";
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 
@@ -2129,6 +2131,195 @@ describe("the Web API source", () => {
         expect(tags(events.slice(built))).not.toContain("state:loading");
         expect(tags(events.slice(built))).toContain("changed");
         expect(yield* staging(connection, { afterApply: true })).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  const REBUILD_KEYS = ["MAIN2345", "RELA2345", "RELB2345"];
+
+  const libraryVersion = (client: ZoteroDatabase) => ({
+    itemIDs: Object.fromEntries(
+      client
+        .all<{ key: string; itemID: number }>(
+          `select key, itemID from items
+            where key in ('MAIN2345', 'RELA2345', 'RELB2345') order by key`,
+        )
+        .map(({ key, itemID }) => [key, itemID]),
+    ),
+    date: storedDate(client),
+  });
+
+  const rebuildReads = (
+    context: Context.Context<Connection | WebLibrarySync>,
+    queryJobs?: QueryJobRunner,
+  ) =>
+    makeInProcessClient({
+      snapshotRevision,
+      itemSource: layerUnpinnedConnectionItemSource,
+      ...(queryJobs && { queryJobs }),
+    }).pipe(
+      Effect.provideContext(context),
+      Effect.provide(layerAbsentFileSystem),
+    );
+
+  const OLD_VERSION = {
+    itemIDs: { MAIN2345: 1, RELA2345: 2, RELB2345: 3 },
+    date: "2020-01-02 01/02/2020",
+  };
+  const NEW_VERSION = {
+    itemIDs: { MAIN2345: 1, RELB2345: 2 },
+    date: "2020-02-01 01/02/2020",
+  };
+
+  it.effect(
+    "keeps a Snapshot pinned before a language rebuild on the old replica: the commit waits for the Snapshot to end, its reads answer the old item keys, and the next reads answer the new replica",
+    () =>
+      Effect.gen(function* () {
+        const api = seeded();
+        const library = api.api.library({ type: "user", id: 42 });
+        library.updateItem("MAIN2345", { date: "01/02/2020" });
+        const { context, connection, sync, events, until } = yield* source(api);
+        const reads = yield* rebuildReads(context);
+        yield* connection.refresh;
+        const versionOf = (snapshot?: SnapshotId) =>
+          Effect.map(
+            reads.ItemsByIndexedKeys({
+              indexedKeys: REBUILD_KEYS,
+              ...(snapshot && { snapshot }),
+            }),
+            (items) => ({
+              itemIDs: Object.fromEntries(
+                [...items].map(([key, item]) => [key, item.itemID]),
+              ),
+              date: (
+                items.get("MAIN2345")?.fields as
+                  | { readonly date?: string }
+                  | undefined
+              )?.date,
+            }),
+          );
+        expect(yield* versionOf()).toEqual(OLD_VERSION);
+        const servedBefore = yield* read(connection, (client) => client);
+        const pin = yield* Scope.make();
+        const pull = yield* Stream.toPull(reads.Snapshot()).pipe(
+          Scope.provide(pin),
+        );
+        const [snapshot] = yield* pull;
+        library.deleteItem("RELA2345");
+        events.length = 0;
+
+        yield* connection.configure(
+          webApiConfig(api.key, { zoteroLocale: "en-GB" }),
+        );
+        const { pushed, until: waited } = yield* pushedProgress(sync);
+        const rebuilding = yield* Effect.forkChild(connection.refresh);
+        yield* until(
+          Effect.map(sync.status, (status) => status.waitingForReaders),
+        );
+        yield* TestClock.adjust(HOLD_BACK);
+        yield* waited(() =>
+          pushed.some(
+            (progress) => progress !== null && progress.phase === "waiting",
+          ),
+        );
+
+        expect(yield* versionOf(snapshot)).toEqual(OLD_VERSION);
+        expect(yield* sync.status).toMatchObject({ zoteroLocale: "en-US" });
+        expect(tags(events)).not.toContain("changed");
+
+        yield* Scope.close(pin, Exit.void);
+        yield* Fiber.join(rebuilding);
+
+        expect(yield* sync.status).toMatchObject({
+          zoteroLocale: "en-GB",
+          problem: null,
+        });
+        expect(tags(events)).toContain("changed");
+        expect(yield* versionOf()).toEqual(NEW_VERSION);
+        expect(yield* read(connection, (client) => client)).not.toBe(
+          servedBefore,
+        );
+        expect(
+          yield* Effect.flip(reads.Libraries({ snapshot })),
+        ).toBeInstanceOf(SnapshotExpired);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "answers a Query Job that runs across a language rebuild from one replica: the commit waits for the job, and the next job reads the new replica",
+    () =>
+      Effect.gen(function* () {
+        const api = seeded();
+        const library = api.api.library({ type: "user", id: 42 });
+        library.updateItem("MAIN2345", { date: "01/02/2020" });
+        const started = yield* Deferred.make<void>();
+        const proceed = yield* Deferred.make<void>();
+        const queryJobs: QueryJobRunner = {
+          run: (job, { client }) =>
+            Effect.gen(function* () {
+              const first = libraryVersion(client);
+              yield* Deferred.succeed(started, undefined);
+              yield* Deferred.await(proceed);
+              return {
+                command: job.command,
+                first,
+                last: libraryVersion(client),
+              };
+            }),
+          answer: () => Stream.die(new Error("not streamed in this test")),
+          cancelled: (job) => ({ command: job.command }),
+        };
+        const { context, connection, sync, events, until } = yield* source(api);
+        const reads = yield* rebuildReads(context, queryJobs);
+        yield* connection.refresh;
+        const job = { id: "across-the-rebuild", command: "zotlit:query" };
+        const running = yield* Effect.forkChild(reads.ItemQuery({ job }), {
+          startImmediately: true,
+        });
+        yield* Deferred.await(started);
+        library.deleteItem("RELA2345");
+        events.length = 0;
+
+        yield* connection.configure(
+          webApiConfig(api.key, { zoteroLocale: "en-GB" }),
+        );
+        const { pushed, until: waited } = yield* pushedProgress(sync);
+        const rebuilding = yield* Effect.forkChild(connection.refresh);
+        yield* until(
+          Effect.map(sync.status, (status) => status.waitingForReaders),
+        );
+        yield* TestClock.adjust(HOLD_BACK);
+        yield* waited(() =>
+          pushed.some(
+            (progress) => progress !== null && progress.phase === "waiting",
+          ),
+        );
+        const whileRunning = {
+          status: yield* sync.status,
+          events: tags(events),
+        };
+
+        yield* Deferred.succeed(proceed, undefined);
+        expect(yield* Fiber.join(running)).toEqual({
+          command: "zotlit:query",
+          first: OLD_VERSION,
+          last: OLD_VERSION,
+        });
+        expect(whileRunning.status).toMatchObject({ zoteroLocale: "en-US" });
+        expect(whileRunning.events).not.toContain("changed");
+        yield* Fiber.join(rebuilding);
+
+        expect(yield* sync.status).toMatchObject({
+          zoteroLocale: "en-GB",
+          problem: null,
+        });
+        expect(tags(events)).toContain("changed");
+        expect(
+          yield* reads.ItemQuery({ job: { ...job, id: "after-the-rebuild" } }),
+        ).toEqual({
+          command: "zotlit:query",
+          first: NEW_VERSION,
+          last: NEW_VERSION,
+        });
       }).pipe(Effect.scoped),
   );
 
