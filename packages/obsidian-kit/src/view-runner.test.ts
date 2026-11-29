@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Queue } from "effect";
 import { expect } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -71,16 +71,18 @@ it.effect(
       );
       const runner = makeViewRunner(registry);
       const finish = yield* Deferred.make<void>();
-      runner.run(Deferred.await(finish));
-      let settled = false;
+      const order: string[] = [];
+      runner.run(
+        Deferred.await(finish).pipe(
+          Effect.ensuring(Effect.sync(() => order.push("run ended"))),
+        ),
+      );
       const waiting = runner.settled().then(() => {
-        settled = true;
+        order.push("settled");
       });
-      yield* Effect.yieldNow;
-      expect(settled).toBe(false);
       yield* Deferred.succeed(finish, undefined);
       yield* Effect.promise(() => waiting);
-      expect(settled).toBe(true);
+      expect(order).toEqual(["run ended", "settled"]);
       runner.run(Effect.never);
       yield* Effect.promise(() => runner[Symbol.asyncDispose]());
       yield* Effect.promise(() => runner.settled());
@@ -142,6 +144,7 @@ it.effect("shares one run between the callers that join while it runs", () =>
   Effect.gen(function* () {
     const runner = yield* scopedRunner;
     const finish = yield* Deferred.make<string>();
+    const started = yield* Queue.unbounded<void>();
     let runs = 0;
     const changes: boolean[] = [];
     let running = () => false;
@@ -149,14 +152,21 @@ it.effect("shares one run between the callers that join while it runs", () =>
       runner.run,
       Effect.suspend(() => {
         runs++;
-        return Deferred.await(finish);
+        return Effect.andThen(
+          Queue.offer(started, undefined),
+          Deferred.await(finish),
+        );
       }),
       () => changes.push(running()),
     );
     running = slot.running;
-    const first = yield* Effect.forkChild(slot.join);
-    const second = yield* Effect.forkChild(slot.join);
-    yield* Effect.yieldNow;
+    const first = yield* Effect.forkChild(slot.join, {
+      startImmediately: true,
+    });
+    const second = yield* Effect.forkChild(slot.join, {
+      startImmediately: true,
+    });
+    yield* Queue.take(started);
     expect(slot.running()).toBe(true);
     yield* Deferred.succeed(finish, "done");
     expect(yield* Fiber.join(first)).toBe("done");
@@ -165,7 +175,7 @@ it.effect("shares one run between the callers that join while it runs", () =>
     expect(changes).toEqual([true, false]);
     expect(slot.running()).toBe(false);
     yield* Effect.forkChild(slot.join);
-    yield* Effect.yieldNow;
+    yield* Queue.take(started);
     expect(runs).toBe(2);
   }).pipe(Effect.scoped),
 );
@@ -243,9 +253,9 @@ it.effect("answers the released value to the caller of a superseded run", () =>
         ),
         "released",
       ),
+      { startImmediately: true },
     );
     yield* Deferred.await(started);
-    yield* Effect.yieldNow;
     expect(yield* slot.join(Effect.succeed("newer"), "released")).toBe("newer");
     expect(yield* Fiber.join(older)).toBe("released");
   }).pipe(Effect.scoped),
