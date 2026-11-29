@@ -31,6 +31,7 @@ export default defineConfig({
     reporters: ["./src/reporter.ts", "json"],
     outputFile: { json: join(e2eResultsDir(), "results.json") },
     environment: "node",
+    cache: false,
     fileParallelism: false,
     sequence: { sequencer: TimedSequencer },
     testTimeout: 60000,

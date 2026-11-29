@@ -37,6 +37,32 @@ export function runImage(workspaceRoot: string): RunImage {
   return { tag, platform, pnpm, context };
 }
 
+export const REPEAT_OPTION = "--repeat";
+
+export type LauncherArgs =
+  | { kind: "run"; repeat: number; vitestArgs: string[] }
+  | { kind: "usage"; message: string };
+
+export function parseLauncherArgs(argv: readonly string[]): LauncherArgs {
+  const vitestArgs: string[] = [];
+  let value: string | undefined;
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index]!;
+    if (arg === REPEAT_OPTION) value = argv[++index] ?? "";
+    else if (arg.startsWith(`${REPEAT_OPTION}=`))
+      value = arg.slice(REPEAT_OPTION.length + 1);
+    else vitestArgs.push(arg);
+  }
+  if (value === undefined) return { kind: "run", repeat: 1, vitestArgs };
+  const repeat = Number(value);
+  if (!Number.isInteger(repeat) || repeat < 1)
+    return {
+      kind: "usage",
+      message: `${REPEAT_OPTION} takes a whole number of runs (1 or more), not "${value}".`,
+    };
+  return { kind: "run", repeat, vitestArgs };
+}
+
 export function worktreeFiles(workspaceRoot: string): string {
   const gitFiles = (args: string[]) =>
     execFileSync("git", ["ls-files", "-z", ...args], {

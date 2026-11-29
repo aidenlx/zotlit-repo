@@ -6,7 +6,7 @@
 
 1. Extend the feature’s existing journey in `src/`. Search test names to find the area file. When an addition would take an area file past about 2,000 lines, start a new area file. Use `registerEndToEndRunHooks()` for the shared Fixture. A file that opens its own vault registers `registerRunVaultGuard` for that vault.
 2. From the repo root, run `pnpm e2e --project=desktop src/<area>.e2e.ts`. Add `-t '<test name>'` to iterate. Use `--project=paired` for Zotero interaction. Each paired area file sets up its own Zotero session, so it runs alone.
-3. Read the evidence directory printed by the launcher. It contains `results.json`, `console.log`, failure screenshots, and `paired-startup.log` when paired setup fails. For a run started by another tool, give it a dedicated `ZOTLIT_E2E_RESULTS` directory. Concurrent runs can move the `latest` link.
+3. Read the evidence directory printed by the launcher. It contains `results.json`, `console.log`, failure screenshots, and `paired-startup.log` when paired setup fails. For a run started by another tool, give it a dedicated `ZOTLIT_E2E_RESULTS` directory. Concurrent runs can move the `latest` link. When a case fails, run it at most 3 times without a code change (`--repeat=3` does this in one start), then decide from the evidence of a failed run.
 4. Rerun the complete changed file after the focused case passes. The launcher copies current tracked and unignored files, including uncommitted edits, and builds the dev bundles. To watch a journey in the guest, see `pnpm e2e --help` for VNC.
 
 ### Inspect a held run
@@ -43,7 +43,7 @@ Use the [page helpers](src/page-helpers.ts) for gestures. `page.activateLeafWind
 ## Run Container
 
 - **Image changes.** Refresh the Node base digest and Debian snapshot together in [the Dockerfile](container/Dockerfile). When changing an app version, update its archive checksums for both architectures. Verify the full desktop and paired projects. `pnpm e2e --image-tag` prints the identity used by the launcher and nightly cache.
-- **Permissions.** Give the guest user read access to the source and write access to its evidence directory. The launcher keeps a pnpm store volume per UID. On a Linux engine with user namespace remapping, apply bind-mount permissions to the mapped identity.
+- **Permissions.** Give the guest user read access to the source and write access to its evidence directory. The launcher keeps a pnpm store volume per UID and a `zotlit-e2e-worktree-*` volume per worktree for `node_modules` and the Turbo cache; reset or reclaim a worktree's volume with `docker volume rm`. On a Linux engine with user namespace remapping, apply bind-mount permissions to the mapped identity.
 - **Parallel runs.** Use one full suite at a time on the reference Mac’s 8 GiB Docker VM. For the measured 10 GiB overlap and the single-container cap comparison, see the [sizing trials](https://github.com/aidenlx/zotlit-repo/issues/197#issuecomment-7081075509). The cgroup peak in `memory-peak.bytes` includes filesystem cache.
 - **Fixture plugins.** The suite uses development builds for commands such as `zotlit:library-scope`. Install the Resource Pack with `installWithoutEnabling` so ZotLit can read its entries while the Pack stays disabled.
 

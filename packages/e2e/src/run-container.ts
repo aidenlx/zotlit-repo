@@ -18,6 +18,7 @@ import {
   IMAGE_ARCHIVE_ENV,
   docker,
   ensureImage,
+  parseLauncherArgs,
   runImage,
   worktreeFiles,
 } from "./container-launch.ts";
@@ -30,7 +31,7 @@ import {
 } from "./results-dir.ts";
 
 const VNC_ENV = "ZOTLIT_E2E_VNC";
-const vitestArgs = hideBin(process.argv);
+const launcherArgs = hideBin(process.argv);
 const help = yargs([])
   .scriptName("pnpm e2e")
   .usage("$0 [Vitest arguments]")
@@ -39,9 +40,16 @@ const help = yargs([])
     type: "boolean",
     description: "Print the pinned image tag and exit",
   })
+  .option("repeat", {
+    type: "number",
+    description:
+      "Run the selected cases N times in one container start. Each run starts a new Obsidian, Zotero and vault, and writes its evidence to run-<n>/ in the evidence folder. The exit status is 1 when a run failed.",
+  })
   .help()
   .epilogue(
     `The Run Container builds a pinned image when needed and runs Vitest in an isolated desktop. The guest copies tracked and unignored worktree files, including local changes. Pass Vitest file filters, --project, or -t directly.
+
+The guest keeps node_modules and the Turbo cache in a volume of this worktree, zotlit-e2e-worktree-<arch>-u<uid>-<worktree id>, so a later run installs and builds from cache. All other files of the guest worktree, the vaults included, start new on each run. A run that starts while another run of the same worktree is live uses no volume and starts cold. Remove the volume of a removed worktree with \`docker volume rm\`.
 
 Set ${HOLD_ENV}=1 to inspect the guest while you write a journey. After each case and its afterEach hooks, the run writes ${HOLD_FILE} to the evidence folder and waits until you delete it. The file names the case, its state, the container, the open vault ids, and the Paired Zotero debugger port (null in the desktop project). \`docker exec <container> <command>\` runs in the guest copy of the worktree with the guest's display and Obsidian CLI socket; /results is the evidence folder.
 
@@ -51,7 +59,7 @@ Set ${IMAGE_ARCHIVE_ENV}=<path> to load a saved image when the local image is ab
 
 Set ${DESKTOP_WAIT_ENV}=<duration> to change the Memory Gate admission deadline (default ${ADMISSION_DEADLINE_MS / 60_000} min). Exit ${EXIT_ADMISSION_BLOCKED} means blocked at admission. The launcher returns the run's exit status.`,
   );
-if (vitestArgs.length === 1 && ["--help", "-h"].includes(vitestArgs[0]!)) {
+if (launcherArgs.length === 1 && ["--help", "-h"].includes(launcherArgs[0]!)) {
   help.showHelp("log");
   process.exit(0);
 }
@@ -61,12 +69,18 @@ const ownerLabel = "org.zotlit.e2e.owner";
 const worktreeLabel = "org.zotlit.e2e.worktree";
 
 const image = runImage(workspaceRoot);
-if (vitestArgs.length === 1 && vitestArgs[0] === "--image-tag") {
+if (launcherArgs.length === 1 && launcherArgs[0] === "--image-tag") {
   console.log(image.tag);
   process.exit(0);
 }
+const parsed = parseLauncherArgs(launcherArgs);
+if (parsed.kind === "usage") {
+  console.error(`pnpm e2e: ${parsed.message} See pnpm e2e --help.`);
+  process.exit(2);
+}
+const { repeat, vitestArgs } = parsed;
 
-function removeStaleRuns(worktree: string): void {
+function removeStaleRuns(worktree: string): number {
   const rows = docker([
     "ps",
     "--all",
@@ -75,18 +89,22 @@ function removeStaleRuns(worktree: string): void {
     "--format",
     `{{.ID}} {{.Label "${ownerLabel}"}}`,
   ]);
-  if (!rows) return;
+  if (!rows) return 0;
+  let live = 0;
   for (const row of rows.split("\n")) {
     const [id, owner] = row.split(" ");
     const pid = Number(owner);
     if (!id || !Number.isInteger(pid) || pid <= 0) continue;
     try {
       process.kill(pid, 0);
+      live++;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ESRCH")
         docker(["rm", "--force", id]);
+      else live++;
     }
   }
+  return live;
 }
 
 const vnc = process.env[VNC_ENV];
@@ -101,7 +119,7 @@ await admitMemoryRun();
 const worktree = createHash("sha256")
   .update(JSON.stringify([hostname(), workspaceRoot]))
   .digest("hex");
-removeStaleRuns(worktree);
+const liveRuns = removeStaleRuns(worktree);
 ensureImage(image);
 const files = worktreeFiles(workspaceRoot);
 const results = resolve(e2eResultsDir());
@@ -114,6 +132,10 @@ const runtimeUid = uid || statSync(results).uid || 1000;
 const runtimeGid =
   (process.getgid?.() ?? 1000) || statSync(results).gid || 1000;
 if (uid === 0 && createdResults) chownSync(results, runtimeUid, runtimeGid);
+if (liveRuns > 0)
+  console.log(
+    "Another run of this worktree is live, so this run starts without the worktree volume.",
+  );
 
 const child = spawn(
   "docker",
@@ -140,6 +162,12 @@ const child = spawn(
     `type=bind,source=${results},target=/results`,
     "--mount",
     `type=volume,source=zotlit-e2e-pnpm-${process.arch}-u${runtimeUid},target=/pnpm-store`,
+    ...(liveRuns > 0
+      ? []
+      : [
+          "--mount",
+          `type=volume,source=zotlit-e2e-worktree-${process.arch}-u${runtimeUid}-${worktree.slice(0, 12)},target=/workspace/worktree`,
+        ]),
     "--env",
     "ZOTLIT_E2E_RESULTS=/results",
     "--env",
@@ -150,6 +178,7 @@ const child = spawn(
     E2E_PERFORMANCE_ENV,
     "--env",
     HOLD_ENV,
+    ...(repeat > 1 ? ["--env", `ZOTLIT_E2E_REPEAT=${repeat}`] : []),
     ...(vnc ? ["--publish", `127.0.0.1:${vnc}:5900`, "--env", VNC_ENV] : []),
     image.tag,
     ...vitestArgs,

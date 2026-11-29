@@ -23,7 +23,7 @@ Each End-to-end Run runs in one **Run Container**: a container from one OCI imag
 host: pnpm e2e [vitest args]
   Memory Gate (host)                 macOS pressure, or the Linux commit ratio
   docker run <image> --init          no host X, Wayland, fonts or clipboard; no published ports
-    copy of the worktree             tracked + untracked-not-ignored files; node_modules stays in the guest
+    copy of the worktree             tracked + untracked-not-ignored files; node_modules and .turbo stay on a volume of the worktree
     pnpm install                     pnpm store in a named volume
     Xvfb :99 + herbstluftwm          a window manager, because some Obsidian features need one
     Obsidian (pinned)                --user-data-dir per run, CLI on, updates off, --no-sandbox
@@ -57,5 +57,5 @@ host: pnpm e2e [vitest args]
 - The run and the host do not act on each other. No window appears on the host, and the run takes no focus or input. Display sleep, screen lock, the user's own apps, the host fonts and the host clipboard do not reach the run. CPU and memory contention still leak, and so do Mac memory pressure and system sleep.
 - The Run Container is the reference for results. UI text measures with the image's fonts, and Mod is Ctrl. Cases that read coordinates or pixels get new baselines once, against the image.
 - The first proof is a painted PDF page under Xvfb with software rendering. The work starts with `reader.e2e.ts` in the container, before the Paired Run and before any removal.
-- Each run pays for a container start, `pnpm install` from a warm store, and the `build:dev` of the plugin bundles. Several runs on one Mac share the memory of the Docker VM.
+- Each run pays for a container start, `pnpm install` into the kept `node_modules`, and the `build:dev` tasks that the kept Turbo cache does not hold. Several runs on one Mac share the memory of the Docker VM.
 - The nightly run on a Linux computer ([#131](https://github.com/aidenlx/zotlit-repo/issues/131)) runs the same image, so its own Xvfb, D-Bus and config-folder setup becomes the Run Container.
