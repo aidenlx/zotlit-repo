@@ -3,7 +3,7 @@ import type {
   CitationIndexHarnessOptions,
 } from "#__fixtures__/citation-index/test-harness.ts";
 import { it } from "@effect/vitest";
-import { Cause, Duration, Effect, Exit, Stream } from "effect";
+import { Cause, Duration, Effect, Exit, Fiber, Stream } from "effect";
 import { afterEach, describe, expect, vi } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -158,6 +158,58 @@ it.effect("refetches an observed answer when shared reads change", () =>
       .poll(() => view.current?.value.citekeyOf("ITEMKEY1"))
       .toBe("second");
     expect(previous.citekeyOf("ITEMKEY1")).toBe("first");
+  }),
+);
+
+it.effect("waits for every overlapping refresh before reporting resolved", () =>
+  Effect.promise(async () => {
+    const refreshGate = () => ({
+      started: Promise.withResolvers<void>(),
+      release: Promise.withResolvers<void>(),
+      finished: Promise.withResolvers<void>(),
+    });
+    const first = refreshGate();
+    const second = refreshGate();
+    let calls = 0;
+    const source = await fixture({
+      wrap: (client) => ({
+        ...client,
+        CitationLookup: (request, options) => {
+          const call = calls++;
+          const refresh = call === 1 ? first : call === 2 ? second : null;
+          if (refresh === null) return client.CitationLookup(request, options);
+          refresh.started.resolve();
+          return Effect.promise(() => refresh.release.promise).pipe(
+            Effect.andThen(client.CitationLookup(request, options)),
+            Effect.ensuring(Effect.sync(() => refresh.finished.resolve())),
+          );
+        },
+      }),
+    });
+    await using lookup = source.reads;
+    await lookup.bridge.runPromise(lookup.whenResolved);
+
+    await source.change("second");
+    await first.started.promise;
+    await source.change("third");
+    await second.started.promise;
+
+    const waiting = lookup.runtime.runFork(lookup.whenResolved);
+    const secondApplied = lookup.bridge.runPromise(
+      Stream.runHead(
+        lookup.changes.pipe(Stream.filter((state) => state.status === "fresh")),
+      ),
+    );
+    second.release.resolve();
+    await second.finished.promise;
+    await secondApplied;
+    await lookup.bridge.runPromise(Effect.yieldNow);
+    const resolvedBeforeFirstFinished = waiting.pollUnsafe() !== undefined;
+
+    first.release.resolve();
+    await first.finished.promise;
+    await lookup.runtime.runPromise(Fiber.join(waiting));
+    expect(resolvedBeforeFirstFinished).toBe(false);
   }),
 );
 

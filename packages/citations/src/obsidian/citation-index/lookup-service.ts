@@ -7,7 +7,7 @@ import {
   Duration,
   Effect,
   Exit,
-  Fiber,
+  FiberSet,
   Layer,
   PubSub,
   Scope,
@@ -112,7 +112,7 @@ export const layerCitationLookup = Layer.effect(
     const invalidated = Stream.fromPubSub(events);
     const stop = yield* Deferred.make<never>();
     const observations = new Set<() => void>();
-    let refresh: Fiber.Fiber<void> | undefined;
+    const refreshes = yield* FiberSet.make<void>();
     const recover = <A, E>(effect: Effect.Effect<A, E>) =>
       effect.pipe(
         Effect.catchCause((cause) =>
@@ -319,11 +319,9 @@ export const layerCitationLookup = Layer.effect(
     const revalidate = Effect.fn("CitationLookup.revalidate")(function* () {
       if ((yield* current).stopped) return;
       yield* invalidate();
-      refresh = yield* Effect.forkIn(
-        read({}).pipe(Effect.asVoid, recover),
-        scope,
-        { startImmediately: true },
-      );
+      yield* FiberSet.run(refreshes, read({}).pipe(Effect.asVoid, recover), {
+        startImmediately: true,
+      });
     });
     yield* Stream.runForEach(reads.events, (event) =>
       recover(
@@ -370,7 +368,7 @@ export const layerCitationLookup = Layer.effect(
       observe,
       whenResolved: Effect.gen(function* () {
         yield* Effect.yieldNow;
-        if (refresh) yield* Fiber.await(refresh);
+        yield* FiberSet.awaitEmpty(refreshes);
       }).pipe(Effect.withSpan("CitationLookup.whenResolved")),
     });
   }).pipe(withLogCategory("citation-index")),
