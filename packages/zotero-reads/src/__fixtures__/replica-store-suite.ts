@@ -250,6 +250,43 @@ export function describeReplicaStore(
     );
 
     it.effect(
+      "revokes a yielding borrow after the hold-back and begins the apply once it is released, with new borrows held back",
+      () =>
+        Effect.gen(function* () {
+          const { store, read } = yield* openStore();
+          const pin = yield* Scope.make();
+          const { revoked } = yield* Scope.provide(store.borrowYielding, pin);
+          const notice = yield* Effect.forkChild(revoked, {
+            startImmediately: true,
+          });
+          let began = false;
+          const applying = yield* Effect.forkChild(
+            store.apply({
+              steps: (db) => {
+                began = true;
+                return inserts(["late"])(db);
+              },
+              visible: () => true,
+            }),
+            { startImmediately: true },
+          );
+          yield* TestClock.adjust("19 millis");
+          expect(notice.pollUnsafe()).toBeUndefined();
+          yield* TestClock.adjust("1 millis");
+          yield* Fiber.join(notice);
+          const held = yield* Effect.forkChild(read(notes), {
+            startImmediately: true,
+          });
+          expect(began).toBe(false);
+          expect(held.pollUnsafe()).toBeUndefined();
+          yield* Scope.close(pin, Exit.void);
+          yield* Fiber.join(applying);
+          expect(began).toBe(true);
+          expect(yield* Fiber.join(held)).toEqual(["late"]);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
       "begins an apply only when no borrow is held, and holds new borrows back while it waits",
       () =>
         Effect.gen(function* () {

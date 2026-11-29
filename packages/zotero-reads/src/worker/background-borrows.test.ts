@@ -7,12 +7,14 @@ import {
   Layer,
   Logger,
   References,
+  Stream,
 } from "effect";
 import { describe, expect, vi } from "vitest";
 
 import * as db from "@zotlit/db";
 
 import { Connection, layerRcRef } from "./connection.ts";
+import type { QueryJobRunner } from "./handlers.ts";
 import { layerUnpinnedConnectionItemSource } from "./item-source.ts";
 
 import {
@@ -420,6 +422,60 @@ describe("background reads over the Web API source", () => {
         }).pipe(Effect.scoped),
       );
     },
+    30_000,
+  );
+
+  it.effect(
+    "a Query Job with no snapshot gives up its borrow after the hold-back, lets a sync commit, and runs again on the new library version",
+    () =>
+      Effect.gen(function* () {
+        const api = seeded();
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let runs = 0;
+        const parkedJobs: QueryJobRunner = {
+          run: (job, { client }) =>
+            Effect.gen(function* () {
+              runs++;
+              if (runs === 1) {
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+              }
+              const [item] = db.getItemsByKey(client, ["MAIN2345"], {
+                libraryID: 1,
+              });
+              return {
+                command:
+                  (item?.fields as { title?: string } | undefined)?.title ??
+                  job.command,
+              };
+            }),
+          answer: () => Stream.empty,
+          cancelled: (job) => ({ command: job.command }),
+        };
+        const reads = yield* inProcessClient(
+          memoryWebApiSource(api, { holdBack: 0 }),
+          { queryJobs: parkedJobs },
+        );
+        yield* reads.Libraries({});
+        api.api.library({ type: "user", id: 42 }).updateItem("MAIN2345", {
+          title: "Renamed Inquiry",
+          dateModified: "2025-01-01T00:00:00Z",
+        });
+        const job = yield* Effect.forkChild(
+          reads.ItemQuery({ job: { id: "parked", command: "zotlit:query" } }),
+        );
+        yield* Deferred.await(started);
+        const synced = yield* Effect.forkChild(reads.Refresh());
+        const first = yield* Effect.raceFirst(
+          Effect.as(Fiber.join(synced), "sync" as const),
+          Effect.as(Fiber.join(job), "job" as const),
+        );
+        yield* Deferred.succeed(release, undefined);
+        expect(first).toBe("sync");
+        expect(yield* Fiber.join(job)).toEqual({ command: "Renamed Inquiry" });
+        expect(runs).toBe(2);
+      }).pipe(Effect.scoped),
     30_000,
   );
 });

@@ -29,10 +29,20 @@ import { makeChangeFeed } from "#contract/change-feed.ts";
 import { DbUnavailable, fileConfigOf } from "#contract/rpc.ts";
 import { webApiSourceId } from "#contract/source-identity.ts";
 
+export interface YieldingBorrow {
+  readonly client: ZoteroDatabase;
+  readonly revoked: Effect.Effect<void>;
+}
+
 export class Connection extends Context.Service<
   Connection,
   {
     readonly borrow: Effect.Effect<ZoteroDatabase, DbUnavailable, Scope.Scope>;
+    readonly borrowYielding?: Effect.Effect<
+      YieldingBorrow,
+      DbUnavailable,
+      Scope.Scope
+    >;
     readonly changes: Stream.Stream<ChangeEvent>;
     readonly refresh: Effect.Effect<void, DbUnavailable>;
     readonly notifyExternalChange: Effect.Effect<void>;

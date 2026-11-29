@@ -15,6 +15,11 @@ export const READ_GATE_HOLD_BACK = Duration.seconds(1);
 
 export interface ReadGate {
   readonly enter: Effect.Effect<void, never, Scope.Scope>;
+  readonly enterYielding: Effect.Effect<
+    Deferred.Deferred<void>,
+    never,
+    Scope.Scope
+  >;
   readonly exclusive: <A, E>(
     run: Effect.Effect<A, E>,
     onBlocked?: () => void,
@@ -32,6 +37,7 @@ export const makeReadGate = Effect.fnUntraced(function* (
   const open = yield* Latch.make(true);
   const writers = yield* Semaphore.make(1);
   const holders = new Set<number>();
+  const yielding = new Map<number, Deferred.Deferred<void>>();
   let next = 0;
   let waiting = false;
   const elapsed = monotonicMillis(yield* Clock.Clock);
@@ -65,21 +71,32 @@ export const makeReadGate = Effect.fnUntraced(function* (
   const leave = (token: number) =>
     Effect.sync(() => {
       holders.delete(token);
+      yielding.delete(token);
       settle();
     });
 
-  const enter = Effect.uninterruptibleMask((restore) =>
-    Effect.gen(function* () {
-      while (true) {
-        yield* restore(open.await);
-        if (!Latch.isOpen(open)) continue;
-        const token = next++;
-        holders.add(token);
-        yield* Effect.addFinalizer(() => leave(token));
-        return;
-      }
-    }),
-  );
+  const admit = (revoke?: Deferred.Deferred<void>) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        while (true) {
+          yield* restore(open.await);
+          if (!Latch.isOpen(open)) continue;
+          const token = next++;
+          holders.add(token);
+          if (revoke) yielding.set(token, revoke);
+          yield* Effect.addFinalizer(() => leave(token));
+          return;
+        }
+      }),
+    );
+
+  const enter = admit();
+
+  const enterYielding = Effect.gen(function* () {
+    const revoke = yield* Deferred.make<void>();
+    yield* admit(revoke);
+    return revoke;
+  });
 
   const exclusiveTimed = <A, E>(
     run: (closedMillis: () => number) => Effect.Effect<A, E>,
@@ -94,6 +111,12 @@ export const makeReadGate = Effect.fnUntraced(function* (
           yield* restore(
             released(null).pipe(Effect.timeoutOption(holdBack), Effect.asVoid),
           );
+          if (yielding.size > 0) {
+            const revoked = new Set(yielding.keys());
+            for (const revoke of yielding.values())
+              Deferred.doneUnsafe(revoke, Exit.void);
+            yield* restore(released(revoked));
+          }
           if (holders.size === 0) {
             waiting = false;
             return yield* run(() => elapsed() - closedAt);
@@ -122,6 +145,7 @@ export const makeReadGate = Effect.fnUntraced(function* (
 
   return {
     enter,
+    enterYielding,
     exclusive,
     waiting: () => waiting,
     exclusiveTimed,

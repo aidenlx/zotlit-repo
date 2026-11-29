@@ -698,6 +698,7 @@ export function layerWebApiSource(
         Connection,
         Connection.of({
           borrow: store.borrow,
+          borrowYielding: store.borrowYielding,
           changes,
           refresh,
           notifyExternalChange: Effect.void,

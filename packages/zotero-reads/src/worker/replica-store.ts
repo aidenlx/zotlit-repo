@@ -33,7 +33,7 @@ import type {
   ReplicaStage,
 } from "@zotlit/web-library";
 
-import type { OpenClient } from "./connection.ts";
+import type { OpenClient, YieldingBorrow } from "./connection.ts";
 import {
   makeClientRef,
   makeDatabaseGenerations,
@@ -108,6 +108,11 @@ export interface ReplicaStoreReport {
 export interface ReplicaStore {
   readonly open: Effect.Effect<void, WebSyncProblem>;
   readonly borrow: Effect.Effect<ZoteroDatabase, DbUnavailable, Scope.Scope>;
+  readonly borrowYielding: Effect.Effect<
+    YieldingBorrow,
+    DbUnavailable,
+    Scope.Scope
+  >;
   readonly stage: ReplicaStage;
   readonly apply: (
     request: ApplyRequest,
@@ -480,27 +485,29 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       : Deferred.await(next);
   });
 
-  const admission = Effect.uninterruptibleMask((restore) =>
-    Effect.gen(function* () {
-      while (true) {
-        const before = admitted();
-        if (before === "wait") {
-          yield* restore(waitForChange);
-          continue;
+  const admitThrough = <A>(enter: Effect.Effect<A, never, Scope.Scope>) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        while (true) {
+          const before = admitted();
+          if (before === "wait") {
+            yield* restore(waitForChange);
+            continue;
+          }
+          if (before !== "admit") return yield* before;
+          const entry = yield* Scope.make();
+          const entered = yield* restore(Scope.provide(enter, entry)).pipe(
+            Effect.onInterrupt(() => Scope.close(entry, Exit.void)),
+          );
+          if (admitted() === "admit") {
+            yield* Effect.addFinalizer(() => Scope.close(entry, Exit.void));
+            return entered;
+          }
+          yield* Scope.close(entry, Exit.void);
         }
-        if (before !== "admit") return yield* before;
-        const entry = yield* Scope.make();
-        yield* restore(Scope.provide(gate.enter, entry)).pipe(
-          Effect.onInterrupt(() => Scope.close(entry, Exit.void)),
-        );
-        if (admitted() === "admit") {
-          yield* Effect.addFinalizer(() => Scope.close(entry, Exit.void));
-          return;
-        }
-        yield* Scope.close(entry, Exit.void);
-      }
-    }),
-  );
+      }),
+    );
+  const admission = admitThrough(gate.enter);
 
   const stage: ReplicaStage = (write) => {
     const { phase } = state;
@@ -751,6 +758,10 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   return {
     open,
     borrow: Effect.andThen(admission, clients.borrow),
+    borrowYielding: Effect.gen(function* () {
+      const revoke = yield* admitThrough(gate.enterYielding);
+      return { client: yield* clients.borrow, revoked: Deferred.await(revoke) };
+    }),
     stage,
     apply,
     downloadEnded,

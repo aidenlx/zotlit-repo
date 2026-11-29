@@ -20,6 +20,7 @@ import {
   FiberMap,
   FileSystem,
   Layer,
+  Option,
   Ref,
   Scope,
   Semaphore,
@@ -328,6 +329,36 @@ export function handlersLayer(options: HandlersOptions) {
         ).pipe(Effect.map((entry) => entry.client));
       };
 
+      const runQueryJob = (
+        job: ItemQueryTypedJob,
+        snapshot: SnapshotId | undefined,
+      ) => {
+        const { borrowYielding } = connection;
+        if (snapshot !== undefined || borrowYielding === undefined)
+          return Effect.scoped(
+            Effect.flatMap(borrow(snapshot), (client) =>
+              queryJobRunner.run(job, queryRead(client)),
+            ),
+          );
+        const once = Effect.scoped(
+          Effect.flatMap(borrowYielding, ({ client, revoked }) =>
+            Effect.raceFirst(
+              Effect.asSome(queryJobRunner.run(job, queryRead(client))),
+              Effect.as(revoked, Option.none()),
+            ),
+          ),
+        );
+        return Effect.gen(function* () {
+          for (;;) {
+            const answer = yield* once;
+            if (Option.isSome(answer)) return answer.value;
+            yield* Effect.logDebug(
+              "Query Job started again after a sync commit",
+            ).pipe(Effect.annotateLogs({ job: job.id }));
+          }
+        });
+      };
+
       const withClient = <A>(
         snapshot: SnapshotId | undefined,
         f: (client: ZoteroDatabase) => A,
@@ -363,11 +394,8 @@ export function handlersLayer(options: HandlersOptions) {
               queryJobs,
               job.id,
               querySlots.withPermits(1)(
-                Effect.scoped(
-                  Effect.gen(function* () {
-                    const client = yield* borrow(snapshot);
-                    return yield* queryJobRunner.run(job, queryRead(client));
-                  }).pipe(Effect.provideService(FileSystem.FileSystem, fs)),
+                runQueryJob(job, snapshot).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fs),
                 ),
               ),
             );
