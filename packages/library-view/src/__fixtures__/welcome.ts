@@ -10,7 +10,6 @@ import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -26,18 +25,6 @@ import { layerSettings } from "#__fixtures__/settings.ts";
 
 import { connectionLifecycleAtom } from "#desktop/welcome/connection.ts";
 import { holdWelcomeModel, makeWelcomeModel } from "#desktop/welcome/model.ts";
-
-export async function waitFor(assertion: () => void): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      assertion();
-      return;
-    } catch (error) {
-      if (attempt === 999) throw error;
-      await yieldToMain();
-    }
-  }
-}
 
 export const whenAtom = <A>(
   registry: ViewRegistryHandle,
