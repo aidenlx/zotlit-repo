@@ -39,7 +39,11 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { writeReadUse } from "@zotlit/plugin-services/obsidian/zotero-local-api/last-read.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
-import type { ReaderExtension, ReaderHostContext } from "@zotlit/reader-api";
+import type {
+  KeptValues,
+  ReaderExtension,
+  ReaderHostContext,
+} from "@zotlit/reader-api";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { PdfViewBinding } from "./binding.ts";
@@ -185,10 +189,12 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           file,
           restored,
           anchor,
+          kept,
         }: {
           file: TFile;
           restored: boolean;
           anchor: ParsedAnnotationSubpath | null;
+          kept: KeptValues;
         },
       ) {
         const scope = yield* Scope.fork(bindingScopes);
@@ -232,6 +238,7 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
           reads,
           openedAt: restored ? null : now(),
           anchor,
+          kept,
           registry,
           inserts: {
             execute: (request) => annotationNotes.insert(request),
@@ -262,6 +269,7 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
               file,
               restored: host.restored,
               anchor: mounted ? anchorIn(mounted.raw) : null,
+              kept: host.kept,
             }),
           );
           let attached = false;
@@ -296,7 +304,12 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
             );
             run(unbind(view, binding, { unloading: false }));
             binding = run(
-              bind(view, reader, { file, restored: false, anchor }),
+              bind(view, reader, {
+                file,
+                restored: false,
+                anchor,
+                kept: host.kept,
+              }),
             );
             if (attached) binding.attachDocument();
           });

@@ -39,7 +39,7 @@ import type {
   AttachmentResolver,
 } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import type { ReaderDocument } from "@zotlit/reader-api";
+import type { KeptValues, ReaderDocument } from "@zotlit/reader-api";
 
 import { borrowReaderDocument } from "./borrow.ts";
 import {
@@ -111,6 +111,8 @@ import { ReaderSessionHost } from "#core/reader-session/session.ts";
 import { editingLive } from "#obsidian/annot-view/card-controls.ts";
 import { createCommentRenderer } from "#obsidian/annot-view/comment-render.ts";
 import { createDragInsertHandler } from "#obsidian/annot-view/drag-insert.ts";
+
+const KEPT_ATTACHMENT = "zotlit-attachment";
 
 const KEPT_MISSES = new Set<MarkLandingMiss>([
   "attachment-pending",
@@ -184,6 +186,7 @@ export interface PdfViewBindingDeps {
   libraryTagNames: (annotationKey: string) => Promise<readonly string[]>;
   reads?: PdfReads;
   anchor?: ParsedAnnotationSubpath | null;
+  kept?: KeptValues | null;
   openedAt?: Temporal.Instant | null;
   now?: () => Temporal.Instant;
   registry: ReaderSurfaceRegistry;
@@ -210,6 +213,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   readonly #now;
   readonly #reads;
   readonly #openedAt;
+  readonly #kept;
   readonly #registry;
   readonly #dragOut: ReturnType<typeof createDragInsertHandler<never>>;
   readonly #session = new ReaderSessionHost({
@@ -281,6 +285,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     reads,
     openedAt = null,
     anchor = null,
+    kept = null,
     registry,
     inserts,
     sourceScope,
@@ -304,6 +309,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#reads = reads;
     this.#registry = registry;
     this.#openedAt = openedAt;
+    this.#kept = kept;
     this.#dragOut = createDragInsertHandler({
       ...inserts,
       app: view.app,
@@ -445,9 +451,12 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     if (this.#surfaces.disposed || this.#attachment.kind !== "pending") return;
     this.#attachment = this.#bridge.runSync(
       this.#attachments.resolveFile(this.#file, {
-        attachmentKey: this.#anchor?.attachment ?? null,
+        attachmentKey:
+          this.#anchor?.attachment ?? this.#kept?.get(KEPT_ATTACHMENT) ?? null,
       }),
     );
+    if (this.#attachment.kind === "resolved")
+      this.#kept?.set(KEPT_ATTACHMENT, this.#attachment.attachmentKey);
     this.#bridge.runSync(
       Effect.logDebug("PDF view resolved").pipe(
         Effect.annotateLogs({

@@ -2,6 +2,7 @@ import { Clock, DateTime, Effect, Layer } from "effect";
 import type { App, TFile, View } from "obsidian";
 
 import type { PdfReader } from "@zotlit/pdf-reader";
+import type { KeptValues } from "@zotlit/reader-api";
 import type {
   ObsidianHostContext,
   PdfReaderView,
@@ -135,13 +136,30 @@ export interface OpenReaderView {
   readonly file: unknown;
 }
 
+export function keptInMemory(
+  values = new Map<string, string>(),
+): KeptValues {
+  return {
+    get: (key) => values.get(key) ?? null,
+    set: (key, value) => {
+      if (value === null) values.delete(key);
+      else values.set(key, value);
+    },
+  };
+}
+
 export function attachReader(
   editor: PdfAnnotationEditor["Service"],
   view: OpenReaderView,
   {
     restored = false,
     unloading = () => false,
-  }: { restored?: boolean; unloading?: () => boolean } = {},
+    kept = keptInMemory(),
+  }: {
+    restored?: boolean;
+    unloading?: () => boolean;
+    kept?: KeptValues;
+  } = {},
 ): Disposable | void {
   return editor.extension.attach?.({
     reader: view.fake.reader as PdfReader,
@@ -149,6 +167,7 @@ export function attachReader(
       view: view as unknown as PdfReaderView,
       file: view.file as TFile,
       restored,
+      kept,
       unloading,
     }),
     subpath: null,
@@ -168,11 +187,19 @@ export async function openPdfEditor(
   const attached = new Map<OpenReaderView, Disposable | void>();
   const attach = (
     view: OpenReaderView,
-    { restored = false, opened = true } = {},
+    {
+      restored = false,
+      opened = true,
+      kept = keptInMemory(),
+    }: { restored?: boolean; opened?: boolean; kept?: KeptValues } = {},
   ) => {
     attached.set(
       view,
-      attachReader(service, view, { restored, unloading: () => unloading }),
+      attachReader(service, view, {
+        restored,
+        unloading: () => unloading,
+        kept,
+      }),
     );
     if (opened) view.fake.openDocument();
   };

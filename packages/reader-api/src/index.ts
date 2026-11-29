@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 2 } as const;
+export const READER_API = { major: 1, minor: 3 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -225,11 +225,17 @@ export interface PdfReader {
   on(event: "subpath", listener: ReaderEvents["subpath"]): () => void;
 }
 
+export interface KeptValues {
+  get(key: string): string | null;
+  set(key: string, value: string | null): void;
+}
+
 export interface ReaderHostContext {
   readonly kind: SurfaceKind;
   readonly file: TFile;
   readonly view: View | null;
   readonly restored: boolean;
+  readonly kept: KeptValues;
   unloading(): boolean;
 }
 

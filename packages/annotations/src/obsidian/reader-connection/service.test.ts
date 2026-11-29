@@ -48,7 +48,10 @@ import {
   pdfReader,
   readerSettings,
 } from "#__fixtures__/pdf-annotation-editor.ts";
-import { editorFixtureLayer } from "#__fixtures__/pdf-annotation-editor/editor.ts";
+import {
+  editorFixtureLayer,
+  keptInMemory,
+} from "#__fixtures__/pdf-annotation-editor/editor.ts";
 import { PdfAnnotationEditor } from "#obsidian/pdf-annotation-editor/service.ts";
 import {
   layerZotlitPdfReader,
@@ -303,6 +306,7 @@ it.effect(
           view,
           file,
           restored: true,
+          kept: keptInMemory(),
           unloading: () => false,
         }),
         subpath: null,

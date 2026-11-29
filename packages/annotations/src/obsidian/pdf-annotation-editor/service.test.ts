@@ -31,7 +31,10 @@ import {
   readerDocument,
   readerSettings,
 } from "#__fixtures__/pdf-annotation-editor.ts";
-import { openPdfEditor } from "#__fixtures__/pdf-annotation-editor/editor.ts";
+import {
+  keptInMemory,
+  openPdfEditor,
+} from "#__fixtures__/pdf-annotation-editor/editor.ts";
 import { editingCapabilityCopy } from "#obsidian/annotation-repository/capability-copy.ts";
 
 beforeEach(() => {
@@ -1173,6 +1176,42 @@ it("records a read of the other Attachment an open names in a restored tab", asy
     RESOLVED.itemKey,
     SHARED.itemKey,
   ]);
+});
+
+it("binds a restored tab to the Attachment it kept, and keeps the Attachment of a new tab", async () => {
+  const SHARED = { ...RESOLVED, attachmentKey: "SHRDKEY2" } as const;
+  const { app } = workspace([]);
+  const attachments = attachmentReads(RESOLVED);
+  attachments.resolveFile.mockImplementation((_file, named) =>
+    Effect.succeed(
+      named?.attachmentKey === SHARED.attachmentKey ? SHARED : RESOLVED,
+    ),
+  );
+  await using editor = await openPdfEditor({
+    app,
+    attachments,
+    annotations: annotationReads(),
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+
+  const restored = pdfView("attachments/rougier-2014.pdf");
+  const restoredKept = new Map([["zotlit-attachment", SHARED.attachmentKey]]);
+  editor.attach(restored, {
+    restored: true,
+    kept: keptInMemory(restoredKept),
+  });
+  const opened = pdfView("attachments/rougier-2014.pdf");
+  const openedKept = new Map<string, string>();
+  editor.attach(opened, { kept: keptInMemory(openedKept) });
+
+  expect(
+    editor.bindings.map(({ attachment }) =>
+      attachment.kind === "resolved" ? attachment.attachmentKey : null,
+    ),
+  ).toEqual([SHARED.attachmentKey, RESOLVED.attachmentKey]);
+  expect(restoredKept.get("zotlit-attachment")).toBe(SHARED.attachmentKey);
+  expect(openedKept.get("zotlit-attachment")).toBe(RESOLVED.attachmentKey);
 });
 
 async function restoredTab(reader: FakeReader) {

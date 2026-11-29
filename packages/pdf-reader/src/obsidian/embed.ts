@@ -6,6 +6,7 @@ import { Component, Menu, setIcon, setTooltip } from "obsidian";
 
 import { parseSubpath } from "#/core/index.ts";
 import { showBelow } from "#/obsidian/host.ts";
+import { keptValues } from "#/obsidian/kept.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 
 const STATIC_SCALE = 2;
@@ -62,6 +63,7 @@ export class PdfEmbed extends Component {
       component: this,
       sourcePath,
       restored: false,
+      kept: keptValues(new Map(), () => {}),
       subpath: this.#subpath === "" ? null : this.#subpath,
     });
     if (!mounted) return;

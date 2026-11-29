@@ -9,6 +9,8 @@ import type {
 import type { PdfReaderView } from "#/obsidian/view.ts";
 import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
 
+import type { KeptValues } from "@zotlit/reader-api";
+
 import { mountExtensible } from "#/core/index.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
 import { vaultSource } from "#/obsidian/source.ts";
@@ -21,6 +23,7 @@ export interface ObsidianHostContext {
   readonly component: Component;
   readonly sourcePath: string | null;
   readonly restored: boolean;
+  readonly kept: KeptValues;
   unloading(): boolean;
 }
 
@@ -32,6 +35,7 @@ export interface MountRequest {
   readonly component: Component;
   readonly sourcePath: string | null;
   readonly restored: boolean;
+  readonly kept: KeptValues;
   readonly subpath: string | null;
 }
 
@@ -101,6 +105,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         component: request.component,
         sourcePath: request.sourcePath,
         restored: request.restored,
+        kept: request.kept,
         unloading: () => unloading,
       };
       const mounted = mountExtensible<ObsidianHostContext>(request.element, {
