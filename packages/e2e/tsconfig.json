@@ -18,7 +18,8 @@
     "./fixtures/**/*.ts",
     "../../apps/obsidian/src/typings/**/*.d.ts",
     "../../packages/obsidian-kit/src/typings/*.d.ts",
-    "../../apps/obsidian/src/env.d.ts"
+    "../../apps/obsidian/src/env.d.ts",
+    "../../apps/obsidian/src/env.desktop.d.ts"
   ],
   "exclude": ["./node_modules"]
 }
