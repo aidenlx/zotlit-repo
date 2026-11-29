@@ -340,6 +340,7 @@ export function Expander({
     <Disclosure
       open={open}
       onOpenChange={onToggle}
+      size="xs"
       className="zt:shrink-0"
       aria-label={
         open ? m.query_view_table_collapse() : m.query_view_table_expand()

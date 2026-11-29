@@ -1,8 +1,10 @@
-.callout .zt-query-callout-tint {
-  background-image: linear-gradient(
-    color-mix(in oklch, var(--callout-color) 10%, transparent),
-    color-mix(in oklch, var(--callout-color) 10%, transparent)
-  );
+@layer components {
+  .callout .zt-query-callout-tint {
+    background-image: linear-gradient(
+      color-mix(in oklch, var(--callout-color) 10%, transparent),
+      color-mix(in oklch, var(--callout-color) 10%, transparent)
+    );
+  }
 }
 
 .zt-query-list-ghost {

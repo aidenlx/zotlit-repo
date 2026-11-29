@@ -15,6 +15,10 @@ const shadow = [
 export const cn = createCn({
   prefix: "zt",
   extend: {
-    classGroups: { shadow, animate: [{ animate: [validators.isAny] }] },
+    classGroups: {
+      shadow,
+      ease: [{ ease: ["divider"] }],
+      animate: [{ animate: [validators.isAny] }],
+    },
   },
 });

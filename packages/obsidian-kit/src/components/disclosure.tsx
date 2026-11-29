@@ -71,6 +71,7 @@ export interface DisclosureProps
     VariantProps<typeof disclosure> {
   open: boolean;
   onOpenChange?: (open: boolean) => void;
+  size?: IconSize;
   ref?: Ref<HTMLButtonElement>;
   children?: ReactNode;
 }
@@ -79,6 +80,7 @@ export function Disclosure({
   open,
   onOpenChange,
   variant,
+  size,
   className,
   onClick,
   ref,
@@ -89,7 +91,7 @@ export function Disclosure({
   const chevron = (
     <Icon
       name={CHEVRON_ICON[open ? "open" : "closed"]}
-      size={shape.size}
+      size={size ?? shape.size}
       className={disclosureChevron({ variant, open }) || undefined}
     />
   );

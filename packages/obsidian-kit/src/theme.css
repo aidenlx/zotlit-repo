@@ -103,6 +103,7 @@
   --ease-out: var(--anim-motion-smooth);
   --ease-in: var(--anim-motion-delay);
   --ease-in-out: var(--anim-motion-smooth);
+  --ease-divider: ease-in-out;
 
   --animate-row-flash: zt-row-flash 1.6s var(--anim-motion-smooth);
 

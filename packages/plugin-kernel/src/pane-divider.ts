@@ -4,7 +4,7 @@ export const paneDivider = cva(
   [
     "zt:z-(--layer-cover) zt:shrink-0 zt:touch-none zt:outline-none zt:select-none",
     "zt:border-(--divider-color) zt:bg-transparent",
-    "zt:transition-[background-color,border-color,opacity] zt:duration-200 zt:ease-in-out",
+    "zt:transition-[background-color,border-color,opacity] zt:duration-200 zt:ease-divider",
     "zt:hover:border-(--divider-color-hover) zt:hover:bg-(--divider-color-hover)",
     "zt:focus-visible:border-(--divider-color-hover) zt:focus-visible:bg-(--divider-color-hover)",
     "zt:[&.is-active:not(:hover),&[data-dragging]:not(:hover)]:border-(--color-accent) zt:[&.is-active:not(:hover),&[data-dragging]:not(:hover)]:bg-(--color-accent)",
