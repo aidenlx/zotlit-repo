@@ -82,8 +82,7 @@ describe("the fake Zotero Web API", () => {
     });
     expect(deleted.response.headers.get("Last-Modified-Version")).toBe("14");
     expect((await get(`/groups/${GROUP.id}/deleted`)).response.status).toBe(400);
-    group.deleteLogStart = 13;
-    expect((await get(`/groups/${GROUP.id}/deleted?since=12`)).response.status).toBe(409);
+    expect((await get(`/groups/${GROUP.id}/deleted?since=0`)).body).toMatchObject({ items: ["QK48VF5T"] });
   });
 
   it("lists a collection in the trash with deleted: true among the other collections without includeTrashed, as the dataserver's collection search does", async () => {

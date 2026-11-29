@@ -322,6 +322,13 @@ function itemsIn(harness: SyncHarness, library: string): ItemView[] {
   return view[library]?.items ?? [];
 }
 
+function expireDeletionLog(harness: SyncHarness) {
+  harness.api.inject({
+    match: (request) => request.path === `${USER}/deleted`,
+    answer: { status: 409 },
+  });
+}
+
 function titleIn(harness: SyncHarness, library: string, key: string) {
   return itemsIn(harness, library).find((item) => item.key === key)?.fields
     .title;
@@ -661,7 +668,7 @@ describe("downloadReplica", () => {
           expect(lastRead()).toBe(1700000100);
 
           harness.api.user.deleteSetting(setting);
-          harness.api.user.deleteLogStart = harness.api.user.version;
+          expireDeletionLog(harness);
           yield* syncAndApply(harness);
           expect(
             harness.api.requests.some(
@@ -744,7 +751,7 @@ describe("downloadReplica", () => {
           });
           expect(lastRead()).toBeNull();
           harness.api.user.deleteSetting(setting);
-          harness.api.user.deleteLogStart = harness.api.user.version;
+          expireDeletionLog(harness);
           yield* syncAndApply(harness);
           expect(lastRead()).toBeNull();
 
@@ -755,7 +762,7 @@ describe("downloadReplica", () => {
           yield* syncAndApply(harness);
           expect(lastRead()).toBe(1700000200);
           harness.api.user.putSetting("lastPageIndex_u_ABCD2345", 3);
-          harness.api.user.deleteLogStart = harness.api.user.version;
+          expireDeletionLog(harness);
           yield* syncAndApply(harness);
           expect(
             harness.api.requests.filter(
@@ -2185,7 +2192,7 @@ describe("downloadReplica at the edges of a pass", () => {
           harness.api.user.updateItem(changed.key, { title: "Reconciled" });
           harness.api.user.deleteItem(gone.key);
           harness.api.user.trashItem(trashed.key);
-          harness.api.user.deleteLogStart = harness.api.user.version;
+          expireDeletionLog(harness);
           harness.api.clearRequests();
 
           const { report } = yield* syncAndApply(harness);

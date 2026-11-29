@@ -122,7 +122,6 @@ export class FakeLibrary {
   readonly items = new Map<string, StoredObject<WebApiItemData>>();
   readonly settings = new Map<string, { value: unknown; version: number }>();
   readonly deletions: Deletion[] = [];
-  deleteLogStart = 0;
   group: WebApiGroup | null;
 
   constructor(ref: FakeLibraryRef, name: string, group: WebApiGroup | null) {
@@ -613,9 +612,6 @@ export class FakeZoteroApi {
       case "deleted": {
         if (entry.query.since === undefined) {
           return text(400, "'since' parameter must be provided");
-        }
-        if (since < library.deleteLogStart) {
-          return text(409, "'since' is earlier than the beginning of the delete log");
         }
         const keys = (objectType: Deletion["objectType"]) => [
           ...new Set(
