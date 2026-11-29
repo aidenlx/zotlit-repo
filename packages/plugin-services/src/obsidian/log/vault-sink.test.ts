@@ -1,10 +1,17 @@
 import { it } from "@effect/vitest";
-import { Effect, Exit, Scope } from "effect";
+import {
+  Clock,
+  Effect,
+  Exit,
+  Queue,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 import type { DataAdapter } from "obsidian";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
-import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import {
   currentLogOutputs,
@@ -30,28 +37,48 @@ function makeAdapter(append?: (data: string) => Promise<void>) {
   return { adapter, writeCalls, appendCalls };
 }
 
+const reach = (count: SubscriptionRef.SubscriptionRef<number>, n: number) =>
+  SubscriptionRef.changes(count).pipe(
+    Stream.filter((value) => value >= n),
+    Stream.take(1),
+    Stream.runDrain,
+  );
+
 const openFileLogging = (adapter: DataAdapter) =>
   Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    const sink = yield* openVaultFileSink(adapter, "log.jsonl").pipe(
-      Scope.provide(scope),
+    const appends = yield* Queue.unbounded<void>();
+    const windows = yield* SubscriptionRef.make(0);
+    const clock = yield* Clock.Clock;
+    const sleep = clock.sleep.bind(clock);
+    const sleepSpy = vi.spyOn(clock, "sleep").mockImplementation((duration) =>
+      Effect.andThen(
+        SubscriptionRef.update(windows, (n) => n + 1),
+        sleep(duration),
+      ),
     );
+    yield* Effect.addFinalizer(() => Effect.sync(() => sleepSpy.mockRestore()));
+    const scope = yield* Scope.make();
+    const sink = yield* openVaultFileSink(
+      {
+        write: (path, data) => adapter.write(path, data),
+        append: (path, data) =>
+          adapter
+            .append(path, data)
+            .finally(() => Queue.offerUnsafe(appends, undefined)),
+      },
+      "log.jsonl",
+    ).pipe(Scope.provide(scope));
     const previous = currentLogOutputs();
     setLogOutputs({ level: "trace", sinks: [sink] });
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => setLogOutputs(previous)),
     );
-    return { close: Scope.close(scope, Exit.void) };
+    return {
+      close: Scope.close(scope, Exit.void),
+      appended: Queue.take(appends),
+      armed: (n: number) => reach(windows, n),
+    };
   });
-
-const errorLinesUntil = (line: string) =>
-  TestConsole.errorLines.pipe(
-    Effect.tap(() => Effect.yieldNow),
-    Effect.repeat({
-      until: (lines) => lines.includes(line),
-      times: 1000,
-    }),
-  );
 
 describe("openVaultFileSink", () => {
   it.effect("truncates the file on open", () =>
@@ -65,14 +92,16 @@ describe("openVaultFileSink", () => {
   it.effect("buffers records and appends them once a second", () =>
     Effect.gen(function* () {
       const { adapter, appendCalls } = makeAdapter();
-      yield* openFileLogging(adapter);
+      const file = yield* openFileLogging(adapter);
 
       yield* Effect.logInfo("a");
       yield* Effect.logInfo("b");
       expect(appendCalls).toHaveLength(0);
 
+      yield* file.armed(1);
       yield* TestClock.adjust("1 second");
-      yield* eventually(() => expect(appendCalls).toHaveLength(1));
+      yield* file.appended;
+      expect(appendCalls).toHaveLength(1);
       expect(appendCalls[0]).toContain('"message":"a"');
       expect(appendCalls[0]).toContain('"message":"b"');
       expect(appendCalls[0]?.endsWith("\n")).toBe(true);
@@ -103,19 +132,21 @@ describe("openVaultFileSink", () => {
           if (calls === 1) throw new Error("disk full");
           appended.push(data);
         });
-        yield* openFileLogging(adapter);
+        const file = yield* openFileLogging(adapter);
 
         yield* Effect.logInfo("a");
+        yield* file.armed(1);
         yield* TestClock.adjust("1 second");
-        expect(
-          yield* errorLinesUntil("Failed to write to plugin log file"),
-        ).toContain("Failed to write to plugin log file");
+        yield* file.appended;
+        yield* file.armed(2);
+        expect(yield* TestConsole.errorLines).toContain(
+          "Failed to write to plugin log file",
+        );
 
         yield* Effect.logInfo("b");
         yield* TestClock.adjust("1 second");
-        yield* eventually(() =>
-          expect(appended).toContainEqual(expect.stringContaining('"b"')),
-        );
+        yield* file.appended;
+        expect(appended).toContainEqual(expect.stringContaining('"b"'));
       }).pipe(Effect.scoped),
   );
 });

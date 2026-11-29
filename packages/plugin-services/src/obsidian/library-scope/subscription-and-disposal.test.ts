@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Stream } from "effect";
+import { Queue, Stream } from "effect";
 import { Effect } from "effect";
 import { expect, vi } from "vitest";
 
@@ -31,11 +31,13 @@ it.effect("a throwing subscriber receives both immediate changes", () =>
   Effect.gen(function* () {
     const f = yield* libraryScopeFixture(platformSettings, client());
     const changes: LibraryScopeState[] = [];
+    const delivered = yield* Queue.unbounded<void>();
     const off = subscribe(
       f.runtime,
       Stream.drop(f.service.changes, 1),
       (state) => {
         changes.push(state);
+        Queue.offerUnsafe(delivered, undefined);
         if (changes.length === 1) throw new Error("listener failed");
       },
     );
@@ -55,7 +57,8 @@ it.effect("a throwing subscriber receives both immediate changes", () =>
         },
       }),
     );
-    yield* Effect.promise(() => expect.poll(() => changes.length).toBe(2));
+    yield* Queue.take(delivered);
+    yield* Queue.take(delivered);
     expect(
       changes.map((state) =>
         state.current?.available.map((library) => library.libraryID),
@@ -65,8 +68,11 @@ it.effect("a throwing subscriber receives both immediate changes", () =>
     f.bridge.runSync(
       f.settings.update({ [LIBRARY_SCOPE_KEY]: { mode: "all" } }),
     );
-    yield* Effect.promise(() =>
-      expect.poll(() => f.bridge.runSync(f.service.current)?.mode).toBe("all"),
+    yield* Stream.runHead(
+      Stream.filter(
+        f.service.changes,
+        (state) => state.current?.mode === "all",
+      ),
     );
     expect(changes).toHaveLength(2);
   }),

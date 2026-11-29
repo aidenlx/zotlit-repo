@@ -112,13 +112,17 @@ describe("database refresh action", () => {
   it.effect("stops a pending refresh at unload and ends quietly", () =>
     Effect.gen(function* () {
       const never = yield* Deferred.make<void>();
+      const entered = yield* Deferred.make<void>();
       const scope = yield* Scope.make();
-      const { command } = yield* layerCommand(() => Deferred.await(never)).pipe(
-        Scope.provide(scope),
-      );
+      const { command } = yield* layerCommand(() =>
+        Effect.andThen(
+          Deferred.succeed(entered, undefined),
+          Deferred.await(never),
+        ),
+      ).pipe(Scope.provide(scope));
 
       const running = run(command);
-      yield* Effect.yieldNow;
+      yield* Deferred.await(entered);
       yield* Scope.close(scope, Exit.void);
 
       yield* Effect.promise(() => running);

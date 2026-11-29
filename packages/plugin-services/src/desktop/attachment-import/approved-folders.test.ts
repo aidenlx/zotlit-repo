@@ -4,11 +4,10 @@ import type {
 } from "#obsidian/setting-tab/context.ts";
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Ref } from "effect";
+import { Context, Deferred, Effect, Queue, Ref } from "effect";
 import type { SettingDefinitionList } from "obsidian";
 
 import { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
-import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -21,9 +20,15 @@ import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 const folderList = Effect.fnUntraced(function* (
   service: AttachmentImport["Service"],
 ) {
-  const { tab, runs } = recordingRuns(
-    (yield* scopedSettingTab(Context.make(AttachmentImport, service))).tab,
-  );
+  const ran = yield* Queue.unbounded<void>();
+  const base = (yield* scopedSettingTab(
+    Context.make(AttachmentImport, service),
+  )).tab;
+  const { tab, runs } = recordingRuns({
+    ...base,
+    run: (effect, label) =>
+      base.run(Effect.ensuring(effect, Queue.offer(ran, undefined)), label),
+  });
   const page = approvedFoldersPage(
     stubService<SettingTabContext>("SettingTabContext", { tab }),
   );
@@ -32,7 +37,7 @@ const folderList = Effect.fnUntraced(function* (
       "type" in item && item.type === "list",
   );
   if (!list) throw new Error("Approved folder list missing");
-  return { list, runs };
+  return { list, runs, ran: Queue.take(ran) };
 });
 
 it.effect("lists the approved folders and revokes the one deleted", () =>
@@ -65,7 +70,7 @@ it.effect("fails the revoke under its label when storage refuses it", () =>
       cause: null,
     });
     const asked: string[] = [];
-    const { list, runs } = yield* folderList(
+    const { list, runs, ran } = yield* folderList(
       stubService<AttachmentImport["Service"]>("AttachmentImport", {
         approvedFolders: Effect.succeed(["/a"]),
         revokeFolder: (folder) =>
@@ -76,7 +81,8 @@ it.effect("fails the revoke under its label when storage refuses it", () =>
     );
 
     list.onDelete?.(0);
-    yield* eventually(() => expect(runs).toHaveLength(1));
+    yield* ran;
+    expect(runs).toHaveLength(1);
     expect(asked).toEqual(["/a"]);
     expect(failureOf(runs[0]!)).toBe(failure);
     expect(runs[0]!.label).toBe(m.settings_failed_revoke_folder());

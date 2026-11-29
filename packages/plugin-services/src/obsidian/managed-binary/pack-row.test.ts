@@ -9,7 +9,6 @@ import { afterEach, describe, vi } from "vitest";
 
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { renderRow } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { PACK_COMPAT } from "@zotlit/resource-pack/format.ts";
@@ -57,11 +56,31 @@ const segmenterRow = Effect.fnUntraced(function* (
   const status = () =>
     (setting.desc as unknown as DocumentFragment).querySelector("[role=status]")
       ?.textContent;
+  const statusUntil = (holds: (text: string | null | undefined) => boolean) =>
+    Effect.callback<void>((resume) => {
+      if (holds(status())) return resume(Effect.void);
+      const observer = new MutationObserver(() => {
+        if (!holds(status())) return;
+        observer.disconnect();
+        resume(Effect.void);
+      });
+      observer.observe(setting.desc as unknown as DocumentFragment, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+      return Effect.sync(() => observer.disconnect());
+    });
+  const statusBecomes = (expected: string) =>
+    Effect.andThen(
+      statusUntil((text) => text === expected),
+      Effect.sync(() => expect(status()).toBe(expected)),
+    );
   const segmenter = Context.get(services, ChineseSegmenter);
   const ready = Stream.runHead(
     Stream.filter(segmenter.changes, ({ kind }) => kind === "ready"),
   );
-  return { row, setting, status, ready };
+  return { row, setting, status, statusUntil, statusBecomes, ready };
 });
 
 describe("the Chinese Segmenter row", () => {
@@ -87,14 +106,12 @@ describe("the Chinese Segmenter row", () => {
           const file = yield* Effect.promise(() =>
             packFile({ "chinese-segmenter": JIEBA }),
           );
-          const { status, ready } = yield* segmenterRow(file);
+          const { status, statusBecomes, ready } = yield* segmenterRow(file);
 
           expect(status()).toBe(m.settings_resource_pack_status_checking());
           yield* ready;
-          yield* eventually(() =>
-            expect(status()).toBe(
-              m.settings_resource_pack_status_ready({ version: "1.2.0" }),
-            ),
+          yield* statusBecomes(
+            m.settings_resource_pack_status_ready({ version: "1.2.0" }),
           );
         }),
       ),
@@ -103,12 +120,10 @@ describe("the Chinese Segmenter row", () => {
   it.effect("asks to install the pack and opens its page", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { setting, status } = yield* segmenterRow(null);
+        const { setting, statusBecomes } = yield* segmenterRow(null);
 
-        yield* eventually(() =>
-          expect(status()).toBe(
-            `${m.settings_resource_pack_status_absent()} ${m.settings_chinese_segmenter_fallback()}`,
-          ),
+        yield* statusBecomes(
+          `${m.settings_resource_pack_status_absent()} ${m.settings_chinese_segmenter_fallback()}`,
         );
         const open = vi.spyOn(window, "open").mockReturnValue(null);
         const action = button(setting);
@@ -141,12 +156,10 @@ describe("the Chinese Segmenter row", () => {
           const file = yield* Effect.promise(() =>
             packFile({ "chinese-segmenter": JIEBA }, compat),
           );
-          const { setting, status } = yield* segmenterRow(file);
+          const { setting, statusBecomes } = yield* segmenterRow(file);
 
-          yield* eventually(() =>
-            expect(status()).toBe(
-              `${sentence()} ${m.settings_chinese_segmenter_fallback()}`,
-            ),
+          yield* statusBecomes(
+            `${sentence()} ${m.settings_chinese_segmenter_fallback()}`,
           );
           const open = vi.spyOn(window, "open").mockReturnValue(null);
           button(setting).click();
@@ -162,12 +175,13 @@ describe("the Chinese Segmenter row", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const device = packDevice(null, "1.2.0");
-          const { status, ready } = yield* segmenterRow(device);
-          yield* eventually(() =>
-            expect(status()).toContain(
-              m.settings_resource_pack_status_absent(),
-            ),
+          const { status, statusUntil, statusBecomes, ready } =
+            yield* segmenterRow(device);
+          yield* statusUntil(
+            (text) =>
+              text?.includes(m.settings_resource_pack_status_absent()) ?? false,
           );
+          expect(status()).toContain(m.settings_resource_pack_status_absent());
 
           device.install(
             yield* Effect.promise(() =>
@@ -177,10 +191,8 @@ describe("the Chinese Segmenter row", () => {
           device.announce();
 
           yield* ready;
-          yield* eventually(() =>
-            expect(status()).toBe(
-              m.settings_resource_pack_status_ready({ version: "1.2.0" }),
-            ),
+          yield* statusBecomes(
+            m.settings_resource_pack_status_ready({ version: "1.2.0" }),
           );
         }),
       ),
@@ -189,14 +201,12 @@ describe("the Chinese Segmenter row", () => {
   it.effect("asks to reinstall a pack that is no pack file", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { status } = yield* segmenterRow(
+        const { statusBecomes } = yield* segmenterRow(
           new TextEncoder().encode("module.exports = {};\n"),
         );
 
-        yield* eventually(() =>
-          expect(status()).toBe(
-            `${m.settings_resource_pack_status_damaged()} ${m.settings_chinese_segmenter_fallback()}`,
-          ),
+        yield* statusBecomes(
+          `${m.settings_resource_pack_status_damaged()} ${m.settings_chinese_segmenter_fallback()}`,
         );
       }),
     ),
@@ -215,12 +225,10 @@ describe("the Chinese Segmenter row", () => {
         const file = yield* Effect.promise(() =>
           packFile({ "chinese-segmenter": notWasm }),
         );
-        const { status } = yield* segmenterRow(file);
+        const { statusBecomes } = yield* segmenterRow(file);
 
-        yield* eventually(() =>
-          expect(status()).toBe(
-            `${m.settings_resource_pack_status_failed({ detail })} ${m.settings_chinese_segmenter_fallback()}`,
-          ),
+        yield* statusBecomes(
+          `${m.settings_resource_pack_status_failed({ detail })} ${m.settings_chinese_segmenter_fallback()}`,
         );
       }),
     ),

@@ -20,9 +20,11 @@ import { isDeepStrictEqual } from "node:util";
 import { describe, expect } from "vitest";
 
 import { USER_LIBRARY_ID } from "@zotlit/db";
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import {
+  layerSignalling,
+  testNotifier,
+} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
-import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { PACK_COMPAT } from "@zotlit/resource-pack/format.ts";
 import type { ReadRange } from "@zotlit/resource-pack/reader.ts";
@@ -137,7 +139,7 @@ describe("ItemLookup", () => {
     () =>
       Effect.gen(function* () {
         const reads = yield* readsOver(() => seed(perLibraryRows()));
-        const { lookup, notices } = yield* lookupOver(
+        const { lookup, notices, notice } = yield* lookupOver(
           reads,
           [library(USER_LIBRARY_ID)],
           packDevice(null),
@@ -148,11 +150,10 @@ describe("ItemLookup", () => {
         yield* lookup.search("长江");
         yield* lookup.search("流域");
 
-        yield* eventually(() =>
-          expect(notices()).toEqual([
-            `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_absent()}`,
-          ]),
-        );
+        yield* notice;
+        expect(notices()).toEqual([
+          `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_absent()}`,
+        ]);
       }),
   );
 
@@ -172,7 +173,7 @@ describe("ItemLookup", () => {
           () => seed(perLibraryRows()),
           segmenterHandlers(device),
         );
-        const { lookup, notices } = yield* lookupOver(
+        const { lookup, notices, notice } = yield* lookupOver(
           reads,
           [library(USER_LIBRARY_ID)],
           device,
@@ -180,11 +181,10 @@ describe("ItemLookup", () => {
 
         yield* lookup.search("长江");
 
-        yield* eventually(() =>
-          expect(notices()).toEqual([
-            `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_plugin_outdated()}`,
-          ]),
-        );
+        yield* notice;
+        expect(notices()).toEqual([
+          `${m.notice_resource_pack()}\n${m.settings_resource_pack_status_plugin_outdated()}`,
+        ]);
       }),
   );
 
@@ -209,7 +209,7 @@ describe("ItemLookup", () => {
             ["长", "长江", "长江流"],
             (query) =>
               Effect.forkChild(session.search(query)).pipe(
-                Effect.tap(() => Effect.promise(() => nextTurn())),
+                Effect.tap(() => Effect.yieldNow),
               ),
           );
           yield* Fiber.joinAll(typed);
@@ -691,6 +691,7 @@ const lookupOver = Effect.fnUntraced(function* (
 ) {
   const state = yield* SubscriptionRef.make(scopeState(libraries));
   const notifier = testNotifier();
+  const shown = yield* Queue.unbounded<void>();
   const zoteroReads = Layer.succeedContext(
     yield* Layer.build(layerZoteroReads(reads.client)),
   );
@@ -699,13 +700,14 @@ const lookupOver = Effect.fnUntraced(function* (
     : undefined;
   const context = yield* Layer.build(
     layerTestItemLookup(zoteroReads, layerLibraryScopeOf(state), {
-      notifier: notifier.layer,
+      notifier: layerSignalling(notifier.service, shown),
       ...(segmenter ? { segmenter: Layer.succeedContext(segmenter) } : {}),
     }),
   );
   return {
     notices: () =>
       notifier.notices.map(({ messages }) => noticeText(messages[0]!)),
+    notice: Queue.take(shown),
     lookup: Context.get(context, ItemLookup),
     segmenter: segmenter && Context.get(segmenter, ChineseSegmenter),
     setLibraries: (next: readonly AvailableLibrary[]) =>
