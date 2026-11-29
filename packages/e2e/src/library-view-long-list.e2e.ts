@@ -674,7 +674,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
     expect(drag.columnWidths).toHaveLength(1);
     const [first, ...later] = drag.columnWidths[0]!.split(" ").map(Number);
     expect(first).toBe(300);
-    expect(new Set(later)).toEqual(new Set([150]));
+    expect(new Set(later)).toEqual(new Set([200]));
     const wide = await obRun(
       vaultId,
       async ({ app }, { box }) => {
