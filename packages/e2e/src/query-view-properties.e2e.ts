@@ -3057,6 +3057,73 @@ views:
     expect(closed.same).toBe(true);
   }, 240000);
 
+  it("shows the whole header of a new Literature Note Property column, such as reading-status (note)", async () => {
+    const path = "query-files/Reading status column.zotquery";
+    const layout = await obRun(
+      run.vaultId,
+      async ({ app }) => JSON.stringify(app.workspace.getLayout()),
+      undefined,
+    );
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(
+        run.vaultId,
+        async ({ app }, { layout, path }) => {
+          await app.workspace.changeLayout(JSON.parse(layout));
+          const file = app.vault.getFileByPath(path);
+          if (file) await app.vault.delete(file);
+        },
+        { layout, path },
+      );
+    });
+    const property = "vault.reading-status";
+    const source = `views:\n  - type: table\n    name: Reading status\n    from: items\n    order:\n      - title\n      - date\n      - ${property}\n    limit: 3\n`;
+    await obRun(
+      run.vaultId,
+      async ({ app }, { path, source }) => {
+        const file = await app.vault.create(path, source);
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(file);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+      },
+      { path, source },
+    );
+    const header = await obRunUntil(
+      run.vaultId,
+      ({ app }, { path, property }) => {
+        const leaf = app.workspace
+          .getLeavesOfType("zotlit-query-file")
+          .find(
+            (l) => (l.view as import("obsidian").FileView).file?.path === path,
+          );
+        const th = leaf?.view.containerEl.querySelector<HTMLTableCellElement>(
+          `[data-query-table] th[data-query-column="${property}"]`,
+        );
+        const label = [
+          ...(th?.querySelectorAll<HTMLElement>("span") ?? []),
+        ].find(
+          (span) =>
+            span.children.length === 0 &&
+            span.textContent === "reading-status (note)",
+        );
+        if (!th || !label || label.clientWidth === 0) return null;
+        return {
+          width: Math.round(th.getBoundingClientRect().width),
+          shown: label.clientWidth,
+          needed: label.scrollWidth,
+        };
+      },
+      { path, property },
+      {
+        what: "the header of the reading-status (note) column",
+        ready: (h) => h !== null,
+      },
+    );
+    expect(header!.needed, JSON.stringify(header)).toBeLessThanOrEqual(
+      header!.shown,
+    );
+  });
+
   it("moves, resizes and hides the Literature Note Property in the Table, saves it in the Query File view, and keeps it across a switch to Cards", async () => {
     const path = "query-files/Note column.zotquery";
     const layout = await obRun(

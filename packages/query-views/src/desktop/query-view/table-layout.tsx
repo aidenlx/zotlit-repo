@@ -467,7 +467,7 @@ const FIRST_HEADER = cn(
 const LATER = cn("zt:border-s-(length:--border-width)", CLIP);
 const LATER_HEADER = cn(
   LATER,
-  "zt:[--zt-column-width:calc(var(--bases-table-column-max-width)*0.5px)]",
+  "zt:[--zt-column-width:calc(var(--bases-table-column-max-width)*2px/3)]",
 );
 const LINE = cn("zt:block zt:w-0 zt:min-w-full zt:truncate");
 const VAULT = cn("zt:relative zt:p-0 zt:overflow-visible");
