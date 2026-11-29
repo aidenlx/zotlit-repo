@@ -2245,7 +2245,7 @@ describe("the Web API source", () => {
   );
 
   it.effect(
-    "answers a Query Job that runs across a language rebuild from one replica: the commit waits for the job, and the next job reads the new replica",
+    "streams a Query Answer that runs across a language rebuild from one replica: the commit waits for the stream, and the next answer reads the new replica",
     () =>
       Effect.gen(function* () {
         const api = seeded();
@@ -2254,27 +2254,33 @@ describe("the Web API source", () => {
         const started = yield* Deferred.make<void>();
         const proceed = yield* Deferred.make<void>();
         const queryJobs: QueryJobRunner = {
-          run: (job, { client }) =>
-            Effect.gen(function* () {
-              const first = libraryVersion(client);
-              yield* Deferred.succeed(started, undefined);
-              yield* Deferred.await(proceed);
-              return {
-                command: job.command,
-                first,
-                last: libraryVersion(client),
-              };
-            }),
-          answer: () => Stream.die(new Error("not streamed in this test")),
+          run: () => Effect.die(new Error("not run in this test")),
+          answer: (job, { client }) =>
+            Stream.unwrap(
+              Effect.gen(function* () {
+                const first = libraryVersion(client);
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(proceed);
+                return Stream.make({
+                  _tag: "Head" as const,
+                  summary: {
+                    command: job.command,
+                    first,
+                    last: libraryVersion(client),
+                  },
+                });
+              }),
+            ),
           cancelled: (job) => ({ command: job.command }),
         };
         const { context, connection, sync, events, until } = yield* source(api);
         const reads = yield* rebuildReads(context, queryJobs);
         yield* connection.refresh;
         const job = { id: "across-the-rebuild", command: "zotlit:query" };
-        const running = yield* Effect.forkChild(reads.ItemQuery({ job }), {
-          startImmediately: true,
-        });
+        const running = yield* Effect.forkChild(
+          Stream.runCollect(reads.QueryAnswer({ job })),
+          { startImmediately: true },
+        );
         yield* Deferred.await(started);
         library.deleteItem("RELA2345");
         events.length = 0;
@@ -2299,11 +2305,16 @@ describe("the Web API source", () => {
         };
 
         yield* Deferred.succeed(proceed, undefined);
-        expect(yield* Fiber.join(running)).toEqual({
-          command: "zotlit:query",
-          first: OLD_VERSION,
-          last: OLD_VERSION,
-        });
+        expect(yield* Fiber.join(running)).toEqual([
+          {
+            _tag: "Head",
+            summary: {
+              command: "zotlit:query",
+              first: OLD_VERSION,
+              last: OLD_VERSION,
+            },
+          },
+        ]);
         expect(whileRunning.status).toMatchObject({ zoteroLocale: "en-US" });
         expect(whileRunning.events).not.toContain("changed");
         yield* Fiber.join(rebuilding);
@@ -2314,12 +2325,19 @@ describe("the Web API source", () => {
         });
         expect(tags(events)).toContain("changed");
         expect(
-          yield* reads.ItemQuery({ job: { ...job, id: "after-the-rebuild" } }),
-        ).toEqual({
-          command: "zotlit:query",
-          first: NEW_VERSION,
-          last: NEW_VERSION,
-        });
+          yield* Stream.runCollect(
+            reads.QueryAnswer({ job: { ...job, id: "after-the-rebuild" } }),
+          ),
+        ).toEqual([
+          {
+            _tag: "Head",
+            summary: {
+              command: "zotlit:query",
+              first: NEW_VERSION,
+              last: NEW_VERSION,
+            },
+          },
+        ]);
       }).pipe(Effect.scoped),
   );
 
