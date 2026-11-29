@@ -158,6 +158,13 @@
       "skillPath": "skills/interface-review/SKILL.md",
       "computedHash": "b8ecf4e2589842fef5a178b070cc1580fb02cd13fb3ca831f5e8f97cac59ff30"
     },
+    "no-comments": {
+      "source": "cursor/plugins",
+      "commit": "b7b93c36be9bcc36a74db438e0fd385d660bc559",
+      "sourceType": "github",
+      "skillPath": "harness/pstack/claude-code/skills/no-comments/SKILL.md",
+      "computedHash": ""
+    },
     "prototype": {
       "source": "mattpocock/skills",
       "ref": "v1.3.2",

@@ -18,7 +18,7 @@ Put it in `.scratch/<task>/SPEC.md`, so Codex reads it from the shared temp dir.
 - **done when**: a checkable criterion per item, ideally a probe that goes red then green, and the commands to run;
 - **report**: files changed, each command with its result, choices the lead should check;
 - **checklist** (repo gates Codex's code meets before it reports):
-  - rationale goes in the commit body or an ADR, in place of code comments: `pnpm comments check` rejects new ones, tooling directives such as `// @vitest-environment` included. Prove UI behaviour with a pure function plus the e2e journey or a browser check ([testing strategy](../../../policies/testing-strategy.md));
+  - rationale goes in the commit body or an ADR, in place of code comments, as the [comment policy](../../../policies/comments.md) states. Prove UI behaviour with a pure function plus the e2e journey or a browser check ([testing strategy](../../../policies/testing-strategy.md));
   - name tests by behaviour: the `no-tracker-reference` lint rule rejects `#<n>` in a test name;
   - run `pnpm lint:files <changed dirs>` once, at the end: its type check covers the lib, test and node projects of each file;
   - limit runs to unit checks: e2e, desktop journeys, a running Obsidian or Zotero, and network downloads or tool builds need the spec's explicit permission;

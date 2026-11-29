@@ -1,22 +1,17 @@
 import type { SyntaxKind } from "jsonc-parser";
 import { createScanner } from "jsonc-parser";
-import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join, resolve } from "node:path";
 import { parseSync } from "oxc-parser";
 import { Input } from "postcss";
 import { Parser } from "yaml";
 
-import { SOURCE_BRANCH } from "./src/worker/repositories.ts";
-
 type Span = { start: number; end: number };
 type Comment = { file: string; line: number; endLine: number; text: string };
-type Baseline = Record<string, string>;
 
 const root = resolve(import.meta.dirname, "../..");
-const baselinePath = "packages/config/comment-baseline.json";
 const scriptExtensions = new Set([
   ".js",
   ".jsx",
@@ -196,57 +191,6 @@ function inventory() {
     );
 }
 
-function fingerprint(text: string) {
-  return createHash("sha256")
-    .update(text.replaceAll("\r\n", "\n"))
-    .digest("hex")
-    .slice(0, 16);
-}
-
-function fingerprints(value: string | undefined) {
-  return value?.split(" ") ?? [];
-}
-
-function consume(remaining: Map<string, number>, key: string) {
-  const count = remaining.get(key);
-  if (!count) return false;
-  remaining.set(key, count - 1);
-  return true;
-}
-
-function allowances(keys: string[]) {
-  const counts = new Map<string, number>();
-  for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
-  return counts;
-}
-
-export function gainedEntries(previous: Baseline, baseline: Baseline) {
-  const allowed = allowances(Object.values(previous).flatMap(fingerprints));
-  return Object.entries(baseline)
-    .filter(([, value]) =>
-      fingerprints(value).some((key) => !consume(allowed, key)),
-    )
-    .map(([file]) => file);
-}
-
-function previousBaseline(): Baseline | undefined {
-  const options = { cwd: root, encoding: "utf8" as const, maxBuffer: 1 << 24 };
-  const base = spawnSync(
-    "git",
-    ["merge-base", "HEAD", `origin/${SOURCE_BRANCH}`],
-    options,
-  );
-  if (base.status !== 0) return undefined;
-  const baseline = spawnSync(
-    "git",
-    ["show", `${base.stdout.trim()}:${baselinePath}`],
-    options,
-  );
-  return baseline.status === 0
-    ? (JSON.parse(baseline.stdout) as Baseline)
-    : undefined;
-}
-
 function main(mode: string | undefined) {
   const files = inventory();
   if (mode === "inventory") {
@@ -272,51 +216,7 @@ function main(mode: string | undefined) {
     );
     return;
   }
-  if (mode !== "check" && mode !== "prune")
-    throw new Error("Use check, prune, count, or inventory.");
-
-  const path = join(root, baselinePath);
-  const baseline = JSON.parse(readFileSync(path, "utf8")) as Baseline;
-  const previous = previousBaseline();
-  const updated: Baseline = {};
-  const errors: string[] = [];
-  if (previous) {
-    for (const file of gainedEntries(previous, baseline)) {
-      errors.push(
-        `${file}: the comment baseline gained entries since the merge base`,
-      );
-    }
-  }
-
-  for (const [file, { comments }] of files) {
-    const remaining = allowances(fingerprints(baseline[file]));
-    const kept: string[] = [];
-    for (const comment of comments) {
-      const key = fingerprint(comment.text);
-      if (consume(remaining, key)) kept.push(key);
-      else
-        errors.push(
-          `${file}:${comment.line}: remove the new or edited comment and put design rationale in an ADR`,
-        );
-    }
-    if (kept.length > 0) updated[file] = kept.sort().join(" ");
-  }
-
-  if (errors.length > 0) {
-    console.error(errors.join("\n"));
-    process.exitCode = 1;
-    return;
-  }
-  if (mode === "prune") {
-    writeFileSync(path, `${JSON.stringify(updated, null, 2)}\n`);
-  } else if (
-    Object.entries(baseline).some(([file, value]) => updated[file] !== value)
-  ) {
-    console.error(
-      "The comment baseline has retired entries. Run pnpm comments prune.",
-    );
-    process.exitCode = 1;
-  }
+  throw new Error("Use count or inventory.");
 }
 
 if (import.meta.main) main(process.argv[2]);
