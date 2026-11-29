@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { DummyRuleMap, OxlintOverride } from "oxlint";
 
 import { obsidianHostClasses } from "./oxlint-host-classes.ts";
+import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
 import {
   datePattern,
   fileSystemAdapterPath,
@@ -31,6 +32,7 @@ export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-effect-style.ts"),
   plugin("oxlint-plugin-keyboard.ts"),
   plugin("oxlint-plugin-obsidian.ts"),
+  plugin("oxlint-plugin-imports.ts"),
   shadcnLintPlugin,
 ];
 
@@ -77,36 +79,30 @@ export const obsidianImportPaths: ImportPath[] = [
   ...uniqueIdPaths,
 ];
 
-export const effectWrapperPaths: ImportPath[] = [
-  ...["@zotlit/plugin-kernel/effect.ts", "#effect.ts"].map((name) => ({
-    name,
+export const effectWrapperModules: RestrictedModule[] = [
+  {
+    files: ["**/packages/plugin-kernel/src/effect.ts"],
     message:
       'Import from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "effect" to this wrapper.',
-  })),
-  ...["@zotlit/plugin-kernel/effect-worker.ts", "#effect-worker.ts"].map(
-    (name) => ({
-      name,
-      message:
-        'Import from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "effect" to this wrapper in a Worker.',
-    }),
-  ),
-  ...[
-    "@zotlit/plugin-kernel/effect-runtime.ts",
-    "#effect-runtime.ts",
-    "@zotlit/plugin-kernel/effect-worker-runtime.ts",
-    "#effect-worker-runtime.ts",
-  ].map((name) => ({
-    name,
+  },
+  {
+    files: ["**/packages/plugin-kernel/src/effect-worker.ts"],
+    message:
+      'Import from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "effect" to this wrapper in a Worker.',
+  },
+  {
+    files: [
+      "**/packages/plugin-kernel/src/effect-runtime.ts",
+      "**/packages/plugin-kernel/src/effect-worker-runtime.ts",
+    ],
     message:
       'Import Effect from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves the run functions of Effect to this wrapper.',
-  })),
-  ...["@zotlit/plugin-kernel/effect-vitest.ts", "#effect-vitest.ts"].map(
-    (name) => ({
-      name,
-      message:
-        'Import from "@effect/vitest": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "@effect/vitest" to this wrapper in tests.',
-    }),
-  ),
+  },
+  {
+    files: ["**/packages/plugin-kernel/src/effect-vitest.ts"],
+    message:
+      'Import from "@effect/vitest": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "@effect/vitest" to this wrapper in tests.',
+  },
 ];
 
 const scanPattern: ImportPattern = {
@@ -157,7 +153,6 @@ export const runtimeImports: RestrictedImports = {
       message:
         "Obsidian scheduling is owned by @zotlit/plugin-kernel/effect-runtime.ts and @zotlit/plugin-kernel/browser-scheduler.ts.",
     },
-    ...effectWrapperPaths,
     ...commonImports.paths,
   ],
 };
@@ -232,6 +227,10 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     ],
     "shadcn/require-static-classes": "error",
     "no-restricted-imports": ["error", imports],
+    "zotlit-imports/no-restricted-module": [
+      "error",
+      { modules: effectWrapperModules },
+    ],
   };
 }
 
@@ -459,5 +458,5 @@ export function pluginCodeOverrides({
 
 export const pluginTestImports: RestrictedImports = {
   patterns: [parentImportPattern, datePattern],
-  paths: [...effectWrapperPaths, ...obsidianImportPaths],
+  paths: obsidianImportPaths,
 };

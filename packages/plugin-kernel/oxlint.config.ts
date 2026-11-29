@@ -46,6 +46,10 @@ export default defineConfig({
       rules: { "zotlit-effect-tests/no-effect-run-in-test": "off" },
     },
     {
+      files: ["src/effect-runtime.test.ts", "src/effect-vitest.test.ts"],
+      rules: { "zotlit-imports/no-restricted-module": "off" },
+    },
+    {
       files: ["src/effect-scope.ts"],
       rules: { "zotlit-services/scope-closed": "off" },
     },
@@ -85,6 +89,7 @@ export default defineConfig({
       ],
       rules: {
         "no-restricted-imports": ["error", commonImports],
+        "zotlit-imports/no-restricted-module": "off",
       },
     },
     ...testBaselineOverrides("packages/plugin-kernel"),
