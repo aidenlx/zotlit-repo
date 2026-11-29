@@ -15,7 +15,7 @@ export interface RiskVerdict {
   lines: string[];
 }
 
-const RISK = "Risk";
+const RISK = "Merge Danger";
 const ARROW = regex("\\s*(?:->|→)\\s*", "g");
 const SPACE = regex("\\s+", "g");
 const THOUSANDS = regex("(?<=\\d),(?=\\d{3}\\b)", "g");

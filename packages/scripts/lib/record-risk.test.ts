@@ -12,10 +12,10 @@ const record = (risk: string, summary = "The change.") =>
     "# feat: x",
     "## Summary",
     summary,
-    "## Risk",
+    "## Merge Danger",
     risk,
-    "## How to revert",
-    "Revert it.",
+    "## Review",
+    "No review.",
   ].join("\n");
 
 describe("riskLine", () => {
@@ -58,11 +58,18 @@ describe("riskVerdict", () => {
     "Contract Citations CLI: 4 → 5",
     "- Contract Citations CLI: 4 -> 5, so agents that read version 4 must update.",
     "-   Contract   Citations CLI:  4  →  5",
-  ])("passes a record whose Risk section names the change: %s", (line) => {
-    expect(
-      riskVerdict({ changes: [change], record: record(line), required: true }),
-    ).toEqual({ ok: true, lines: [] });
-  });
+  ])(
+    "passes a record whose Merge Danger section names the change: %s",
+    (line) => {
+      expect(
+        riskVerdict({
+          changes: [change],
+          record: record(line),
+          required: true,
+        }),
+      ).toEqual({ ok: true, lines: [] });
+    },
+  );
 
   it("reads numbers with or without thousands separators", () => {
     const bundle = {
@@ -87,7 +94,7 @@ describe("riskVerdict", () => {
     });
     expect(verdict.ok).toBe(false);
     expect(verdict.lines).toContain("Contract Citations CLI: 4 → 5");
-    expect(verdict.lines.join("\n")).toContain("## Risk");
+    expect(verdict.lines.join("\n")).toContain("## Merge Danger");
   });
 
   it("fails on a line whose new number only starts with the needed one", () => {

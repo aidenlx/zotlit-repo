@@ -34,7 +34,7 @@ Run the local gate and the CI check, except in these cases:
 | Every changed file is an agent doc, as `isAgentDoc` in `packages/scripts/lib/agent-docs.ts` decides | `pnpm land --no-verify --no-ci`; `pnpm land --no-ci` when the change includes an `AGENTS.md`, so that the gate checks its size |
 | The user asks to skip a check | the flags that the user names |
 
-With `--no-ci`, `main` moves before the CI result: run `gh pr checks <record PR> --watch` in the background and report a check that fails as a failure on `main`. Name each check that did not run in the Testing section of the record.
+With `--no-ci`, `main` moves before the CI result: run `gh pr checks <record PR> --watch` in the background and report a check that fails as a failure on `main`. Name each check that did not run in the Evidence section of the record.
 
 ## A failed land
 

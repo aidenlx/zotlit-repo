@@ -22,20 +22,18 @@ A land opens or updates the record PR of its branch, and the PR's title and body
 
 Closes #<n>
 
-## Testing
+## Evidence
 
 - **Before:** <the failing test, the old output, or the screenshot>
   **After:** <the passing test, the new output, or the screenshot>
 
-## Risk
+## Merge Danger
 
 **Door:** <one-way or two-way>
 
 **Blast radius:** <what breaks for which users if the change is wrong>
 
-## How to revert
-
-<the commits or steps that undo it>
+**Revert:** <the commits or steps that undo it>
 
 ## Review
 
@@ -171,7 +169,7 @@ Place each visual next to the short text it supports. Keep only the calls, files
 
 Put `Closes #<n>` for each ticket of the change at the end of the Summary.
 
-## Testing
+## Evidence
 
 Concrete evidence that the change works, as a before and after. "The tests pass" alone is not evidence.
 
@@ -180,7 +178,7 @@ Concrete evidence that the change works, as a before and after. "The tests pass"
 
 Then list the suites and commands that ran, with their results.
 
-## Risk and How to revert
+## Merge Danger
 
 State whether the change is a one-way or a two-way door. A two-way door is cheap to walk back: a revert restores the old behavior. A one-way door is not: a destructive migration, a change to the files in a user's vault, a public API removed, a published release, or another decision that is hard to reverse.
 

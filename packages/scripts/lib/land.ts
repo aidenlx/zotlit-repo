@@ -73,9 +73,8 @@ export const LAND_RECORD_ENV = "ZOTLIT_LAND_RECORD";
 
 export const LAND_RECORD_SECTIONS = [
   "Summary",
-  "Testing",
-  "Risk",
-  "How to revert",
+  "Evidence",
+  "Merge Danger",
   "Review",
   "Open points",
   "e2e",

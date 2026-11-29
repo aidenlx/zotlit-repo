@@ -557,9 +557,8 @@ function fakeGitHub({
 
 const SECTIONS = [
   "Summary",
-  "Testing",
-  "Risk",
-  "How to revert",
+  "Evidence",
+  "Merge Danger",
   "Review",
   "Open points",
   "e2e",
@@ -1759,7 +1758,7 @@ describe("landRecordDiagnostic", () => {
   } = {}) =>
     `# ${title}\n\n${sections.map((name) => `## ${name}\n\n${name === "Open points" ? openPoints : "Text."}\n`).join("\n")}`;
 
-  it("passes a record with a Conventional Commits title and the seven sections", () => {
+  it("passes a record with a Conventional Commits title and the six sections", () => {
     expect(landRecordDiagnostic(record())).toBeUndefined();
   });
 
