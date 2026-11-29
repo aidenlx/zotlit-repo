@@ -31,6 +31,7 @@ export interface PersistReport {
   };
   readonly stored: unknown;
   readonly twoViews: { readonly pageIndex: number };
+  readonly scrolled: { readonly top: number; readonly stored: number };
 }
 
 function kept(state: ReaderState): Kept {
@@ -95,9 +96,16 @@ function positions(host: TestHost): readonly StoredPosition[] {
 }
 
 function storedAt(host: TestHost, pageIndex: number): Promise<void> {
+  return storedWhere(host, (first) => first?.pageIndex === pageIndex);
+}
+
+function storedWhere(
+  host: TestHost,
+  test: (first: StoredPosition | undefined) => boolean,
+): Promise<void> {
   const { promise, resolve } = Promise.withResolvers<void>();
   const { storage } = host;
-  const at = () => positions(host).at(0)?.pageIndex === pageIndex;
+  const at = () => test(positions(host).at(0));
   const set = storage.set.bind(storage);
   (storage as { set: typeof set }).set = (key, value) => {
     set(key, value);
@@ -126,6 +134,27 @@ async function twoViews(engine: PdfEngine): Promise<PersistReport["twoViews"]> {
   await within("the position of the second view", stored);
   first[Symbol.dispose]();
   return { pageIndex: positions(host)[0]!.pageIndex };
+}
+
+async function scrolled(engine: PdfEngine): Promise<PersistReport["scrolled"]> {
+  const host = testHost("navigation.pdf");
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/navigation.pdf"),
+    host,
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await reader.navigate({ pageIndex: 2 });
+  await within("settled", reader.settled());
+  await within("the position of the page", storedAt(host, 2));
+  const before = positions(host)[0]!.top;
+  const saved = storedWhere(host, (first) => first?.top !== before);
+  reader.container.scrollTop += 120;
+  await within("the position of the scroll", saved);
+  return {
+    top: topEdge(reader, reader.state.get().pageIndex),
+    stored: positions(host)[0]!.top,
+  };
 }
 
 export async function run(): Promise<PersistReport> {
@@ -187,5 +216,6 @@ export async function run(): Promise<PersistReport> {
     },
     stored,
     twoViews: await twoViews(engine),
+    scrolled: await scrolled(engine),
   };
 }

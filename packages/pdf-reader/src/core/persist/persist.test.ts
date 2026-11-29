@@ -8,7 +8,7 @@ import type { PersistReport } from "./persist.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "reopens a file at its page with its spread, keeps the sidebar and theme for every view, and resets the zoom to fit width",
+  "reopens a file at its page with its spread, keeps the sidebar and theme for every view, resets the zoom to fit width, and saves the position of a scroll while the view stays open",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "persist.browser-test.ts"),
@@ -59,6 +59,9 @@ it.skipIf(!testElectron)(
       positionsAfter: 0,
     });
     expect(report.twoViews).toEqual({ pageIndex: 4 });
+    expect(Math.abs(report.scrolled.stored - report.scrolled.top)).toBeLessThan(
+      2,
+    );
   },
   120_000,
 );
