@@ -651,6 +651,54 @@ it("keeps a new Annotation on screen when a run from its list change has not rea
   expect(cards(el)).toEqual(["ANNOTAAA", "ANNOTBBB", "ANNOTCCC"]);
 });
 
+it("keeps a new Annotation on screen when a rerun that started before its list change lands without it", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  cleanup.defer(() => {
+    vi.useRealTimers();
+  });
+  const answers: Promise<QueryViewOutcome>[] = [
+    Promise.resolve(result([row("ANNOTBBB")])),
+    Promise.resolve(result([row("ANNOTAAA"), row("ANNOTBBB")])),
+  ];
+  const { view, el, reads, repository, setList, settle } = await mount(
+    [],
+    undefined,
+    {
+      layout: { showNewRecords: true },
+      queryRead: (request) =>
+        (answers.shift() ?? Promise.resolve(result([]))).then((outcome) =>
+          requested(outcome, request),
+        ),
+    },
+  );
+  await act(() => view.setText(FILE));
+  await settle();
+  await act(() => view.pickView("Everything"));
+  await settle();
+
+  const stale = Promise.withResolvers<QueryViewOutcome>();
+  answers.push(stale.promise);
+  await reads.emit("changed");
+  setList({
+    ...LIST,
+    annotations: [...LIST.annotations, record("ANNOTCCC", "PDFAAAAA")],
+  });
+  await act(async () => {
+    repository.emit("annotations-changed", "PDFAAAAA");
+    await view.layout.read;
+  });
+  expect(cards(el)).toEqual(["ANNOTAAA", "ANNOTBBB", "ANNOTCCC"]);
+
+  stale.resolve(result([row("ANNOTAAA"), row("ANNOTBBB")]));
+  await settle();
+  expect(cards(el)).toEqual(["ANNOTAAA", "ANNOTBBB", "ANNOTCCC"]);
+
+  answers.push(Promise.resolve(result([row("ANNOTAAA"), row("ANNOTBBB")])));
+  await reads.emit("changed");
+  await settle();
+  expect(cards(el)).toEqual(["ANNOTAAA", "ANNOTBBB"]);
+});
+
 it("holds the lists it shows, and lets the old ones go only after the new ones", async () => {
   const { view, held, released, settle } = await mount([
     result([row("ANNOTBBB")]),

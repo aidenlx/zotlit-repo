@@ -273,6 +273,7 @@ interface ViewRun {
   plan: ViewPlan;
   key: string;
   binding: string;
+  listChanges: number;
 }
 
 const FORMULA_READ_FAULTS: ReadonlySet<string> = new Set([
@@ -345,6 +346,7 @@ export class QueryView extends Component implements HistorySurface {
     () => (this.state.getState().results ?? NO_RESULTS).records,
   );
   #rerunTimer: { id: number; win: Window } | null = null;
+  #listChanges = 0;
   #el: HTMLElement | null = null;
   constructor(deps: QueryViewDeps, host: QueryViewHost) {
     super();
@@ -484,6 +486,7 @@ export class QueryView extends Component implements HistorySurface {
   }
 
   #listChanged(): void {
+    this.#listChanges += 1;
     this.#cancelRerun();
     const win = this.#win();
     const id = win.setTimeout(() => {
@@ -770,7 +773,13 @@ export class QueryView extends Component implements HistorySurface {
     const key = this.#runKey(plan);
     const binding = this.#binding();
     this.#runRequest = key;
-    const run: ViewRun = { view, plan, key, binding };
+    const run: ViewRun = {
+      view,
+      plan,
+      key,
+      binding,
+      listChanges: this.#listChanges,
+    };
     if (plan.fault) {
       this.#fail(run, plan.fault.diagnostic, NO_RESULTS.formulaIssues);
       return;
@@ -806,7 +815,7 @@ export class QueryView extends Component implements HistorySurface {
     outcome: QueryViewOutcome,
     fromList = false,
   ): Promise<void> {
-    const { view, plan, key } = run;
+    const { view, plan, key, listChanges } = run;
     switch (outcome.kind) {
       case "cancelled":
         return;
@@ -820,11 +829,13 @@ export class QueryView extends Component implements HistorySurface {
       case "result": {
         const result = outcome.result;
         const named = (result.rows ?? []).map((row) => row.indexedKey);
-        const cause = fromList
-          ? "list-change"
-          : key === this.#shownRequest
-            ? "rerun"
-            : "new-request";
+        const rerun = key === this.#shownRequest;
+        const cause =
+          fromList || (rerun && listChanges !== this.#listChanges)
+            ? "list-change"
+            : rerun
+              ? "rerun"
+              : "new-request";
         if (this.#layout.keepsBack(named, cause)) return;
         const rank = this.#host.rank?.() ?? null;
         const rows = ranked(result.rows ?? [], rank);
