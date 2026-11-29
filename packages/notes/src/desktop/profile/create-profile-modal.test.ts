@@ -97,6 +97,8 @@ it("shows the preview while asking for a name, refuses a colliding label, then e
   modal.contentEl = document.createElement("div");
   modal.onOpen();
   const status = () => modal.contentEl.querySelector('[role="status"]')!;
+  expect(f.prepareCreate).toHaveBeenCalledTimes(1);
+  await f.prepareCreate.mock.results.at(-1)!.value;
   await vi.waitFor(() => expect(status().textContent).toBe("ASK_FOR_NAME"));
   expect(saveDisabled()).toBe(true);
   expect(modal.contentEl.textContent).toContain("Reading/Paper-7cx.md");
@@ -112,12 +114,16 @@ it("shows the preview while asking for a name, refuses a colliding label, then e
       .flatMap((label) => controlsOf(label.lastElementChild as HTMLElement))
       .find((control) => control instanceof TextComponent)!;
   text(m.settings_profile_name_name()).type("Reading");
+  expect(f.prepareCreate).toHaveBeenCalledTimes(2);
+  await f.prepareCreate.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(status().textContent).toBe("REFUSED_INVALID_NAME"),
   );
   expect(saveDisabled()).toBe(true);
   f.prepareCreate.mockResolvedValueOnce(inheritsAll);
   text(m.settings_profile_name_name()).type("Books");
+  expect(f.prepareCreate).toHaveBeenCalledTimes(3);
+  await f.prepareCreate.mock.results.at(-1)!.value;
   await vi.waitFor(() => expect(saveDisabled()).toBe(false));
   expect(f.prepareCreate).toHaveBeenLastCalledWith({
     label: "Books",
@@ -155,6 +161,8 @@ it.each([false, true])(
     const modal = new CreateProfileModal(f.deps, { styles: [], useForNote });
     modal.contentEl = document.createElement("div");
     modal.onOpen();
+    expect(f.prepareCreate).toHaveBeenCalledTimes(1);
+    await f.prepareCreate.mock.results.at(-1)!.value;
     await vi.waitFor(() => expect(saveDisabled()).toBe(false));
     label.mock.instances
       .filter((button) => button instanceof ButtonComponent)
@@ -194,12 +202,14 @@ it("says nothing when the dialog's Scope stops the save", async () => {
   const modal = new CreateProfileModal(f.deps, { styles: [] });
   modal.contentEl = document.createElement("div");
   modal.onOpen();
+  expect(f.prepareCreate).toHaveBeenCalledTimes(1);
+  await f.prepareCreate.mock.results.at(-1)!.value;
   await vi.waitFor(() => expect(saveDisabled()).toBe(false));
   label.mock.instances
     .filter((button) => button instanceof ButtonComponent)
     .find((button) => button.text === m.settings_profile_add())!
     .click();
-  await vi.waitFor(() => expect(f.create).toHaveBeenCalledOnce());
+  expect(f.create).toHaveBeenCalledOnce();
   await f.create.mock.results[0]!.value.catch(() => {});
   expect(
     logs.records.filter(

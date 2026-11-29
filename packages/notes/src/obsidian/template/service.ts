@@ -2282,6 +2282,7 @@ export class Template extends Context.Service<
     readonly status: Effect.Effect<TemplateStatus>;
     readonly changes: Stream.Stream<TemplateStatus>;
     readonly compileEvents: Stream.Stream<void>;
+    readonly settingsApplied: Stream.Stream<Readonly<Settings>>;
     readonly compileErrors: Effect.Effect<
       ReadonlyMap<string, CompileError>,
       TemplateFailure
@@ -2541,6 +2542,8 @@ export const layerTemplate = Layer.effect(
     });
     const compileEvents = yield* PubSub.unbounded<void>();
     yield* Effect.addFinalizer(() => PubSub.shutdown(compileEvents));
+    const settingsApplied = yield* PubSub.unbounded<Readonly<Settings>>();
+    yield* Effect.addFinalizer(() => PubSub.shutdown(settingsApplied));
     const logs = yield* obsidianEvents<{
       log: [
         "debug" | "info" | "warn" | "error",
@@ -2644,6 +2647,7 @@ export const layerTemplate = Layer.effect(
     yield* Stream.runForEach(settings.changes, (snapshot) =>
       provide(engine.onSettingsChanged(snapshot)).pipe(
         Effect.catchCause(report("Template settings update failed")),
+        Effect.andThen(PubSub.publish(settingsApplied, snapshot)),
         Effect.forkIn(scope, { startImmediately: true }),
       ),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
@@ -2677,6 +2681,7 @@ export const layerTemplate = Layer.effect(
       status: SubscriptionRef.get(status),
       changes: SubscriptionRef.changes(status),
       compileEvents: Stream.fromPubSub(compileEvents),
+      settingsApplied: Stream.fromPubSub(settingsApplied),
       compileErrors: attempt(() => engine.compileErrors),
       getLoadedDocumentSource: Effect.fn("Template.getLoadedDocumentSource")(
         function* (path: string) {

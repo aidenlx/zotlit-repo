@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
+import { Context, Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 
@@ -300,19 +300,12 @@ Annotation`,
         .runPromise(profile.delete("Bk3Qn7XvT2Lp" as ProfileId, "default"))
         .catch((error: unknown) => error);
       const closing = runtime.dispose();
-      const outcome = yield* Effect.promise(() => closing).pipe(
-        Effect.timeoutOption(1),
-        Effect.forkChild,
-      );
-      yield* TestClock.adjust(1);
-      const closedBeforeLayout = Option.isSome(yield* Fiber.join(outcome));
+      yield* Effect.promise(() => closing);
       for (const callback of layouts) callback();
       yield* TestClock.adjust(500);
       expect(yield* Effect.promise(() => deleting)).toMatchObject({
         name: "AbortError",
       });
-      yield* Effect.promise(() => closing);
-      expect(closedBeforeLayout).toBe(true);
       expect(host.vault.contents.has("templates/zotlit-profile.books.md")).toBe(
         true,
       );

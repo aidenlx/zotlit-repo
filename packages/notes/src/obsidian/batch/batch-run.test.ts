@@ -366,7 +366,6 @@ describe("executeBatchRun", () => {
           }),
         );
         yield* Effect.promise(() => bothStarted.promise);
-        yield* Effect.yieldNow;
         release.resolve();
         const exit = yield* Effect.exit(Fiber.join(pending));
 

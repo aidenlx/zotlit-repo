@@ -191,6 +191,7 @@ it("opens fresh consent with metadata, recipient preview, editable bindings and 
     m.profile_import_confirm(),
     m.profile_import_cancel(),
   ]);
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(f.modal.contentEl.textContent).toContain("Recipient item"),
   );
@@ -206,21 +207,18 @@ it("opens fresh consent with metadata, recipient preview, editable bindings and 
   expect(f.modal.contentEl.textContent).toContain(
     m.profile_import_missing_style({ style: "missing-style" }),
   );
-  await vi.waitFor(() =>
-    expect(f.prepareImport).toHaveBeenCalledWith("IMPORTED SOURCE", {
-      citationStyle: null,
-      includeMatch: true,
-    }),
-  );
+  expect(f.prepareImport).toHaveBeenCalledWith("IMPORTED SOURCE", {
+    citationStyle: null,
+    includeMatch: true,
+  });
   text.mock.calls[0]![0]("Reading");
-  await vi.waitFor(() =>
-    expect(f.prepareImport).toHaveBeenLastCalledWith("IMPORTED SOURCE", {
-      folder: "Reading",
-      citationStyle: null,
-      includeMatch: true,
-    }),
-  );
+  expect(f.prepareImport).toHaveBeenLastCalledWith("IMPORTED SOURCE", {
+    folder: "Reading",
+    citationStyle: null,
+    includeMatch: true,
+  });
   expect(f.save).not.toHaveBeenCalled();
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(buttons.disabled(m.profile_import_confirm())).toBe(false),
   );
@@ -253,12 +251,14 @@ it("keeps a partial the reader leaves alone and replaces the one they approve", 
   using buttons = observeButtons();
   const f = fixture();
   f.modal.onOpen();
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(f.modal.contentEl.textContent).toContain("Recipient item"),
   );
   const toggle = replaceToggle(f.modal.contentEl, "authors");
   expect(toggle.getValue()).toBe(false);
   toggle.toggle(true);
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(buttons.disabled(m.profile_import_confirm())).toBe(false),
   );
@@ -281,10 +281,12 @@ it("previews a conflicting partial with the reader's keep-or-replace choice", as
   f.deps.previewNote = async (_profile, source) => draft({ body: source });
 
   f.modal.onOpen();
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(f.modal.contentEl.textContent).toContain("Local authors preview"),
   );
   replaceToggle(f.modal.contentEl, "authors").toggle(true);
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(f.modal.contentEl.textContent).toContain("Bundled authors preview"),
   );
@@ -295,10 +297,8 @@ it("shows only Replace and Cancel for a held ID, naming version and separate not
   using title = vi.spyOn(Modal.prototype, "setTitle");
   const f = fixture("replace");
   f.modal.onOpen();
-  await vi.waitFor(() =>
-    expect(title).toHaveBeenLastCalledWith(
-      m.profile_import_replace_title({ label: "Held" }),
-    ),
+  expect(title).toHaveBeenLastCalledWith(
+    m.profile_import_replace_title({ label: "Held" }),
   );
   expect(f.modal.contentEl.textContent).toContain(
     m.profile_import_replace_effects({
@@ -638,12 +638,13 @@ async function realImportFixture(held: boolean, source = incoming) {
     previewSource: (preview) => f.bridge.runSync(plan.previewSource(preview)),
     import: (choice) => f.bridge.runPromise(plan.import(choice)),
   });
-  const prepareImport = (text: string, options?: ProfileImportOptions) =>
+  const prepareImport = vi.fn((text: string, options?: ProfileImportOptions) =>
     f.bridge.runPromise(
       f.profileService
         .prepareImport(text, options)
         .pipe(Effect.map((next) => importOn(next))),
-    );
+    ),
+  );
   const deps: ImportProfileDeps = {
     app: f.app,
     base: f.bridge.runSync(f.profile.resolveProfile("default"))!,
@@ -655,7 +656,12 @@ async function realImportFixture(held: boolean, source = incoming) {
   modal.contentEl = document.createElement("div");
   modal.modalEl = document.createElement("div");
   const cleanup = stack.move();
-  return { ...f, modal, [Symbol.asyncDispose]: () => cleanup.disposeAsync() };
+  return {
+    ...f,
+    modal,
+    prepareImport,
+    [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
+  };
 }
 
 const fresh = {
@@ -683,10 +689,12 @@ it.each([
       'library == "group:987654"',
     );
     expect(matchToggle(f.modal)?.getValue()).toBe(true);
+    await f.prepareImport.mock.results.at(-1)!.value;
     await vi.waitFor(() =>
       expect(f.modal.contentEl.textContent).toContain(consent),
     );
     matchToggle(f.modal)!.toggle(includeMatch);
+    await f.prepareImport.mock.results.at(-1)!.value;
     await vi.waitFor(() => expect(buttons.disabled(confirm)).toBe(false));
     await buttons.click(confirm);
     await expect(f.modal.result).resolves.toMatchObject({ id });
@@ -717,11 +725,13 @@ it("retains unchecked consent when a fresh ID becomes Replace, and cancels witho
   await using f = await realImportFixture(false);
   using buttons = observeButtons();
   f.modal.onOpen();
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(f.modal.contentEl.textContent).toContain("Preview"),
   );
   f.vault.createFile(importedPath, incoming.replace("2.0.0", "1.0.0"));
   matchToggle(f.modal)!.toggle(false);
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(buttons.labels()).toContain(m.profile_import_replace()),
   );
@@ -744,6 +754,7 @@ it.each(["3.0.0", "1.0.0"])(
       .replace("Incoming body", "New local body");
     f.vault.modifyFile(importedPath, changed);
     matchToggle(f.modal)!.toggle(false);
+    await f.prepareImport.mock.results.at(-1)!.value;
     await vi.waitFor(() =>
       expect(buttons.disabled(m.profile_import_replace())).toBe(false),
     );

@@ -207,10 +207,9 @@ it.effect("runtime disposal waits for a document write that has started", () =>
     const closing = runtime.dispose().then(() => {
       disposed = true;
     });
-    yield* TestClock.adjust(0);
+    yield* Effect.promise(() => created);
     expect(disposed).toBe(false);
     writing.resolve();
-    yield* Effect.promise(() => created);
     yield* Effect.promise(() => closing);
     expect(disposed).toBe(true);
     expect(host.vault.contents.get("templates/zotlit-partial.authors.md")).toBe(
@@ -257,10 +256,9 @@ it.effect("runtime disposal waits for a partial unpack that has started", () =>
     const closing = runtime.dispose().then(() => {
       disposed = true;
     });
-    yield* TestClock.adjust(0);
+    yield* Effect.promise(() => unpacked);
     expect(disposed).toBe(false);
     writing.resolve();
-    yield* Effect.promise(() => unpacked);
     yield* Effect.promise(() => closing);
     expect(
       host.vault.contents.has("templates/zotlit-partial.venue-line.md"),
@@ -556,7 +554,7 @@ it.effect("unload interrupts a reconcile in flight", () =>
     yield* Queue.take(started);
     yield* Effect.promise(() => runtime.dispose());
     stalled.resolve("Late source");
-    yield* TestClock.adjust(0);
+    yield* Effect.promise(() => stalled.promise);
     expect(template.bridge.runSync(template.render("note", {}))).toBe("Loaded");
   }),
 );

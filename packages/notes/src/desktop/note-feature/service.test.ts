@@ -150,7 +150,6 @@ describe("NoteFeature.changes", () => {
       const heard = yield* Stream.runCollect(feature.changes).pipe(
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* Effect.yieldNow;
       const summary = { zotero: 1, unchecked: 0, unavailable: 0 };
       yield* feature.reportExcerptImages(summary);
       yield* Scope.close(scope, Exit.void);

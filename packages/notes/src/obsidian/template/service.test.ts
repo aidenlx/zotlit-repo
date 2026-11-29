@@ -1,7 +1,7 @@
 import type { SettingsFixture } from "#__fixtures__/settings.ts";
 import type { MissingPartialError } from "#core/template/errors.ts";
 import { it } from "@effect/vitest";
-import { Context, DateTime, Effect, Fiber } from "effect";
+import { Context, DateTime, Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import type { App } from "obsidian";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
@@ -11,8 +11,10 @@ import {
   PluginStub,
 } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { TemplateError, TemplateFacade } from "@zotlit/templates/facade";
 import {
   evalFrontmatterFields,
@@ -1220,10 +1222,11 @@ partials:
         ),
       );
 
+      const compiled = nextCompile(service);
       settings.bridge.runSync(
         settings.update({ "template.folder": "OtherTemplates" }),
       );
-      yield* TestClock.adjust(0);
+      yield* compiled;
 
       expect(
         service.bridge.runSync(service.render("note", { title: "Paper" })),
@@ -1266,17 +1269,18 @@ partials:
         );
         yield* TestClock.adjust(500);
 
+        const compiled = nextCompile(service);
         settings.bridge.runSync(
           settings.update({ "template.folder": "OtherTemplates" }),
         );
-        yield* TestClock.adjust(0);
+        yield* compiled;
 
         expect(
           service.bridge.runSync(service.render("note", { title: "A" })),
         ).toBe("other A");
 
         staleRead.resolve("stale <%= zt.title %>");
-        yield* TestClock.adjust(0);
+        expect(yield* service.waitUntilSettled(500)).toBe("settled");
 
         expect(
           service.bridge.runSync(service.render("note", { title: "B" })),
@@ -1319,17 +1323,18 @@ partials:
         );
         yield* TestClock.adjust(500);
 
+        const compiled = nextCompile(service);
         settings.bridge.runSync(
           settings.update({ "template.folder": "OtherTemplates" }),
         );
-        yield* TestClock.adjust(0);
+        yield* compiled;
 
         expect(
           service.bridge.runSync(service.render("note", { title: "A" })),
         ).toBe("other A");
 
         staleRead.reject(new Error("stale read failed"));
-        yield* TestClock.adjust(0);
+        expect(yield* service.waitUntilSettled(500)).toBe("settled");
 
         expect(
           service.bridge.runSync(service.render("note", { title: "B" })),
@@ -1359,10 +1364,11 @@ partials:
         service.bridge.runSync(service.render("custom", { title: "Paper" })),
       ).toBe("custom Paper");
 
+      const compiled = nextCompile(service);
       settings.bridge.runSync(
         settings.update({ "template.folder": "OtherTemplates" }),
       );
-      yield* TestClock.adjust(0);
+      yield* compiled;
 
       expect(() =>
         service.bridge.runSync(service.render("custom", { title: "Paper" })),
@@ -2647,6 +2653,11 @@ describe("frontmatter fields", () => {
             .map((field) => field.key),
         ).toEqual(["title", "related", "collections", "citekey"]);
 
+        const updated = applied(service, (current) =>
+          current["note.frontmatter-fields"].some(
+            ({ key }) => key === "custom",
+          ),
+        );
         settings.bridge.runSync(
           settings.update({
             "note.frontmatter-fields": [
@@ -2660,13 +2671,49 @@ describe("frontmatter fields", () => {
           }),
         );
 
-        yield* TestClock.adjust(0);
+        yield* updated;
         expect(
           service.bridge
             .runSync(service.frontmatterFields)
             .map((field) => field.key),
         ).toEqual(["custom"]);
       }),
+  );
+
+  it.effect("tells a settings change once it applies it", () =>
+    Effect.gen(function* () {
+      const context = yield* Effect.context<never>();
+      const { service, settings } = yield* Effect.promise(() =>
+        makeHarness(undefined, context),
+      );
+      const seen: string[][] = [];
+      const done = Deferred.makeUnsafe<void>();
+      const stop = subscribe(service.runtime, service.settingsApplied, () => {
+        seen.push(
+          service.bridge
+            .runSync(service.frontmatterFields)
+            .map((field) => field.key),
+        );
+        Deferred.doneUnsafe(done, Effect.void);
+      });
+
+      settings.bridge.runSync(
+        settings.update({
+          "note.frontmatter-fields": [
+            {
+              key: "custom",
+              expr: "zt.title",
+              merge: "replace",
+              language: "liquid",
+            },
+          ],
+        }),
+      );
+      yield* Deferred.await(done);
+      stop();
+
+      expect(seen).toEqual([["custom"]]);
+    }),
   );
 
   it.effect("keeps throwing across settings updates and gate flips", () =>
@@ -2694,6 +2741,10 @@ describe("frontmatter fields", () => {
         InertTemplateError,
       );
 
+      const updated = applied(
+        service,
+        (current) => current["note.frontmatter-fields"].length === 2,
+      );
       settings.bridge.runSync(
         settings.update({
           "note.frontmatter-fields": [
@@ -2716,7 +2767,7 @@ describe("frontmatter fields", () => {
         InertTemplateError,
       );
 
-      yield* TestClock.adjust(0);
+      yield* updated;
       yield* service.templateService.setJavascriptTemplatesEnabled(true);
       expect(
         service.bridge
@@ -3541,6 +3592,29 @@ describe("Template Document kinds", () => {
       }),
   );
 });
+
+function applied(
+  service: Harness["service"],
+  holds: (settings: Readonly<Settings>) => boolean,
+) {
+  const done = Deferred.makeUnsafe<void>();
+  const stop = subscribe(
+    service.runtime,
+    service.settingsApplied,
+    (settings) => {
+      if (holds(settings)) Deferred.doneUnsafe(done, Effect.void);
+    },
+  );
+  return Deferred.await(done).pipe(Effect.ensuring(Effect.sync(stop)));
+}
+
+function nextCompile(service: Harness["service"]) {
+  const compiled = Deferred.makeUnsafe<void>();
+  const stop = subscribe(service.runtime, service.compileEvents, () => {
+    Deferred.doneUnsafe(compiled, Effect.void);
+  });
+  return Deferred.await(compiled).pipe(Effect.ensuring(Effect.sync(stop)));
+}
 
 async function makeHarness(
   options?: {
