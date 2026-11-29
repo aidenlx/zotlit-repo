@@ -57,7 +57,6 @@ const layerNodeReplicaRoot = Layer.effect(
       poolDirectory: Effect.sync(() =>
         replicaFolder(userData(), app.appId),
       ).pipe(Effect.withSpan("ReplicaRoot.poolDirectory")),
-      removesReplicaFolder: true,
       removeStoredReplica: Effect.fn("ReplicaRoot.removeStoredReplica")(
         function* () {
           yield* removeVaultReplica({

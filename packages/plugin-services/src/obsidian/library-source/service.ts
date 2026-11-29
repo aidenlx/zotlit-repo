@@ -104,7 +104,6 @@ export class ReplicaRoot extends Context.Service<
       config: WebApiReadsConfig,
     ): Effect.Effect<WebStart, never, Scope.Scope>;
     readonly poolDirectory: Effect.Effect<string>;
-    readonly removesReplicaFolder: boolean;
     removeStoredReplica(
       poolDirectory: string,
     ): Effect.Effect<void, DbUnavailable | ReplicaFolderRefused>;
@@ -604,12 +603,10 @@ const makeLibrarySource = (
 
     const removeStored = Effect.gen(function* () {
       const now = running;
-      if (now) yield* now.stopReads;
-      const removed = now
-        ? yield* Effect.exit(asUnavailable(now.worker.RemoveReplica()))
-        : null;
-      if (removed && Exit.isSuccess(removed) && !ports.removesReplicaFolder)
-        return;
+      if (now) {
+        yield* now.stopReads;
+        yield* Effect.exit(asUnavailable(now.worker.RemoveReplica()));
+      }
       yield* stop;
       yield* ports.removeStoredReplica(yield* ports.poolDirectory);
     });

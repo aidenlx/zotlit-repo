@@ -190,7 +190,6 @@ const setup = Effect.fn("setup")(function* (
     readonly lifetime?: Scope.Scope;
     readonly others?: readonly StoredReplicaFolder[];
     readonly othersUnreadable?: DbUnavailable;
-    readonly folderRoot?: boolean;
     readonly startUnawaited?: boolean;
   } = {},
 ) {
@@ -491,7 +490,6 @@ const setup = Effect.fn("setup")(function* (
           others = others.filter((folder) => folder.id !== id);
           crossed();
         }),
-      removesReplicaFolder: options.folderRoot ?? false,
       removeStoredReplica: (directory) =>
         Effect.andThen(
           Effect.sync(() => {
@@ -780,39 +778,13 @@ it.effect(
 );
 
 it.effect(
-  "removes the replica with no sync, stops the Worker and forgets the key",
+  "removes the replica with no sync, stops the Worker, removes the folder of this vault so no replica file stays, and forgets the key",
   () =>
     Effect.gen(function* () {
       const built = yield* setup({
         source: "web-api",
         key: KEY,
         consented: 42,
-      });
-      const source = yield* serviceOf(built);
-      yield* source.removeData;
-      const worker = built.workers[0]!;
-      expect(worker.calls).toEqual(["Refresh", "RemoveReplica"]);
-      expect(worker.stopped).toBe(true);
-      expect(built.secrets.get(SECRET_NAME)).toBe(KEY);
-      expect(yield* source.keySecret).toBeNull();
-      expect(built.removed).toEqual([]);
-      expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBeNull();
-      expect(built.device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBeNull();
-      expect((yield* source.view).status).toEqual({ kind: "no-key" });
-      yield* TestClock.adjust("10 minutes");
-      expect(worker.calls).toEqual(["Refresh", "RemoveReplica"]);
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "removes the folder of this vault on the desktop root after the Worker removed its replica and stopped, so no replica file stays",
-  () =>
-    Effect.gen(function* () {
-      const built = yield* setup({
-        source: "web-api",
-        key: KEY,
-        consented: 42,
-        folderRoot: true,
       });
       const source = yield* serviceOf(built);
       yield* source.removeData;
@@ -821,7 +793,17 @@ it.effect(
       expect(worker.stopped).toBe(true);
       expect(built.removed).toEqual(["/zotlit/test-vault"]);
       expect(built.runningAtRemoval).toEqual([0]);
+      expect(built.secrets.get(SECRET_NAME)).toBe(KEY);
+      expect(yield* source.keySecret).toBeNull();
+      expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBeNull();
+      expect(built.device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBeNull();
       expect((yield* source.view).status).toEqual({ kind: "no-key" });
+      yield* TestClock.adjust("10 minutes");
+      expect(worker.calls).toEqual(["Refresh", "RemoveReplica"]);
+
+      yield* source.selectKeySecret(SECRET_NAME);
+      expect(built.workers).toHaveLength(2);
+      expect(built.workers[1]!.calls).toEqual(["Refresh"]);
     }).pipe(Effect.scoped),
 );
 
@@ -1116,7 +1098,6 @@ it.effect(
           focused: counted,
           secrets: { getSecret: () => KEY },
           reload: Effect.void,
-          removesReplicaFolder: false,
           removeStoredReplica: () => Effect.void,
           otherStoredReplicas: Effect.succeed({
             scope: "gone-vaults",
@@ -1331,6 +1312,7 @@ it.effect(
         `${CONSENTED_ACCOUNT_KEY}=null`,
         "RemoveReplica",
         "delete:42",
+        "removeStoredReplica",
         `${PENDING_REMOVAL_KEY}=null`,
       ]);
     }).pipe(Effect.scoped),
@@ -1902,7 +1884,6 @@ it.effect(
           focused: Stream.never,
           secrets: { getSecret: () => KEY },
           reload: Effect.void,
-          removesReplicaFolder: false,
           removeStoredReplica: () => Effect.void,
           otherStoredReplicas: Effect.succeed({
             scope: "gone-vaults",
