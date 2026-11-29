@@ -156,7 +156,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         return {
           shown: card!.checkVisibility(),
-          prompt: empty.querySelector("p")?.textContent ?? null,
+          prompt: empty.querySelector('[role="heading"]')?.textContent ?? null,
           stats: [
             ...stats.querySelectorAll<HTMLElement>("[data-library-card-stat]"),
           ].map((stat) => stat.getAttribute("data-library-card-stat")),
@@ -1099,7 +1099,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           return {
             shown: card!.checkVisibility(),
-            prompt: empty.querySelector("p")?.textContent ?? null,
+            prompt:
+              empty.querySelector('[role="heading"]')?.textContent ?? null,
             selected: el.querySelector("[data-query-item-row][data-selected]")
               ? "row"
               : null,

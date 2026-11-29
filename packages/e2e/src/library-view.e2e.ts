@@ -2836,7 +2836,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
               ?.getAttribute("data-query-item-row") ?? null,
           shown: !!card && !card.hidden && card.checkVisibility(),
-          prompt: empty?.querySelector("p")?.textContent ?? null,
+          prompt: empty?.querySelector('[role="heading"]')?.textContent ?? null,
           counts: counts?.textContent ?? null,
           banner: !!el.querySelector<HTMLElement>("[data-welcome-banner]"),
           pressed: action?.getAttribute("aria-pressed") ?? null,
@@ -2915,7 +2915,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
               ?.getAttribute("data-query-item-row") ?? null,
           shown: !!card && !card.hidden && card.checkVisibility(),
-          prompt: empty?.querySelector("p")?.textContent ?? null,
+          prompt: empty?.querySelector('[role="heading"]')?.textContent ?? null,
           counts: counts?.textContent ?? null,
           banner: !!el.querySelector<HTMLElement>("[data-welcome-banner]"),
           pressed: action?.getAttribute("aria-pressed") ?? null,
