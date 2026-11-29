@@ -1,14 +1,15 @@
 import type { EmbedContext, EmbedCreator } from "#/obsidian/private.ts";
-import type { App, TFile } from "obsidian";
+import type { TFile } from "obsidian";
 import { expect, it } from "vitest";
 
+import { registryApp } from "#/obsidian/__fixtures__/registry-app.ts";
 import { makeTakeover } from "#/obsidian/takeover.ts";
 
 function registries() {
   const typeByExtension: Record<string, string> = { pdf: "pdf" };
   const native = (() => ({ by: "obsidian" })) as unknown as EmbedCreator;
   const embedByExtension: Record<string, EmbedCreator> = { pdf: native };
-  const app = {
+  const app = registryApp({
     viewRegistry: {
       typeByExtension,
       registerExtensions: (extensions: string[], viewType: string) => {
@@ -28,12 +29,12 @@ function registries() {
         delete embedByExtension[extension];
       },
     },
-  } as unknown as App;
+  });
   const shown = (path: string) =>
     (
       embedByExtension.pdf?.(
         {} as EmbedContext,
-        { path } as TFile,
+        { path } satisfies Partial<TFile> as TFile,
         "",
       ) as unknown as { by: string } | null
     )?.by ?? null;
