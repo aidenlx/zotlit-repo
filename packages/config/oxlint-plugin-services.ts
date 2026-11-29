@@ -865,6 +865,77 @@ export const temporalInEffect: Rule = {
   },
 };
 
+const REAL_TIMERS = new Set(["setTimeout", "setInterval", "setImmediate"]);
+
+function calledName(callee: AstNode | undefined): unknown {
+  if (callee?.type === "Identifier") return callee.name;
+  return callee?.type === "MemberExpression" && !callee.computed
+    ? callee.property?.name
+    : undefined;
+}
+
+export const timerInEffect: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Wait through Effect's Clock, not a real timer, in Effect code.",
+    },
+    messages: {
+      timer:
+        "wait with `Effect.sleep`, repeat with a `Schedule`, or read `Clock` in Effect code, so a TestClock drives it; to wait for another task, await a `Deferred` that the task completes. `{{name}}` runs on real time",
+    },
+    schema: [],
+  },
+  create(context) {
+    let effectNative = false;
+    const effectNames = new Set<string>();
+    const scope = (node: AstNode) => {
+      let promised = false;
+      for (let child = node, parent = node.parent; parent;) {
+        if (
+          parent.type === "NewExpression" &&
+          parent.callee?.type === "Identifier" &&
+          parent.callee.name === "Promise"
+        )
+          promised = true;
+        if (
+          parent.type === "CallExpression" &&
+          parent.arguments?.includes(child)
+        ) {
+          const callee =
+            parent.callee?.type === "CallExpression"
+              ? parent.callee.callee
+              : parent.callee;
+          if (isMemberOf(callee, effectNames, () => true)) return { promised };
+        }
+        child = parent;
+        parent = parent.parent;
+      }
+      return undefined;
+    };
+    return {
+      Program(program) {
+        effectNative = isEffectCode(
+          (program as ModuleProgram).body ?? [],
+          context,
+        );
+      },
+      ImportDeclaration: collectEffectNames(effectNames),
+      CallExpression(node) {
+        if (!effectNative) return;
+        const name = calledName(node.callee);
+        if (typeof name !== "string") return;
+        const timer = REAL_TIMERS.has(name);
+        if (!timer && name !== "queueMicrotask") return;
+        const found = scope(node);
+        if (found && (timer || found.promised))
+          context.report({ node, messageId: "timer", data: { name } });
+      },
+    };
+  },
+};
+
 export const noPlainServiceAdapters: Rule = {
   meta: {
     type: "problem",
@@ -931,6 +1002,7 @@ export default {
     "scoped-runner": scopedRunner,
     "service-tag-id": serviceTagId,
     "temporal-in-effect": temporalInEffect,
+    "timer-in-effect": timerInEffect,
     "worker-rpc": workerRpc,
   },
 };

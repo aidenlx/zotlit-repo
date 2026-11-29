@@ -413,7 +413,10 @@ export function pluginCodeOverrides({
         "**/__mocks__/**",
         "**/*.bench.ts",
       ],
-      rules: { "zotlit-services/clock-time": "error" },
+      rules: {
+        "zotlit-services/clock-time": "error",
+        "zotlit-services/timer-in-effect": "error",
+      },
     },
     {
       files: ["src/**/*.{ts,tsx}"],

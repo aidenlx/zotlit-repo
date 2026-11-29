@@ -17,6 +17,7 @@ import {
   scopedRunner,
   serviceTagId,
   temporalInEffect,
+  timerInEffect,
   workerRpc,
 } from "../../../../packages/config/oxlint-plugin-services.ts";
 
@@ -494,6 +495,67 @@ tester.run("temporal-in-effect", temporalInEffect, {
       code: 'import { instantClock } from "@zotlit/plugin-kernel/worker/effect-clock.ts";\nconst spy = vi.spyOn(Temporal.Now, "instant");',
       filename: library,
       errors: [temporal],
+    },
+  ],
+});
+
+const timer = { messageId: "timer" };
+
+tester.run("timer-in-effect", timerInEffect, {
+  valid: [
+    { code: "const id = window.setTimeout(save, 250);", filename: library },
+    {
+      code: `${effectImport}class Hover { hold() { this.id = this.win.setInterval(tick, 50); } }`,
+      filename: library,
+    },
+    {
+      code: `${effectImport}const wait = Effect.gen(function* () { yield* Effect.sleep("1 second"); });`,
+      filename: library,
+    },
+    {
+      code: `${effectImport}const publish = Effect.gen(function* () { queueMicrotask(() => emit(file)); });`,
+      filename: library,
+    },
+    {
+      code: `${effectImport}const wait = Effect.gen(function* () { yield* Effect.sync(() => node.win.clearTimeout(id)); });`,
+      filename: library,
+    },
+  ],
+  invalid: [
+    {
+      code: `${effectImport}const wait = Effect.gen(function* () { node.win.setTimeout(done, 5); });`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const wait = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const wait = Effect.tryPromise(() => new Promise<void>((resolve) => { activeWindow.setTimeout(resolve, 5); }));`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const poll = Effect.sync(() => window.setInterval(sample, 4));`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const hop = Effect.fn("hop")(function* () { setImmediate(next); });`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const hop = Effect.promise(() => new Promise<void>((resolve) => queueMicrotask(resolve)));`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: 'import { Effect as E } from "effect";\nconst wait = E.gen(function* () { win.setTimeout(done, 5); });',
+      filename: library,
+      errors: [timer],
     },
   ],
 });

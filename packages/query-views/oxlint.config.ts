@@ -53,7 +53,10 @@ export default defineConfig({
     },
     {
       files: ["src/desktop/item-query/measure.ts"],
-      rules: { "zotlit-obsidian/no-global-timer": "off" },
+      rules: {
+        "zotlit-obsidian/no-global-timer": "off",
+        "zotlit-services/timer-in-effect": "off",
+      },
     },
     ...testBaselineOverrides("packages/query-views"),
   ],
