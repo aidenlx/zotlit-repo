@@ -43,6 +43,7 @@ export interface WalCheckpoint extends Disposable {
   status(): WalCheckpointStatus;
   writeNow(): Promise<ManualCheckpointOutcome>;
   onChange(listener: () => void): () => void;
+  settled(): Promise<void>;
 }
 
 export async function registerFreshness(send: Send): Promise<WalCheckpoint> {
@@ -137,9 +138,10 @@ export async function registerFreshness(send: Send): Promise<WalCheckpoint> {
     maxWaitTimer = undefined;
   };
 
+  let pipeline = Promise.resolve();
   const pipelineDebounced = debounce(() => {
     clearMaxWait();
-    void runPipeline();
+    pipeline = runPipeline();
   }, DEBOUNCE_MS);
 
   const cancel = () => {
@@ -200,6 +202,7 @@ export async function registerFreshness(send: Send): Promise<WalCheckpoint> {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    settled: () => pipeline,
     [Symbol.dispose]() {
       disposed = true;
       listeners.clear();

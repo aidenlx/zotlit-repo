@@ -57,12 +57,14 @@ let checkpointBusy: boolean;
 let checkpointGate: PromiseWithResolvers<void> | undefined;
 let prefStore: Map<string, boolean | string | number>;
 let sent: NotifyEventInput[];
+let delivered: PromiseWithResolvers<void>;
 
 const OBSERVER_ID = 42;
 
 function send(event: NotifyEventInput): Promise<void> {
   sent.push(event);
   statements.push(`send ${event.event}`);
+  delivered.resolve();
   return Promise.resolve();
 }
 
@@ -76,6 +78,7 @@ function stubZotero(journalMode: string | undefined): void {
   checkpointGate = undefined;
   prefStore = new Map();
   sent = [];
+  delivered = Promise.withResolvers<void>();
 
   (globalThis as { Zotero?: unknown }).Zotero = {
     debug() {},
@@ -228,7 +231,7 @@ describe("registerFreshness", () => {
       expect(sent).toHaveLength(0);
 
       checkpointGate.resolve();
-      await vi.advanceTimersByTimeAsync(0);
+      await delivered.promise;
       expect(sent).toEqual([{ event: "db/updated" }]);
     });
 
@@ -241,9 +244,29 @@ describe("registerFreshness", () => {
 
       handle[Symbol.dispose]();
       checkpointGate.resolve();
-      await vi.advanceTimersByTimeAsync(0);
+      await handle.settled();
 
       expect(sent).toHaveLength(0);
+    });
+
+    it("settles once the running pipeline has sent its signal", async () => {
+      using handle = await registerFreshness(send);
+      checkpointGate = Promise.withResolvers<void>();
+      emitNotifierEvent();
+      await vi.advanceTimersByTimeAsync(500);
+      const settled = handle.settled().then(() => [...sent]);
+
+      checkpointGate.resolve();
+
+      expect(await settled).toEqual([{ event: "db/updated" }]);
+    });
+
+    it("settles at once when no pipeline run has started", async () => {
+      using handle = await registerFreshness(send);
+
+      await handle.settled();
+
+      expect(checkpoints()).toHaveLength(0);
     });
 
     it("sends db/updated when the preference skips the checkpoint", async () => {
@@ -284,7 +307,7 @@ describe("registerFreshness", () => {
 
     expect(applicationBlur.callback).toBeDefined();
     applicationBlur.callback?.();
-    await vi.advanceTimersByTimeAsync(0);
+    await delivered.promise;
     expect(checkpoints()).toHaveLength(1);
     expect(sent).toEqual([{ event: "db/updated" }]);
     expect(
@@ -316,7 +339,7 @@ describe("registerFreshness", () => {
     emitNotifierEvent();
 
     applicationBlur.callback?.();
-    await vi.advanceTimersByTimeAsync(0);
+    await delivered.promise;
 
     expect(checkpoints()).toHaveLength(0);
     expect(sent).toEqual([{ event: "db/updated" }]);
