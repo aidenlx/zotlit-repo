@@ -9,6 +9,10 @@ The PDF reader engine and UI, with an Obsidian adapter. ZotLit Reader bundles th
 - `@zotlit/reader-api` owns the contract shared by separately bundled plugins. Change that contract there when an extension needs a new capability.
 - `@zotlit/pdfjs` owns the vendored engine and its provenance. Change the fork and vendor it there before regenerating this package's embedded assets.
 
+## Styles
+
+The reader core runs outside Obsidian too, so its chrome uses the `zpr:` prefix, not the plugin's `zt:`: `zpr:` utilities over `--zpr-*` tokens (each defaults to an Obsidian variable) under a `.zpr-root` preflight. Its icon buttons are bare `<button data-zpr-control>` elements that `src/core/styles/obsidian-reset.css` returns to the layered utilities with `all: revert-layer`. `build/build-css.ts`, run by the `@zotlit/pdf-reader#generate` task, compiles the stylesheet to `src/generated/styles.css`, which the package exports as `@zotlit/pdf-reader/styles.css`.
+
 ## Generated files and checks
 
 `src/generated/` comes from the scripts in `build/`: embedded assets, strings, pdf.js build data and CSS. Edit their inputs. `turbo.json` wires generation before tests and typechecks; use the root scoped commands so those dependencies run.

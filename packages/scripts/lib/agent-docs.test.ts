@@ -16,7 +16,7 @@ describe("isAgentDoc", () => {
     "apps/obsidian/policies/services.md",
     "docs/adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md",
     "docs/agents/issue-tracker.md",
-    ".agents/skills/obsidian-services/SKILL.md",
+    ".agents/skills/obsidian-actions/SKILL.md",
     ".claude/skills/codex/SKILL.md",
   ])("counts %s", (path) => {
     expect(isAgentDoc(path)).toBe(true);

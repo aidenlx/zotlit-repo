@@ -66,7 +66,7 @@ Spend complexity on failures that happen. Before you add a guard, retry, lock or
 
 ## User-facing content
 
-Write UI messages in `messages/{locale}.json`. Use `/i18n-ui-text` for wording and `/inlang-i18n` for the message format and generated language facades. Companion messages compile to Fluent. Public docs live in `apps/docs/content/` and the Workbench CLI guide in `packages/template-workbench/src/desktop/cli/guide.ts`. For brand assets, follow [the brand specification](docs/brand.md).
+Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, the message format and generated language facades. Companion messages compile to Fluent. Public docs live in `apps/docs/content/` and the Workbench CLI guide in `packages/template-workbench/src/desktop/cli/guide.ts`. For brand assets, follow [the brand specification](docs/brand.md).
 
 ## Working files
 
@@ -86,9 +86,11 @@ Keep instructions in `AGENTS.md` and preserve the matching `CLAUDE.md` import fo
 
 For issue triage, use the [repository labels](docs/agents/triage-labels.md). For changes to domain terminology or glossary ownership, use the [domain guide](docs/agents/domain.md).
 
+A skill holds the method (steps, judgement, the traps of a tool or host API, completion criteria); a fact about this codebase's structure, such as a source path, a symbol or a directory layout, goes in the guide or policy of the package that owns it, and the skill names that owner.
+
 ## Effect
 
-Use `/obsidian-services` when creating or wiring a service. Build it as a `Context.Service` with a scoped `Layer` in the plugin’s Layer graph. Resolve the installed Effect v4 package from the workspace being changed. Read its `AGENTS.md` and relevant `ai-docs/src/` topic, then check signatures in `dist/**/*.d.ts`.
+When creating or wiring a service, read the [plugin shell guide](packages/plugin-shell/AGENTS.md) and the [services policy](apps/obsidian/policies/services.md). Build it as a `Context.Service` with a scoped `Layer` in the plugin’s Layer graph. Resolve the installed Effect v4 package from the workspace being changed. Read its `AGENTS.md` and relevant `ai-docs/src/` topic, then check signatures in `dist/**/*.d.ts`.
 
 <!-- BEGIN:turborepo-agent-rules -->
 

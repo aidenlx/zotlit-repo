@@ -5,7 +5,7 @@ description: Make a screenshot or illustration for the docs site, changelog, or 
 
 # Docs screenshot
 
-A docs image is a **composition**: one or more captures, each a layer framed as a macOS window or a callout, over a wallpaper. It matches the CleanShot X style of the images under `apps/docs/public/img/`.
+A docs image is a **composition**: one or more captures, each a layer framed as a macOS window or a callout, over a wallpaper. It matches the CleanShot X style of the docs site's existing images.
 
 ## Steps
 
@@ -14,7 +14,7 @@ A docs image is a **composition**: one or more captures, each a layer framed as 
 2. **Stage the scene** on real data that the apps made. Open the demo Vault Case — `pnpm fixture open --vault-case demo --local-api` — and wrap the rest of the walk in `pnpm desktop-slot run --exclusive -- …`, an Exclusive Hold, so no other run's window moves during the capture; exit 75 means blocked by the holders it names, and a notice with exit 76 means another run waited, so capture again after it. Read [`docs/fixture.md`](../../../docs/fixture.md) for what it holds. When the shot needs data the Fixture lacks, create it in Zotero with Zotero's own tools, then add the resulting rows to the Fixture Spec, so the next rebuild reproduces the scene. Drive the apps with `/obsidian-debug` and `/zotero-rdp-debug`. Done when every element in the planned shot is on screen with realistic content — no test titles, no placeholder text.
 
 3. **Capture each layer** as a PNG in `.scratch/`:
-   - Obsidian: `obsidian-cli.ts vault=<id> dev:screenshot path=<abs>` gives the window content at 2×, without a frame. Frame it with the default layer options.
+   - Obsidian: `obsidian-cli.ts vault=<id> dev:screenshot path=<abs>` (the CLI wrapper of `/obsidian-debug`) gives the window content at 2×, without a frame. Frame it with the default layer options.
    - A capture that already has its own window frame: set `lights`, `border`, and `shadow` to `false`.
    - `screencapture` returns a black image when the terminal lacks Screen Recording permission. Use the app's own capture, or ask the user to grant the permission.
 
@@ -28,7 +28,7 @@ A docs image is a **composition**: one or more captures, each a layer framed as 
 
    A single capture becomes one centred window. For any other arrangement, write a layout file in `.scratch/` — layers with position, scale, crop, and chrome options. `compose.mjs --help` prints the layout shape.
 
-5. **Place** the `.webp` under `apps/docs/public/img/<collection>/`, and reference it with a root-relative `/img/...` path and alt text that says what the reader sees. The rules for images are in [`apps/docs/AGENTS.md`](../../../apps/docs/AGENTS.md) → Images.
+5. **Place** the `.webp` and reference it as the **Images** rules in [the docs site guide](../../../apps/docs/AGENTS.md) → Content and writing docs say, with alt text that says what the reader sees.
 
 6. **Verify.** Look at the final image at full size, then run `pnpm exec turbo run build --filter=@zotlit/docs`. Done when the image shows the planned message and the build passes.
 

@@ -54,7 +54,7 @@ Run it in the background; the harness notifies on exit. To watch the run and ste
 
 ### Continue a run
 
-`resume` continues a kept session with its context: a review round, a changed spec, a handoff after a stop. Verified on `codex-cli 0.163.0`; check `codex exec resume --help` when the version moves.
+`resume` continues a kept session with its context: a fix batch, a changed spec, a handoff after a stop. Verified on `codex-cli 0.163.0`; check `codex exec resume --help` when the version moves.
 
 ```bash
 codex exec -m <model> -c model_reasoning_effort='"high"' --approve-for-me \
@@ -105,7 +105,7 @@ codex exec -C <worktree> review -m <model> -c model_reasoning_effort='"xhigh"' -
 
 - **Worktree:** `-C` is an option of `codex exec`, so it goes before `review`. Placed after `review`, it fails with a usage error.
 - **Scope:** a prompt and a scope flag (`--base`, `--uncommitted`, `--commit`) are mutually exclusive. A briefed review names its scope inside the brief: "Review the diff from `git diff <fixed-point>...HEAD`, commits: `<list>`." On a branch that merged its base, list the commits from `git log --no-merges --first-parent <fixed-point>..HEAD`, so the review stays on the branch's own work.
-- **Reach:** the brief asks each finding to state how a user reaches it. Codex reports many defects that need an injected fault or two failures at once; the lead weighs each finding by reach, impact and cost before a fix round.
+- **Reach:** the brief asks each finding to state how a user reaches it. Codex reports many defects that need an injected fault or two failures at once; the lead gives such a finding its outcome (`code-review` step 5) and fixes the `Important` findings in one batch.
 - **Report only:** the brief ends with "Report findings only. Change no files."
 - **Approvals:** `review` has no `--approve-for-me`. It takes approvals from `~/.codex/config.toml`: `approvals_reviewer = "auto_review"`, `approval_policy = "on-request"` and `sandbox_mode = "workspace-write"`. Pass them as `-c` overrides on a machine whose config differs.
 - **Usage errors:** a misplaced or unknown flag exits `2` and writes no report. The log holds the usage message.

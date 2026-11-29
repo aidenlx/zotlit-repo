@@ -101,7 +101,7 @@ export const noLegacyService: Rule = {
     },
     messages: {
       legacy:
-        "Build a new service as a Context.Service tag with a scoped Layer in pluginLayer (/obsidian-services → Effect services).",
+        "Build a new service as a Context.Service tag with a scoped Layer in a feature's serviceGroup (policies/services.md → Effect services only).",
     },
     schema: [],
   },

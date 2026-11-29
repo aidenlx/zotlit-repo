@@ -229,7 +229,7 @@ accent state utilities override the resting look cleanly. When more than one sur
 renders the same chip (or the states get complex — resting / selected / disabled,
 density, truncation), centralize the variants in one `cva` recipe from `class-variance-authority`, rather than
 duplicating the token string per call site. `cva` joins class strings; merge a caller's extra
-classes with `cn` from `@zotlit/obsidian-kit/utils.ts`:
+classes with the kit's `cn`:
 
 ```ts
 import { cva } from "class-variance-authority";

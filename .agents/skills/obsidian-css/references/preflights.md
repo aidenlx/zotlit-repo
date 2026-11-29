@@ -13,6 +13,12 @@ Obsidian applies comprehensive styles to bare HTML elements via its global style
 - `<input type="radio">`: same as checkbox but circular, dot indicator on `:checked`.
 - `.checkbox-container` (Toggle): CSS-driven slide toggle with thumb animation, `--toggle-*` variables, small/large sizes. Modifier classes: `is-enabled`, `is-disabled`, `mod-small`.
 
+## The scoped preflight (`.zt-root`)
+
+The kit's theme stylesheet ([the Obsidian kit guide](../../../../packages/obsidian-kit/AGENTS.md) → Styles) applies Tailwind's preflight scoped to plugin UI roots, never globally. It declares the layer order `theme, base, components, utilities` (utilities outrank base), imports Tailwind's theme and utilities with `prefix(zt)`, and imports `tailwindcss/preflight.css` inside `.zt-root` in `@layer base`, which Tailwind inlines and scopes at build. Inside `.zt-root`, an element with `zt-native-markdown` and its descendants take `all: revert-layer`, so preflight leaves rendered Markdown there to Obsidian's styles.
+
+It is safe because preflight sits in `@layer base`: `zt:` utilities (`@layer utilities`) outrank it, and Obsidian's unlayered stylesheet outranks every layer. So preflight only clears browser UA defaults — `<blockquote>`'s `margin: 1em 40px`, `<p>`'s `margin: 1em 0`, the 40px list indent. Markdown rendered by `MarkdownRenderer` inside `.zt-root` still looks right for the same reason — `.markdown-rendered` rules are unlayered and win.
+
 ## Obsidian's unlayered bare-element rules
 
 These are what the `.zt-root` scoped preflight leaves standing: unlayered beats `@layer base`, so each rule below survives inside a plugin root. Neutralize the ones you don't want with a utility, an inline style, or a plain `<div>`.

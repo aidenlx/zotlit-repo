@@ -33,7 +33,7 @@ Referencing a group that doesn't exist is a **type error**, not a runtime `undef
 
 ## When to reach for it
 
-Default to `regex(...)` for any new regex. It's a zero-runtime type-inference wrapper. The payoff shows up whenever match results are consumed: typed named captures eliminate manual `RegExpExecArray` indexing and the cast soup that comes with it.
+Use `regex(...)` for a pattern whose capture groups code reads, and a plain regex literal for every other pattern (`policies/regex.md`). It's a zero-runtime type-inference wrapper. The payoff shows up whenever match results are consumed: typed named captures eliminate manual `RegExpExecArray` indexing and the cast soup that comes with it.
 
 ## House rules
 
@@ -48,7 +48,7 @@ const ANNOT_KEY = regex(
 // names: { itemKey: string; groupID: string | undefined }
 ```
 
-The parser handles template literals with interpolated source fragments — see `packages/plugin-services/src/obsidian/note-index/parse.ts` for a real example.
+The parser handles template literals with interpolated source fragments; `rg 'regex\('` finds existing calls to copy.
 
 Reach for `regex.as<Pattern, { captures: [...] } | { names: {...} }>("…")` **only** when inference genuinely fails or the type errors out with `Type is excessively deep…`. Don't pre-emptively annotate; let inference do the work.
 
@@ -85,4 +85,4 @@ When building a pattern from runtime text (a user-supplied filename, a delimiter
 
 For the full `regex()` / `regex.as` surface, FAQs (including the `[a-Z]` precision tradeoff and the `Type is excessively deep…` workaround), and supported features, read the library README:
 
-- `node_modules/arkregex/README.md` — present in any workspace that depends on `arkregex` (e.g. `apps/obsidian`). It's short; just open it when you need API details rather than guessing from memory.
+- `node_modules/arkregex/README.md` — present in any workspace that depends on `arkregex`. It's short; just open it when you need API details rather than guessing from memory.
