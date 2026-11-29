@@ -47,6 +47,10 @@ tester.run("effect-native-resources", effectNativeResources, {
       errors: [{ messageId: "using" }],
     },
     {
+      code: 'import { Effect as E } from "effect";\nE.gen(function* () { using sub = registerEvent(ref); })',
+      errors: [{ messageId: "using" }],
+    },
+    {
       code: "Effect.fnUntraced(function* () { const stack = new AsyncDisposableStack(); })",
       errors: [{ messageId: "stack" }],
     },

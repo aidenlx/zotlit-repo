@@ -10,27 +10,30 @@ import {
 
 const EFFECT_GENERATOR_CALLEES = new Set(["gen", "fn", "fnUntraced"]);
 
-const EFFECT = new Set(["Effect"]);
 const DATE = new Set(["Date"]);
 const PERFORMANCE = new Set(["performance"]);
 
 function isEffectMember(
   node: AstNode | undefined,
+  effect: ReadonlySet<string>,
   names: ReadonlySet<string>,
 ): boolean {
-  return isMemberOf(node, EFFECT, (name) => names.has(name));
+  return isMemberOf(node, effect, (name) => names.has(name));
 }
 
-function isEffectGenerator(node: AstNode): boolean {
+function isEffectGenerator(
+  node: AstNode,
+  effect: ReadonlySet<string>,
+): boolean {
   if (node.type !== "FunctionExpression" || !node.generator) return false;
   const call = node.parent;
   if (call?.type !== "CallExpression" || !call.arguments?.includes(node))
     return false;
   const { callee } = call;
   return (
-    isEffectMember(callee, EFFECT_GENERATOR_CALLEES) ||
+    isEffectMember(callee, effect, EFFECT_GENERATOR_CALLEES) ||
     (callee?.type === "CallExpression" &&
-      isEffectMember(callee.callee, EFFECT_GENERATOR_CALLEES))
+      isEffectMember(callee.callee, effect, EFFECT_GENERATOR_CALLEES))
   );
 }
 
@@ -62,12 +65,14 @@ export const effectNativeResources: Rule = {
     schema: [],
   },
   create(context) {
+    const effect = new Set(["Effect"]);
     const functions: boolean[] = [];
     const inEffect = () => functions.at(-1) === true;
     const enter = (node: unknown) =>
-      functions.push(isEffectGenerator(node as AstNode));
+      functions.push(isEffectGenerator(node as AstNode, effect));
     const exit = () => functions.pop();
     return {
+      ImportDeclaration: collectEffectNames(effect, context.filename),
       FunctionDeclaration: enter,
       "FunctionDeclaration:exit": exit,
       FunctionExpression: enter,
@@ -487,12 +492,14 @@ export const layerStreamConsumer: Rule = {
     schema: [],
   },
   create(context) {
+    const effect = new Set(["Effect"]);
     const inLayerBody = (node: AstNode) => {
       for (let at = node.parent; at; at = at.parent)
-        if (FUNCTION_TYPES.has(at.type)) return isEffectGenerator(at);
+        if (FUNCTION_TYPES.has(at.type)) return isEffectGenerator(at, effect);
       return false;
     };
     return {
+      ImportDeclaration: collectEffectNames(effect, context.filename),
       CallExpression(node) {
         if (
           node.callee.type === "Identifier" &&
