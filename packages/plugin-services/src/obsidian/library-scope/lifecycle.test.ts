@@ -125,10 +125,8 @@ it.effect(
         }),
       );
       const f = yield* libraryScopeFixture(platformSettings, client);
-      yield* Effect.promise(() =>
-        expect
-          .poll(() => f.bridge.runSync(f.reads.current).state)
-          .toBe("ready"),
+      yield* Stream.runHead(
+        f.reads.changes.pipe(Stream.filter((reads) => reads.state === "ready")),
       );
       expect(f.bridge.runSync(f.service.current)?.available).toHaveLength(1);
       yield* PubSub.publish(events, {
