@@ -19,13 +19,12 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { CitationPresentationModalOptions } from "./modal.ts";
 import { openCitationPresentationModal } from "./modal.ts";
 
-import { nodeFileSystem } from "#__fixtures__/pandoc/file-effects.ts";
+import "#__fixtures__/dom-parser.ts";
+import { installedStylesFileSystem } from "#__fixtures__/pandoc/installed-styles.ts";
 
-const zotero = vi.hoisted(() => ({ styles: [] as InstalledCslStyle[] }));
-
-vi.mock("#desktop/pandoc/installed-styles.ts", () => ({
-  listInstalledStylesOrNone: () => Effect.succeed(zotero.styles),
-}));
+const DATA_DIR = "/zotero";
+const zotero = { styles: [] as InstalledCslStyle[] };
+const fileSystem = installedStylesFileSystem(DATA_DIR, () => zotero.styles);
 
 const APA = { id: "http://www.zotero.org/styles/apa", title: "APA 7th" };
 const IEEE = { id: "http://www.zotero.org/styles/ieee", title: "IEEE" };
@@ -36,9 +35,9 @@ async function openDialog(options: Partial<CitationPresentationModalOptions>) {
     openCitationPresentationModal(
       stubService<App>("App", {}),
       {
-        fileSystem: nodeFileSystem,
+        fileSystem,
         bridge: { runPromiseExit: Effect.runPromiseExit },
-        dataDir: "/zotero",
+        dataDir: DATA_DIR,
         vaultStyleId: null,
         vaultLocale: "",
         declared: { styleId: null, language: "" },

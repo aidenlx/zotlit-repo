@@ -31,17 +31,6 @@ import { ambiguousCandidates } from "#__fixtures__/citation-index/ambiguous-cand
 import { citationPopoverFixture } from "#__fixtures__/citation-popover.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 
-vi.mock(
-  "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx",
-  async () => {
-    const { createElement } = await import("react");
-    return {
-      IconButton: ({ icon, ...props }: { icon: string }) =>
-        createElement("button", { ...props, "data-icon": icon }),
-    };
-  },
-);
-
 const actions: CitationPopoverActions = {
   onOpenNote: vi.fn(),
   onOpenInZotero: vi.fn(),
@@ -113,9 +102,15 @@ const blocksOf = (container: HTMLElement): HTMLElement[] => [
   ...container.querySelectorAll<HTMLElement>("[data-citation-popover-block]"),
 ];
 
-const iconsOf = (block: HTMLElement): (string | null)[] =>
-  [...block.querySelectorAll("button")].map((button) =>
-    button.getAttribute("data-icon"),
+const ENTRY_ACTIONS = [
+  m.references_open_note(),
+  m.references_open_in_zotero(),
+  m.library_view_show_in_library(),
+];
+
+const actionsOf = (block: HTMLElement): (string | null)[] =>
+  [...block.querySelectorAll('[role="button"]')].map((action) =>
+    action.getAttribute("aria-label"),
   );
 
 describe("CitationPopoverContent", () => {
@@ -184,11 +179,7 @@ describe("CitationPopoverContent", () => {
   it("offers the note, Zotero and Library actions on every resolved work", async () => {
     const container = await render([entry("doe2024")]);
 
-    expect(iconsOf(blocksOf(container)[0]!)).toEqual([
-      "file-text",
-      "external-link",
-      "library",
-    ]);
+    expect(actionsOf(blocksOf(container)[0]!)).toEqual(ENTRY_ACTIONS);
   });
 
   it("offers the Attachment control for an Item with an Attachment", async () => {
@@ -198,7 +189,9 @@ describe("CitationPopoverContent", () => {
       }),
     ]);
 
-    expect(iconsOf(blocksOf(container)[0]!)).toContain("paperclip");
+    expect(actionsOf(blocksOf(container)[0]!)).toContain(
+      m.references_open_attachment(),
+    );
   });
 
   it("offers the Attachment control when an Item's Attachments are unreadable", async () => {
@@ -208,7 +201,7 @@ describe("CitationPopoverContent", () => {
 
     expect(
       container.querySelector(
-        `button[aria-label="${m.references_open_attachment()}"]`,
+        `[role="button"][aria-label="${m.references_open_attachment()}"]`,
       ),
     ).not.toBeNull();
   });
@@ -271,8 +264,8 @@ describe("CitationPopoverContent", () => {
         }),
       );
       const attachment = () =>
-        document.querySelector<HTMLButtonElement>(
-          `button[aria-label="${m.references_open_attachment()}"]`,
+        document.querySelector<HTMLElement>(
+          `[role="button"][aria-label="${m.references_open_attachment()}"]`,
         );
       await vi.waitFor(() => expect(attachment()).not.toBeNull());
       const shown = hoverParent.hoverPopover;
@@ -299,11 +292,7 @@ describe("CitationPopoverContent", () => {
       }),
     ]);
 
-    expect(
-      [...blocksOf(container)[0]!.querySelectorAll("button")].map((button) =>
-        button.getAttribute("aria-label"),
-      ),
-    ).toEqual([
+    expect(actionsOf(blocksOf(container)[0]!)).toEqual([
       m.references_open_note(),
       m.references_open_in_zotero(),
       m.library_view_show_in_library(),
@@ -316,7 +305,11 @@ describe("CitationPopoverContent", () => {
       attachments: [{ key: "ATT1", groupID: null, label: "paper.pdf" }],
     });
     const container = await render([block]);
-    const buttons = [...blocksOf(container)[0]!.querySelectorAll("button")];
+    const buttons = [
+      ...blocksOf(container)[0]!.querySelectorAll<HTMLElement>(
+        '[role="button"]',
+      ),
+    ];
 
     for (const button of buttons) {
       await act(() => {
@@ -345,7 +338,7 @@ describe("CitationPopoverContent", () => {
     expect(unresolved!.textContent).toBe(
       m.references_citekey_unresolved({ citekey: "typo2024" }),
     );
-    expect(iconsOf(unresolved!)).toEqual([]);
+    expect(actionsOf(unresolved!)).toEqual([]);
   });
 
   it("reads an unresolved citekey as a lookup in progress while resolution is pending", async () => {
@@ -359,7 +352,7 @@ describe("CitationPopoverContent", () => {
     expect(block!.textContent).toBe(
       m.references_citekey_pending({ citekey: "doe2024" }),
     );
-    expect(iconsOf(block!)).toEqual([]);
+    expect(actionsOf(block!)).toEqual([]);
   });
 
   it("explains an ambiguous citekey by the candidates it names", async () => {
@@ -373,7 +366,7 @@ describe("CitationPopoverContent", () => {
     expect(block!.textContent).toContain("DOE2024A");
     expect(block!.textContent).toContain("Shared group");
     expect(block!.textContent).toContain("DOE2024B");
-    expect(iconsOf(block!)).toEqual([]);
+    expect(actionsOf(block!)).toEqual([]);
   });
 
   it("opens for a citation none of whose keys reaches an Item", async () => {
@@ -383,7 +376,9 @@ describe("CitationPopoverContent", () => {
     ]);
 
     expect(blocksOf(container)).toHaveLength(2);
-    expect(container.querySelectorAll("button")).toHaveLength(0);
+    expect(container.querySelectorAll('button, [role="button"]')).toHaveLength(
+      0,
+    );
   });
 });
 
@@ -434,10 +429,7 @@ describe("CitationPopoverContent under a note-class style", () => {
     expect(
       rows.map((row) => row.getAttribute("data-citation-popover-block")),
     ).toEqual(["smith2025", "doe2024"]);
-    expect(rows.map(iconsOf)).toEqual([
-      ["file-text", "external-link", "library"],
-      ["file-text", "external-link", "library"],
-    ]);
+    expect(rows.map(actionsOf)).toEqual([ENTRY_ACTIONS, ENTRY_ACTIONS]);
   });
 
   it("labels each row with the Entry Serial its inline run showed", async () => {
@@ -468,15 +460,11 @@ describe("CitationPopoverContent under a note-class style", () => {
     );
 
     const [resolved, unresolved] = blocksOf(container);
-    expect(iconsOf(resolved!)).toEqual([
-      "file-text",
-      "external-link",
-      "library",
-    ]);
+    expect(actionsOf(resolved!)).toEqual(ENTRY_ACTIONS);
     expect(unresolved!.textContent).toContain(
       m.references_citekey_unresolved({ citekey: "typo2024" }),
     );
-    expect(iconsOf(unresolved!)).toEqual([]);
+    expect(actionsOf(unresolved!)).toEqual([]);
     expect(serialsOf(container)).toEqual(["1", "⚠"]);
   });
 

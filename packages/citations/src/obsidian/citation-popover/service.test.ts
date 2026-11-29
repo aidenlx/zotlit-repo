@@ -1,15 +1,12 @@
 import type { CitationPopoverFixtureDeps } from "#__fixtures__/citation-popover.ts";
-import type { CitationPopoverContentProps } from "#desktop/citation-popover/content.tsx";
 import type { DocumentCitations } from "#obsidian/citation-text/service.ts";
 import type { BibliographyRenderResult } from "#obsidian/pandoc/render-cache.ts";
 import type { Layer } from "effect";
 import { Effect } from "effect";
 // @vitest-environment happy-dom
 import { Logger, References, Stream } from "effect";
+import type { HoverParent } from "obsidian";
 import { TFile } from "obsidian";
-import { act } from "preact/test-utils";
-import type { ReactElement, ReactNode } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
@@ -43,37 +40,28 @@ import { createCitationIndexHarness } from "#__fixtures__/citation-index/test-ha
 import { citationPopoverFixture } from "#__fixtures__/citation-popover.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 
-const popovers = vi.hoisted(
-  () =>
-    [] as {
-      render: ReturnType<typeof vi.fn>;
-      hide: ReturnType<typeof vi.fn>;
-    }[],
-);
+beforeEach(() => {
+  vi.useFakeTimers();
+});
 
-const draw = vi.hoisted(() => ({ fails: null as Error | null }));
+afterEach(() => {
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
 
-vi.mock("./popover.ts", () => ({
-  CitationHoverPopover: class {
-    readonly render = vi.fn((content: unknown) => {
-      if (draw.fails && content !== null) throw draw.fails;
-      return true;
-    });
-    readonly retarget = vi.fn();
-    readonly #cleanup: (() => void)[] = [];
-    readonly hide = vi.fn(() => {
-      for (const cleanup of this.#cleanup.splice(0).reverse()) cleanup();
-    });
+async function cardOf(hoverParent: HoverParent): Promise<HTMLElement> {
+  vi.advanceTimersByTime(300);
+  return vi.waitFor(() => {
+    expect(hoverParent.hoverPopover).not.toBeNull();
+    return hoverParent.hoverPopover!.hoverEl;
+  });
+}
 
-    constructor() {
-      popovers.push(this);
-    }
-
-    register(cleanup: () => void): void {
-      this.#cleanup.push(cleanup);
-    }
-  },
-}));
+async function drawnCardOf(hoverParent: HoverParent): Promise<HTMLElement> {
+  const card = await cardOf(hoverParent);
+  await vi.waitFor(() => expect(card.textContent).not.toBe(""));
+  return card;
+}
 
 const opened: AsyncDisposable[] = [];
 afterEach(async () => {
@@ -206,13 +194,14 @@ function harness(
     },
   });
   const { service, runtime } = popover;
-  const show = () =>
+  const show = (): HoverParent => {
+    const hoverParent: HoverParent = { hoverPopover: null };
     runtime.runSync(
       service.show({
         event: new MouseEvent("mouseover"),
-        hoverParent: { hoverPopover: null },
+        hoverParent,
         sourcePath: NOTE.path,
-        targetEl: document.createElement("span"),
+        targetEl: document.body.createSpan(),
         works: [{ citekey: "ghost" }],
         shown: {
           citation: {
@@ -224,20 +213,25 @@ function harness(
         open: vi.fn(),
       }),
     );
+    return hoverParent;
+  };
   const showWork = (
     work: WorkHoverRequest["work"],
     lead: (part: PopoverPart) => void,
-  ) =>
-    void runtime.runPromise(
+  ): { hoverParent: HoverParent; read: Promise<void> } => {
+    const hoverParent: HoverParent = { hoverPopover: null };
+    const read = runtime.runPromise(
       service.showWork({
         event: new MouseEvent("mouseover"),
-        hoverParent: { hoverPopover: null },
-        targetEl: document.createElement("span"),
+        hoverParent,
+        targetEl: document.body.createSpan(),
         work,
         open: vi.fn(),
         lead,
       }),
     );
+    return { hoverParent, read };
+  };
   return {
     citationText,
     readLookup,
@@ -251,71 +245,65 @@ function harness(
   };
 }
 
-beforeEach(() => {
-  popovers.length = 0;
-  draw.fails = null;
-});
-
 describe("Citation Popover citation text", () => {
   it("fills a newly typed hovered key from the same answer as document membership", async () => {
     await using run = harness(() => Promise.resolve(null));
 
-    run.show();
+    const card = await drawnCardOf(run.show());
 
-    await vi.waitFor(() => expect(popovers[0]!.render).toHaveBeenCalledOnce());
     expect(run.citationText.read).toHaveBeenCalledOnce();
     expect(run.readLookup).toHaveBeenCalledWith({ citekeys: ["ghost"] });
-    const content = popovers[0]!.render.mock
-      .calls[0]![0] as ReactElement<CitationPopoverContentProps>;
-    expect(content.props.note).toBeUndefined();
+    expect(
+      card.querySelector('[data-citation-popover-block="ghost"]')!.textContent,
+    ).toBe(m.references_citekey_unresolved({ citekey: "ghost" }));
+    expect(card.querySelector("[data-citation-popover-note]")).toBeNull();
   });
 
   it("draws the text the read settled on rather than what stood at the hover", async () => {
     const settled = Promise.withResolvers<DocumentCitations | null>();
     await using run = harness(() => settled.promise);
-    run.show();
+    const card = await cardOf(run.show());
     await vi.waitFor(() =>
       expect(run.citationText.read).toHaveBeenCalledOnce(),
     );
-    expect(popovers[0]!.render).not.toHaveBeenCalled();
+    expect(card.textContent).toBe("");
 
     settled.resolve(noteText("settled note"));
 
-    await vi.waitFor(() => expect(popovers[0]!.render).toHaveBeenCalledOnce());
-    const content = popovers[0]!.render.mock
-      .calls[0]![0] as ReactElement<CitationPopoverContentProps>;
-    expect(content.props.note).toEqual([{ t: "Str", c: "settled note" }]);
+    await vi.waitFor(() =>
+      expect(
+        card.querySelector("[data-citation-popover-note]")?.firstElementChild
+          ?.textContent,
+      ).toBe("settled note"),
+    );
   });
 });
 
 describe("Citation Popover lead", () => {
-  function lastDrawn(): [ReactNode, ReactNode] {
-    const drawn = popovers[0]!.render.mock.calls.at(-1)![0] as ReactElement<{
-      children: [ReactNode, ReactNode];
-    }>;
-    return drawn.props.children;
-  }
-
   it("draws the lead above what the read found, and draws it again in place", async () => {
     await using run = harness(() => Promise.resolve(null));
     let part: PopoverPart | undefined;
-    run.showWork({ kind: "item", indexedKey: "ABCD2345" }, (given) => {
-      part = given;
-      given.draw("The annotation");
-    });
-
-    await vi.waitFor(() =>
-      expect(popovers[0]!.render).toHaveBeenCalledTimes(2),
+    const hover = run.showWork(
+      { kind: "item", indexedKey: "ABCD2345" },
+      (given) => {
+        part = given;
+        given.draw("The annotation");
+      },
     );
-    const [lead, entries] = lastDrawn();
-    expect(lead).toBe("The annotation");
-    expect(
-      (entries as ReactElement<CitationPopoverContentProps>).props.unavailable,
-    ).toBe("item");
+
+    await hover.read;
+    const card = await cardOf(hover.hoverParent);
+    const entries = card.querySelector('[role="status"]');
+    expect(entries?.textContent).toBe(m.citation_popover_item_unavailable());
+    expect(card.textContent).toBe(
+      `The annotation${m.citation_popover_item_unavailable()}`,
+    );
 
     part!.draw("The edited annotation");
-    expect(lastDrawn()[0]).toBe("The edited annotation");
-    expect(lastDrawn()[1]).toBe(entries);
+    expect(card.textContent).toBe(
+      `The edited annotation${m.citation_popover_item_unavailable()}`,
+    );
+    expect(card.querySelector('[role="status"]')).toBe(entries);
   });
 
   it.each([
@@ -326,15 +314,15 @@ describe("Citation Popover lead", () => {
     ],
   ])("keeps the lead alone where %s", async (_case, parent) => {
     await using run = harness(() => Promise.resolve(null), { parent });
-    run.showWork({ kind: "annotation", annotationKey: "ABCD2345" }, (part) =>
-      part.draw("The annotation"),
+    const hover = run.showWork(
+      { kind: "annotation", annotationKey: "ABCD2345" },
+      (part) => part.draw("The annotation"),
     );
 
-    await vi.waitFor(() =>
-      expect(popovers[0]!.render).toHaveBeenCalledTimes(2),
-    );
-    expect(lastDrawn()).toEqual(["The annotation", null]);
-    expect(popovers[0]!.hide).not.toHaveBeenCalled();
+    await hover.read;
+    const card = await cardOf(hover.hoverParent);
+    expect(card.textContent).toBe("The annotation");
+    expect(card.isConnected).toBe(true);
   });
 });
 
@@ -392,37 +380,37 @@ describe("source-less Citation Popover", () => {
       },
     });
 
+    const hoverParent: HoverParent = { hoverPopover: null };
+    const open = vi.fn();
     void Promise.resolve(
       popover.runtime.runPromise(
         popover.service.showWork({
           event: new MouseEvent("mouseover"),
-          hoverParent: { hoverPopover: null },
-          targetEl: document.createElement("span"),
+          hoverParent,
+          targetEl: document.body.createSpan(),
           work: { kind: "item", indexedKey: "ABCD2345" },
-          open: vi.fn(),
+          open,
         }),
       ),
     ).catch(() => {});
 
-    await vi.waitFor(() => expect(popovers[0]!.render).toHaveBeenCalled());
-    const content = popovers[0]!.render.mock.calls.at(
-      -1,
-    )![0] as ReactElement<CitationPopoverContentProps>;
-    expect(content.props.blocks).toMatchObject([
-      {
-        kind: "entry",
-        citekey: null,
-        itemKey: "ABCD2345",
-        content: [{ t: "Str", c: "Formatted alpha" }],
-        marker: undefined,
-        serial: undefined,
-      },
-    ]);
-    expect(content.props.note).toBeUndefined();
+    const card = await drawnCardOf(hoverParent);
+    expect(card.querySelectorAll("[data-citation-popover-block]")).toHaveLength(
+      1,
+    );
+    const block = card.querySelector('[data-citation-popover-block=""]')!;
+    expect(block.textContent).toBe("Formatted alpha");
+    expect(card.querySelector("[data-citation-popover-note]")).toBeNull();
     expect(readBibliography.mock.calls[0]).toEqual([
       [expect.objectContaining({ title: "Alpha kernels" })],
       { signal: expect.any(AbortSignal) },
     ]);
+    block
+      .querySelector<HTMLElement>(`[aria-label="${m.references_open_note()}"]`)!
+      .click();
+    await vi.waitFor(() =>
+      expect(open).toHaveBeenCalledExactlyOnceWith("ABCD2345", false),
+    );
   });
 });
 
@@ -485,9 +473,8 @@ function workHarness(options: { logs?: Layer.Layer<never> } = {}) {
     options,
   );
   const { service, runtime } = popover;
-  const element = document.createElement("div");
-  const root = createRoot(element);
-  const parent = { hoverPopover: null };
+  const parent: HoverParent = { hoverPopover: null };
+  let latest = parent;
   return {
     db,
     citationLookup,
@@ -500,12 +487,14 @@ function workHarness(options: { logs?: Layer.Layer<never> } = {}) {
     show(
       work: WorkHoverRequest["work"] = { kind: "item", indexedKey: "ABCD2345" },
     ) {
+      const hoverParent: HoverParent = { hoverPopover: null };
+      latest = hoverParent;
       void Promise.resolve(
         runtime.runPromise(
           service.showWork({
             event: new MouseEvent("mouseover"),
-            hoverParent: { hoverPopover: null },
-            targetEl: element,
+            hoverParent,
+            targetEl: document.body.createSpan(),
             work,
             open,
           }),
@@ -513,32 +502,21 @@ function workHarness(options: { logs?: Layer.Layer<never> } = {}) {
       ).catch(() => {});
     },
     showUnder(work: WorkHoverRequest["work"]): Promise<void> {
+      latest = parent;
       return runtime.runPromise(
         service.showWork({
           event: new MouseEvent("mouseover"),
           hoverParent: parent,
-          targetEl: document.createElement("span"),
+          targetEl: document.body.createSpan(),
           work,
           open,
         }),
       );
     },
-    async shown() {
-      await vi.waitFor(() =>
-        expect(popovers.at(-1)!.render).toHaveBeenCalled(),
-      );
-      const content = popovers
-        .at(-1)!
-        .render.mock.calls.at(
-          -1,
-        )![0] as ReactElement<CitationPopoverContentProps>;
-      await act(() => root.render(content));
-      return element;
+    shown(): Promise<HTMLElement> {
+      return drawnCardOf(latest);
     },
-    async [Symbol.asyncDispose]() {
-      await popover[Symbol.asyncDispose]();
-      root.unmount();
-    },
+    [Symbol.asyncDispose]: () => popover[Symbol.asyncDispose](),
   };
 }
 
@@ -556,7 +534,8 @@ describe("source-less lookup states", () => {
       },
     });
     run.show({ kind: "citekey", citekey: "doe2024" });
-    expect((await run.shown()).textContent).toContain("Alpha kernels");
+    const card = await run.shown();
+    expect(card.textContent).toContain("Alpha kernels");
     run.citationLookup.read.mockRejectedValue(new Error("worker unavailable"));
     run.emit("changed");
     await vi.waitFor(async () => {
@@ -566,7 +545,7 @@ describe("source-less lookup states", () => {
         content.querySelector('[data-citation-lookup-status="failed"]'),
       ).not.toBeNull();
     });
-    expect(popovers.at(-1)!.hide).not.toHaveBeenCalled();
+    expect(card.isConnected).toBe(true);
   });
 
   it("reports a failed citation read as database unavailable", async () => {
@@ -600,7 +579,7 @@ describe("source-less lookup states", () => {
         m.citation_popover_item_unavailable(),
       );
     });
-    expect(popovers.at(-1)!.hide).not.toHaveBeenCalled();
+    expect(element.isConnected).toBe(true);
   });
 });
 
@@ -689,7 +668,6 @@ describe("source-less Item actions", () => {
     run.open.mockClear();
     run.show();
     const again = await run.shown();
-    popovers.at(-1)!.hide.mockClear();
     run.db.holds([]);
     again
       .querySelector<HTMLButtonElement>(
@@ -702,7 +680,7 @@ describe("source-less Item actions", () => {
       );
     });
     expect(run.open).not.toHaveBeenCalled();
-    expect(popovers.at(-1)!.hide).not.toHaveBeenCalled();
+    expect(again.isConnected).toBe(true);
   });
 });
 
@@ -711,7 +689,8 @@ describe("Show in Library", () => {
     await using run = workHarness();
     run.db.holds([{ itemID: 1, key: "ABCD2345", title: "Alpha kernels" }]);
     run.show();
-    (await run.shown())
+    const card = await run.shown();
+    card
       .querySelector<HTMLButtonElement>(
         `[aria-label="${m.library_view_show_in_library()}"]`,
       )!
@@ -720,7 +699,7 @@ describe("Show in Library", () => {
     await vi.waitFor(() =>
       expect(run.showInLibrary).toHaveBeenCalledExactlyOnceWith("ABCD2345"),
     );
-    await vi.waitFor(() => expect(popovers.at(-1)!.hide).toHaveBeenCalled());
+    await vi.waitFor(() => expect(card.isConnected).toBe(false));
   });
 });
 
@@ -738,10 +717,9 @@ describe("popover failure and lifetime", () => {
 
   it("closes a document popover when its source is deleted", async () => {
     await using run = harness(() => Promise.resolve(emptyText()));
-    run.show();
-    await vi.waitFor(() => expect(popovers.at(-1)!.render).toHaveBeenCalled());
+    const card = await drawnCardOf(run.show());
     run.removeSource();
-    await vi.waitFor(() => expect(popovers.at(-1)!.hide).toHaveBeenCalled());
+    await vi.waitFor(() => expect(card.isConnected).toBe(false));
   });
 });
 
@@ -764,7 +742,24 @@ describe("popover draw failures", () => {
     ]);
     await using run = workHarness({ logs });
     run.db.holds([{ itemID: 1, key: "ABCD2345", title: "Alpha kernels" }]);
-    draw.fails = new Error("draw failed");
+    const failure = new Error("draw failed");
+    run.readBibliography.mockResolvedValue({
+      entries: [
+        {
+          id: "ABCD2345",
+          marker: undefined,
+          content: [
+            {
+              t: "Str",
+              get c(): string {
+                throw failure;
+              },
+            },
+          ],
+        },
+      ],
+      hasEntryMarkers: false,
+    });
 
     await expect(
       run.showUnder({ kind: "item", indexedKey: "ABCD2345" }),
@@ -774,7 +769,7 @@ describe("popover draw failures", () => {
       {
         message: "Cannot show the entries of a hovered citation",
         category: ["citation-popover"],
-        annotations: { error: new Error("draw failed") },
+        annotations: { error: failure },
       },
     ]);
   });
@@ -861,11 +856,23 @@ describe("source-less presentation updates", () => {
     await vi.waitFor(() => expect(run.readBibliography).toHaveBeenCalledOnce());
     run.db.holds([{ itemID: 1, key: "ABCD2345", title: "Corrected title" }]);
     run.emit("invalidated");
-    expect((await run.shown()).textContent).toContain("Corrected title");
+    const card = await run.shown();
+    expect(card.textContent).toContain("Corrected title");
+    const redraws: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => {
+      redraws.push(...records);
+    });
+    observer.observe(card, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
     pending.resolve(null);
     await pending.promise;
     expect((await run.shown()).textContent).toContain("Corrected title");
-    expect(popovers.at(-1)!.render).toHaveBeenCalledOnce();
+    expect([...redraws, ...observer.takeRecords()]).toEqual([]);
+    observer.disconnect();
   });
 
   it("recovers from a database read failure without changing exact identity", async () => {
@@ -975,11 +982,13 @@ it.each([false, true])(
           : annotationRows,
       },
     );
+    const showInLibrary = vi.fn();
     await using popover = citationPopoverFixture({
       host: h.host,
       db: h.db,
       services: { citationIndex: h.index, citationLookup: h.lookup },
       libraryScope: h.libraryScope,
+      showInLibrary,
       citationText: { read: () => Promise.resolve(null) },
       profile: profileReader(),
       bibliographyRender: {
@@ -991,12 +1000,13 @@ it.each([false, true])(
         render: () => Promise.resolve({ kind: "unavailable" }),
       } satisfies CitationPopoverFixtureDeps["bibliographyRender"],
     });
+    const hoverParent: HoverParent = { hoverPopover: null };
     popover.runtime.runSync(
       popover.service.show({
         event: new MouseEvent("mouseover"),
-        hoverParent: { hoverPopover: null },
+        hoverParent,
         sourcePath: h.draft.path,
-        targetEl: document.createElement("span"),
+        targetEl: document.body.createSpan(),
         works: [{ citekey: "doe2024", indexedKey: "ABCD2345" }],
         shown: {
           citation: {
@@ -1008,22 +1018,35 @@ it.each([false, true])(
         open: () => {},
       }),
     );
-    await vi.waitFor(() => expect(popovers[0]!.render).toHaveBeenCalledOnce());
-    const content = popovers[0]!.render.mock
-      .calls[0]![0] as ReactElement<CitationPopoverContentProps>;
-    expect(content.props.blocks).toMatchObject(
-      ambiguous
-        ? [
-            {
-              kind: "ambiguous",
-              candidates: [
-                { summary: "First study" },
-                { summary: "Second study" },
-              ],
-            },
-          ]
-        : [{ kind: "entry", itemKey: "ABCD2345" }],
+    const card = await drawnCardOf(hoverParent);
+    expect(card.querySelectorAll("[data-citation-popover-block]")).toHaveLength(
+      1,
     );
+    const block = card.querySelector(
+      '[data-citation-popover-block="doe2024"]',
+    )!;
+    expect(
+      Array.from(
+        block.querySelectorAll("li"),
+        (candidate) => candidate.firstElementChild?.textContent,
+      ),
+    ).toEqual(ambiguous ? ["First study", "Second study"] : []);
+    expect(
+      block.textContent.includes(
+        m.references_citekey_ambiguous({ citekey: "doe2024" }),
+      ),
+    ).toBe(ambiguous);
+    expect(
+      block.querySelector("[data-citation-popover-actions]") === null,
+    ).toBe(ambiguous);
     expect(h.db.itemReads).toBe(1);
+    block
+      .querySelector<HTMLElement>(
+        `[aria-label="${m.library_view_show_in_library()}"]`,
+      )
+      ?.click();
+    await vi.waitFor(() =>
+      expect(showInLibrary.mock.calls).toEqual(ambiguous ? [] : [["ABCD2345"]]),
+    );
   },
 );

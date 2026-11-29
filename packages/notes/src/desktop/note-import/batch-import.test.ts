@@ -90,24 +90,6 @@ import { ProfileAnnotationError } from "#obsidian/template/service.ts";
 const openedModals: BatchModalOptions[] = [];
 const confirmMock = vi.fn();
 
-vi.mock("#desktop/batch/modal/index.ts", () => {
-  class FlatManifest {
-    readonly options: unknown;
-
-    constructor(options: unknown) {
-      this.options = options;
-    }
-  }
-  class HierarchyManifest {
-    readonly options: unknown;
-
-    constructor(options: unknown) {
-      this.options = options;
-    }
-  }
-  return { FlatManifest, HierarchyManifest };
-});
-
 function classifyControls(): BatchClassifyControls {
   return { onProgress: vi.fn(), signal: new AbortController().signal };
 }

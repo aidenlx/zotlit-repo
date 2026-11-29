@@ -1,4 +1,3 @@
-import type { LiteratureNoteProfileChoice } from "#desktop/profile/profile-picker.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
@@ -42,20 +41,9 @@ import { openLiteratureNote } from "./navigation.ts";
 import { NoteFeature } from "./service.ts";
 
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
-import { openLiteratureNoteProfile } from "#desktop/profile/profile-picker.ts";
+import { profilePicker } from "#__fixtures__/profile/picker.ts";
 
-vi.mock("#desktop/profile/profile-picker.ts", () => ({
-  openLiteratureNoteProfile: vi.fn(),
-}));
-
-function pickerAnswersOnce(answer: LiteratureNoteProfileChoice | undefined) {
-  vi.mocked(openLiteratureNoteProfile).mockImplementationOnce(
-    (_app, _options, resolve) => {
-      resolve(answer);
-      return { close: () => {} };
-    },
-  );
-}
+const picker = profilePicker();
 
 const REF: ItemRef = {
   itemID: 1,
@@ -193,7 +181,6 @@ it.effect.each(["open", "update"] as const)(
         source: "headless",
         shouldAsk: true,
       });
-      vi.mocked(openLiteratureNoteProfile).mockClear();
       harness.planCreations.mockImplementation((keys) => {
         expect(harness.readItems).toHaveBeenCalledOnce();
         return Effect.succeed(
@@ -228,7 +215,7 @@ it.effect.each(["open", "update"] as const)(
           headless: PAPERS,
         },
       );
-      expect(openLiteratureNoteProfile).not.toHaveBeenCalled();
+      expect(picker.shown).toEqual([]);
       expect(harness.create).toHaveBeenCalledOnce();
       expect(harness.workspace.opened).toEqual([
         openedAt("Papers/Study.md", false),
@@ -249,7 +236,6 @@ it.effect(
         shouldAsk: true,
         reason: m.profile_match_selected({ profile: "Papers" }),
       });
-      vi.mocked(openLiteratureNoteProfile).mockClear();
       yield* followCompanionLink(harness.deps, REF, { action: "open" }).pipe(
         Effect.provide(harness.layer),
       );
@@ -259,7 +245,7 @@ it.effect(
           headless: undefined,
         },
       );
-      expect(openLiteratureNoteProfile).not.toHaveBeenCalled();
+      expect(picker.shown).toEqual([]);
       expect(harness.create).toHaveBeenCalledOnce();
       expect(harness.workspace.opened).toEqual([
         openedAt("Papers/Study.md", false),
@@ -275,18 +261,20 @@ it.effect("asks when the selected Profile is unavailable", () =>
       shouldAsk: true,
       problem: { kind: "unavailable-profile", selector: BOOKS },
     });
-    pickerAnswersOnce(undefined);
+    picker.answers(undefined);
     yield* followCompanionLink(harness.deps, REF, { action: "open" }).pipe(
       Effect.provide(harness.layer),
     );
-    expect(openLiteratureNoteProfile).toHaveBeenLastCalledWith(
-      harness.deps.app,
-      expect.objectContaining({
-        preselected: "default",
-        problem: expect.stringContaining(BOOKS),
-      }),
-      expect.any(Function),
-    );
+    expect(picker.shown).toMatchObject([
+      [
+        {
+          id: "default",
+          preselected: true,
+          problem: expect.stringContaining(BOOKS),
+        },
+        { action: "new" },
+      ],
+    ]);
     expect(harness.create).not.toHaveBeenCalled();
     expect(harness.workspace.opened).toEqual([]);
   }),
@@ -299,15 +287,16 @@ it.effect("leaves a cancelled picker without a note or navigation", () =>
       source: "bound",
       shouldAsk: true,
     });
-    pickerAnswersOnce(undefined);
+    picker.answers(undefined);
     yield* followCompanionLink(harness.deps, REF, { action: "open" }).pipe(
       Effect.provide(harness.layer),
     );
-    expect(openLiteratureNoteProfile).toHaveBeenLastCalledWith(
-      harness.deps.app,
-      expect.objectContaining({ preselected: "default", source: "bound" }),
-      expect.any(Function),
-    );
+    expect(picker.shown).toMatchObject([
+      [
+        { id: "default", preselected: true, source: "bound" },
+        { action: "new" },
+      ],
+    ]);
     expect(harness.create).not.toHaveBeenCalled();
     expect(harness.workspace.opened).toEqual([]);
   }),
@@ -320,14 +309,13 @@ it.effect("creates directly when only Default is available", () =>
       source: "bound",
       shouldAsk: false,
     });
-    vi.mocked(openLiteratureNoteProfile).mockClear();
     yield* followCompanionLink(harness.deps, REF, { action: "update" }).pipe(
       Effect.provide(harness.layer),
     );
     expect(harness.create).toHaveBeenCalledExactlyOnceWith(harness.item, {
       profile: "default",
     });
-    expect(openLiteratureNoteProfile).not.toHaveBeenCalled();
+    expect(picker.shown).toEqual([]);
     expect(harness.planCreations).toHaveBeenCalledOnce();
     expect(harness.workspace.opened).toHaveLength(1);
   }),
@@ -526,7 +514,6 @@ it.effect.each(["open", "update"] as const)(
         app: stubService<App>("App", {}),
       };
       const workspace = new MemoryWorkspace({ layoutReady: true });
-      vi.mocked(openLiteratureNoteProfile).mockClear();
 
       const outcome = yield* followCompanionLink(deps, REF, {
         action,
@@ -549,7 +536,7 @@ it.effect.each(["open", "update"] as const)(
       });
       expect(updateNote).not.toHaveBeenCalled();
       expect(createNote).not.toHaveBeenCalled();
-      expect(openLiteratureNoteProfile).not.toHaveBeenCalled();
+      expect(picker.shown).toEqual([]);
       expect(companionNoteNotice(deps.app, target)).toBe(
         m.notice_literature_note_profile_kept({ label: "Books" }),
       );

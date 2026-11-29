@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import type { ProfileFixtureSettings as Settings } from "#__fixtures__/profile/reader.ts";
 import type { ChildNoteLinkDeps } from "#obsidian/note-import/child-note-link.ts";
 import type { ResolvedLiteratureNoteProfileBindings } from "#obsidian/profile/bindings.ts";
@@ -6,10 +7,10 @@ import { it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import type { TFile } from "obsidian";
 import { stringifyYaml } from "obsidian";
+import TurndownService from "turndown";
 import { afterAll, beforeEach, describe, expect, vi } from "vitest";
 
 import { USER_LIBRARY_ID } from "@zotlit/db";
-import type { AnnotationTemplateContext } from "@zotlit/db";
 import { rowInstant } from "@zotlit/db-testing";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
@@ -30,45 +31,41 @@ import {
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { noteAnnotationKeys, parseNote } from "./note-parser.ts";
 import { NoteImportMintError, NoteImportParseError } from "./service.ts";
 
 import { noteImporterOver } from "#__fixtures__/note-import/importer.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-import { renderAnnotationSources } from "#desktop/template/annotation-render.ts";
 import { childNoteLink } from "#obsidian/note-import/child-note-link.ts";
 
-vi.mock("#desktop/template/annotation-render.ts", () => ({
-  renderAnnotationSources: vi.fn(() => new Map<string, string>()),
-}));
+vi.stubGlobal("TurndownService", TurndownService);
 
-vi.mock("./note-parser.ts", () => ({
-  noteAnnotationKeys: vi.fn(() => []),
-  noteReferences: vi.fn(() => ({ citedIndexedKeys: [], attachmentKeys: [] })),
-  parseNote: vi.fn(
-    (
-      _td: unknown,
-      html: string,
-      deps: {
-        renderAnnotationParagraph?: (
-          keys: readonly string[],
-        ) => ReadonlyMap<string, string>;
-      },
-    ) => {
-      const callouts = deps.renderAnnotationParagraph
-        ? [...deps.renderAnnotationParagraph(["ANNOT1"]).values()]
-        : [];
-      return callouts.length > 0
-        ? `md(${html})\n${callouts.join("\n")}`
-        : `md(${html})`;
-    },
-  ),
-}));
+const ATTACHMENT_URI = "http://zotero.org/users/local/XmplLib8/items/ATCH2345";
 
-vi.stubGlobal("TurndownService", class {});
+function schemaNote(body: string): string {
+  return `<div data-schema-version="10">${body}</div>`;
+}
 
-const NOTE_BODY = "<h1>Methods</h1><p>body</p>";
+function excerpt(color = "#2ea8e5"): string {
+  const payload = encodeURIComponent(
+    JSON.stringify({
+      attachmentURI: ATTACHMENT_URI,
+      annotationKey: "ANNT2345",
+      color,
+    }),
+  );
+  return `<span class="highlight" data-annotation="${payload}">excerpt</span>`;
+}
+
+function image(key: string): string {
+  return `<p><img data-attachment-key="${key}" alt=""></p>`;
+}
+
+const NOTE_BODY = schemaNote("<h1>Methods</h1><p>body</p>");
+const ANNOTATION_NOTE = schemaNote(`<p>${excerpt()}</p>`);
+const MIXED_NOTE = schemaNote(`<p>${excerpt()}</p><p>lead-in ${excerpt()}</p>`);
+const BLUE_EXCERPT_LINK =
+  "[==🔵excerpt==](zotero://open/library/items/ATCH2345?annotation=ANNT2345)";
 
 const SEED = `
   insert into libraries (libraryID, type) values (1, 'user'), (2, 'group');
@@ -85,8 +82,11 @@ const SEED = `
       (60, 3, '2024-01-01 10:00:00', '2024-02-03 08:30:00', 2, 'NOTE1234'),
       (10, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'ATCH2345'),
       (70, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 2, 'ATCH2345'),
-      (100, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'ANNOT1'),
-      (110, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 2, 'ANNOT1');
+      (11, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'MGNE2345'),
+      (12, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'MGTW2345'),
+      (13, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'MGST2345'),
+      (100, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'ANNT2345'),
+      (110, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 2, 'ANNT2345');
   insert into itemNotes (itemID, parentItemID, note, title)
     values (50, 1, '${NOTE_BODY}', 'Methods'),
            (51, 1, '${NOTE_BODY}', 'Methods'),
@@ -94,7 +94,10 @@ const SEED = `
            (60, null, '${NOTE_BODY}', 'Methods');
   insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path)
     values (10, 1, 0, 'application/pdf', 'storage:paper.pdf'),
-           (70, null, 0, 'application/pdf', 'storage:paper.pdf');
+           (70, null, 0, 'application/pdf', 'storage:paper.pdf'),
+           (11, 50, 2, 'image/png', '/elsewhere/one.png'),
+           (12, 50, 2, 'image/png', '/elsewhere/two.png'),
+           (13, 50, 4, 'image/png', 'storage:image.png');
   insert into itemAnnotations (
     itemID, parentItemID, type, text, comment, color, pageLabel, sortIndex,
     position, isExternal
@@ -311,8 +314,6 @@ function profileSettings(): Settings {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(noteAnnotationKeys).mockReturnValue([]);
-  vi.mocked(renderAnnotationSources).mockReturnValue(new Map());
 });
 
 describe("NoteImporter", () => {
@@ -526,7 +527,7 @@ describe("NoteImporter", () => {
         expect(content).toMatch(
           /\ndate: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}\n/,
         );
-        expect(content).toContain("md(<h1>Methods</h1><p>body</p>)");
+        expect(content.endsWith("---\n# Methods\n\nbody")).toBe(true);
         expect(attachmentImport.flush).toHaveBeenCalledOnce();
       }),
   );
@@ -642,15 +643,27 @@ describe("NoteImporter", () => {
     "renders annotations through the template when the setting is on, resolveLink bound to the note's batch",
     () =>
       Effect.gen(function* () {
-        vi.mocked(noteAnnotationKeys).mockReturnValue(["ANNOT1"]);
-        vi.mocked(renderAnnotationSources).mockReturnValue(
-          new Map([["ANNOT1", "> [!note]\n>\n> callout"]]),
-        );
         const { app, create } = makeApp();
         const attachmentImport = makeAttachmentImport();
+        const template = stubService<
+          Pick<
+            TemplateOperations,
+            "render" | "renderCitation" | "renderProfileAnnotation"
+          >
+        >("Template", {
+          render: () => "[@cite]",
+          renderCitation: () => "[@cite]",
+          renderProfileAnnotation: (data) =>
+            `> [!note]\n>\n> callout ${"text" in data && typeof data.text === "string" ? data.text : ""}`,
+        });
 
-        yield* (yield* makeService(app, { attachmentImport })).importNote(
-          makeNote(),
+        yield* (yield* makeService(app, {
+          attachmentImport,
+          template,
+        })).importNote(
+          makeNote({
+            note: schemaNote(`<p>${excerpt()}</p>${image("MGST2345")}`),
+          }),
           {
             reads,
             settings: importSettings({
@@ -659,31 +672,17 @@ describe("NoteImporter", () => {
           },
         );
 
-        const [sources] = vi.mocked(renderAnnotationSources).mock.calls[0]!;
-        expect(
-          sources.annotations.map(({ key, libraryID, text }) => ({
-            key,
-            libraryID,
-            text,
-          })),
-        ).toEqual([
-          { key: "ANNOT1", libraryID: USER_LIBRARY_ID, text: "personal" },
-        ]);
-        expect(create.mock.calls[0]![1]).toContain("> [!note]\n>\n> callout");
-
-        const opts = vi.mocked(renderAnnotationSources).mock.calls[0]![1];
-        const source = opts.attachmentImport.decide(
-          "/a.png",
-          "annotation-cache",
+        const content = create.mock.calls[0]![1];
+        expect(content).toContain("> [!note]\n>\n> callout personal");
+        expect(content).not.toContain("callout group");
+        expect(content).toContain("![[image.png]]");
+        expect(attachmentImport.decide).toHaveBeenCalledExactlyOnceWith(
+          "/data/storage/MGST2345/image.png",
+          "storage",
         );
-        opts.attachmentImport.resolveLink({ source, vaultName: "a.png" });
-        expect(attachmentImport.decide).toHaveBeenCalledWith(
-          "/a.png",
-          "annotation-cache",
-        );
-        expect(attachmentImport.resolveLink).toHaveBeenCalledWith({
-          source,
-          vaultName: "a.png",
+        expect(attachmentImport.resolveLink).toHaveBeenCalledExactlyOnceWith({
+          source: attachmentImport.decide.mock.results[0]!.value,
+          vaultName: "MGST2345-image.png",
         });
       }),
   );
@@ -712,23 +711,16 @@ describe("NoteImporter", () => {
           },
         });
 
-        yield* (yield* makeService(app, { template })).importNote(makeNote(), {
-          reads,
-          settings: profileSettings(),
-          targetFile: host.file("History/Imported/Existing.md"),
-        });
+        const target = host.file("History/Imported/Existing.md");
 
-        const render = vi.mocked(renderAnnotationSources).mock.calls[0]![1]
-          .renderAnnotation;
-        expect(
-          render?.(
-            stubService<AnnotationTemplateContext>("AnnotationTemplate", {
-              text: "Excerpt",
-            }),
-          ),
-        ).toBe("profile annotation");
-        expect(renderProfileAnnotation).toHaveBeenCalledWith(
-          { text: "Excerpt" },
+        yield* (yield* makeService(app, { template })).importNote(
+          makeNote({ note: ANNOTATION_NOTE }),
+          { reads, settings: profileSettings(), targetFile: target },
+        );
+
+        expect(host.text(target.path)).toContain("profile annotation");
+        expect(renderProfileAnnotation).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ text: "personal" }),
           {
             profile: expect.objectContaining({
               selector: PROFILE_B,
@@ -741,46 +733,57 @@ describe("NoteImporter", () => {
   );
 
   it.effect(
-    "passes no annotation renderer to parseNote when the setting is off",
+    "keeps annotation paragraphs as inline marks when the setting is off",
     () =>
       Effect.gen(function* () {
-        const { app } = makeApp();
-
-        yield* (yield* makeService(app)).importNote(makeNote(), {
-          reads,
-          settings: importSettings(),
+        const { app, create } = makeApp();
+        const renderProfileAnnotation = vi.fn(() => "profile annotation");
+        const template = stubService<
+          Pick<
+            TemplateOperations,
+            "render" | "renderCitation" | "renderProfileAnnotation"
+          >
+        >("Template", {
+          render: () => "[@cite]",
+          renderCitation: () => "[@cite]",
+          renderProfileAnnotation,
         });
 
-        expect(
-          vi.mocked(parseNote).mock.calls[0]![2].renderAnnotationParagraph,
-        ).toBeUndefined();
-        expect(renderAnnotationSources).not.toHaveBeenCalled();
+        yield* (yield* makeService(app, { template })).importNote(
+          makeNote({ note: ANNOTATION_NOTE }),
+          { reads, settings: importSettings() },
+        );
+
+        const content = create.mock.calls[0]![1];
+        expect(content).toContain('<mark class="zotlit-hl" data-color="blue"');
+        expect(content).not.toContain("profile annotation");
+        expect(renderProfileAnnotation).not.toHaveBeenCalled();
       }),
   );
 
   it.effect(
-    "passes the colored highlight toggle and mappings to the note parser",
+    "writes highlights with the colored highlight toggle and mappings",
     () =>
       Effect.gen(function* () {
-        const { app } = makeApp();
+        const { app, create } = makeApp();
         const mappings = {
           blue: { output: "custom", customEmoji: "👩‍🔬" },
         } as const;
 
-        yield* (yield* makeService(app)).importNote(makeNote(), {
-          reads,
-          settings: {
-            ...importSettings({ "note.import-colored-highlights": true }),
-            "note.import-highlight-mappings": mappings,
+        yield* (yield* makeService(app)).importNote(
+          makeNote({ note: ANNOTATION_NOTE }),
+          {
+            reads,
+            settings: {
+              ...importSettings({ "note.import-colored-highlights": true }),
+              "note.import-highlight-mappings": mappings,
+            },
           },
-        });
+        );
 
-        expect(
-          vi.mocked(parseNote).mock.calls[0]![2].useColoredHighlightSyntax,
-        ).toBe(true);
-        expect(
-          vi.mocked(parseNote).mock.calls[0]![2].highlightMappings,
-        ).toEqual(mappings);
+        expect(create.mock.calls[0]![1]).toContain(
+          "[==👩‍🔬excerpt==](zotero://open/library/items/ATCH2345?annotation=ANNT2345)",
+        );
       }),
   );
 
@@ -790,25 +793,12 @@ describe("NoteImporter", () => {
       Effect.gen(function* () {
         const { app, create } = makeApp();
         const attachmentImport = yield* makeBlockingAttachmentImport();
-        vi.mocked(parseNote).mockImplementationOnce((_td, _html, deps) =>
-          ["/elsewhere/one.png", "/elsewhere/two.png"]
-            .map((path) => {
-              const source = deps.attachmentImport.decide(
-                path,
-                "linked-absolute",
-              );
-              const link = deps.attachmentImport.resolveLink({
-                source,
-                vaultName: "image.png",
-              });
-              return `!${link()}`;
-            })
-            .join("\n"),
-        );
 
         expect(
           yield* (yield* makeService(app, { attachmentImport })).importNote(
-            makeNote(),
+            makeNote({
+              note: schemaNote(image("MGNE2345") + image("MGTW2345")),
+            }),
             {
               reads,
               settings: importSettings(),
@@ -817,8 +807,12 @@ describe("NoteImporter", () => {
         ).toBe("created");
 
         const content = create.mock.calls[0]![1];
-        expect(content).toContain("![image.png](file:///elsewhere/one.png)");
-        expect(content).toContain("![image.png](file:///elsewhere/two.png)");
+        expect(content).toContain(
+          "![MGNE2345-one.png](file:///elsewhere/one.png)",
+        );
+        expect(content).toContain(
+          "![MGTW2345-two.png](file:///elsewhere/two.png)",
+        );
         expect(content).not.toContain("[[");
       }),
   );
@@ -858,7 +852,7 @@ describe("NoteImporter", () => {
         const target = host.file("Imported/Existing.md");
         const service = yield* makeService(app);
 
-        yield* service.importNote(makeNote(), {
+        yield* service.importNote(makeNote({ note: ANNOTATION_NOTE }), {
           reads,
           settings: profileSettings(),
           targetFile: target,
@@ -867,9 +861,7 @@ describe("NoteImporter", () => {
         expect(host.text(target.path)).toContain(
           `${FIELD_LITERATURE_NOTE_PROFILE}: Law (Bk3Qn7XvT2Lp)`,
         );
-        expect(
-          vi.mocked(parseNote).mock.calls[0]![2].useColoredHighlightSyntax,
-        ).toBe(true);
+        expect(host.text(target.path)).toContain(BLUE_EXCERPT_LINK);
         expect(createFolder).not.toHaveBeenCalled();
       }),
   );
@@ -914,15 +906,13 @@ describe("NoteImporter", () => {
       };
       const service = yield* makeService(app);
 
-      yield* service.importNote(makeNote(), {
+      yield* service.importNote(makeNote({ note: ANNOTATION_NOTE }), {
         reads,
         settings,
         targetFile: target,
       });
 
-      expect(
-        vi.mocked(parseNote).mock.calls[0]![2].useColoredHighlightSyntax,
-      ).toBe(true);
+      expect(host.text(target.path)).toContain(BLUE_EXCERPT_LINK);
       expect(host.text(target.path)).not.toContain(
         FIELD_LITERATURE_NOTE_PROFILE,
       );
@@ -941,30 +931,28 @@ describe("NoteImporter", () => {
       const settings = profileSettings();
 
       yield* Effect.all([
-        service.importNote(makeNote({ key: "NOTE0001" }), {
+        service.importNote(makeNote({ key: "NOTE0001", note: MIXED_NOTE }), {
           reads,
           settings,
           targetFile: first,
         }),
-        service.importNote(makeNote({ key: "NOTE0002" }), {
+        service.importNote(makeNote({ key: "NOTE0002", note: MIXED_NOTE }), {
           reads,
           settings,
           targetFile: second,
         }),
       ]);
 
-      const parserOptions = vi
-        .mocked(parseNote)
-        .mock.calls.map((call) => call[2]);
-      expect(parserOptions).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ useColoredHighlightSyntax: true }),
-          expect.objectContaining({
-            useColoredHighlightSyntax: false,
-            renderAnnotationParagraph: expect.any(Function),
-          }),
-        ]),
+      const law = host.text(first.path);
+      expect(law).toContain(
+        `${BLUE_EXCERPT_LINK}\n\nlead-in ${BLUE_EXCERPT_LINK}`,
       );
+      expect(law).not.toContain("profile annotation");
+      const history = host.text(second.path);
+      expect(history).toContain(
+        'profile annotation\n\nlead-in [<mark class="zotlit-hl" data-color="blue"',
+      );
+      expect(history).not.toContain("==");
     }),
   );
 
@@ -1216,13 +1204,37 @@ describe("NoteImporter", () => {
       Effect.gen(function* () {
         const { app, create } = makeApp();
         const renderFailed = new Error("Citation Template failed");
-        vi.mocked(parseNote).mockImplementationOnce(() => {
-          throw renderFailed;
+        const template = stubService<
+          Pick<
+            TemplateOperations,
+            "render" | "renderCitation" | "renderProfileAnnotation"
+          >
+        >("Template", {
+          render: () => "[@cite]",
+          renderCitation: () => {
+            throw renderFailed;
+          },
+          renderProfileAnnotation: () => "profile annotation",
         });
-        const service = yield* makeService(app);
+        const service = yield* makeService(app, { template });
+        const citation = encodeURIComponent(
+          JSON.stringify({
+            citationItems: [
+              {
+                uris: ["http://zotero.org/users/local/XmplLib8/items/PRNT2345"],
+              },
+            ],
+            properties: {},
+          }),
+        );
+        const note = makeNote({
+          note: schemaNote(
+            `<p><span class="citation" data-citation="${citation}">(cite)</span></p>`,
+          ),
+        });
 
         const error = yield* Effect.flip(
-          service.importNote(makeNote(), {
+          service.importNote(note, {
             reads,
             settings: importSettings(),
           }),

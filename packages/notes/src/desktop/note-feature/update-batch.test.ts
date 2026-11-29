@@ -110,23 +110,6 @@ const noProfile: ProfileSelector | undefined = undefined;
 const pickerClosed = Effect.succeed(noProfile);
 const chooseProfile = vi.fn<NoteImportView["chooseProfile"]>();
 
-vi.mock("#desktop/batch/modal/index.ts", () => {
-  class FlatManifest {
-    readonly options: any;
-
-    constructor(options: any) {
-      this.options = options;
-    }
-    get counts() {
-      return {
-        actionable: this.options.tasks.length,
-        notFound: this.options.notFound.length,
-      };
-    }
-  }
-  return { FlatManifest };
-});
-
 const COLLECTION = "ABCD2345";
 
 const PERSONAL_LIBRARY: Library = {

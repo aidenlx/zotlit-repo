@@ -7,20 +7,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-const { livePreview, tokenClassNodeProp } = vi.hoisted(() => ({
-  livePreview: vi.fn(() => true),
+const { editorMode, tokenClassNodeProp } = vi.hoisted(() => ({
+  editorMode: { livePreview: true },
   tokenClassNodeProp: {},
 }));
-
-vi.mock(
-  "@zotlit/obsidian-kit/editor-decoration.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/obsidian-kit/editor-decoration.ts")
-    >()),
-    livePreviewOf: livePreview,
-  }),
-);
 
 vi.mock("@codemirror/language", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@codemirror/language")>();
@@ -82,13 +72,17 @@ vi.mock("obsidian", async (importOriginal) => {
       }),
       update: (value: unknown) => value,
     }),
+    editorLivePreviewField: StateField.define({
+      create: () => editorMode.livePreview,
+      update: (value) => value,
+    }),
   };
 });
 
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import type { HoverPreferences } from "#obsidian/citekey-navigation/index.ts";
-import { Keymap, editorInfoField } from "obsidian";
+import { Keymap, editorInfoField, editorLivePreviewField } from "obsidian";
 
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -180,6 +174,7 @@ function harness(
       selection: editor.selection,
       extensions: [
         editorInfoField,
+        editorLivePreviewField,
         editor.extensions ?? [],
         wikilinkEditorExtension({
           literatureNote: (linkpath, _sourcePath, lookup) => {

@@ -34,17 +34,6 @@ type RenderedBibliography = Extract<
   { kind: "held" }
 >;
 
-vi.mock(
-  "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx",
-  async () => {
-    const { createElement } = await import("react");
-    return {
-      IconButton: ({ icon, ...props }: { icon: string }) =>
-        createElement("button", { ...props, "data-icon": icon }),
-    };
-  },
-);
-
 const SEED = `
   insert into libraries (libraryID, type, version, clientVersion)
     values (1, 'user', 1, 1);
@@ -269,12 +258,12 @@ afterEach(async () => {
 
 describe("ReferencesView copy readiness", () => {
   it("offers the copy action once the current render completes", async () => {
-    expect(copyAction().hasAttribute("disabled")).toBe(true);
+    expect(copyAction().getAttribute("aria-disabled")).toBe("true");
 
     await finishRender();
 
     expect(copyAction().getAttribute("aria-label")).toBe("Copy bibliography");
-    expect(copyAction().hasAttribute("disabled")).toBe(false);
+    expect(copyAction().getAttribute("aria-disabled")).toBeNull();
   });
 
   it("takes copy back while the retained entries stay on screen", async () => {
@@ -287,11 +276,11 @@ describe("ReferencesView copy readiness", () => {
     expect(copyAction().getAttribute("aria-label")).toBe(
       "Wait for the references to finish formatting",
     );
-    expect(copyAction().hasAttribute("disabled")).toBe(true);
+    expect(copyAction().getAttribute("aria-disabled")).toBe("true");
 
     await finishRender();
 
-    expect(copyAction().hasAttribute("disabled")).toBe(false);
+    expect(copyAction().getAttribute("aria-disabled")).toBeNull();
   });
 
   it("takes copy back but keeps the entries when the held renders go stale", async () => {
@@ -301,11 +290,11 @@ describe("ReferencesView copy readiness", () => {
     await pendingRender();
 
     expect(view!.contentEl.textContent).toContain("Rivers, A. (2020).");
-    expect(copyAction().hasAttribute("disabled")).toBe(true);
+    expect(copyAction().getAttribute("aria-disabled")).toBe("true");
 
     await finishRender();
 
-    expect(copyAction().hasAttribute("disabled")).toBe(false);
+    expect(copyAction().getAttribute("aria-disabled")).toBeNull();
   });
 
   it("keeps held entries visible when their replacement fails", async () => {
@@ -319,7 +308,7 @@ describe("ReferencesView copy readiness", () => {
     expect(view!.contentEl.textContent).toContain(
       m.references_format_failed_title(),
     );
-    expect(copyAction().hasAttribute("disabled")).toBe(true);
+    expect(copyAction().getAttribute("aria-disabled")).toBe("true");
   });
 
   it("clears entries when the document selects another style", async () => {
@@ -332,19 +321,19 @@ describe("ReferencesView copy readiness", () => {
     await finishScan();
 
     expect(view!.contentEl.textContent).not.toContain("Rivers, A. (2020).");
-    expect(copyAction().hasAttribute("disabled")).toBe(true);
+    expect(copyAction().getAttribute("aria-disabled")).toBe("true");
   });
 
   it("takes copy back the moment the pane follows another note", async () => {
     await finishRender();
-    expect(copyAction().hasAttribute("disabled")).toBe(false);
+    expect(copyAction().getAttribute("aria-disabled")).toBeNull();
 
     await followOtherNote();
 
     expect(copyAction().getAttribute("aria-label")).toBe(
       "Wait for the references to finish formatting",
     );
-    expect(copyAction().hasAttribute("disabled")).toBe(true);
+    expect(copyAction().getAttribute("aria-disabled")).toBe("true");
   });
 
   it("offers the new note its own copy once its rescan and render land", async () => {
@@ -352,11 +341,11 @@ describe("ReferencesView copy readiness", () => {
     await followOtherNote();
 
     await finishScan();
-    expect(copyAction().hasAttribute("disabled")).toBe(true);
+    expect(copyAction().getAttribute("aria-disabled")).toBe("true");
 
     await finishRender();
 
-    expect(copyAction().hasAttribute("disabled")).toBe(false);
+    expect(copyAction().getAttribute("aria-disabled")).toBeNull();
   });
 
   it("keeps copy out of reach when the previous note's render lands", async () => {
@@ -364,7 +353,7 @@ describe("ReferencesView copy readiness", () => {
 
     await finishRender();
 
-    expect(copyAction().hasAttribute("disabled")).toBe(true);
+    expect(copyAction().getAttribute("aria-disabled")).toBe("true");
   });
 });
 

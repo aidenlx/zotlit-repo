@@ -29,17 +29,6 @@ import { References } from "./References.tsx";
 import { ambiguousCandidates } from "#__fixtures__/citation-index/ambiguous-candidates.ts";
 import { makeReferencesHost } from "#__fixtures__/references.ts";
 
-vi.mock(
-  "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx",
-  async () => {
-    const { createElement } = await import("react");
-    return {
-      IconButton: ({ icon, ...props }: { icon: string }) =>
-        createElement("button", { ...props, "data-icon": icon }),
-    };
-  },
-);
-
 const actions: ReferenceActions = {
   onSelect: () => undefined,
   onOpenNote: () => undefined,
@@ -239,10 +228,15 @@ describe("References", () => {
     expect(row.children[0]!.textContent).toBe("⚠");
     expect(row.textContent).toContain(source.summary);
     expect(
-      [...row.querySelectorAll("[data-icon]")].map((el) =>
-        el.getAttribute("data-icon"),
+      [...row.querySelectorAll('[role="button"]')].map((el) =>
+        el.getAttribute("aria-label"),
       ),
-    ).toStrictEqual(["file-text", "external-link", "library", "chevron-right"]);
+    ).toStrictEqual([
+      m.references_open_note(),
+      m.references_open_in_zotero(),
+      m.library_view_show_in_library(),
+      m.references_go_to_occurrence({ count: 1 }),
+    ]);
   });
 
   it("shows the markup and the links a formatted entry carries", async () => {
@@ -417,13 +411,10 @@ describe("References", () => {
       "This link has an invalid citation fragment.",
     );
     expect(
-      row.querySelector('[data-icon="file-text"]')?.hasAttribute("disabled"),
-    ).toBe(true);
-    expect(
-      row
-        .querySelector('[data-icon="chevron-right"]')
-        ?.hasAttribute("disabled"),
-    ).toBe(false);
+      [...row.querySelectorAll('[role="button"]')].map((action) =>
+        action.getAttribute("aria-disabled"),
+      ),
+    ).toStrictEqual(["true", null]);
   });
 
   it("shows an ambiguous citekey's candidates and disables its note action", async () => {
@@ -452,13 +443,10 @@ describe("References", () => {
       "Doe (2024): Another studyShared groupDOE2024B",
     ]);
     expect(
-      row.querySelector('[data-icon="file-text"]')?.hasAttribute("disabled"),
-    ).toBe(true);
-    expect(
-      row
-        .querySelector('[data-icon="chevron-right"]')
-        ?.hasAttribute("disabled"),
-    ).toBe(false);
+      [...row.querySelectorAll('[role="button"]')].map((action) =>
+        action.getAttribute("aria-disabled"),
+      ),
+    ).toStrictEqual(["true", null]);
   });
 
   it("shows a visible error above the current minimal list after formatting fails", async () => {
@@ -751,7 +739,7 @@ describe("References copy action", () => {
       const action = copyAction(container);
 
       expect(action.getAttribute("aria-label")).toBe(tooltip);
-      expect(action.hasAttribute("disabled")).toBe(true);
+      expect(action.getAttribute("aria-disabled")).toBe("true");
 
       await act(() => action.click());
       expect(actions.onCopyBibliography).not.toHaveBeenCalled();

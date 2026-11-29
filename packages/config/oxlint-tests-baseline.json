@@ -37,7 +37,6 @@
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/desktop/citation-popover/content.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion",
     "zotlit-tests/no-source-text"
   ],
@@ -48,16 +47,13 @@
     "zotlit-tests/no-markup-assertion"
   ],
   "packages/citations/src/obsidian/citation-popover/service.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/citekey-editor/extension-parse.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/citekey-editor/extension.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion",
     "zotlit-tests/no-source-text"
   ],
@@ -81,24 +77,19 @@
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/graph-citations/groups.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/graph-citations/node-color.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/graph-citations/rows.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/graph-citations/saved-options.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/graph-citations/service.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion",
     "zotlit-tests/no-source-text"
   ],
@@ -106,60 +97,45 @@
     "zotlit-tests/no-markup-assertion"
   ],
   "packages/notes/src/desktop/note-feature/actions.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
-  "packages/notes/src/desktop/note-feature/companion-view.test.ts": [
-    "zotlit-tests/no-internal-mock"
-  ],
   "packages/notes/src/desktop/note-feature/creation-view.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/desktop/note-feature/insert-annotation.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "apps/obsidian/src/services/notes/operations.membership.test.ts": [
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/desktop/note-feature/operations.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/desktop/note-feature/switch-view.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/desktop/note-feature/update-batch.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/desktop/note-import/batch-import.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/core/note-import/excerpts.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/core/note-import/note-marks.test.ts": [
     "zotlit-tests/no-markup-assertion"
   ],
   "packages/notes/src/desktop/note-import/note-parser.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/core/note-import/outcome-scope.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/notes/src/desktop/note-import/service.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/pandoc/inline-content.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion",
     "zotlit-tests/no-source-text"
   ],
@@ -189,15 +165,12 @@
     "zotlit-effect-tests/typed-fake"
   ],
   "packages/notes/src/desktop/template/migration-data.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/wikilink-editor/hover.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/wikilink-editor/theme-hooks.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion",
     "zotlit-tests/no-source-text"
   ],
@@ -227,7 +200,6 @@
     "zotlit-tests/no-markup-assertion"
   ],
   "packages/citations/src/desktop/citation-presentation/modal.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/obsidian/cited-by/CitedBy.test.ts": [
@@ -255,12 +227,10 @@
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/desktop/references/References.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-markup-assertion",
     "zotlit-tests/no-source-text"
   ],
   "packages/citations/src/desktop/references/view.test.ts": [
-    "zotlit-tests/no-internal-mock",
     "zotlit-tests/no-source-text"
   ],
   "packages/template-workbench/src/desktop/data-explorer/profile-explorer.test.ts": [

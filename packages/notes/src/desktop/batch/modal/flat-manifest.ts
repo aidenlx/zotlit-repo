@@ -43,31 +43,31 @@ export interface FlatManifestOptions {
 }
 
 export class FlatManifest implements BatchManifest {
-  readonly #options: FlatManifestOptions;
+  readonly options: FlatManifestOptions;
   readonly #rows = new RowStatusBoard();
 
   constructor(options: FlatManifestOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
   get counts(): BatchCounts {
     return {
-      actionable: this.#options.tasks.length,
-      notFound: this.#options.notFound.length,
+      actionable: this.options.tasks.length,
+      notFound: this.options.notFound.length,
     };
   }
 
   renderList(parent: HTMLElement, controls?: BatchListControls): void {
     this.#rows.unmount();
-    if (this.#options.profileChoices?.length) {
+    if (this.options.profileChoices?.length) {
       const choices = parent.createDiv({
         cls: cn("zt:mb-6 zt:flex zt:flex-col zt:gap-4"),
       });
-      for (const choice of this.#options.profileChoices)
+      for (const choice of this.options.profileChoices)
         profileChoiceControl(choices, choice, controls);
     }
-    const byKind = Object.groupBy(this.#options.tasks, (task) => task.kind);
-    for (const group of this.#options.groups) {
+    const byKind = Object.groupBy(this.options.tasks, (task) => task.kind);
+    for (const group of this.options.groups) {
       const tasks = byKind[group.kind] ?? [];
       if (tasks.length === 0) continue;
       const summary = section(parent, group.header({ count: tasks.length }), {
@@ -79,28 +79,28 @@ export class FlatManifest implements BatchManifest {
     }
     this.#renderStatic(parent);
     listGroup(parent, {
-      header: this.#options.notFoundHeader({
-        count: this.#options.notFound.length,
+      header: this.options.notFoundHeader({
+        count: this.options.notFound.length,
       }),
-      items: this.#options.notFound,
+      items: this.options.notFound,
       icon: "minus",
       colorCls: cn("zt:text-(--text-muted)"),
     });
   }
 
   #renderStatic(parent: HTMLElement): void {
-    if (this.#options.kept?.length && this.#options.keptHeader) {
+    if (this.options.kept?.length && this.options.keptHeader) {
       listGroup(parent, {
-        header: this.#options.keptHeader({ count: this.#options.kept.length }),
-        items: this.#options.kept,
+        header: this.options.keptHeader({ count: this.options.kept.length }),
+        items: this.options.kept,
         icon: "minus",
         colorCls: cn("zt:text-(--text-muted)"),
       });
     }
-    const items = this.#options.upToDate;
-    if (!items?.length || !this.#options.upToDateHeader) return;
+    const items = this.options.upToDate;
+    if (!items?.length || !this.options.upToDateHeader) return;
     listGroup(parent, {
-      header: this.#options.upToDateHeader({ count: items.length }),
+      header: this.options.upToDateHeader({ count: items.length }),
       items,
       icon: "check",
       colorCls: cn("zt:text-(--text-muted)"),
@@ -116,11 +116,11 @@ export class FlatManifest implements BatchManifest {
     finalStatus: ReadonlyMap<number, "done" | "skipped" | "failed">,
   ): void {
     this.#rows.unmount();
-    const done = this.#options.tasks.filter(
+    const done = this.options.tasks.filter(
       (task) => finalStatus.get(task.id) === "done",
     );
     const byKind = Object.groupBy(done, (task) => task.kind);
-    for (const group of this.#options.groups) {
+    for (const group of this.options.groups) {
       profileListGroup(parent, {
         profileHeader: group.header,
         header: group.header({ count: (byKind[group.kind] ?? []).length }),
@@ -131,29 +131,29 @@ export class FlatManifest implements BatchManifest {
     }
     this.#renderStatic(parent);
     listGroup(parent, {
-      header: this.#options.notFoundHeader({
-        count: this.#options.notFound.length,
+      header: this.options.notFoundHeader({
+        count: this.options.notFound.length,
       }),
-      items: this.#options.notFound,
+      items: this.options.notFound,
       icon: "minus",
       colorCls: cn("zt:text-(--text-muted)"),
     });
-    if (this.#options.skippedHeader) {
-      const skipped = this.#options.tasks.filter(
+    if (this.options.skippedHeader) {
+      const skipped = this.options.tasks.filter(
         (task) => finalStatus.get(task.id) === "skipped",
       );
       listGroup(parent, {
-        header: this.#options.skippedHeader({ count: skipped.length }),
+        header: this.options.skippedHeader({ count: skipped.length }),
         items: skipped,
         icon: ROW_ICON.skipped,
         colorCls: ROW_ICON_CLASS.skipped,
       });
     }
-    const aborted = this.#options.tasks.filter(
+    const aborted = this.options.tasks.filter(
       (task) => !finalStatus.has(task.id),
     );
     listGroup(parent, {
-      header: this.#options.abortedHeader({ count: aborted.length }),
+      header: this.options.abortedHeader({ count: aborted.length }),
       items: aborted,
       icon: ROW_ICON.pending,
       colorCls: ROW_ICON_CLASS.pending,

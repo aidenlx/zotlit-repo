@@ -35,12 +35,12 @@ export interface HierarchyManifestOptions {
 }
 
 export class HierarchyManifest implements BatchManifest {
-  readonly #options: HierarchyManifestOptions;
+  readonly options: HierarchyManifestOptions;
   readonly #rows = new RowStatusBoard();
   readonly #children: readonly FlatTask[];
 
   constructor(options: HierarchyManifestOptions) {
-    this.#options = options;
+    this.options = options;
     this.#children = options.parents.flatMap((parent) => parent.children);
   }
 
@@ -50,7 +50,7 @@ export class HierarchyManifest implements BatchManifest {
 
   renderList(parent: HTMLElement, controls?: BatchListControls): void {
     this.#rows.unmount();
-    for (const node of this.#options.parents) {
+    for (const node of this.options.parents) {
       if (node.children.length === 0) continue;
       const summary = rowGroup(
         parent,
@@ -81,10 +81,10 @@ export class HierarchyManifest implements BatchManifest {
   }
 
   #renderUpToDate(parent: HTMLElement): void {
-    const items = this.#options.upToDate;
-    if (!items?.length || !this.#options.upToDateHeader) return;
+    const items = this.options.upToDate;
+    if (!items?.length || !this.options.upToDateHeader) return;
     listGroup(parent, {
-      header: this.#options.upToDateHeader({ count: items.length }),
+      header: this.options.upToDateHeader({ count: items.length }),
       items,
       icon: "check",
       colorCls: cn("zt:text-(--text-muted)"),
@@ -104,19 +104,19 @@ export class HierarchyManifest implements BatchManifest {
       (child) => finalStatus.get(child.id) === "done",
     );
     profileListGroup(parent, {
-      header: this.#options.doneHeader({ count: done.length }),
-      profileHeader: this.#options.doneHeader,
+      header: this.options.doneHeader({ count: done.length }),
+      profileHeader: this.options.doneHeader,
       items: done,
       icon: ROW_ICON.done,
       colorCls: ROW_ICON_CLASS.done,
     });
     this.#renderUpToDate(parent);
-    if (this.#options.skippedHeader) {
+    if (this.options.skippedHeader) {
       const skipped = this.#children.filter(
         (child) => finalStatus.get(child.id) === "skipped",
       );
       listGroup(parent, {
-        header: this.#options.skippedHeader({ count: skipped.length }),
+        header: this.options.skippedHeader({ count: skipped.length }),
         items: skipped,
         icon: ROW_ICON.skipped,
         colorCls: ROW_ICON_CLASS.skipped,
@@ -126,7 +126,7 @@ export class HierarchyManifest implements BatchManifest {
       (child) => !finalStatus.has(child.id),
     );
     listGroup(parent, {
-      header: this.#options.abortedHeader({ count: aborted.length }),
+      header: this.options.abortedHeader({ count: aborted.length }),
       items: aborted,
       icon: ROW_ICON.pending,
       colorCls: ROW_ICON_CLASS.pending,

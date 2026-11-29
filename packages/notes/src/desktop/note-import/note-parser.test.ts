@@ -4,20 +4,8 @@ import { join } from "node:path";
 import TurndownService from "turndown";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  buildAnnotationsTemplateData,
-  citekeysToCiteTemplateData,
-} from "@zotlit/db";
-import type {
-  Annotation,
-  AnnotationSources,
-  Attachment,
-  CiteRef,
-  CitationVariant,
-  Item,
-  TemplateAnnotation,
-  TemplateParentItemData,
-} from "@zotlit/db";
+import { citekeysToCiteTemplateData } from "@zotlit/db";
+import type { Attachment, CiteRef, CitationVariant, Item } from "@zotlit/db";
 import { makeItem } from "@zotlit/db/item-fixture";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -35,17 +23,10 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 import type { ParseNoteDeps } from "./note-parser.ts";
 import { noteReferences, parseNote } from "./note-parser.ts";
 
+import { annotationSources } from "#__fixtures__/note-import/annotation-sources.ts";
 import { renderAnnotationSources } from "#desktop/template/annotation-render.ts";
 
 const packageRoot = getPackageRoot(import.meta.filename);
-
-vi.mock("@zotlit/db", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@zotlit/db")>();
-  return {
-    ...actual,
-    buildAnnotationsTemplateData: vi.fn(),
-  };
-});
 
 const citedItem = vi.fn<(indexedKey: string) => Item | undefined>();
 const embeddedAttachment = vi.fn<(key: string) => Attachment | undefined>();
@@ -684,37 +665,15 @@ describe("annotation template mode", () => {
     const facade = new TemplateFacade();
     facade.define("citation", defaultCitation, "liquid");
     facade.define("annotation", "> [!note]\n>\n> <%= zt.citation %>", "eta");
-    vi.mocked(buildAnnotationsTemplateData).mockReturnValue(
-      new Map([
-        [
-          "K1",
-          stubService<TemplateAnnotation>("TemplateAnnotation", {
-            key: "K1",
-            pageLabel: "62",
-            parentItem: stubService<TemplateParentItemData>("ParentItem", {
-              key: "HENSHER1",
-              groupID: null,
-              libraryID: 1,
-              indexedKey: "HENSHER1",
-              dateAdded: Temporal.Instant.fromEpochMilliseconds(0),
-              dateModified: Temporal.Instant.fromEpochMilliseconds(0),
-              tags: [],
-              notePath: null,
-              noteLink: () => null,
-              citationKey: "Hensher2011",
-              citekey: "Hensher2011",
-            }),
-          }),
-        ],
-      ]),
-    );
     const renderAnnotationParagraph = (keys: readonly string[]) =>
       renderAnnotationSources(
-        stubService<AnnotationSources>("AnnotationSources", {
-          annotations: keys.map((key) =>
-            stubService<Annotation>("Annotation", { key }),
+        annotationSources(
+          makeItem(
+            { itemType: "journalArticle", citationKey: "Hensher2011" },
+            { itemID: 1, key: "HENSHER2", indexedKey: "HENSHER2" },
           ),
-        }),
+          keys.map((key) => ({ key, pageLabel: "62" })),
+        ),
         {
           template: stubService<
             Parameters<typeof renderAnnotationSources>[1]["template"]

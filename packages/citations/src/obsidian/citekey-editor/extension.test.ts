@@ -8,20 +8,10 @@ import {
   lookupForWorks,
 } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-const { livePreview, hoverLinks } = vi.hoisted(() => ({
-  livePreview: vi.fn(() => false),
+const { editorMode, hoverLinks } = vi.hoisted(() => ({
+  editorMode: { livePreview: false },
   hoverLinks: [] as [event: string, link: Record<string, unknown>][],
 }));
-
-vi.mock(
-  "@zotlit/obsidian-kit/editor-decoration.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/obsidian-kit/editor-decoration.ts")
-    >()),
-    livePreviewOf: livePreview,
-  }),
-);
 
 vi.mock("obsidian", async (importOriginal) => {
   const actual = await importOriginal<typeof import("obsidian")>();
@@ -40,6 +30,10 @@ vi.mock("obsidian", async (importOriginal) => {
       }),
       update: (value) => value,
     }),
+    editorLivePreviewField: StateField.define({
+      create: () => editorMode.livePreview,
+      update: (value) => value,
+    }),
   };
 });
 
@@ -51,7 +45,7 @@ import type {
   CitationHoverRequest,
   HoverPreferences,
 } from "#obsidian/citekey-navigation/index.ts";
-import { editorInfoField, Keymap } from "obsidian";
+import { editorInfoField, editorLivePreviewField, Keymap } from "obsidian";
 
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type {
@@ -179,7 +173,7 @@ describe("citekeyEditorExtension theme hooks", () => {
     const requests: string[][] = [];
     let disposed = 0;
     const next = Promise.withResolvers<ReturnType<typeof lookupAnswer>>();
-    livePreview.mockReturnValue(false);
+    editorMode.livePreview = false;
     using view = await editorView({
       parent: document.body,
       state: EditorState.create({
@@ -234,7 +228,7 @@ describe("citekeyEditorExtension theme hooks", () => {
   });
 
   it("adds literal resolved and unresolved citation-key hooks in Source mode", async () => {
-    livePreview.mockReturnValue(false);
+    editorMode.livePreview = false;
     using view = await editorView({
       parent: document.body,
       state: EditorState.create({
@@ -266,7 +260,7 @@ describe("citekeyEditorExtension theme hooks", () => {
   });
 
   it("keeps a pending citation key neutral in Source mode", async () => {
-    livePreview.mockReturnValue(false);
+    editorMode.livePreview = false;
     using view = await editorView({
       parent: document.body,
       state: EditorState.create({
@@ -296,7 +290,7 @@ describe("citekeyEditorExtension theme hooks", () => {
 
   it("adds the literal ambiguous citation-key hook in both editor modes", async () => {
     for (const livePreviewMode of [false, true]) {
-      livePreview.mockReturnValue(livePreviewMode);
+      editorMode.livePreview = livePreviewMode;
       const doc = "@ambiguous and @unresolved";
       using view = await editorView({
         parent: document.body,
@@ -333,7 +327,7 @@ describe("citekeyEditorExtension theme hooks", () => {
   });
 
   it("states the marked key's click when the setting turns off", async () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     let navigationEnabled = true;
     using view = await editorView({
       parent: document.body,
@@ -370,7 +364,7 @@ describe("citekeyEditorExtension theme hooks", () => {
   });
 
   it("leaves a formatted citation's click alone when the setting turns off", async () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     let navigationEnabled = true;
     const opened: string[] = [];
     const requests: CitationHoverRequest[] = [];
@@ -381,6 +375,7 @@ describe("citekeyEditorExtension theme hooks", () => {
         doc: "[@doe2024]",
         extensions: [
           editorInfoField,
+          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: (citekey) => opened.push(citekey),
@@ -435,13 +430,14 @@ describe("citekeyEditorExtension delegated hover", () => {
       navigationEnabled?: boolean;
     } = {},
   ) {
-    livePreview.mockReturnValue(false);
+    editorMode.livePreview = false;
     const view = await editorView({
       parent: document.body,
       state: EditorState.create({
         doc: "See @doe2024 here.",
         extensions: [
           editorInfoField,
+          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,
@@ -587,7 +583,7 @@ describe("citekeyEditorExtension citation widgets", () => {
       ["[@doe2024]", occurrences(rendered("Doe (2024)"))],
     ]),
   ) {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     const held = heldRead({
       formatted,
       entrySerials: false,
@@ -602,13 +598,14 @@ describe("citekeyEditorExtension citation widgets", () => {
     doc: string,
     citationText: () => Held<DocumentCitations>,
   ) {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     return editorView({
       parent: document.body,
       state: EditorState.create({
         doc,
         extensions: [
           editorInfoField,
+          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: (citekey, pane) => opened.push([citekey, pane]),
@@ -628,7 +625,7 @@ describe("citekeyEditorExtension citation widgets", () => {
   }
 
   it("keeps a failed held citation's native hover on the Item its text describes", async () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     const document: DocumentCitations = {
       formatted: new Map([["[@doe2024]", occurrences(rendered("Doe (2024)"))]]),
       entrySerials: false,
@@ -642,6 +639,7 @@ describe("citekeyEditorExtension citation widgets", () => {
         doc: "[@doe2024]",
         extensions: [
           editorInfoField,
+          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,
@@ -762,7 +760,7 @@ describe("citekeyEditorExtension citation widgets", () => {
   });
 
   it("keeps the citation drawn over a bracket Obsidian hides when a new read redraws it", async () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     const read = () =>
       heldRead({
         formatted: new Map([
@@ -783,6 +781,7 @@ describe("citekeyEditorExtension citation widgets", () => {
             Decoration.set(Decoration.replace({}).range(0, 1)),
           ),
           editorInfoField,
+          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,

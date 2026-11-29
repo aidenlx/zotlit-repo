@@ -1,9 +1,9 @@
-import type { ProfilePick } from "#desktop/profile/profile-picker.ts";
+// @vitest-environment happy-dom
 import type { LiteratureNoteProfile } from "#obsidian/profile/service.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Layer } from "effect";
 import type { App } from "obsidian";
-import { TFile } from "obsidian";
+import { SuggestModal, TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
 import type { Item } from "@zotlit/db";
@@ -31,26 +31,11 @@ import { NoteFeature } from "./service.ts";
 
 import { interruptedWithin } from "#__fixtures__/note-feature/interrupt.ts";
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
-import { openLiteratureNoteProfile } from "#desktop/profile/profile-picker.ts";
+import { profilePicker } from "#__fixtures__/profile/picker.ts";
 import { NotePathUnavailable } from "#obsidian/note-feature/note-path.ts";
 import { ProfileOperationError } from "#obsidian/profile/service.ts";
 
-vi.mock("#desktop/profile/profile-picker.ts", () => ({
-  openLiteratureNoteProfile: vi.fn(),
-}));
-
-type PickerOptions = Parameters<typeof openLiteratureNoteProfile>[1];
-
-function pickerAnswers(
-  answer: (options: PickerOptions) => Promise<ProfilePick | undefined>,
-) {
-  vi.mocked(openLiteratureNoteProfile).mockImplementation(
-    (_app, options, resolve) => {
-      void answer(options).then(resolve);
-      return { close: () => {} };
-    },
-  );
-}
+const picker = profilePicker();
 
 const BOOKS = "Bk3Qn7XvT2Lp" as ProfileId;
 const MATCH_REASON = m.profile_match_selected({ profile: "Books" });
@@ -97,7 +82,12 @@ function creation(
     ),
     createNote: vi.fn<NoteFeature["Service"]["createNote"]>(),
   };
-  const app = stubService<App>("App", {});
+  const app = stubService<App>("App", {
+    keymap: stubService<App["keymap"]>("Keymap", {
+      pushScope: vi.fn(),
+      popScope: vi.fn(),
+    }),
+  });
   return {
     app,
     feature,
@@ -159,7 +149,7 @@ it.effect(
         [],
         { createProfile },
       );
-      pickerAnswers(async () => ({ action: "new" }));
+      picker.answers({ action: "new" });
       expect(yield* run(harness)).toEqual({
         file,
         under: { label: "Reading" },
@@ -201,7 +191,7 @@ it.effect(
         [],
         { createProfile },
       );
-      pickerAnswers(async () => ({ action: "new" }));
+      picker.answers({ action: "new" });
       const fiber = yield* start(harness);
       yield* Deferred.await(entered);
       expect(yield* interruptedWithin(fiber)).toBe(true);
@@ -228,7 +218,7 @@ it.effect(
         },
         [preview],
       );
-      pickerAnswers(async () => ({ id: BOOKS, label: "Books" }));
+      picker.answers({ id: BOOKS });
       expect(yield* run(harness)).toEqual({
         file: expect.objectContaining({ path: "Books/Paper.md" }),
         under: { label: "Books" },
@@ -237,17 +227,20 @@ it.effect(
         [ITEM.indexedKey],
         {},
       );
-      expect(openLiteratureNoteProfile).toHaveBeenLastCalledWith(
-        harness.app,
-        expect.objectContaining({
-          candidates: [BOOKS, papers.id],
-          problem: m.modal_profile_problem_overlap({
-            profiles: "Books, Papers",
-          }),
-          previews: [preview],
-        }),
-        expect.any(Function),
-      );
+      expect(picker.shown).toMatchObject([
+        [
+          {
+            id: BOOKS,
+            candidate: "item",
+            preselected: true,
+            path: "Books/Paper.md",
+            problem: m.modal_profile_problem_overlap({
+              profiles: "Books, Papers",
+            }),
+          },
+          { action: "new" },
+        ],
+      ]);
       expect(preview.create).toHaveBeenCalledOnce();
       expect(harness.feature.createNote).not.toHaveBeenCalled();
     }),
@@ -257,7 +250,6 @@ it.effect.each([false, true])(
   "creates a unique match directly (direct=%s)",
   (direct) =>
     Effect.gen(function* () {
-      vi.mocked(openLiteratureNoteProfile).mockClear();
       const preview = booksPreview();
       const harness = creation(
         {
@@ -276,7 +268,7 @@ it.effect.each([false, true])(
         [ITEM.indexedKey],
         {},
       );
-      expect(openLiteratureNoteProfile).not.toHaveBeenCalled();
+      expect(picker.shown).toEqual([]);
       expect(preview.create).toHaveBeenCalledOnce();
       expect(harness.feature.createNote).not.toHaveBeenCalled();
     }),
@@ -284,7 +276,6 @@ it.effect.each([false, true])(
 
 it.effect("creates directly under an explicit Profile, Default included", () =>
   Effect.gen(function* () {
-    vi.mocked(openLiteratureNoteProfile).mockClear();
     const preview = booksPreview({
       selector: "default",
       label: undefined,
@@ -301,14 +292,13 @@ it.effect("creates directly under an explicit Profile, Default included", () =>
     expect(harness.feature.planCreations).toHaveBeenCalledWith(["ABCD2345"], {
       headless: "default",
     });
-    expect(openLiteratureNoteProfile).not.toHaveBeenCalled();
+    expect(picker.shown).toEqual([]);
     expect(preview.create).toHaveBeenCalledOnce();
   }),
 );
 
 it.effect("creates under the bound Profile with no question", () =>
   Effect.gen(function* () {
-    vi.mocked(openLiteratureNoteProfile).mockClear();
     const file = noteAt("Literature/Paper.md");
     const harness = creation(
       { selector: "default", source: "bound", shouldAsk: false },
@@ -321,7 +311,7 @@ it.effect("creates under the bound Profile with no question", () =>
     expect(harness.feature.createNote).toHaveBeenCalledExactlyOnceWith(ITEM, {
       profile: "default",
     });
-    expect(openLiteratureNoteProfile).not.toHaveBeenCalled();
+    expect(picker.shown).toEqual([]);
   }),
 );
 
@@ -352,18 +342,21 @@ it.effect(
         { selector: "default", source: "bound", shouldAsk: true },
         [booksPreview({ selector: "default", label: undefined }), preview],
       );
-      pickerAnswers(async () => undefined);
+      picker.answers(undefined);
       expect(yield* run(harness, { direct: true })).toBeNull();
-      expect(openLiteratureNoteProfile).toHaveBeenLastCalledWith(
-        harness.app,
-        expect.objectContaining({
-          preselected: "default",
-          source: "bound",
-          reason: undefined,
-          problem: undefined,
-        }),
-        expect.any(Function),
-      );
+      expect(picker.shown).toMatchObject([
+        [
+          {
+            id: "default",
+            preselected: true,
+            source: "bound",
+            reason: undefined,
+            problem: undefined,
+          },
+          { id: BOOKS, preselected: false },
+          { action: "new" },
+        ],
+      ]);
       expect(preview.create).not.toHaveBeenCalled();
       expect(harness.feature.createNote).not.toHaveBeenCalled();
     }),
@@ -385,16 +378,20 @@ it.effect(
           booksPreview(),
         ],
       );
-      pickerAnswers(async () => undefined);
+      picker.answers(undefined);
       expect(yield* run(harness, { direct: true })).toBeNull();
-      expect(openLiteratureNoteProfile).toHaveBeenLastCalledWith(
-        harness.app,
-        expect.objectContaining({
-          preselected: "default",
-          problem: expect.stringContaining("Books"),
-        }),
-        expect.any(Function),
-      );
+      expect(picker.shown).toMatchObject([
+        [
+          {
+            id: BOOKS,
+            candidate: "item",
+            preselected: true,
+            problem: expect.stringContaining("Books"),
+          },
+          { id: "default", preselected: false },
+          { action: "new" },
+        ],
+      ]);
       expect(harness.feature.createNote).not.toHaveBeenCalled();
     }),
 );
@@ -416,20 +413,23 @@ it.effect(
         },
         [booksPreview({ selector: "default", label: undefined }), unavailable],
       );
-      pickerAnswers(async () => undefined);
+      picker.answers(undefined);
       expect(yield* run(harness, { direct: true })).toBeNull();
-      expect(openLiteratureNoteProfile).toHaveBeenLastCalledWith(
-        harness.app,
-        expect.objectContaining({
-          preselected: BOOKS,
-          source: "match",
-          problem: m.modal_profile_problem_unavailable_profile({
-            selector: BOOKS,
-          }),
-          previews: [expect.anything(), unavailable],
-        }),
-        expect.any(Function),
-      );
+      expect(picker.shown).toMatchObject([
+        [
+          {
+            id: BOOKS,
+            preselected: true,
+            source: "match",
+            unavailable: "Template missing",
+            problem: m.modal_profile_problem_unavailable_profile({
+              selector: BOOKS,
+            }),
+          },
+          { id: "default", preselected: false },
+          { action: "new" },
+        ],
+      ]);
       expect(unavailable.create).not.toHaveBeenCalled();
       expect(harness.feature.createNote).not.toHaveBeenCalled();
     }),
@@ -443,7 +443,7 @@ it.effect("imports from the contextual picker without creating a note", () =>
       [],
       { importProfile },
     );
-    pickerAnswers(async () => ({ action: "import" }));
+    picker.answers({ action: "import" });
     expect(yield* run(harness)).toBeNull();
     expect(importProfile).toHaveBeenCalledWith({ indexedKey: "ABCD2345" });
     expect(harness.feature.createNote).not.toHaveBeenCalled();
@@ -452,19 +452,14 @@ it.effect("imports from the contextual picker without creating a note", () =>
 
 it.effect("closes the picker when the creation is interrupted", () =>
   Effect.gen(function* () {
-    const close = vi.fn();
-    const shown = yield* Deferred.make<void>();
-    vi.mocked(openLiteratureNoteProfile).mockImplementation(() => {
-      Deferred.doneUnsafe(shown, Effect.void);
-      return { close };
-    });
+    using close = vi.spyOn(SuggestModal.prototype, "close");
     const harness = creation(
       { selector: "default", source: "bound", shouldAsk: true },
       [booksPreview()],
     );
     const fiber = yield* start(harness);
-    yield* Deferred.await(shown);
-    expect(openLiteratureNoteProfile).toHaveBeenCalled();
+    yield* Effect.promise(() => picker.opened());
+    expect(picker.shown).toHaveLength(1);
     expect(yield* interruptedWithin(fiber)).toBe(true);
     expect(close).toHaveBeenCalledOnce();
   }),
@@ -485,7 +480,7 @@ it.effect.each(["new", "import"] as const)(
         [],
         { createProfile: () => dialog, importProfile: () => dialog },
       );
-      pickerAnswers(async () => ({ action }));
+      picker.answers({ action });
       const fiber = yield* start(harness);
       yield* Deferred.await(opened);
       expect(yield* interruptedWithin(fiber)).toBe(true);
@@ -542,7 +537,7 @@ it.effect("creates no note when the New profile dialog fails", () =>
           ),
       },
     );
-    pickerAnswers(async () => ({ action: "new" }));
+    picker.answers({ action: "new" });
     expect(yield* run(harness)).toBeNull();
     expect(harness.feature.createNote).not.toHaveBeenCalled();
   }),

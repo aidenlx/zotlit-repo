@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import type { App } from "obsidian";
@@ -23,11 +24,9 @@ import { NoteFeature } from "./service.ts";
 
 import { interruptedWithin } from "#__fixtures__/note-feature/interrupt.ts";
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
-import { openLiteratureNoteProfile } from "#desktop/profile/profile-picker.ts";
+import { profilePicker } from "#__fixtures__/profile/picker.ts";
 
-vi.mock("#desktop/profile/profile-picker.ts", () => ({
-  openLiteratureNoteProfile: vi.fn(),
-}));
+const picker = profilePicker();
 
 function observeDialog() {
   using stack = new DisposableStack();
@@ -172,6 +171,14 @@ const CURRENT = "Bk3Qn7XvT2Lp" as ProfileId;
 const REQUESTED = "Rz9Wm4YfH6Kd" as ProfileId;
 const PROFILES = [
   {
+    selector: CURRENT,
+    label: "Books",
+    folder: "Books",
+    citationStyle: null,
+    document: undefined,
+    path: "Books/2024/My title.md",
+  },
+  {
     selector: REQUESTED,
     label: "Papers",
     folder: "Papers",
@@ -216,19 +223,15 @@ function switching(
 }
 
 const PORTS = {
-  app: stubService<App>("App", {}),
+  app: stubService<App>("App", {
+    keymap: stubService<App["keymap"]>("Keymap", {
+      pushScope: vi.fn(),
+      popScope: vi.fn(),
+    }),
+  }),
   createProfile: () => Effect.undefined,
   importProfile: () => Effect.undefined,
 };
-
-function pickRequested() {
-  vi.mocked(openLiteratureNoteProfile).mockImplementation(
-    (_app, _options, resolve) => {
-      resolve({ id: REQUESTED, label: "Papers" });
-      return { close: () => {} };
-    },
-  );
-}
 
 it.effect(
   "marks the current Profile, names the destination folder, and applies the single dialog's move and Imported Note consent",
@@ -241,23 +244,26 @@ it.effect(
         () => Effect.succeed(SWITCHED),
       );
       const harness = switching(imported, switchProfile);
-      pickRequested();
+      picker.answers({ id: REQUESTED });
       const task = yield* switchNoteProfileInteractively(PORTS, file).pipe(
         Effect.provide(harness.layer),
         Effect.forkChild({ startImmediately: true }),
       );
       yield* Deferred.await(dialog.shown);
       expect(dialog.opened).toHaveBeenCalledOnce();
-      expect(openLiteratureNoteProfile).toHaveBeenCalledWith(
-        PORTS.app,
-        {
-          previews: PROFILES,
-          current: CURRENT,
-          preselected: CURRENT,
-          styles: [],
-        },
-        expect.any(Function),
-      );
+      expect(picker.shown).toMatchObject([
+        [
+          { id: CURRENT, label: "Books", current: true, preselected: true },
+          {
+            id: REQUESTED,
+            label: "Papers",
+            path: "Papers/2024/My title.md",
+            current: false,
+            preselected: false,
+          },
+          { action: "new" },
+        ],
+      ]);
       expect(dialog.checkbox.mock.calls[0]![0]).toBe(
         m.modal_profile_switch_move({ folder: "Papers/2024/" }),
       );
@@ -294,7 +300,7 @@ it.effect(
           ),
         ),
       );
-      pickRequested();
+      picker.answers({ id: REQUESTED });
       const task = yield* switchNoteProfileInteractively(
         PORTS,
         noteAt("Books/2024/My title.md"),
@@ -331,12 +337,7 @@ it.effect.each(["new", "import"] as const)(
         NoteFeature["Service"]["switchNoteProfile"]
       >(() => Effect.succeed(SWITCHED));
       const harness = switching(noteAt("Imported/Child.md"), switchNoteProfile);
-      vi.mocked(openLiteratureNoteProfile).mockImplementation(
-        (_app, _options, resolve) => {
-          resolve({ action });
-          return { close: () => {} };
-        },
-      );
+      picker.answers({ action });
       const task = yield* switchNoteProfileInteractively(
         { ...PORTS, createProfile: () => dialog, importProfile: () => dialog },
         noteAt("Books/2024/My title.md"),
