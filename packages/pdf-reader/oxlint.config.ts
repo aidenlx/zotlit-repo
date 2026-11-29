@@ -56,7 +56,11 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          coreImports(["@zotlit/pdfjs", "@zotlit/scripts"]),
+          coreImports([
+            "@zotlit/pdfjs",
+            "@zotlit/scripts",
+            "@zotlit/electron-renderer",
+          ]),
         ],
       },
     },
