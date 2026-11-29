@@ -108,6 +108,11 @@ describe("the online library as the source", () => {
       SOURCE_MISMATCH_STATUS,
       204,
     ]);
+    expect([await update.json(), await notes.json()]).toEqual([
+      { reason: "online-library" },
+      { reason: "online-library" },
+    ]);
+    expect(notify.body).toBeNull();
     expect(onUpdateMany).not.toHaveBeenCalled();
     expect(onImportNotes).not.toHaveBeenCalled();
     expect(onNotify).not.toHaveBeenCalled();
@@ -283,8 +288,23 @@ describe.each([
     await yieldToMain();
     expect(onUpdateMany).not.toHaveBeenCalled();
     expect(onImportNotes).not.toHaveBeenCalled();
-    expect(res.body).toBeNull();
     expect(res.status).toBe(SOURCE_MISMATCH_STATUS);
+    expect(await res.json()).toEqual({ reason: "other-database" });
+  });
+
+  it("names the online library when it is the source and the source id differs", async () => {
+    const app = createLiveUpdateApp(
+      makeDeps({ acceptedSourceIds: () => [], localItemIds: () => false }),
+    );
+
+    const res = await app.request(path, {
+      method: "PUT",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    expect(res.status).toBe(SOURCE_MISMATCH_STATUS);
+    expect(await res.json()).toEqual({ reason: "online-library" });
   });
 });
 

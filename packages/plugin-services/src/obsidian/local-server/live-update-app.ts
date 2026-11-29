@@ -20,6 +20,7 @@ import type {
   ImportMode,
   NotifyEvent,
   NoteStatusResponse,
+  SourceMismatchResponse,
   UpdateScope,
 } from "@zotlit/protocol";
 
@@ -85,6 +86,16 @@ export function createLiveUpdateApp(deps: LiveUpdateAppDeps): Hono {
     }
     await next();
   };
+  const refuse = (
+    c: Context,
+    reason: SourceMismatchResponse["reason"],
+  ): Response =>
+    c.req.method === "PUT"
+      ? c.json(
+          { reason } satisfies SourceMismatchResponse,
+          SOURCE_MISMATCH_STATUS,
+        )
+      : c.body(null, 204);
   const gateSourceId = async (
     c: Context,
     next: Next,
@@ -101,9 +112,9 @@ export function createLiveUpdateApp(deps: LiveUpdateAppDeps): Hono {
           withLogCategory("live-update"),
         ),
       );
-      return c.body(
-        null,
-        c.req.method === "PUT" ? SOURCE_MISMATCH_STATUS : 204,
+      return refuse(
+        c,
+        deps.localItemIds() ? "other-database" : "online-library",
       );
     }
     if (c.req.method !== "GET" && !deps.localItemIds()) {
@@ -116,10 +127,7 @@ export function createLiveUpdateApp(deps: LiveUpdateAppDeps): Hono {
         ),
       );
       if (c.req.method === "PUT") deps.refusedForSource();
-      return c.body(
-        null,
-        c.req.method === "PUT" ? SOURCE_MISMATCH_STATUS : 204,
-      );
+      return refuse(c, "online-library");
     }
     await next();
   };
