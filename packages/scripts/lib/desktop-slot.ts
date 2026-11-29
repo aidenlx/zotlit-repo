@@ -1,3 +1,4 @@
+import type { PaintHost } from "#desktop-paint";
 import { regex } from "arkregex";
 import { Effect } from "effect";
 import { execFile } from "node:child_process";
@@ -33,9 +34,8 @@ import {
 } from "@zotlit/config/memory-gate";
 
 import {
-  cannotPaintMessage,
-  cannotPaintWarning,
   holdDisplayAwake,
+  paintAdmission,
   readDesktopPaint,
 } from "#desktop-paint";
 
@@ -169,6 +169,7 @@ export type DesktopSlotOptions = HoldKind & {
   killAfterMs?: number;
   now?: () => number;
   log?: (message: string) => void;
+  paintHost?: PaintHost;
   signals?: boolean;
   onLeaseEnd?: (owner: SlotOwner) => void;
   onLeaseCheck?: () => void;
@@ -223,13 +224,14 @@ export async function acquireDesktopSlot(
   }
 
   if (admission.display) {
-    const paint = await readDesktopPaint();
-    if (paint.state === "cannot paint") {
-      if (!options.manual) {
-        throw new DesktopCannotPaintError(cannotPaintMessage(paint.machine));
-      }
-      log(cannotPaintWarning(paint.machine));
+    const paint = paintAdmission(
+      await readDesktopPaint(options.paintHost),
+      options.manual ? "manual" : "automated",
+    );
+    if (paint?.outcome === "refuse") {
+      throw new DesktopCannotPaintError(paint.message);
     }
+    if (paint) log(paint.message);
   }
 
   await mkdir(join(dir, QUEUE), { recursive: true });
@@ -427,6 +429,7 @@ export async function acquireDesktopSlot(
     gateAdmitted,
     tokenEnv: admission.tokenEnv,
     display: admission.display,
+    paintHost: options.paintHost,
   });
 }
 
@@ -1196,17 +1199,19 @@ function heldSlot(
     gateAdmitted,
     tokenEnv,
     display,
+    paintHost,
   }: {
     signals: boolean;
     gateAdmitted: boolean;
     tokenEnv: string;
     display: boolean;
+    paintHost?: PaintHost;
   },
 ): DesktopSlot {
   const { dir } = watch;
   let released = false;
   const stopLease = watchLease(watch, owner, { reused: false });
-  const awake = display ? holdDisplayAwake() : undefined;
+  const awake = display ? holdDisplayAwake(paintHost) : undefined;
   const onSignal = (signal: NodeJS.Signals) => {
     release();
     if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);

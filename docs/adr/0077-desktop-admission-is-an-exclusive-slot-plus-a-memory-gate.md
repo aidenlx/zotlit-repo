@@ -200,9 +200,10 @@ An idle timer cannot sleep the display under the assertion.
 A closed lid and locked session still require the person at
 the machine. The opt-out skips both probe and assertion.
 
-Fixtures supply recorded macOS output and a stand-in assertion
-process to child admission tests. Read the fixture state on
-each probe so a case can change paint readiness mid-run. A
+The probe takes its platform, environment, command runner and
+spawn from a host value, and the admission decision is a pure
+function. The cases supply recorded macOS output through a fake
+host, so a case can change paint readiness mid-run. A
 hosted runner has no desktop for these cases.
 
 [Paint probe](../../packages/scripts/lib/desktop-paint.ts) ·
