@@ -1,7 +1,15 @@
 import { regex } from "arkregex";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, rmSync, statfsSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statfsSync,
+  writeFileSync,
+} from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +20,8 @@ export const WORKTREE_PATH_LABEL = "org.zotlit.e2e.worktree-path";
 export const IMAGE_REPOSITORY = "zotlit-e2e";
 export const MIN_FREE_BYTES = 15e9;
 export const TEMP_FOLDER_MAX_AGE_MS = 24 * 3_600_000;
+export const IMAGE_KEEP_AFTER_USE_MS = 24 * 3_600_000;
+const IMAGE_USE_FOLDER = "e2e-image-use";
 const TEMP_FOLDER = regex(
   "^zotlit-(?:scenario|replica|zotero)-[A-Za-z0-9]{6}$",
 );
@@ -19,7 +29,19 @@ const TEMP_FOLDER = regex(
 export interface DockerListing {
   volumes: { name: string; labels: Record<string, string> }[];
   containers: { image: string; mounts: string[] }[];
-  images: { ref: string; id: string }[];
+  images: { ref: string; id: string; createdMs: number }[];
+}
+
+export interface ImageDecision {
+  ref: string;
+  remove: boolean;
+  reason: string;
+}
+
+export interface ImageUses {
+  lastUsedMs: ReadonlyMap<string, number>;
+  forget: (ref: string) => void;
+  now: number;
 }
 
 export interface VolumePlan {
@@ -70,7 +92,8 @@ export function planVolumes(
 export function planImages(
   listing: DockerListing,
   currentTag: string,
-): string[] {
+  { lastUsedMs, now }: Pick<ImageUses, "lastUsedMs" | "now">,
+): ImageDecision[] {
   const used = (image: { ref: string; id: string }) =>
     listing.containers.some(
       (c) =>
@@ -79,8 +102,27 @@ export function planImages(
     );
   return listing.images
     .filter((image) => image.ref.startsWith(`${IMAGE_REPOSITORY}:`))
-    .filter((image) => image.ref !== currentTag && !used(image))
-    .map((image) => image.ref);
+    .map((image) => {
+      if (image.ref === currentTag)
+        return { ref: image.ref, remove: false, reason: "the current tag" };
+      if (used(image))
+        return { ref: image.ref, remove: false, reason: "a container uses it" };
+      const lastUse = lastUsedMs.get(image.ref);
+      const since = lastUse ?? image.createdMs;
+      const age = `${lastUse === undefined ? "created" : "last used"} ${formatAge(now - since)} ago${lastUse === undefined ? " and has no use record" : ""}`;
+      return {
+        ref: image.ref,
+        remove: now - since > IMAGE_KEEP_AFTER_USE_MS,
+        reason: age,
+      };
+    });
+}
+
+function formatAge(ms: number): string {
+  const hours = ms / 3_600_000;
+  return hours < 48
+    ? `${Math.max(0, Math.round(hours))} h`
+    : `${Math.round(hours / 24)} days`;
 }
 
 export function planTempFolders(
@@ -163,9 +205,26 @@ export function readListing(docker: Docker): DockerListing {
     image: c.Image,
     mounts: c.Mounts ? c.Mounts.split(",") : [],
   }));
-  const images = jsonLines<{ Repository: string; Tag: string; ID: string }>(
+  const listed = jsonLines<{ Repository: string; Tag: string; ID: string }>(
     docker(["image", "ls", IMAGE_REPOSITORY, "--format", "json"]),
-  ).map((i) => ({ ref: `${i.Repository}:${i.Tag}`, id: i.ID }));
+  );
+  const refs = listed.map((i) => `${i.Repository}:${i.Tag}`);
+  const created = new Map<string, number>();
+  if (refs.length > 0)
+    for (const image of JSON.parse(docker(["image", "inspect", ...refs])) as {
+      RepoTags: string[] | null;
+      Created: string;
+    }[])
+      for (const ref of image.RepoTags ?? [])
+        created.set(
+          ref,
+          Temporal.Instant.from(image.Created).epochMilliseconds,
+        );
+  const images = listed.map((i, index) => ({
+    ref: refs[index]!,
+    id: i.ID,
+    createdMs: created.get(refs[index]!) ?? 0,
+  }));
   return { volumes, containers, images };
 }
 
@@ -228,17 +287,59 @@ export function ensureWorktreeVolume(
 
 export function startOfRunGc(
   docker: Docker,
-  currentTag: string,
-  pathExists: (path: string) => boolean,
+  {
+    currentTag,
+    pathExists,
+    uses,
+  }: {
+    currentTag: string;
+    pathExists: (path: string) => boolean;
+    uses: ImageUses;
+  },
 ): string[] {
   const listing = readListing(docker);
   const plan = planVolumes(listing, { kind: "removed-worktrees", pathExists });
   const removed: string[] = [];
   for (const name of plan.remove)
     if (!removeDockerObject(docker, "volume", name)) removed.push(name);
-  for (const ref of planImages(listing, currentTag))
-    if (!removeDockerObject(docker, "image", ref)) removed.push(ref);
+  for (const { ref, remove } of planImages(listing, currentTag, uses))
+    if (remove && !removeDockerObject(docker, "image", ref)) {
+      removed.push(ref);
+      uses.forget(ref);
+    }
   return removed;
+}
+
+function imageUseFolder(stateDir: string): string {
+  return join(stateDir, IMAGE_USE_FOLDER);
+}
+
+function imageUseFile(stateDir: string, ref: string): string {
+  return join(imageUseFolder(stateDir), ref.slice(IMAGE_REPOSITORY.length + 1));
+}
+
+export function recordImageUse(stateDir: string, ref: string): void {
+  mkdirSync(imageUseFolder(stateDir), { recursive: true });
+  writeFileSync(imageUseFile(stateDir, ref), "");
+}
+
+export function readImageUses(stateDir: string): Map<string, number> {
+  const folder = imageUseFolder(stateDir);
+  const uses = new Map<string, number>();
+  if (!existsSync(folder)) return uses;
+  for (const name of readdirSync(folder)) {
+    const stats = lstatSync(join(folder, name), { throwIfNoEntry: false });
+    if (stats?.isFile()) uses.set(`${IMAGE_REPOSITORY}:${name}`, stats.mtimeMs);
+  }
+  return uses;
+}
+
+export function imageUses(stateDir: string, now: number): ImageUses {
+  return {
+    lastUsedMs: readImageUses(stateDir),
+    forget: (ref) => rmSync(imageUseFile(stateDir, ref), { force: true }),
+    now,
+  };
 }
 
 export function freeDiskBytes(path: string): number {

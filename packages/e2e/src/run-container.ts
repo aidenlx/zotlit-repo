@@ -10,6 +10,7 @@ import {
   ADMISSION_DEADLINE_MS,
   DESKTOP_WAIT_ENV,
   EXIT_ADMISSION_BLOCKED,
+  desktopStateDir,
 } from "@zotlit/config/memory-gate";
 import { admitMemoryRun } from "@zotlit/scripts/memory-admission";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
@@ -25,7 +26,9 @@ import {
 import {
   dockerCli,
   ensureWorktreeVolume,
+  imageUses,
   passDiskGate,
+  recordImageUse,
   startOfRunGc,
   worktreeVolumeName,
 } from "./disk-gc.ts";
@@ -122,7 +125,15 @@ if (
   throw new Error(`Set ${VNC_ENV} to a local TCP port (1–65535).`);
 
 try {
-  const removed = startOfRunGc(dockerCli, image.tag, existsSync);
+  recordImageUse(desktopStateDir(), image.tag);
+  const removed = startOfRunGc(dockerCli, {
+    currentTag: image.tag,
+    pathExists: existsSync,
+    uses: imageUses(
+      desktopStateDir(),
+      Temporal.Now.instant().epochMilliseconds,
+    ),
+  });
   if (removed.length > 0)
     console.log(`Removed old e2e data: ${removed.join(", ")}`);
 } catch (error) {

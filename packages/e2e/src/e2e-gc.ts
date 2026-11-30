@@ -3,11 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { desktopStateDir } from "@zotlit/config/memory-gate";
+
 import type { Docker } from "./disk-gc.ts";
 import {
   dockerCli,
   folderBytes,
   formatBytes,
+  imageUses,
   listTempFolders,
   planImages,
   planTempFolders,
@@ -25,11 +28,11 @@ const HELP = `Usage: pnpm e2e:gc [--dry-run]
 
 Removes the disk space that e2e runs leave:
 - zotlit-e2e-worktree-* volumes whose labelled worktree no longer exists,
-- zotlit-e2e image tags other than the current one (pnpm e2e --image-tag),
+- zotlit-e2e image tags other than the current one (pnpm e2e --image-tag) that no run used in the last 24 h (a tag without a use record counts from its creation),
 - zotlit-scenario-*, zotlit-replica-* and zotlit-zotero-* folders older than 24 h in the temp folder.
 A volume or image that a container (running or stopped) uses stays. A volume without a worktree label stays and is listed.
 
---dry-run         Print what it would remove and the space it would free.
+--dry-run         Print what it would remove, why it keeps or removes each image tag, and the space it would free.
 --worktree <path> Remove only the volumes of the worktree at <path>. The pre-remove hook of wt runs this.`;
 
 const { values } = parseArgs({
@@ -87,11 +90,12 @@ const volumes = planVolumes(listing, {
 const labels = new Map(
   listing.volumes.map((v) => [v.name, v.labels[WORKTREE_PATH_LABEL]]),
 );
+const now = Temporal.Now.instant().epochMilliseconds;
+const uses = imageUses(desktopStateDir(), now);
 const temp = tmpdir();
-const folders = planTempFolders(
-  listTempFolders(temp),
-  Temporal.Now.instant().epochMilliseconds,
-).map((name) => join(temp, name));
+const folders = planTempFolders(listTempFolders(temp), now).map((name) =>
+  join(temp, name),
+);
 
 const verb = dryRun ? "Would remove" : "Removed";
 let freed = 0;
@@ -113,10 +117,17 @@ for (const name of volumes.remove)
   report(`volume ${name} of ${labels.get(name)}`, sizes.get(name) ?? 0, () =>
     removeDockerObject(docker, "volume", name),
   );
-for (const ref of planImages(listing, currentTag))
-  report(`image ${ref}`, sizes.get(ref) ?? 0, () =>
-    removeDockerObject(docker, "image", ref),
-  );
+for (const { ref, remove, reason } of planImages(listing, currentTag, uses)) {
+  if (!remove) {
+    kept.push(`image ${ref}: ${reason}`);
+    continue;
+  }
+  report(`image ${ref}: ${reason}`, sizes.get(ref) ?? 0, () => {
+    const refused = removeDockerObject(docker, "image", ref);
+    if (!refused) uses.forget(ref);
+    return refused;
+  });
+}
 for (const folder of folders)
   report(`folder ${folder}`, folderBytes(folder), () => {
     removeFolder(folder);

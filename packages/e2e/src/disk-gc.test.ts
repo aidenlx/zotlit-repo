@@ -5,6 +5,7 @@ import {
   MIN_FREE_BYTES,
   TEMP_FOLDER_MAX_AGE_MS,
   WORKTREE_PATH_LABEL,
+  IMAGE_KEEP_AFTER_USE_MS,
   diskGateMessage,
   parseDockerSize,
   planImages,
@@ -29,9 +30,9 @@ function listing(overrides: Partial<DockerListing> = {}): DockerListing {
     ],
     containers: [],
     images: [
-      { ref: "zotlit-e2e:current", id: "aaa" },
-      { ref: "zotlit-e2e:old", id: "bbb" },
-      { ref: "node:24", id: "ccc" },
+      { ref: "zotlit-e2e:current", id: "aaa", createdMs: 0 },
+      { ref: "zotlit-e2e:old", id: "bbb", createdMs: 0 },
+      { ref: "node:24", id: "ccc", createdMs: 0 },
     ],
     ...overrides,
   };
@@ -78,16 +79,73 @@ describe("planVolumes", () => {
 });
 
 describe("planImages", () => {
-  it("removes the e2e tags that are not current and that no container uses", () => {
-    expect(planImages(listing(), "zotlit-e2e:current")).toEqual([
-      "zotlit-e2e:old",
+  const now = 10 * IMAGE_KEEP_AFTER_USE_MS;
+  const recent = now - IMAGE_KEEP_AFTER_USE_MS + 1;
+  const old = now - IMAGE_KEEP_AFTER_USE_MS - 1;
+  const plan = (
+    image: { createdMs: number },
+    lastUsedMs: Map<string, number> = new Map(),
+    containers: DockerListing["containers"] = [],
+  ) =>
+    planImages(
+      listing({
+        containers,
+        images: [
+          { ref: "zotlit-e2e:current", id: "aaa", createdMs: old },
+          { ref: "zotlit-e2e:other", id: "bbb", ...image },
+          { ref: "node:24", id: "ccc", createdMs: old },
+        ],
+      }),
+      "zotlit-e2e:current",
+      { lastUsedMs, now },
+    );
+  const other = (decisions: ReturnType<typeof plan>) =>
+    decisions.find((d) => d.ref === "zotlit-e2e:other");
+
+  it("keeps the current tag and leaves other repositories alone", () => {
+    expect(plan({ createdMs: old }).map((d) => d.ref)).toEqual([
+      "zotlit-e2e:current",
+      "zotlit-e2e:other",
     ]);
+    expect(plan({ createdMs: old })[0]).toMatchObject({
+      remove: false,
+      reason: "the current tag",
+    });
+  });
+
+  it("keeps a tag that a container uses", () => {
     expect(
-      planImages(
-        listing({ containers: [{ image: "sha256:bbb0123", mounts: [] }] }),
-        "zotlit-e2e:current",
+      other(
+        plan({ createdMs: old }, new Map(), [
+          { image: "sha256:bbb0123", mounts: [] },
+        ]),
       ),
-    ).toEqual([]);
+    ).toMatchObject({ remove: false, reason: "a container uses it" });
+  });
+
+  it("keeps a tag used in the last 24 h and removes one used before", () => {
+    expect(
+      other(plan({ createdMs: old }, new Map([["zotlit-e2e:other", recent]]))),
+    ).toMatchObject({ remove: false, reason: expect.stringContaining("used") });
+    expect(
+      other(plan({ createdMs: recent }, new Map([["zotlit-e2e:other", old]]))),
+    ).toMatchObject({ remove: true, reason: expect.stringContaining("used") });
+  });
+
+  it("uses the creation time of a tag that has no use record", () => {
+    expect(other(plan({ createdMs: recent }))).toMatchObject({
+      remove: false,
+      reason: expect.stringContaining("created"),
+    });
+    expect(other(plan({ createdMs: old }))).toMatchObject({
+      remove: true,
+      reason: expect.stringContaining("created"),
+    });
+  });
+
+  it("keeps a tag at exactly 24 h", () => {
+    const edge = now - IMAGE_KEEP_AFTER_USE_MS;
+    expect(other(plan({ createdMs: edge }))?.remove).toBe(false);
   });
 });
 
@@ -154,16 +212,66 @@ describe("startOfRunGc", () => {
             JSON.stringify({ Repository: "zotlit-e2e", Tag, ID: String(i) }),
           )
           .join("\n");
+      if (command === "image inspect")
+        return JSON.stringify([
+          {
+            RepoTags: ["zotlit-e2e:current", "zotlit-e2e:old"],
+            Created: "1970-01-01T00:00:00Z",
+          },
+        ]);
       if (command === "image rm")
         throw Object.assign(new Error("refused"), {
           stderr: "conflict: image is in use",
         });
       return "";
     };
+    const forgotten: string[] = [];
     expect(
-      startOfRunGc(docker, "zotlit-e2e:current", removedWorktrees.pathExists),
+      startOfRunGc(docker, {
+        currentTag: "zotlit-e2e:current",
+        pathExists: removedWorktrees.pathExists,
+        uses: {
+          lastUsedMs: new Map(),
+          forget: (ref) => forgotten.push(ref),
+          now: 10 * IMAGE_KEEP_AFTER_USE_MS,
+        },
+      }),
     ).toEqual([volume(gone)]);
     expect(calls).toContainEqual(["volume", "rm", volume(gone)]);
     expect(calls).toContainEqual(["image", "rm", "zotlit-e2e:old"]);
+    expect(forgotten).toEqual([]);
+  });
+
+  it("forgets the use record of a removed tag", () => {
+    const docker = (args: string[]) => {
+      const command = args.slice(0, 2).join(" ");
+      if (command === "image ls")
+        return ["current", "old"]
+          .map((Tag, i) =>
+            JSON.stringify({ Repository: "zotlit-e2e", Tag, ID: String(i) }),
+          )
+          .join("\n");
+      if (command === "image inspect")
+        return JSON.stringify([
+          {
+            RepoTags: ["zotlit-e2e:current", "zotlit-e2e:old"],
+            Created: "2026-11-01T00:00:00.123456789Z",
+          },
+        ]);
+      return "";
+    };
+    const forgotten: string[] = [];
+    expect(
+      startOfRunGc(docker, {
+        currentTag: "zotlit-e2e:current",
+        pathExists: () => true,
+        uses: {
+          lastUsedMs: new Map(),
+          forget: (ref) => forgotten.push(ref),
+          now: Temporal.Instant.from("2026-11-30T00:00:00Z").epochMilliseconds,
+        },
+      }),
+    ).toEqual(["zotlit-e2e:old"]);
+    expect(forgotten).toEqual(["zotlit-e2e:old"]);
   });
 });
