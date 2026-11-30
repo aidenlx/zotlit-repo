@@ -263,7 +263,10 @@ export interface PhoneReport {
   readonly problems: readonly string[];
 }
 
-export function markdownOf(reports: readonly PhoneReport[]): string {
+export function markdownOf(
+  reports: readonly PhoneReport[],
+  memory = "WebContent",
+): string {
   const phases = [
     "syncWithoutIndex",
     "firstAnswer",
@@ -280,7 +283,7 @@ export function markdownOf(reports: readonly PhoneReport[]): string {
       "Queries",
       "p50 / p95 ms",
       "Mac p50 / p95 ms",
-      "WebContent peak MiB",
+      `${memory} peak MiB`,
       "SQLite heap peak MiB",
       ...phases.map((phase) => `${phase} ms (MiB)`),
       "Done of total: first build / first sync",
@@ -317,5 +320,6 @@ export function markdownOf(reports: readonly PhoneReport[]): string {
     ),
     "",
     `Phone: ${reports[0]?.device?.userAgent ?? "no answer"}`,
+    `Search budget of the SQLite heap on the phone: ${reports[0]?.device?.searchBudgetMiB ?? "-"} MiB`,
   ].join("\n");
 }

@@ -6,6 +6,14 @@ export interface PluginRowState {
   readonly secretKept: boolean;
   readonly records: Readonly<Record<string, unknown>>;
   readonly vaultPool: boolean;
+  readonly lookup?: LookupState | null;
+}
+
+export interface LookupState {
+  readonly _tag: string;
+  readonly text?: string;
+  readonly done?: number;
+  readonly total?: number;
 }
 
 export interface PluginAnswer {
@@ -21,11 +29,13 @@ export interface PluginSync {
     readonly at: number;
     readonly searchIndex: string | null;
     readonly status: string | null;
+    readonly lookup?: LookupState | null;
   }[];
   readonly duringSync: {
     readonly at: number;
     readonly searchIndex: string | null;
     readonly status: string | null;
+    readonly lookup?: LookupState | null;
     readonly answers: readonly PluginAnswer[];
   } | null;
 }
@@ -34,7 +44,12 @@ export interface PluginReport {
   readonly items: number;
   readonly firstSync?: PluginSync;
   readonly firstSearch?: readonly PluginAnswer[];
-  readonly remove?: { readonly ms: number; readonly after: PluginRowState };
+  readonly remove?: {
+    readonly ms: number;
+    readonly after: PluginRowState;
+    readonly notices?: readonly string[];
+    readonly logs?: readonly string[];
+  };
   readonly afterRemove?: {
     readonly state: PluginRowState;
     readonly search: readonly PluginAnswer[];
@@ -187,6 +202,13 @@ export function pluginProblems(
   ];
 }
 
+const lookupText = (lookup: LookupState) =>
+  lookup.text !== undefined
+    ? `${lookup._tag}: ${lookup.text}`
+    : lookup.done !== undefined
+      ? `${lookup._tag} ${lookup.done} of ${lookup.total ?? "-"}`
+      : lookup._tag;
+
 const seconds = (ms: number | null | undefined) =>
   ms === null || ms === undefined ? "-" : `${(ms / 1000).toFixed(0)} s`;
 
@@ -199,8 +221,8 @@ export function pluginMarkdown(
   const shown = (sync: PluginSync | undefined) =>
     (sync?.seen ?? [])
       .map(
-        ({ at, searchIndex, status }) =>
-          `${seconds(at)}: ${searchIndex ?? "-"} / ${status ?? "-"}`,
+        ({ at, searchIndex, status, lookup }) =>
+          `${seconds(at)}: ${searchIndex ?? "-"} / ${status ?? "-"}${lookup ? ` / lookup ${lookupText(lookup)}` : ""}`,
       )
       .join("<br>");
   return [
@@ -210,7 +232,11 @@ export function pluginMarkdown(
     row([
       "Remove the data of this vault",
       `${report.remove?.ms ?? "-"} ms`,
-      report.afterRemove?.state.searchIndex ?? "-",
+      [
+        report.afterRemove?.state.searchIndex ?? "-",
+        ...(report.remove?.notices ?? []).map((notice) => `notice: ${notice}`),
+        ...(report.remove?.logs ?? []).map((line) => `console: ${line}`),
+      ].join("<br>"),
     ]),
     row(["New sync", seconds(report.secondSync?.ms), shown(report.secondSync)]),
     "",

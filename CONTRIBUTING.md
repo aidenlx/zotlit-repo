@@ -183,7 +183,7 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
    the foreground: `pnpm --filter @zotlit/obsidian measure:phone-search`.
    It relaunches Obsidian for each library size, compares the phone's
    answers with the Mac's, and fails on a difference or on a SQLite heap
-   above the search budget. Paste the `report.md` that it names into the
+   above the search budget that the phone's Worker budget gives. Paste the `report.md` that it names into the
    record PR of the release. `PHONE_MODE=webkit` runs the same pass in WebKit on
    the Mac, with no phone; `PHONE_MODE=clean` removes the OPFS pools of
    earlier passes from the phone. Set `PHONE_VAULT` to the name of the test
@@ -196,6 +196,14 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
    `plugin-report.md`. `PHONE_PLUGIN_SYNC` is the longest time in seconds
    that each sync can take (900). `PHONE_MODE=restore` puts the earlier files
    back after a plugin run that stopped before its end.
+   To run the pass on an Android phone, set `PHONE_DEVICE=android` and
+   `PHONE_SERIAL` to the serial that `adb devices -l` lists. Prepare the phone
+   as the obsidian-debug skill's Android guide says. The pass reaches the
+   Obsidian page over adb and the Chrome DevTools Protocol on
+   `PHONE_CDP_PORT` (9234), serves the library to the phone through
+   `adb reverse` on `PHONE_PORT` (8766), and starts Obsidian again with `am`.
+   Its memory column is the PSS plus swap PSS of the WebView renderer, from
+   `dumpsys meminfo`.
 2. Run `pnpm release`. The interactive script bumps the versions, syncs the
    root `manifest.json` and `versions.json` for a stable plugin release,
    refreshes the lockfile, commits on a local release branch, and lands that

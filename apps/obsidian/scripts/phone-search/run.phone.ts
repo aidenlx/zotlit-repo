@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -6,10 +6,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { networkInterfaces, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { webkit } from "playwright-core";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { parseItemDate } from "@zotlit/db";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -28,6 +28,8 @@ import {
   servePass,
 } from "../__fixtures__/search-pass/host.ts";
 import type { PassResult } from "../__fixtures__/search-pass/pass.ts";
+import { androidModel, androidTransport } from "./android.ts";
+import { iosTransport } from "./ios.ts";
 import type {
   PluginReport,
   PluginRowState,
@@ -47,7 +49,6 @@ import {
   footprintOf,
   markdownOf,
   monitorSampled,
-  parseSysmon,
   problemsOf,
   progressProblems,
   recordProblems,
@@ -61,13 +62,19 @@ const SIZES = (process.env.PHONE_SIZES ?? "6936,51690,99364")
   .split(",")
   .map(Number);
 const VAULT = process.env.PHONE_VAULT;
-const PORT = Number(process.env.PHONE_PORT ?? "8765");
+const ANDROID = process.env.PHONE_DEVICE === "android";
+const SERIAL = process.env.PHONE_SERIAL ?? "";
+const PORT = Number(process.env.PHONE_PORT ?? (ANDROID ? "8766" : "8765"));
 const DEADLINE_SECONDS = Number(process.env.PHONE_DEADLINE ?? "1800");
-const LOCK =
-  process.env.PHONE_DEVICE_LOCK ?? join(tmpdir(), "zotlit-phone-search.lock");
+const transport = ANDROID
+  ? androidTransport({
+      serial: SERIAL,
+      cdpPort: Number(process.env.PHONE_CDP_PORT ?? "9234"),
+    })
+  : iosTransport(REPO);
+const LOCK = process.env.PHONE_DEVICE_LOCK ?? transport.lock;
+afterAll(() => transport.close());
 const ACCOUNT = { userID: 42, username: "reader" } as const;
-const PYMOBILEDEVICE3 = "pymobiledevice3==11.54.0";
-const EVAL = join(REPO, ".agents/skills/obsidian-debug/mobile/ios-eval.py");
 const PING = join(REPO, ".agents/skills/obsidian-debug/mobile/ios-ping.js");
 const OUT = join(
   REPO,
@@ -75,39 +82,15 @@ const OUT = join(
   Temporal.Now.instant().toString().replaceAll(":", "-"),
 );
 
-const lan = () =>
-  process.env.PHONE_HOST ??
-  Object.values(networkInterfaces())
-    .flat()
-    .find((address) => address?.family === "IPv4" && !address.internal)!
-    .address;
-
-const device = (args: readonly string[]) =>
-  new Promise<{ readonly status: number | null; readonly stdout: string }>(
-    (resolve) => {
-      const child = spawn(
-        "uv",
-        ["run", "--no-project", "--with", PYMOBILEDEVICE3, "python", ...args],
-        { stdio: ["ignore", "pipe", "inherit"] },
-      );
-      let stdout = "";
-      child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
-        stdout += chunk;
-      });
-      child.on("close", (status) => resolve({ status, stdout }));
-    },
+async function phoneReady(): Promise<void> {
+  if (!ANDROID) return;
+  if (!SERIAL)
+    throw new Error(
+      "Set PHONE_SERIAL to the serial that adb devices -l lists for the phone",
+    );
+  process.stdout.write(
+    `Android phone ${SERIAL}: ${await androidModel(SERIAL)}\n`,
   );
-
-const pymobiledevice3 = (args: readonly string[]) =>
-  device(["-m", "pymobiledevice3", ...args]);
-
-function stop(group: number | undefined): void {
-  try {
-    if (group) process.kill(-group);
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (code !== "EPERM" && code !== "ESRCH") throw error;
-  }
 }
 
 async function deviceLock(): Promise<Disposable> {
@@ -134,7 +117,7 @@ async function pinged(): Promise<{
   readonly vault: string;
   readonly timeOrigin: number;
 } | null> {
-  const answer = await device([EVAL, PING, "20"]);
+  const answer = await transport.evaluate(PING, 20);
   if (answer.status !== 0) return null;
   try {
     return JSON.parse(answer.stdout.trim().split("\n").at(-1)!) as {
@@ -149,18 +132,7 @@ async function pinged(): Promise<{
 async function freshProcess(): Promise<void> {
   const before = await pinged();
   for (let launch = 0; launch < 2; launch++) {
-    const launched = await pymobiledevice3([
-      "developer",
-      "dvt",
-      "launch",
-      "--userspace",
-      "--kill-existing",
-      "md.obsidian",
-    ]);
-    if (launched.status !== 0)
-      throw new Error(
-        `The relaunch of Obsidian on the phone exited ${launched.status}`,
-      );
+    await transport.relaunch();
     for (let attempt = 0; attempt < 6; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 10_000));
       const after = await pinged();
@@ -224,25 +196,14 @@ async function onPhone(
   readonly output: string;
 }> {
   const log = join(OUT, `sysmon-${size}.log`);
-  const monitor = spawn(
-    "sh",
-    [
-      "-c",
-      `uv run --no-project --with ${PYMOBILEDEVICE3} python -m pymobiledevice3 developer dvt sysmon process monitor threshold 0 --userspace --key name --key pid --key physFootprint --duration ${DEADLINE_SECONDS * 1000} 2>&1 | while IFS= read -r line; do printf '%s %s\\n' "$(/bin/date +%s)" "$line"; done > ${JSON.stringify(log)}`,
-    ],
-    { stdio: "ignore", detached: true },
-  );
+  const monitor = transport.monitor(log, DEADLINE_SECONDS);
   try {
     await sampling(log);
     const launchedAt = Temporal.Now.instant().epochMilliseconds;
     await freshProcess();
     const expression = join(OUT, `expression-${size}.js`);
     writeFileSync(expression, pageExpression(server.base, job));
-    const evaluated = await device([
-      EVAL,
-      expression,
-      String(DEADLINE_SECONDS),
-    ]);
+    const evaluated = await transport.evaluate(expression, DEADLINE_SECONDS);
     const result = server.result();
     const restartedAt = Temporal.Now.instant().epochMilliseconds;
     await freshProcess();
@@ -251,9 +212,9 @@ async function onPhone(
       again,
       pageExpression(server.base, { ...job, keep: false, restart: true }),
     );
-    const restarted = await device([EVAL, again, String(DEADLINE_SECONDS)]);
+    const restarted = await transport.evaluate(again, DEADLINE_SECONDS);
     const after = server.result();
-    stop(monitor.pid);
+    monitor.stop();
     return {
       result,
       restart: after === result ? null : after,
@@ -263,7 +224,7 @@ async function onPhone(
       output: `exit ${evaluated.status}: ${evaluated.stdout.trim().slice(0, 2000)}; restart exit ${restarted.status}: ${restarted.stdout.trim().slice(0, 2000)}`,
     };
   } finally {
-    stop(monitor.pid);
+    monitor.stop();
   }
 }
 
@@ -334,11 +295,12 @@ describe.runIf(MODE === "clean")(
   () => {
     it("are removed from the phone's OPFS", async () => {
       mkdirSync(OUT, { recursive: true });
+      await phoneReady();
       using _lock = await deviceLock();
       await freshProcess();
       const expression = join(OUT, "clean.js");
       writeFileSync(expression, CLEAN_EXPRESSION);
-      const cleaned = await device([EVAL, expression, "60"]);
+      const cleaned = await transport.evaluate(expression, 60);
       process.stdout.write(`Removed: ${cleaned.stdout.trim()}\n`);
       expect(cleaned.status).toBe(0);
     }, 0);
@@ -352,6 +314,7 @@ describe.skipIf(["clean", "plugin", "restore"].includes(MODE))(
       mkdirSync(OUT, { recursive: true });
       const files = await passFiles();
       const reports: PhoneReport[] = [];
+      if (MODE === "phone") await phoneReady();
       using _lock =
         MODE === "phone"
           ? await deviceLock()
@@ -359,7 +322,7 @@ describe.skipIf(["clean", "plugin", "restore"].includes(MODE))(
       for (const size of SIZES) {
         const state = library(size);
         const server = await servePass({
-          host: MODE === "phone" ? lan() : "127.0.0.1",
+          host: MODE === "phone" ? await transport.host(PORT) : "127.0.0.1",
           port: PORT,
           api: state.api,
           files: { ...files, "queries.json": JSON.stringify(state.queries) },
@@ -423,7 +386,7 @@ describe.skipIf(["clean", "plugin", "restore"].includes(MODE))(
           const restartComparison = phone.restart
             ? compareAnswers(phone.restart.finalAnswers, mac.finalAnswers)
             : null;
-          const samples = parseSysmon(phone.sysmon);
+          const samples = transport.samples(phone.sysmon);
           reports.push({
             size,
             device: phone.result?.summary ?? null,
@@ -443,7 +406,11 @@ describe.skipIf(["clean", "plugin", "restore"].includes(MODE))(
               phone.restartedAt,
             ),
             problems: [
-              ...problemsOf(phone.result, comparison, SEARCH_BUDGET_MIB),
+              ...problemsOf(
+                phone.result,
+                comparison,
+                phone.result?.summary.searchBudgetMiB ?? SEARCH_BUDGET_MIB,
+              ),
               ...(phone.result
                 ? [
                     ...progressProblems(phone.result.summary, mac.summary),
@@ -466,7 +433,7 @@ describe.skipIf(["clean", "plugin", "restore"].includes(MODE))(
               ...restartProblems(
                 phone.restart,
                 restartComparison,
-                SEARCH_BUDGET_MIB,
+                phone.restart?.summary.searchBudgetMiB ?? SEARCH_BUDGET_MIB,
               ),
             ],
           });
@@ -475,7 +442,10 @@ describe.skipIf(["clean", "plugin", "restore"].includes(MODE))(
         }
       }
       writeFileSync(join(OUT, "report.json"), JSON.stringify(reports, null, 1));
-      writeFileSync(join(OUT, "report.md"), `${markdownOf(reports)}\n`);
+      writeFileSync(
+        join(OUT, "report.md"),
+        `${markdownOf(reports, transport.memory)}\n`,
+      );
       process.stdout.write(`The report is in ${OUT}/report.md\n`);
       expect(reports.flatMap((report) => report.problems)).toEqual([]);
     }, 0);
@@ -545,7 +515,7 @@ async function onPage<T>(
   const id = `${step.step}-${at}`;
   writeFileSync(expression, pluginExpression(args, step, id));
   writeFileSync(poll, POLL_EXPRESSION);
-  const started = await device([EVAL, expression, "30"]);
+  const started = await transport.evaluate(expression, 30);
   if (
     started.status !== 2 &&
     (started.status !== 0 || started.stdout.trim() !== "started")
@@ -557,7 +527,7 @@ async function onPage<T>(
   const deadline = performance.now() + seconds * 1000;
   while (performance.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    const next = pollStep(step.step, await device([EVAL, poll, "20"]), {
+    const next = pollStep(step.step, await transport.evaluate(poll, 20), {
       id,
       origin,
     });
@@ -588,9 +558,15 @@ async function untilReady(
     const previous = seen.at(-1);
     if (
       previous?.searchIndex !== now.searchIndex ||
-      previous?.status !== now.status
+      previous?.status !== now.status ||
+      previous?.lookup?._tag !== now.lookup?._tag
     )
-      seen.push({ at, searchIndex: now.searchIndex, status: now.status });
+      seen.push({
+        at,
+        searchIndex: now.searchIndex,
+        status: now.status,
+        lookup: now.lookup ?? null,
+      });
     const next = syncStep(now, PLUGIN_CHECK, duringSync !== null);
     if (next === "ready") return { ms: at, seen, duringSync, last: now };
     if (next === "probe")
@@ -598,6 +574,7 @@ async function untilReady(
         at,
         searchIndex: now.searchIndex,
         status: now.status,
+        lookup: now.lookup ?? null,
         answers: await onPage(args, { step: "search", queries: probe }, 120),
       };
     if (performance.now() > deadline)
@@ -622,6 +599,7 @@ describe.runIf(MODE === "restore")("the restore of the test vault", () => {
     if (!VAULT)
       throw new Error("Set PHONE_VAULT to the name of the test vault");
     mkdirSync(OUT, { recursive: true });
+    await phoneReady();
     using _lock = await deviceLock();
     const restored = await restoreVault(VAULT, "http://unused/");
     process.stdout.write(`Restore: ${JSON.stringify(restored)}\n`);
@@ -636,12 +614,13 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
       throw new Error("Set PHONE_VAULT to the name of the test vault");
     mkdirSync(OUT, { recursive: true });
     const plugins = pluginFiles();
+    await phoneReady();
     using _lock = await deviceLock();
     const size = SIZES[0]!;
     const state = library(size);
     const files = await passFiles();
     const server = await servePass({
-      host: lan(),
+      host: await transport.host(PORT),
       port: PORT,
       api: state.api,
       files: {
@@ -655,14 +634,7 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
       [key: string]: unknown;
     } = { items: state.papers.length };
     const log = join(OUT, "sysmon-plugin.log");
-    const monitor = spawn(
-      "sh",
-      [
-        "-c",
-        `uv run --no-project --with ${PYMOBILEDEVICE3} python -m pymobiledevice3 developer dvt sysmon process monitor threshold 0 --userspace --key name --key pid --key physFootprint --duration ${PLUGIN_SYNC_SECONDS * 4000} 2>&1 | while IFS= read -r line; do printf '%s %s\\n' "$(/bin/date +%s)" "$line"; done > ${JSON.stringify(log)}`,
-      ],
-      { stdio: "ignore", detached: true },
-    );
+    const monitor = transport.monitor(log, PLUGIN_SYNC_SECONDS * 4);
     const picked = [
       ...state.queries
         .filter((query) => query.class === "typing-2")
@@ -728,7 +700,7 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
         { step: "search", queries: picked },
         300,
       );
-      const samples = parseSysmon(readFileSync(log, "utf8"));
+      const samples = transport.samples(readFileSync(log, "utf8"));
       report.footprint = {
         firstSync: footprintOf(
           samples.filter(({ at }) => at < removeAt),
@@ -747,7 +719,7 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
         });
         report.restored = await pinged();
       }
-      stop(monitor.pid);
+      monitor.stop();
       await server.close();
     }
     const problems = pluginProblems(report, mac, PLUGIN_CHECK);

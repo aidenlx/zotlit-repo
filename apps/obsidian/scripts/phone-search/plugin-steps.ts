@@ -69,7 +69,8 @@ const PRELUDE = String.raw`
     return await walk(root);
   };
   const records = () => Object.fromEntries(RECORDS.map((key) => [key, app.loadLocalStorage(key)]));
-  const inPool = (tree) => { let node = tree; for (const part of app.appId.split("/")) node = node?.[part]; return node !== undefined; };
+  const vaultPath = app.appId.split("/").filter(Boolean);
+  const inPool = (tree) => { let node = tree; for (const part of vaultPath) node = node?.[part]; return node !== undefined; };
   const state = async () => ({
     searchIndex: rowOf(ARGS.names.searchIndex)?.querySelector('[role="status"]')?.textContent?.trim() ?? null,
     status: rowOf(ARGS.names.status)?.querySelector(".setting-item-description > span")?.textContent?.trim() ?? textOf(ARGS.names.status),
@@ -78,6 +79,7 @@ const PRELUDE = String.raw`
     records: records(),
     pool: await pool(),
     vaultPool: inPool(await pool()),
+    lookup: app.plugins.plugins.zotlit?.services?.itemLookup?.state() ?? null,
     version: app.plugins.manifests.zotlit?.version ?? null,
     resources: app.plugins.manifests["zotlit-resources"]?.version ?? null,
   });
@@ -100,8 +102,9 @@ const BODIES: Record<PluginStep["step"], string> = {
     for (const [plugin, files] of Object.entries(SERVED)) {
       if (!(await a.exists(plugins + "/" + plugin))) await a.mkdir(plugins + "/" + plugin);
       for (const file of files) {
-        const answer = await requestUrl({ url: ARGS.base + "_/" + plugin + "/" + file });
-        await a.writeBinary(plugins + "/" + plugin + "/" + file, answer.arrayBuffer);
+        const answer = await fetch(ARGS.base + "_/" + plugin + "/" + file);
+        if (!answer.ok) throw new Error("The served file " + plugin + "/" + file + " answered " + answer.status);
+        await a.writeBinary(plugins + "/" + plugin + "/" + file, await answer.arrayBuffer());
       }
     }
     app.secretStorage.setSecret(ARGS.secret, STEP.key);
@@ -140,15 +143,26 @@ const BODIES: Record<PluginStep["step"], string> = {
       button = [...document.querySelectorAll(".modal-container .modal button")].find((el) => el.textContent === ARGS.names.removeAction);
     }
     if (!button) throw new Error("Missing: the button " + ARGS.names.removeAction + " of the confirm dialog");
+    const logs = [];
+    const { warn, error } = console;
+    console.warn = (...parts) => { logs.push(parts.map(String).join(" ")); warn(...parts); };
+    console.error = (...parts) => { logs.push(parts.map(String).join(" ")); error(...parts); };
     const at = performance.now();
     button.click();
     let after = null;
-    for (let i = 0; i < 900; i++) {
-      await sleep(200);
-      after = await state();
-      if (!after.records["zotlit-zotero-web-api-key-secret"] && !after.vaultPool) break;
+    let notices = [];
+    try {
+      for (let i = 0; i < 150; i++) {
+        await sleep(200);
+        notices = [...new Set([...notices, ...[...document.querySelectorAll(".notice")].map((el) => el.textContent)])];
+        after = await state();
+        if (!after.records["zotlit-zotero-web-api-key-secret"] && !after.vaultPool) break;
+      }
+    } finally {
+      console.warn = warn;
+      console.error = error;
     }
-    return { page, ms: Math.round(performance.now() - at), after };
+    return { page, ms: Math.round(performance.now() - at), after, notices, logs: logs.slice(0, 20) };
   `,
   link: String.raw`
     app.saveLocalStorage("zotlit-zotero-web-api-key-secret", ARGS.secret);
@@ -163,10 +177,9 @@ const BODIES: Record<PluginStep["step"], string> = {
     const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("zotlit").catch(() => null);
     const removed = [];
     if (root) {
-      const appDir = app.appId.split("/");
       let parent = root;
-      for (const part of appDir.slice(0, -1)) parent = await parent.getDirectoryHandle(part).catch(() => null);
-      const leaf = appDir.at(-1);
+      for (const part of vaultPath.slice(0, -1)) parent = await parent.getDirectoryHandle(part).catch(() => null);
+      const leaf = vaultPath.at(-1);
       const existed = inPool(before.pool);
       if (parent && !existed) await parent.removeEntry(leaf, { recursive: true }).then(() => removed.push("zotlit/" + app.appId), () => null);
     }
