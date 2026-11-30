@@ -42,7 +42,7 @@ import {
 import { forkFixtureData, removeFixtureFork } from "#fixture/fork";
 import { renderGuide } from "#fixture/guide";
 import { withLibraryChangeCommand } from "#fixture/library-change-cli";
-import { mobileFixtureVault, serveMobileFixture } from "#fixture/mobile";
+import { serveMobileFixture } from "#fixture/mobile";
 import { runPairedRun } from "#fixture/paired-run";
 import {
   createNodePairedRunPorts,
@@ -274,8 +274,30 @@ const cli = withLibraryChangeCommand(
   .command(
     "mobile",
     "prepare the phone vault and serve the Fixture library through the Fixture Web API",
-    (y) => y,
-    async () => {
+    (y) =>
+      y
+        .option("host", {
+          type: "string",
+          default: "127.0.0.1",
+          describe: "The bind address; 0.0.0.0 listens on the LAN",
+        })
+        .option("port", {
+          type: "number",
+          default: 0,
+          describe: "The local port (0 selects a free port)",
+        })
+        .option("advertise", {
+          type: "string",
+          describe:
+            "The host in the device's URL; defaults to the bind address or the first LAN IPv4 address for 0.0.0.0. Use 10.0.2.2 for an Android emulator",
+        })
+        .option("tunnel", {
+          type: "string",
+          describe:
+            "An external HTTPS tunnel origin that forwards to the local server (use --port to choose its local port)",
+        })
+        .conflicts("advertise", "tunnel"),
+    async (argv) => {
       const plugins = await resolveVaultPlugins(
         workspaceRoot,
         "zotlit,zotlit-resources",
@@ -286,8 +308,8 @@ const cli = withLibraryChangeCommand(
           id,
           bundleDir: devBundleDir,
         })),
+        argv,
       );
-      console.log(`Phone vault: ${mobileFixtureVault(layout)}`);
     },
   )
   .command(

@@ -1,4 +1,5 @@
 import { access, cp, rm, stat, writeFile } from "node:fs/promises";
+import { networkInterfaces } from "node:os";
 import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -79,13 +80,64 @@ async function prepareMobileVault(
   );
 }
 
+export interface MobileFixtureOptions {
+  readonly host?: string;
+  readonly port?: number;
+  readonly advertise?: string;
+  readonly tunnel?: string;
+  readonly writeLine?: (line: string) => void;
+}
+
+function lanAddress(): string | undefined {
+  for (const addresses of Object.values(networkInterfaces()))
+    for (const address of addresses ?? [])
+      if (address.family === "IPv4" && !address.internal)
+        return address.address;
+  return undefined;
+}
+
+function tunnelOrigin(tunnel: string): string {
+  const url = new URL(tunnel);
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  )
+    throw new Error(
+      "--tunnel must be an HTTPS origin, such as https://fixture.example.org",
+    );
+  return url.origin;
+}
+
 export async function serveMobileFixture(
   layout: FixtureLayout,
   bundles: readonly FixturePlugin[],
-  writeLine: (line: string) => void = console.log,
+  {
+    host = "127.0.0.1",
+    port = 0,
+    advertise,
+    tunnel,
+    writeLine = console.log,
+  }: MobileFixtureOptions = {},
 ) {
+  const advertisedOrigin =
+    tunnel === undefined ? undefined : tunnelOrigin(tunnel);
+  const advertisedHost =
+    advertise ?? (host === "0.0.0.0" ? lanAddress() : host);
+  if (!advertisedOrigin && (!advertisedHost || advertisedHost === "0.0.0.0"))
+    throw new Error(
+      "No LAN address found; pass --advertise with the host's Wi-Fi address",
+    );
   const api = await loadMobileFixture(layout);
-  const server = await startFakeZoteroServer(api);
+  const server = await startFakeZoteroServer(api, {
+    host,
+    port,
+    advertisedHost,
+    advertisedOrigin,
+  });
   try {
     await prepareMobileVault(layout, bundles, server.url);
   } catch (error) {
@@ -98,6 +150,24 @@ export async function serveMobileFixture(
       key: MOBILE_FIXTURE_KEY,
       account: MOBILE_FIXTURE_ACCOUNT,
     }),
+  );
+  writeLine(`Fixture Web API: ${server.url}`);
+  if (advertisedOrigin)
+    writeLine(
+      `Forward the HTTPS tunnel to http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${server.port}`,
+    );
+  writeLine(`Phone vault: ${mobileFixtureVault(layout)}`);
+  writeLine(
+    "iPhone: copy the whole vault to a synced folder (for example iCloud Drive/Obsidian), then open it in Obsidian.",
+  );
+  writeLine(
+    'Android phone or emulator: run adb push "<Phone vault path>" /sdcard/Documents/zt-mobile-fixture-vault, then open that folder as a vault.',
+  );
+  writeLine(
+    "iOS Simulator: use xcrun simctl get_app_container booted md.obsidian data, copy the vault into its Documents folder, and open it in Obsidian.",
+  );
+  writeLine(
+    "Use a fresh destination folder for every first-build check. Include the .obsidian folder, enable community plugins, and keep this command running.",
   );
   return server;
 }

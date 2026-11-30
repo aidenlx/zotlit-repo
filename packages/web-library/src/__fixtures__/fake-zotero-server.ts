@@ -22,6 +22,7 @@ type ControlRoute = (url: URL, incoming: IncomingMessage) => Response | Promise<
 
 export interface FakeZoteroServer extends AsyncDisposable {
   readonly url: string;
+  readonly port: number;
   readonly requests: () => number;
   readonly bytes: () => number;
   close(): Promise<void>;
@@ -32,6 +33,7 @@ export interface FakeZoteroServerOptions {
   readonly port?: number;
   readonly additionalApis?: readonly FakeZoteroApi[];
   readonly advertisedHost?: string;
+  readonly advertisedOrigin?: string;
   readonly control?: ControlRoute;
 }
 
@@ -42,6 +44,7 @@ export async function startFakeZoteroServer(
     port = 0,
     additionalApis = [],
     advertisedHost = host,
+    advertisedOrigin,
     control,
   }: FakeZoteroServerOptions = {},
 ): Promise<FakeZoteroServer> {
@@ -143,7 +146,7 @@ export async function startFakeZoteroServer(
     server.listen(port, host, () => resolve());
   });
   const address = server.address() as AddressInfo;
-  origin = `http://${advertisedHost}:${address.port}`;
+  origin = advertisedOrigin ?? `http://${advertisedHost}:${address.port}`;
   accounts();
   let closed: Promise<void> | undefined;
   const close = () =>
@@ -153,6 +156,7 @@ export async function startFakeZoteroServer(
     }));
   return {
     url: origin,
+    port: address.port,
     requests: () => requests,
     bytes: () => bytes,
     close,

@@ -40,6 +40,48 @@ Expected: the source remains **Zotero on this computer** and the two overrides s
 
 Expected: the setup file remains in place. The release build does not set the Fixture source, address or secret. The release bundle check also rejects any release bundle that contains the setup file name or the address override key.
 
+## Sync the Fixture on phones and simulators
+
+Use the development builds of ZotLit and ZotLit Resource Pack. For each case, copy the complete phone vault, including its hidden `.obsidian` folder, to a fresh destination. Open it in Obsidian, enable community plugins, and open **Settings → ZotLit → Zotero**. Keep the Fixture command running.
+
+### Real iPhone and Android phone on Wi-Fi
+
+Connect the computer and both phones to the same Wi-Fi network. Replace `192.168.1.20` with the computer's Wi-Fi IPv4 address:
+
+```sh
+pnpm fixture mobile --host 0.0.0.0 --port 8765 --advertise 192.168.1.20
+```
+
+Expected: the JSON line and the short human-readable address both show `http://192.168.1.20:8765`. With no `--advertise`, the command selects the first non-loopback IPv4 address. If that is a different network interface, use the explicit Wi-Fi address.
+
+On each phone, open the printed address with `/itemTypes` appended in its browser.
+
+Expected: the browser shows `[]`. This checks the network path, but only the first build in Obsidian checks the Mobile Worker's fetch.
+
+- iPhone: copy the printed phone vault to a synced folder such as iCloud Drive/Obsidian. Wait for the files to sync, then open the vault on the iPhone. Allow local network access if iOS asks.
+- Android phone: with the phone connected and USB debugging enabled, run `adb push "<Phone vault path>" /sdcard/Documents/zt-mobile-fixture-vault`. Replace the quoted placeholder with the printed path. Open that folder as a vault in Obsidian.
+
+Expected on each phone: **Zotero online library** is selected, the first build starts without manual key or address settings, and **Online library** becomes "Up to date" for account `fixture-reader`. Open the Library View and the citation cases in the desktop Mobile engine check above. The same Items and Citation Keys resolve.
+
+Record the following on ticket 532 for each phone, including failures: platform and OS version, Obsidian version, printed address, browser result, first-build result, and any error in **Online library**. If the browser succeeds but the first build fails, repeat with the HTTPS tunnel case below. Decide the default bind from the recorded results on both platforms; until then, the default is `127.0.0.1`.
+
+### External HTTPS tunnel
+
+Use an existing HTTPS tunnel that forwards to `http://127.0.0.1:8765`. Replace the example origin with the tunnel's assigned HTTPS origin:
+
+```sh
+pnpm fixture mobile --port 8765 --tunnel https://fixture.example.org
+```
+
+Expected: the printed device URL is the HTTPS origin, and the local forwarding target is `http://127.0.0.1:8765`. The setup file carries that same HTTPS origin. Open `/itemTypes` at the printed HTTPS address on the phone; then transfer a fresh phone vault and repeat the first build on each phone. The browser shows `[]`, and the first build completes as in the Wi-Fi case. Record each result on ticket 532. An HTTP origin or a tunnel URL with a path is rejected.
+
+### Simulator and emulator
+
+- iOS Simulator: run `pnpm fixture mobile`. With Obsidian installed on the booted simulator, run `xcrun simctl get_app_container booted md.obsidian data` on the computer. Copy the printed phone vault into the returned container's Documents folder. Open the vault in Obsidian.
+- Android Emulator: run `pnpm fixture mobile --advertise 10.0.2.2`. The Android emulator uses this address to reach the host's loopback interface. Push the phone vault with the same `adb push` command as for a real Android phone, then open the vault in Obsidian.
+
+Expected: the iOS Simulator's printed address uses `127.0.0.1` and the Android emulator's printed address uses `10.0.2.2`. The first build completes on each, with the same account and library as on a real phone.
+
 ## Change the served library while it runs
 
 Start `pnpm fixture mobile` as above. Connect the phone (or the Mobile engine on desktop) to the printed address and key. In a desktop browser open `<address>/__fixture/library`. Select the personal library (`fixture-reader`). After each button, check that the displayed library version increases by one, then select **Sync now** on the phone.
