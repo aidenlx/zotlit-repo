@@ -7,6 +7,33 @@ Each case uses the **Library source** group at the top of **Settings → ZotLit 
 
 Run state: the default `configured` Fixture Vault, built with `pnpm fixture`, with Obsidian open on it and ZotLit Resource Pack installed (`--install zotlit-resources` after `pnpm --filter @zotlit/resources build:dev`). You need a Zotero API key with read access. In a development build (`pnpm --filter @zotlit/obsidian build:dev`; a release build always uses zotero.org), to use a local fake Zotero API in place of zotero.org, run `app.saveLocalStorage("zotlit-zotero-web-api-url", "<its address>")` in the console before you select the online library; `app.saveLocalStorage("zotlit-zotero-web-api-url", null)` goes back to zotero.org.
 
+## Sync the Fixture with the Mobile engine on desktop
+
+Use a development build in the configured Fixture Vault with ZotLit Resource Pack installed. Run `pnpm fixture mobile` from the repository root and keep it running.
+
+Expected: the command builds the Fixture if needed and prints a JSON line with `address`, `key` and `account`. The account's username is `fixture-reader`.
+
+1. In Obsidian's console, run `app.saveLocalStorage("zotlit-zotero-web-api-url", "<address>")` with the printed address, then `app.saveLocalStorage("zotlit-online-library-root", "web")`. Select **Zotero online library**, reload Obsidian, and select a secret with the printed key.
+
+Expected: **Online library** shows "Up to date" and accepts the key for the account `fixture-reader`.
+
+2. Include all four Libraries in the Library Scope. Open the Library View and search for `流域`.
+
+Expected: My Library, Shared Reading, Lab Archive and Consortium Reading Room are available. Search in Shared Reading finds the Item "长江流域的城市化研究".
+
+3. Open [[citekey-smoke-test]] and [[citation-scan-annotations]]. Also check the following Citation Keys.
+
+- [@sharedReadingAlpha2023]: resolves to the Item in Shared Reading.
+- [@duplicateAcross2019]: is ambiguous across Libraries.
+- [@nonexistentCitekeyForSmokeTest2099]: is unresolved.
+- [@rougierTenSimpleRules2014]: resolves to Ten Simple Rules for Better Figures, and its Annotation with the Quoted Text "Identify Your Message" is available.
+
+4. Stop the command with Ctrl+C and run it again. Set the address override to the new printed address, reload, and select **Sync now**.
+
+Expected: the printed key and account remain the same, and the library syncs without a new question about the account.
+
+To return to the normal desktop engine, select **Zotero on this computer**, set both local storage overrides above to `null`, and reload Obsidian.
+
 ## The source is a setting of this device
 
 1. Open **Settings → ZotLit → Zotero**.

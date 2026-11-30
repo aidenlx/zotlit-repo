@@ -2880,12 +2880,18 @@ importers:
       '@zotlit/db':
         specifier: workspace:*
         version: link:../db
+      '@zotlit/db-testing':
+        specifier: workspace:*
+        version: link:../db-testing
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../resource-pack
       '@zotlit/templates':
         specifier: workspace:*
         version: link:../templates
+      '@zotlit/web-library':
+        specifier: workspace:*
+        version: link:../web-library
       '@zotlit/zotero-reads':
         specifier: workspace:*
         version: link:../zotero-reads

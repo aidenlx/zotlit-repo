@@ -41,6 +41,7 @@ import {
 } from "#fixture";
 import { forkFixtureData, removeFixtureFork } from "#fixture/fork";
 import { renderGuide } from "#fixture/guide";
+import { serveMobileFixture } from "#fixture/mobile";
 import { runPairedRun } from "#fixture/paired-run";
 import {
   createNodePairedRunPorts,
@@ -266,6 +267,14 @@ const cli = yargs(hideBin(process.argv))
         localApi: argv["local-api"],
         plugins: await resolveVaultPlugins(workspaceRoot, argv.plugins),
       });
+    },
+  )
+  .command(
+    "mobile",
+    "serve the Fixture library through the Fixture Web API",
+    (y) => y,
+    async () => {
+      await serveMobileFixture(layout);
     },
   )
   .command(

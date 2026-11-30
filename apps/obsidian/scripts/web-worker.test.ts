@@ -2,6 +2,8 @@ import { beforeAll, describe, expect, it } from "@effect/vitest";
 import { regex } from "arkregex";
 import { Effect, Stream } from "effect";
 import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { parseSync } from "vite";
 
@@ -16,9 +18,20 @@ import type {
   QueryJob,
   QueryTypedJob,
 } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
+import { getFixtureLayout } from "@zotlit/scripts/fixture";
+import {
+  loadMobileFixture,
+  MOBILE_FIXTURE_ACCOUNT,
+  MOBILE_FIXTURE_KEY,
+} from "@zotlit/scripts/fixture/mobile";
+import { LIBRARIES, SEEDED_CITATION_KEYS } from "@zotlit/scripts/fixture/spec";
+import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import { startWebWorker } from "@zotlit/zotero-reads/client/web-worker.ts";
-import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
+import {
+  DEFAULT_LIBRARY_SCOPE,
+  MY_LIBRARY_SCOPE,
+} from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import {
@@ -348,6 +361,78 @@ describe("the Web Worker root of main.js", () => {
           "ART2FULL",
         );
       }),
+    60_000,
+  );
+
+  it.live(
+    "syncs the built Fixture and resolves its seeded citation keys and annotations",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const scratch = join(
+            yield* Effect.promise(() => getWorkspaceRoot(import.meta.dirname)),
+            ".scratch",
+          );
+          yield* Effect.promise(() => mkdir(scratch, { recursive: true }));
+          const root = yield* Effect.acquireRelease(
+            Effect.promise(() =>
+              mkdtemp(join(scratch, "mobile-worker-fixture-")),
+            ),
+            (path) =>
+              Effect.promise(() => rm(path, { recursive: true, force: true })),
+          );
+          const api = yield* Effect.promise(() =>
+            loadMobileFixture(getFixtureLayout(root)),
+          );
+          const code = yield* Effect.promise(() => built);
+          const wasm = yield* Effect.promise(() => floorWasm());
+          const reads = yield* startWebWorker(
+            { code, wasm, tokenizerVersion: 1 },
+            {
+              config: {
+                ...floorConfig(MOBILE_FIXTURE_KEY, api.baseUrl),
+                consentedUserID: MOBILE_FIXTURE_ACCOUNT.userID,
+              },
+              storage: "memory",
+              spawn: (url) => floorWorker(url, floorOf(), api),
+            },
+          );
+          yield* reads.Refresh();
+          expect(yield* reads.SyncStatus()).toMatchObject({
+            state: "ready",
+            problem: null,
+          });
+          const libraries = yield* reads.Libraries({});
+          expect(libraries.map(({ groupID }) => groupID)).toEqual(
+            expect.arrayContaining(LIBRARIES.map(({ groupID }) => groupID)),
+          );
+          expect(libraries).toHaveLength(LIBRARIES.length);
+          const citations = yield* reads.CitationLookup({
+            scope: DEFAULT_LIBRARY_SCOPE,
+            citekeys: Object.keys(SEEDED_CITATION_KEYS),
+            annotationKeys: ["PUPR5FG5"],
+          });
+          expect(
+            Object.fromEntries(
+              [...citations.citekeys].map(([key, resolution]) => [
+                key,
+                resolution.kind,
+              ]),
+            ),
+          ).toEqual(SEEDED_CITATION_KEYS);
+          expect(citations.annotationKeys.get("PUPR5FG5")).toEqual({
+            indexedKey: "RUGIER24",
+            citekey: "rougierTenSimpleRules2014",
+          });
+          const shared = libraries.find(({ groupID }) => groupID === 4200309)!;
+          const hits = yield* reads.SearchItems({
+            libraryIDs: [shared.libraryID],
+            query: "流域",
+            limit: 5,
+          });
+          expect(hits.map(({ item }) => item.key)).toContain("CHNSEG5A");
+        }),
+      ),
     60_000,
   );
 

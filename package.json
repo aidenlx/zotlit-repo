@@ -18,7 +18,7 @@
     "land": "node packages/scripts/scripts/land.ts",
     "site:release": "node packages/scripts/scripts/site-release.ts",
     "dev": "turbo run dev",
-    "fixture": "turbo run fixture --output-logs=full --",
+    "fixture": "turbo run fixture --output-logs=full --ui=stream --log-order=stream --log-prefix=none --",
     "e2e": "node packages/e2e/src/run-container.ts",
     "e2e:gc": "node packages/e2e/src/e2e-gc.ts",
     "e2e:query": "pnpm e2e --project=desktop src/query-cli.e2e.ts src/query-cli-attachments.e2e.ts src/query-cli-scope.e2e.ts src/query-cancel.e2e.ts -t \"zotlit:query|ZotLit Query\"",
