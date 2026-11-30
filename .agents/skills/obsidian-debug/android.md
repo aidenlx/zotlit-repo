@@ -1,6 +1,6 @@
 # Obsidian on Android
 
-The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`mobile/`](mobile/) do the evaluation.
+The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`mobile/`](mobile/) do the evaluation. For a USB device, start at [A USB device](#a-usb-device).
 
 ## Tools, installed globally
 
@@ -42,6 +42,18 @@ An image takes several GB. Check free disk before `sdkmanager` (`df -h ~`); an e
 2. Wait for boot: `adb wait-for-device`, then until `adb shell getprop sys.boot_completed` prints `1`. With several devices, pass `-s <serial>` from `adb devices -l` to every adb call.
 3. Install the official APK: `gh release download -R obsidianmd/obsidian-releases --pattern '*.apk'`, then `adb install -r <apk>`. Record `adb shell getprop ro.build.version.release`, the WebView version from `adb shell dumpsys webviewupdate` and the Obsidian version (`adb shell dumpsys package md.obsidian | grep versionName`); an emulator can hold a different Obsidian version than the APK you downloaded. Report all three beside every result.
 
+## A USB device
+
+The owner does what only a hand can do: settings on the phone, a prompt, the unlock. The Mac needs only `adb` (`brew install --cask android-platform-tools`), not the emulator's SDK.
+
+1. **Prepare the phone (owner, once).** Settings → About phone → tap Build number 7 times. Then Settings → System → Developer options → turn on USB debugging and Stay awake, which keeps the screen on while the cable is in. Install Obsidian from the Play Store.
+2. **Authorize.** Connect the cable. `adb devices -l` lists the serial as `unauthorized` until the owner accepts "Allow USB debugging?" with "Always allow from this computer". Continue when it reads `device`.
+3. **Keep Obsidian in front.** The WebView pauses when the screen locks or Obsidian leaves the foreground, and CDP calls stall. When a call hangs, ask the owner to unlock and bring Obsidian forward.
+4. **Give Obsidian a vault folder.** Obsidian opens only folders it holds file access for, and the auto-mode classifier refuses an `adb shell appops` grant. Have the owner create a vault in `Documents` through the app, which grants the access. Then `adb push <local vault>/. /sdcard/Documents/<vault>/` and reload with `app.commands.executeCommandById("app:reload")`. The PID, and so the forward, stay the same across that reload.
+5. **Attach** as below, and report the device model beside the three versions.
+
+Read the screen with `adb exec-out screencap -p > .scratch/<task>/screen.png`, then open the PNG: it shows the settings modal, native dialogs and states that the page DOM hides.
+
 ## Attach
 
 1. Launch and forward the app's DevTools socket. Repeat after every force-stop, because the PID changes:
@@ -56,7 +68,7 @@ An image takes several GB. Check free disk before `sdkmanager` (`df -h ~`); an e
 
 ## Move files and run a plugin build
 
-The emulator reaches the Mac at `10.0.2.2`: serve the files with `python3 -m http.server 8765 --bind 127.0.0.1`, fetch them in the page with the global `requestUrl`, and write them with `app.vault.adapter.writeBinary`. Install and enable a plugin build as in [ios.md](ios.md) ("Run a plugin build").
+A USB device on the Mac's Wi-Fi reaches the Mac's LAN address, and the emulator reaches the Mac at `10.0.2.2`. Serve the files with `python3 -m http.server 8765 --bind 127.0.0.1`, fetch them in the page with the global `requestUrl`, and write them with `app.vault.adapter.writeBinary`. For a device, bind the LAN address in place of `127.0.0.1`; the macOS firewall asks once to let the server accept incoming connections, and the owner answers it. A plain `http://` LAN server works: on a Pixel 7a with Android 16, WebView 158 and Obsidian 1.15.1, `fetch` and `requestUrl` from the page both answered it. Install and enable a plugin build as in [ios.md](ios.md) ("Run a plugin build").
 
 ## Workers and errors
 
