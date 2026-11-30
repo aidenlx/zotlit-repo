@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { text } from "node:stream/consumers";
 
 import { API_CONTROL_PATH, FixtureApiControls } from "./api-controls.ts";
 import type { FakeZoteroApi } from "./fake-zotero-api.ts";
@@ -28,6 +29,22 @@ type ControlRoute = (
   outgoing: ServerResponse,
 ) => Response | Promise<Response>;
 
+export async function jsonPost(
+  incoming: IncomingMessage,
+  apply: (input: unknown) => Response | Promise<Response>,
+): Promise<Response> {
+  if (incoming.method !== "POST") return new Response(null, { status: 404 });
+  if (incoming.headers["content-type"] !== "application/json")
+    return new Response("Use application/json", { status: 415 });
+  try {
+    return await apply(JSON.parse(await text(incoming)));
+  } catch (error) {
+    return new Response(Error.isError(error) ? error.message : String(error), {
+      status: 400,
+    });
+  }
+}
+
 export interface FakeZoteroServer extends AsyncDisposable {
   readonly url: string;
   readonly port: number;
@@ -44,6 +61,7 @@ export interface FakeZoteroServerOptions {
   readonly advertisedHost?: string;
   readonly advertisedOrigin?: string;
   readonly control?: ControlRoute;
+  readonly corsControlPrefixes?: readonly string[];
 }
 
 export async function startFakeZoteroServer(
@@ -55,6 +73,7 @@ export async function startFakeZoteroServer(
     advertisedHost = host,
     advertisedOrigin,
     control,
+    corsControlPrefixes = [],
   }: FakeZoteroServerOptions = {},
 ): Promise<FakeZoteroServer> {
   let origin = "";
@@ -70,19 +89,11 @@ export async function startFakeZoteroServer(
   const controlRoutes = new Map<string, ControlRoute>([
     [
       API_CONTROL_PATH,
-      async (_url, incoming) => {
+      (_url, incoming) => {
         if (incoming.method === "GET") return Response.json(apiControls.state(accounts()));
-        if (incoming.method !== "POST") return new Response(null, { status: 404 });
-        if (incoming.headers["content-type"] !== "application/json")
-          return new Response("Use application/json", { status: 415 });
-        try {
-          incoming.setEncoding("utf8");
-          let body = "";
-          for await (const chunk of incoming) body += String(chunk);
-          return Response.json(apiControls.apply(accounts(), JSON.parse(body)));
-        } catch (error) {
-          return new Response(Error.isError(error) ? error.message : String(error), { status: 400 });
-        }
+        return jsonPost(incoming, (input) =>
+          Response.json(apiControls.apply(accounts(), input)),
+        );
       },
     ],
     [
@@ -103,19 +114,10 @@ export async function startFakeZoteroServer(
     ],
     [
       LIBRARY_CHANGE_PATH,
-      async (_url, incoming) => {
-        if (incoming.method !== "POST") return new Response(null, { status: 404 });
-        if (incoming.headers["content-type"] !== "application/json")
-          return new Response("Use application/json", { status: 415 });
-        try {
-          incoming.setEncoding("utf8");
-          let body = "";
-          for await (const chunk of incoming) body += String(chunk);
-          return Response.json(changeLibrary(accounts(), JSON.parse(body)));
-        } catch (error) {
-          return new Response(Error.isError(error) ? error.message : String(error), { status: 400 });
-        }
-      },
+      (_url, incoming) =>
+        jsonPost(incoming, (input) =>
+          Response.json(changeLibrary(accounts(), input)),
+        ),
     ],
   ]);
   async function answer(incoming: IncomingMessage, outgoing: ServerResponse) {
@@ -126,13 +128,20 @@ export async function startFakeZoteroServer(
     let response: Response;
     let measured = false;
     if (isControl) {
-      const route = controlRoutes.get(url.pathname) ?? control;
+      const builtIn = controlRoutes.get(url.pathname);
+      const route = builtIn ?? control;
+      const cors =
+        !builtIn &&
+        corsControlPrefixes.some(
+          (prefix) =>
+            url.pathname === prefix || url.pathname.startsWith(`${prefix}/`),
+        );
       response = !route
         ? new Response(null, { status: 404 })
         : incoming.method === "OPTIONS"
-          ? new Response(null, { status: 204 })
+          ? new Response(null, { status: cors ? 204 : 404 })
           : await route(url, incoming, outgoing);
-      if (route)
+      if (route && cors)
         for (const [name, value] of Object.entries(CORS_HEADERS))
           response.headers.set(name, value);
     } else {

@@ -120,7 +120,7 @@ export async function serveBenchWorkloads({
     close: () => server.close(),
     async stats() {
       return {
-        requests: server.api.requests.length - startRequests,
+        requests: server.requests() - startRequests,
         witness: currentWitness?.(),
         libraryVersions: (await control<Advanced>("state", {})).libraryVersions,
       };
@@ -135,7 +135,7 @@ export async function serveBenchWorkloads({
         }>("serve", { case: name }, "POST");
         currentWitness = undefined;
         previous = (await control<Advanced>("state", {})).libraryVersions;
-        startRequests = server.api.requests.length;
+        startRequests = server.requests();
         const records = Array.from(
           server.api.user.items.values(),
           (record) => record.data,
@@ -171,7 +171,7 @@ export async function serveBenchWorkloads({
           },
         };
       }
-      startRequests = server.api.requests.length;
+      startRequests = server.requests();
       const { changedObjects } = await control<Advanced>(
         "advance",
         { case: name },

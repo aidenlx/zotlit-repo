@@ -1507,16 +1507,16 @@ describe("downloadReplica", () => {
           user.trashItem(others[2]!.key);
           user.deleteItem(others[3]!.key);
           user.putItem({
-            key: "NEWBOOK1",
+            key: "NEWBK222",
             itemType: "book",
             title: "Added",
             date: "05/06/2022",
           });
           user.putItem({
-            key: "NEWNOTE1",
+            key: "NEWNT222",
             itemType: "note",
             note: "<p>New note</p>",
-            parentItem: "NEWBOOK1",
+            parentItem: "NEWBK222",
           });
           harness.api
             .library({ type: "group", id: GROUP_ID })

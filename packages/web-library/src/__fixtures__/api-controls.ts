@@ -1,4 +1,5 @@
 import type { FakeAnswer, FakeZoteroApi } from "./fake-zotero-api.ts";
+import { READ_ALL_ACCESS } from "./scenario.ts";
 
 export const API_CONTROL_PATH = "/__fixture/api-control";
 
@@ -118,8 +119,8 @@ export class FixtureApiControls {
         if (!account) throw new Error("Choose an account by user ID");
         if (apis.some((api) => api.keys.has(target))) throw new Error("API key already exists");
         account.addKey(target, {
-          user: { library: true, notes: true, files: true, write: false },
-          ...(account.groups.size > 0 && { groups: { all: { library: true, write: false } } }),
+          user: READ_ALL_ACCESS.user,
+          ...(account.groups.size > 0 && { groups: READ_ALL_ACCESS.groups }),
         });
         break;
       }

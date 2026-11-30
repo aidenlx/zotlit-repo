@@ -19,9 +19,10 @@ import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-b
 
 import { readRefusalNotice } from "./read-refusal-notice.ts";
 import { readServerSchemaVersion } from "./schema-version.ts";
+import { WEB_API_URL_KEY } from "./storage-keys.ts";
 import { ZoteroReadsWebWorker } from "./web-worker-client.ts";
 
-const WEB_API_URL_KEY = "zotlit-zotero-web-api-url";
+export { WEB_API_URL_KEY };
 
 export const layerWebReplicaRoot = Layer.effect(
   ReplicaRoot,

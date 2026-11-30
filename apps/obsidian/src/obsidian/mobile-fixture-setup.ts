@@ -12,6 +12,11 @@ import { deleteOriginDirectory } from "@zotlit/plugin-services/obsidian/library-
 import type { StartShell } from "@zotlit/plugin-shell/obsidian/entry.ts";
 import { replicaDirectory } from "@zotlit/zotero-reads/client/web-worker.ts";
 
+import {
+  ONLINE_LIBRARY_ROOT_KEY,
+  WEB_API_URL_KEY,
+} from "./zotero-reads/storage-keys.ts";
+
 const setupSchema = v.object({
   address: v.string(),
   key: v.string(),
@@ -37,8 +42,8 @@ export function withMobileFixtureSetup(start: StartShell): StartShell {
       const secret = "zotlit-mobile-fixture";
       app.secretStorage.setSecret(secret, key);
       app.saveLocalStorage(WEB_API_KEY_SECRET_KEY, secret);
-      app.saveLocalStorage("zotlit-zotero-web-api-url", address);
-      app.saveLocalStorage("zotlit-online-library-root", "web");
+      app.saveLocalStorage(WEB_API_URL_KEY, address);
+      app.saveLocalStorage(ONLINE_LIBRARY_ROOT_KEY, "web");
       app.saveLocalStorage(LIBRARY_SOURCE_KEY, "web-api");
       await adapter.remove(marker);
     }

@@ -225,13 +225,13 @@ it("builds, resets and stops the Fixture library, preserving both accounts and k
       await requestLibraryChange(server.url, {
         library: { type: "user", id: MOBILE_FIXTURE_ACCOUNT.userID },
         operation: "add-item",
-        key: "NEWBOOK1",
+        key: "NEWBK222",
         fields: { itemType: "book", title: "Temporary book" },
       });
       await requestLibraryChange(server.url, {
         library: { type: "user", id: MOBILE_FIXTURE_ACCOUNT.userID },
         operation: "delete-item",
-        key: "NEWBOOK1",
+        key: "NEWBK222",
         fields: {},
       });
       await requestLibraryChange(server.url, {
@@ -242,7 +242,7 @@ it("builds, resets and stops the Fixture library, preserving both accounts and k
       });
       expect(await get("/__fixture/library-state")).not.toEqual(before[1]);
       expect(await get(`${base}/deleted?since=0`)).toMatchObject({
-        items: ["NEWBOOK1"],
+        items: ["NEWBK222"],
       });
       const marker = join(plugins, "zotlit", "mobile-fixture-setup.json");
       await rm(marker);
@@ -263,7 +263,7 @@ it("builds, resets and stops the Fixture library, preserving both accounts and k
       await requestLibraryChange(server.url, {
         library: { type: "user", id: MOBILE_FIXTURE_SECOND_ACCOUNT.userID },
         operation: "add-item",
-        key: "OTHER001",
+        key: "ATHER222",
         fields: { itemType: "book", title: "Temporary second account book" },
       });
       await control({ operation: "revoke-key", key: MOBILE_FIXTURE_KEY });
@@ -471,6 +471,12 @@ it("binds to the LAN by default and advertises a LAN address, an emulator addres
         port,
       });
       await verifyAddress(`http://10.0.2.2:${port}`);
+      expect(lines).toContain(
+        `Desktop control page: http://127.0.0.1:${port}/__fixture/library`,
+      );
+      expect(lines).toContain(
+        `Use http://127.0.0.1:${port} for pnpm fixture change and pnpm fixture api on the desktop.`,
+      );
       const response = await fetch(
         `http://127.0.0.1:${emulator.port}/keys/current`,
         { headers },

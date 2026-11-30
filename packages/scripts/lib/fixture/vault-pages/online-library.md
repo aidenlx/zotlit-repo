@@ -9,7 +9,7 @@ Run state: the default `configured` Fixture Vault, built with `pnpm fixture`, wi
 
 ## Sync the Fixture with the Mobile engine on desktop
 
-Run `pnpm fixture mobile` from the repository root and keep it running.
+If the Fixture already exists, run `pnpm fixture` once to refresh its vault pages before copying a phone vault. Run `pnpm fixture mobile` from the repository root and keep it running.
 
 Expected: the command builds the Fixture if needed, prints a JSON line with `address`, `key` and `account`, and prints the path to `zt-mobile-fixture-vault`. The account's username is `fixture-reader`. The phone vault contains the ZotLit development build, the ZotLit Resource Pack, and `.obsidian/plugins/zotlit/mobile-fixture-setup.json`. The desktop Fixture Vault has no setup file.
 
@@ -82,7 +82,7 @@ Expected: the printed device URL is the HTTPS origin, and the local forwarding t
 ### Simulator and emulator
 
 - iOS Simulator: run `pnpm fixture mobile --host 127.0.0.1`. With Obsidian installed on the booted simulator, run `xcrun simctl get_app_container booted md.obsidian data` on the computer. Copy the printed phone vault into the returned container's Documents folder. Open the vault in Obsidian.
-- Android Emulator: run `pnpm fixture mobile` to use the LAN address, or `pnpm fixture mobile --advertise 10.0.2.2` to reach the host's loopback interface. Transfer the phone vault as for a real Android phone.
+- Android Emulator: run `pnpm fixture mobile` to use the LAN address, or `pnpm fixture mobile --advertise 10.0.2.2` to reach the host's loopback interface. Transfer the phone vault as for a real Android phone. The `10.0.2.2` address works only inside the emulator. On the desktop, use `http://127.0.0.1:<port>` for the control page and the `pnpm fixture change` and `pnpm fixture api` commands.
 
 Expected: the iOS Simulator's printed address uses `127.0.0.1` and the Android emulator's printed address uses the LAN address or `10.0.2.2`, according to the command. The first build completes on each, with the same account and library as on a real phone.
 
@@ -98,21 +98,21 @@ Do the following checks on a real iPhone and Android phone. Use the detailed cas
 
 ## Change the served library while it runs
 
-Start `pnpm fixture mobile` as above. Connect the phone (or the Mobile engine on desktop) to the printed address and key. In a desktop browser open `<address>/__fixture/library`. Select the personal library (`fixture-reader`). After each button, check that the displayed library version increases by one, then select **Sync now** on the phone.
+Start `pnpm fixture mobile` as above. Connect the phone (or the Mobile engine on desktop) to the printed address and key. In a desktop browser open the printed desktop control page. Select the personal library (`fixture-reader`). After each button, check that the displayed library version increases by one, then select **Sync now** on the phone.
 
 | Case | Action in the control page | Expected after sync |
 | --- | --- | --- |
-| Add an Item | Use key `NEWBOOK1`, fields `{"itemType":"book","title":"New research book"}`, and **Add item**. | Item search finds New research book. |
-| Edit fields | On `NEWBOOK1`, use `{"title":"Revised research book","creators":[{"creatorType":"author","firstName":"Ada","lastName":"Reader"}],"tags":[{"tag":"reading"}]}` and **Edit item**. | Search finds Revised research book by title or author; the Item has the reading tag. |
-| Trash and restore | On `NEWBOOK1`, select **Trash item**, sync, then **Restore item** and sync. | The Item goes away from normal search when trashed and comes back when restored. |
-| Add a child Note | Use key `NEWNOTE1`, fields `{"itemType":"note","parentItem":"RUGIER24","note":"<p>New reading note</p>"}`, and **Add item**. | The Item Ten Simple Rules for Better Figures has a new child Note. |
-| Edit and delete a child Note | Edit `NEWNOTE1` with `{"note":"<p>Revised reading note</p>"}`, sync, then select **Delete item and children** and sync. | The revised text arrives, then the Note goes away. |
-| Add a child Annotation | Use key `NEWANNO1` and the Annotation fields below, then **Add item**. | The Annotation view of Ten Simple Rules for Better Figures shows the new Quoted Text. |
-| Edit and delete a child Annotation | Edit `NEWANNO1` with `{"annotationComment":"Revised comment"}`, sync, then select **Delete item and children** and sync. | The new comment arrives, then the Annotation goes away. |
-| Change a Collection | Add `NEWCOLL1` with `{"name":"New reading list"}` and **Add collection**. Edit `NEWBOOK1` with `{"collections":["NEWCOLL1"]}`. Edit `NEWCOLL1` with `{"name":"Revised reading list"}`. Sync after each write. | The Collection appears, contains Revised research book, then shows the new name. |
-| Delete a Collection | On `NEWCOLL1`, select **Delete collection**. | The Collection goes away; Revised research book stays in the library. |
-| Delete an Item with children | Add `NEWNOTE2` with `{"itemType":"note","parentItem":"NEWBOOK1","note":"<p>Child of the new book</p>"}` and sync. Delete `NEWBOOK1` with **Delete item and children**. | The book and its child Note go away. |
-| Invalid change | Try **Edit item** on the deleted `NEWBOOK1`. | The page reports an error; the library version stays the same. |
+| Add an Item | Use key `NEWBK222`, fields `{"itemType":"book","title":"New research book"}`, and **Add item**. | Item search finds New research book. |
+| Edit fields | On `NEWBK222`, use `{"title":"Revised research book","creators":[{"creatorType":"author","firstName":"Ada","lastName":"Reader"}],"tags":[{"tag":"reading"}]}` and **Edit item**. | Search finds Revised research book by title or author; the Item has the reading tag. |
+| Trash and restore | On `NEWBK222`, select **Trash item**, sync, then **Restore item** and sync. | The Item goes away from normal search when trashed and comes back when restored. |
+| Add a child Note | Use key `NEWNT222`, fields `{"itemType":"note","parentItem":"RUGIER24","note":"<p>New reading note</p>"}`, and **Add item**. | The Item Ten Simple Rules for Better Figures has a new child Note. |
+| Edit and delete a child Note | Edit `NEWNT222` with `{"note":"<p>Revised reading note</p>"}`, sync, then select **Delete item and children** and sync. | The revised text arrives, then the Note goes away. |
+| Add a child Annotation | Use key `NEWANN22` and the Annotation fields below, then **Add item**. | The Annotation view of Ten Simple Rules for Better Figures shows the new Quoted Text. |
+| Edit and delete a child Annotation | Edit `NEWANN22` with `{"annotationComment":"Revised comment"}`, sync, then select **Delete item and children** and sync. | The new comment arrives, then the Annotation goes away. |
+| Change a Collection | Add `NEWCL222` with `{"name":"New reading list"}` and **Add collection**. Edit `NEWBK222` with `{"collections":["NEWCL222"]}`. Edit `NEWCL222` with `{"name":"Revised reading list"}`. Sync after each write. | The Collection appears, contains Revised research book, then shows the new name. |
+| Delete a Collection | On `NEWCL222`, select **Delete collection**. | The Collection goes away; Revised research book stays in the library. |
+| Delete an Item with children | Add `NEWNT223` with `{"itemType":"note","parentItem":"NEWBK222","note":"<p>Child of the new book</p>"}` and sync. Delete `NEWBK222` with **Delete item and children**. | The book and its child Note go away. |
+| Invalid change | Try **Edit item** on the deleted `NEWBK222`. | The page reports an error; the library version stays the same. |
 
 Use these fields for the Annotation:
 
@@ -132,17 +132,17 @@ Use these fields for the Annotation:
 
 Select a group Library, find a Collection key in the object-key suggestions, and use **Edit collection** with a new name. Expected: the group Collection changes with the next sync, and the personal library version stays the same.
 
-The command uses the same operations. With the personal library selected, run from the repository root (replace `<address>` with the printed address):
+The command uses the same operations. With the personal library selected, run from the repository root (replace `<address>` with the origin of the printed desktop control page):
 
 ```sh
-pnpm fixture change <address> user 7700001 add-item NEWBOOK2 '{"itemType":"book","title":"Added from the command"}'
+pnpm fixture change <address> user 7700001 add-item NEWBK223 '{"itemType":"book","title":"Added from the command"}'
 ```
 
 Expected: the command prints a JSON object with the new `version`. Refresh the browser page to find the key, then sync the phone to find Added from the command.
 
 ## Pause the Fixture Web API and change keys
 
-Start the Mobile Fixture and connect the phone as above. Wait for **Online library** to show "Up to date". Open `<address>/__fixture/library` in a desktop browser. In **Web API pauses and keys**, select `fixture-reader`. Use 30 seconds for each pause. Select **Sync now** on the phone immediately after each of the first three buttons. Wait for the sync to finish before the next case.
+Start the Mobile Fixture and connect the phone as above. Wait for **Online library** to show "Up to date". Open the printed desktop control page in a desktop browser. In **Web API pauses and keys**, select `fixture-reader`. Use 30 seconds for each pause. Select **Sync now** on the phone immediately after each of the first three buttons. Wait for the sync to finish before the next case.
 
 | Case | Action in the control page | Expected on the phone |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ Start the Mobile Fixture and connect the phone as above. Wait for **Online libra
 | Change account | Select `fixture-other-reader` in the control page. Copy its key into a new secret in Obsidian's keychain. In **Zotero API key** select that secret. Select **Sync now** if needed. | "This API key belongs to another Zotero account. Replace the data on this device to use the new account." **Replace data** appears. The first account's data stays readable. |
 | Replace data | Select **Replace data** and confirm. | The second account downloads its personal library. The old group Libraries are absent, and ZotLit accepts the key for `fixture-other-reader`. |
 
-The same operations are available from the repository root. Replace `<address>` and `<key>` with the printed Fixture values. The state lists both accounts and their active keys; the second account's fixed key is `f17e00000000000000000002`.
+The same operations are available from the repository root. Replace `<address>` with the origin of the printed desktop control page and `<key>` with the Fixture key. The state lists both accounts and their active keys; the second account's fixed key is `f17e00000000000000000002`.
 
 ```sh
 pnpm fixture api <address> state

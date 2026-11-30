@@ -1,6 +1,15 @@
 import { API_CONTROL_PATH } from "./api-controls.ts";
 import { LIBRARY_CHANGE_PATH, LIBRARY_STATE_PATH } from "./library-changes.ts";
 
+export function selectedApiKey(
+  available: readonly string[],
+  selection: { key: string; sameAccount: boolean },
+): string {
+  return selection.sameAccount && available.includes(selection.key)
+    ? selection.key
+    : available[0] ?? "";
+}
+
 export function libraryControlPage(): string {
   return `<!doctype html>
 <html lang="en">
@@ -23,7 +32,7 @@ button { margin: .25rem; padding: .5rem; }
 <form id="change">
   <label>Library <select name="library" required></select></label>
   <p id="version"></p>
-  <label>Object key <input name="key" list="keys" required value="NEWBOOK1"></label>
+  <label>Object key <input name="key" list="keys" required value="NEWBK222"></label>
   <datalist id="keys"></datalist>
   <label>Fields (JSON) <textarea name="fields" rows="10">{
   "itemType": "book",
@@ -121,11 +130,14 @@ const apiKey = apiForm.elements.key;
 const apiKeys = document.getElementById('api-keys');
 const apiStatus = document.getElementById('api-status');
 let accounts = [];
+let shownAccount;
+const selectedApiKey = ${selectedApiKey.toString()};
 const showAccount = () => {
   const account = accounts.find(({ userID }) => String(userID) === apiAccount.value);
   const available = account?.keys ?? [];
   apiKeys.replaceChildren(...available.map(key => new Option(key, key)));
-  apiKey.value = available[0] ?? '';
+  apiKey.value = selectedApiKey(available, { key: apiKey.value, sameAccount: shownAccount === apiAccount.value });
+  shownAccount = apiAccount.value;
 };
 const showApiState = (state) => {
   const selected = apiAccount.value;

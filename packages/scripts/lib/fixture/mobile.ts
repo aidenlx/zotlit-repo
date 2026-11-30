@@ -5,8 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
+import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
   FIXTURE_CONTROL_PREFIX,
+  jsonPost,
   startFakeZoteroServer,
 } from "@zotlit/web-library/fake-zotero-api/server";
 
@@ -44,18 +46,23 @@ export async function loadMobileFixture(
   const primary = account.userID === MOBILE_FIXTURE_ACCOUNT.userID;
   try {
     api.loadLibraries(
-      exportWebApiLibraries(sqlite, account).filter(
-        ({ group }) => primary || !group,
-      ),
+      exportWebApiLibraries(sqlite, { ...account, personalOnly: !primary }),
     );
   } finally {
     sqlite.close();
   }
   api.addKey(primary ? MOBILE_FIXTURE_KEY : MOBILE_FIXTURE_SECOND_KEY, {
-    user: { library: true, notes: true, files: true, write: false },
-    ...(primary && { groups: { all: { library: true, write: false } } }),
+    user: READ_ALL_ACCESS.user,
+    ...(primary && { groups: READ_ALL_ACCESS.groups }),
   });
   return api;
+}
+
+async function loadMobileFixtureAccounts(layout: FixtureLayout) {
+  return [
+    await loadMobileFixture(layout),
+    await loadMobileFixture(layout, MOBILE_FIXTURE_SECOND_ACCOUNT),
+  ] as const;
 }
 
 export function mobileFixtureVault(layout: FixtureLayout): string {
@@ -96,7 +103,7 @@ async function prepareMobileVault(
 function writeSetupMarker(
   layout: FixtureLayout,
   address: string,
-  reset = false,
+  { reset = false }: { reset?: boolean } = {},
 ) {
   return writeFile(
     join(
@@ -160,6 +167,7 @@ export async function controlMobileFixture(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      body: "{}",
     },
   );
   if (!response.ok) throw new Error(await response.text());
@@ -184,40 +192,34 @@ export async function serveMobileFixture(
     throw new Error(
       "No LAN address found; pass --advertise with the host's Wi-Fi address or --host 127.0.0.1 for loopback only",
     );
-  let api = await loadMobileFixture(layout);
-  const additionalApis = [
-    await loadMobileFixture(layout, MOBILE_FIXTURE_SECOND_ACCOUNT),
-  ];
+  const [primary, other] = await loadMobileFixtureAccounts(layout);
+  let api = primary;
+  const additionalApis = [other];
   const server = await startFakeZoteroServer(() => api, {
     host,
     port,
     advertisedHost,
     advertisedOrigin,
     additionalApis,
-    control: async (url, incoming, outgoing) => {
+    control: (url, incoming, outgoing) => {
       const reset = url.pathname === `${FIXTURE_CONTROL_PREFIX}/mobile-reset`;
       const stop = url.pathname === `${FIXTURE_CONTROL_PREFIX}/mobile-stop`;
-      if (incoming.method !== "POST" || (!reset && !stop))
-        return new Response(null, { status: 404 });
-      if (incoming.headers["content-type"] !== "application/json")
-        return new Response("Use application/json", { status: 415 });
-      if (reset) {
-        const next = await loadMobileFixture(layout);
-        const nextOther = await loadMobileFixture(
-          layout,
-          MOBILE_FIXTURE_SECOND_ACCOUNT,
-        );
-        await writeSetupMarker(layout, server.url, true);
-        api = next;
-        additionalApis[0] = nextOther;
-        server.resetApiControls();
-      } else {
-        await rm(mobileAddressPath(layout), { force: true });
-        outgoing.once("finish", () => {
-          void server.close();
-        });
-      }
-      return new Response(null, { status: 204 });
+      if (!reset && !stop) return new Response(null, { status: 404 });
+      return jsonPost(incoming, async () => {
+        if (reset) {
+          const [next, nextOther] = await loadMobileFixtureAccounts(layout);
+          await writeSetupMarker(layout, server.url, { reset: true });
+          api = next;
+          additionalApis[0] = nextOther;
+          server.resetApiControls();
+        } else {
+          await rm(mobileAddressPath(layout), { force: true });
+          outgoing.once("finish", () => {
+            void server.close();
+          });
+        }
+        return new Response(null, { status: 204 });
+      });
     },
   });
   const localAddress = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${server.port}`;
@@ -236,14 +238,21 @@ export async function serveMobileFixture(
     }),
   );
   writeLine(`Fixture Web API: ${server.url}`);
+  writeLine(`Desktop control page: ${localAddress}/__fixture/library`);
+  writeLine(
+    `Use ${localAddress} for pnpm fixture change and pnpm fixture api on the desktop.`,
+  );
   if (advertisedOrigin)
     writeLine(`Forward the HTTPS tunnel to ${localAddress}`);
+  writeLine(
+    "To refresh an existing Fixture before copying a phone vault, run pnpm fixture once, then start pnpm fixture mobile.",
+  );
   writeLine(`Phone vault: ${mobileFixtureVault(layout)}`);
   writeLine(
     "iPhone: copy the whole vault to a synced folder (for example iCloud Drive/Obsidian), then open it in Obsidian.",
   );
   writeLine(
-    'Android phone or emulator: create a vault in Documents through Obsidian, run adb push "<Phone vault path>/." /sdcard/Documents/<that vault>/, then reload Obsidian.',
+    'Android phone or emulator: create a vault in Documents through Obsidian, run adb push "<Phone vault path>/." "/sdcard/Documents/<that vault>/", then reload Obsidian.',
   );
   writeLine(
     "iOS Simulator: use xcrun simctl get_app_container booted md.obsidian data, copy the vault into its Documents folder, and open it in Obsidian.",

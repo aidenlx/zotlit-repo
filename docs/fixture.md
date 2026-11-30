@@ -58,7 +58,7 @@ From the repository root, run:
 pnpm fixture mobile
 ```
 
-The command builds the Fixture if its database is absent, copies the Fixture Vault to `.scratch/acceptance-fixture/zt-mobile-fixture-vault`, and installs the development builds of ZotLit and the ZotLit Resource Pack in that copy. It starts the Fixture Web API and prints a JSON line with `address`, `key`, and `account`. It also prints the short server address, the absolute phone vault path, and the transfer steps. The primary account is `fixture-reader` (user ID `7700001`), with a fixed Fixture key and access to all four Libraries. Both the account and key stay the same across server restarts.
+Before copying a phone vault from an existing Fixture, run `pnpm fixture` once to refresh its vault pages, then start the Mobile Fixture. The command builds the Fixture if its database is absent, copies the Fixture Vault to `.scratch/acceptance-fixture/zt-mobile-fixture-vault`, and installs the development builds of ZotLit and the ZotLit Resource Pack in that copy. It starts the Fixture Web API and prints a JSON line with `address`, `key`, and `account`. It also prints the short server address, the absolute phone vault path, and the transfer steps. The primary account is `fixture-reader` (user ID `7700001`), with a fixed Fixture key and access to all four Libraries. Both the account and key stay the same across server restarts.
 
 Keep the command running. The default bind is `0.0.0.0`, with a free port and the first non-loopback IPv4 address in the device URL. Use `--port 8765` for a fixed port and `--advertise` to choose the address in the device URL. If the computer has no LAN address, give an explicit advertised address or select loopback.
 
@@ -70,6 +70,8 @@ Keep the command running. The default bind is `0.0.0.0`, with a free port and th
 | Android emulator                                          | `pnpm fixture mobile` for the LAN address, or `pnpm fixture mobile --advertise 10.0.2.2` for the host's loopback address                           |
 | External HTTPS tunnel                                     | `pnpm fixture mobile --port 8765 --tunnel https://fixture.example.org` (use the HTTPS origin of a tunnel that forwards to `http://127.0.0.1:8765`) |
 
+With `--advertise 10.0.2.2`, the printed device address works only inside the Android emulator. On the desktop, use `http://127.0.0.1:<port>` for the control page and the `pnpm fixture change` and `pnpm fixture api` commands.
+
 The tunnel is a separate service that you start. The command accepts an HTTPS origin and prints the local forwarding target. Use either `--advertise` or `--tunnel`. On a phone, open `/itemTypes` at the printed device address to check the connection: expect `[]`.
 
 Copy the complete phone vault, including `.obsidian`, to a fresh destination and open it in Obsidian. Use a separate copy on desktop, a shared folder or device storage on iPhone, `adb push` into an Obsidian vault on Android, or the app's Documents folder in the iOS Simulator. Follow the printed transfer steps and the [Android](../.agents/skills/obsidian-debug/android.md) and [iOS](../.agents/skills/obsidian-debug/ios.md) device guides. Enable community plugins. Each start of `pnpm fixture mobile` replaces the generated phone vault, so keep a separate copy for changes that must persist.
@@ -80,13 +82,14 @@ The phone checks completed a first build over plain HTTP on the LAN on a Pixel 7
 
 ### Change the library and sync state
 
-Open `<address>/__fixture/library` in a desktop browser, where `<address>` is the printed server address. Select a user or group Library and the object key. The control page adds, edits, trashes, restores, and deletes Items, adds, edits, and deletes child Notes and Annotations, and adds, edits, and deletes Collections. Each successful library operation increases that library's version once. Select **Sync now** on the phone to see the change. The controls change the served library; the original Fixture database stays intact.
+Open the printed desktop control page in a desktop browser. Use its origin as `<address>` for the commands below. Select a user or group Library and the object key. The control page adds, edits, trashes, restores, and deletes Items, adds, edits, and deletes child Notes and Annotations, and adds, edits, and deletes Collections. Each successful library operation increases that library's version once. Select **Sync now** on the phone to see the change. The controls change the served library; the original Fixture database stays intact.
 
 The command uses the same controls:
 
 ```sh
 pnpm fixture change <address> <library-type> <library-id> <operation> <key> [fields]
 pnpm fixture api <address> <operation>
+pnpm fixture change <address> user 7700001 add-item NEWBK222 '{"itemType":"book","title":"New research book"}'
 ```
 
 For `change`, select `user` or `group` and its ID; `fields` is a JSON object for an add or edit. For `api`, `state` lists accounts and active keys. The other operations are `backoff`, `rate-limit` (429 for one key), `unavailable` (503 for the address), `hold`, `release`, `revoke-key`, and `add-key`. Use `--seconds` for a pause, `--key` to select a key, and `--user-id` for `add-key`. The first three pauses apply to the next matching answer; held answers wait for release. The second fixed account, `fixture-other-reader`, has only its personal library and can show the **Replace data** workflow. Both commands and the control page use the same HTTP control routes under `/__fixture`; the Web API for the phone is read-only.

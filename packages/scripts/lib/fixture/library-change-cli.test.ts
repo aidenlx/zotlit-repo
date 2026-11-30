@@ -25,7 +25,7 @@ it("changes a running Fixture through the command and exposes the same operation
     "user",
     "100",
     "add-item",
-    "NEWBOOK1",
+    "NEWBK222",
     '{"itemType":"book","title":"From the command"}',
   ]);
   expect(lines).toEqual(['{"version":1}']);
@@ -43,7 +43,7 @@ it("changes a running Fixture through the command and exposes the same operation
       ref: { type: "user", id: 100 },
       name: "reader",
       version: 1,
-      items: [{ key: "NEWBOOK1", label: "From the command" }],
+      items: [{ key: "NEWBK222", label: "From the command" }],
       collections: [],
     },
   ]);
@@ -53,7 +53,7 @@ it("changes a running Fixture through the command and exposes the same operation
     body: JSON.stringify({
       library: { type: "user", id: 100 },
       operation: "edit-item",
-      key: "NEWBOOK1",
+      key: "NEWBK222",
       fields: { title: "From the page" },
     }),
   });
@@ -63,6 +63,6 @@ it("changes a running Fixture through the command and exposes the same operation
   });
   expect(response.headers.get("Last-Modified-Version")).toBe("2");
   expect(await response.json()).toMatchObject([
-    { key: "NEWBOOK1", version: 2, data: { title: "From the page" } },
+    { key: "NEWBK222", version: 2, data: { title: "From the page" } },
   ]);
 });

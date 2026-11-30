@@ -20,6 +20,7 @@ export interface WorkloadServer extends AsyncDisposable {
   readonly apiKey: string;
   readonly userID: number;
   readonly api: FakeZoteroApi;
+  readonly requests: () => number;
   close(): Promise<void>;
 }
 
@@ -40,6 +41,7 @@ export async function startWorkloadServer({
     host,
     port,
     advertisedHost,
+    corsControlPrefixes: [WORKLOAD_CONTROL_PREFIX],
     control: (url) => {
       const name = url.searchParams.get("case") ?? "";
       try {

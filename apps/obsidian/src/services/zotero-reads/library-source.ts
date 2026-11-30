@@ -18,8 +18,9 @@ import {
   layerWebReplicaRoot,
   sharedPorts,
 } from "#obsidian/zotero-reads/library-source-web.ts";
+import { ONLINE_LIBRARY_ROOT_KEY } from "#obsidian/zotero-reads/storage-keys.ts";
 
-const ONLINE_LIBRARY_ROOT_KEY = "zotlit-online-library-root";
+export { ONLINE_LIBRARY_ROOT_KEY };
 
 const systemLanguage = Effect.sync((): string | null => {
   const fallback = navigator.languages[0] ?? null;

@@ -27,6 +27,10 @@ import {
 import { LIBRARIES, SEEDED_CITATION_KEYS } from "@zotlit/scripts/fixture/spec";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
+import {
+  requestLibraryChange,
+  startFakeZoteroServer,
+} from "@zotlit/web-library/fake-zotero-api/server";
 import { startWebWorker } from "@zotlit/zotero-reads/client/web-worker.ts";
 import {
   DEFAULT_LIBRARY_SCOPE,
@@ -365,7 +369,7 @@ describe("the Web Worker root of main.js", () => {
   );
 
   it.live(
-    "syncs the built Fixture and resolves its seeded citation keys and annotations",
+    "syncs the built Fixture, resolves its seeded citation keys and annotations, and reads a change in one more sync",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -384,17 +388,21 @@ describe("the Web Worker root of main.js", () => {
           const api = yield* Effect.promise(() =>
             loadMobileFixture(getFixtureLayout(root)),
           );
+          const server = yield* Effect.acquireRelease(
+            Effect.promise(() => startFakeZoteroServer(api)),
+            (server) => Effect.promise(() => server.close()),
+          );
           const code = yield* Effect.promise(() => built);
           const wasm = yield* Effect.promise(() => floorWasm());
           const reads = yield* startWebWorker(
             { code, wasm, tokenizerVersion: 1 },
             {
               config: {
-                ...floorConfig(MOBILE_FIXTURE_KEY, api.baseUrl),
+                ...floorConfig(MOBILE_FIXTURE_KEY, server.url),
                 consentedUserID: MOBILE_FIXTURE_ACCOUNT.userID,
               },
               storage: "memory",
-              spawn: (url) => floorWorker(url, floorOf(), api),
+              spawn: (url) => floorWorker(url, floorOf(), { handle: fetch }),
             },
           );
           yield* reads.Refresh();
@@ -431,6 +439,30 @@ describe("the Web Worker root of main.js", () => {
             limit: 5,
           });
           expect(hits.map(({ item }) => item.key)).toContain("CHNSEG5A");
+          const query = {
+            libraryIDs: libraries.map(({ libraryID }) => libraryID),
+            query: "Mobile Fixture incremental research book",
+            limit: 5,
+          };
+          expect(
+            (yield* reads.SearchItems(query)).map(({ item }) => item.key),
+          ).not.toContain("NEWBK222");
+          yield* Effect.promise(() =>
+            requestLibraryChange(server.url, {
+              library: { type: "user", id: MOBILE_FIXTURE_ACCOUNT.userID },
+              operation: "add-item",
+              key: "NEWBK222",
+              fields: { itemType: "book", title: query.query },
+            }),
+          );
+          yield* reads.Refresh();
+          expect(yield* reads.SyncStatus()).toMatchObject({
+            state: "ready",
+            problem: null,
+          });
+          expect(
+            (yield* reads.SearchItems(query)).map(({ item }) => item.key),
+          ).toContain("NEWBK222");
         }),
       ),
     60_000,

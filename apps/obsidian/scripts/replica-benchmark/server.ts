@@ -178,7 +178,7 @@ export function commonCases(
   });
 }
 
-export interface BenchServer {
+export interface BenchServer extends AsyncDisposable {
   readonly controlUrl: string;
   readonly apiUrl: string;
   readonly requests: () => number;
@@ -288,12 +288,17 @@ export async function startBenchServer({
     host,
     port,
     control,
+    corsControlPrefixes: ["ctl", "worker", "plugin"].map(
+      (path) => `${FIXTURE_CONTROL_PREFIX}/${path}`,
+    ),
   });
+  const close = () => server.close();
   return {
     controlUrl: server.url,
     apiUrl: workload?.url ?? server.url,
     requests: server.requests,
     bytes: server.bytes,
-    close: () => server.close(),
+    close,
+    [Symbol.asyncDispose]: close,
   };
 }

@@ -26,6 +26,7 @@ export interface WebApiExportOptions {
   readonly userID: number;
   readonly username: string;
   readonly withoutMeta?: boolean;
+  readonly personalOnly?: boolean;
 }
 
 const LINK_MODE: Record<number, WebApiLinkMode> = {
@@ -86,7 +87,10 @@ export function exportWebApiLibraries(
     description: string | null;
     version: number | null;
   }[];
-  return libraries.map((row) => {
+  const selected = options.personalOnly
+    ? libraries.filter((row) => row.type === "user")
+    : libraries;
+  return selected.map((row) => {
     const library: WebApiLibrary =
       row.type === "user"
         ? { type: "user", id: options.userID, name: options.username }

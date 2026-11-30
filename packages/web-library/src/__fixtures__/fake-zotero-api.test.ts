@@ -9,6 +9,7 @@ import type {
 
 import { FakeZoteroApi } from "./fake-zotero-api.ts";
 import { startFakeZoteroServer } from "./fake-zotero-server.ts";
+import { selectedApiKey } from "./library-control-page.ts";
 import { newApiKey } from "./scenario.ts";
 
 const GROUP = publicGroup.group as unknown as WebApiGroup;
@@ -410,22 +411,27 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     const control = (path: string, init?: RequestInit) =>
       fetch(`${server.url}/__fixture/${path}`, init);
     expect(await (await control("ctl/reset")).json()).toEqual({ ok: true });
-    const preflight = await control("library-change", { method: "OPTIONS" });
-    expect(preflight.status).toBe(204);
-    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const origin = "capacitor://localhost";
+    const preflight = await control("library-change", {
+      method: "OPTIONS",
+      headers: { Origin: origin, "Access-Control-Request-Method": "POST" },
+    });
+    expect(preflight.status).toBe(404);
+    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBeNull();
     const change = await control("library-change", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: origin },
       body: JSON.stringify({
         library: { type: "user", id: api.userID },
         operation: "add-item",
-        key: "BOOK0001",
+        key: "BKAA2222",
         fields: { itemType: "book" },
       }),
     });
+    expect(change.headers.get("Access-Control-Allow-Origin")).toBeNull();
     expect(await change.json()).toEqual({ version: 1 });
     expect(await (await control("library-state")).json()).toMatchObject([
-      { name: "replacement", version: 1, items: [{ key: "BOOK0001" }] },
+      { name: "replacement", version: 1, items: [{ key: "BKAA2222" }] },
     ]);
     expect(api.user.items.size).toBe(0);
     expect(server.requests()).toBe(0);
@@ -434,7 +440,7 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
       headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
     });
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject([{ key: "BOOK0001" }]);
+    expect(await response.json()).toMatchObject([{ key: "BKAA2222" }]);
     expect(server.requests()).toBe(1);
     expect(server.bytes()).toBeGreaterThan(0);
   });
@@ -497,20 +503,20 @@ it(`serves each library change once through since and deleted (${DATASERVER}, te
   };
   await change(
     "add-item",
-    { key: "PARENT01", itemType: "book", title: "Original" },
-    { items: ["PARENT01"] },
+    { key: "PARENT22", itemType: "book", title: "Original" },
+    { items: ["PARENT22"] },
   );
   await change(
     "edit-item",
     {
-      key: "PARENT01",
+      key: "PARENT22",
       title: "Edited",
       tags: [{ tag: "reading" }],
       creators: [{ creatorType: "author", name: "Research Group" }],
     },
-    { items: ["PARENT01"] },
+    { items: ["PARENT22"] },
   );
-  expect((await get("items?itemKey=PARENT01")).body).toMatchObject([
+  expect((await get("items?itemKey=PARENT22")).body).toMatchObject([
     {
       data: {
         title: "Edited",
@@ -521,118 +527,118 @@ it(`serves each library change once through since and deleted (${DATASERVER}, te
       },
     },
   ]);
-  await change("trash-item", { key: "PARENT01" }, { items: ["PARENT01"] });
+  await change("trash-item", { key: "PARENT22" }, { items: ["PARENT22"] });
   expect((await get("items/trash?format=versions")).body).toEqual({
-    PARENT01: version,
+    PARENT22: version,
   });
   expect((await get("items?format=versions")).body).toEqual({});
-  await change("restore-item", { key: "PARENT01" }, { items: ["PARENT01"] });
+  await change("restore-item", { key: "PARENT22" }, { items: ["PARENT22"] });
   expect((await get("items/trash?format=versions")).body).toEqual({});
   await change(
     "add-item",
     {
-      key: "NOTE0001",
+      key: "NTEA2222",
       itemType: "note",
-      parentItem: "PARENT01",
+      parentItem: "PARENT22",
       note: "Original note",
     },
-    { items: ["NOTE0001"] },
+    { items: ["NTEA2222"] },
   );
   await change(
     "edit-item",
-    { key: "NOTE0001", note: "Edited note" },
-    { items: ["NOTE0001"] },
+    { key: "NTEA2222", note: "Edited note" },
+    { items: ["NTEA2222"] },
   );
-  expect((await get("items?itemKey=NOTE0001")).body).toMatchObject([
-    { data: { itemType: "note", parentItem: "PARENT01", note: "Edited note" } },
+  expect((await get("items?itemKey=NTEA2222")).body).toMatchObject([
+    { data: { itemType: "note", parentItem: "PARENT22", note: "Edited note" } },
   ]);
   await change(
     "delete-item",
-    { key: "NOTE0001" },
-    { deletedItems: ["NOTE0001"] },
+    { key: "NTEA2222" },
+    { deletedItems: ["NTEA2222"] },
   );
   await change(
     "add-item",
-    { key: "ATTACH01", itemType: "attachment", parentItem: "PARENT01" },
-    { items: ["ATTACH01"] },
+    { key: "ATTACH22", itemType: "attachment", parentItem: "PARENT22" },
+    { items: ["ATTACH22"] },
   );
   await change(
     "add-item",
     {
-      key: "ANNOT001",
+      key: "ANNAT222",
       itemType: "annotation",
-      parentItem: "ATTACH01",
+      parentItem: "ATTACH22",
       annotationType: "highlight",
       annotationComment: "Original",
     },
-    { items: ["ANNOT001"] },
+    { items: ["ANNAT222"] },
   );
   await change(
     "edit-item",
-    { key: "ANNOT001", annotationComment: "Edited" },
-    { items: ["ANNOT001"] },
+    { key: "ANNAT222", annotationComment: "Edited" },
+    { items: ["ANNAT222"] },
   );
-  expect((await get("items?itemKey=ANNOT001")).body).toMatchObject([
+  expect((await get("items?itemKey=ANNAT222")).body).toMatchObject([
     {
       data: {
         itemType: "annotation",
-        parentItem: "ATTACH01",
+        parentItem: "ATTACH22",
         annotationComment: "Edited",
       },
     },
   ]);
   await change(
     "delete-item",
-    { key: "ANNOT001" },
-    { deletedItems: ["ANNOT001"] },
+    { key: "ANNAT222" },
+    { deletedItems: ["ANNAT222"] },
   );
   await change(
     "add-item",
     {
-      key: "ANNOT002",
+      key: "ANNAT223",
       itemType: "annotation",
-      parentItem: "ATTACH01",
+      parentItem: "ATTACH22",
       annotationType: "highlight",
     },
-    { items: ["ANNOT002"] },
+    { items: ["ANNAT223"] },
   );
   await change(
     "add-collection",
-    { key: "COLLECT1", name: "Reading", parentCollection: false },
-    { collections: ["COLLECT1"] },
+    { key: "CLLECT22", name: "Reading", parentCollection: false },
+    { collections: ["CLLECT22"] },
   );
   await change(
     "edit-collection",
-    { key: "COLLECT1", name: "Read" },
-    { collections: ["COLLECT1"] },
+    { key: "CLLECT22", name: "Read" },
+    { collections: ["CLLECT22"] },
   );
-  expect((await get("collections?collectionKey=COLLECT1")).body).toMatchObject([
+  expect((await get("collections?collectionKey=CLLECT22")).body).toMatchObject([
     { data: { name: "Read", parentCollection: false } },
   ]);
   await change(
     "edit-item",
-    { key: "PARENT01", collections: ["COLLECT1"] },
-    { items: ["PARENT01"] },
+    { key: "PARENT22", collections: ["CLLECT22"] },
+    { items: ["PARENT22"] },
   );
   await change(
     "delete-collection",
-    { key: "COLLECT1" },
-    { deletedCollections: ["COLLECT1"], items: ["PARENT01"] },
+    { key: "CLLECT22" },
+    { deletedCollections: ["CLLECT22"], items: ["PARENT22"] },
   );
   await change(
     "add-item",
     {
-      key: "NOTE0002",
+      key: "NTEA2223",
       itemType: "note",
-      parentItem: "PARENT01",
+      parentItem: "PARENT22",
       note: "Child note",
     },
-    { items: ["NOTE0002"] },
+    { items: ["NTEA2223"] },
   );
   await change(
     "delete-item",
-    { key: "PARENT01" },
-    { deletedItems: ["PARENT01", "ATTACH01", "NOTE0002", "ANNOT002"] },
+    { key: "PARENT22" },
+    { deletedItems: ["PARENT22", "ATTACH22", "NTEA2223", "ANNAT223"] },
   );
   expect((await get("items?format=versions&includeTrashed=1")).body).toEqual(
     {},
@@ -683,20 +689,22 @@ it("changes the selected group or account only and reports invalid changes witho
   const added = await change({
     library: { type: "user", id: second.userID },
     operation: "add-item",
-    key: "BOOK0002",
+    key: "BKAA2223",
     fields: { itemType: "book" },
   });
   expect(await added.json()).toEqual({ version: 1 });
   expect(
     await get(`/users/${second.userID}/items?format=versions`, secondKey),
-  ).toEqual({ version: "1", body: { BOOK0002: 1 } });
+  ).toEqual({ version: "1", body: { BKAA2223: 1 } });
   expect(await get(`/users/${api.userID}/items?format=versions`, key)).toEqual({
     version: "0",
     body: {},
   });
   for (const invalid of [
+    { library: group, operation: "add-item", key: "INVALID1", fields: { itemType: "book" } },
+    { library: group, operation: "add-collection", key: "INVALID0", fields: { name: "Invalid" } },
     { library: group, operation: "unknown", key: collection.key },
-    { library: group, operation: "delete-item", key: "MISSING1" },
+    { library: group, operation: "delete-item", key: "MISSING2" },
     {
       library: group,
       operation: "add-collection",
@@ -712,7 +720,7 @@ it("changes the selected group or account only and reports invalid changes witho
     {
       library: { type: "user", id: 0 },
       operation: "trash-item",
-      key: "MISSING1",
+      key: "MISSING2",
     },
   ]) {
     expect((await change(invalid)).status).toBe(400);
@@ -722,7 +730,7 @@ it("changes the selected group or account only and reports invalid changes witho
   ).toEqual({ version: "13", body: {} });
 });
 
-describe("on-demand Fixture pauses and keys against zotero/dataserver@c555d809f17af55d5079884f8280a58510503851 and the Web API Source retry rules", () => {
+describe(`on-demand Fixture pauses and keys against ${DATASERVER} and the Web API Source retry rules`, () => {
   it("adds Backoff to the next answer even on failure (controllers/ApiController.php)", async () => {
     const { api, key } = openApi();
     await using server = await startFakeZoteroServer(api);
@@ -837,4 +845,12 @@ describe("on-demand Fixture pauses and keys against zotero/dataserver@c555d809f1
     expect(await accepted.json()).toMatchObject({ userID: other.userID, username: other.username });
     expect((await get(key)).status).toBe(403);
   });
+});
+
+it("keeps the selected active key on refresh and chooses another key only when needed", () => {
+  const keys = ["first", "second"];
+  expect(selectedApiKey(keys, { key: "second", sameAccount: true })).toBe("second");
+  expect(selectedApiKey(keys, { key: "second", sameAccount: false })).toBe("first");
+  expect(selectedApiKey(["first"], { key: "second", sameAccount: true })).toBe("first");
+  expect(selectedApiKey([], { key: "second", sameAccount: true })).toBe("");
 });

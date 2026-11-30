@@ -1,3 +1,4 @@
+import { isItemKey } from "@zotlit/zotero-types/keys";
 import type { WebApiCollectionData } from "@zotlit/zotero-types/web-api";
 
 import type {
@@ -40,7 +41,8 @@ function parseChange(value: unknown): LibraryChange {
   if ((type !== "user" && type !== "group") || typeof id !== "number") {
     throw new Error("Choose a library type (user or group) and numeric ID");
   }
-  if (typeof key !== "string" || !key) throw new Error("Enter an object key");
+  if (typeof key !== "string" || !isItemKey(key))
+    throw new Error("Enter a valid Zotero object key");
   const chosen = LIBRARY_OPERATIONS.find(
     (candidate) => candidate === operation,
   );
