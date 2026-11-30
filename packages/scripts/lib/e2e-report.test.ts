@@ -14,6 +14,7 @@ import {
   reportE2eFailure,
   MEMORY_GATE_ISSUE,
   TEST_RUN_ISSUE,
+  WINDOWS_SEARCH_ISSUE,
 } from "./e2e-report.ts";
 
 const REPO = "owner/repo";
@@ -360,6 +361,39 @@ describe("reportE2eFailure", () => {
       "2 cases failed:\n\n~~~~~~text\nsrc/worker/replica-driver-wasm.test.ts > the search index > stays within the budget at 100,000 items\nsrc/worker/replica-driver-wasm.test.ts > the search index > builds at 50,000 items\n~~~~~~",
     );
     expect(body).toContain("\nlast line\n");
+  });
+
+  it("files a failure of the Windows test of the local search index under its own title, and a night without a log on the open issue of that title", async () => {
+    const issues = fakeIssues([
+      runIssue(4),
+      runIssue(6, MEMORY_GATE_ISSUE.title),
+      runIssue(8, WINDOWS_SEARCH_ISSUE.title),
+    ]);
+    const failure = {
+      runIssue: WINDOWS_SEARCH_ISSUE,
+      introduction: ["The introduction.", ""],
+      evidence: "The evidence is there.",
+      log: LOG,
+    };
+
+    await reportE2eFailure(issues.client, REPO, {
+      ...failure,
+      cases: [
+        {
+          id: "src/desktop/local-search.test.ts > removes the clone of each refresh",
+          title: "removes the clone of each refresh",
+          message: "",
+        },
+      ],
+    });
+    await reportE2eFailure(issues.client, REPO, { ...failure, cases: [] });
+
+    expect(issues.created).toEqual([]);
+    expect(issues.comments.map(({ number }) => number)).toEqual([8, 8]);
+    expect(issues.comments[0]!.body).toContain(
+      "1 case failed:\n\n~~~~~~text\nsrc/desktop/local-search.test.ts > removes the clone of each refresh\n~~~~~~",
+    );
+    expect(issues.comments[1]!.body).toContain("The log names no failed case.");
   });
 
   it("keeps a message with a code fence inside its block", async () => {

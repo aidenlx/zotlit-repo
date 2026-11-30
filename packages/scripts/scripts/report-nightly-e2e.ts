@@ -12,6 +12,7 @@ import {
   readFailedE2eCases,
   reportE2eFailure,
   TEST_RUN_ISSUE,
+  WINDOWS_SEARCH_ISSUE,
 } from "#e2e-report";
 
 interface NightlyRun {
@@ -53,6 +54,21 @@ const RUNS = {
     directory: "nightly-memory-gate",
     evidence: "the log",
     issue: MEMORY_GATE_ISSUE,
+    cases: (_directory, log) =>
+      Promise.resolve(
+        failedVitestCases(log).map((test) => ({
+          id: test,
+          title: test,
+          message: "",
+        })),
+      ),
+  },
+  "windows-search": {
+    name: "nightly Windows test of the local search index",
+    workflow: "nightly-tests.yml",
+    directory: "nightly-windows-search",
+    evidence: "the log of the test",
+    issue: WINDOWS_SEARCH_ISSUE,
     cases: (_directory, log) =>
       Promise.resolve(
         failedVitestCases(log).map((test) => ({

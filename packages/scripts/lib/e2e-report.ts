@@ -66,6 +66,14 @@ export const MEMORY_GATE_ISSUE: RunIssue = {
   none: "The log names no failed case.",
 };
 
+export const WINDOWS_SEARCH_ISSUE: RunIssue = {
+  title: "Local search index on Windows fails on main",
+  maxCaseIssues: 0,
+  failed: (count) =>
+    count === 1 ? "1 case failed:" : `${count} cases failed:`,
+  none: "The log names no failed case.",
+};
+
 export interface E2eFailure {
   runIssue?: RunIssue;
   introduction: readonly string[];

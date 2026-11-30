@@ -7,6 +7,7 @@ on:
       - packages/zotero-reads/src/desktop/**
       - .github/workflows/local-search-windows.yml
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -58,7 +59,9 @@ jobs:
         run: node packages/search-tokenizer/scripts/tokenizer-build.ts
       - name: Run the tests of the local search index
         working-directory: packages/zotero-reads
-        run: pnpm exec vitest run src/desktop/local-search.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/local-search.json"
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-windows-search"
+          pnpm exec vitest run src/desktop/local-search.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/local-search.json" 2>&1 | tee "$RUNNER_TEMP/nightly-windows-search/console.log"
       - name: Every case ran, the clone removal case among them
         run: |
           node -e '
@@ -68,4 +71,10 @@ jobs:
           console.log(passed.length + " of " + cases.length + " cases passed");
           if (cases.length === 0 || passed.length !== cases.length) process.exit(1);
           if (!passed.some((test) => test.title.startsWith("removes the clone of each refresh"))) process.exit(1);
-          ' "$RUNNER_TEMP/local-search.json"
+          ' "$RUNNER_TEMP/local-search.json" 2>&1 | tee -a "$RUNNER_TEMP/nightly-windows-search/console.log"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: local-search-windows-log
+          path: ${{ runner.temp }}/nightly-windows-search
+          if-no-files-found: ignore

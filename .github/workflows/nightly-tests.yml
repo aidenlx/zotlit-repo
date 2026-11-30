@@ -162,3 +162,46 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node packages/scripts/scripts/report-nightly-e2e.ts --run=tests
+
+  windows-local-index:
+    name: Local search index on Windows
+    needs: [tokenizer, tokenizer-store]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
+    uses: ./.github/workflows/local-search-windows.yml
+    permissions:
+      contents: read
+
+  report-windows-local-index:
+    name: Report the Windows test of the local search index
+    needs: windows-local-index
+    if: ${{ !cancelled() && needs.windows-local-index.result == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          install_args: node
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Install the dependencies of the scripts
+        run: pnpm install --filter @zotlit/scripts --frozen-lockfile --ignore-scripts
+      - name: Empty log of the Windows test
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-windows-search"
+          touch "$RUNNER_TEMP/nightly-windows-search/console.log"
+      - name: Log of the Windows test
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: local-search-windows-log
+          path: ${{ runner.temp }}/nightly-windows-search
+      - name: Report failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/scripts/scripts/report-nightly-e2e.ts --run=windows-search
