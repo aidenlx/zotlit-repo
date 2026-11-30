@@ -26,6 +26,7 @@
     "#fixture/*": "./lib/fixture/*.ts",
     "#obsidian-manifest": "./lib/obsidian-manifest.ts",
     "#obsidian-runtime": "./lib/obsidian-runtime.ts",
+    "#obsidian-runtime-extract": "./lib/obsidian-runtime-extract.ts",
     "#obsidian-cdp": "./lib/obsidian-cdp.ts",
     "#obsidian-cli": "./lib/obsidian-cli.ts",
     "#obsidian-host-readiness": "./lib/obsidian-host-readiness.ts",
