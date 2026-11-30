@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { SearchState } from "./search-state.ts";
-import { searchRerunKey } from "./search-state.ts";
+import { searchRerunKey, searchStateOf } from "./search-state.ts";
 
 describe("the key that decides when a search runs again", () => {
   it.each<[string, SearchState, SearchState]>([
@@ -27,6 +27,11 @@ describe("the key that decides when a search runs again", () => {
         component: "search-tokenizer",
         cause: { kind: "failed", detail: "out of memory" },
       },
+    ],
+    [
+      "the progress of the download of an online library",
+      { _tag: "AwaitingCopy", text: "10 of 20", syncing: true },
+      { _tag: "AwaitingCopy", text: "15 of 20", syncing: true },
     ],
   ])("keeps the key when only %s changes", (_, before, after) => {
     expect(searchRerunKey(after)).toBe(searchRerunKey(before));
@@ -76,7 +81,42 @@ describe("the key that decides when a search runs again", () => {
       },
       { _tag: "Ready", updating: false },
     ],
+    [
+      "the download of an online library and a ready index",
+      { _tag: "AwaitingCopy", text: "20 of 20", syncing: true },
+      { _tag: "Ready", updating: false },
+    ],
   ])("changes the key between %s", (_, before, after) => {
     expect(searchRerunKey(after)).not.toBe(searchRerunKey(before));
+  });
+});
+
+describe("the state of search that the lookup shows", () => {
+  const waiting = {
+    _tag: "AwaitingCopy",
+    text: "Downloading",
+    syncing: true,
+  } as const;
+
+  it("shows that the online library has no copy in place of the index", () => {
+    expect(
+      searchStateOf(null, { _tag: "Ready", updating: false }, waiting),
+    ).toEqual(waiting);
+  });
+
+  it("shows a missing search component before the online library", () => {
+    expect(
+      searchStateOf(
+        { component: "search-tokenizer", cause: { kind: "pack-absent" } },
+        { _tag: "Ready", updating: false },
+        waiting,
+      )._tag,
+    ).toBe("ComponentMissing");
+  });
+
+  it("shows the index when the online library has a copy", () => {
+    expect(
+      searchStateOf(null, { _tag: "Ready", updating: false }, null),
+    ).toEqual({ _tag: "Ready", updating: false });
   });
 });

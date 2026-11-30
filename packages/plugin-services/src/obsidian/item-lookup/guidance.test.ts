@@ -1,3 +1,4 @@
+import type { OnlineLibraryStatus } from "#obsidian/library-source/status.ts";
 // @vitest-environment happy-dom
 import type { App, SettingDefinition, SettingTab } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
@@ -6,8 +7,10 @@ import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { DOWNLOADED_COPY, onlineStatus } from "./__fixtures__.ts";
 import type { SearchTarget } from "./guidance.ts";
 import {
+  awaitingCopyOf,
   openSearchTarget,
   renderSearchGuidance,
   searchGuidance,
@@ -199,5 +202,92 @@ describe("the guidance for the state of search", () => {
 
     expect(open).toHaveBeenCalledWith("obsidian://show-plugin?id=zotlit");
     open.mockRestore();
+  });
+});
+
+describe("the guidance while the online library has no downloaded copy", () => {
+  it.each<[string, OnlineLibraryStatus, () => string, SearchTarget | null]>([
+    [
+      "a download that has counted its items",
+      onlineStatus({
+        syncing: true,
+        syncId: 1,
+        progress: { phase: "download", done: 68400, total: 99392 },
+      }),
+      () =>
+        m.item_search_library_downloading({ done: "68400", total: "99392" }),
+      null,
+    ],
+    [
+      "a download that still counts its items",
+      onlineStatus({
+        syncing: true,
+        syncId: 1,
+        progress: { phase: "download", done: 400, total: null },
+      }),
+      () => m.settings_online_status_downloaded({ done: "400" }),
+      null,
+    ],
+    [
+      "the update after the download",
+      onlineStatus({
+        syncing: true,
+        syncId: 1,
+        progress: { phase: "apply", done: 40, total: 120 },
+      }),
+      () =>
+        `${m.settings_online_status_applying({ done: "40", total: "120" })} ${m.settings_online_status_searches_wait()}`,
+      null,
+    ],
+    [
+      "a sync that starts",
+      onlineStatus({ syncing: true, syncId: 1 }),
+      () => m.settings_online_status_syncing(),
+      null,
+    ],
+    [
+      "a download that the researcher stopped",
+      onlineStatus({ problem: { _tag: "stopped", message: "stopped" } }),
+      () => m.settings_online_problem_stopped(),
+      settings(ONLINE_STATUS_ROW),
+    ],
+    [
+      "a download that failed",
+      onlineStatus({ problem: { _tag: "network", message: "offline" } }),
+      () => m.settings_online_problem_network(),
+      settings(ONLINE_STATUS_ROW),
+    ],
+    [
+      "an online library that has not synced yet",
+      onlineStatus(),
+      () => m.settings_online_status_never_synced(),
+      settings(ONLINE_STATUS_ROW),
+    ],
+  ])(
+    "shows the status of the online library for %s",
+    (...[, status, text, target]) => {
+      const waiting = awaitingCopyOf(status);
+      expect(waiting).not.toBeNull();
+      const guidance = searchGuidance(waiting!);
+      expect(guidance?.text).toBe(text());
+      expect(guidance?.action?.target ?? null).toEqual(target);
+    },
+  );
+
+  it.each<[string, OnlineLibraryStatus]>([
+    [
+      "an online library with a downloaded copy",
+      onlineStatus({
+        ...DOWNLOADED_COPY,
+        syncing: true,
+        syncId: 2,
+        progress: { phase: "download", done: 3, total: 9 },
+      }),
+    ],
+    ["the Zotero database file", { kind: "file-source" }],
+    ["an online library with no key", { kind: "no-key" }],
+    ["an online library that starts", { kind: "starting" }],
+  ])("leaves the guidance to the state of search for %s", (_, status) => {
+    expect(awaitingCopyOf(status)).toBeNull();
   });
 });

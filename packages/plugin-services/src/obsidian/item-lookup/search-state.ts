@@ -14,17 +14,28 @@ export interface SearchComponentMissing {
   readonly cause: SearchComponentCause;
 }
 
+export interface AwaitingCopy {
+  readonly _tag: "AwaitingCopy";
+  readonly text: string;
+  readonly syncing: boolean;
+}
+
 export type SearchState =
   | Exclude<SearchIndexState, { readonly _tag: "ComponentMissing" }>
-  | ({ readonly _tag: "ComponentMissing" } & SearchComponentMissing);
+  | ({ readonly _tag: "ComponentMissing" } & SearchComponentMissing)
+  | AwaitingCopy;
 
-export const IDLE: SearchState = { _tag: "Idle" };
+export const IDLE: Extract<SearchState, { readonly _tag: "Idle" }> = {
+  _tag: "Idle",
+};
 
 export function searchStateOf(
   missing: SearchComponentMissing | null,
   index: SearchIndexState,
+  copy: AwaitingCopy | null,
 ): SearchState {
   if (missing !== null) return { _tag: "ComponentMissing", ...missing };
+  if (copy !== null) return copy;
   return index._tag === "ComponentMissing" ? IDLE : index;
 }
 
@@ -35,6 +46,13 @@ export function sameSearchState(a: SearchState, b: SearchState): boolean {
       b._tag === "ComponentMissing" &&
       a.component === b.component &&
       sameCause(a.cause, b.cause)
+    );
+  if (a._tag === "AwaitingCopy" || b._tag === "AwaitingCopy")
+    return (
+      a._tag === "AwaitingCopy" &&
+      b._tag === "AwaitingCopy" &&
+      a.text === b.text &&
+      a.syncing === b.syncing
     );
   return sameSearchIndexState(a, b);
 }

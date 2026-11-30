@@ -30,6 +30,15 @@ describe("the line of the Search index row", () => {
       { _tag: "Building", done: 160, total: 400 },
       () => m.item_search_index_building({ done: 160, total: 400 }),
     ],
+    [
+      "an online library that has no downloaded copy yet",
+      {
+        _tag: "AwaitingCopy",
+        text: m.item_search_library_downloading({ done: "10", total: "20" }),
+        syncing: true,
+      },
+      () => m.settings_search_index_waits_for_download(),
+    ],
   ])("says the sentence for %s with no button", (_, state, text) => {
     expect(searchIndexLine(state)).toEqual({ text: text(), action: null });
   });

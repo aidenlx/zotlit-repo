@@ -232,7 +232,7 @@ Expected: the sync ends within 2 seconds, and no notice "Syncing Zotero online l
 
 2. Select **Remove online library data**, select **Remove**, then select the secret with your key again.
 
-Expected: after 2 seconds a notice "Syncing Zotero online library…" shows with "Downloading items and collections: … so far…", a bar that moves on its own, and a **Stop sync** button. When each library has counted its items, the line becomes "Downloading items and collections: … of …" and the bar shows the part that is done; the total does not change after that. **Online library** shows the same line. The numbers grow until the download ends. Then the notice shows "Updating your library: … of …" and "Searches wait until the update is done.", with no button. The notice closes when the sync ends.
+Expected: after 2 seconds a notice "Syncing Zotero online library…" shows with "Downloading items and collections: … so far…", a bar that moves on its own, and a **Stop sync** button. When each library has counted its items, the line becomes "Downloading items and collections: … of …" and the bar shows the part that is done; the total does not change after that. **Online library** shows the same line. The numbers grow until the download ends. During the download, a search in ZotLit (the search dialog, `[@` in the editor, the search box of the Library View) shows "Downloading your Zotero library: … of …. Search starts when the download is complete." where the results would be, with the same numbers as **Online library**, and **Search index** says "Waits for the download of your library.". Then the notice shows "Updating your library: … of …" and "Searches wait until the update is done.", with no button. The notice closes when the sync ends.
 
 3. Use a key that reads your personal library and a group. Change nothing in your personal library. In the group, add enough items for a sync longer than 2 seconds, then select **Sync now**.
 
@@ -248,7 +248,7 @@ Expected: when the download ends while the task runs, the notice says "Waiting f
 
 6. Remove the online library data again, select the secret, and select **Stop sync** in the notice during the download.
 
-Expected: the notice closes, and no failure notice shows. **Online library** says "You stopped the sync. ZotLit continues it at the next sync." in normal text. A search says that the online library is not available.
+Expected: the notice closes, and no failure notice shows. **Online library** says "You stopped the sync. ZotLit continues it at the next sync." in normal text. A search shows the same sentence with **Open settings**, which opens **Online library**.
 
 7. Select **Sync now**.
 

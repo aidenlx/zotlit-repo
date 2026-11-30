@@ -23,6 +23,8 @@ export interface SearchIndexLine {
 export function searchIndexLine(state: SearchState): SearchIndexLine {
   if (state._tag === "Ready")
     return { text: m.settings_search_index_ready(), action: null };
+  if (state._tag === "AwaitingCopy")
+    return { text: m.settings_search_index_waits_for_download(), action: null };
   if (state._tag === "Incomplete")
     return {
       text: m.settings_resource_pack_status_failed({ detail: state.problem }),

@@ -1,3 +1,5 @@
+import type { OnlineLibraryStatus } from "#obsidian/library-source/status.ts";
+
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
@@ -8,9 +10,19 @@ import {
   SEARCH_COMPONENT_ROW,
   SEARCH_INDEX_ROW,
 } from "./search-component.ts";
-import type { SearchComponentCause, SearchState } from "./search-state.ts";
+import type {
+  AwaitingCopy,
+  SearchComponentCause,
+  SearchState,
+} from "./search-state.ts";
 import type { SearchHit } from "./service.ts";
 
+import {
+  formatSyncTime,
+  lastSyncOf,
+  statusText,
+  syncPhaseOf,
+} from "#obsidian/library-source/status.ts";
 import { openResourcePackPage } from "#obsidian/managed-binary/pack-platform.ts";
 import { packStatusSentence } from "#obsidian/managed-binary/pack-row.ts";
 
@@ -40,6 +52,25 @@ const openPage = (kind: "pack-page" | "plugin-page"): SearchAction => ({
   target: { kind },
 });
 
+export function awaitingCopyOf(
+  status: OnlineLibraryStatus,
+): AwaitingCopy | null {
+  if (status.kind !== "running" || lastSyncOf(status.sync) !== null)
+    return null;
+  const phase = syncPhaseOf(status.sync);
+  return {
+    _tag: "AwaitingCopy",
+    text:
+      phase?.kind === "download" && phase.total !== null
+        ? m.item_search_library_downloading({
+            done: String(phase.done),
+            total: String(phase.total),
+          })
+        : statusText(status, formatSyncTime),
+    syncing: phase !== null,
+  };
+}
+
 export function searchGuidance(state: SearchState): SearchGuidance | null {
   switch (state._tag) {
     case "Idle":
@@ -65,6 +96,12 @@ export function searchGuidance(state: SearchState): SearchGuidance | null {
         text: m.item_search_unavailable(),
         action: openSettings(ONLINE_STATUS_ROW),
         marker: ["data-search-index", "unavailable"],
+      };
+    case "AwaitingCopy":
+      return {
+        text: state.text,
+        action: state.syncing ? null : openSettings(ONLINE_STATUS_ROW),
+        marker: ["data-search-index", "awaiting-copy"],
       };
     case "ComponentMissing":
       return {

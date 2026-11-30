@@ -1,3 +1,7 @@
+import type {
+  LibrarySourceView,
+  OnlineLibraryStatus,
+} from "#obsidian/library-source/status.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import {
@@ -22,6 +26,7 @@ import { describe, expect } from "vitest";
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   inProcessClient,
@@ -44,8 +49,10 @@ import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 import type { HandlersOptions } from "@zotlit/zotero-reads/worker/handlers.ts";
 
 import {
+  DOWNLOADED_COPY,
   layerLibraryScopeOf,
   layerTestItemLookup,
+  onlineStatus,
   scopeState,
 } from "./__fixtures__.ts";
 import { SearchComponent } from "./search-component.ts";
@@ -54,10 +61,76 @@ import type { SearchHit } from "./service.ts";
 import { ItemLookup } from "./service.ts";
 
 import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
+import { LibrarySource } from "#obsidian/library-source/tag.ts";
 
 const keys = (hits: readonly SearchHit[]) => hits.map((hit) => hit.item.key);
 
 describe("ItemLookup", () => {
+  it.effect(
+    "holds the status of the online library as the state of search until the library has a downloaded copy",
+    () =>
+      Effect.gen(function* () {
+        const reads = yield* readsOver(() => seed(perLibraryRows()));
+        const viewOf = (status: OnlineLibraryStatus): LibrarySourceView => ({
+          selected: "web-api",
+          status,
+          actions: { syncNow: false, replace: null, remove: true },
+          stop: null,
+        });
+        const view = yield* SubscriptionRef.make(
+          viewOf(
+            onlineStatus({
+              syncing: true,
+              syncId: 1,
+              progress: { phase: "download", done: 68400, total: 99392 },
+            }),
+          ),
+        );
+        const context = yield* Layer.build(
+          layerTestItemLookup(
+            layerZoteroReads(reads.client),
+            layerLibraryScopeOf(yield* SubscriptionRef.make(scopeState([]))),
+            {
+              source: Layer.mock(LibrarySource, {
+                active: "web-api",
+                kinds: ["file", "web-api"],
+                reads: stubService<ZoteroReadsClient>(
+                  "LibrarySource.reads",
+                  {},
+                ),
+                viewChanges: SubscriptionRef.changes(view),
+              }),
+            },
+          ),
+        );
+        const lookup = Context.get(context, ItemLookup);
+
+        const waiting = yield* lookup.stateChanges.pipe(
+          Stream.filter((state) => state._tag === "AwaitingCopy"),
+          Stream.runHead,
+        );
+        expect(Option.getOrThrow(waiting)).toEqual({
+          _tag: "AwaitingCopy",
+          text: m.item_search_library_downloading({
+            done: "68400",
+            total: "99392",
+          }),
+          syncing: true,
+        });
+
+        const ready = yield* lookup.stateChanges.pipe(
+          Stream.filter((state) => state._tag === "Ready"),
+          Stream.runHead,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* SubscriptionRef.set(view, viewOf(onlineStatus(DOWNLOADED_COPY)));
+        expect(Option.getOrThrow(yield* Fiber.join(ready))).toEqual({
+          _tag: "Ready",
+          updating: false,
+        });
+      }),
+  );
+
   it.effect(
     "holds a missing search component as the state of search, reads it again at each search of a dialog, names the Resource Pack once, and leaves that state when the component arrives with no search",
     () =>

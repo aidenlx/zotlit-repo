@@ -8,6 +8,7 @@ import {
   FiberHandle,
   FiberSet,
   Layer,
+  Option,
   Scope,
   Stream,
   SubscriptionRef,
@@ -34,9 +35,10 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { SearchTarget } from "./guidance.ts";
-import { openSearchTarget } from "./guidance.ts";
+import { awaitingCopyOf, openSearchTarget } from "./guidance.ts";
 import { SearchComponent } from "./search-component.ts";
 import type {
+  AwaitingCopy,
   SearchComponentCause,
   SearchComponentMissing,
   SearchState,
@@ -45,6 +47,7 @@ import { IDLE, sameSearchState, searchStateOf } from "./search-state.ts";
 
 import { LibraryScope, scopeChanges } from "#obsidian/library-scope/service.ts";
 import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
+import { LibrarySource } from "#obsidian/library-source/tag.ts";
 import { packNotice } from "#obsidian/managed-binary/pack-notice.ts";
 import { UseLedger } from "#obsidian/use-ledger/service.ts";
 
@@ -112,12 +115,13 @@ export const layerItemLookup = Layer.effect(
     const sessions = new Set<FiberHandle.FiberHandle<SearchHit[]>>();
     let missing: SearchComponentMissing | null = null;
     let index: SearchIndexState = IDLE;
+    let copy: AwaitingCopy | null = null;
     const state = yield* SubscriptionRef.make<SearchState>(IDLE);
     const startable = () => missing === null && index._tag === "Idle";
     const idle = yield* SubscriptionRef.make(startable());
     const publish = Effect.andThen(
       SubscriptionRef.update(state, (before) => {
-        const next = searchStateOf(missing, index);
+        const next = searchStateOf(missing, index, copy);
         return sameSearchState(before, next) ? before : next;
       }),
       Effect.suspend(() => SubscriptionRef.set(idle, startable())),
@@ -154,6 +158,14 @@ export const layerItemLookup = Layer.effect(
     if (component.changes)
       yield* forkEach(component.changes, () => readComponent);
     yield* forkEach(zoteroReads.changes, () => readIndex);
+    const source = yield* Effect.serviceOption(LibrarySource);
+    if (Option.isSome(source))
+      yield* forkEach(source.value.viewChanges, (view) =>
+        Effect.suspend(() => {
+          copy = awaitingCopyOf(view.status);
+          return publish;
+        }),
+      );
 
     const searchItems = (
       libraries: readonly AvailableLibrary[],
