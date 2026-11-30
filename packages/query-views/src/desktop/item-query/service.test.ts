@@ -542,7 +542,7 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
 
 describe("Item Query worker jobs", () => {
   it.effect(
-    "reports invalid paths and write failures, and leaves no file on a query failure",
+    "reports invalid paths, and leaves no file on a query failure",
     () =>
       Effect.gen(function* () {
         const scenario = yield* scenarioOf({ storage: "temp-directory" });
@@ -561,6 +561,16 @@ describe("Item Query worker jobs", () => {
             service.query({ from: "items", output, fields: '["notAField"]' }),
           ),
         ).toMatchObject({ diagnostic: { code: "unknown-field" } });
+        expect(leases()).toBe(0);
+      }),
+  );
+
+  it.effect.skipIf(process.platform === "win32")(
+    "reports a write failure in a folder that denies writes",
+    () =>
+      Effect.gen(function* () {
+        const scenario = yield* scenarioOf({ storage: "temp-directory" });
+        const { service, leases } = yield* harness(scenario);
         const denied = join(dirname(scenario.path), "denied");
         yield* Effect.promise(() => mkdir(denied, { mode: 0o000 }));
         const answer = yield* json(
