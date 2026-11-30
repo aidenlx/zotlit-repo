@@ -31,6 +31,7 @@ Removes the disk space that e2e runs leave:
 - zotlit-e2e image tags other than the current one (pnpm e2e --image-tag) that no run used in the last 24 h (a tag without a use record counts from its creation),
 - zotlit-scenario-*, zotlit-replica-* and zotlit-zotero-* folders older than 24 h in the temp folder.
 A volume or image that a container (running or stopped) uses stays. A volume without a worktree label stays and is listed.
+The temp folder step runs first and needs no Docker. When Docker does not answer, the command skips the volume and image steps, prints a warning and exits 0.
 
 --dry-run         Print what it would remove, why it keeps or removes each image tag, and the space it would free.
 --worktree <path> Remove only the volumes of the worktree at <path>. The pre-remove hook of wt runs this.`;
@@ -48,14 +49,20 @@ if (values.help) {
 }
 const dryRun = values["dry-run"];
 const docker: Docker = dockerCli;
-try {
-  docker(["info", "--format", "{{.ServerVersion}}"]);
-} catch {
-  console.error("pnpm e2e:gc: Docker is not running, so it removed nothing.");
-  process.exit(1);
+function dockerAnswers(): boolean {
+  try {
+    docker(["info", "--format", "{{.ServerVersion}}"]);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 if (values.worktree !== undefined) {
+  if (!dockerAnswers()) {
+    console.error("pnpm e2e:gc: Docker is not running, so it removed nothing.");
+    process.exit(1);
+  }
   const path = values.worktree;
   const plan = planVolumes(readListing(docker), {
     kind: "worktree",
@@ -77,21 +84,7 @@ if (values.worktree !== undefined) {
   process.exit(0);
 }
 
-const { getWorkspaceRoot } = await import("@zotlit/scripts/package-roots");
-const { runImage } = await import("./container-launch.ts");
-const currentTag = runImage(await getWorkspaceRoot(import.meta.dirname)).tag;
-
-const listing = readListing(docker);
-const sizes = readDockerSizes(docker);
-const volumes = planVolumes(listing, {
-  kind: "removed-worktrees",
-  pathExists: existsSync,
-});
-const labels = new Map(
-  listing.volumes.map((v) => [v.name, v.labels[WORKTREE_PATH_LABEL]]),
-);
 const now = Temporal.Now.instant().epochMilliseconds;
-const uses = imageUses(desktopStateDir(), now);
 const temp = tmpdir();
 const folders = planTempFolders(listTempFolders(temp), now).map((name) =>
   join(temp, name),
@@ -113,34 +106,57 @@ function report(
   freed += bytes;
   console.log(`${verb} ${label} (${formatBytes(bytes)})`);
 }
-for (const name of volumes.remove)
-  report(`volume ${name} of ${labels.get(name)}`, sizes.get(name) ?? 0, () =>
-    removeDockerObject(docker, "volume", name),
-  );
-for (const { ref, remove, reason } of planImages(listing, currentTag, uses)) {
-  if (!remove) {
-    kept.push(`image ${ref}: ${reason}`);
-    continue;
-  }
-  report(`image ${ref}: ${reason}`, sizes.get(ref) ?? 0, () => {
-    const refused = removeDockerObject(docker, "image", ref);
-    if (!refused) uses.forget(ref);
-    return refused;
-  });
-}
 for (const folder of folders)
   report(`folder ${folder}`, folderBytes(folder), () => {
     removeFolder(folder);
     return undefined;
   });
 
-for (const name of volumes.inUse)
-  kept.push(`volume ${name}: a container uses it`);
+let unlabelled: string[] = [];
+let sizes = new Map<string, number>();
+if (dockerAnswers()) {
+  const { getWorkspaceRoot } = await import("@zotlit/scripts/package-roots");
+  const { runImage } = await import("./container-launch.ts");
+  const currentTag = runImage(await getWorkspaceRoot(import.meta.dirname)).tag;
+
+  const listing = readListing(docker);
+  sizes = readDockerSizes(docker);
+  const volumes = planVolumes(listing, {
+    kind: "removed-worktrees",
+    pathExists: existsSync,
+  });
+  const labels = new Map(
+    listing.volumes.map((v) => [v.name, v.labels[WORKTREE_PATH_LABEL]]),
+  );
+  const uses = imageUses(desktopStateDir(), now);
+  for (const name of volumes.remove)
+    report(`volume ${name} of ${labels.get(name)}`, sizes.get(name) ?? 0, () =>
+      removeDockerObject(docker, "volume", name),
+    );
+  for (const { ref, remove, reason } of planImages(listing, currentTag, uses)) {
+    if (!remove) {
+      kept.push(`image ${ref}: ${reason}`);
+      continue;
+    }
+    report(`image ${ref}: ${reason}`, sizes.get(ref) ?? 0, () => {
+      const refused = removeDockerObject(docker, "image", ref);
+      if (!refused) uses.forget(ref);
+      return refused;
+    });
+  }
+  for (const name of volumes.inUse)
+    kept.push(`volume ${name}: a container uses it`);
+  unlabelled = volumes.unlabelled;
+} else
+  console.warn(
+    "warning: Docker does not answer, so pnpm e2e:gc skipped the volume and image steps. Start Docker and run it again to remove them.",
+  );
+
 if (kept.length > 0)
   console.log(`Kept:\n${kept.map((line) => `  ${line}`).join("\n")}`);
-if (volumes.unlabelled.length > 0)
+if (unlabelled.length > 0)
   console.log(
-    `Kept these volumes because they name no worktree. Remove one with docker volume rm when its worktree is gone:\n${volumes.unlabelled
+    `Kept these volumes because they name no worktree. Remove one with docker volume rm when its worktree is gone:\n${unlabelled
       .map((name) => `  ${name} (${formatBytes(sizes.get(name) ?? 0)})`)
       .join("\n")}`,
   );
