@@ -74,7 +74,7 @@ Keep probes, logs, drafts, and intermediate output in the relevant workspace’s
 
 ## Worktrees
 
-Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree before editing files for any task that will commit or land, leaving the primary checkout clean: `wt switch --create <branch> --base origin/main`. Use `--no-cd` for an agent worktree and give the agent the printed path. Name branches by change type. Remove your own finished worktree with `wt remove <branch>`.
+Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree before editing files for any task that will commit or land, leaving the primary checkout clean: `wt switch --create <branch> --base origin/main`. Use `--no-cd` for an agent worktree and give the agent the printed path. A lead session that coordinates subagents (for example chief-of-staff or implement-spec) stays in the primary checkout and creates each agent worktree with `wt switch --create <branch> --base origin/main --no-cd`. Claude Code isolates a session inside a worktree from the git commands and the ignored files of the primary checkout. Name branches by change type. Remove your own finished worktree with `wt remove <branch>`.
 
 ## Landing a change
 
