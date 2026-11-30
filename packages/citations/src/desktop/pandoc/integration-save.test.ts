@@ -8,7 +8,7 @@ import {
   PlatformError,
   Scope,
 } from "effect";
-import { posix } from "node:path";
+import { join, sep } from "node:path";
 import { describe, expect, vi } from "vitest";
 
 import { savePandocIntegrationFiles } from "./integration-save.ts";
@@ -22,9 +22,9 @@ import {
 } from "#core/pandoc/filter/index.ts";
 
 const FOLDER = "/project/pandoc";
-const FILTER_PATH = posix.join(FOLDER, PANDOC_FILTER_FILENAME);
-const DEFAULTS_PATH = posix.join(FOLDER, PANDOC_DEFAULTS_FILENAME);
-const STAGING_FOLDER = posix.join(FOLDER, ".zotlit-pandoc-test");
+const FILTER_PATH = join(FOLDER, PANDOC_FILTER_FILENAME);
+const DEFAULTS_PATH = join(FOLDER, PANDOC_DEFAULTS_FILENAME);
+const STAGING_FOLDER = join(FOLDER, ".zotlit-pandoc-test");
 
 class MemoryFileSystem {
   readonly files = new Map<string, string>();
@@ -68,7 +68,7 @@ class MemoryFileSystem {
       Effect.suspend(() => {
         if (options?.recursive) {
           for (const file of this.files.keys()) {
-            if (file.startsWith(`${path}/`)) this.files.delete(file);
+            if (file.startsWith(`${path}${sep}`)) this.files.delete(file);
           }
         } else if (!this.files.delete(path))
           return Effect.fail(failure("NotFound", path));
@@ -231,7 +231,7 @@ describe("savePandocIntegrationFiles", () => {
       fileSystem.files.set(FILTER_PATH, "old filter");
       fileSystem.files.set(DEFAULTS_PATH, "old defaults");
       fileSystem.denyRenameTo.add(DEFAULTS_PATH);
-      const backupPath = posix.join(
+      const backupPath = join(
         STAGING_FOLDER,
         `.previous-${PANDOC_DEFAULTS_FILENAME}`,
       );
@@ -241,7 +241,7 @@ describe("savePandocIntegrationFiles", () => {
       expect(fileSystem.files.get(FILTER_PATH)).toBe("old filter");
       expect(
         [...fileSystem.files].filter(([path]) =>
-          path.startsWith(`${STAGING_FOLDER}/`),
+          path.startsWith(`${STAGING_FOLDER}${sep}`),
         ),
       ).toEqual([[backupPath, "old defaults"]]);
       expect(result).toMatchObject({
