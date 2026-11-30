@@ -42,6 +42,7 @@ import type { PagePdfReaderView } from "./page-notes-types.ts";
 import { verifyPdfReads } from "./pdf-reads.ts";
 import { verifyRecentUses } from "./recent-uses.ts";
 import { e2eResultsDir } from "./results-dir.ts";
+import { writeLastReadAsZoteroSaves } from "./zotero-save-form.ts";
 
 async function waitForLibraryDocument(
   vaultId: string,
@@ -524,17 +525,30 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       (entry) => entry.parentItemID === readItem.itemID,
     )!;
     using sqlite = new DatabaseSync(e2eFixture.databasePath);
-    const saved = sqlite
-      .prepare("SELECT lastRead FROM itemAttachments WHERE itemID = ?")
-      .get(attachment.itemID) as { lastRead: number | null };
     const modified = sqlite
       .prepare("SELECT dateModified FROM items WHERE itemID = ?")
       .get(readItem.itemID);
+    const [firstKeyBefore] = await obRun(
+      run.vaultId,
+      async ({ zotlit }) => {
+        return (await zotlit.services.itemLookup.search("", { limit: 1 })).map(
+          (hit) => hit.item.indexedKey,
+        );
+      },
+      undefined,
+    );
     await using cleanup = new AsyncDisposableStack();
+    const lastReadBefore = writeLastReadAsZoteroSaves(
+      e2eFixture.databasePath,
+      attachment,
+      2208988800,
+    );
     cleanup.defer(async () => {
-      sqlite
-        .prepare("UPDATE itemAttachments SET lastRead = ? WHERE itemID = ?")
-        .run(saved.lastRead, attachment.itemID);
+      writeLastReadAsZoteroSaves(
+        e2eFixture.databasePath,
+        attachment,
+        lastReadBefore,
+      );
       await obRun(
         run.vaultId,
         async ({ zotlit }) => {
@@ -558,20 +572,21 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         undefined,
       );
+      await obRunUntil(
+        run.vaultId,
+        async ({ zotlit }) => {
+          return (
+            await zotlit.services.itemLookup.search("", { limit: 1 })
+          ).map((hit) => hit.item.indexedKey);
+        },
+        undefined,
+        {
+          what: "empty search to reflect the restored read",
+          tries: 160,
+          ready: (value) => value?.[0] === firstKeyBefore,
+        },
+      );
     });
-
-    await obRun(
-      run.vaultId,
-      async ({ zotlit }) => {
-        return (await zotlit.services.itemLookup.search("", { limit: 1 })).map(
-          (hit) => hit.item.indexedKey,
-        );
-      },
-      undefined,
-    );
-    sqlite
-      .prepare("UPDATE itemAttachments SET lastRead = ? WHERE itemID = ?")
-      .run(2208988800, attachment.itemID);
     expect(
       sqlite
         .prepare("SELECT dateModified FROM items WHERE itemID = ?")
