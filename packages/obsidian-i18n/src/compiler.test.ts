@@ -556,33 +556,41 @@ describe("generateLanguagePacks", () => {
     expect(facade).toContain("plugin_example");
   });
 
-  test("applies raw-source validation through the in-memory compiler seam", async () => {
-    const projectPath = await createFixtureProject({
-      greeting: "Hello",
-    });
-    const project = await loadProjectFromDirectory({
-      path: projectPath,
-      fs,
-      providePlugins: INLANG_PLUGINS,
-    });
-    try {
-      await expect(
-        compileProject({
-          project,
-          sourceCatalogs: [
-            {
-              locale: "en",
-              path: "/catalogs/base/en.json",
-              contents: '{\n  "greeting": "Bad {#link}markup{/link}"\n}\n',
-              mergePrecedence: 0,
-            },
-          ],
-        }),
-      ).rejects.toThrow(/\/catalogs\/base\/en\.json:2:3.*markup-start/);
-    } finally {
-      await project.close();
-    }
-  });
+  test.each([
+    ["POSIX", "/catalogs/base/en.json"],
+    ["Windows", "C:\\catalogs\\base\\en.json"],
+  ])(
+    "applies raw-source validation through the in-memory compiler seam with a %s path",
+    async (_system, catalogPath) => {
+      const projectPath = await createFixtureProject({
+        greeting: "Hello",
+      });
+      const project = await loadProjectFromDirectory({
+        path: projectPath,
+        fs,
+        providePlugins: INLANG_PLUGINS,
+      });
+      try {
+        await expect(
+          compileProject({
+            project,
+            sourceCatalogs: [
+              {
+                locale: "en",
+                path: catalogPath,
+                contents: '{\n  "greeting": "Bad {#link}markup{/link}"\n}\n',
+                mergePrecedence: 0,
+              },
+            ],
+          }),
+        ).rejects.toThrow(
+          new RegExp(`${RegExp.escape(catalogPath)}:2:3.*markup-start`),
+        );
+      } finally {
+        await project.close();
+      }
+    },
+  );
 
   test("honors multiple source patterns and reports every contributing path", async () => {
     const projectPath = await createFixtureProject({
@@ -740,7 +748,9 @@ describe("generateLanguagePacks", () => {
     ).rejects.toThrow(
       expect.objectContaining({
         message: expect.stringMatching(
-          new RegExp(`messages/en\\.json:3:3.*${detail.source}`),
+          new RegExp(
+            `${RegExp.escape(join(dirname(projectPath), "messages", "en.json"))}:3:3.*${detail.source}`,
+          ),
         ),
       }),
     );
@@ -1068,7 +1078,9 @@ describe("generateLanguagePacks", () => {
     ).rejects.toThrow(
       expect.objectContaining({
         message: expect.stringMatching(
-          /messages\/zh-CN\.json:3:3.*markup-start/,
+          new RegExp(
+            `${RegExp.escape(join(dirname(projectPath), "messages", "zh-CN.json"))}:3:3.*markup-start`,
+          ),
         ),
       }),
     );
