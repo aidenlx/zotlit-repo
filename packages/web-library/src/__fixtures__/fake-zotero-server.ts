@@ -4,8 +4,21 @@ import type { AddressInfo } from "node:net";
 
 import type { FakeZoteroApi } from "./fake-zotero-api.ts";
 import { CORS_HEADERS, presentedApiKey } from "./fake-zotero-api.ts";
+import {
+  changeLibrary,
+  libraryState,
+  LIBRARY_CHANGE_PATH,
+  LIBRARY_PAGE_PATH,
+  LIBRARY_STATE_PATH,
+} from "./library-changes.ts";
+import { libraryControlPage } from "./library-control-page.ts";
+
+export { LIBRARY_OPERATIONS, requestLibraryChange } from "./library-changes.ts";
+export type { LibraryChange } from "./library-changes.ts";
 
 export const FIXTURE_CONTROL_PREFIX = "/__fixture";
+
+type ControlRoute = (url: URL, incoming: IncomingMessage) => Response | Promise<Response>;
 
 export interface FakeZoteroServer extends AsyncDisposable {
   readonly url: string;
@@ -19,7 +32,7 @@ export interface FakeZoteroServerOptions {
   readonly port?: number;
   readonly additionalApis?: readonly FakeZoteroApi[];
   readonly advertisedHost?: string;
-  readonly control?: (url: URL) => Response | Promise<Response>;
+  readonly control?: ControlRoute;
 }
 
 export async function startFakeZoteroServer(
@@ -41,6 +54,40 @@ export async function startFakeZoteroServer(
     for (const account of apis) account.baseUrl = origin;
     return apis;
   };
+  const controlRoutes = new Map<string, ControlRoute>([
+    [
+      LIBRARY_PAGE_PATH,
+      (_url, incoming) =>
+        incoming.method === "GET"
+          ? new Response(libraryControlPage(), {
+              headers: { "Content-Type": "text/html; charset=utf-8" },
+            })
+          : new Response(null, { status: 404 }),
+    ],
+    [
+      LIBRARY_STATE_PATH,
+      (_url, incoming) =>
+        incoming.method === "GET"
+          ? Response.json(libraryState(accounts()))
+          : new Response(null, { status: 404 }),
+    ],
+    [
+      LIBRARY_CHANGE_PATH,
+      async (_url, incoming) => {
+        if (incoming.method !== "POST") return new Response(null, { status: 404 });
+        if (incoming.headers["content-type"] !== "application/json")
+          return new Response("Use application/json", { status: 415 });
+        try {
+          incoming.setEncoding("utf8");
+          let body = "";
+          for await (const chunk of incoming) body += String(chunk);
+          return Response.json(changeLibrary(accounts(), JSON.parse(body)));
+        } catch (error) {
+          return new Response(Error.isError(error) ? error.message : String(error), { status: 400 });
+        }
+      },
+    ],
+  ]);
   async function answer(incoming: IncomingMessage, outgoing: ServerResponse) {
     const url = new URL(incoming.url ?? "/", origin);
     const isControl =
@@ -49,12 +96,13 @@ export async function startFakeZoteroServer(
     let response: Response;
     let measured = false;
     if (isControl) {
-      response = !control
+      const route = controlRoutes.get(url.pathname) ?? control;
+      response = !route
         ? new Response(null, { status: 404 })
         : incoming.method === "OPTIONS"
           ? new Response(null, { status: 204 })
-          : await control(url);
-      if (control)
+          : await route(url, incoming);
+      if (route)
         for (const [name, value] of Object.entries(CORS_HEADERS))
           response.headers.set(name, value);
     } else {

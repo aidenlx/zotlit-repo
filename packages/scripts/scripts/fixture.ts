@@ -41,6 +41,7 @@ import {
 } from "#fixture";
 import { forkFixtureData, removeFixtureFork } from "#fixture/fork";
 import { renderGuide } from "#fixture/guide";
+import { withLibraryChangeCommand } from "#fixture/library-change-cli";
 import { mobileFixtureVault, serveMobileFixture } from "#fixture/mobile";
 import { runPairedRun } from "#fixture/paired-run";
 import {
@@ -240,8 +241,9 @@ if (removed) {
   process.exit(2);
 }
 
-const cli = yargs(hideBin(process.argv))
-  .scriptName("fixture.ts")
+const cli = withLibraryChangeCommand(
+  yargs(hideBin(process.argv)).scriptName("fixture.ts"),
+)
   .command(
     ["build [scope-case]", "$0"],
     "rebuild the Fixture from the Fixture Spec",

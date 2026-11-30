@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { pluginsOption } from "@zotlit/scripts/vault-plugins";
+import { requestLibraryChange } from "@zotlit/web-library/fake-zotero-api/server";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import {
@@ -108,17 +109,22 @@ const CJK_ITEM = {
 } as const;
 
 let edits = 0;
-function edit(
+async function edit(
   api: OnlineLibraryApi["main"],
   key: string,
   change: Record<string, unknown>,
-): void {
+): Promise<void> {
   edits += 1;
-  api.user.updateItem(key, {
-    ...change,
-    dateModified: Temporal.Instant.from("2026-02-01T00:00:00Z")
-      .add({ seconds: edits })
-      .toString(),
+  await requestLibraryChange(api.baseUrl, {
+    library: api.user.ref,
+    operation: "edit-item",
+    key,
+    fields: {
+      ...change,
+      dateModified: Temporal.Instant.from("2026-02-01T00:00:00Z")
+        .add({ seconds: edits })
+        .toString(),
+    },
   });
 }
 
@@ -367,7 +373,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
     const ensureTitle = async (title: string) => {
       await ensureOnline("main");
       if ((await titleOf(targetItem.key)) === title) return;
-      edit(api.main, targetItem.key, { title });
+      await edit(api.main, targetItem.key, { title });
       await syncNow();
       await searchUntil(
         title,
@@ -965,17 +971,24 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ),
       ).toContain(doomed.key);
       expect(await titleOf(ADDED_KEY)).toBeNull();
-      api.main.user.putItem(
-        api.article({
+      await requestLibraryChange(api.url, {
+        library: api.main.user.ref,
+        operation: "add-item",
+        key: ADDED_KEY,
+        fields: api.article({
           key: ADDED_KEY,
           title: "Added after the first build",
           date: "2026",
           lastName: "Newcomer",
           citationKey: "newcomerAdded2026",
         }),
-      );
-      edit(api.main, targetItem.key, { title: changedTitle });
-      api.main.user.deleteItem(doomed.key);
+      });
+      await edit(api.main, targetItem.key, { title: changedTitle });
+      await requestLibraryChange(api.url, {
+        library: api.main.user.ref,
+        operation: "delete-item",
+        key: doomed.key,
+      });
 
       await openZoteroPage();
       await syncNow();
@@ -997,7 +1010,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       await statusShows(upToDate, "the status after Sync now");
       expect(await titleOf(doomed.key)).toBeNull();
 
-      edit(api.main, targetItem.key, { title: commandTitle });
+      await edit(api.main, targetItem.key, { title: commandTitle });
       await clearNotices(vaultId);
       await obRun(vaultId, ({ app }) => {
         app.commands.executeCommandById("zotlit:sync-online-library");
@@ -1024,7 +1037,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       await openZoteroPage();
       await statusShows(upToDate, "the sync of the command to end");
       const stoppedTitle = `${targetItem.title}, synced after a stop`;
-      edit(api.main, targetItem.key, { title: stoppedTitle });
+      await edit(api.main, targetItem.key, { title: stoppedTitle });
       const releaseItems = api.main.hold(
         (request) => request.query.itemKey !== undefined,
       );
@@ -1142,7 +1155,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             what: "the start-up sync and one scheduled sync to pass",
           },
         );
-        edit(api.main, targetItem.key, { title: focusedTitle });
+        await edit(api.main, targetItem.key, { title: focusedTitle });
         await searchUntil(
           focusedTitle,
           (keys) => keys.includes(targetItem.key),
@@ -1152,7 +1165,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         await focusMainWindow(vaultId, false);
         await delay(SETTLE_MS);
         const before = api.requests().length;
-        edit(api.main, targetItem.key, { title: awayTitle });
+        await edit(api.main, targetItem.key, { title: awayTitle });
         await delay(FIVE_PASSES_MS);
         expect(api.requests().length).toBe(before);
         expect(
@@ -1551,7 +1564,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         times: 2,
         answer: { status: 429, headers: { "Retry-After": "4" } },
       });
-      edit(api.second, SECOND_ITEM.key, {
+      await edit(api.second, SECOND_ITEM.key, {
         title: "Synced after the rate wait",
       });
       const before = api.second.requests.length;

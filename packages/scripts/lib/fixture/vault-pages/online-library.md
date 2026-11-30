@@ -40,6 +40,50 @@ Expected: the source remains **Zotero on this computer** and the two overrides s
 
 Expected: the setup file remains in place. The release build does not set the Fixture source, address or secret. The release bundle check also rejects any release bundle that contains the setup file name or the address override key.
 
+## Change the served library while it runs
+
+Start `pnpm fixture mobile` as above. Connect the phone (or the Mobile engine on desktop) to the printed address and key. In a desktop browser open `<address>/__fixture/library`. Select the personal library (`fixture-reader`). After each button, check that the displayed library version increases by one, then select **Sync now** on the phone.
+
+| Case | Action in the control page | Expected after sync |
+| --- | --- | --- |
+| Add an Item | Use key `NEWBOOK1`, fields `{"itemType":"book","title":"New research book"}`, and **Add item**. | Item search finds New research book. |
+| Edit fields | On `NEWBOOK1`, use `{"title":"Revised research book","creators":[{"creatorType":"author","firstName":"Ada","lastName":"Reader"}],"tags":[{"tag":"reading"}]}` and **Edit item**. | Search finds Revised research book by title or author; the Item has the reading tag. |
+| Trash and restore | On `NEWBOOK1`, select **Trash item**, sync, then **Restore item** and sync. | The Item goes away from normal search when trashed and comes back when restored. |
+| Add a child Note | Use key `NEWNOTE1`, fields `{"itemType":"note","parentItem":"RUGIER24","note":"<p>New reading note</p>"}`, and **Add item**. | The Item Ten Simple Rules for Better Figures has a new child Note. |
+| Edit and delete a child Note | Edit `NEWNOTE1` with `{"note":"<p>Revised reading note</p>"}`, sync, then select **Delete item and children** and sync. | The revised text arrives, then the Note goes away. |
+| Add a child Annotation | Use key `NEWANNO1` and the Annotation fields below, then **Add item**. | The Annotation view of Ten Simple Rules for Better Figures shows the new Quoted Text. |
+| Edit and delete a child Annotation | Edit `NEWANNO1` with `{"annotationComment":"Revised comment"}`, sync, then select **Delete item and children** and sync. | The new comment arrives, then the Annotation goes away. |
+| Change a Collection | Add `NEWCOLL1` with `{"name":"New reading list"}` and **Add collection**. Edit `NEWBOOK1` with `{"collections":["NEWCOLL1"]}`. Edit `NEWCOLL1` with `{"name":"Revised reading list"}`. Sync after each write. | The Collection appears, contains Revised research book, then shows the new name. |
+| Delete a Collection | On `NEWCOLL1`, select **Delete collection**. | The Collection goes away; Revised research book stays in the library. |
+| Delete an Item with children | Add `NEWNOTE2` with `{"itemType":"note","parentItem":"NEWBOOK1","note":"<p>Child of the new book</p>"}` and sync. Delete `NEWBOOK1` with **Delete item and children**. | The book and its child Note go away. |
+| Invalid change | Try **Edit item** on the deleted `NEWBOOK1`. | The page reports an error; the library version stays the same. |
+
+Use these fields for the Annotation:
+
+```json
+{
+  "itemType": "annotation",
+  "parentItem": "RGRPDF24",
+  "annotationType": "highlight",
+  "annotationText": "A new passage",
+  "annotationComment": "A new comment",
+  "annotationColor": "#ffd400",
+  "annotationPageLabel": "1",
+  "annotationSortIndex": "00000|000000|00000",
+  "annotationPosition": "{\"pageIndex\":0,\"rects\":[[0,0,1,1]]}"
+}
+```
+
+Select a group Library, find a Collection key in the object-key suggestions, and use **Edit collection** with a new name. Expected: the group Collection changes with the next sync, and the personal library version stays the same.
+
+The command uses the same operations. With the personal library selected, run from the repository root (replace `<address>` with the printed address):
+
+```sh
+pnpm fixture change <address> user 7700001 add-item NEWBOOK2 '{"itemType":"book","title":"Added from the command"}'
+```
+
+Expected: the command prints a JSON object with the new `version`. Refresh the browser page to find the key, then sync the phone to find Added from the command.
+
 ## The source is a setting of this device
 
 1. Open **Settings → ZotLit → Zotero**.

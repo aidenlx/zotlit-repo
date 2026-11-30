@@ -394,4 +394,330 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     const response = await fetch(`${server.url}/keys/current`, { headers });
     expect(response.status).toBe(200);
   });
+
+  it("serves library changes alongside custom control routes on the current data set without measuring control traffic", async () => {
+    const { api, key } = openApi();
+    let current = api;
+    await using server = await startFakeZoteroServer(() => current, {
+      control: (url) => {
+        if (url.pathname !== "/__fixture/ctl/reset")
+          return new Response(null, { status: 404 });
+        current = new FakeZoteroApi({ userID: api.userID, username: "replacement" });
+        current.addKey(key, { user: { library: true } });
+        return Response.json({ ok: true });
+      },
+    });
+    const control = (path: string, init?: RequestInit) =>
+      fetch(`${server.url}/__fixture/${path}`, init);
+    expect(await (await control("ctl/reset")).json()).toEqual({ ok: true });
+    const preflight = await control("library-change", { method: "OPTIONS" });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const change = await control("library-change", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        library: { type: "user", id: api.userID },
+        operation: "add-item",
+        key: "BOOK0001",
+        fields: { itemType: "book" },
+      }),
+    });
+    expect(await change.json()).toEqual({ version: 1 });
+    expect(await (await control("library-state")).json()).toMatchObject([
+      { name: "replacement", version: 1, items: [{ key: "BOOK0001" }] },
+    ]);
+    expect(api.user.items.size).toBe(0);
+    expect(server.requests()).toBe(0);
+    expect(server.bytes()).toBe(0);
+    const response = await fetch(`${server.url}/users/${api.userID}/items`, {
+      headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject([{ key: "BOOK0001" }]);
+    expect(server.requests()).toBe(1);
+    expect(server.bytes()).toBeGreaterThan(0);
+  });
+});
+
+it(`serves each library change once through since and deleted (${DATASERVER}, tests/remote/tests/3/version.test.js, controllers/DeletedController.php, model/Items.inc.php, model/Collections.inc.php)`, async () => {
+  const { api, key } = openApi();
+  api.addKey(key, { user: { library: true, notes: true } });
+  await using server = await startFakeZoteroServer(api);
+  const library = { type: "user", id: api.userID };
+  const base = `/users/${library.id}`;
+  const get = async (path: string) => {
+    const response = await fetch(`${server.url}${base}/${path}`, {
+      headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
+    });
+    expect(response.status).toBe(200);
+    return {
+      version: Number(response.headers.get("Last-Modified-Version")),
+      body: await response.json(),
+    };
+  };
+  let version = 0;
+  const change = async (
+    operation: string,
+    { key: objectKey, ...fields }: { key: string; [field: string]: unknown },
+    expected: {
+      items?: string[];
+      collections?: string[];
+      deletedItems?: string[];
+      deletedCollections?: string[];
+    },
+  ) => {
+    const response = await fetch(`${server.url}/__fixture/library-change`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ library, operation, key: objectKey, fields }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ version: version + 1 });
+    const versions = (keys: string[] = []) =>
+      Object.fromEntries(keys.map((key) => [key, version + 1]));
+    expect(
+      await get(`items?format=versions&includeTrashed=1&since=${version}`),
+    ).toEqual({ version: version + 1, body: versions(expected.items) });
+    expect(await get(`collections?format=versions&since=${version}`)).toEqual({
+      version: version + 1,
+      body: versions(expected.collections),
+    });
+    expect(await get(`deleted?since=${version}`)).toEqual({
+      version: version + 1,
+      body: {
+        items: expected.deletedItems ?? [],
+        collections: expected.deletedCollections ?? [],
+        searches: [],
+        tags: [],
+        settings: [],
+      },
+    });
+    version++;
+  };
+  await change(
+    "add-item",
+    { key: "PARENT01", itemType: "book", title: "Original" },
+    { items: ["PARENT01"] },
+  );
+  await change(
+    "edit-item",
+    {
+      key: "PARENT01",
+      title: "Edited",
+      tags: [{ tag: "reading" }],
+      creators: [{ creatorType: "author", name: "Research Group" }],
+    },
+    { items: ["PARENT01"] },
+  );
+  expect((await get("items?itemKey=PARENT01")).body).toMatchObject([
+    {
+      data: {
+        title: "Edited",
+        dateAdded: "2026-01-05T10:00:00Z",
+        dateModified: "2026-01-05T10:00:00Z",
+        tags: [{ tag: "reading" }],
+        creators: [{ creatorType: "author", name: "Research Group" }],
+      },
+    },
+  ]);
+  await change("trash-item", { key: "PARENT01" }, { items: ["PARENT01"] });
+  expect((await get("items/trash?format=versions")).body).toEqual({
+    PARENT01: version,
+  });
+  expect((await get("items?format=versions")).body).toEqual({});
+  await change("restore-item", { key: "PARENT01" }, { items: ["PARENT01"] });
+  expect((await get("items/trash?format=versions")).body).toEqual({});
+  await change(
+    "add-item",
+    {
+      key: "NOTE0001",
+      itemType: "note",
+      parentItem: "PARENT01",
+      note: "Original note",
+    },
+    { items: ["NOTE0001"] },
+  );
+  await change(
+    "edit-item",
+    { key: "NOTE0001", note: "Edited note" },
+    { items: ["NOTE0001"] },
+  );
+  expect((await get("items?itemKey=NOTE0001")).body).toMatchObject([
+    { data: { itemType: "note", parentItem: "PARENT01", note: "Edited note" } },
+  ]);
+  await change(
+    "delete-item",
+    { key: "NOTE0001" },
+    { deletedItems: ["NOTE0001"] },
+  );
+  await change(
+    "add-item",
+    { key: "ATTACH01", itemType: "attachment", parentItem: "PARENT01" },
+    { items: ["ATTACH01"] },
+  );
+  await change(
+    "add-item",
+    {
+      key: "ANNOT001",
+      itemType: "annotation",
+      parentItem: "ATTACH01",
+      annotationType: "highlight",
+      annotationComment: "Original",
+    },
+    { items: ["ANNOT001"] },
+  );
+  await change(
+    "edit-item",
+    { key: "ANNOT001", annotationComment: "Edited" },
+    { items: ["ANNOT001"] },
+  );
+  expect((await get("items?itemKey=ANNOT001")).body).toMatchObject([
+    {
+      data: {
+        itemType: "annotation",
+        parentItem: "ATTACH01",
+        annotationComment: "Edited",
+      },
+    },
+  ]);
+  await change(
+    "delete-item",
+    { key: "ANNOT001" },
+    { deletedItems: ["ANNOT001"] },
+  );
+  await change(
+    "add-item",
+    {
+      key: "ANNOT002",
+      itemType: "annotation",
+      parentItem: "ATTACH01",
+      annotationType: "highlight",
+    },
+    { items: ["ANNOT002"] },
+  );
+  await change(
+    "add-collection",
+    { key: "COLLECT1", name: "Reading", parentCollection: false },
+    { collections: ["COLLECT1"] },
+  );
+  await change(
+    "edit-collection",
+    { key: "COLLECT1", name: "Read" },
+    { collections: ["COLLECT1"] },
+  );
+  expect((await get("collections?collectionKey=COLLECT1")).body).toMatchObject([
+    { data: { name: "Read", parentCollection: false } },
+  ]);
+  await change(
+    "edit-item",
+    { key: "PARENT01", collections: ["COLLECT1"] },
+    { items: ["PARENT01"] },
+  );
+  await change(
+    "delete-collection",
+    { key: "COLLECT1" },
+    { deletedCollections: ["COLLECT1"], items: ["PARENT01"] },
+  );
+  await change(
+    "add-item",
+    {
+      key: "NOTE0002",
+      itemType: "note",
+      parentItem: "PARENT01",
+      note: "Child note",
+    },
+    { items: ["NOTE0002"] },
+  );
+  await change(
+    "delete-item",
+    { key: "PARENT01" },
+    { deletedItems: ["PARENT01", "ATTACH01", "NOTE0002", "ANNOT002"] },
+  );
+  expect((await get("items?format=versions&includeTrashed=1")).body).toEqual(
+    {},
+  );
+  const write = await fetch(`${server.url}${base}/items`, {
+    method: "POST",
+    body: "[]",
+    headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
+  });
+  expect(write.status).toBe(405);
+});
+
+it("changes the selected group or account only and reports invalid changes without a write", async () => {
+  const { api, key } = openApi();
+  const second = new FakeZoteroApi({ userID: 1000002, username: "second" });
+  const secondKey = newApiKey();
+  second.addKey(secondKey, { user: { library: true } });
+  await using server = await startFakeZoteroServer(api, {
+    additionalApis: [second],
+  });
+  const change = (input: unknown) =>
+    fetch(`${server.url}/__fixture/library-change`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+  const get = async (path: string, credential: string) => {
+    const response = await fetch(`${server.url}${path}`, {
+      headers: { "Zotero-API-Version": "3", "Zotero-API-Key": credential },
+    });
+    return {
+      version: response.headers.get("Last-Modified-Version"),
+      body: await response.json(),
+    };
+  };
+  const group = { type: "group", id: GROUP.id };
+  const collection = COLLECTIONS[0]!;
+  const renamed = await change({
+    library: group,
+    operation: "edit-collection",
+    key: collection.key,
+    fields: { name: "Renamed" },
+  });
+  expect(await renamed.json()).toEqual({ version: 13 });
+  expect(
+    await get(`/groups/${group.id}/collections?format=versions&since=12`, key),
+  ).toEqual({ version: "13", body: { [collection.key]: 13 } });
+  const added = await change({
+    library: { type: "user", id: second.userID },
+    operation: "add-item",
+    key: "BOOK0002",
+    fields: { itemType: "book" },
+  });
+  expect(await added.json()).toEqual({ version: 1 });
+  expect(
+    await get(`/users/${second.userID}/items?format=versions`, secondKey),
+  ).toEqual({ version: "1", body: { BOOK0002: 1 } });
+  expect(await get(`/users/${api.userID}/items?format=versions`, key)).toEqual({
+    version: "0",
+    body: {},
+  });
+  for (const invalid of [
+    { library: group, operation: "unknown", key: collection.key },
+    { library: group, operation: "delete-item", key: "MISSING1" },
+    {
+      library: group,
+      operation: "add-collection",
+      key: collection.key,
+      fields: { name: "Duplicate" },
+    },
+    {
+      library: group,
+      operation: "edit-collection",
+      key: collection.key,
+      fields: { name: 4 },
+    },
+    {
+      library: { type: "user", id: 0 },
+      operation: "trash-item",
+      key: "MISSING1",
+    },
+  ]) {
+    expect((await change(invalid)).status).toBe(400);
+  }
+  expect(
+    await get(`/groups/${group.id}/collections?format=versions&since=13`, key),
+  ).toEqual({ version: "13", body: {} });
 });
