@@ -86,7 +86,6 @@ it("builds, resets and stops the Fixture library, preserving both accounts and k
         `Phone vault: ${join(layout.root, "zt-mobile-fixture-vault")}`,
       );
       expect(lines.join("\n")).toContain("adb push");
-      expect(lines.join("\n")).toContain("iOS Simulator");
       expect(lines.join("\n")).toContain("synced folder");
       const vault = join(layout.root, "zt-mobile-fixture-vault");
       const config = join(vault, ".obsidian");

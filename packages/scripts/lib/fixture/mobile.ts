@@ -255,9 +255,6 @@ export async function serveMobileFixture(
     'Android phone or emulator: create a vault in Documents through Obsidian, run adb push "<Phone vault path>/." "/sdcard/Documents/<that vault>/", then reload Obsidian.',
   );
   writeLine(
-    "iOS Simulator: use xcrun simctl get_app_container booted md.obsidian data, copy the vault into its Documents folder, and open it in Obsidian.",
-  );
-  writeLine(
     "Use a fresh destination folder for every first-build check. Include the .obsidian folder, enable community plugins, and keep this command running.",
   );
   return server;

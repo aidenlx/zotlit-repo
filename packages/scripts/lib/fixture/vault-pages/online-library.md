@@ -40,7 +40,7 @@ Expected: the source remains **Zotero on this computer** and the two overrides s
 
 Expected: the setup file remains in place. The release build does not set the Fixture source, address or secret. The release bundle check also rejects any release bundle that contains the setup file name or the address override key.
 
-## Sync the Fixture on phones and simulators
+## Sync the Fixture on phones and the Android emulator
 
 Use the development builds of ZotLit and ZotLit Resource Pack. For each case, copy the complete phone vault, including its hidden `.obsidian` folder, to a fresh destination. Open it in Obsidian, enable community plugins, and open **Settings → ZotLit → Zotero**. Keep the Fixture command running.
 
@@ -67,7 +67,7 @@ Expected on each phone: **Zotero online library** is selected, the first build s
 
 Record the following in the results of each phone check, including failures: platform and OS version, Obsidian version, printed address, browser result, first-build result, and any error in **Online library**. If the browser succeeds but the first build fails, repeat with the HTTPS tunnel case below. Use `--host 127.0.0.1` to listen only on loopback.
 
-The initial plain-HTTP checks completed a first build on a Pixel 7a (Android 16, WebView 158), an Android 16 emulator, and an iPhone SE (iOS 18.6), with Obsidian 1.15.1 on each. See the results on ticket 532. The iOS Simulator check remains open because the test Mac had no Xcode.
+The initial plain-HTTP checks completed a first build on a Pixel 7a (Android 16, WebView 158), an Android 16 emulator, and an iPhone SE (iOS 18.6), with Obsidian 1.15.1 on each. See the results on ticket 532.
 
 ### External HTTPS tunnel
 
@@ -79,12 +79,11 @@ pnpm fixture mobile --port 8765 --tunnel https://fixture.example.org
 
 Expected: the printed device URL is the HTTPS origin, and the local forwarding target is `http://127.0.0.1:8765`. The setup file carries that same HTTPS origin. Open `/itemTypes` at the printed HTTPS address on the phone; then transfer a fresh phone vault and repeat the first build on each phone. The browser shows `[]`, and the first build completes as in the Wi-Fi case. Record each result. An HTTP origin or a tunnel URL with a path is rejected.
 
-### Simulator and emulator
+### Android emulator
 
-- iOS Simulator: run `pnpm fixture mobile --host 127.0.0.1`. With Obsidian installed on the booted simulator, run `xcrun simctl get_app_container booted md.obsidian data` on the computer. Copy the printed phone vault into the returned container's Documents folder. Open the vault in Obsidian.
-- Android Emulator: run `pnpm fixture mobile` to use the LAN address, or `pnpm fixture mobile --advertise 10.0.2.2` to reach the host's loopback interface. Transfer the phone vault as for a real Android phone. The `10.0.2.2` address works only inside the emulator. On the desktop, use `http://127.0.0.1:<port>` for the control page and the `pnpm fixture change` and `pnpm fixture api` commands.
+Run `pnpm fixture mobile` to use the LAN address, or `pnpm fixture mobile --advertise 10.0.2.2` to reach the host's loopback interface. Transfer the phone vault as for a real Android phone. The `10.0.2.2` address works only inside the emulator. On the desktop, use `http://127.0.0.1:<port>` for the control page and the `pnpm fixture change` and `pnpm fixture api` commands.
 
-Expected: the iOS Simulator's printed address uses `127.0.0.1` and the Android emulator's printed address uses the LAN address or `10.0.2.2`, according to the command. The first build completes on each, with the same account and library as on a real phone.
+Expected: the printed address uses the LAN address or `10.0.2.2`, according to the command. The first build completes with the same account and library as on a real phone.
 
 ### Manual phone checklist
 
