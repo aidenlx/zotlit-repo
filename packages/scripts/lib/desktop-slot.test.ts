@@ -1142,7 +1142,7 @@ const TEST_ADMISSION = {
   tokenEnv: "ZOTLIT_TEST_DESKTOP_SLOT",
 };
 const MODULE = new URL("./desktop-slot.ts", import.meta.url).href;
-const SCRIPT = new URL("../scripts/desktop-slot.ts", import.meta.url).pathname;
+const SCRIPT = join(import.meta.dirname, "../scripts/desktop-slot.ts");
 
 interface Started {
   child: ChildProcess;

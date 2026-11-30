@@ -26,7 +26,7 @@ import {
   windowsVerdict,
 } from "@zotlit/config/memory-gate";
 
-const SCRIPT = new URL("../scripts/memory-gate.ts", import.meta.url).pathname;
+const SCRIPT = join(import.meta.dirname, "../scripts/memory-gate.ts");
 const GiB = 1024 * 1024;
 
 const children: ReturnType<typeof spawn>[] = [];

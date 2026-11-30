@@ -94,10 +94,59 @@ export const noAppKindBranch: Rule = {
   },
 };
 
+type Expression = Parameters<
+  NonNullable<Visitor["NewExpression"]>
+>[0]["callee"];
+
+function isImportMetaUrl(node: Expression | undefined): boolean {
+  return (
+    node?.type === "MemberExpression" &&
+    node.object.type === "MetaProperty" &&
+    node.object.meta.name === "import" &&
+    node.property.type === "Identifier" &&
+    node.property.name === "url"
+  );
+}
+
+export const noFileUrlPathname: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report the pathname of a URL built from import.meta.url read as a file path.",
+    },
+    messages: {
+      pathname:
+        "The pathname of a file URL is not a file path on Windows (`/D:/a/...`). Use fileURLToPath(url), or join(import.meta.dirname, ...).",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      MemberExpression(node) {
+        const url = node.object;
+        if (
+          !node.computed &&
+          node.property.type === "Identifier" &&
+          node.property.name === "pathname" &&
+          url.type === "NewExpression" &&
+          url.callee.type === "Identifier" &&
+          url.callee.name === "URL" &&
+          url.arguments.some((argument) =>
+            isImportMetaUrl(argument as Expression),
+          )
+        )
+          context.report({ node, messageId: "pathname" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-runtime" },
   rules: {
     "no-node-builtin": noNodeBuiltin,
     "no-app-kind-branch": noAppKindBranch,
+    "no-file-url-pathname": noFileUrlPathname,
   },
 };

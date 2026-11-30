@@ -927,7 +927,7 @@ describe("the record PR", () => {
         await mkdir(join(hook, ".."));
         await writeFile(
           hook,
-          `#!/bin/sh\ntee -a ${JSON.stringify(pushed)} | ${JSON.stringify(process.execPath)} ${JSON.stringify(new URL("../scripts/pre-push.ts", import.meta.url).pathname)} "$@"\n`,
+          `#!/bin/sh\ntee -a ${JSON.stringify(pushed)} | ${JSON.stringify(process.execPath)} ${JSON.stringify(join(import.meta.dirname, "../scripts/pre-push.ts"))} "$@"\n`,
         );
         await chmod(hook, 0o755);
         await git(cwd, "config", "core.hooksPath", join(hook, ".."));

@@ -1,7 +1,11 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noAppKindBranch, noNodeBuiltin } from "./oxlint-plugin-runtime.ts";
+import {
+  noAppKindBranch,
+  noFileUrlPathname,
+  noNodeBuiltin,
+} from "./oxlint-plugin-runtime.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -77,6 +81,28 @@ tester.run("no-app-kind-branch", noAppKindBranch, {
     {
       code: "const mobile = Platform.isMobileApp;",
       errors: [appKind("isMobileApp")],
+    },
+  ],
+});
+
+const pathname = { messageId: "pathname" };
+
+tester.run("no-file-url-pathname", noFileUrlPathname, {
+  valid: [
+    {
+      code: 'const script = fileURLToPath(new URL("./run.ts", import.meta.url));',
+    },
+    { code: 'const route = new URL(request.url, "http://host").pathname;' },
+    { code: "const page = url.pathname;" },
+  ],
+  invalid: [
+    {
+      code: 'const script = new URL("../scripts/run.ts", import.meta.url).pathname;',
+      errors: [pathname],
+    },
+    {
+      code: "const here = new URL(import.meta.url).pathname;",
+      errors: [pathname],
     },
   ],
 });

@@ -10,7 +10,7 @@ import { acquireDesktopSlot } from "./desktop-slot.ts";
 import { landAdmission, LAND_TURN_ENV } from "./land-queue.ts";
 
 const SLOW = 20_000;
-const HOOK = new URL("../scripts/pre-push.ts", import.meta.url).pathname;
+const HOOK = join(import.meta.dirname, "../scripts/pre-push.ts");
 const AGENT_ENV = [
   "AI_AGENT",
   "CLAUDE_CODE",

@@ -33,7 +33,7 @@ import {
   refusal,
 } from "./worktree-owner.ts";
 
-const ROOT = new URL("../../../", import.meta.url).pathname;
+const ROOT = join(import.meta.dirname, "../../..");
 const JOB = "/jobs/lead";
 const SESSION = "11111111-aaaa-4bbb-8ccc-000000000001";
 
@@ -194,7 +194,7 @@ describe("the hook lines of .config/wt.toml", { timeout: 20_000 }, () => {
     CLAUDE_JOB_DIR: job,
     CLAUDE_CODE_SESSION_ID: session,
   });
-  const render = (name: string, primary = ROOT.replace(/\/$/, "")) =>
+  const render = (name: string, primary = ROOT) =>
     hookLine(name)
       .replaceAll("{{ primary_worktree_path }}", primary)
       .replace(/mise trust && mise run init .*$/, "true");

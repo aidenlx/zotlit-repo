@@ -1,12 +1,10 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { nodeAllowed } from "@zotlit/config/oxlint";
+import baseConfig, { jsPlugin, nodeAllowed } from "@zotlit/config/oxlint";
 
 export default defineConfig({
   extends: [baseConfig],
-  jsPlugins: [
-    new URL("../config/oxlint-plugin-logging.ts", import.meta.url).pathname,
-  ],
+  jsPlugins: [jsPlugin("oxlint-plugin-logging.ts")],
   overrides: [
     nodeAllowed(["oracle/**"]),
     {

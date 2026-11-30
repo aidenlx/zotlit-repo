@@ -1,6 +1,7 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  jsPlugin,
   nodeAllowed,
   datePattern,
   itemQuerySchemaPaths,
@@ -28,10 +29,7 @@ const coreImports = (allowed: string[]) => ({
 
 export default defineConfig({
   extends: [baseConfig],
-  jsPlugins: [
-    new URL("../config/oxlint-plugin-obsidian-css.ts", import.meta.url)
-      .pathname,
-  ],
+  jsPlugins: [jsPlugin("oxlint-plugin-obsidian-css.ts")],
   overrides: [
     nodeAllowed(["build/**", "test/**"]),
     {

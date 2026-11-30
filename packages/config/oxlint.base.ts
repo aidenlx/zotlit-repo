@@ -96,6 +96,10 @@ const nodeExemptFiles = [
     .map(([folder]) => `**/src/${folder}/**`),
 ];
 
+export function jsPlugin(name: string): string {
+  return join(import.meta.dirname, name);
+}
+
 export function nodeAllowed(files: string[]): OxlintOverride {
   return {
     files,
@@ -198,6 +202,7 @@ export default defineConfig({
     "no-restricted-globals": ["error", nodeFreeGlobals],
     "zotlit-runtime/no-node-builtin": ["error", { message: nodeImportFix }],
     "zotlit-runtime/no-app-kind-branch": "error",
+    "zotlit-runtime/no-file-url-pathname": "error",
     "typescript/no-restricted-types": ["error", dateTypes],
     ...Object.fromEntries(effectRecommendedErrors),
     ...Object.fromEntries(effectOptInRules),
