@@ -12,6 +12,7 @@ import {
 import {
   createObsidianCall,
   obsidianCliSocketPath,
+  obsidianUserData,
 } from "@zotlit/scripts/obsidian-cli";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -22,13 +23,14 @@ const execFileAsync = promisify(execFile);
 export const HOST_VAULT = "0123456789abcdef";
 
 export default async function setup() {
-  if (!process.env.ZOTLIT_RUN_CONTAINER)
+  const native = process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN;
+  if (!process.env.ZOTLIT_RUN_CONTAINER && !native)
     throw new Error(
       "The End-to-end Run runs in its Run Container. Start it from the repo root with `pnpm e2e`.",
     );
   if (process.env.ZOTLIT_E2E_OBSIDIAN_READY) return;
   const root = await getWorkspaceRoot(import.meta.dirname);
-  const profile = join(process.env.XDG_CONFIG_HOME!, "obsidian");
+  const profile = obsidianUserData();
   const vault = join(profile, "bootstrap-vault");
   const log = join(e2eResultsDir(), "obsidian.log");
   const call = createObsidianCall({
@@ -49,10 +51,17 @@ export default async function setup() {
     );
     await using output = await open(log, "w");
     const child = spawn(
-      "/opt/obsidian/obsidian",
+      native ?? "/opt/obsidian/obsidian",
       [
         `--user-data-dir=${profile}`,
-        "--no-sandbox",
+        ...(native
+          ? [
+              "--enable-logging=stderr",
+              "--log-level=0",
+              "--enable-features=LogJsConsoleMessages",
+              ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
+            ]
+          : ["--no-sandbox"]),
         `--remote-debugging-port=${DEFAULT_CDP_PORT}`,
       ],
       { stdio: ["ignore", output.fd, output.fd] },

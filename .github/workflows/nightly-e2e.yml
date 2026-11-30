@@ -121,6 +121,79 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node packages/scripts/scripts/report-nightly-e2e.ts
 
+  native:
+    needs: [tokenizer, tokenizer-store]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
+    name: e2e (desktop, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Install the pinned Obsidian
+        run: |
+          binary=$(packages/e2e/native/install-obsidian.sh "$RUNNER_TEMP/obsidian")
+          echo "ZOTLIT_E2E_NATIVE_OBSIDIAN=$binary" >> "$GITHUB_ENV"
+
+      - name: Run the desktop journeys
+        id: e2e
+        timeout-minutes: 100
+        env:
+          ZOTLIT_E2E_REQUIRED: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-e2e/evidence"
+          export ZOTLIT_E2E_RESULTS="$RUNNER_TEMP/nightly-e2e/evidence"
+          {
+            prerequisites=$(pnpm exec turbo run e2e --filter=@zotlit/e2e --dry-run=json |
+              node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => console.log(JSON.parse(s).tasks.filter((t) => t.command !== "<NONEXISTENT>" && t.taskId !== "@zotlit/e2e#e2e").map((t) => t.taskId).join(" ")))') &&
+            read -ra tasks <<<"$prerequisites" &&
+            pnpm exec turbo run "${tasks[@]}" &&
+            pnpm --filter @zotlit/e2e exec vitest run --project=desktop
+          } 2>&1 | tee "$RUNNER_TEMP/nightly-e2e/console.log"
+
+      - name: Capture the screen
+        if: failure() && steps.e2e.outcome == 'failure'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if ($IsMacOS) {
+            screencapture -x "$env:RUNNER_TEMP/nightly-e2e/os-screen.png"
+          } else {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $image = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $image.Size)
+            $image.Save("$env:RUNNER_TEMP\nightly-e2e\os-screen.png")
+          }
+
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled() && steps.e2e.outcome != 'skipped'"
+        with:
+          name: e2e-evidence-${{ runner.os }}
+          path: ${{ runner.temp }}/nightly-e2e
+
+      - name: Report failures
+        if: failure() && steps.e2e.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/scripts/scripts/report-nightly-e2e.ts --per-system
+
   memory-gate:
     needs: [tokenizer, tokenizer-store]
     if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}

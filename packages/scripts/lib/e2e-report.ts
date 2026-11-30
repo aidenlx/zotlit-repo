@@ -108,6 +108,21 @@ export function failureLine({
     : `The ${name} failed on \`main\` at ${commit}.`;
 }
 
+export function onSystem(
+  system: string,
+  cases: readonly E2eCase[],
+  runIssue: RunIssue,
+): { cases: E2eCase[]; runIssue: RunIssue } {
+  return {
+    cases: cases.map(({ id, title, message }) => ({
+      id: `[${system}] ${id}`,
+      title: `[${system}] ${title}`,
+      message,
+    })),
+    runIssue: { ...runIssue, title: `${runIssue.title} on ${system}` },
+  };
+}
+
 export function failedE2eCases(results: string): E2eCase[] {
   const { testResults } = JSON.parse(results) as Pick<
     JsonTestResults,

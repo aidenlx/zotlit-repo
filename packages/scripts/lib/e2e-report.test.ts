@@ -8,9 +8,11 @@ import type { E2eCase } from "./e2e-report.ts";
 import {
   commitRange,
   E2E_ISSUE_TITLE,
+  E2E_RUN_ISSUE,
   failedE2eCases,
   failureLine,
   MAX_CASE_ISSUES,
+  onSystem,
   readFailedE2eCases,
   reportE2eFailure,
   MEMORY_GATE_ISSUE,
@@ -412,5 +414,57 @@ describe("failureLine", () => {
     expect(
       failureLine({ name: "Nightly Test Run", system: undefined, commit }),
     ).toBe(`The Nightly Test Run failed on \`main\` at ${commit}.`);
+  });
+});
+
+describe("onSystem", () => {
+  const reportOn = (
+    issues: ReturnType<typeof fakeIssues>,
+    system: string | undefined,
+    cases: readonly E2eCase[],
+  ) => {
+    const named = system
+      ? onSystem(system, cases, E2E_RUN_ISSUE)
+      : { cases, runIssue: E2E_RUN_ISSUE };
+    return reportE2eFailure(issues.client, REPO, {
+      runIssue: named.runIssue,
+      introduction: ["The introduction.", ""],
+      evidence: "The evidence is there.",
+      log: LOG,
+      cases: named.cases,
+    });
+  };
+
+  it("opens one issue for each failed case and system, and names the system in its title and case ID", async () => {
+    const issues = fakeIssues();
+
+    await reportOn(issues, undefined, [failedCase("one")]);
+    await reportOn(issues, "macOS", [failedCase("one")]);
+    await reportOn(issues, "Windows", [failedCase("one")]);
+    await reportOn(issues, "macOS", [failedCase("one")]);
+
+    expect(issues.created.map(({ title }) => title)).toEqual([
+      "e2e: src/a.e2e.ts > one",
+      "e2e: [macOS] src/a.e2e.ts > one",
+      "e2e: [Windows] src/a.e2e.ts > one",
+    ]);
+    expect(issues.created[1]!.body).toContain(
+      "[macOS] src/a.e2e.ts > block > one",
+    );
+    expect(issues.comments).toMatchObject([{ number: 102 }]);
+  });
+
+  it("keeps the run issue of each system apart", async () => {
+    const issues = fakeIssues();
+
+    await reportOn(issues, undefined, []);
+    await reportOn(issues, "Windows", []);
+    await reportOn(issues, "Windows", []);
+
+    expect(issues.created.map(({ title }) => title)).toEqual([
+      E2E_ISSUE_TITLE,
+      `${E2E_ISSUE_TITLE} on Windows`,
+    ]);
+    expect(issues.comments).toMatchObject([{ number: 102 }]);
   });
 });

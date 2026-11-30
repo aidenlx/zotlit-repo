@@ -7,6 +7,7 @@ import { getWorktreeVaultName } from "@zotlit/scripts/dev-vault";
 import { resolveVaultPlugins } from "@zotlit/scripts/vault-plugins";
 
 import { assertDevBundleFresh } from "./bundle-freshness.ts";
+import { dedicatedDesktop } from "./dedicated-desktop.ts";
 import { cli } from "./obsidian-cli.ts";
 import { OBSIDIAN_VERSION_PAIR } from "./obsidian-version.ts";
 
@@ -81,7 +82,7 @@ export function vaultScript(
         scriptPath(workspaceRoot),
         ...args,
         `--fixture-root=${fixtureRoot}`,
-        ...(process.env.ZOTLIT_RUN_CONTAINER ? [] : ["--inactive"]),
+        ...(dedicatedDesktop() ? [] : ["--inactive"]),
       ],
       {
         windowsHide: true,

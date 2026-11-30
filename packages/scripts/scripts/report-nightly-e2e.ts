@@ -10,6 +10,7 @@ import {
   E2E_RUN_ISSUE,
   failureLine,
   MEMORY_GATE_ISSUE,
+  onSystem,
   readFailedE2eCases,
   reportE2eFailure,
   TEST_RUN_ISSUE,
@@ -66,7 +67,10 @@ const RUNS = {
 } as const satisfies Record<string, NightlyRun>;
 
 const { values } = parseArgs({
-  options: { run: { type: "string", default: "e2e" } },
+  options: {
+    run: { type: "string", default: "e2e" },
+    "per-system": { type: "boolean", default: false },
+  },
 });
 if (!(values.run in RUNS)) {
   throw new Error(`--run must be one of ${Object.keys(RUNS).join(", ")}.`);
@@ -98,9 +102,14 @@ const range = await lastPassingCommit({
   (error: unknown) =>
     `The report could not read the last passing night: ${String(error)}`,
 );
+const failed = await nightly.cases(directory, log);
+const { cases, runIssue } =
+  values["per-system"] && system
+    ? onSystem(system, failed, nightly.issue)
+    : { cases: failed, runIssue: nightly.issue };
 try {
   const urls = await reportE2eFailure(issues, repository, {
-    runIssue: nightly.issue,
+    runIssue,
     introduction: [
       failureLine({ name: nightly.name, system, commit }),
       "",
@@ -109,7 +118,7 @@ try {
     ],
     evidence: `The [Actions run](${server}/${repository}/actions/runs/${run}) contains ${nightly.evidence}.`,
     log,
-    cases: await nightly.cases(directory, log),
+    cases,
   });
   console.log(urls.join("\n"));
 } finally {

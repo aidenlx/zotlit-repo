@@ -36,7 +36,10 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
       main.setBackgroundThrottling(previous);
       delete window.__ztRestoreBackgroundThrottling;
     };
-    if (process.env.ZOTLIT_RUN_CONTAINER) {
+    if (
+      process.env.ZOTLIT_RUN_CONTAINER ||
+      process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN
+    ) {
       const ref = app.workspace.on("window-open", apply);
       apply();
       window.__ztRestoreBackgroundThrottling = () => {

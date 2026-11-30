@@ -4,7 +4,6 @@ import type { DesktopSlot } from "#desktop-slot";
 import type { VaultEntry } from "#obsidian-vault-registry";
 import type { VaultPlugin } from "#vault-plugins";
 import { access, cp, mkdir, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import * as v from "valibot";
 import yargs from "yargs";
@@ -39,7 +38,7 @@ import {
   VAULT_CASES,
 } from "#fixture";
 import { holdsZotLit } from "#fixture/layout";
-import { createObsidianCall } from "#obsidian-cli";
+import { createObsidianCall, obsidianUserData } from "#obsidian-cli";
 import {
   createObsidianHostReadiness,
   OBSIDIAN_HOST_TIMEOUT_MS,
@@ -67,27 +66,6 @@ const defaultPlugins = await resolveVaultPlugins(
   pluginsOption.default,
 );
 const sandboxFolder = "Obsidian Sandbox";
-
-function obsidianUserData(): string {
-  if (process.platform === "win32") {
-    return join(
-      process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"),
-      "obsidian",
-    );
-  }
-  if (process.platform === "darwin") {
-    return join(homedir(), "Library", "Application Support", "obsidian");
-  }
-  if (process.platform === "linux") {
-    return join(
-      process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"),
-      "obsidian",
-    );
-  }
-  throw new Error(
-    `unsupported platform for vault cleanup: ${process.platform}`,
-  );
-}
 
 const cli = createObsidianCall();
 const session = createVaultSession(cli);
@@ -806,7 +784,10 @@ const vaultCli = yargs(hideBin(process.argv))
     global: true,
   })
   .middleware(async (argv) => {
-    if (!process.env.ZOTLIT_RUN_CONTAINER) {
+    if (
+      !process.env.ZOTLIT_RUN_CONTAINER &&
+      !process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN
+    ) {
       desktopSlot = await acquireDesktopSlotOrExit({
         cwd: workspaceRoot,
         command: `obsidian-vault ${String(argv._[0])}`,

@@ -15,6 +15,7 @@ import {
 } from "@zotlit/scripts/desktop-slot";
 
 import { captureContainerWindows } from "./container-screenshot.ts";
+import { dedicatedDesktop } from "./dedicated-desktop.ts";
 import { e2eResultsDir, publishE2eResultsDir } from "./results-dir.ts";
 import type { HookSpan, ModuleTiming } from "./run-timings.ts";
 import { EACH_TEST, moduleTiming, runTimings } from "./run-timings.ts";
@@ -31,8 +32,7 @@ export default class E2eReporter extends DefaultReporter {
     super.onInit(...args);
     mkdirSync(this.#directory, { recursive: true });
     writeFileSync(this.#log, "");
-    if (!process.env.ZOTLIT_RUN_CONTAINER)
-      publishE2eResultsDir(this.#directory);
+    if (!dedicatedDesktop()) publishE2eResultsDir(this.#directory);
     this.log(`E2E evidence: ${this.#directory}`);
   }
 
@@ -86,7 +86,7 @@ export default class E2eReporter extends DefaultReporter {
   override onTestCaseResult(test: TestCase): void {
     super.onTestCaseResult(test);
     reportDesktopProgress(`finished test "${test.fullName}"`);
-    if (process.env.ZOTLIT_RUN_CONTAINER && test.result().state === "failed") {
+    if (dedicatedDesktop() && test.result().state === "failed") {
       this.#captures.push(
         captureContainerWindows(this.#directory, test.id).catch(
           (error: unknown) => {
@@ -135,7 +135,7 @@ export default class E2eReporter extends DefaultReporter {
       `${JSON.stringify(runTimings(this.#timings), null, 2)}\n`,
     );
     super.onTestRunEnd(testModules, unhandledErrors, reason);
-    if (reason !== "failed" || process.env.ZOTLIT_RUN_CONTAINER) return;
+    if (reason !== "failed" || dedicatedDesktop()) return;
     const line = await paintAfterFailure();
     if (line) this.error(line);
   }

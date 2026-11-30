@@ -76,6 +76,27 @@ export function createBoundedObsidianCall(
   };
 }
 
+export function obsidianUserData(): string {
+  if (process.platform === "win32") {
+    return join(
+      process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"),
+      "obsidian",
+    );
+  }
+  if (process.platform === "darwin") {
+    return join(homedir(), "Library", "Application Support", "obsidian");
+  }
+  if (process.platform === "linux") {
+    return join(
+      process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"),
+      "obsidian",
+    );
+  }
+  throw new Error(
+    `unsupported platform for vault cleanup: ${process.platform}`,
+  );
+}
+
 export function obsidianCliSocketPath(): string {
   if (process.platform === "win32") {
     return `\\\\.\\pipe\\obsidian-cli-${userInfo().username}`;

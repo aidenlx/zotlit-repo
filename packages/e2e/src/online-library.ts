@@ -778,7 +778,8 @@ export async function focusMainWindow(
           page.scratch.onlineLibraryOtherWindow = target.id;
         }
       }
-      execFileSync("herbstclient", ["jumpto", xid(target)]);
+      if (process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN) target.focus();
+      else execFileSync("herbstclient", ["jumpto", xid(target)]);
       await page.until(
         focused
           ? "the vault window to get focus"
