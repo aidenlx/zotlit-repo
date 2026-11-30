@@ -8,21 +8,24 @@ import { hideBin } from "yargs/helpers";
 export const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
 
 export const SOURCE_FILES: readonly string[] = [
-  "Cargo.toml",
-  "Cargo.lock",
-  "rust-toolchain.toml",
-  "build.rs",
-  "src",
-  "c",
-  "sqlite",
-  "toolchain.json",
-  "electron.json",
-  "scripts/build-native.ts",
-  "scripts/requirements.ts",
-  "scripts/build-linux.sh",
-  "scripts/build-engine.sh",
-  "scripts/strip-wasm.ts",
-].map((path) => `packages/search-tokenizer/${path}`);
+  ...[
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "build.rs",
+    "src",
+    "c",
+    "sqlite",
+    "toolchain.json",
+    "electron.json",
+    "scripts/build-native.ts",
+    "scripts/requirements.ts",
+    "scripts/build-linux.sh",
+    "scripts/build-engine.sh",
+    "scripts/strip-wasm.ts",
+  ].map((path) => `packages/search-tokenizer/${path}`),
+  ".github/workflows/search-tokenizer.yml",
+];
 
 const git = (root: string, args: readonly string[], input?: string) =>
   execFileSync("git", args, { cwd: root, encoding: "utf8", input });

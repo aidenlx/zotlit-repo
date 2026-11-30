@@ -31,4 +31,19 @@ describe("the source digest of the Search Tokenizer", () => {
       await rm(repository, { recursive: true, force: true });
     }
   });
+
+  it("changes when the build workflow changes", async () => {
+    const repository = await mkdtemp(join(tmpdir(), "zotlit-digest-"));
+    try {
+      const workflows = join(repository, ".github", "workflows");
+      await mkdir(workflows, { recursive: true });
+      execFileSync("git", ["init", "--quiet"], { cwd: repository });
+      await writeFile(join(workflows, "search-tokenizer.yml"), "name: one\n");
+      const before = sourceDigest(repository);
+      await writeFile(join(workflows, "search-tokenizer.yml"), "name: two\n");
+      expect(sourceDigest(repository)).not.toBe(before);
+    } finally {
+      await rm(repository, { recursive: true, force: true });
+    }
+  });
 });

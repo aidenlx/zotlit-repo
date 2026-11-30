@@ -138,14 +138,52 @@ describe("recordPrProblems", () => {
     ]);
   });
 
-  it("reports a job beside the shards and the check", () => {
+  it("reports a job beside the shards that the check does not need", () => {
     const extra = `${workflow()}  other:
     name: Other
     runs-on: ubuntu-latest
 `;
 
     expect(recordPrProblems(extra)).toEqual([
-      expect.stringContaining('one named "Record PR tests"'),
+      expect.stringContaining('it does not for "other"'),
+    ]);
+  });
+
+  it("reports a job that the check needs but whose result it does not read", () => {
+    const text = `${workflow({ needs: "[shard, other]" })}  other:
+    name: Other
+    runs-on: ubuntu-latest
+`;
+
+    expect(recordPrProblems(text)).toEqual([
+      expect.stringContaining('it does not for "other"'),
+    ]);
+  });
+
+  it("accepts a job beside the shards whose result the check reads", () => {
+    const text = `${workflow({ needs: "[shard, other]" })}      - env:
+          OTHER: \${{ needs.other.result }}
+        run: test "$OTHER" = success
+  other:
+    name: Other
+    runs-on: ubuntu-latest
+`;
+
+    expect(recordPrProblems(text)).toEqual([]);
+  });
+
+  it("reports continue-on-error on a job beside the shards", () => {
+    const text = `${workflow({ needs: "[shard, other]" })}      - env:
+          OTHER: \${{ needs.other.result }}
+        run: test "$OTHER" = success
+  other:
+    name: Other
+    runs-on: ubuntu-latest
+    continue-on-error: true
+`;
+
+    expect(recordPrProblems(text)).toEqual([
+      expect.stringContaining("continue-on-error"),
     ]);
   });
 

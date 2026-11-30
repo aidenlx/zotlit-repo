@@ -1,27 +1,17 @@
 name: Search Tokenizer
 
 on:
-  pull_request:
-    paths:
-      - packages/search-tokenizer/**
-      - packages/zotero-reads/src/desktop/**
-      - .github/workflows/search-tokenizer.yml
-      - mise.toml
-  push:
-    branches: [main]
-    paths:
-      - packages/search-tokenizer/**
-      - packages/zotero-reads/src/desktop/**
-      - .github/workflows/search-tokenizer.yml
-      - mise.toml
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to build
+        type: string
+        required: false
+        default: ""
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: search-tokenizer-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rust-tests:
@@ -34,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/cache@v5
         with:
@@ -80,6 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
         with:
@@ -131,6 +123,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
         with:
@@ -149,46 +142,6 @@ jobs:
       - name: The same inputs give the same results
         run: node scripts/fuzz.ts --library dist/library/search-tokenizer.so --engine dist/engine
 
-  windows-local-index:
-    name: Local search index on Windows
-    needs: native
-    runs-on: windows-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
-        with:
-          install_args: node
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - name: Install the dependencies of the tests
-        run: pnpm install --filter "@zotlit/zotero-reads..." --frozen-lockfile --ignore-scripts
-      - uses: actions/download-artifact@v7
-        with:
-          name: search-tokenizer-win32-x64
-          path: built
-      - name: Use the library of this run
-        run: cp built/search-tokenizer.dll packages/search-tokenizer/libraries/search-tokenizer-win32-x64.dll
-      - name: Generate the language packs
-        run: pnpm --filter @zotlit/plugin-messages generate:language-packs
-      - name: Run the tests of the local search index
-        working-directory: packages/zotero-reads
-        run: pnpm exec vitest run src/desktop/local-search.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/local-search.json"
-      - name: Every case ran, the clone removal case among them
-        run: |
-          node -e '
-          const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-          const cases = report.testResults.flatMap((file) => file.assertionResults);
-          const passed = cases.filter((test) => test.status === "passed");
-          console.log(passed.length + " of " + cases.length + " cases passed");
-          if (cases.length === 0 || passed.length !== cases.length) process.exit(1);
-          if (!passed.some((test) => test.title.startsWith("removes the clone of each refresh"))) process.exit(1);
-          ' "$RUNNER_TEMP/local-search.json"
-
   libraries:
     name: Libraries for the Resource Pack
     needs: [rust-tests, native, engine]
@@ -197,6 +150,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
         with:
@@ -225,7 +179,7 @@ jobs:
           cd libraries
           sha256sum search-tokenizer-* sqlite-engine.wasm | tee SHA256SUMS
           echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > RUN
-          echo "$GITHUB_SHA" > REVISION
+          git rev-parse HEAD > REVISION
           node ../packages/search-tokenizer/scripts/source-digest.ts > SOURCE_DIGEST
           cat SOURCE_DIGEST
       - uses: actions/upload-artifact@v7
@@ -244,6 +198,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
         with:

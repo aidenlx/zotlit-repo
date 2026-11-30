@@ -30,7 +30,10 @@ export function recordPrProblems(text: string): string[] {
   const workflow = parse(text) as { jobs?: Record<string, WorkflowJob> };
   const jobs = Object.entries(workflow.jobs ?? {});
   const gate = jobs.find(([, each]) => each.name === LAND_CI_CHECK)?.[1];
-  const shards = jobs.filter(([, each]) => each !== gate);
+  const others = jobs.filter(([, each]) => each !== gate);
+  const shards = others.filter(([, each]) =>
+    (each.steps ?? []).some((step) => step.run?.includes("pnpm verify")),
+  );
   const [shard] = shards;
   if (!gate || !shard || shards.length !== 1) {
     return [
@@ -41,15 +44,37 @@ export function recordPrProblems(text: string): string[] {
   const problems: string[] = [];
   const result = `\${{ needs.${shardId}.result }}`;
   const steps = gate.steps ?? [];
+  const needs = [gate.needs ?? []].flat();
   if (
-    gate.needs !== shardId ||
+    !needs.includes(shardId) ||
     gate.if !== "always()" ||
-    steps.length !== 1 ||
-    steps[0]?.env?.RESULT !== result ||
-    steps[0].run?.trim() !== 'test "$RESULT" = success'
+    !steps.some(
+      (step) =>
+        step.env?.RESULT === result &&
+        step.run?.trim() === 'test "$RESULT" = success',
+    )
   ) {
     problems.push(
       `"${LAND_CI_CHECK}" must need "${shardId}", run \`if: always()\`, and have one step that fails unless ${result} is success`,
+    );
+  }
+  const unread = others
+    .map(([id]) => id)
+    .filter(
+      (id) =>
+        id !== shardId &&
+        !(
+          needs.includes(id) &&
+          steps.some((step) =>
+            Object.values(step.env ?? {}).includes(
+              `\${{ needs.${id}.result }}`,
+            ),
+          )
+        ),
+    );
+  if (unread.length > 0) {
+    problems.push(
+      `"${LAND_CI_CHECK}" must need each other job and read its result in a step, so that its failure fails the check; it does not for ${unread.map((id) => `"${id}"`).join(", ")}`,
     );
   }
   const indexes = job.strategy?.matrix?.shard ?? [];
@@ -82,7 +107,7 @@ export function recordPrProblems(text: string): string[] {
     step.run?.includes("pnpm verify"),
   );
   if (
-    [job, gate, ...verifySteps, ...steps].some(
+    [gate, ...others.map(([, each]) => each), ...verifySteps, ...steps].some(
       (each) => each["continue-on-error"] !== undefined,
     )
   ) {

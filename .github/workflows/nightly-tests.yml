@@ -12,6 +12,91 @@ concurrency:
   group: nightly-tests-main
 
 jobs:
+  tokenizer:
+    name: Tokenizer Build
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/tokenizer-build.yml
+    with:
+      ref: ${{ github.sha }}
+    permissions:
+      contents: read
+
+  tokenizer-store:
+    name: Store the Tokenizer Build
+    needs: tokenizer
+    if: needs.tokenizer.outputs.stored == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: search-tokenizer-libraries
+          path: tokenizer-build
+      - name: Check the Tokenizer Build and pack it
+        id: pack
+        env:
+          DIGEST: ${{ needs.tokenizer.outputs.digest }}
+        run: |
+          if ! [[ $DIGEST =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::The source digest of the Tokenizer Build job is not 64 hex characters."
+            exit 1
+          fi
+          binaries=(search-tokenizer-darwin-arm64.dylib search-tokenizer-darwin-x64.dylib search-tokenizer-linux-arm64.so search-tokenizer-linux-x64.so search-tokenizer-win32-arm64.dll search-tokenizer-win32-x64.dll sqlite-engine.wasm)
+          files=(RUN REVISION SHA256SUMS SOURCE_DIGEST "${binaries[@]}")
+          cd tokenizer-build
+          if [ "$(find . -mindepth 1 -maxdepth 1 -printf '%P\n' | sort | xargs)" != "$(printf '%s\n' "${files[@]}" | sort | xargs)" ]; then
+            echo "::error::The artifact search-tokenizer-libraries holds other files than ${files[*]}."
+            exit 1
+          fi
+          if [ "$(cat SOURCE_DIGEST)" != "$DIGEST" ]; then
+            echo "::error::The artifact search-tokenizer-libraries was built from another source digest than $DIGEST."
+            exit 1
+          fi
+          if [ "$(awk '{ print $2 }' SHA256SUMS | sort | xargs)" != "$(printf '%s\n' "${binaries[@]}" | sort | xargs)" ]; then
+            echo "::error::SHA256SUMS lists other files than ${binaries[*]}."
+            exit 1
+          fi
+          sha256sum --check --strict SHA256SUMS
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/tokenizer-builds/search-tokenizer-$DIGEST.tar.gz"
+          if [ "$(curl --silent --show-error --location --retry 3 --output /dev/null --write-out '%{http_code}' "$url")" = 200 ]; then
+            echo "The store already holds $url, and it stays as it is."
+            exit 0
+          fi
+          asset="$RUNNER_TEMP/search-tokenizer-$DIGEST.tar.gz"
+          tar --create --gzip --file "$asset" --sort=name --owner=0 --group=0 --numeric-owner "${files[@]}"
+          {
+            echo "asset=$asset"
+            echo "url=$url"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: steps.pack.outputs.asset != ''
+        with:
+          subject-path: ${{ steps.pack.outputs.asset }}
+      - name: Write the Tokenizer Build to the store, once
+        if: steps.pack.outputs.asset != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ steps.pack.outputs.asset }}
+          URL: ${{ steps.pack.outputs.url }}
+        run: |
+          gh release view tokenizer-builds --repo "$GITHUB_REPOSITORY" > /dev/null ||
+            gh release create tokenizer-builds --repo "$GITHUB_REPOSITORY" --prerelease --latest=false --title "Tokenizer Builds" \
+              --notes "The Tokenizer Builds of the Search Tokenizer: one asset for each source digest (packages/search-tokenizer/scripts/source-digest.ts). CI writes each asset once." ||
+            gh release view tokenizer-builds --repo "$GITHUB_REPOSITORY" > /dev/null
+          if gh release upload tokenizer-builds "$ASSET" --repo "$GITHUB_REPOSITORY"; then
+            echo "Stored $URL"
+          elif [ "$(curl --silent --show-error --location --retry 3 --output /dev/null --write-out '%{http_code}' "$URL")" = 200 ]; then
+            echo "Another run stored $URL first, and it stays as it is."
+          else
+            echo "::error::The upload of $URL failed, and the store does not serve it. Delete a broken asset of that name from the release tokenizer-builds, then run again."
+            exit 1
+          fi
+
   test:
     if: github.ref == 'refs/heads/main'
     name: Tests of every package, shard ${{ matrix.shard }}

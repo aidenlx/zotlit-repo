@@ -1,0 +1,50 @@
+name: Local search index on Windows
+
+on:
+  pull_request:
+    paths:
+      - packages/search-tokenizer/**
+      - packages/zotero-reads/src/desktop/**
+      - .github/workflows/local-search-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-search-windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows-local-index:
+    name: Local search index on Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          install_args: node
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Install the dependencies of the tests
+        run: pnpm install --filter "@zotlit/zotero-reads..." --frozen-lockfile --ignore-scripts
+      - name: Generate the language packs
+        run: pnpm --filter @zotlit/plugin-messages generate:language-packs
+      - name: Run the tests of the local search index
+        working-directory: packages/zotero-reads
+        run: pnpm exec vitest run src/desktop/local-search.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/local-search.json"
+      - name: Every case ran, the clone removal case among them
+        run: |
+          node -e '
+          const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+          const cases = report.testResults.flatMap((file) => file.assertionResults);
+          const passed = cases.filter((test) => test.status === "passed");
+          console.log(passed.length + " of " + cases.length + " cases passed");
+          if (cases.length === 0 || passed.length !== cases.length) process.exit(1);
+          if (!passed.some((test) => test.title.startsWith("removes the clone of each refresh"))) process.exit(1);
+          ' "$RUNNER_TEMP/local-search.json"
