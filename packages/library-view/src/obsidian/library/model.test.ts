@@ -9,12 +9,14 @@ import {
   SubscriptionRef,
 } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect } from "vitest";
 
 import {
   openTargetCommand,
   viewTargetOpener,
 } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
+import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
@@ -27,7 +29,7 @@ import type { QueryViewRequest } from "@zotlit/query-views/worker/item-query/que
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { resolveLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { waitForRead } from "./model.ts";
+import { readOnView, waitForRead } from "./model.ts";
 
 import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { defaults } from "#__fixtures__/settings.ts";
@@ -231,9 +233,7 @@ it.effect.each([
       }),
     );
     yield* reach(calls, 1);
-    yield* Effect.promise(() =>
-      waitForRead(host.registry, model.loaded, new Set()),
-    );
+    yield* waitForRead(host.registry, model.loaded);
     expect(host.registry.get(model.found)?.keys).toEqual([]);
 
     hits = [
@@ -246,9 +246,7 @@ it.effect.each([
     const before = yield* SubscriptionRef.get(calls);
     yield* Queue.offer(states, { _tag: "Ready", updating: false });
     yield* reach(calls, before + 1);
-    yield* Effect.promise(() =>
-      waitForRead(host.registry, model.loaded, new Set()),
-    );
+    yield* waitForRead(host.registry, model.loaded);
     expect(host.registry.get(model.found)?.keys).toEqual(["AAAAAAAA"]);
   }),
 );
@@ -306,15 +304,9 @@ it.effect(
       const release = host.registry.mount(model.state);
       yield* Effect.addFinalizer(() => Effect.sync(release));
       host.registry.update(model.session, refreshTree);
-      yield* Effect.promise(() =>
-        waitForRead(host.registry, model.loaded, new Set()),
-      );
-      yield* Effect.promise(() =>
-        waitForRead(host.registry, model.tagList, new Set()),
-      );
-      yield* Effect.promise(() =>
-        waitForRead(host.registry, model.unread, new Set()),
-      );
+      yield* waitForRead(host.registry, model.loaded);
+      yield* waitForRead(host.registry, model.tagList);
+      yield* waitForRead(host.registry, model.unread);
       const before = calls.length;
       const beforeCollections = yield* SubscriptionRef.get(collections);
       host.registry.update(
@@ -326,16 +318,12 @@ it.effect(
           facets: ["pdf"],
         }),
       );
-      yield* Effect.promise(() =>
-        waitForRead(host.registry, model.loaded, new Set()),
-      );
+      yield* waitForRead(host.registry, model.loaded);
       expect(calls).toHaveLength(before);
       expect(yield* SubscriptionRef.get(collections)).toBe(beforeCollections);
       host.publish({ _tag: "changed" });
       yield* reach(collections, beforeCollections + 1);
-      yield* Effect.promise(() =>
-        waitForRead(host.registry, model.loaded, new Set()),
-      );
+      yield* waitForRead(host.registry, model.loaded);
       expect(calls.length).toBeGreaterThan(before);
     }),
 );
@@ -392,9 +380,7 @@ it.effect(
       releaseFirst();
       expect(yield* Queue.take(cancelled)).toBe(firstKey);
       land.get(secondKey)!();
-      yield* Effect.promise(() =>
-        waitForRead(host.registry, second, new Set()),
-      );
+      yield* waitForRead(host.registry, second);
       expect(AsyncResult.value(host.registry.get(second))).toEqual(
         Option.some({ kind: "library", library: { type: "personal" } }),
       );
@@ -554,5 +540,39 @@ it.effect(
       expect(actInterrupted).toBe(true);
       expect(openInterrupted).toBe(true);
       expect(yield* Effect.promise(() => saved)).toBeUndefined();
+    }),
+);
+
+it.effect(
+  "settles a read on the view runner with its value, its failure or the view's close",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* Effect.acquireDisposable(
+        Effect.promise(() => makeLibraryHost()),
+      );
+      const runner = makeViewRunner(host.registry);
+      const read = Atom.make<AsyncResult.AsyncResult<string, Error>>(
+        AsyncResult.initial(),
+      );
+      const answers = [
+        readOnView(runner.run, host.registry, read),
+        readOnView(runner.run, host.registry, read),
+      ];
+      host.registry.set(read, AsyncResult.success("value"));
+      expect(yield* Effect.promise(() => answers[0]!)).toBe(true);
+      expect(yield* Effect.promise(() => answers[1]!)).toBe(true);
+      host.registry.set(read, AsyncResult.initial());
+      const failed = readOnView(runner.run, host.registry, read);
+      host.registry.set(read, AsyncResult.fail(new Error("read failed")));
+      expect(yield* Effect.promise(() => failed)).toBe(true);
+      host.registry.set(read, AsyncResult.initial());
+      const closed = readOnView(runner.run, host.registry, read);
+      yield* Effect.promise(() => runner[Symbol.asyncDispose]());
+      expect(yield* Effect.promise(() => closed)).toBe(false);
+      expect(
+        yield* Effect.promise(() =>
+          readOnView(runner.run, host.registry, read),
+        ),
+      ).toBe(false);
     }),
 );

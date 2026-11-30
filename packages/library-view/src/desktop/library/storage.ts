@@ -22,7 +22,7 @@ import {
   withText,
 } from "./document.ts";
 
-import { waitForRead } from "#obsidian/library/model.ts";
+import { readOnView } from "#obsidian/library/model.ts";
 
 const savedDocumentAtom = viewRuntime.atom(
   Effect.gen(function* () {
@@ -92,16 +92,19 @@ export class LibraryViewStorage {
     };
   }
 
-  async load(): Promise<void> {
+  async load(): Promise<boolean> {
     this.#release ??= this.#hold();
     this.#registry.refresh(savedDocumentAtom);
-    await waitForRead(this.#registry, savedDocumentAtom, new Set());
+    const runner = this.#runner!;
+    if (!(await readOnView(runner.run, this.#registry, savedDocumentAtom)))
+      return false;
     const saved = Option.getOrElse(
       AsyncResult.value(this.#registry.get(savedDocumentAtom)),
       () => DEFAULT_LIBRARY_VIEW_DOCUMENT,
     );
     this.#registry.set(this.model.document, saved);
     this.#taken = this.#toolbar();
+    return true;
   }
 
   document(): LibraryViewDocument {

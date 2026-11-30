@@ -98,7 +98,7 @@ import "./style.css";
 import {
   makeLibraryModel,
   patchSelection,
-  waitForRead,
+  readOnView,
 } from "#obsidian/library/model.ts";
 
 export const LIBRARY_VIEW_TYPE = "zotlit-library";
@@ -106,7 +106,7 @@ export const LIBRARY_VIEW_TYPE = "zotlit-library";
 export interface LibraryViewDeps extends QueryViewDeps {
   registry: ViewRegistryHandle;
   items: ItemActions;
-  welcome: WelcomeBannerDeps;
+  welcome: Omit<WelcomeBannerDeps, "run">;
 }
 
 const OWN_KEYS =
@@ -139,7 +139,6 @@ export class LibraryView extends ItemView {
   #found: SearchFound = { text: "" };
   readonly model = makeLibraryModel();
   #release: (() => void) | null;
-  readonly #waiting = new Set<() => void>();
   get selected(): LibrarySelection {
     return this.#deps.registry.get(this.model.selection);
   }
@@ -189,13 +188,12 @@ export class LibraryView extends ItemView {
     this.#release = this.#hold();
     const runner = makeViewRunner(deps.registry);
     this.#runner = runner;
-    this.register(() => runner[Symbol.dispose]());
     const workspace = runner.runSync(Workspace);
     this.scope = new Scope(deps.app.scope);
     this.contentEl.addClass("zt-root", "zt-library-view");
     this.contentEl.dataset.libraryView = "";
     this.welcome = new WelcomeBanner(
-      deps.welcome,
+      { ...deps.welcome, run: runner.run },
       { searchLibrary: () => this.search.focus() },
       this.contentEl.createDiv({ cls: cn("zt:shrink-0") }),
     );
@@ -292,7 +290,8 @@ export class LibraryView extends ItemView {
       toolbar: "host",
       layout: { onEscape },
     });
-    this.card = new ReadingCard(deps, {
+    const parts = { ...deps, run: runner.run };
+    this.card = new ReadingCard(parts, {
       menu: (item, button) => showMenuAtButton(menuOf(item), button),
       openInSidebar: (key) => void showItemInAnnotView(deps.app, key),
       close: () => this.#setDetails(false),
@@ -309,7 +308,7 @@ export class LibraryView extends ItemView {
       stats: () => this.tree.model.stats,
       onEscape,
     });
-    this.tree = new LibraryTree(deps, {
+    this.tree = new LibraryTree(parts, {
       select: (node) => this.#select(node),
       filter: (facets) => this.#filter(facets),
       tag: (tags) => this.#tag(tags),
@@ -321,7 +320,7 @@ export class LibraryView extends ItemView {
       },
       collapse: (collapsed) => this.#collapseTree(collapsed),
     });
-    this.search = new LibrarySearch(deps, {
+    this.search = new LibrarySearch(parts, {
       node: () => this.tree.state.node,
       scope: () => this.#scope(),
       found: (found) => this.#show(found),
@@ -635,7 +634,7 @@ export class LibraryView extends ItemView {
       }),
     );
 
-    await this.#storage.load();
+    if (!(await this.#storage.load())) return;
     const doc = this.#storage.document();
     this.#cardWidth?.load();
     this.#cardHeight?.load();
@@ -838,7 +837,7 @@ export class LibraryView extends ItemView {
     indexedKey: string,
   ): Promise<"listed" | "not-listed" | "not-found" | "closed"> {
     const node = await this.#itemNode(indexedKey);
-    if (!this.#release) return "closed";
+    if (node === "closed" || !this.#release) return "closed";
     if (!node) return "not-found";
     if (this.tree.state.facets.length > 0) this.#filter([]);
     if (this.tree.state.tags.length > 0) this.#tag([]);
@@ -862,12 +861,13 @@ export class LibraryView extends ItemView {
     return "listed";
   }
 
-  async #itemNode(indexedKey: string): Promise<LibraryNode | null> {
+  async #itemNode(indexedKey: string): Promise<LibraryNode | null | "closed"> {
     const { registry } = this.#deps;
     const atom = itemNodeAtom(indexedKey);
     const release = registry.mount(atom);
     try {
-      await waitForRead(registry, atom, this.#waiting);
+      if (!(await readOnView(this.#runner.run, registry, atom)))
+        return "closed";
       if (!this.#release) return null;
       return Option.getOrNull(AsyncResult.value(registry.get(atom)));
     } finally {
@@ -977,7 +977,7 @@ export class LibraryView extends ItemView {
     this.#storage.close();
     this.#release?.();
     this.#release = null;
-    for (const finish of this.#waiting) finish();
+    this.#runner[Symbol.dispose]();
   }
 }
 

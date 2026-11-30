@@ -1,4 +1,4 @@
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import type { App } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -148,6 +148,26 @@ it("reports a failed write and accepts the next change", async () => {
     storage.change((doc) => withSearch(doc, "the next change")),
   ).resolves.toBeUndefined();
   expect(storage.document().search).toBe("the next change");
+});
+
+it("settles a load when the view closes before the saved document is read", async () => {
+  const reading = Promise.withResolvers<void>();
+  const host = cleanup.use(
+    await makeLibraryHost({
+      services: Layer.mock(PluginSettings, {
+        current: Effect.andThen(
+          Effect.sync(() => reading.resolve()),
+          Effect.never,
+        ),
+      }),
+    }),
+  );
+  const storage = new LibraryViewStorage(host.registry, () => null);
+  const loading = storage.load();
+  await reading.promise;
+  storage.close();
+  expect(await loading).toBe(false);
+  expect(storage.document()).toBe(DEFAULT_LIBRARY_VIEW_DOCUMENT);
 });
 
 it("logs a failed save with its message, error and category, and keeps the change", async () => {

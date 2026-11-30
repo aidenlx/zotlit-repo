@@ -33,6 +33,7 @@ import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { serializeQueryFile } from "@zotlit/query-views/core/query-view/query-file.ts";
@@ -66,7 +67,7 @@ import type { MenuItem } from "./row-menu.ts";
 import type { TreeModel } from "./tree-model.ts";
 
 import { FILTER_CHIP_LINE_CLASS, TAG_CHIP_CLASS } from "#core/library/chip.ts";
-import { waitForRead } from "#obsidian/library/model.ts";
+import { readOnView } from "#obsidian/library/model.ts";
 
 function readingCardQueryText(): string {
   return serializeQueryFile({
@@ -87,6 +88,7 @@ function readingCardQueryText(): string {
 
 export interface ReadingCardDeps extends QueryViewDeps {
   registry: ViewRegistryHandle;
+  run: ViewRun;
   items: ItemActions;
 }
 
@@ -109,7 +111,6 @@ export class ReadingCard extends Component {
   readonly #host;
   readonly #scope: Scope;
   #release: (() => void) | null;
-  readonly #waiting = new Set<() => void>();
   #annotationsOf: string | null = null;
   #shownKey: string | null = null;
 
@@ -142,8 +143,8 @@ export class ReadingCard extends Component {
   }
 
   get settled(): Promise<void> {
-    return waitForRead(this.registry, this.model.loaded, this.#waiting).then(
-      () => this.query.settled,
+    return readOnView(this.#deps.run, this.registry, this.model.loaded).then(
+      (read) => (read ? this.query.settled : undefined),
     );
   }
 
@@ -164,10 +165,6 @@ export class ReadingCard extends Component {
       this.#release?.();
       this.#release = null;
     });
-  }
-
-  override onunload(): void {
-    for (const finish of this.#waiting) finish();
   }
 
   render(el: HTMLElement): void {

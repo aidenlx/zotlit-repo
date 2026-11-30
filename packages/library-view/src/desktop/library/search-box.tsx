@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { SearchInput } from "@zotlit/obsidian-kit/components/obsidian/search-input.tsx";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   openSearchTargetCommand,
@@ -34,11 +35,12 @@ import {
 import type { TreeModel } from "./tree-model.ts";
 import { TreeModelProvider, useTreeState } from "./tree-model.ts";
 
-import { waitForRead } from "#obsidian/library/model.ts";
+import { readOnView } from "#obsidian/library/model.ts";
 import { TextAction } from "#obsidian/library/text-action.tsx";
 
 export interface LibrarySearchDeps {
   registry: ViewRegistryHandle;
+  run: ViewRun;
 }
 
 export interface SearchFound {
@@ -57,17 +59,18 @@ export interface LibrarySearchHost {
 export class LibrarySearch extends Component {
   readonly model = makeSearchModel();
   readonly registry;
+  readonly #run;
   readonly #host;
   #release: (() => void) | null;
   #active = false;
   #lastFound: SearchFound | null = null;
-  readonly #waiting = new Set<() => void>();
   #input: HTMLInputElement | null = null;
   #roots: Root[] = [];
 
   constructor(deps: LibrarySearchDeps, host: LibrarySearchHost) {
     super();
     this.registry = deps.registry;
+    this.#run = deps.run;
     this.#host = host;
     this.#release = this.registry.mount(this.model.session);
   }
@@ -80,12 +83,10 @@ export class LibrarySearch extends Component {
 
   get settled(): Promise<void> {
     return this.#active
-      ? waitForRead(this.registry, this.model.loaded, this.#waiting).then(
-          () => {
-            if (this.#active)
-              this.#publish(this.registry.get(this.model.found));
-          },
-        )
+      ? readOnView(this.#run, this.registry, this.model.loaded).then((read) => {
+          if (read && this.#active)
+            this.#publish(this.registry.get(this.model.found));
+        })
       : Promise.resolve();
   }
 
@@ -112,7 +113,6 @@ export class LibrarySearch extends Component {
 
   override onunload(): void {
     this.#active = false;
-    for (const finish of this.#waiting) finish();
     for (const root of this.#roots) root.unmount();
     this.#roots = [];
   }

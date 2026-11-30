@@ -1,10 +1,10 @@
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Component } from "obsidian";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 
 import type { WelcomeActions, WelcomeBannerHost } from "./actions.ts";
 import { WelcomeActionsContext } from "./actions.ts";
@@ -24,8 +24,11 @@ import type { SetupActions } from "./setup-actions.ts";
 import { holdSetupCommands } from "./setup-actions.ts";
 import { Welcome } from "./Welcome.tsx";
 
+import { readOnView } from "#obsidian/library/model.ts";
+
 export interface WelcomeBannerDeps {
   registry: ViewRegistryHandle;
+  run: ViewRun;
   setupActions: SetupActions;
 }
 
@@ -38,7 +41,6 @@ export class WelcomeBanner extends Component {
   #root: Root | null = null;
   #stack: DisposableStack | undefined;
   #decided: PromiseWithResolvers<boolean> | null = null;
-  readonly #settling = new Map<() => void, () => void>();
 
   constructor(
     deps: WelcomeBannerDeps,
@@ -93,22 +95,8 @@ export class WelcomeBanner extends Component {
   }
 
   get settled(): Promise<void> {
-    const { registry } = this.#deps;
-    const done = () => {
-      const result = registry.get(this.model.loaded);
-      return !AsyncResult.isInitial(result) && !result.waiting;
-    };
-    if (done()) return Promise.resolve();
-    return new Promise((resolve) => {
-      const stop = registry.subscribe(this.model.loaded, () => {
-        if (done()) {
-          stop();
-          this.#settling.delete(resolve);
-          resolve();
-        }
-      });
-      this.#settling.set(resolve, stop);
-    });
+    const { registry, run } = this.#deps;
+    return readOnView(run, registry, this.model.loaded).then(() => {});
   }
 
   override onload(): void {
@@ -158,11 +146,6 @@ export class WelcomeBanner extends Component {
 
   override onunload(): void {
     this.#decide();
-    for (const [resolve, stop] of this.#settling) {
-      stop();
-      resolve();
-    }
-    this.#settling.clear();
     this.#root?.unmount();
     this.#root = null;
     this.#stack?.dispose();

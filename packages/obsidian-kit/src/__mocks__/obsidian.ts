@@ -496,7 +496,7 @@ export class WorkspaceLeaf {
   setEphemeralState(_state: unknown): void {}
 }
 
-export class ItemView {
+export class ItemView extends Component {
   readonly contentEl: HTMLElement;
   readonly titleEl: HTMLElement;
   app: App;
@@ -504,6 +504,7 @@ export class ItemView {
   readonly leaf: ObsidianWorkspaceLeaf;
 
   constructor(leaf: ObsidianWorkspaceLeaf) {
+    super();
     this.leaf = leaf;
 
     this.app = Reflect.get(leaf, "app") as App;
@@ -540,19 +541,10 @@ export class ItemView {
     return action;
   }
 
-  registerEvent(_event: EventRef): void {}
-  registerDomEvent(
-    ...[element, type, callback, options]: [
-      HTMLElement,
-      string,
-      EventListener,
-      (boolean | AddEventListenerOptions)?,
-    ]
-  ): void {
-    element.addEventListener(type, callback, options);
-  }
-  register<T extends () => void>(disposer: T): T {
-    return disposer;
+  // Obsidian's View.close order: unload the view, then await onClose.
+  async close(): Promise<void> {
+    this.unload();
+    await this.onClose();
   }
 
   protected onOpen(): Promise<void> {

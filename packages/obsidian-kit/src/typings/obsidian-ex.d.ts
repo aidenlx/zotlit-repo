@@ -59,6 +59,7 @@ declare module "obsidian" {
   }
   interface ItemView {
     titleEl: HTMLElement;
+    close(): Promise<void>;
   }
   interface WorkspaceContainer {
     focus(): void;

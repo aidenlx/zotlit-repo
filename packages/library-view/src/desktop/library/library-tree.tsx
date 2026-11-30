@@ -12,6 +12,7 @@ import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { libraryLabel } from "@zotlit/plugin-services/core/library-scope/label.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -32,11 +33,12 @@ import type { TreeCollection, TreeLibrary } from "./tree.ts";
 import { CLOSED_PREFIX, findNode, knowsNode, sameLibrary } from "./tree.ts";
 
 import { FILTER_CHIP_CLASS } from "#core/library/chip.ts";
-import { waitForRead } from "#obsidian/library/model.ts";
+import { readOnView } from "#obsidian/library/model.ts";
 import { TextAction } from "#obsidian/library/text-action.tsx";
 
 export interface LibraryTreeDeps {
   registry: ViewRegistryHandle;
+  run: ViewRun;
 }
 
 export interface LibraryTreeHost {
@@ -51,15 +53,16 @@ export interface LibraryTreeHost {
 export class LibraryTree extends Component {
   readonly model;
   readonly registry;
+  readonly #run;
   readonly #host;
   #release: (() => void) | null;
-  readonly #waiting = new Set<() => void>();
   #roots: Root[] = [];
 
   constructor(deps: LibraryTreeDeps, host: LibraryTreeHost) {
     super();
     this.#host = host;
     this.registry = deps.registry;
+    this.#run = deps.run;
     this.model = makeTreeModel();
     this.#release = this.registry.mount(this.model.session);
   }
@@ -83,11 +86,13 @@ export class LibraryTree extends Component {
   }
 
   get settled(): Promise<void> {
-    return Promise.all([
-      waitForRead(this.registry, this.model.loaded, this.#waiting),
-      waitForRead(this.registry, this.model.unread, this.#waiting),
-      waitForRead(this.registry, this.model.tagList, this.#waiting),
-    ]).then(() => {});
+    return readOnView(
+      this.#run,
+      this.registry,
+      this.model.loaded,
+      this.model.unread,
+      this.model.tagList,
+    ).then(() => {});
   }
 
   #patch(patch: Partial<TreeSession>): void {
@@ -125,7 +130,6 @@ export class LibraryTree extends Component {
   }
 
   override onunload(): void {
-    for (const finish of this.#waiting) finish();
     for (const root of this.#roots) root.unmount();
     this.#roots = [];
   }
