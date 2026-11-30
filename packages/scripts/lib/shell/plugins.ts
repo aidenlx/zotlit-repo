@@ -63,6 +63,7 @@ export const PUBLISHED_PLUGINS = {
       "zotlit-development-replica-",
       "Run replica benchmark",
       "ctl/manifest",
+      "mobile-fixture-setup.json",
       "zotlit-zotero-web-api-url",
       "zotlit-online-library-root",
       "A development build sends the online library requests",

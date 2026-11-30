@@ -15,7 +15,7 @@ import {
   bundleFile,
 } from "./bundle-gate.ts";
 import { RUNTIMES } from "./runtime-table.ts";
-import { OBSIDIAN_MODULE_ONLY } from "./shell/plugins.ts";
+import { OBSIDIAN_MODULE_ONLY, PUBLISHED_PLUGINS } from "./shell/plugins.ts";
 import { bundledPlugin, CONTAINER_PLUGIN } from "./shell/profiles.ts";
 
 const scratch = await mkdtemp(join(tmpdir(), "zt-bundle-gate-"));
@@ -38,12 +38,13 @@ async function app(
 const budget = { mainJsBytes: 1_000, stylesCssBytes: 10 };
 
 describe("checkBundle", () => {
-  it("fails a release bundle that holds text only a development build may hold", async () => {
+  it("fails a release bundle that holds the Mobile Fixture setup or API address override", async () => {
     const dir = await app(
       "bundled",
       {},
       {
-        "main.js": 'const k = "zotlit-zotero-web-api-url";',
+        "main.js":
+          'const k = "zotlit-zotero-web-api-url"; const f = "mobile-fixture-setup.json";',
         "styles.css": "",
       },
     );
@@ -53,11 +54,12 @@ describe("checkBundle", () => {
         profile: bundledPlugin({ resources: "Language Packs" }),
         budget,
         runtime: OBSIDIAN_MODULE_ONLY,
-        developmentOnly: ["zotlit-zotero-web-api-url"],
+        developmentOnly: PUBLISHED_PLUGINS.desktop.developmentOnly,
       },
       dir,
     );
     expect(report.failures).toEqual([
+      'main.js holds "mobile-fixture-setup.json", which only a development build may hold',
       'main.js holds "zotlit-zotero-web-api-url", which only a development build may hold',
     ]);
   });

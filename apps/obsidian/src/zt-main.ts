@@ -21,7 +21,13 @@ export default class ZotLitPlugin extends shellEntry(
   async () => {
     if (!(await fillWindow()))
       return (await import("./obsidian/below-floor.ts")).start;
-    return body.load();
+    const start = await body.load();
+    if (__DEV__) {
+      const { withMobileFixtureSetup } =
+        await import("./obsidian/mobile-fixture-setup.ts");
+      return withMobileFixtureSetup(start);
+    }
+    return start;
   },
   "layout-ready",
   body.linkActions,

@@ -9,13 +9,13 @@ Run state: the default `configured` Fixture Vault, built with `pnpm fixture`, wi
 
 ## Sync the Fixture with the Mobile engine on desktop
 
-Use a development build in the configured Fixture Vault with ZotLit Resource Pack installed. Run `pnpm fixture mobile` from the repository root and keep it running.
+Run `pnpm fixture mobile` from the repository root and keep it running.
 
-Expected: the command builds the Fixture if needed and prints a JSON line with `address`, `key` and `account`. The account's username is `fixture-reader`.
+Expected: the command builds the Fixture if needed, prints a JSON line with `address`, `key` and `account`, and prints the path to `zt-mobile-fixture-vault`. The account's username is `fixture-reader`. The phone vault contains the ZotLit development build, the ZotLit Resource Pack, and `.obsidian/plugins/zotlit/mobile-fixture-setup.json`. The desktop Fixture Vault has no setup file.
 
-1. In Obsidian's console, run `app.saveLocalStorage("zotlit-zotero-web-api-url", "<address>")` with the printed address, then `app.saveLocalStorage("zotlit-online-library-root", "web")`. Select **Zotero online library**, reload Obsidian, and select a secret with the printed key.
+1. Copy the generated phone vault to a separate folder, then open that copy in desktop Obsidian. Enable community plugins if Obsidian asks. Open **Settings → ZotLit → Zotero** without changing the library settings.
 
-Expected: **Online library** shows "Up to date" and accepts the key for the account `fixture-reader`.
+Expected: **Zotero online library** is selected, **Zotero API key** shows the `zotlit-mobile-fixture` secret, and the Mobile engine starts its first build. **Online library** shows "Up to date" and accepts the key for the account `fixture-reader`. The setup file is gone.
 
 2. Include all four Libraries in the Library Scope. Open the Library View and search for `流域`.
 
@@ -28,11 +28,17 @@ Expected: My Library, Shared Reading, Lab Archive and Consortium Reading Room ar
 - [@nonexistentCitekeyForSmokeTest2099]: is unresolved.
 - [@rougierTenSimpleRules2014]: resolves to Ten Simple Rules for Better Figures, and its Annotation with the Quoted Text "Identify Your Message" is available.
 
-4. Stop the command with Ctrl+C and run it again. Set the address override to the new printed address, reload, and select **Sync now**.
+4. Stop the command with Ctrl+C and run it again. The command replaces the generated phone vault, but the separate copy stays. In the separate copy, set the address override to the new printed address with `app.saveLocalStorage("zotlit-zotero-web-api-url", "<address>")`, reload, and select **Sync now**.
 
 Expected: the printed key and account remain the same, and the library syncs without a new question about the account.
 
-To return to the normal desktop engine, select **Zotero on this computer**, set both local storage overrides above to `null`, and reload Obsidian.
+5. In the separate copy, select **Zotero on this computer**, set the two device overrides to `null` with `app.saveLocalStorage("zotlit-zotero-web-api-url", null)` and `app.saveLocalStorage("zotlit-online-library-root", null)`, and reload Obsidian.
+
+Expected: the source remains **Zotero on this computer** and the two overrides stay cleared. The setup file does not return.
+
+6. In a new, unopened copy of the generated phone vault, replace the ZotLit development build with the release build, leaving the setup file in place. Open this copy in Obsidian.
+
+Expected: the setup file remains in place. The release build does not set the Fixture source, address or secret. The release bundle check also rejects any release bundle that contains the setup file name or the address override key.
 
 ## The source is a setting of this device
 

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
@@ -17,12 +17,21 @@ import { getWorkspaceRoot } from "#package-roots";
 it("builds and serves the Fixture library, keeping the account and key across restarts", async () => {
   const scratch = join(await getWorkspaceRoot(import.meta.dirname), ".scratch");
   await mkdir(scratch, { recursive: true });
-  const layout = getFixtureLayout(
-    await mkdtemp(join(scratch, "mobile-fixture-test-")),
-  );
+  const root = await mkdtemp(join(scratch, "mobile-fixture-test-"));
+  const layout = getFixtureLayout(join(root, "fixture"));
   try {
     const lines: string[] = [];
-    const start = () => serveMobileFixture(layout, (line) => lines.push(line));
+    const bundles = [
+      { id: "zotlit", bundleDir: join(root, "zotlit-dev") },
+      { id: "zotlit-resources", bundleDir: join(root, "resources-dev") },
+    ];
+    for (const { id, bundleDir } of bundles) {
+      await mkdir(bundleDir, { recursive: true });
+      await writeFile(join(bundleDir, "main.js"), id);
+      await writeFile(join(bundleDir, "manifest.json"), JSON.stringify({ id }));
+    }
+    const start = () =>
+      serveMobileFixture(layout, bundles, (line) => lines.push(line));
     let firstRecords;
     {
       await using server = await start();
@@ -33,6 +42,45 @@ it("builds and serves the Fixture library, keeping the account and key across re
           account: MOBILE_FIXTURE_ACCOUNT,
         }),
       ]);
+      const vault = join(layout.root, "zt-mobile-fixture-vault");
+      const config = join(vault, ".obsidian");
+      const plugins = join(config, "plugins");
+      expect(
+        JSON.parse(
+          await readFile(join(config, "community-plugins.json"), "utf8"),
+        ),
+      ).toEqual(["zotlit"]);
+      for (const { id } of bundles) {
+        expect(await readFile(join(plugins, id, "main.js"), "utf8")).toBe(id);
+        expect(
+          JSON.parse(
+            await readFile(join(plugins, id, "manifest.json"), "utf8"),
+          ),
+        ).toEqual({ id });
+      }
+      expect(
+        JSON.parse(
+          await readFile(
+            join(plugins, "zotlit", "mobile-fixture-setup.json"),
+            "utf8",
+          ),
+        ),
+      ).toEqual({
+        address: server.url,
+        key: MOBILE_FIXTURE_KEY,
+      });
+      expect(await readFile(join(vault, "online-library.md"), "utf8")).toBe(
+        await readFile(join(layout.vaultDir, "online-library.md"), "utf8"),
+      );
+      await expect(
+        readFile(join(layout.pluginDir, "mobile-fixture-setup.json")),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(join(plugins, "zotlit", "data.json"), "utf8")).toBe(
+        await readFile(layout.pluginDataPath, "utf8"),
+      );
+      await expect(
+        readFile(join(plugins, "hot-reload", "main.js")),
+      ).rejects.toMatchObject({ code: "ENOENT" });
       const get = async (path: string) => {
         const response = await fetch(`${server.url}${path}`, {
           headers: {
@@ -94,6 +142,24 @@ it("builds and serves the Fixture library, keeping the account and key across re
       }),
     );
     expect(lines).toHaveLength(2);
+    expect(
+      JSON.parse(
+        await readFile(
+          join(
+            layout.root,
+            "zt-mobile-fixture-vault",
+            ".obsidian",
+            "plugins",
+            "zotlit",
+            "mobile-fixture-setup.json",
+          ),
+          "utf8",
+        ),
+      ),
+    ).toEqual({
+      address: restarted.url,
+      key: MOBILE_FIXTURE_KEY,
+    });
     const response = await fetch(
       `${restarted.url}/groups/4200309/items?itemKey=AAAAAAAA`,
       {
@@ -108,6 +174,6 @@ it("builds and serves the Fixture library, keeping the account and key across re
       { data: { title: "A changed Fixture title" } },
     ]);
   } finally {
-    await rm(layout.root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 });
