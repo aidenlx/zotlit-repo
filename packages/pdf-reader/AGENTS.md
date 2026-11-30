@@ -9,6 +9,13 @@ The PDF reader engine and UI, with an Obsidian adapter. ZotLit Reader bundles th
 - `@zotlit/reader-api` owns the contract shared by separately bundled plugins. Change that contract there when an extension needs a new capability.
 - `@zotlit/pdfjs` owns the vendored engine and its provenance. Change the fork and vendor it there before regenerating this package's embedded assets.
 
+## Async work
+
+- The public surface is plain: `@zotlit/reader-api` and the `PdfReader` members give Promises, callbacks and `Disposable` values, because each plugin bundles its own Effect copy ([ADR 0098](../../docs/adr/0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md)).
+- pdf.js objects (`EventBus`, `PDFViewer`, `RenderTask`, the worker) keep their own control flow. A flow wraps one where it enters: `Effect.tryPromise` with the signal, or `Effect.callback` with `task.cancel()` as the finalizer.
+- Async lifecycle work in `src/core` runs as a fiber in the Scope of the open document (`Held.scope`), started with `forkIn` on `readerServices` (`src/core/internal/scheduler.ts`). A close or reload closes that Scope and interrupts the fiber, so the flow needs no staleness check of its own.
+- Synchronous state holders are plain classes: `Emitter`, `PageRegistry`, `Motion`, the zoom accumulator and `FindSession`. Reader state lives in `effect/reactivity` atoms.
+
 ## Styles
 
 The reader core runs outside Obsidian too, so its chrome uses the `zpr:` prefix, not the plugin's `zt:`: `zpr:` utilities over `--zpr-*` tokens (each defaults to an Obsidian variable) under a `.zpr-root` preflight. Its icon buttons are bare `<button data-zpr-control>` elements that `src/core/styles/obsidian-reset.css` returns to the layered utilities with `all: revert-layer`. `build/build-css.ts`, run by the `@zotlit/pdf-reader#generate` task, compiles the stylesheet to `src/generated/styles.css`, which the package exports as `@zotlit/pdf-reader/styles.css`.

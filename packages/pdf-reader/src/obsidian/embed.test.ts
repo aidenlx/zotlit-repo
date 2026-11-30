@@ -1,0 +1,40 @@
+import { resolve } from "node:path";
+import { expect, it, onTestFailed } from "vitest";
+
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+
+import type { EmbedReport } from "./embed.browser-test.ts";
+
+import {
+  binaryAssets,
+  obsidianSetup,
+  obsidianStandIn,
+  readerAlias,
+} from "#test/vite.ts";
+
+const entry = resolve(import.meta.dirname, "embed.browser-test.ts");
+
+it.skipIf(!testElectron)(
+  "paints a static embed, and stops the paint and its render task when the embed unloads during the render",
+  async () => {
+    const report = (await runInElectron({
+      entry,
+      name: "pdfReaderEmbedTrial",
+      marker: "PDF_READER_EMBED_RESULT",
+      plugins: [binaryAssets, obsidianSetup(entry)],
+      alias: { ...readerAlias, ...obsidianStandIn },
+      timeoutMs: 90_000,
+    })) as EmbedReport;
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
+
+    expect(report.painted).toEqual({ images: 1, reports: 0 });
+    expect(report.unloaded).toEqual({
+      steps: ["RenderingCancelledException", "disposed"],
+      images: 0,
+      reports: 0,
+    });
+  },
+  120_000,
+);

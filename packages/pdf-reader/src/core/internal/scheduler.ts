@@ -1,5 +1,8 @@
 import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { MixedScheduler, Scheduler } from "effect/Scheduler";
+import type * as Scope from "effect/Scope";
 
 export function scheduleBrowserTask(task: () => void): () => void {
   const { port1, port2 } = new MessageChannel();
@@ -25,3 +28,14 @@ export const readerServices: Context.Context<never> = Context.make(
   Scheduler,
   browserScheduler,
 );
+
+export function forkIn<A, E>(
+  scope: Scope.Scope,
+  effect: Effect.Effect<A, E>,
+  options?: { readonly signal?: AbortSignal },
+): Fiber.Fiber<A, E> {
+  return Fiber.runIn(
+    Effect.runForkWith(readerServices)(effect, options),
+    scope,
+  );
+}

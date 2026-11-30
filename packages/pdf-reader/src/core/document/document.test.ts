@@ -6,6 +6,7 @@ import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { DocumentReport } from "./document.browser-test.ts";
 import { manageDocument } from "./document.ts";
+import type { LifetimeReport } from "./lifetime.browser-test.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -33,6 +34,38 @@ it.skipIf(!testElectron)(
     expect(report.cmaps.length).toBeGreaterThan(0);
   },
   90_000,
+);
+
+it.skipIf(!testElectron)(
+  "stops the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides",
+  async () => {
+    const report = (await runInElectron({
+      entry: resolve(import.meta.dirname, "lifetime.browser-test.ts"),
+      name: "pdfReaderLifetimeTrial",
+      marker: "PDF_READER_LIFETIME_RESULT",
+      plugins: [binaryAssets],
+      alias: readerAlias,
+      timeoutMs: 90_000,
+    })) as LifetimeReport;
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
+
+    expect(report.menu).toEqual({ before: 1, after: 1, reports: [] });
+    expect(report.outline.items).toBeGreaterThan(0);
+    expect(report.outline.rows).toBe(0);
+    for (const thumbnail of [
+      report.thumbnail.reloaded,
+      report.thumbnail.hidden,
+    ]) {
+      expect(thumbnail.tasks.length).toBeGreaterThan(0);
+      expect(new Set(thumbnail.tasks)).toEqual(
+        new Set(["RenderingCancelledException"]),
+      );
+      expect(thumbnail.painted).toBe(0);
+    }
+  },
+  120_000,
 );
 
 it("reads a page's text again after a failed read and keeps the text that succeeded", async () => {

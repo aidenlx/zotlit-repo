@@ -24,6 +24,9 @@ import type {
   ScaleEvent,
   ViewArea,
 } from "#/core/viewer/viewer.ts";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 
 import { showPopup } from "./annotations/popup.tsx";
 import type { ChromeElements } from "./chrome/root.tsx";
@@ -41,6 +44,7 @@ import { Emitter } from "#/core/extensions/events.ts";
 import { ExtensionHost } from "#/core/extensions/host.ts";
 import { FindSession } from "#/core/find/find.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
+import { forkIn, readerServices } from "#/core/internal/scheduler.ts";
 import {
   annotationSubpath,
   builtInItems,
@@ -467,27 +471,35 @@ class Reader<H> {
       }
     }
     const { clientX, clientY } = event;
-    void Promise.all([
-      textTarget,
-      this.#annotationAt(view, clientX, clientY),
-    ]).then(async ([text, annotation]) => {
-      if (this.#lifetime.current !== held) return;
+    const point = pagePoint(view, clientX, clientY);
+    const flow = Effect.gen({ self: this }, function* () {
+      const [text, annotation] = yield* Effect.promise(() =>
+        Promise.all([textTarget, this.#annotationAt(view, clientX, clientY)]),
+      );
       if (text) targets.push(text);
       let quote: string | null = null;
       if (annotation && annotation.subtype !== "Widget") {
         targets.push({ kind: "pdf-annotation", pageIndex, id: annotation.id });
-        quote = await annotatedText(held.lease.document, pageIndex, annotation);
+        quote = yield* Effect.promise(() =>
+          annotatedText(held.lease.document, pageIndex, annotation),
+        );
       }
       if (targets.length === 0) {
-        targets.push({
-          kind: "page",
-          pageIndex,
-          point: pagePoint(view, clientX, clientY),
-        });
+        targets.push({ kind: "page", pageIndex, point });
       }
-      if (this.#lifetime.current === held)
-        this.#showMenu(targets, event, quote);
+      this.#showMenu(targets, event, quote);
     });
+    forkIn(held.scope, this.#reported(flow, "menu"));
+  }
+
+  #reported(flow: Effect.Effect<void>, phase: string): Effect.Effect<void> {
+    return flow.pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) =>
+          Effect.sync(() => this.#host.report(Cause.squash(cause), { phase })),
+      ),
+    );
   }
 
   async #textTarget(
@@ -556,45 +568,52 @@ class Reader<H> {
     return `#${subpath}`;
   }
 
-  async #renderThumbnail(
+  #renderThumbnail(
     pageIndex: number,
     canvas: HTMLCanvasElement,
     options: { readonly signal: AbortSignal; readonly theme: PageTheme },
   ): Promise<void> {
     const { signal, theme } = options;
     const held = this.#lifetime.current;
-    const page = await held?.lease.document.page(pageIndex);
-    if (!page || signal.aborted) return;
-    const natural = page.getViewport({ scale: 1 });
-    const window = canvas.ownerDocument.defaultView;
-    const ratio = window?.devicePixelRatio ?? 1;
-    const width = Number.parseFloat(
-      window?.getComputedStyle(canvas).width ?? "",
+    if (!held) return Promise.resolve();
+    const render = Effect.gen(function* () {
+      const page = yield* Effect.promise(() =>
+        held.lease.document.page(pageIndex),
+      );
+      if (!page) return;
+      const natural = page.getViewport({ scale: 1 });
+      const window = canvas.ownerDocument.defaultView;
+      const ratio = window?.devicePixelRatio ?? 1;
+      const width = Number.parseFloat(
+        window?.getComputedStyle(canvas).width ?? "",
+      );
+      const viewport = page.getViewport({
+        scale: (width * ratio) / natural.width,
+      });
+      const drawn = canvas.ownerDocument.createElement("canvas");
+      drawn.width = Math.round(viewport.width);
+      drawn.height = Math.round(viewport.height);
+      const { background, invert } = theme;
+      yield* Effect.callback<void>((resume) => {
+        const task = page.render({
+          canvas: drawn,
+          viewport,
+          invert,
+          ...(background === null ? {} : { background }),
+        });
+        task.promise.then(
+          () => resume(Effect.void),
+          (error: unknown) => resume(Effect.die(error)),
+        );
+        return Effect.sync(() => task.cancel());
+      });
+      canvas.width = drawn.width;
+      canvas.height = drawn.height;
+      canvas.getContext("2d")!.drawImage(drawn, 0, 0);
+    });
+    return Effect.runPromiseWith(readerServices)(
+      Fiber.join(forkIn(held.scope, render, { signal })),
     );
-    const viewport = page.getViewport({
-      scale: (width * ratio) / natural.width,
-    });
-    const drawn = canvas.ownerDocument.createElement("canvas");
-    drawn.width = Math.round(viewport.width);
-    drawn.height = Math.round(viewport.height);
-    const { background, invert } = theme;
-    const task = page.render({
-      canvas: drawn,
-      viewport,
-      invert,
-      ...(background === null ? {} : { background }),
-    });
-    const cancel = () => task.cancel();
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-      await task.promise;
-    } finally {
-      signal.removeEventListener("abort", cancel);
-    }
-    if (signal.aborted) return;
-    canvas.width = drawn.width;
-    canvas.height = drawn.height;
-    canvas.getContext("2d")!.drawImage(drawn, 0, 0);
   }
 
   #observeResize(): void {
@@ -625,21 +644,18 @@ class Reader<H> {
 
   #loadOutline(held: Held): void {
     const { outlineAtom } = this.#atoms;
-    held.headless.proxy.getOutline().then(
-      (items) => {
-        if (this.#lifetime.current !== held) return;
-        this.#atoms.write(
-          outlineAtom,
-          items?.length
-            ? outlineOf(items as unknown as readonly RawOutline[])
-            : null,
-        );
-      },
-      () => {
-        if (this.#lifetime.current === held)
-          this.#atoms.write(outlineAtom, null);
-      },
+    const load = Effect.tryPromise(() => held.headless.proxy.getOutline()).pipe(
+      Effect.map((items) =>
+        items?.length
+          ? outlineOf(items as unknown as readonly RawOutline[])
+          : null,
+      ),
+      Effect.orElseSucceed(() => null),
+      Effect.flatMap((outline) =>
+        Effect.sync(() => this.#atoms.write(outlineAtom, outline)),
+      ),
     );
+    forkIn(held.scope, load);
   }
 
   #closing(): void {

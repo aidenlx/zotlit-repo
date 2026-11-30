@@ -32,6 +32,7 @@ export interface Held {
   readonly headless: HeadlessDocument;
   readonly lease: ManagedDocument;
   readonly links: SelectionLinks;
+  readonly scope: Scope.Closeable;
   labels: readonly string[] | null;
 }
 
@@ -300,6 +301,7 @@ export class DocumentLifetime<K> {
             headless,
             lease,
             links: new SelectionLinks(host, lease.document, password),
+            scope: Scope.makeUnsafe(),
             labels: null,
           };
           this.#current = held;
@@ -406,6 +408,9 @@ export class DocumentLifetime<K> {
     const { atoms, emitter, host, viewer, pages, view } = this.#options;
     const held = this.#current;
     this.#current = null;
+    if (held) {
+      Effect.runForkWith(readerServices)(Scope.close(held.scope, Exit.void));
+    }
     view.closing();
     if (held) {
       held.lease.retire();

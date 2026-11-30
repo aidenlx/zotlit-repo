@@ -1,10 +1,13 @@
-import type { PdfReader, SurfaceKind } from "#/core/index.ts";
+import type { HeadlessDocument, PdfReader, SurfaceKind } from "#/core/index.ts";
 import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
 import type { EmbedContext } from "#/obsidian/private.ts";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 import type { TFile } from "obsidian";
 import { Component, Menu, setIcon, setTooltip } from "obsidian";
 
 import { parseSubpath } from "#/core/index.ts";
+import { readerServices } from "#/core/internal/scheduler.ts";
 import { showBelow } from "#/obsidian/host.ts";
 import { keptValues } from "#/obsidian/kept.ts";
 import { vaultSource } from "#/obsidian/source.ts";
@@ -143,38 +146,58 @@ export class PdfEmbed extends Component {
   }
 
   async #paintStatic(): Promise<void> {
-    const { signal } = this.#stopped;
     const { app, containerEl } = this.#context;
+    const { engine, report } = this.#layer;
     containerEl.addClass("zpr-static");
-    const document = await this.#layer.engine
-      .load(vaultSource(app, this.#file), {
-        signal,
-        ownerDocument: containerEl.doc,
-      })
-      .catch((error: unknown) => {
-        if (!signal.aborted) this.#layer.report(error, { phase: "static" });
-        return null;
+    const draw = (document: HeadlessDocument) =>
+      Effect.gen({ self: this }, function* () {
+        const { page: wanted } = parseSubpath(this.#subpath);
+        const last = document.proxy.numPages - 1;
+        const pageIndex = Math.min(Math.max((wanted ?? 1) - 1, 0), last);
+        const page = yield* Effect.promise(() => document.page(pageIndex));
+        if (!page) return;
+        const viewport = page.getViewport({ scale: STATIC_SCALE });
+        const canvas = containerEl.doc.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        yield* Effect.callback<void>((resume) => {
+          const task = page.render({ canvas, viewport });
+          task.promise.then(
+            () => resume(Effect.void),
+            (error: unknown) => resume(Effect.die(error)),
+          );
+          return Effect.sync(() => task.cancel());
+        });
+        containerEl.createEl("img", {
+          attr: { src: canvas.toDataURL(), alt: this.#file.basename },
+        });
       });
-    if (!document) return;
-    try {
-      const { page: wanted } = parseSubpath(this.#subpath);
-      const last = document.proxy.numPages - 1;
-      const pageIndex = Math.min(Math.max((wanted ?? 1) - 1, 0), last);
-      const page = await document.page(pageIndex);
-      if (!page || signal.aborted) return;
-      const viewport = page.getViewport({ scale: STATIC_SCALE });
-      const canvas = containerEl.doc.createElement("canvas");
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      await page.render({ canvas, viewport }).promise;
-      if (signal.aborted) return;
-      containerEl.createEl("img", {
-        attr: { src: canvas.toDataURL(), alt: this.#file.basename },
-      });
-    } catch (error) {
-      if (!signal.aborted) this.#layer.report(error, { phase: "static" });
-    } finally {
-      await document[Symbol.asyncDispose]();
-    }
+    const paint = Effect.uninterruptibleMask((restore) =>
+      restore(
+        Effect.promise((signal) =>
+          engine.load(vaultSource(app, this.#file), {
+            signal,
+            ownerDocument: containerEl.doc,
+          }),
+        ),
+      ).pipe(
+        Effect.flatMap((document) =>
+          restore(draw(document)).pipe(
+            Effect.ensuring(
+              Effect.promise(() => document[Symbol.asyncDispose]()),
+            ),
+          ),
+        ),
+      ),
+    ).pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) =>
+          Effect.sync(() => report(Cause.squash(cause), { phase: "static" })),
+      ),
+    );
+    await Effect.runPromiseExitWith(readerServices)(paint, {
+      signal: this.#stopped.signal,
+    });
   }
 }
