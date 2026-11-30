@@ -3,8 +3,9 @@ import type { Plugin } from "vite";
 
 export type EffectEntry = "renderer" | "worker";
 
-const libDir = resolve(import.meta.dirname, "../src");
-const lib = (name: string) => resolve(libDir, name);
+const viteId = (path: string) => path.replaceAll("\\", "/");
+const libDir = viteId(resolve(import.meta.dirname, "../src"));
+const lib = (name: string) => `${libDir}/${name}`;
 
 const ENTRIES: Record<EffectEntry, Record<string, string>> = {
   renderer: {
@@ -46,7 +47,7 @@ export function effectEntry(
   };
   const scopes = [
     KERNEL_SCOPE,
-    ...(options.scopes ?? []).map((dir) => `${resolve(dir)}/`),
+    ...(options.scopes ?? []).map((dir) => `${viteId(resolve(dir))}/`),
   ];
   return {
     name: "zotlit-effect-entry",
