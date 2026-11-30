@@ -1141,6 +1141,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           },
           10000,
         );
+        root.scrollIntoView({ block: "center", behavior: "instant" });
+        const before = await page.until(
+          "the first embed's text",
+          () => root.querySelector(".textLayer span"),
+          10000,
+        );
         app.workspace.moveLeafToPopout(leaf);
         const popout = await page.until(
           "the note in a pop-out window",
@@ -1152,7 +1158,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         );
         await page.until(
           "the embed's text in the pop-out window",
-          () => root.querySelector(".textLayer span"),
+          () => {
+            const text = root.querySelector(".textLayer span");
+            return text !== before && text;
+          },
           10000,
         );
         return {
