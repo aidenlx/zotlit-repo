@@ -1,6 +1,7 @@
 import type { WelcomeBannerDeps } from "#desktop/welcome/banner.tsx";
 import type { LibrarySelection } from "#obsidian/library/model.ts";
-import { Effect, Option } from "effect";
+import type { Fiber } from "effect";
+import { Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { Component, Modifier, WorkspaceLeaf } from "obsidian";
 import { debounce, ItemView, Keymap, Scope } from "obsidian";
@@ -14,11 +15,8 @@ import {
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
+import { answerOf, makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
@@ -133,6 +131,7 @@ export class LibraryView extends ItemView {
   readonly welcome: WelcomeBanner;
   readonly #deps: LibraryViewDeps;
   readonly #storage: LibraryViewStorage;
+  readonly #runner: ViewRunner;
   readonly #parts: Component[] = [];
   #arrival = 0;
   #arrived: Promise<void> = Promise.resolve();
@@ -175,14 +174,10 @@ export class LibraryView extends ItemView {
   #saving: Promise<void> = Promise.resolve();
   readonly #keep = debounce(
     () => {
-      this.#saving = this.#storage.save().catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning("The Library View could not keep the search").pipe(
-            Effect.annotateLogs({ error }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+      this.#saving = answerOf(
+        this.#saveDocument("The Library View could not keep the search"),
+        undefined,
+      );
     },
     500,
     true,
@@ -193,6 +188,7 @@ export class LibraryView extends ItemView {
     this.#deps = deps;
     this.#release = this.#hold();
     const runner = makeViewRunner(deps.registry);
+    this.#runner = runner;
     this.register(() => runner[Symbol.dispose]());
     const workspace = runner.runSync(Workspace);
     this.scope = new Scope(deps.app.scope);
@@ -301,20 +297,10 @@ export class LibraryView extends ItemView {
       openInSidebar: (key) => void showItemInAnnotView(deps.app, key),
       close: () => this.#setDetails(false),
       keepDisclosure: (name, open) => {
-        this.#storage
-          .change((doc) => withCardDisclosure(doc, name, open))
-          .catch((error: unknown) => {
-            Effect.runSyncWith(logServices)(
-              Effect.logWarning(
-                "The Library View could not keep the Reading Card",
-              ).pipe(
-                Effect.annotateLogs({
-                  error,
-                }),
-                withLogCategory("library-view"),
-              ),
-            );
-          });
+        this.#saveDocument(
+          "The Library View could not keep the Reading Card",
+          (doc) => withCardDisclosure(doc, name, open),
+        );
       },
       selectTag: (name) => {
         if (!this.tree.state.tags.includes(name)) this.tree.toggleTag(name);
@@ -475,20 +461,10 @@ export class LibraryView extends ItemView {
         collapse: collapseCard,
         close: () => this.#setDetails(false),
         keep: (width) => {
-          this.#storage
-            .change((doc) => withCardWidth(doc, width))
-            .catch((error: unknown) => {
-              Effect.runSyncWith(logServices)(
-                Effect.logWarning(
-                  "The Library View could not keep the card's width",
-                ).pipe(
-                  Effect.annotateLogs({
-                    error,
-                  }),
-                  withLogCategory("library-view"),
-                ),
-              );
-            });
+          this.#saveDocument(
+            "The Library View could not keep the card's width",
+            (doc) => withCardWidth(doc, width),
+          );
         },
       },
     );
@@ -511,20 +487,10 @@ export class LibraryView extends ItemView {
         collapse: collapseCard,
         close: () => this.#setDetails(false),
         keep: (height) => {
-          this.#storage
-            .change((doc) => withCardHeight(doc, height))
-            .catch((error: unknown) => {
-              Effect.runSyncWith(logServices)(
-                Effect.logWarning(
-                  "The Library View could not keep the card's height",
-                ).pipe(
-                  Effect.annotateLogs({
-                    error,
-                  }),
-                  withLogCategory("library-view"),
-                ),
-              );
-            });
+          this.#saveDocument(
+            "The Library View could not keep the card's height",
+            (doc) => withCardHeight(doc, height),
+          );
         },
       },
     );
@@ -551,20 +517,10 @@ export class LibraryView extends ItemView {
           ),
         close: () => this.#collapseTree(true),
         keep: (width) => {
-          this.#storage
-            .change((doc) => withTreeWidth(doc, width))
-            .catch((error: unknown) => {
-              Effect.runSyncWith(logServices)(
-                Effect.logWarning(
-                  "The Library View could not keep the tree's width",
-                ).pipe(
-                  Effect.annotateLogs({
-                    error,
-                  }),
-                  withLogCategory("library-view"),
-                ),
-              );
-            });
+          this.#saveDocument(
+            "The Library View could not keep the tree's width",
+            (doc) => withTreeWidth(doc, width),
+          );
         },
       },
     );
@@ -695,19 +651,18 @@ export class LibraryView extends ItemView {
     await this.search.open(doc.search);
   }
 
+  #saveDocument(
+    failed: string,
+    change?: (doc: LibraryViewDocument) => LibraryViewDocument,
+  ): Fiber.Fiber<void> {
+    return this.#runner.run(this.#storage.keep(failed, change));
+  }
+
   #expand(change: (doc: LibraryViewDocument) => LibraryViewDocument): void {
-    this.#storage.change(change).catch((error: unknown) => {
-      Effect.runSyncWith(logServices)(
-        Effect.logWarning(
-          "The Library View could not keep the open tree nodes",
-        ).pipe(
-          Effect.annotateLogs({
-            error,
-          }),
-          withLogCategory("library-view"),
-        ),
-      );
-    });
+    this.#saveDocument(
+      "The Library View could not keep the open tree nodes",
+      change,
+    );
     this.tree.showExpanded(this.#storage.document().expanded);
   }
 
@@ -741,20 +696,10 @@ export class LibraryView extends ItemView {
   }
 
   #setDetails(on: boolean): void {
-    this.#storage
-      .change((doc) => withCardClosed(doc, !on))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "The Library View could not keep the item details",
-          ).pipe(
-            Effect.annotateLogs({
-              error,
-            }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument(
+      "The Library View could not keep the item details",
+      (doc) => withCardClosed(doc, !on),
+    );
     this.#showCard();
     const row = this.#selectedRow();
     if (on) {
@@ -763,20 +708,10 @@ export class LibraryView extends ItemView {
   }
 
   #collapseTree(collapsed: boolean): void {
-    this.#storage
-      .change((doc) => withTreeCollapsed(doc, collapsed))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "The Library View could not keep the tree collapsed",
-          ).pipe(
-            Effect.annotateLogs({
-              error,
-            }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument(
+      "The Library View could not keep the tree collapsed",
+      (doc) => withTreeCollapsed(doc, collapsed),
+    );
     this.tree.setOpen(false);
     this.tree.showCollapsed(collapsed);
   }
@@ -942,20 +877,10 @@ export class LibraryView extends ItemView {
 
   #select(node: LibraryNode): void {
     this.tree.show(node);
-    this.#storage
-      .change((doc) => withNode(doc, node))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "The Library View could not keep the tree selection",
-          ).pipe(
-            Effect.annotateLogs({
-              error,
-            }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument(
+      "The Library View could not keep the tree selection",
+      (doc) => withNode(doc, node),
+    );
     this.tree.showExpanded(this.#storage.document().expanded);
     this.#selectRow({ key: null });
     this.search.narrow();
@@ -964,53 +889,27 @@ export class LibraryView extends ItemView {
 
   #filter(facets: readonly ReadingStateFacet[]): void {
     this.tree.showFacets(facets);
-    this.#storage
-      .change((doc) => withFacets(doc, facets))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning("The Library View could not keep the facets").pipe(
-            Effect.annotateLogs({ error }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument("The Library View could not keep the facets", (doc) =>
+      withFacets(doc, facets),
+    );
     this.#show(this.#found);
   }
 
   #tag(tags: readonly string[]): void {
     this.tree.showTags(tags);
-    this.#storage
-      .change((doc) => withTags(doc, tags))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "The Library View could not keep the selected tags",
-          ).pipe(
-            Effect.annotateLogs({
-              error,
-            }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument(
+      "The Library View could not keep the selected tags",
+      (doc) => withTags(doc, tags),
+    );
     this.#show(this.#found);
   }
 
   #clearFilters(): void {
     this.tree.showFacets([]);
     this.tree.showTags([]);
-    this.#storage
-      .change((doc) => withTags(withFacets(doc, []), []))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "The Library View could not clear the filters",
-          ).pipe(
-            Effect.annotateLogs({ error }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument("The Library View could not clear the filters", (doc) =>
+      withTags(withFacets(doc, []), []),
+    );
     this.#show(this.#found);
   }
 

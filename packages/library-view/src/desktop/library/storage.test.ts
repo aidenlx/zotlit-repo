@@ -7,6 +7,8 @@ import {
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { answerOf, makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
@@ -146,6 +148,37 @@ it("reports a failed write and accepts the next change", async () => {
     storage.change((doc) => withSearch(doc, "the next change")),
   ).resolves.toBeUndefined();
   expect(storage.document().search).toBe("the next change");
+});
+
+it("logs a failed save with its message, error and category, and keeps the change", async () => {
+  const { registry, saveData, storage } = await openLibrary();
+  const logs = captureLogRecords();
+  cleanup.defer(logs.release);
+  const runner = makeViewRunner(registry);
+  cleanup.defer(() => runner[Symbol.asyncDispose]());
+  const failure = new Error("disk full");
+  saveData.mockRejectedValueOnce(failure);
+  await answerOf(
+    runner.run(
+      storage.keep("The Library View could not keep the facets", (doc) =>
+        withSearch(doc, "kept in the view"),
+      ),
+    ),
+    undefined,
+  );
+  expect(storage.document().search).toBe("kept in the view");
+  expect(
+    logs.records.filter(
+      (record) =>
+        record.rawMessage === "The Library View could not keep the facets",
+    ),
+  ).toEqual([
+    expect.objectContaining({
+      level: "warning",
+      category: ["zotlit", "obsidian", "library-view"],
+      properties: expect.objectContaining({ error: expect.anything() }),
+    }),
+  ]);
 });
 
 it("writes the changes of one task to disk once, holding the last of them", async () => {
