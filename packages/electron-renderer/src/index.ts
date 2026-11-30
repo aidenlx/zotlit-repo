@@ -12,6 +12,14 @@ import {
 
 export const testElectron = process.env.ZOTLIT_TEST_ELECTRON_PATH;
 
+export function electronEnvironment(
+  parent: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const env = { ...parent };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
+
 export async function runInElectron(options: {
   entry: string;
   name: string;
@@ -91,7 +99,7 @@ app.whenReady().then(async () => {
   );
   const { stdout } = await promisify(execFile)(testElectron!, [script], {
     timeout: options.timeoutMs ?? 30_000,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "" },
+    env: electronEnvironment(process.env),
   });
   const line = stdout
     .split("\n")
