@@ -1,6 +1,6 @@
 # The comment is an editable field on a card selected alone and in the Mark Popup
 
-Supersedes [ADR 0060](0060-card-text-is-edited-only-through-explicit-controls.md).
+Supersedes ADR 0060.
 
 On a card selected alone, and in the Mark Popup, the comment is an editable field: a click puts the caret where it lands, and an empty comment shows "Add a comment…" as the field's placeholder. A click on a card that is not selected alone only selects it, so a long list stays safe to read. The editor saves as the user types and ends on Escape, on a click elsewhere in the view, or on a change of Card Selection; it has no Done button. The Quoted Text is edited through "Edit quoted text": a pencil at the end of the quote's first line, which shows while the pointer is over the quote or the keyboard is in the card, and the same item in the card's menus. A click on the quote itself only reads, selects, and copies. This is the split Zotero's own reader makes, which is the habit ZotLit's researchers already have; the pencil is the one Obsidian shows over a rendered block it can edit.
 

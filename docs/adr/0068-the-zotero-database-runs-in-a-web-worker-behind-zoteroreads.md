@@ -4,9 +4,9 @@ status: amended by ADR-0069, ADR-0072, and ADR-0073
 
 # The Zotero database runs in a Web Worker behind ZoteroReads
 
-> **Amended by [ADR 0069](0069-the-item-search-index-runs-in-the-zoteroreads-worker.md).** The item search index runs in the worker behind one `SearchItems` operation; `IndexItems` and `IndexSignature` leave the contract.
+> **Amended by [ADR 0124](0124-item-search-runs-in-the-zoteroreads-worker-through-search-items.md).** The item search index runs in the worker behind one `SearchItems` operation; `IndexItems` and `IndexSignature` leave the contract.
 
-> **Amended by [ADR 0072](0072-the-citation-index-reads-in-a-dedicated-worker.md).** The Citation Index bulk read uses a dedicated worker and worker-local Snapshot; interactive ZoteroReads retains source change detection and file watching.
+> **Amended by [ADR 0125](0125-citation-index-maps-stay-in-the-worker-and-publish-requested-answers.md) and [ADR 0073](0073-the-citation-index-reads-in-the-zoteroreads-worker.md).** The Citation Index reads in the shared ZoteroReads worker and publishes requested answers to the renderer.
 
 > **Amended by [ADR 0073](0073-the-citation-index-reads-in-the-zoteroreads-worker.md).** The Citation Index reads in the ZoteroReads worker again.
 

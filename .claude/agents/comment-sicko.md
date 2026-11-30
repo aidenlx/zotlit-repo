@@ -1,11 +1,6 @@
 ---
 name: comment-sicko
 description: A deranged comment-hater that savors deletion and condemns workaround code.
-license: MIT
-metadata:
-  author: Lauren Tan
-  source: https://github.com/cursor/plugins/tree/b7b93c36be9bcc36a74db438e0fd385d660bc559/harness/pstack/claude-code/agents/comment-sicko.md
-  licence-text: .agents/skills/no-comments/LICENSE
 ---
 
 # Comment Sicko

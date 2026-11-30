@@ -2,7 +2,7 @@
 
 Every menu and popover ZotLit shows is Obsidian's own `Menu` or popover, built imperatively from presentation data and shown from the gesture that opened it. This holds inside a Preact tree as much as in vanilla DOM: the Annotation View's toolbar, its Attachment picker, and an Annotation card's colour and tag menus each call an action that builds a `Menu`, the same way the card's overflow menu and the pane menu already did.
 
-[ADR 0042](0042-the-surfaces-inside-the-pdf-reader-are-vanilla-dom-on-obsidians-popover.md) reached the same conclusion for the three surfaces inside Obsidian's PDF reader. This ADR carries it to every remaining surface, so no headless menu or popover library is used anywhere.
+[ADR 0085](0085-pdf-annotation-marks-and-creation-toolbar-are-vanilla-dom.md) reached the same conclusion for the three surfaces inside Obsidian's PDF reader. This ADR carries it to every remaining surface, so no headless menu or popover library is used anywhere.
 
 One kind of content stands outside that rule: a menu that filters as the user types. `Menu.addItem` takes a label and a callback, so a `Menu` holds no text input and no tickable row. Obsidian's own Bases properties menu is the proof — it builds its own element, its own dismissal and its own keyboard engine, and reaches for `Menu` nowhere. A menu of that kind is hand-built on Obsidian's own popover: `PinnedPopover` (`components/pinned-popover.tsx`) holds a `HoverPopover` open as the Mark Popup does, and Obsidian's `Scope` holds the keys. This is the line ADR 0042 already drew inside the PDF reader, drawn again for content `Menu` cannot express. The Chooser, the Query View's toolbar popovers and its Results menu stand on it.
 

@@ -57,8 +57,8 @@ and agents alike:
 The gate is `pnpm verify`. `pnpm land` runs `pnpm verify --local` on the tree
 it pushes, and the record pull request of the land runs `pnpm verify --pr` in
 CI before `main` moves
-([ADR 0076](docs/adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md),
-[ADR 0084](docs/adr/0084-changes-land-on-next-through-a-serial-queue.md),
+([ADR 0126](docs/adr/0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md),
+[ADR 0128](docs/adr/0128-changes-land-on-main-through-a-serial-land-queue.md),
 [ADR 0102](docs/adr/0102-each-land-opens-a-record-pull-request.md)).
 
 Use `pnpm e2e` for functional checks. Read timing measurements in the run evidence or the GitHub artifact. For a performance change or a timing regression, use the optional `pnpm e2e:performance` command on the reference MacBook. [Reference machine and run conditions](docs/adr/0116-e2e-timing-limits-use-a-reference-machine.md#reference-baseline)
@@ -72,7 +72,7 @@ on the beta line, any other version (`2.3.0`) on the stable line. The code of
 a release is its tag. A land pushes its task branch to `aidenlx/zotlit-repo` as
 the head of its record pull request, and deletes it once the PR shows as
 merged. See
-[ADR 0097](docs/adr/0097-main-is-the-one-trunk.md) and
+[ADR 0131](docs/adr/0131-main-is-the-one-long-lived-branch.md) and
 [ADR 0102](docs/adr/0102-each-land-opens-a-record-pull-request.md).
 
 ### Landing a change

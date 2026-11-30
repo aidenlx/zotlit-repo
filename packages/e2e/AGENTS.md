@@ -53,7 +53,7 @@ For a lesson walkthrough, capture, recording, or recut, use the [docs-walk guide
 
 ## Host measurements
 
-Docs walks, query measurements, and startup measurements use the host desktop under an Exclusive Hold. Enable Obsidian’s CLI on the host. Use `pnpm desktop-slot status` to diagnose admission. Exit 75 means blocked at admission. A manual session yields with exit 76. See [ADR 0077](../../docs/adr/0077-desktop-admission-is-an-exclusive-slot-plus-a-memory-gate.md) for the Paint Check, Memory Gate, and leases.
+Docs walks, query measurements, and startup measurements use the host desktop under an Exclusive Hold. Enable Obsidian’s CLI on the host. Use `pnpm desktop-slot status` to diagnose admission. Exit 75 means blocked at admission. A manual session yields with exit 76. See [ADR 0127](../../docs/adr/0127-host-desktop-admission-combines-fifo-queue-memory-gate-leases-and-paint-check.md) for the Paint Check, Memory Gate, and leases.
 
 - **Query planner.** Run `pnpm --filter @zotlit/e2e measure:query` before release and after planner changes. Keep the vault window visible. Read the invocation in [query-measure.ts](src/query-measure.ts) and its report under `.scratch/query-measure/`.
 - **UI comparison.** `pnpm ui-diff <base-ref-or-worktree>` captures the plugin UI scenes of two builds in separate Obsidian instances and prints their difference. Scenes live in [ui-diff/scenes.ts](src/ui-diff/scenes.ts); `pnpm ui-diff --help` has the steps and output.

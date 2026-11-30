@@ -4,7 +4,7 @@ status: accepted
 
 # The Citation Index reads in the ZoteroReads worker
 
-Supersedes the dedicated-worker part of [ADR 0072](0072-the-citation-index-reads-in-a-dedicated-worker.md) and amends [ADR 0068](0068-the-zotero-database-runs-in-a-web-worker-behind-zoteroreads.md). The Citation Index shares the ZoteroReads worker with the Item Index from [ADR 0069](0069-the-item-search-index-runs-in-the-zoteroreads-worker.md).
+Supersedes the dedicated-worker part of ADR 0072 (see [ADR 0125](0125-citation-index-maps-stay-in-the-worker-and-publish-requested-answers.md)) and amends [ADR 0068](0068-the-zotero-database-runs-in-a-web-worker-behind-zoteroreads.md). The Citation Index shares the ZoteroReads worker with the Item Index from [ADR 0124](0124-item-search-runs-in-the-zoteroreads-worker-through-search-items.md).
 
 ADR 0072's renderer publication decision remains: complete citation maps stay in the worker, the renderer holds requested answers, views own query-core observations, and Document Citation Text retains its captured answer while its document is open in a workspace leaf.
 

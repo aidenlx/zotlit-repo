@@ -2,7 +2,7 @@
 
 Each Annotation View instance holds its own Card Selection: none, one, or several Annotation Cards, in every Follow Mode. A card click changes the view first. The reader the Follow Mode follows is kept in step with it: an Obsidian PDF view both ways, the Zotero Reader into the view only. This reverses the model of [#1146](https://github.com/aidenlx/zotlit/issues/1146) and [#1148](https://github.com/aidenlx/zotlit/issues/1148), where the reader owned the selection and the view mirrored it.
 
-Under the mirror, a card could be selected only while an Obsidian PDF view was bound. Pinned, the Zotero Reader, and a Literature Note tab selected nothing, so no card-level control could depend on selection. Explicit edit controls ([ADR 0060](0060-card-text-is-edited-only-through-explicit-controls.md)) and group verbs both need a selection that exists without a reader.
+Under the mirror, a card could be selected only while an Obsidian PDF view was bound. Pinned, the Zotero Reader, and a Literature Note tab selected nothing, so no card-level control could depend on selection. Explicit edit controls (ADR 0060) and group verbs both need a selection that exists without a reader.
 
 ## Considered Options
 
@@ -25,7 +25,7 @@ Accepted 2026-09-25, revised 2026-09-26 by [#1241](https://github.com/aidenlx/zo
 
 ## Amendment: a blur saves the card comment editor and keeps it open
 
-Accepted 2026-09-25. A blur saves the card's comment editor and keeps it open, as Ctrl/Cmd+Enter does; Escape or a view gesture that changes the Card Selection saves and closes it, and a reader selection change waits until then. The card's tag editor follows the same rule: a blur ends the tag editing session with its one write and keeps the editor open for the next session, as the amendment to [ADR 0063](0063-annotation-tags-save-once-per-editing-session-and-merge-by-name.md) decides.
+Accepted 2026-09-25. A blur saves the card's comment editor and keeps it open, as Ctrl/Cmd+Enter does; Escape or a view gesture that changes the Card Selection saves and closes it, and a reader selection change waits until then. The card's tag editor follows the same rule: a blur ends the tag editing session with its one write and keeps the editor open for the next session, as the amendment to [ADR 0089](0089-annotation-tags-save-once-per-session-merge-by-name-and-draw-pending-proposals.md) decides.
 
 ## Amendment: the card list is a grid of rows
 

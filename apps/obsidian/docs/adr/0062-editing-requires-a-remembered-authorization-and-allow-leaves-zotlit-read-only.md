@@ -4,7 +4,7 @@ Zotero's write dialog offers Allow, Always Allow, and Deny. Allow issues a key t
 
 A single-use key pays for one write request. Supporting it took its own capability state, a manual-save rule for comment drafts, and special cases in the card controls and the creation toolbar. It cannot serve a group action, which sends one request per Annotation and fails from the second. Zotero always shows Allow and gives the client no way to hide it, so ZotLit cannot prevent the choice; it refuses the key and says what to choose instead.
 
-Accepted on 2026-09-25 with [#1243](https://github.com/aidenlx/zotlit/issues/1243), before release, so no stored state needed migration. It amends [ADR 0038](0038-write-authorization-starts-only-from-a-user-gesture.md), [ADR 0048](0048-annotation-drafts-and-pending-writes-stay-in-memory.md), and [ADR 0059](0059-annotation-history-is-per-attachment-checked-by-field-value-and-restores-under-a-new-key.md).
+Accepted on 2026-09-25 with [#1243](https://github.com/aidenlx/zotlit/issues/1243), before release, so no stored state needed migration. It amends [ADR 0038](0038-write-authorization-starts-only-from-a-user-gesture.md), [ADR 0087](0087-annotation-drafts-and-pending-writes-stay-in-memory-per-field.md), and [ADR 0059](0059-annotation-history-is-per-attachment-checked-by-field-value-and-restores-under-a-new-key.md).
 
 ## Considered Options
 

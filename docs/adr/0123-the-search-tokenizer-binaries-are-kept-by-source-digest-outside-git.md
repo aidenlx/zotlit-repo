@@ -4,7 +4,7 @@ status: accepted
 
 # The Search Tokenizer binaries are kept by source digest outside git, and CI moves them
 
-Supersedes in part [ADR 0101](0101-managed-binaries-ship-in-the-resource-pack.md) (the pins of the Search Tokenizer and SQLite engine entries in the pack's manifest).
+Supersedes in part ADR 0101 (see [ADR 0132](0132-managed-binaries-ship-in-the-resource-pack-verified-by-accepted-hashes.md)).
 
 ## Context
 

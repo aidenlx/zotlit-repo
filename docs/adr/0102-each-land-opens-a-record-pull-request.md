@@ -4,7 +4,7 @@ status: accepted
 
 # Each land opens a record pull request
 
-Supersedes in part [ADR 0097](0097-main-is-the-one-trunk.md) (no other branch is pushed to `aidenlx/zotlit-repo`) and [ADR 0096](0096-releases-land-without-pull-requests-and-publish-across-two-repositories.md) (the source repository has no pull requests). Decided in spec [#122](https://github.com/aidenlx/zotlit-repo/issues/122) (Q3), built in [#123](https://github.com/aidenlx/zotlit-repo/issues/123).
+Supersedes in part ADR 0097 (see [ADR 0131](0131-main-is-the-one-long-lived-branch.md)) and ADR 0096 (see [ADR 0130](0130-releases-publish-across-two-repositories-gated-by-source-tags.md)). Decided in spec [#122](https://github.com/aidenlx/zotlit-repo/issues/122) (Q3), built in [#123](https://github.com/aidenlx/zotlit-repo/issues/123).
 
 ## Context
 

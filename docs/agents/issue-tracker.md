@@ -7,11 +7,11 @@ Issues, specifications, and tickets for this repo live in GitHub Issues at `aide
 - **Create an issue**: `gh issue create --title "..." --body "..."`.
 - **Create a sub-issue**: add `--parent <parent-number>` to `gh issue create`, or link an existing issue with `gh issue edit <parent-number> --add-sub-issue <child-number>`.
 - **Create a blocking edge**: add `--blocked-by <blocker-numbers>` to `gh issue create`, or link an existing issue with `gh issue edit <blocked-number> --add-blocked-by <blocker-number>`.
-- **Read an issue**: `gh issue view <number> --comments`.
-- **List issues**: `gh issue list --state open` with suitable label and state filters.
+- **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
+- **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with suitable `--label` and `--state` filters.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`.
 - **Apply or remove labels**: `gh issue edit <number> --add-label "..."` or `--remove-label "..."`.
-- **Close an issue**: `gh issue close <number> --reason completed --comment "..."`.
+- **Close an issue**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number> --reason completed`. On an already-closed issue, `gh issue close --comment` drops the comment and exits 0.
 
 Run commands inside this clone so `gh` infers the repository from the `origin` remote. When `gh` asks which repository to use, choose `aidenlx/zotlit-repo` with `gh repo set-default aidenlx/zotlit-repo`.
 
@@ -32,15 +32,14 @@ A connection is `{ nodes: [{ id, number, state, title, url }], totalCount }`. Re
 - **List the children of one issue**: `gh issue view <parent> --json subIssues --template '{{range .subIssues.nodes}}{{.number}}	{{.state}}	{{.title}}{{"\n"}}{{end}}'`.
 - **Search for children across the repo**: `gh issue list --search "parent-issue:aidenlx/zotlit-repo#<parent>"`. This qualifier needs the full `OWNER/REPO#NUMBER` form, and it combines with other qualifiers such as `state:open` and `no:assignee`.
 
-To select the frontier — each open child with no assignee and no open blocker:
+To select the frontier — each open sub-issue with no assignee and no open blocker, in sub-issue map order:
 
 ```sh
-gh issue list --search "parent-issue:aidenlx/zotlit-repo#<parent> state:open no:assignee" \
-  --json number,title,blockedBy \
-  --jq '.[] | select([.blockedBy.nodes[] | select(.state == "OPEN")] | length == 0) | "\(.number)\t\(.title)"'
+gh api --paginate repos/aidenlx/zotlit-repo/issues/<parent>/sub_issues \
+  --jq '.[] | select(.state == "open" and (.assignees | length) == 0 and .issue_dependencies_summary.blocked_by == 0) | "#\(.number) \(.title)"'
 ```
 
-`--jq` overrides `--template` when both are present.
+To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/issues/<n> --jq .issue_dependencies_summary.blocked_by` (0 means startable). `--jq` overrides `--template` when both are present.
 
 ## Specs and tickets
 
@@ -65,7 +64,7 @@ Create a GitHub issue.
 
 ## When a skill says "fetch the relevant ticket"
 
-Run `gh issue view <number> --comments`.
+Read it as in **Read an issue** above (`gh issue view <number> --json number,title,body,labels,comments`).
 
 ## Wayfinding operations
 

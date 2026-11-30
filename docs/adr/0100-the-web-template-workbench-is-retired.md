@@ -4,7 +4,7 @@ status: accepted
 
 # The web Template Workbench is retired
 
-Supersedes [ADR 0033](0033-web-workbench-is-public-and-standalone.md), [ADR 0042](0042-a-workbench-connection-starts-in-obsidian.md) and [ADR 0046](0046-customize-is-a-chooser-between-the-web-workbench-and-the-profile-editor.md). Amends [ADR 0032](0032-web-workbench-edits-one-source-document.md).
+Supersedes ADR 0033, ADR 0042 and ADR 0046. Amends [ADR 0032](0032-web-workbench-edits-one-source-document.md).
 
 ## Context
 
@@ -17,7 +17,7 @@ One Workbench UI had two hosts: the web Template Workbench at `/workbench` on th
 - render paths for a dependency bundle and a Resolved CSL Style that only the Local Bridge supplied;
 - a message contract (`WorkbenchMessages`) that two message runtimes compile.
 
-The flag was off in every release ([ADR 0046](0046-customize-is-a-chooser-between-the-web-workbench-and-the-profile-editor.md)), so no reader used the web page through Obsidian. The Template Workbench View covers the workflow: it opens every Template Document kind, runs Eta and JavaScript fields, saves to the vault, and shows the Preview and the Fields Panel beside the editor.
+The flag was off in every release (ADR 0046), so no reader used the web page through Obsidian. The Template Workbench View covers the workflow: it opens every Template Document kind, runs Eta and JavaScript fields, saves to the vault, and shows the Preview and the Fields Panel beside the editor.
 
 ## Decision
 

@@ -1,6 +1,6 @@
 # The Mark Popup is one Preact root on Obsidian's popover
 
-Supersedes the Mark Popup parts of [ADR 0042](0042-the-surfaces-inside-the-pdf-reader-are-vanilla-dom-on-obsidians-popover.md), including its amendment "the Mark Popup's tag section is a Preact island", and the Mark Popup part of the rejected option "A Preact root with signals or a store hook" in [ADR 0056](0056-reader-surface-state-is-one-vanilla-store-per-pdf-view.md). The Annotation Marks and the Creation Toolbar stay vanilla DOM, as those ADRs decide.
+Supersedes the Mark Popup parts of ADR 0042 (see [ADR 0085](0085-pdf-annotation-marks-and-creation-toolbar-are-vanilla-dom.md)) and ADR 0056 (see [ADR 0088](0088-reader-surface-state-lives-in-one-effect-atom-model-per-pdf-view.md)). The Annotation Marks and the Creation Toolbar stay vanilla DOM, as those ADRs decide.
 
 Decided on 2026-09-26. The Mark Popup had grown from a row of verbs into the row, the rendered comment, the comment sheet, the held-draft and Write Conflict panels, and the tag section, and the Annotation Card draws the same parts as a Preact tree. The vanilla popup emptied its row on every refresh and rebuilt most of its column, so the node under the pointer, the focused verb, and the colour verb a menu hangs from were replaced mid-gesture. It kept its own workarounds against that: a rendered-comment frame moved between rebuilt columns, a tag root moved the same way, and a hand-written split between a refresh and a rebuild.
 

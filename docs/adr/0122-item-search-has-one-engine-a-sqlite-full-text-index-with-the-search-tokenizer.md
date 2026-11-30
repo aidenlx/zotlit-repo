@@ -4,7 +4,7 @@ status: accepted
 
 # Item search has one engine: a SQLite full-text index with the Search Tokenizer on every host
 
-Supersedes in part [ADR 0069](0069-the-item-search-index-runs-in-the-zoteroreads-worker.md) (the MiniSearch index, its ranking and the Chinese Segmenter) and [ADR 0101](0101-managed-binaries-ship-in-the-resource-pack.md) (the Chinese Segmenter as a Pack Entry).
+Supersedes in part ADR 0069 (see [ADR 0124](0124-item-search-runs-in-the-zoteroreads-worker-through-search-items.md)) and ADR 0101 (see [ADR 0132](0132-managed-binaries-ship-in-the-resource-pack-verified-by-accepted-hashes.md)).
 
 The ZoteroReads worker answers `SearchItems` from a SQLite full-text index for every library source: the Web Library Replica holds its index in the replica database, and the Zotero database file has a search index of its own for each vault on the device. The Search Tokenizer splits the words for indexing and for queries. On desktop it is the SQLite extension of the Resource Pack; on Mobile it is a part of the SQLite engine. The same tokenizer gives the same words, the same results and the same highlighted title parts on each host and for each source, Chinese, Japanese and Korean text included.
 

@@ -49,8 +49,8 @@ the rebased result, and `.github/workflows/record-pr.yml` runs
 ([ADR 0102](adr/0102-each-land-opens-a-record-pull-request.md)). The land
 pushes to `main`, the one long-lived branch, only when that check passes, and
 the Lefthook pre-push hook lets only `pnpm land` push `main`
-([ADR 0076](adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md),
-[ADR 0097](adr/0097-main-is-the-one-trunk.md)). `pnpm release` lands the
+([ADR 0126](adr/0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md),
+[ADR 0131](adr/0131-main-is-the-one-long-lived-branch.md)). `pnpm release` lands the
 version commit with the release gate.
 
 `.github/workflows/release.yml` runs on every push to `main`, and on manual
@@ -120,7 +120,7 @@ the commands a real run executes.
 ## Docs deployment
 
 Two workflows deploy the two sites
-([ADR 0097](adr/0097-main-is-the-one-trunk.md)):
+([ADR 0131](adr/0131-main-is-the-one-long-lived-branch.md)):
 
 | Site        | Wrangler environment | Workflow           | Deploys                                                                        |
 | ----------- | -------------------- | ------------------ | ------------------------------------------------------------------------------ |
