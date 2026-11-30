@@ -10,6 +10,7 @@ node <repo>/.agents/skills/codex/codex-agent.mjs --cwd <worktree> --out <repo>/.
 
 - **Launch:** run it in the background: `run_in_background` in Bash, or a short `.timeout(3000)` on the `$` call in the REPL. `--help` prints the options.
 - **Notifications:** arm `Monitor` on `tail -n +1 -F <out>/progress.log`. A monitor ends at its deadline (one hour at most). To re-arm it, count the lines of `progress.log` (N) and tail from the next one: `tail -n +<N+1> -F`. The runner keeps working while no monitor reads the file.
+- **Filter:** to pass only some lines to the monitor, end the pipe with one `rg --line-buffered '<pattern>'` (add `-o` and a trailing `.{0,500}` to shorten a line). Each stage after `tail` must flush per line: `cut`, `sed` and `awk` block-buffer on a pipe, and the monitor then stays silent past the end of the turn.
 - **Lines to wait for** (each starts with the time):
   - `thread <id> model <m> sandbox <…>`: the thread runs.
   - `turn <n> started`, then `turn <n> <status>: idle, waiting for inbox.txt` at its end. The status is `completed`, `interrupted` or `failed`.
