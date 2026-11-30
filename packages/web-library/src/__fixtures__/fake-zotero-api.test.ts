@@ -15,6 +15,7 @@ const GROUP = publicGroup.group as unknown as WebApiGroup;
 const ITEMS = publicGroup.items as unknown as WebApiItem[];
 const COLLECTIONS = publicGroup.collections as unknown as WebApiCollection[];
 const BASE = "https://api.zotero.org";
+const DATASERVER = "zotero/dataserver@f1df956a7abf48fd6447ad3814a5249b8376afe7";
 
 function openApi() {
   const api = new FakeZoteroApi({ userID: 1000001, username: "group-member" });
@@ -45,8 +46,8 @@ function shape(object: { key: string; version: number; data: unknown; meta?: unk
   };
 }
 
-describe("the fake Zotero Web API", () => {
-  it("serves the real records of the public group in their Web API shape", async () => {
+describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
+  it("serves real public-group records in their Web API shape (controllers/ItemsController.php, controllers/CollectionsController.php, controllers/GroupsController.php; Fixture uses stable key order instead of dateModified)", async () => {
     const { get } = openApi();
     const items = await get(`/groups/${GROUP.id}/items?includeTrashed=1`);
     expect(items.response.headers.get("Last-Modified-Version")).toBe("12");
@@ -60,19 +61,25 @@ describe("the fake Zotero Web API", () => {
     expect(group.body).toEqual(GROUP);
   });
 
-  it("answers versions, since, items/top and the deletion log", async () => {
+  it("answers versions, since, items/top and the deletion log (tests/remote/tests/3/version.test.js, controllers/DeletedController.php, model/Items.inc.php)", async () => {
     const { get, group } = openApi();
     expect((await get(`/groups/${GROUP.id}/items?format=versions&includeTrashed=1`)).body).toEqual({
       KC6WFG78: 12,
       QK48VF5T: 9,
     });
     expect((await get(`/groups/${GROUP.id}/items/top?format=versions`)).body).toEqual({ KC6WFG78: 12 });
+    expect((await get(`/groups/${GROUP.id}/items/top?format=versions&itemKey=QK48VF5T`)).body).toEqual({ KC6WFG78: 12 });
     group.deleteItem("QK48VF5T");
     group.trashItem("KC6WFG78");
     expect((await get(`/groups/${GROUP.id}/items?format=versions&since=12`)).body).toEqual({});
     expect(
       (await get(`/groups/${GROUP.id}/items?format=versions&since=12&includeTrashed=1`)).body,
     ).toEqual({ KC6WFG78: 14 });
+    const trash = await get(`/groups/${GROUP.id}/items/trash`);
+    expect((trash.body as WebApiItem[]).map(({ key, version }) => ({ key, version }))).toEqual([{ key: "KC6WFG78", version: 14 }]);
+    expect(trash.response.headers.get("Last-Modified-Version")).toBe("14");
+    expect((await get(`/groups/${GROUP.id}/items?format=versions&includeTrashed=true`)).body).toEqual({ KC6WFG78: 14 });
+    expect((await get(`/groups/${GROUP.id}/items/trash?format=versions&since=14`)).body).toEqual({});
     const deleted = await get(`/groups/${GROUP.id}/deleted?since=12`);
     expect(deleted.body).toEqual({
       collections: [],
@@ -84,9 +91,11 @@ describe("the fake Zotero Web API", () => {
     expect(deleted.response.headers.get("Last-Modified-Version")).toBe("14");
     expect((await get(`/groups/${GROUP.id}/deleted`)).response.status).toBe(400);
     expect((await get(`/groups/${GROUP.id}/deleted?since=0`)).body).toMatchObject({ items: ["QK48VF5T"] });
+    expect((await get(`/groups/${GROUP.id}/deleted?since=13`)).body).toMatchObject({ items: [] });
+    expect((await get(`/groups/${GROUP.id}/deleted?since=invalid`)).response.status).toBe(400);
   });
 
-  it("lists a collection in the trash with deleted: true among the other collections without includeTrashed, as the dataserver's collection search does", async () => {
+  it("includes deleted collections without includeTrashed (model/Collections.inc.php)", async () => {
     const { get, group } = openApi();
     const [collection] = COLLECTIONS;
     group.putCollection({ ...collection!.data, deleted: true });
@@ -96,20 +105,25 @@ describe("the fake Zotero Web API", () => {
     expect(versions.body).toEqual({ [collection!.key]: 13 });
   });
 
-  it("answers 304 to If-Modified-Since-Version on an unchanged library", async () => {
+  it("answers 304 to If-Modified-Since-Version on unchanged lists (controllers/ApiController.php, tests/remote/tests/3/version.test.js)", async () => {
     const { get } = openApi();
     const unchanged = await get(`/groups/${GROUP.id}/settings?since=12`, {
       "If-Modified-Since-Version": "12",
     });
     expect(unchanged.response.status).toBe(304);
-    expect(unchanged.response.headers.get("Last-Modified-Version")).toBe("12");
+    expect(unchanged.response.headers.get("Last-Modified-Version")).toBeNull();
+    expect(unchanged.body).toBeNull();
+    for (const target of ["items", "items/top", "items/trash", "collections", "searches"]) {
+      expect((await get(`/groups/${GROUP.id}/${target}`, { "If-Modified-Since-Version": "13" })).response.status).toBe(304);
+    }
+    expect((await get(`/groups/${GROUP.id}/deleted?since=12`, { "If-Modified-Since-Version": "12" })).response.status).toBe(200);
     const changed = await get(`/groups/${GROUP.id}/settings?since=11`, {
       "If-Modified-Since-Version": "11",
     });
     expect(changed.response.status).toBe(200);
   });
 
-  it("pages with the default limit of 25 and a Link header, and refuses more than 50 keys", async () => {
+  it("pages with limit and Link (model/API.inc.php, tests/remote/tests/3/params.test.js); Fixture accepts synthetic keys and refuses over 50 keys instead of the server's 100-result cap to enforce the sync batch size", async () => {
     const { get, api } = openApi();
     for (let index = 0; index < 60; index++) {
       api.user.putItem({ key: `PAGE${String(index).padStart(4, "0")}`, itemType: "book" });
@@ -145,7 +159,7 @@ describe("the fake Zotero Web API", () => {
     expect(empty.response.headers.get("Total-Results")).toBe("60");
     const keys = Array.from({ length: 30 }, (_, index) => `PAGE${String(index).padStart(4, "0")}`);
     const capped = await get(`/users/1000001/items?itemKey=${keys.join(",")}`);
-    expect((capped.body as unknown[]).length).toBe(25);
+    expect((capped.body as unknown[]).length).toBe(30);
     expect(capped.response.headers.get("Total-Results")).toBe("30");
     const limited = await get(`/users/1000001/items?itemKey=${keys.join(",")}&limit=30`);
     expect((limited.body as unknown[]).length).toBe(30);
@@ -153,8 +167,8 @@ describe("the fake Zotero Web API", () => {
     expect((await get(`/users/1000001/items?itemKey=${tooMany.join(",")}`)).response.status).toBe(400);
   });
 
-  it("refuses a wrong key, a library outside the key and a write", async () => {
-    const { api, get } = openApi();
+  it("refuses an invalid or revoked key and private library outside the grant; Fixture refuses writes by design (controllers/KeysController.php, tests/remote/tests/3/keys.test.js, model/Permissions.inc.php)", async () => {
+    const { api, get, key } = openApi();
     const wrong = await api.handle(
       new Request(`${BASE}/keys/current`, {
         headers: { "Zotero-API-Version": "3", "Zotero-API-Key": newApiKey() },
@@ -163,15 +177,22 @@ describe("the fake Zotero Web API", () => {
     expect(wrong.status).toBe(403);
     expect(api.requests.at(-1)).toMatchObject({ key: "invalid", status: 403 });
     const current = await get("/keys/current");
-    expect(current.body).toMatchObject({ userID: 1000001, username: "group-member" });
+    expect(current.body).toEqual({ key, userID: 1000001, username: "group-member", displayName: "", access: { user: { library: true }, groups: { all: { library: true, write: false } } } });
+    const absent = await api.handle(new Request(`${BASE}/keys/current`, { headers: { "Zotero-API-Version": "3" } }));
+    expect(absent.status).toBe(403);
+    const privateGroup = { ...GROUP, id: GROUP.id + 1, data: { ...GROUP.data, id: GROUP.id + 1, type: "Private", libraryReading: "members" } };
+    api.addGroup(privateGroup);
     const reader = newApiKey();
     api.addKey(reader, { user: { library: true }, groups: {} });
     const outside = await api.handle(
-      new Request(`${BASE}/groups/${GROUP.id}/items`, {
+      new Request(`${BASE}/groups/${privateGroup.id}/items`, {
         headers: { "Zotero-API-Version": "3", "Zotero-API-Key": reader },
       }),
     );
     expect(outside.status).toBe(403);
+    expect((await get(`/groups/${privateGroup.id}`, { "Zotero-API-Key": reader })).response.status).toBe(404);
+    expect((await get(`/groups/${GROUP.id}/items`, { "Zotero-API-Key": reader })).response.status).toBe(200);
+
     const write = await api.handle(
       new Request(`${BASE}/users/1000001/items`, {
         method: "POST",
@@ -180,9 +201,11 @@ describe("the fake Zotero Web API", () => {
       }),
     );
     expect(write.status).toBe(405);
+    api.revokeKey(reader);
+    expect((await get("/keys/current", { "Zotero-API-Key": reader })).response.status).toBe(403);
   });
 
-  it("hides the notes of the personal library from a key without note access, as the server's item search does, and shows group notes with library access", async () => {
+  it("filters personal notes by key grant and allows group notes (tests/remote/tests/3/permissions.test.js)", async () => {
     const { api, key, get } = openApi();
     api.user.putItem({ key: "BOOK0001", itemType: "book", title: "A book" });
     api.user.putItem({ key: "NOTE0001", itemType: "note", note: "<p>A note</p>", parentItem: "BOOK0001" });
@@ -203,12 +226,88 @@ describe("the fake Zotero Web API", () => {
     expect(await listed()).toMatchObject({ versions: ["BOOK0001", "NOTE0001"], keyed: ["BOOK0001", "NOTE0001"] });
   });
 
-  it("lists the groups of the user as versions with a Total-Results header", async () => {
-    const { get } = openApi();
+  it("lists accessible group metadata as versions with Total-Results (controllers/GroupsController.php, model/Groups.inc.php, tests/remote/tests/3/permissions.test.js)", async () => {
+    const { api, get, key } = openApi();
+    const id = GROUP.id + 1;
+    api.addGroup({ ...GROUP, id, data: { ...GROUP.data, id, type: "Private", libraryReading: "members" } });
+    api.addKey(key, { user: { library: true }, groups: {} });
     const groups = await get("/users/1000001/groups?format=versions");
     expect(groups.body).toEqual({ [String(GROUP.id)]: GROUP.version });
     expect(groups.response.headers.get("Total-Results")).toBe("1");
     expect(groups.response.headers.get("Last-Modified-Version")).toBeNull();
+    api.addKey(key, { user: { library: false }, groups: { [String(id)]: { library: true } } });
+    const granted = await get("/users/1000001/groups?format=versions");
+    expect(granted.body).toEqual({ [GROUP.id]: GROUP.version, [id]: GROUP.version });
+    expect(granted.response.headers.get("Total-Results")).toBe("2");
+    expect((await get(`/groups/${id}/items`)).response.status).toBe(200);
+    expect((await get("/users/1000001/items")).response.status).toBe(403);
+    const group = await get(`/groups/${id}`);
+    expect(group.response.headers.get("Last-Modified-Version")).toBe(String(GROUP.version));
+    api.addKey(key, { groups: { all: { library: true } } });
+    expect((await get("/users/1000001/groups?format=versions")).body).toEqual(granted.body);
+    const page = await get("/users/1000001/groups?limit=1");
+    expect(page.body).toEqual([GROUP]);
+    expect(page.response.headers.get("Total-Results")).toBe("2");
+    expect(page.response.headers.get("Link")).toContain('rel="next"');
+    const anonymous = await api.handle(new Request(`${BASE}/users/1000001/groups?format=versions`, { headers: { "Zotero-API-Version": "3" } }));
+    expect(anonymous.status).toBe(200);
+    expect(await anonymous.json()).toEqual(groups.body);
+  });
+
+  it("filters collection keys and enforces the same Fixture 50-key sync batch limit as for items, rather than the server's 100-result cap (model/API.inc.php, model/Collections.inc.php)", async () => {
+    const { api, get } = openApi();
+    const keys = Array.from({ length: 51 }, (_, index) => `COLL${String(index).padStart(4, "0")}`);
+    for (const key of keys) api.user.putCollection({ key, name: key, parentCollection: false, relations: {} });
+    const selected = await get(`/users/1000001/collections?collectionKey=${keys.slice(0, 50).join(",")}`);
+    expect((selected.body as WebApiCollection[]).length).toBe(50);
+    expect(selected.response.headers.get("Total-Results")).toBe("50");
+    expect((await get(`/users/1000001/collections?collectionKey=${keys.join(",")}`)).response.status).toBe(400);
+  });
+
+  it("pages explicit version limits and reports filtered totals (model/API.inc.php, tests/remote/tests/3/params.test.js)", async () => {
+    const { get, api } = openApi();
+    for (const key of ["TESTAAA1", "TESTAAA2", "TESTAAA3"]) api.user.putItem({ key, itemType: "book" });
+    const first = await get("/users/1000001/items?format=versions&limit=1&start=1");
+    expect(first.body).toEqual({ TESTAAA2: 2 });
+    expect(first.response.headers.get("Total-Results")).toBe("3");
+    expect(first.response.headers.get("Link")).toContain('start=2>; rel="next"');
+    expect((await get("/users/1000001/items?format=versions")).body).toEqual({ TESTAAA1: 1, TESTAAA2: 2, TESTAAA3: 3 });
+  });
+
+  it("filters settings by since and reports empty saved searches because their contents are outside the Fixture surface (controllers/SettingsController.php, controllers/SearchesController.php, tests/remote/tests/3/settings.test.js)", async () => {
+    const { get, api } = openApi();
+    api.user.putSetting("tagColors", []);
+    api.user.putSetting("lastRead_TESTAAA1", 123);
+    const settings = await get("/users/1000001/settings?since=1");
+    expect(settings.body).toEqual({ lastRead_TESTAAA1: { value: 123, version: 2 } });
+    expect(settings.response.headers.get("Last-Modified-Version")).toBe("2");
+    api.user.deleteSetting("tagColors");
+    expect((await get("/users/1000001/deleted?since=2")).body).toMatchObject({ settings: ["tagColors"] });
+    for (const [query, body] of [["?format=versions", {}], ["", []]] as const) {
+      const searches = await get(`/users/1000001/searches${query}`);
+      expect(searches.body).toEqual(body);
+      expect(searches.response.headers.get("Total-Results")).toBe("0");
+      expect(searches.response.headers.get("Last-Modified-Version")).toBe("3");
+      expect(searches.response.headers.get("Link")).toContain('rel="alternate"');
+    }
+  });
+
+  it("answers the anonymous HEAD schema probe with configurable version headers; the Fixture omits mapping content (include/config/routes.inc.php, controllers/MappingsController.php, controllers/ApiController.php)", async () => {
+    const { api } = openApi();
+    api.schemaVersion = 99;
+    const response = await api.handle(new Request(`${BASE}/itemTypes`, { method: "HEAD" }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Zotero-API-Version")).toBe("3");
+    expect(response.headers.get("Zotero-Schema-Version")).toBe("99");
+    expect(await response.text()).toBe("");
+  });
+
+  it("rejects start beyond 50000 outside the Zotero web library (controllers/ApiController.php, tests/remote/tests/3/limits.test.js)", async () => {
+    const { get } = openApi();
+    expect((await get("/users/1000001/items/top?start=50000")).response.status).toBe(200);
+    expect((await get("/users/1000001/items/top?start=50001&since=1")).response.status).toBe(400);
+    expect((await get("/users/1000001/collections?start=50001")).response.status).toBe(400);
+    expect((await get("/users/1000001/items/top?start=50001", { Origin: "https://www.zotero.org" })).response.status).toBe(200);
   });
 
   it.each([
