@@ -94,6 +94,20 @@ export function commitRange({
   return `Commits since the last passing night: [${lastPass.slice(0, 12)}...${commit.slice(0, 12)}](${server}/${repository}/compare/${lastPass}...${commit}).`;
 }
 
+export function failureLine({
+  name,
+  system,
+  commit,
+}: {
+  name: string;
+  system: string | undefined;
+  commit: string;
+}): string {
+  return system
+    ? `The ${name} failed on ${system}, on \`main\` at ${commit}.`
+    : `The ${name} failed on \`main\` at ${commit}.`;
+}
+
 export function failedE2eCases(results: string): E2eCase[] {
   const { testResults } = JSON.parse(results) as Pick<
     JsonTestResults,

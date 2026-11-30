@@ -9,6 +9,7 @@ import {
   commitRange,
   E2E_ISSUE_TITLE,
   failedE2eCases,
+  failureLine,
   MAX_CASE_ISSUES,
   readFailedE2eCases,
   reportE2eFailure,
@@ -395,5 +396,21 @@ describe("commitRange", () => {
     expect(commitRange({ ...where, commit: tip, lastPass: undefined })).toBe(
       "No earlier night passed on `main`, so this report names no commit range.",
     );
+  });
+});
+
+describe("failureLine", () => {
+  const commit = "b".repeat(40);
+
+  it("names the system of the runner that failed", () => {
+    expect(
+      failureLine({ name: "Nightly Test Run", system: "Windows", commit }),
+    ).toBe(`The Nightly Test Run failed on Windows, on \`main\` at ${commit}.`);
+  });
+
+  it("names only the commit outside GitHub Actions", () => {
+    expect(
+      failureLine({ name: "Nightly Test Run", system: undefined, commit }),
+    ).toBe(`The Nightly Test Run failed on \`main\` at ${commit}.`);
   });
 });

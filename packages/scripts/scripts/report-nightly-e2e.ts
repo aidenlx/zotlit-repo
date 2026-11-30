@@ -8,6 +8,7 @@ import { githubE2eIssues, lastPassingCommit } from "#e2e-issues";
 import {
   commitRange,
   E2E_RUN_ISSUE,
+  failureLine,
   MEMORY_GATE_ISSUE,
   readFailedE2eCases,
   reportE2eFailure,
@@ -78,6 +79,7 @@ const {
   GITHUB_SERVER_URL: server,
   GITHUB_RUN_ID: run,
   RUNNER_TEMP: temp,
+  RUNNER_OS: system,
 } = process.env;
 if (!repository || !commit || !server || !run || !temp) {
   throw new Error(`Report the ${nightly.name} from GitHub Actions.`);
@@ -100,7 +102,7 @@ try {
   const urls = await reportE2eFailure(issues, repository, {
     runIssue: nightly.issue,
     introduction: [
-      `The ${nightly.name} failed on \`main\` at ${commit}.`,
+      failureLine({ name: nightly.name, system, commit }),
       "",
       range,
       "",

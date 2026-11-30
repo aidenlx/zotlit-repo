@@ -85,11 +85,14 @@ describe("decideSource", () => {
     expect(decide(`${CACHE}/library/A.png`, "storage").approved).toBe(false);
   });
 
-  it("blocks a case-differing path on a case-sensitive filesystem", () => {
-    expect(decide("/ZOTERO/storage/IMG/paper.pdf", "storage").approved).toBe(
-      false,
-    );
-  });
+  it.skipIf(process.platform === "win32")(
+    "blocks a case-differing path on a case-sensitive filesystem",
+    () => {
+      expect(decide("/ZOTERO/storage/IMG/paper.pdf", "storage").approved).toBe(
+        false,
+      );
+    },
+  );
 
   it("approves a case-differing path on a case-insensitive filesystem", () => {
     expect(

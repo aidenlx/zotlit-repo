@@ -251,7 +251,7 @@ async function ciSteps(): Promise<void> {
       },
     });
     const run =
-      electron.ZOTLIT_TEST_ELECTRON_PATH && ci
+      electron.ZOTLIT_TEST_ELECTRON_PATH && ci && process.platform === "linux"
         ? [
             "xvfb-run",
             "--auto-servernum",

@@ -678,7 +678,7 @@ describe("AttachmentImport approved folders", () => {
       }),
   );
 
-  it.effect.skipIf(process.getuid?.() === 0)(
+  it.effect.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "drops a root it may not read, and logs why",
     () =>
       Effect.gen(function* () {
