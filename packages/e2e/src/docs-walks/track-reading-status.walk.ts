@@ -518,7 +518,12 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             options,
             titleText: title.textContent,
             titleShown: titles.every((cell) => within(text(cell))),
-            columnShown: within(column.getBoundingClientRect()),
+            columnShown: [
+              column,
+              ...el.querySelectorAll(
+                `[data-query-vault-cell][data-query-vault-name="${property}"]`,
+              ),
+            ].every((cell) => !cell.textContent?.trim() || within(text(cell))),
           };
         },
         {

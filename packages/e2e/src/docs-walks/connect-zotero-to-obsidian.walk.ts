@@ -415,7 +415,13 @@ describe.skipIf(!reachable)(
         expect(installed.tabs).not.toContain("about");
         expect(installed.tab).toBe(m.library_view_name());
         expect(installed.badge).toBe(m.welcome_badge());
-        expect(installed.states).toEqual(["done", "todo", "done", "todo"]);
+        expect(installed.states).toEqual([
+          "done",
+          "todo",
+          "done",
+          "todo",
+          "done",
+        ]);
         expect(installed.dataDir).toBe(READER_DATA_DIR);
         await obRun(
           walk.vaultId,
