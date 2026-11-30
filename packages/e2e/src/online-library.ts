@@ -1,8 +1,5 @@
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,6 +10,7 @@ import type {
   FakeItemInput,
   FakeRequest,
 } from "@zotlit/web-library/fake-zotero-api";
+import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 
@@ -135,48 +133,11 @@ export async function startOnlineLibraryApi(
   main.addKey(keys.main, READ_ALL);
   second.addKey(keys.second, READ_ALL);
   second.addKey(keys.secondNoAccess, {});
-  const apis = [main, second];
-  const pick = (incoming: IncomingMessage) => {
-    const presented =
-      incoming.headers["zotero-api-key"] ??
-      incoming.headers.authorization?.replace(/^Bearer /, "");
-    return (
-      apis.find(
-        (api) => typeof presented === "string" && api.keys.has(presented),
-      ) ?? main
-    );
-  };
-  let origin = "";
-  const relay = async (incoming: IncomingMessage, outgoing: ServerResponse) => {
-    const headers = new Headers();
-    for (const [name, value] of Object.entries(incoming.headers)) {
-      if (typeof value === "string") headers.set(name, value);
-      else if (Array.isArray(value)) headers.set(name, value.join(", "));
-    }
-    const response = await pick(incoming).handle(
-      new Request(new URL(incoming.url ?? "/", origin), {
-        method: incoming.method ?? "GET",
-        headers,
-      }),
-    );
-    const body = Buffer.from(await response.arrayBuffer());
-    outgoing.writeHead(response.status, Object.fromEntries(response.headers));
-    outgoing.end(body);
-  };
-  const server = createServer((incoming, outgoing) => {
-    relay(incoming, outgoing).catch((error: unknown) => {
-      outgoing.writeHead(500, { "Content-Type": "text/plain" });
-      outgoing.end(Error.isError(error) ? error.message : String(error));
-    });
+  const server = await startFakeZoteroServer(main, {
+    additionalApis: [second],
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  for (const api of apis) api.baseUrl = origin;
   return {
-    url: origin,
+    url: server.url,
     main,
     second,
     keys,
@@ -185,11 +146,7 @@ export async function startOnlineLibraryApi(
       [...main.requests, ...second.requests].filter(
         ({ method }) => method !== "OPTIONS",
       ),
-    [Symbol.asyncDispose]: () =>
-      new Promise<void>((resolve, reject) => {
-        server.closeAllConnections();
-        server.close((error) => (error ? reject(error) : resolve()));
-      }),
+    [Symbol.asyncDispose]: () => server.close(),
   };
 }
 

@@ -305,6 +305,14 @@ function headerRecord(headers: Headers): Record<string, string> {
   return record;
 }
 
+export function presentedApiKey(headers: Headers): string | null {
+  return (
+    headers.get("Zotero-API-Key") ??
+    headers.get("Authorization")?.replace(/^Bearer /, "") ??
+    null
+  );
+}
+
 export class FakeZoteroApi {
   readonly userID: number;
   readonly username: string;
@@ -418,10 +426,7 @@ export class FakeZoteroApi {
 
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const presented =
-      request.headers.get("Zotero-API-Key") ??
-      request.headers.get("Authorization")?.replace(/^Bearer /, "") ??
-      null;
+    const presented = presentedApiKey(request.headers);
     const since = request.headers.get("If-Modified-Since-Version");
     const entry: FakeRequest = {
       method: request.method,

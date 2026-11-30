@@ -8,6 +8,7 @@ import type {
 } from "@zotlit/zotero-types/web-api";
 
 import { FakeZoteroApi } from "./fake-zotero-api.ts";
+import { startFakeZoteroServer } from "./fake-zotero-server.ts";
 import { newApiKey } from "./scenario.ts";
 
 const GROUP = publicGroup.group as unknown as WebApiGroup;
@@ -210,35 +211,88 @@ describe("the fake Zotero Web API", () => {
     expect(groups.response.headers.get("Last-Modified-Version")).toBeNull();
   });
 
-  it("sends the CORS headers of the real API to a request with an Origin, and answers the preflight without a key", async () => {
-    const { api, get } = openApi();
-    const origin = { Origin: "app://obsidian.md" };
-    for (const answer of [
-      await get("/users/1000001/items?limit=1", origin),
-      await get(`/groups/${GROUP.id}/settings`, { ...origin, "If-Modified-Since-Version": "12" }),
-      await get("/keys/current", { ...origin, "Zotero-API-Key": newApiKey() }),
-    ]) {
-      expect(answer.response.headers.get("Access-Control-Allow-Origin")).toBe("*");
-      expect(answer.response.headers.get("Access-Control-Expose-Headers")).toContain(
-        "Backoff, ETag, Last-Modified-Version, Link, Retry-After, Total-Results",
+  it.each([
+    "app://obsidian.md",
+    "capacitor://localhost",
+    "http://localhost",
+    "https://localhost",
+  ])("sends CORS headers to %s (dataserver controllers/ApiController.php at f1df956a7abf48fd6447ad3814a5249b8376afe7)", async (origin) => {
+    const { api, key } = openApi();
+    await using server = await startFakeZoteroServer(api);
+    const headers = { Origin: origin, "Zotero-API-Version": "3", "Zotero-API-Key": key };
+    const get = (path: string, extra: Record<string, string> = {}) =>
+      fetch(`${server.url}${path}`, { headers: { ...headers, ...extra } });
+    const answers = [
+      await get("/users/1000001/items?limit=1"),
+      await get(`/groups/${GROUP.id}/settings`, { "If-Modified-Since-Version": "12" }),
+      await get("/keys/current", { "Zotero-API-Key": newApiKey() }),
+    ];
+    expect(answers.map((answer) => answer.status)).toEqual([200, 304, 403]);
+    for (const answer of answers) {
+      expect(answer.headers.get("Access-Control-Allow-Origin")).toBe("*");
+      expect(answer.headers.get("Access-Control-Expose-Headers")).toBe(
+        "Backoff, ETag, Last-Modified-Version, Link, Retry-After, Total-Results, Zotero-API-Version",
       );
     }
-    expect((await get("/users/1000001/items?limit=1")).response.headers.get("Access-Control-Allow-Origin")).toBeNull();
-    const preflight = await api.handle(
-      new Request(`${BASE}/users/1000001/items?limit=1`, {
-        method: "OPTIONS",
-        headers: {
-          ...origin,
-          "Access-Control-Request-Method": "GET",
-          "Access-Control-Request-Headers":
-            "zotero-api-key,zotero-api-version,if-modified-since-version,zotero-schema-version",
-        },
-      }),
-    );
+    const preflight = await fetch(`${server.url}/users/1000001/items?limit=1`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: origin,
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers":
+          "zotero-api-key,zotero-api-version,if-modified-since-version,zotero-schema-version",
+      },
+    });
     expect(preflight.status).toBe(200);
+    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(preflight.headers.get("Access-Control-Allow-Headers")?.toLowerCase().split(", ")).toEqual(
       expect.arrayContaining(["zotero-api-key", "zotero-api-version", "if-modified-since-version", "zotero-schema-version"]),
     );
     expect(preflight.headers.get("Access-Control-Allow-Methods")).toContain("GET");
+  });
+
+  it("omits CORS headers from a request without an Origin", async () => {
+    const { api, key } = openApi();
+    await using server = await startFakeZoteroServer(api);
+    const response = await fetch(`${server.url}/keys/current`, {
+      headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  it("serves two accounts on one port with the key of each request", async () => {
+    const { api, key } = openApi();
+    const second = new FakeZoteroApi({ userID: 1000002, username: "second" });
+    const secondKey = newApiKey();
+    second.addKey(secondKey, { user: { library: true } });
+    second.user.putItem({ key: "BOOK0002", itemType: "book" });
+    second.user.putItem({ key: "BOOK0003", itemType: "book" });
+    await using server = await startFakeZoteroServer(api, { additionalApis: [second] });
+    const get = (path: string, credential: Record<string, string>) =>
+      fetch(`${server.url}${path}`, { headers: { "Zotero-API-Version": "3", ...credential } });
+    expect(await (await get("/keys/current", { "Zotero-API-Key": key })).json()).toMatchObject({ userID: 1000001 });
+    expect(await (await get("/keys/current", { Authorization: `Bearer ${secondKey}` })).json()).toMatchObject({ userID: 1000002 });
+    const items = await get("/users/1000002/items?limit=1", { "Zotero-API-Key": secondKey });
+    expect(await items.json()).toEqual([expect.objectContaining({ key: "BOOK0002" })]);
+    expect(items.headers.get("Link")).toContain(`<${server.url}/users/1000002/items?limit=1&start=1>; rel="next"`);
+    expect((await get("/users/1000001/items", { "Zotero-API-Key": secondKey })).status).toBe(404);
+    second.revokeKey(secondKey);
+    expect((await get("/keys/current", { "Zotero-API-Key": secondKey })).status).toBe(403);
+  });
+
+  it("reserves control paths before dispatching requests to the served API", async () => {
+    const { api, key } = openApi();
+    await using server = await startFakeZoteroServer(api);
+    const headers = { "Zotero-API-Version": "3", "Zotero-API-Key": key };
+    for (const path of ["/__fixture", "/__fixture/", "/__fixture/unknown?case=1"]) {
+      for (const method of ["GET", "OPTIONS", "POST"]) {
+        const response = await fetch(`${server.url}${path}`, { method, headers });
+        expect(response.status).toBe(404);
+      }
+    }
+    expect(api.requests).toEqual([]);
+    const response = await fetch(`${server.url}/keys/current`, { headers });
+    expect(response.status).toBe(200);
   });
 });

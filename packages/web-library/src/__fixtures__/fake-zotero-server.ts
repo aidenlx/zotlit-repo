@@ -3,6 +3,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import type { FakeZoteroApi } from "./fake-zotero-api.ts";
+import { presentedApiKey } from "./fake-zotero-api.ts";
+
+export const FIXTURE_CONTROL_PREFIX = "/__fixture";
 
 export interface FakeZoteroServer extends AsyncDisposable {
   readonly url: string;
@@ -12,20 +15,29 @@ export interface FakeZoteroServer extends AsyncDisposable {
 export interface FakeZoteroServerOptions {
   readonly host?: string;
   readonly port?: number;
+  readonly additionalApis?: readonly FakeZoteroApi[];
 }
 
 async function relay(
-  { api, origin }: { api: FakeZoteroApi; origin: string },
+  { apis, origin }: { apis: readonly [FakeZoteroApi, ...FakeZoteroApi[]]; origin: string },
   incoming: IncomingMessage,
   outgoing: ServerResponse,
 ): Promise<void> {
+  const url = new URL(incoming.url ?? "/", origin);
+  if (url.pathname === FIXTURE_CONTROL_PREFIX || url.pathname.startsWith(`${FIXTURE_CONTROL_PREFIX}/`)) {
+    outgoing.writeHead(404);
+    outgoing.end();
+    return;
+  }
   const headers = new Headers();
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (typeof value === "string") headers.set(name, value);
     else if (Array.isArray(value)) headers.set(name, value.join(", "));
   }
+  const presented = presentedApiKey(headers);
+  const api = apis.find((candidate) => presented !== null && candidate.keys.has(presented)) ?? apis[0];
   const response = await api.handle(
-    new Request(new URL(incoming.url ?? "/", origin), {
+    new Request(url, {
       method: incoming.method ?? "GET",
       headers,
     }),
@@ -37,11 +49,12 @@ async function relay(
 
 export async function startFakeZoteroServer(
   api: FakeZoteroApi,
-  { host = "127.0.0.1", port = 0 }: FakeZoteroServerOptions = {},
+  { host = "127.0.0.1", port = 0, additionalApis = [] }: FakeZoteroServerOptions = {},
 ): Promise<FakeZoteroServer> {
+  const apis = [api, ...additionalApis] as const;
   let origin = "";
   const server = createServer((incoming, outgoing) => {
-    relay({ api, origin }, incoming, outgoing).catch((error: unknown) => {
+    relay({ apis, origin }, incoming, outgoing).catch((error: unknown) => {
       outgoing.writeHead(500, { "Content-Type": "text/plain" });
       outgoing.end(Error.isError(error) ? error.message : String(error));
     });
@@ -52,7 +65,7 @@ export async function startFakeZoteroServer(
   });
   const address = server.address() as AddressInfo;
   origin = `http://${host}:${address.port}`;
-  api.baseUrl = origin;
+  for (const account of apis) account.baseUrl = origin;
   let closed: Promise<void> | undefined;
   const close = () =>
     (closed ??= new Promise<void>((resolve, reject) => {
