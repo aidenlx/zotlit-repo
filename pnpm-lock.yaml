@@ -1579,6 +1579,9 @@ importers:
       '@zotlit/reader-api':
         specifier: workspace:*
         version: link:../reader-api
+      '@zotlit/resource-pack':
+        specifier: workspace:*
+        version: link:../resource-pack
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts

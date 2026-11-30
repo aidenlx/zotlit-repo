@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
+import { PACK_INDEX_BYTES } from "@zotlit/resource-pack/format.ts";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 import type {
   FakeItemInput,
@@ -13,6 +14,8 @@ import type {
 import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
 
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import type { PackVariant } from "./pack-variant.ts";
+import { packVariantPatch } from "./pack-variant.ts";
 
 const POOL_DATA_OFFSET = 4096;
 
@@ -876,38 +879,30 @@ export async function shortenSyncInterval(
   );
 }
 
-export type PackVariant = "older" | "newer" | "damaged";
-
 export async function installPackVariant(
   vaultId: string,
   variant: PackVariant,
 ): Promise<void> {
+  const head = await obRun(
+    vaultId,
+    ({ page }, { bytes }) =>
+      new TextDecoder().decode(
+        new Uint8Array(page.scratch.zotlitE2EPackFile!, 0, bytes),
+      ),
+    { bytes: PACK_INDEX_BYTES },
+  );
   await obRun(
     vaultId,
-    async ({ app, page }, { variant }) => {
+    async ({ app, page }, { head, flip }) => {
       const dir = page.scratch.zotlitE2EPackManifest!.dir!;
       const file = new Uint8Array(page.scratch.zotlitE2EPackFile!.slice(0));
-      const head = new TextDecoder().decode(file.subarray(0, 8192));
-      const entry = /\{[^{}]*"sqlite-engine"[^{}]*\}/.exec(head)![0];
-      const version = /"upstreamVersion":"([^"]+)"/.exec(entry)![1]!;
-      const offset = Number(/"offset":(\d+)/.exec(entry)![1]);
-      const parts = /^(\d+)\.(\d+)\.(\d+)-(.+)$/.exec(version)!;
-      const patch = Number(parts[3]);
-      const changed =
-        variant === "damaged"
-          ? version
-          : `${parts[1]}.${parts[2]}.${variant === "older" ? patch - 1 : patch + 1}-${parts[4]}`;
-      if (changed.length !== version.length)
-        throw new Error(`cannot change ${version} in place`);
-      const at = head.indexOf(`"${version}"`) + 1;
-      file.set(new TextEncoder().encode(changed), at);
-      const byte = offset + 1000;
-      file[byte] = file[byte] === 0x41 ? 0x42 : 0x41;
+      file.set(new TextEncoder().encode(head), 0);
+      file[flip] = file[flip] === 0x41 ? 0x42 : 0x41;
       await app.vault.adapter.writeBinary(`${dir}/main.js`, file.buffer);
       await app.plugins.loadManifest(dir);
       app.plugins.didChange();
     },
-    { variant },
+    packVariantPatch(head, variant),
     { timeoutMs: 60_000 },
   );
 }

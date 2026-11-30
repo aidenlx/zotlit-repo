@@ -41,6 +41,7 @@
     "@zotlit/query-views": "workspace:*",
     "@zotlit/reader": "workspace:*",
     "@zotlit/reader-api": "workspace:*",
+    "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "@zotlit/template-workbench": "workspace:*",
     "@zotlit/web-library": "workspace:*",
