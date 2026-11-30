@@ -82,10 +82,7 @@ function layoutOf(path: string) {
 }
 
 function storedRecords(path: string): Record<string, unknown>[] {
-  using index = new DatabaseSync(
-    join(mkdtempSync(join(root, "parity-")), "search.sqlite"),
-    { allowExtension: true },
-  );
+  using index = new DatabaseSync(":memory:", { allowExtension: true });
   loadSearchTokenizer(index, LIBRARY!);
   index.prepare("attach database ? as zotero").run(`file:${path}?mode=ro`);
   const db = connectClient(index);
@@ -1550,10 +1547,14 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
     "gives the index of a fresh build for %s",
     ([, form, change]) =>
       Effect.gen(function* () {
-        using scenario = openScenarioDatabase((sqlite) => sqlite, {
-          storage: "temp-directory",
-          layout: form,
-        });
+        const scenario = yield* Effect.acquireDisposable(
+          Effect.sync(() =>
+            openScenarioDatabase((sqlite) => sqlite, {
+              storage: "temp-directory",
+              layout: form,
+            }),
+          ),
+        );
         scenario.sqlite.exec("pragma foreign_keys = on");
         const zotero: Zotero = {
           db: scenario.sqlite,
@@ -1668,9 +1669,13 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
     "marks the start and the end of each background build and update of the index, and none for a small change",
     () =>
       Effect.gen(function* () {
-        using scenario = openScenarioDatabase((sqlite) => sqlite, {
-          storage: "temp-directory",
-        });
+        const scenario = yield* Effect.acquireDisposable(
+          Effect.sync(() =>
+            openScenarioDatabase((sqlite) => sqlite, {
+              storage: "temp-directory",
+            }),
+          ),
+        );
         const zotero: Zotero = {
           db: scenario.sqlite,
           path: scenario.path,

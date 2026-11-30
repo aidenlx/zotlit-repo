@@ -9,6 +9,17 @@ export function loadSearchTokenizer(
 ): void {
   const load: (path: string, entryPoint: string) => void =
     sqlite.loadExtension.bind(sqlite);
-  load(library.slice(0, library.length - extname(library).length), ENTRY_POINT);
+  try {
+    load(
+      library.slice(0, library.length - extname(library).length),
+      ENTRY_POINT,
+    );
+  } catch (cause) {
+    const reason = Error.isError(cause) ? cause.message.trim() : String(cause);
+    throw new Error(
+      reason.includes(library) ? reason : `${library}: ${reason}`,
+      { cause },
+    );
+  }
   sqlite.enableLoadExtension(false);
 }
