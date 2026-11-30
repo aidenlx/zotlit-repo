@@ -24,4 +24,6 @@ The reader core runs outside Obsidian too, so its chrome uses the `zpr:` prefix,
 
 `src/generated/` comes from the scripts in `build/`: embedded assets, strings, pdf.js build data and CSS. Edit their inputs. `turbo.json` wires generation before tests and typechecks; use the root scoped commands so those dependencies run.
 
-The `*.test.ts` files include Node tests and hosts for the shared `*.browser-test.ts` cases. Read the host test before selecting a browser case: a browser-test file is not a standalone Vitest entry.
+The `*.test.ts` files include Node tests and hosts for the shared `*.browser-test.ts` cases. Read the host test before selecting a browser case: a browser-test file is not a standalone Vitest entry. Browser cases skip unless `ZOTLIT_TEST_ELECTRON_PATH` names an Electron binary ([electron-renderer guide](../electron-renderer/AGENTS.md)).
+
+To add a browser case, export `run()` from a `*.browser-test.ts` file that mounts a PDF with `mountFixture` (`test/reader.ts`). Then call `runInElectron` with `plugins: [binaryAssets]` and `alias: readerAlias` (`test/vite.ts`) from an `it.skipIf(!testElectron)` test in the host `*.test.ts`, as `src/core/menus/menus.test.ts` does.
