@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseArgs } from "node:util";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { desktopStateDir } from "@zotlit/config/memory-gate";
 
@@ -10,6 +11,8 @@ import {
   dockerCli,
   folderBytes,
   formatBytes,
+  IMAGE_KEEP_AFTER_USE_MS,
+  IMAGE_REPOSITORY,
   imageUses,
   listTempFolders,
   planImages,
@@ -19,34 +22,42 @@ import {
   readListing,
   removeDockerObject,
   removeFolder,
+  TEMP_FOLDER,
+  TEMP_FOLDER_MAX_AGE_MS,
   WORKTREE_PATH_LABEL,
+  WORKTREE_VOLUME_PREFIX,
   worktreeId,
 } from "./disk-gc.ts";
 
-const HELP = `Usage: pnpm e2e:gc [--dry-run]
-       node packages/e2e/src/e2e-gc.ts --worktree <path>
-
-Removes the disk space that e2e runs leave:
-- zotlit-e2e-worktree-* volumes whose labelled worktree no longer exists,
-- zotlit-e2e image tags other than the current one (pnpm e2e --image-tag) that no run used in the last 24 h (a tag without a use record counts from its creation),
-- zotlit-scenario-XXXXXX and zotlit-citation-surfaces-XXXXXX folders older than 24 h in the temp folder, which host tests leave when their process ends before its clean-up (the Scenario database of @zotlit/db-testing and the citation surface tests of @zotlit/obsidian).
+const hours = (ms: number) => `${ms / 3_600_000} h`;
+const values = await yargs(hideBin(process.argv))
+  .scriptName("pnpm e2e:gc")
+  .usage("$0 [--dry-run]\nnode packages/e2e/src/e2e-gc.ts --worktree <path>")
+  .version(false)
+  .option("dry-run", {
+    type: "boolean",
+    default: false,
+    description:
+      "Print what it would remove, why it keeps or removes each image tag, and the space it would free.",
+  })
+  .option("worktree", {
+    type: "string",
+    description:
+      "Remove only the volumes of the worktree at <path>. The pre-remove hook of wt runs this.",
+  })
+  .help()
+  .alias("help", "h")
+  .strict()
+  .epilogue(
+    `Removes the disk space that e2e runs leave:
+- ${WORKTREE_VOLUME_PREFIX}* volumes whose labelled worktree no longer exists,
+- ${IMAGE_REPOSITORY} image tags other than the current one (pnpm e2e --image-tag) that no run used in the last ${hours(IMAGE_KEEP_AFTER_USE_MS)} (a tag without a use record counts from its creation),
+- folders older than ${hours(TEMP_FOLDER_MAX_AGE_MS)} in the temp folder whose names match ${TEMP_FOLDER}, which host tests leave when their process ends before its clean-up (the Scenario database of @zotlit/db-testing and the citation surface tests of @zotlit/obsidian).
 A volume or image that a container (running or stopped) uses stays. A volume without a worktree label stays and is listed.
-The temp folder step runs first and needs no Docker. When Docker does not answer, the command skips the volume and image steps, prints a warning and exits 0.
+The temp folder step runs first and needs no Docker. When Docker does not answer, the command skips the volume and image steps, prints a warning and exits 0.`,
+  )
+  .parseAsync();
 
---dry-run         Print what it would remove, why it keeps or removes each image tag, and the space it would free.
---worktree <path> Remove only the volumes of the worktree at <path>. The pre-remove hook of wt runs this.`;
-
-const { values } = parseArgs({
-  options: {
-    "dry-run": { type: "boolean", default: false },
-    worktree: { type: "string" },
-    help: { type: "boolean", short: "h", default: false },
-  },
-});
-if (values.help) {
-  console.log(HELP);
-  process.exit(0);
-}
 const dryRun = values["dry-run"];
 const docker: Docker = dockerCli;
 function dockerAnswers(): boolean {

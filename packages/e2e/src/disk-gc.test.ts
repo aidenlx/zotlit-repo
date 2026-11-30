@@ -10,11 +10,15 @@ import {
   WORKTREE_PATH_LABEL,
   IMAGE_KEEP_AFTER_USE_MS,
   diskGateMessage,
+  ensureWorktreeVolume,
+  imageUses,
   listTempFolders,
   parseDockerSize,
   planImages,
   planTempFolders,
   planVolumes,
+  readImageUses,
+  recordImageUse,
   startOfRunGc,
   worktreeId,
   worktreeVolumeName,
@@ -293,5 +297,49 @@ describe("startOfRunGc", () => {
       }),
     ).toEqual(["zotlit-e2e:old"]);
     expect(forgotten).toEqual(["zotlit-e2e:old"]);
+  });
+});
+
+describe("image use records", () => {
+  it("records a tag, reads its time back and forgets it", () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "disk-gc-test-"));
+    onTestFinished(() => rmSync(stateDir, { recursive: true, force: true }));
+    expect(readImageUses(stateDir)).toEqual(new Map());
+    recordImageUse(stateDir, "zotlit-e2e:abc");
+    recordImageUse(stateDir, "zotlit-e2e:def");
+    const uses = imageUses(stateDir, 0);
+    expect([...uses.lastUsedMs.keys()].toSorted()).toEqual([
+      "zotlit-e2e:abc",
+      "zotlit-e2e:def",
+    ]);
+    expect(uses.lastUsedMs.get("zotlit-e2e:abc")).toBeTypeOf("number");
+    uses.forget("zotlit-e2e:abc");
+    expect([...readImageUses(stateDir).keys()]).toEqual(["zotlit-e2e:def"]);
+  });
+});
+
+describe("ensureWorktreeVolume", () => {
+  const name = volume(live);
+  const run = (existing: string) => {
+    const calls: string[][] = [];
+    ensureWorktreeVolume(
+      (args) => {
+        calls.push(args);
+        return args[1] === "ls" ? existing : "";
+      },
+      name,
+      live,
+    );
+    return calls.filter((args) => args[1] === "create");
+  };
+
+  it("creates the volume with the worktree label when it is absent", () => {
+    expect(run(`${name}-other`)).toEqual([
+      ["volume", "create", "--label", `${WORKTREE_PATH_LABEL}=${live}`, name],
+    ]);
+  });
+
+  it("keeps an existing volume", () => {
+    expect(run(`${volume(gone)}\n${name}`)).toEqual([]);
   });
 });

@@ -22,9 +22,8 @@ export const MIN_FREE_BYTES = 15e9;
 export const TEMP_FOLDER_MAX_AGE_MS = 24 * 3_600_000;
 export const IMAGE_KEEP_AFTER_USE_MS = 24 * 3_600_000;
 const IMAGE_USE_FOLDER = "e2e-image-use";
-const TEMP_FOLDER = regex(
-  "^zotlit-(?:scenario|citation-surfaces)-[A-Za-z0-9]{6}$",
-);
+export const TEMP_FOLDER =
+  /^zotlit-(?:scenario|citation-surfaces)-[A-Za-z0-9]{6}$/;
 
 export interface DockerListing {
   volumes: { name: string; labels: Record<string, string> }[];

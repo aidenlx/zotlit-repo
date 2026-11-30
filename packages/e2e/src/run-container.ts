@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { chownSync, existsSync, mkdirSync, statSync } from "node:fs";
-import { constants, hostname } from "node:os";
+import { constants } from "node:os";
 import { resolve } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
@@ -29,6 +28,7 @@ import {
   imageUses,
   passDiskGate,
   startOfRunGc,
+  worktreeId,
   worktreeVolumeName,
 } from "./disk-gc.ts";
 import { HOLD_ENV, HOLD_FILE } from "./hold-mode.ts";
@@ -143,9 +143,7 @@ passDiskGate("pnpm e2e", workspaceRoot);
 
 await admitMemoryRun();
 
-const worktree = createHash("sha256")
-  .update(JSON.stringify([hostname(), workspaceRoot]))
-  .digest("hex");
+const worktree = worktreeId(workspaceRoot);
 const liveRuns = removeStaleRuns(worktree);
 ensureImage(image);
 const files = worktreeFiles(workspaceRoot);
