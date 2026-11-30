@@ -1334,7 +1334,12 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         console.log(
           `pool slots in use at the peak of the rebuild in ${language}: ${peak.size} of ${pool.capacity} ${JSON.stringify(peak.files)}`,
         );
-        expect(peak.files).toEqual([REPLICA_FILE, REPLICA_JOURNAL]);
+        for (const files of [peak.files, pool.files]) {
+          expect(files.filter((name) => name.startsWith("/"))).toEqual([
+            REPLICA_FILE,
+            REPLICA_JOURNAL,
+          ]);
+        }
         expect(pool.bytes[REPLICA_JOURNAL]).toBe(0);
         expect(peak.size).toBeLessThan(pool.capacity);
       };

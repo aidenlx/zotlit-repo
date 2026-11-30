@@ -598,18 +598,21 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           vaultId,
           async ({ zotlit }, { keys }) => {
             const services = zotlit.services;
-            const items = await services.bridge.runPromise(
-              services.zoteroReads.reads.ItemsByIndexedKeys({
-                indexedKeys: keys,
-              }),
-            );
+            const keysPerRead = 100;
             const counts: Record<string, number> = {};
-            for (const item of items.values()) {
-              const { title } = item.fields as { title?: string };
-              const revision =
-                /revision (\d+)$/.exec(title ?? "")?.[1] ?? "none";
-              const state = `${revision} ${item.dateModified.toString()}`;
-              counts[state] = (counts[state] ?? 0) + 1;
+            for (let offset = 0; offset < keys.length; offset += keysPerRead) {
+              const items = await services.bridge.runPromise(
+                services.zoteroReads.reads.ItemsByIndexedKeys({
+                  indexedKeys: keys.slice(offset, offset + keysPerRead),
+                }),
+              );
+              for (const item of items.values()) {
+                const { title } = item.fields as { title?: string };
+                const revision =
+                  /revision (\d+)$/.exec(title ?? "")?.[1] ?? "none";
+                const state = `${revision} ${item.dateModified.toString()}`;
+                counts[state] = (counts[state] ?? 0) + 1;
+              }
             }
             return counts;
           },
@@ -655,6 +658,9 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         await openProfilesSettings(vaultId, "settings_page_zotero");
         await upToDateShown("the restarted online library to be ready", 600);
         const before = await revisions();
+        expect(
+          Object.values(before).reduce((total, count) => total + count, 0),
+        ).toBe(CHANGED_ITEMS);
         expect(fromFixture(before)).toEqual([]);
         expect(
           Object.keys(before).some((state) => state.startsWith("3 ")),
