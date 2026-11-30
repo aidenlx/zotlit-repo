@@ -16,9 +16,17 @@ export const MOBILE_FIXTURE_ACCOUNT = {
   username: "fixture-reader",
 } as const;
 export const MOBILE_FIXTURE_KEY = "f17e00000000000000000001";
+export const MOBILE_FIXTURE_SECOND_ACCOUNT = {
+  userID: 7_700_002,
+  username: "fixture-other-reader",
+} as const;
+export const MOBILE_FIXTURE_SECOND_KEY = "f17e00000000000000000002";
 
 export async function loadMobileFixture(
   layout: FixtureLayout,
+  account:
+    | typeof MOBILE_FIXTURE_ACCOUNT
+    | typeof MOBILE_FIXTURE_SECOND_ACCOUNT = MOBILE_FIXTURE_ACCOUNT,
 ): Promise<FakeZoteroApi> {
   const exists = await stat(layout.databasePath).then(
     () => true,
@@ -29,15 +37,20 @@ export async function loadMobileFixture(
   );
   if (!exists) await buildFixture(layout);
   const sqlite = new DatabaseSync(layout.databasePath, { readOnly: true });
-  const api = new FakeZoteroApi(MOBILE_FIXTURE_ACCOUNT);
+  const api = new FakeZoteroApi(account);
+  const primary = account.userID === MOBILE_FIXTURE_ACCOUNT.userID;
   try {
-    api.loadLibraries(exportWebApiLibraries(sqlite, MOBILE_FIXTURE_ACCOUNT));
+    api.loadLibraries(
+      exportWebApiLibraries(sqlite, account).filter(
+        ({ group }) => primary || !group,
+      ),
+    );
   } finally {
     sqlite.close();
   }
-  api.addKey(MOBILE_FIXTURE_KEY, {
+  api.addKey(primary ? MOBILE_FIXTURE_KEY : MOBILE_FIXTURE_SECOND_KEY, {
     user: { library: true, notes: true, files: true, write: false },
-    groups: { all: { library: true, write: false } },
+    ...(primary && { groups: { all: { library: true, write: false } } }),
   });
   return api;
 }
@@ -132,11 +145,13 @@ export async function serveMobileFixture(
       "No LAN address found; pass --advertise with the host's Wi-Fi address",
     );
   const api = await loadMobileFixture(layout);
+  const other = await loadMobileFixture(layout, MOBILE_FIXTURE_SECOND_ACCOUNT);
   const server = await startFakeZoteroServer(api, {
     host,
     port,
     advertisedHost,
     advertisedOrigin,
+    additionalApis: [other],
   });
   try {
     await prepareMobileVault(layout, bundles, server.url);

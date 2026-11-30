@@ -721,3 +721,120 @@ it("changes the selected group or account only and reports invalid changes witho
     await get(`/groups/${group.id}/collections?format=versions&since=13`, key),
   ).toEqual({ version: "13", body: {} });
 });
+
+describe("on-demand Fixture pauses and keys against zotero/dataserver@c555d809f17af55d5079884f8280a58510503851 and the Web API Source retry rules", () => {
+  it("adds Backoff to the next answer even on failure (controllers/ApiController.php)", async () => {
+    const { api, key } = openApi();
+    await using server = await startFakeZoteroServer(api);
+    const control = (operation: object) => fetch(`${server.url}/__fixture/api-control`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(operation),
+    });
+    expect((await control({ operation: "backoff", seconds: 12 })).status).toBe(200);
+    const get = (usedKey: string) => fetch(`${server.url}/keys/current`, {
+      headers: { "Zotero-API-Version": "3", "Zotero-API-Key": usedKey, Origin: "app://obsidian.md" },
+    });
+    const rejected = await get("invalid");
+    expect(rejected.status).toBe(403);
+    expect(rejected.headers.get("Backoff")).toBe("12");
+    expect(rejected.headers.get("Access-Control-Expose-Headers")).toContain("Backoff");
+    const accepted = await get(key);
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.get("Backoff")).toBeNull();
+    expect((await control({ operation: "backoff", seconds: 8 })).status).toBe(200);
+    expect((await control({ operation: "rate-limit", key, seconds: 7 })).status).toBe(200);
+    const limited = await get(key);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Backoff")).toBe("8");
+    expect(limited.headers.get("Retry-After")).toBe("7");
+  });
+
+  it("refuses the next request of one key with 429 and the next request of either account with 503 (controllers/ApiController.php; Web API Source retry rules)", async () => {
+    const { api, key } = openApi();
+    const other = new FakeZoteroApi({ userID: 1000002, username: "other-reader" });
+    const otherKey = newApiKey();
+    other.addKey(otherKey, { user: { library: true } });
+    await using server = await startFakeZoteroServer(api, { additionalApis: [other] });
+    const control = (operation: object) => fetch(`${server.url}/__fixture/api-control`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(operation),
+    });
+    const get = (usedKey: string) => fetch(`${server.url}/keys/current`, {
+      headers: { "Zotero-API-Version": "3", "Zotero-API-Key": usedKey, Origin: "app://obsidian.md" },
+    });
+    expect((await control({ operation: "rate-limit", key, seconds: 7 })).status).toBe(200);
+    expect((await get(otherKey)).status).toBe(200);
+    const limited = await get(key);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("7");
+    expect(limited.headers.get("Access-Control-Expose-Headers")).toContain("Retry-After");
+    expect((await get(key)).status).toBe(200);
+    expect((await control({ operation: "unavailable", seconds: 9 })).status).toBe(200);
+    expect((await fetch(`${server.url}/keys/current`, { method: "OPTIONS" })).status).toBe(200);
+    const unavailable = await get(otherKey);
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("Retry-After")).toBe("9");
+    expect((await get(key)).status).toBe(200);
+    expect((await get(otherKey)).status).toBe(200);
+  });
+
+  it("holds multiple answers until release without holding the controls or preflight", async () => {
+    const { api, key } = openApi();
+    await using server = await startFakeZoteroServer(api);
+    const control = (operation: string) => fetch(`${server.url}/__fixture/api-control`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operation }),
+    });
+    expect((await control("hold")).status).toBe(200);
+    const get = () => fetch(`${server.url}/keys/current`, {
+      headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
+    });
+    const first = get();
+    const second = get();
+    try {
+      await api.until((current) => current.requests.length === 2);
+      expect(api.requests.map(({ status }) => status)).toEqual([null, null]);
+      expect((await fetch(`${server.url}/keys/current`, { method: "OPTIONS" })).status).toBe(200);
+    } finally {
+      expect((await control("release")).status).toBe(200);
+    }
+    expect((await first).status).toBe(200);
+    expect((await second).status).toBe(200);
+    expect((await get()).status).toBe(200);
+  });
+
+  it("rejects an invalid control without changing the active keys or next answer", async () => {
+    const { api, key } = openApi();
+    await using server = await startFakeZoteroServer(api);
+    const control = (operation: object) => fetch(`${server.url}/__fixture/api-control`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(operation),
+    });
+    expect((await control({ operation: "backoff", seconds: -1 })).status).toBe(400);
+    expect((await control({ operation: "rate-limit", seconds: 30, key: "unknown" })).status).toBe(400);
+    expect((await control({ operation: "add-key", key, userID: api.userID })).status).toBe(400);
+    expect((await control({ operation: "add-key", key: "other-key", userID: -1 })).status).toBe(400);
+    const response = await fetch(`${server.url}/keys/current`, {
+      headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Backoff")).toBeNull();
+    expect((await response.json()).key).toBe(key);
+  });
+
+  it("revokes a key and adds a key for another account (controllers/KeysController.php, tests/remote/tests/3/keys.test.js)", async () => {
+    const { api, key } = openApi();
+    const other = new FakeZoteroApi({ userID: 1000002, username: "other-reader" });
+    const otherKey = newApiKey();
+    await using server = await startFakeZoteroServer(api, { additionalApis: [other] });
+    const control = (operation: object) => fetch(`${server.url}/__fixture/api-control`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(operation),
+    });
+    const get = (usedKey: string) => fetch(`${server.url}/keys/current`, {
+      headers: { "Zotero-API-Version": "3", "Zotero-API-Key": usedKey },
+    });
+    expect((await control({ operation: "revoke-key", key })).status).toBe(200);
+    expect((await get(key)).status).toBe(403);
+    expect((await control({ operation: "add-key", key: otherKey, userID: other.userID })).status).toBe(200);
+    const accepted = await get(otherKey);
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({ userID: other.userID, username: other.username });
+    expect((await get(key)).status).toBe(403);
+  });
+});

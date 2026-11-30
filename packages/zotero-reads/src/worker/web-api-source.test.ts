@@ -37,7 +37,15 @@ import type {
   SqliteWasmDatabase,
 } from "@zotlit/drizzle-sqlite-wasm";
 import { browserScheduler } from "@zotlit/plugin-kernel/browser-scheduler.ts";
+import {
+  crossOriginFetch,
+  FakeZoteroApi,
+} from "@zotlit/web-library/fake-zotero-api";
 import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api/scenario";
+import {
+  requestApiControl,
+  startFakeZoteroServer,
+} from "@zotlit/web-library/fake-zotero-api/server";
 
 import { Connection } from "./connection.ts";
 import type { QueryJobRunner } from "./handlers.ts";
@@ -2831,6 +2839,78 @@ describe("the readers' caches over the Web API source", () => {
 });
 
 describe("the request pause of the Web API source", () => {
+  it.effect(
+    "reports the wait from running Fixture controls, then rejects a revoked key and asks for consent to another account",
+    () =>
+      Effect.gen(function* () {
+        const api = seeded();
+        const other = new FakeZoteroApi({
+          userID: 99,
+          username: "other-reader",
+        });
+        const otherKey = "otherfixtureaccount0099";
+        other.addKey(otherKey, READ_ALL_ACCESS);
+        const server = yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            startFakeZoteroServer(api.api, { additionalApis: [other] }),
+          ),
+          (running) => Effect.promise(() => running.close()),
+        );
+        const { sync, connection, eventually } = yield* source(
+          { ...api, fetch: crossOriginFetch(fetch) },
+          {
+            initial: webApiConfig(api.key, { baseUrl: server.url }),
+          },
+        );
+        yield* connection.refresh;
+        for (const operation of [
+          "backoff",
+          "rate-limit",
+          "unavailable",
+        ] as const) {
+          yield* Effect.promise(() =>
+            requestApiControl(server.url, {
+              operation,
+              key: api.key,
+              seconds: 30,
+            }),
+          );
+          const refreshing = yield* Effect.forkChild(connection.refresh, {
+            startImmediately: true,
+          });
+          const waiting = yield* eventually(
+            sync.status,
+            (status) => status.rateWaitUntil !== undefined,
+          );
+          const clock = yield* Clock.currentTimeMillis;
+          expect(waiting.rateWaitUntil?.epochMilliseconds).toBe(clock + 30_000);
+          yield* TestClock.adjust("30 seconds");
+          yield* Fiber.join(refreshing);
+          expect((yield* sync.status).rateWaitUntil).toBeUndefined();
+        }
+        yield* Effect.promise(() =>
+          requestApiControl(server.url, {
+            operation: "revoke-key",
+            key: api.key,
+          }),
+        );
+        yield* Effect.ignore(connection.refresh);
+        expect((yield* sync.status).problem?._tag).toBe("key-invalid");
+        expect(yield* read(connection, (client) => titleOf(client))).toBe(
+          "Main Study",
+        );
+        yield* connection.configure(
+          webApiConfig(otherKey, { baseUrl: server.url }),
+        );
+        yield* Effect.ignore(connection.refresh);
+        expect((yield* sync.status).problem).toMatchObject({
+          _tag: "account-changed",
+          consentedUserID: 42,
+          keyUserID: 99,
+        });
+      }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "keeps the Backoff deadline of the last answer of a sync for the first request of the next sync",
     () =>

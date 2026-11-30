@@ -1,3 +1,4 @@
+import { API_CONTROL_PATH } from "./api-controls.ts";
 import { LIBRARY_CHANGE_PATH, LIBRARY_STATE_PATH } from "./library-changes.ts";
 
 export function libraryControlPage(): string {
@@ -46,6 +47,28 @@ button { margin: .25rem; padding: .5rem; }
   </fieldset>
 </form>
 <p id="status" role="status"></p>
+<h2>Web API pauses and keys</h2>
+<form id="api-control" novalidate>
+  <p>Backoff, 429 and 503 apply to the next matching answer. Hold applies to all API requests until release. The control page stays available.</p>
+  <label>Seconds <input name="seconds" type="number" min="1" step="1" value="30"></label>
+  <fieldset><legend>Pauses</legend>
+    <button name="operation" value="backoff">Backoff (next answer)</button>
+    <button name="operation" value="rate-limit">429 (selected key)</button>
+    <button name="operation" value="unavailable">503 (any key)</button>
+    <button name="operation" value="hold">Hold answers</button>
+    <button name="operation" value="release">Release answers</button>
+  </fieldset>
+  <fieldset><legend>API keys</legend>
+    <label>Account <select name="account"></select></label>
+    <label>API key <input name="key" list="api-keys"></label>
+    <datalist id="api-keys"></datalist>
+    <p>To switch accounts on the phone, select the other account here and copy its key into a new Obsidian secret. To restore a revoked key, enter the key and select Add key.</p>
+    <button name="operation" value="revoke-key">Revoke key</button>
+    <button name="operation" value="add-key">Add key</button>
+    <button name="operation" value="state">Refresh API state</button>
+  </fieldset>
+</form>
+<p id="api-status" role="status"></p>
 <script>
 const form = document.getElementById('change');
 const select = form.elements.library;
@@ -92,6 +115,46 @@ form.addEventListener('submit', async (event) => {
   }
 });
 refresh().catch((error) => { status.textContent = error.message; });
+const apiForm = document.getElementById('api-control');
+const apiAccount = apiForm.elements.account;
+const apiKey = apiForm.elements.key;
+const apiKeys = document.getElementById('api-keys');
+const apiStatus = document.getElementById('api-status');
+let accounts = [];
+const showAccount = () => {
+  const account = accounts.find(({ userID }) => String(userID) === apiAccount.value);
+  const available = account?.keys ?? [];
+  apiKeys.replaceChildren(...available.map(key => new Option(key, key)));
+  apiKey.value = available[0] ?? '';
+};
+const showApiState = (state) => {
+  const selected = apiAccount.value;
+  accounts = state.accounts;
+  apiAccount.replaceChildren(...accounts.map(({ userID, username }) => new Option(username + ' (' + userID + ')', userID)));
+  if (accounts.some(({ userID }) => String(userID) === selected)) apiAccount.value = selected;
+  showAccount();
+  apiStatus.textContent = state.held ? 'Answers held.' : 'Answers released.';
+};
+apiAccount.addEventListener('change', showAccount);
+apiForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const operation = event.submitter.value;
+  try {
+    const response = await fetch('${API_CONTROL_PATH}', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operation, seconds: Number(apiForm.elements.seconds.value), key: apiKey.value, userID: Number(apiAccount.value) })
+    });
+    if (!response.ok) throw new Error(await response.text());
+    showApiState(await response.json());
+    apiStatus.textContent = operation + ': applied. ' + apiStatus.textContent;
+  } catch (error) {
+    apiStatus.textContent = error.message;
+  }
+});
+fetch('${API_CONTROL_PATH}').then(async response => {
+  if (!response.ok) throw new Error(await response.text());
+  showApiState(await response.json());
+}).catch(error => { apiStatus.textContent = error.message; });
 </script>
 </body>
 </html>`;

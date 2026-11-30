@@ -12,6 +12,8 @@ import type {
 
 import type { WebApiFetch } from "#api-client.ts";
 
+import type { FixtureApiControls } from "./api-controls.ts";
+
 const SAFELISTED_RESPONSE_HEADERS = [
   "cache-control",
   "content-language",
@@ -424,7 +426,10 @@ export class FakeZoteroApi {
     this.#rules.length = 0;
   }
 
-  async handle(request: Request): Promise<Response> {
+  async handle(
+    request: Request,
+    controls?: FixtureApiControls,
+  ): Promise<Response> {
     const url = new URL(request.url);
     const presented = presentedApiKey(request.headers);
     const since = request.headers.get("If-Modified-Since-Version");
@@ -451,7 +456,8 @@ export class FakeZoteroApi {
       for (const hold of this.#holds.slice()) {
         if (hold.match(entry)) await hold.gate;
       }
-      const response = this.#answer(entry, presented);
+      if (controls?.gate && entry.method !== "OPTIONS") await controls.gate;
+      const response = this.#answer(entry, presented, controls);
       entry.status = response.status;
       return response;
     } finally {
@@ -467,31 +473,34 @@ export class FakeZoteroApi {
     return found.rule;
   }
 
-  #answer(entry: FakeRequest, presented: string | null): Response {
+  #answer(
+    entry: FakeRequest,
+    presented: string | null,
+    controls?: FixtureApiControls,
+  ): Response {
     const cors = entry.headers.origin === undefined ? {} : CORS_HEADERS;
     if (entry.method === "OPTIONS") {
       return new Response(null, { status: 200, headers: cors });
     }
-    const rule = this.#takeRule(entry);
+    const controlled = controls?.take(presented);
+    const rule = controlled?.answer ? undefined : this.#takeRule(entry);
     rule?.before?.(this);
-    if (rule?.answer) {
-      return new Response(rule.answer.body ?? null, {
-        status: rule.answer.status,
-        headers: { ...this.#baseHeaders(), ...cors, ...rule.answer.headers },
-      });
-    }
     const head = entry.method === "HEAD";
-    const answer = this.#route(
-      head ? { ...entry, method: "GET" } : entry,
-      presented,
-      rule?.truncate,
-    );
+    const answer =
+      controlled?.answer ??
+      rule?.answer ??
+      this.#route(
+        head ? { ...entry, method: "GET" } : entry,
+        presented,
+        rule?.truncate,
+      );
     const headers = new Headers({
       ...this.#baseHeaders(),
       ...cors,
       ...answer.headers,
     });
-    if (rule?.backoff !== undefined) headers.set("Backoff", String(rule.backoff));
+    const backoff = controlled?.backoff ?? rule?.backoff;
+    if (backoff !== undefined) headers.set("Backoff", String(backoff));
     return new Response(
       head || answer.status === 304 ? null : (answer.body ?? null),
       { status: answer.status, headers },

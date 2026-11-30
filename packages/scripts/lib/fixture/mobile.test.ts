@@ -12,6 +12,8 @@ import { getFixtureLayout } from "./layout.ts";
 import {
   MOBILE_FIXTURE_ACCOUNT,
   MOBILE_FIXTURE_KEY,
+  MOBILE_FIXTURE_SECOND_ACCOUNT,
+  MOBILE_FIXTURE_SECOND_KEY,
   serveMobileFixture,
 } from "./mobile.ts";
 
@@ -121,6 +123,33 @@ it("builds and serves the Fixture library, keeping the account and key across re
         return response.json();
       };
       expect(await get("/keys/current")).toMatchObject(MOBILE_FIXTURE_ACCOUNT);
+      const getOther = async (path: string) => {
+        const response = await fetch(`${server.url}${path}`, {
+          headers: {
+            "Zotero-API-Key": MOBILE_FIXTURE_SECOND_KEY,
+            "Zotero-API-Version": "3",
+          },
+        });
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      expect(await getOther("/keys/current")).toMatchObject(
+        MOBILE_FIXTURE_SECOND_ACCOUNT,
+      );
+      expect(
+        await getOther(
+          `/users/${MOBILE_FIXTURE_SECOND_ACCOUNT.userID}/items?format=versions&includeTrashed=1`,
+        ),
+      ).toEqual(
+        await get(
+          `/users/${MOBILE_FIXTURE_ACCOUNT.userID}/items?format=versions&includeTrashed=1`,
+        ),
+      );
+      expect(
+        await getOther(
+          `/users/${MOBILE_FIXTURE_SECOND_ACCOUNT.userID}/groups?format=versions`,
+        ),
+      ).toEqual({});
       const sqlite = new DatabaseSync(layout.databasePath, { readOnly: true });
       try {
         firstRecords = exportWebApiLibraries(sqlite, MOBILE_FIXTURE_ACCOUNT);

@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { API_CONTROL_PATH, FixtureApiControls } from "./api-controls.ts";
 import type { FakeZoteroApi } from "./fake-zotero-api.ts";
 import { CORS_HEADERS, presentedApiKey } from "./fake-zotero-api.ts";
 import {
@@ -12,6 +13,9 @@ import {
   LIBRARY_STATE_PATH,
 } from "./library-changes.ts";
 import { libraryControlPage } from "./library-control-page.ts";
+
+export { API_OPERATIONS, requestApiControl } from "./api-controls.ts";
+export type { ApiControl } from "./api-controls.ts";
 
 export { LIBRARY_OPERATIONS, requestLibraryChange } from "./library-changes.ts";
 export type { LibraryChange } from "./library-changes.ts";
@@ -57,7 +61,25 @@ export async function startFakeZoteroServer(
     for (const account of apis) account.baseUrl = origin;
     return apis;
   };
+  const apiControls = new FixtureApiControls();
   const controlRoutes = new Map<string, ControlRoute>([
+    [
+      API_CONTROL_PATH,
+      async (_url, incoming) => {
+        if (incoming.method === "GET") return Response.json(apiControls.state(accounts()));
+        if (incoming.method !== "POST") return new Response(null, { status: 404 });
+        if (incoming.headers["content-type"] !== "application/json")
+          return new Response("Use application/json", { status: 415 });
+        try {
+          incoming.setEncoding("utf8");
+          let body = "";
+          for await (const chunk of incoming) body += String(chunk);
+          return Response.json(apiControls.apply(accounts(), JSON.parse(body)));
+        } catch (error) {
+          return new Response(Error.isError(error) ? error.message : String(error), { status: 400 });
+        }
+      },
+    ],
     [
       LIBRARY_PAGE_PATH,
       (_url, incoming) =>
@@ -127,6 +149,7 @@ export async function startFakeZoteroServer(
         if (measured) requests++;
         response = await account.handle(
           new Request(url, { method: incoming.method ?? "GET", headers }),
+          apiControls,
         );
       }
     }
@@ -151,6 +174,7 @@ export async function startFakeZoteroServer(
   let closed: Promise<void> | undefined;
   const close = () =>
     (closed ??= new Promise<void>((resolve, reject) => {
+      apiControls.release();
       server.closeAllConnections();
       server.close((error) => (error ? reject(error) : resolve()));
     }));

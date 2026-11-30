@@ -39,6 +39,7 @@ import {
   VAULT_CASES,
   writePairedRunState,
 } from "#fixture";
+import { withApiControlCommand } from "#fixture/api-control-cli";
 import { forkFixtureData, removeFixtureFork } from "#fixture/fork";
 import { renderGuide } from "#fixture/guide";
 import { withLibraryChangeCommand } from "#fixture/library-change-cli";
@@ -241,8 +242,10 @@ if (removed) {
   process.exit(2);
 }
 
-const cli = withLibraryChangeCommand(
-  yargs(hideBin(process.argv)).scriptName("fixture.ts"),
+const cli = withApiControlCommand(
+  withLibraryChangeCommand(
+    yargs(hideBin(process.argv)).scriptName("fixture.ts"),
+  ),
 )
   .command(
     ["build [scope-case]", "$0"],

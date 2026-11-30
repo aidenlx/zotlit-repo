@@ -126,6 +126,38 @@ pnpm fixture change <address> user 7700001 add-item NEWBOOK2 '{"itemType":"book"
 
 Expected: the command prints a JSON object with the new `version`. Refresh the browser page to find the key, then sync the phone to find Added from the command.
 
+## Pause the Fixture Web API and change keys
+
+Start the Mobile Fixture and connect the phone as above. Wait for **Online library** to show "Up to date". Open `<address>/__fixture/library` in a desktop browser. In **Web API pauses and keys**, select `fixture-reader`. Use 30 seconds for each pause. Select **Sync now** on the phone immediately after each of the first three buttons. Wait for the sync to finish before the next case.
+
+| Case | Action in the control page | Expected on the phone |
+| --- | --- | --- |
+| Backoff | Select **Backoff (next answer)**. | Zotero asked ZotLit to wait. The sync continues at the specified time, then shows "Up to date". |
+| Key rate limit | Select **429 (selected key)**. | The same pause notice appears. ZotLit retries after 30 seconds and finishes the sync. |
+| Address unavailable | Select **503 (any key)**. | The same pause notice appears. ZotLit retries after 30 seconds and finishes the sync. |
+| Held answers | Select **Hold answers**, then select **Sync now**. Wait at least 2 seconds. | Sync progress shows while the server holds the answers. Searches use the last good data. |
+| Release answers | Select **Release answers**. | The waiting sync finishes; "Up to date" appears. |
+| Invalid control | Enter `0` seconds and select **Backoff (next answer)**. | The control page reports an error. The next sync has no new pause. |
+| Revoke key | Select **Revoke key**, then **Sync now**. | "Zotero did not accept this API key. Check the key, or create a new one." The last good library stays readable. |
+| Restore key | Enter the original key from the command output and select **Add key**. Select **Sync now**. | The key is accepted for `fixture-reader` and the sync finishes. |
+| Change account | Select `fixture-other-reader` in the control page. Copy its key into a new secret in Obsidian's keychain. In **Zotero API key** select that secret. Select **Sync now** if needed. | "This API key belongs to another Zotero account. Replace the data on this device to use the new account." **Replace data** appears. The first account's data stays readable. |
+| Replace data | Select **Replace data** and confirm. | The second account downloads its personal library. The old group Libraries are absent, and ZotLit accepts the key for `fixture-other-reader`. |
+
+The same operations are available from the repository root. Replace `<address>` and `<key>` with the printed Fixture values. The state lists both accounts and their active keys; the second account's fixed key is `f17e00000000000000000002`.
+
+```sh
+pnpm fixture api <address> state
+pnpm fixture api <address> backoff --seconds 30
+pnpm fixture api <address> rate-limit --key <key> --seconds 30
+pnpm fixture api <address> unavailable --seconds 30
+pnpm fixture api <address> hold
+pnpm fixture api <address> release
+pnpm fixture api <address> revoke-key --key <key>
+pnpm fixture api <address> add-key --user-id 7700001 --key <key>
+```
+
+Expected: each command prints the control state as JSON. The same responses and notices occur as for the control page. The controls apply to the next matching answer, except **Hold answers**, which stays active until release.
+
 ## The source is a setting of this device
 
 1. Open **Settings → ZotLit → Zotero**.
