@@ -463,7 +463,7 @@ function snapshotLibrary(library: FakeLibrary) {
     ([key, setting]) => [key, { ...setting }] as const,
   );
   const { version } = library;
-  const deletions = library.deletions.length;
+  const deletions = [...library.deletions];
   return () => {
     library.items.clear();
     for (const [key, stored] of items) library.items.set(key, { ...stored });
@@ -474,7 +474,7 @@ function snapshotLibrary(library: FakeLibrary) {
     for (const [key, setting] of settings)
       library.settings.set(key, { ...setting });
     library.version = version;
-    library.deletions.length = deletions;
+    library.deletions.splice(0, library.deletions.length, ...deletions);
   };
 }
 

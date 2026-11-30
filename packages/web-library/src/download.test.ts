@@ -1367,7 +1367,7 @@ describe("downloadReplica", () => {
   );
 
   it.effect(
-    "deletes a key that is deleted and created again between two syncs, as the desktop client does, so it is in both the version map and the deletion list",
+    "keeps a key that is deleted and created again between two syncs, because the server drops it from the deletion log when it is saved",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1384,6 +1384,39 @@ describe("downloadReplica", () => {
             key: "AGAIN001",
             itemType: "book",
             title: "Created again",
+          });
+
+          yield* syncAndApply(harness);
+
+          expect(titleIn(harness, "user", "AGAIN001")).toBe("Created again");
+        }),
+      ),
+  );
+
+  it.effect(
+    "deletes a key that both the version map and the deletion list name, as the desktop client does",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          yield* syncAndApply(harness);
+          harness.api.user.putItem({
+            key: "AGAIN001",
+            itemType: "book",
+            title: "Created",
+          });
+          yield* syncAndApply(harness);
+          const { user } = harness.api;
+          user.deleteItem("AGAIN001");
+          user.putItem({
+            key: "AGAIN001",
+            itemType: "book",
+            title: "Created again",
+          });
+          user.deletions.push({
+            objectType: "item",
+            key: "AGAIN001",
+            version: user.version,
           });
 
           yield* syncAndApply(harness);

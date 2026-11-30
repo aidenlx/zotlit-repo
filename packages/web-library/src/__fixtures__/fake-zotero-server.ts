@@ -82,7 +82,13 @@ export async function startFakeZoteroServer(
   const accounts = () => {
     const primary = typeof api === "function" ? api() : api;
     const apis = primary ? [primary, ...additionalApis] : additionalApis;
-    for (const account of apis) account.baseUrl = origin;
+    for (const account of apis) {
+      account.baseUrl = origin;
+      account.neighbours.clear();
+      for (const other of apis) {
+        if (other !== account) account.neighbours.add(other);
+      }
+    }
     return apis;
   };
   const apiControls = new FixtureApiControls();

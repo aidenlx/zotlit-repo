@@ -311,6 +311,192 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect((await get("/users/1000001/items/top?start=50001", { Origin: "https://www.zotero.org" })).response.status).toBe(200);
   });
 
+  it("pages every key in one answer whatever limit says (model/API.inc.php MAX_OBJECT_KEYS)", async () => {
+    const { api, get } = openApi();
+    const keys = Array.from({ length: 30 }, (_, index) => `KEYD${String(index).padStart(4, "0")}`);
+    for (const key of keys) {
+      api.user.putItem({ key, itemType: "book" });
+      api.user.putCollection({ key, name: key, parentCollection: false, relations: {} });
+    }
+    for (const [target, param] of [["items", "itemKey"], ["collections", "collectionKey"]] as const) {
+      for (const format of ["json", "versions"]) {
+        const answer = await get(`/users/1000001/${target}?${param}=${keys.join(",")}&limit=10&format=${format}`);
+        expect(Object.keys(answer.body as object)).toHaveLength(30);
+        expect(answer.response.headers.get("Total-Results")).toBe("30");
+        expect(answer.response.headers.get("Link")).not.toContain('rel="next"');
+      }
+    }
+  });
+
+  it("compares the parent version with since for a child key under items/top (model/Items.inc.php)", async () => {
+    const { get } = openApi();
+    const top = (since: number) =>
+      get(`/groups/${GROUP.id}/items/top?format=versions&itemKey=QK48VF5T&since=${since}`);
+    expect((await top(10)).body).toEqual({ KC6WFG78: 12 });
+    expect((await top(11)).body).toEqual({ KC6WFG78: 12 });
+    expect((await top(12)).body).toEqual({});
+  });
+
+  it.each([" ", "0x1A", "1e", "abc"])("refuses since=%j that PHP is_numeric rejects (model/API.inc.php, controllers/DeletedController.php)", async (since) => {
+    const { get } = openApi();
+    for (const path of ["deleted", "items", "collections", "settings"]) {
+      expect((await get(`/users/1000001/${path}?since=${encodeURIComponent(since)}`)).response.status).toBe(400);
+    }
+  });
+
+  it("drops a parameter with an empty value before it reads the parameters (model/URL.inc.php proper_parse_str, controllers/DeletedController.php)", async () => {
+    const { get } = openApi();
+    expect((await get("/users/1000001/deleted?since=")).response.status).toBe(400);
+    for (const path of ["items", "collections", "settings"]) {
+      expect((await get(`/users/1000001/${path}?since=`)).response.status).toBe(200);
+    }
+    expect((await get("/users/1000001/groups?format=")).response.status).toBe(200);
+    expect((await get(`/groups/${GROUP.id}/items?itemKey=&limit=1&includeTrashed=1`)).body).toHaveLength(1);
+  });
+
+  it.each(["0", "12", " 12", "1.5", "1e1", ".5", "-1"])("accepts since=%j that PHP is_numeric accepts (model/API.inc.php)", async (since) => {
+    const { get } = openApi();
+    expect((await get(`/users/1000001/deleted?since=${encodeURIComponent(since)}`)).response.status).toBe(200);
+  });
+
+  it("answers 403 for the library of another served account and 404 for an unknown user (controllers/ApiController.php, controllers/ItemsController.php, controllers/CollectionsController.php, controllers/SettingsController.php, controllers/SearchesController.php, controllers/DeletedController.php)", async () => {
+    const { api, get } = openApi();
+    api.neighbours.add(new FakeZoteroApi({ userID: 1000002, username: "second" }));
+    for (const target of ["items", "items/top", "collections", "searches", "settings", "deleted?since=0"]) {
+      expect((await get(`/users/1000002/${target}`)).response.status).toBe(403);
+      expect((await get(`/users/1000009/${target}`)).response.status).toBe(404);
+    }
+  });
+
+  it("lists the groups that the key can view for a key of another account (controllers/GroupsController.php, model/Groups.inc.php, model/Permissions.inc.php)", async () => {
+    const { api, get } = openApi();
+    const id = GROUP.id + 1;
+    api.addGroup({ ...GROUP, id, data: { ...GROUP.data, id, type: "Private", libraryReading: "members" } });
+    const foreign = newApiKey();
+    api.addKey(foreign, { user: { library: true }, groups: { all: { library: true } } }, { userID: 1000002, username: "second" });
+    const asForeign = { "Zotero-API-Key": foreign };
+    const listed = await get("/users/1000001/groups?format=versions", asForeign);
+    expect(listed.response.status).toBe(200);
+    expect(listed.body).toEqual({ [String(GROUP.id)]: GROUP.version });
+    expect(listed.response.headers.get("Total-Results")).toBe("1");
+    expect((await get(`/groups/${id}/items`, asForeign)).response.status).toBe(403);
+    api.addKey(foreign, { groups: { [String(id)]: { library: true } } }, { userID: 1000002, username: "second" });
+    const granted = await get("/users/1000001/groups?format=versions", asForeign);
+    expect(Object.keys(granted.body as object).sort()).toEqual([String(GROUP.id), String(id)].sort());
+    expect((await get(`/groups/${id}/items`, asForeign)).response.status).toBe(200);
+  });
+
+  it("refuses an unknown group list format and the start offsets of the group list (controllers/GroupsController.php, model/API.inc.php isValidFormatForAction, controllers/ApiController.php checkStartOffset)", async () => {
+    const { get } = openApi();
+    expect((await get("/users/1000001/groups?format=bogus")).response.status).toBe(400);
+    for (const format of ["json", "versions"]) {
+      expect((await get(`/users/1000001/groups?format=${format}`)).response.status).toBe(200);
+    }
+    expect((await get("/users/1000001/groups?start=1000")).response.status).toBe(200);
+    const unavailable = await get("/users/1000001/groups?start=1001");
+    expect(unavailable.response.status).toBe(503);
+    expect(unavailable.body).toBe("Service unavailable");
+    expect((await get("/users/1000001/groups?start=50000")).response.status).toBe(503);
+    expect((await get("/users/1000001/groups?start=50001")).response.status).toBe(400);
+    expect((await get("/users/1000001/groups?start=50001", { Origin: "https://www.zotero.org" })).response.status).toBe(503);
+  });
+
+  it("reads a public group of another served account with the key of the second account, and lists it (controllers/GroupsController.php, model/Permissions.inc.php, model/Groups.inc.php)", async () => {
+    const { api } = openApi();
+    const second = new FakeZoteroApi({ userID: 1000002, username: "second" });
+    const secondKey = newApiKey();
+    second.addKey(secondKey, { user: { library: true }, groups: { all: { library: true } } });
+    const id = GROUP.id + 1;
+    api.addGroup({ ...GROUP, id, data: { ...GROUP.data, id, type: "Private", libraryReading: "members" } });
+    await using server = await startFakeZoteroServer(api, { additionalApis: [second] });
+    const get = (path: string) =>
+      fetch(`${server.url}${path}`, { headers: { "Zotero-API-Version": "3", "Zotero-API-Key": secondKey } });
+    const group = await get(`/groups/${GROUP.id}`);
+    expect(group.status).toBe(200);
+    expect(await group.json()).toEqual(GROUP);
+    const items = await get(`/groups/${GROUP.id}/items?format=versions&includeTrashed=1`);
+    expect(items.status).toBe(200);
+    expect(await items.json()).toEqual({ KC6WFG78: 12, QK48VF5T: 9 });
+    expect((await get("/users/1000001/groups?format=versions")).status).toBe(200);
+    expect((await get(`/groups/${id}`)).status).toBe(404);
+    expect((await get(`/groups/${id}/items`)).status).toBe(403);
+  });
+
+  it("answers 304, then invalid parameters, then the start limit, then 403, in the order of ApiController::init (controllers/ApiController.php checkLibraryIfModifiedSinceVersion, checkStartOffset)", async () => {
+    const { api, get } = openApi();
+    const blind = newApiKey();
+    api.addKey(blind, { user: { library: false }, groups: {} });
+    const asBlind = { "Zotero-API-Key": blind };
+    const unchanged = { "If-Modified-Since-Version": "99" };
+    expect((await get("/users/1000001/items")).response.status).toBe(200);
+    expect((await get("/users/1000001/items", asBlind)).response.status).toBe(403);
+    expect((await get("/users/1000001/items?start=50001", asBlind)).response.status).toBe(400);
+    expect((await get("/users/1000001/items?since=abc", asBlind)).response.status).toBe(400);
+    expect((await get("/users/1000001/items?start=50001&since=abc", unchanged)).response.status).toBe(304);
+    expect((await get("/users/1000001/items?start=50001", { ...asBlind, ...unchanged })).response.status).toBe(400);
+    expect((await get(`/groups/${GROUP.id}/items?start=50001&since=abc`, unchanged)).response.status).toBe(304);
+  });
+
+  it("refuses an unknown items format and an invalid since on the group routes (model/API.inc.php isValidFormatForAction, controllers/GroupsController.php)", async () => {
+    const { get } = openApi();
+    for (const format of ["bogus", "atomic"]) {
+      expect((await get(`/users/1000001/items?format=${format}`)).response.status).toBe(400);
+      expect((await get(`/users/1000001/items/top?format=${format}`)).response.status).toBe(400);
+    }
+    for (const format of ["json", "versions", "keys", "bib", "atom", "ris", "csljson", "globalKeys"]) {
+      expect((await get(`/users/1000001/items?format=${format}`)).response.status).toBe(200);
+    }
+    expect((await get("/users/1000001/collections?format=bogus")).response.status).toBe(200);
+    for (const path of ["/users/1000001/groups", `/groups/${GROUP.id}`]) {
+      expect((await get(`${path}?since=abc`)).response.status).toBe(400);
+      expect((await get(`${path}?since=3`)).response.status).toBe(200);
+    }
+    expect((await get(`/groups/${GROUP.id}?format=bogus`)).response.status).toBe(400);
+  });
+
+  it("applies no key filter when itemKey or collectionKey holds no key after empty entries are dropped (model/API.inc.php, model/Items.inc.php)", async () => {
+    const { get } = openApi();
+    const all = await get(`/groups/${GROUP.id}/items?itemKey=,&includeTrashed=1&limit=1`);
+    expect((all.body as unknown[]).length).toBe(2);
+    expect(all.response.headers.get("Total-Results")).toBe("2");
+    expect((await get(`/groups/${GROUP.id}/items/top?format=versions&itemKey=,`)).body).toEqual({ KC6WFG78: 12 });
+    const collections = await get(`/groups/${GROUP.id}/collections?collectionKey=,,`);
+    expect((collections.body as unknown[]).length).toBe(COLLECTIONS.length);
+    expect((await get(`/groups/${GROUP.id}/items?itemKey=,KC6WFG78,&includeTrashed=1`)).response.headers.get("Total-Results")).toBe("1");
+  });
+
+  it("exempts HEAD from the start offset limit of ApiController::checkStartOffset (controllers/ApiController.php)", async () => {
+    const { api, key } = openApi();
+    const head = async (path: string) =>
+      (await api.handle(new Request(`${BASE}${path}`, { method: "HEAD", headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key } }))).status;
+    expect(await head("/users/1000001/items?start=50001")).toBe(200);
+    expect(await head("/users/1000001/collections?start=50001")).toBe(200);
+    expect(await head("/users/1000001/groups?start=50001")).toBe(503);
+    expect(await head("/users/1000001/groups?start=1000")).toBe(200);
+  });
+
+  it("drops a key from the deletion log when an object with that key is saved again (model/Item.inc.php, model/Collection.inc.php, model/Setting.inc.php)", async () => {
+    const { api, get } = openApi();
+    const { user } = api;
+    user.putItem({ key: "AGAIN001", itemType: "book" });
+    user.putCollection({ key: "AGAIN002", name: "Again", parentCollection: false, relations: {} });
+    user.putSetting("lastRead_AGAIN001", 1);
+    const deleted = async (since: number) =>
+      (await get(`/users/1000001/deleted?since=${since}`)).body as Record<string, string[]>;
+    user.deleteItem("AGAIN001");
+    user.deleteCollection("AGAIN002");
+    user.deleteSetting("lastRead_AGAIN001");
+    expect(await deleted(0)).toMatchObject({ items: ["AGAIN001"], collections: ["AGAIN002"], settings: ["lastRead_AGAIN001"] });
+    user.putItem({ key: "AGAIN001", itemType: "book" });
+    user.putCollection({ key: "AGAIN002", name: "Again", parentCollection: false, relations: {} });
+    user.putSetting("lastRead_AGAIN001", 2);
+    expect(await deleted(0)).toMatchObject({ items: [], collections: [], settings: [] });
+    expect((await get("/users/1000001/items?format=versions&since=6")).body).toEqual({ AGAIN001: 7 });
+    user.deleteItem("AGAIN001");
+    expect(await deleted(7)).toMatchObject({ items: ["AGAIN001"] });
+    expect(await deleted(10)).toMatchObject({ items: [] });
+  });
+
   it.each([
     "app://obsidian.md",
     "capacitor://localhost",
@@ -331,7 +517,7 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     for (const answer of answers) {
       expect(answer.headers.get("Access-Control-Allow-Origin")).toBe("*");
       expect(answer.headers.get("Access-Control-Expose-Headers")).toBe(
-        "Backoff, ETag, Last-Modified-Version, Link, Retry-After, Total-Results, Zotero-API-Version",
+        "Backoff, ETag, Last-Modified-Version, Link, Retry-After, Total-Results, Zotero-API-Version, Zotero-Full-Text-Reindexing, Zotero-TTS-Standard-Credits-Remaining, Zotero-TTS-Premium-Credits-Remaining, Zotero-TTS-Dev",
       );
     }
     const preflight = await fetch(`${server.url}/users/1000001/items?limit=1`, {
@@ -361,7 +547,7 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 
-  it("serves two accounts on one port with the key of each request", async () => {
+  it("serves two accounts on one port with the key of each request and refuses the library of the other (controllers/ApiController.php, controllers/ItemsController.php)", async () => {
     const { api, key } = openApi();
     const second = new FakeZoteroApi({ userID: 1000002, username: "second" });
     const secondKey = newApiKey();
@@ -376,7 +562,14 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     const items = await get("/users/1000002/items?limit=1", { "Zotero-API-Key": secondKey });
     expect(await items.json()).toEqual([expect.objectContaining({ key: "BOOK0002" })]);
     expect(items.headers.get("Link")).toContain(`<${server.url}/users/1000002/items?limit=1&start=1>; rel="next"`);
-    expect((await get("/users/1000001/items", { "Zotero-API-Key": secondKey })).status).toBe(404);
+    expect((await get("/users/1000001/items", { "Zotero-API-Key": secondKey })).status).toBe(403);
+    expect((await get("/users/1000009/items", { "Zotero-API-Key": secondKey })).status).toBe(404);
+    const id = GROUP.id + 1;
+    api.addGroup({ ...GROUP, id, data: { ...GROUP.data, id, type: "Private", libraryReading: "members" } });
+    const listed = await get("/users/1000001/groups?format=versions", { "Zotero-API-Key": secondKey });
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({ [String(GROUP.id)]: GROUP.version });
+    expect((await get("/users/1000009/groups", { "Zotero-API-Key": secondKey })).status).toBe(404);
     second.revokeKey(secondKey);
     expect((await get("/keys/current", { "Zotero-API-Key": secondKey })).status).toBe(403);
   });

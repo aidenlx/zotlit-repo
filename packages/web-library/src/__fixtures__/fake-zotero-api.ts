@@ -49,11 +49,42 @@ export const FAKE_SCHEMA_VERSION = 42;
 export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
 export const MAX_KEYS_PER_REQUEST = 50;
+const MAX_START = 50000;
+const MAX_GROUP_LIST_START = 1000;
+const GROUP_FORMATS = ["atom", "json", "etags", "versions"];
+const ITEM_FORMATS = [
+  "atom",
+  "bib",
+  "globalKeys",
+  "json",
+  "keys",
+  "versions",
+  "bibtex",
+  "biblatex",
+  "bookmarks",
+  "coins",
+  "csljson",
+  "csv",
+  "endnote_xml",
+  "evernote",
+  "rdf_bibliontology",
+  "rdf_dc",
+  "rdf_zotero",
+  "mods",
+  "refer",
+  "refworks_tagged",
+  "ris",
+  "tei",
+  "wikipedia",
+];
+const PHP_NUMERIC_RE = regex(
+  "^[ \\t\\n\\r\\v\\f]*[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[ \\t\\n\\r\\v\\f]*$",
+);
 
 export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Expose-Headers":
-    "Backoff, ETag, Last-Modified-Version, Link, Retry-After, Total-Results, Zotero-API-Version",
+    "Backoff, ETag, Last-Modified-Version, Link, Retry-After, Total-Results, Zotero-API-Version, Zotero-Full-Text-Reindexing, Zotero-TTS-Standard-Credits-Remaining, Zotero-TTS-Premium-Credits-Remaining, Zotero-TTS-Dev",
   "Access-Control-Allow-Headers":
     "Authorization, Content-Type, If-Match, If-None-Match, If-Modified-Since-Version, If-Unmodified-Since-Version, Zotero-API-Key, Zotero-API-Version, Zotero-Schema-Version, Zotero-Write-Token",
   "Access-Control-Allow-Methods": "HEAD, GET, POST, PUT, PATCH, DELETE",
@@ -158,8 +189,18 @@ export class FakeLibrary {
     return this.version;
   }
 
+  #forgetDeletion(objectType: Deletion["objectType"], key: string): void {
+    for (let index = this.deletions.length - 1; index >= 0; index--) {
+      const deletion = this.deletions[index]!;
+      if (deletion.objectType === objectType && deletion.key === key) {
+        this.deletions.splice(index, 1);
+      }
+    }
+  }
+
   putItem(data: FakeItemInput, meta: object = {}): number {
     const version = this.#bump();
+    this.#forgetDeletion("item", data.key);
     const previous = this.items.get(data.key);
     this.items.set(data.key, {
       version,
@@ -204,6 +245,7 @@ export class FakeLibrary {
 
   putSetting(key: string, value: unknown): number {
     const version = this.#bump();
+    this.#forgetDeletion("setting", key);
     this.settings.set(key, { value, version });
     return version;
   }
@@ -217,6 +259,7 @@ export class FakeLibrary {
 
   putCollection(data: Omit<WebApiCollectionData, "version">): number {
     const version = this.#bump();
+    this.#forgetDeletion("collection", data.key);
     const previous = this.collections.get(data.key);
     this.collections.set(data.key, {
       version,
@@ -322,6 +365,7 @@ export class FakeZoteroApi {
   readonly keys = new Map<string, FakeKeyGrant>();
   readonly user: FakeLibrary;
   readonly groups = new Map<number, FakeLibrary>();
+  readonly neighbours = new Set<FakeZoteroApi>();
   readonly requests: FakeRequest[] = [];
   readonly #rules: { rule: FakeRule; left: number }[] = [];
   readonly #holds: { match: (request: FakeRequest) => boolean; gate: Promise<void> }[] = [];
@@ -466,6 +510,21 @@ export class FakeZoteroApi {
     }
   }
 
+  #account(userID: number): FakeZoteroApi | undefined {
+    if (userID === this.userID) return this;
+    return [...this.neighbours].find((neighbour) => neighbour.userID === userID);
+  }
+
+  #groupHolder(
+    groupID: number,
+  ): { account: FakeZoteroApi; library: FakeLibrary } | undefined {
+    for (const account of [this, ...this.neighbours]) {
+      const library = account.groups.get(groupID);
+      if (library) return { account, library };
+    }
+    return undefined;
+  }
+
   #takeRule(entry: FakeRequest): FakeRule | undefined {
     const found = this.#rules.find(({ rule, left }) => left > 0 && rule.match(entry));
     if (!found) return undefined;
@@ -489,11 +548,10 @@ export class FakeZoteroApi {
     const answer =
       controlled?.answer ??
       rule?.answer ??
-      this.#route(
-        head ? { ...entry, method: "GET" } : entry,
-        presented,
-        rule?.truncate,
-      );
+      this.#route(head ? { ...entry, method: "GET" } : entry, presented, {
+        truncate: rule?.truncate,
+        head,
+      });
     const headers = new Headers({
       ...this.#baseHeaders(),
       ...cors,
@@ -517,7 +575,7 @@ export class FakeZoteroApi {
   #route(
     entry: FakeRequest,
     presented: string | null,
-    truncate: number | undefined,
+    { truncate, head }: { truncate: number | undefined; head: boolean },
   ): FakeAnswer {
     if (entry.method !== "GET") {
       return text(405, "The fake Zotero API is read-only");
@@ -544,14 +602,17 @@ export class FakeZoteroApi {
     }
     const userGroups = USER_GROUPS_RE.exec(entry.path);
     if (userGroups) {
-      if (
-        Number(userGroups.groups.userID) !== this.userID ||
-        (grant !== undefined && grant.userID !== this.userID)
-      ) {
-        return text(403, "Forbidden");
+      const owner = this.#account(Number(userGroups.groups.userID));
+      if (!owner) return text(404, "Not found");
+      const invalid = parameterRefusal(entry.query, "groups");
+      if (invalid) return invalid;
+      const refusal = startOffsetRefusal(entry, head);
+      if (refusal) return refusal;
+      if (Number(entry.query.start) > MAX_GROUP_LIST_START) {
+        return text(503, "Service unavailable");
       }
-      const groups = [...this.groups.values()].filter((group) =>
-        canViewGroup(grant, group),
+      const groups = [...owner.groups.values()].filter((group) =>
+        canViewGroup(grant, group, owner.userID),
       );
       const { start, limit } = pageBounds(entry.query);
       const page = groups.slice(start, limit ? start + limit : undefined);
@@ -568,9 +629,12 @@ export class FakeZoteroApi {
     }
     const groupOnly = GROUP_RE.exec(entry.path);
     if (groupOnly) {
-      const group = this.groups.get(Number(groupOnly.groups.groupID));
-      if (!group?.group) return text(404, "Not found");
-      if (!canRead(grant, group)) return text(404, "Not found");
+      const holder = this.#groupHolder(Number(groupOnly.groups.groupID));
+      const group = holder?.library;
+      if (!holder || !group?.group) return text(404, "Not found");
+      const invalid = parameterRefusal(entry.query, "groups");
+      if (invalid) return invalid;
+      if (!canRead(grant, group, holder.account.userID)) return text(404, "Not found");
       return json(200, group.group, {
         "Last-Modified-Version": String(group.group.version),
       });
@@ -586,28 +650,36 @@ export class FakeZoteroApi {
         ? ref.id === this.userID
           ? this.user
           : undefined
-        : this.groups.get(ref.id);
-    if (!library) return text(404, "Not found");
-    if (!canRead(grant, library)) return text(403, "Forbidden");
+        : this.#groupHolder(ref.id)?.library;
+    if (!library && !(ref.type === "user" && this.#account(ref.id))) {
+      return text(404, "Not found");
+    }
+    const memberUserID =
+      ref.type === "group" ? (this.#groupHolder(ref.id)?.account.userID ?? this.userID) : this.userID;
+    const readable = library !== undefined && canRead(grant, library, memberUserID);
     const target = scoped.groups.target;
     if (
+      library &&
+      readable &&
       ["items", "items/top", "items/trash", "collections", "searches", "settings"].includes(target) &&
       entry.ifModifiedSinceVersion !== null &&
       library.version <= entry.ifModifiedSinceVersion
     ) {
       return { status: 304 };
     }
-    if (Number(entry.query.start) > 50000 && entry.headers.origin !== "https://www.zotero.org") {
-      return text(400, "The start offset exceeds 50000");
-    }
-    if (entry.query.since !== undefined && !Number.isFinite(Number(entry.query.since))) {
-      return text(400, "Invalid since parameter");
-    }
+    const invalid = parameterRefusal(
+      entry.query,
+      target.startsWith("items") ? "items" : "other",
+    );
+    if (invalid) return invalid;
+    const refusal = startOffsetRefusal(entry, head);
+    if (refusal) return refusal;
+    if (!library || !readable) return text(403, "Forbidden");
     return this.#libraryRoute(library, {
       target,
       entry,
       truncate,
-      notes: canReadNotes(grant, library),
+      notes: canReadNotes(grant, library, memberUserID),
     });
   }
 
@@ -632,7 +704,7 @@ export class FakeZoteroApi {
           versionHeader,
         );
       case "deleted": {
-        if (entry.query.since === undefined) {
+        if (queryValue(entry.query, "since") === undefined) {
           return text(400, "'since' parameter must be provided");
         }
         const keys = (objectType: Deletion["objectType"]) => [
@@ -692,8 +764,9 @@ export class FakeZoteroApi {
   ): FakeAnswer {
     const { query } = entry;
     const since = Number(query.since ?? 0);
-    const keyParam = query[`${objectType}Key`];
-    const keys = keyParam ? keyParam.split(",").filter(Boolean) : undefined;
+    const keyParam = queryValue(query, `${objectType}Key`);
+    const keyList = keyParam?.split(",").filter(Boolean);
+    const keys = keyList?.length ? keyList : undefined;
     if (keys && keys.length > MAX_KEYS_PER_REQUEST) {
       return text(400, `Cannot request more than ${MAX_KEYS_PER_REQUEST} keys at once`);
     }
@@ -706,8 +779,9 @@ export class FakeZoteroApi {
         })
       : [...source.entries()];
     const includeTrashed = !!query.includeTrashed && query.includeTrashed !== "0";
+    const resolvesParents = target === "items/top" && keys !== undefined;
     let matched = candidates.filter(([, stored]) => {
-      if (stored.version <= since) return false;
+      if (!resolvesParents && stored.version <= since) return false;
       if (objectType === "item") {
         const data = stored.data as WebApiItemData;
         if (!notes && data.itemType === "note") return false;
@@ -722,7 +796,7 @@ export class FakeZoteroApi {
       matched = [...new Map(matched.flatMap(([key]) => {
         let item = library.items.get(key);
         while (item?.data.parentItem) item = library.items.get(item.data.parentItem);
-        return item && (includeTrashed || !item.data.deleted)
+        return item && item.version > since && (includeTrashed || !item.data.deleted)
           ? [[item.data.key, item] as const]
           : [];
       }))];
@@ -730,7 +804,7 @@ export class FakeZoteroApi {
     matched.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     const versionHeader = { "Last-Modified-Version": String(library.version) };
     const total = matched.length;
-    const { start, limit } = pageBounds(query, keys !== undefined);
+    const { start, limit } = pageBounds(query, keyParam !== undefined);
     const pageSize = limit || total;
     matched = matched.slice(start, start + Math.min(pageSize, truncate ?? pageSize));
     const headers: Record<string, string> = {
@@ -816,28 +890,70 @@ export class FakeZoteroApi {
 function pageBounds(query: FakeRequest["query"], keyed = false) {
   const versions = query.format === "versions";
   const requested = Math.trunc(Number(query.limit));
-  const limit = requested > 0
-    ? versions ? requested : Math.min(requested, MAX_LIMIT)
-    : keyed ? MAX_LIMIT : versions ? 0 : DEFAULT_LIMIT;
+  const limit = keyed
+    ? MAX_LIMIT
+    : requested > 0
+      ? versions ? requested : Math.min(requested, MAX_LIMIT)
+      : versions ? 0 : DEFAULT_LIMIT;
   const start = limit ? Math.max(0, Math.trunc(Number(query.start)) || 0) : 0;
   return { start, limit };
 }
 
-function canViewGroup(grant: FakeKeyGrant | undefined, library: FakeLibrary): boolean {
-  return library.group?.data.type !== "Private" || canRead(grant, library);
+function canViewGroup(
+  grant: FakeKeyGrant | undefined,
+  library: FakeLibrary,
+  memberUserID: number,
+): boolean {
+  return library.group?.data.type !== "Private" || canRead(grant, library, memberUserID);
 }
 
-function canRead(grant: FakeKeyGrant | undefined, library: FakeLibrary): boolean {
+function canRead(
+  grant: FakeKeyGrant | undefined,
+  library: FakeLibrary,
+  memberUserID: number,
+): boolean {
   const { ref, group } = library;
   if (ref.type === "user") return grant?.userID === ref.id && !!grant.access.user?.library;
   if (group?.data.type !== "Private" && group?.data.libraryReading === "all") return true;
   const groups = grant?.access.groups ?? {};
-  return !!(groups.all?.library || groups[String(ref.id)]?.library);
+  const member = grant?.userID === memberUserID;
+  return !!((member && groups.all?.library) || groups[String(ref.id)]?.library);
 }
 
-function canReadNotes(grant: FakeKeyGrant | undefined, library: FakeLibrary): boolean {
-  if (!canRead(grant, library)) return false;
+function canReadNotes(
+  grant: FakeKeyGrant | undefined,
+  library: FakeLibrary,
+  memberUserID: number,
+): boolean {
+  if (!canRead(grant, library, memberUserID)) return false;
   return library.ref.type === "group" || !!grant?.access.user?.notes;
+}
+
+function queryValue(query: FakeRequest["query"], name: string): string | undefined {
+  const value = query[name];
+  return value === "" ? undefined : value;
+}
+
+function parameterRefusal(
+  query: FakeRequest["query"],
+  action: "groups" | "items" | "other",
+): FakeAnswer | undefined {
+  const formats = action === "groups" ? GROUP_FORMATS : action === "items" ? ITEM_FORMATS : undefined;
+  const format = queryValue(query, "format");
+  if (formats && format !== undefined && !formats.includes(format)) {
+    return text(400, `Invalid 'format' value '${format}'`);
+  }
+  const since = queryValue(query, "since");
+  if (since !== undefined && !PHP_NUMERIC_RE.test(since)) {
+    return text(400, "Invalid since parameter");
+  }
+  return undefined;
+}
+
+function startOffsetRefusal(entry: FakeRequest, head: boolean): FakeAnswer | undefined {
+  if (head || !(Number(entry.query.start) > MAX_START)) return undefined;
+  if (entry.headers.origin === "https://www.zotero.org") return undefined;
+  return text(400, `The start offset exceeds ${MAX_START}`);
 }
 
 function text(status: number, body: string): FakeAnswer {
