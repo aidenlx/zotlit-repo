@@ -25,6 +25,9 @@ trap 'code=$?
   git init -q
   # Supply the copied files to Turbo and the bundle freshness check.
   git add -f --pathspec-from-file=/tmp/files --pathspec-file-nul
+  # The system trash refuses a file on the worktree volume, so the vaults in .scratch live on the container's own file system.
+  mkdir /workspace/.scratch
+  ln -s /workspace/.scratch .scratch
 } 2>"$ZOTLIT_E2E_RESULTS/source.log"
 
 step=install
@@ -90,8 +93,9 @@ reset_guest() {
     done
     kill -KILL "${pids[@]}" 2>/dev/null || true
   fi
-  rm -rf "$HOME" "$XDG_RUNTIME_DIR" .scratch
+  rm -rf "$HOME" "$XDG_RUNTIME_DIR" /workspace/.scratch
   mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+  mkdir /workspace/.scratch
   git config --global --add safe.directory "$PWD"
 }
 
