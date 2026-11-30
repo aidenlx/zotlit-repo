@@ -131,14 +131,14 @@ const runIssue = (number: number, title = E2E_ISSUE_TITLE) => ({
 });
 
 describe("reportE2eFailure", () => {
-  it("opens one needs-triage issue for each failed case", async () => {
+  it("opens one needs-triage and nightly issue for each failed case", async () => {
     const issues = fakeIssues();
 
     const urls = await report(issues, [failedCase("one"), failedCase("two")]);
 
     expect(issues.created).toMatchObject([
-      { title: "e2e: src/a.e2e.ts > one", label: "needs-triage" },
-      { title: "e2e: src/a.e2e.ts > two", label: "needs-triage" },
+      { title: "e2e: src/a.e2e.ts > one", labels: ["needs-triage", "nightly"] },
+      { title: "e2e: src/a.e2e.ts > two", labels: ["needs-triage", "nightly"] },
     ]);
     const { body } = issues.created[0]!;
     expect(body).toContain("src/a.e2e.ts > block > one");
@@ -237,7 +237,7 @@ describe("reportE2eFailure", () => {
 
     expect(within.created).toHaveLength(MAX_CASE_ISSUES);
     expect(above.created).toMatchObject([
-      { title: E2E_ISSUE_TITLE, label: "needs-triage" },
+      { title: E2E_ISSUE_TITLE, labels: ["needs-triage", "nightly"] },
     ]);
     for (const { id } of cases) expect(above.created[0]!.body).toContain(id);
   });
@@ -327,7 +327,10 @@ describe("reportE2eFailure", () => {
     });
 
     expect(issues.created).toMatchObject([
-      { title: "Nightly Test Run fails on main", label: "needs-triage" },
+      {
+        title: "Nightly Test Run fails on main",
+        labels: ["needs-triage", "nightly"],
+      },
     ]);
     expect(issues.created[0]!.body).toContain("The log names no failed task.");
   });
@@ -355,7 +358,7 @@ describe("reportE2eFailure", () => {
     expect(issues.created).toMatchObject([
       {
         title: "Memory gate of the search index fails on main",
-        label: "needs-triage",
+        labels: ["needs-triage", "nightly"],
       },
     ]);
     const { body } = issues.created[0]!;

@@ -6,7 +6,7 @@ import type { JsonTestResults } from "vitest/node";
 
 export const E2E_ISSUE_TITLE = "End-to-end Run fails on main";
 export const MAX_CASE_ISSUES = 5;
-const E2E_ISSUE_LABEL = "needs-triage";
+const E2E_ISSUE_LABELS = ["needs-triage", "nightly"];
 const EXCERPT_LINES = 80;
 const EXCERPT_LENGTH = 20_000;
 const LISTED_CASES = 50;
@@ -25,7 +25,7 @@ export interface E2eIssues {
   listOpen: (repository: string) => Promise<E2eIssue[]>;
   create: (
     repository: string,
-    issue: { title: string; body: string; label: string },
+    issue: { title: string; body: string; labels: readonly string[] },
   ) => Promise<string>;
   comment: (repository: string, number: number, body: string) => Promise<void>;
 }
@@ -202,7 +202,7 @@ async function publish(
   return issues.create(repository, {
     title: issue.title,
     body: issue.body,
-    label: E2E_ISSUE_LABEL,
+    labels: E2E_ISSUE_LABELS,
   });
 }
 

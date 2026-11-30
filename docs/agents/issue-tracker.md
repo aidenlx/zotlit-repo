@@ -46,6 +46,10 @@ To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/
 - Label a spec (PRD) issue `spec`. Label each tracer-bullet implementation issue carved from it `ticket`.
 - A ticket is a sub-issue of its spec and declares blocking edges to the tickets that gate it, using the relationship commands above.
 
+## Issues from nightly runs
+
+An issue that a nightly run found carries the label `nightly`. The nightly report applies it to each issue it opens. When you file an issue from the results of a nightly run, add `nightly` next to its type label (`bug` or `ticket`).
+
 ## Ticket updates
 
 A ticket gets one progress comment when its branch lands, or merges into the integration branch of its spec — what changed, the landed or merge SHA, the tests run, the finding lines of its scan with their outcomes, open points with their exits ([`pr` skill, Open points](../../.agents/skills/pr/SKILL.md#open-points)) — and is closed right after. Comments and assignees otherwise wait for that point.

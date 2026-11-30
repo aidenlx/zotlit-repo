@@ -57,14 +57,13 @@ export function githubE2eIssues(directory: string, run: Gh = ghCli): E2eIssues {
           "1000",
         ),
       ) as E2eIssue[],
-    create: async (repository, { title, body, label }) =>
+    create: async (repository, { title, body, labels }) =>
       gh(
         "issue",
         "create",
         "--repo",
         repository,
-        "--label",
-        label,
+        ...labels.flatMap((label) => ["--label", label]),
         "--title",
         title,
         "--body-file",

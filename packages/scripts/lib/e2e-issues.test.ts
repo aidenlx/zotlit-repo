@@ -51,7 +51,7 @@ it("lists the open issues of the repository with what the report matches on", as
   );
 });
 
-it("creates an issue with its title, label and body, and comments on the issue of that number", async () => {
+it("creates an issue with its title, labels and body, and comments on the issue of that number", async () => {
   const calls: { args: string[]; body: string }[] = [];
   const issues = githubE2eIssues(directory, async (args) => {
     calls.push({
@@ -65,14 +65,18 @@ it("creates an issue with its title, label and body, and comments on the issue o
     await issues.create("owner/repo", {
       title: "a title",
       body: "a new body",
-      label: "needs-triage",
+      labels: ["needs-triage", "nightly"],
     }),
   ).toBe("https://github.com/owner/repo/issues/9");
   await issues.comment("owner/repo", 7, "a comment");
 
   const [create, comment] = calls;
   expect(option(create!.args, "--title")).toBe("a title");
-  expect(option(create!.args, "--label")).toBe("needs-triage");
+  expect(
+    create!.args.flatMap((arg, at) =>
+      arg === "--label" ? [create!.args[at + 1]] : [],
+    ),
+  ).toEqual(["needs-triage", "nightly"]);
   expect(option(create!.args, "--repo")).toBe("owner/repo");
   expect(create!.body).toBe("a new body");
   expect(comment!.args.slice(0, 3)).toEqual(["issue", "comment", "7"]);
