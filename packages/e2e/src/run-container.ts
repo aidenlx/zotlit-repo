@@ -28,7 +28,6 @@ import {
   ensureWorktreeVolume,
   imageUses,
   passDiskGate,
-  recordImageUse,
   startOfRunGc,
   worktreeVolumeName,
 } from "./disk-gc.ts";
@@ -125,7 +124,6 @@ if (
   throw new Error(`Set ${VNC_ENV} to a local TCP port (1–65535).`);
 
 try {
-  recordImageUse(desktopStateDir(), image.tag);
   const removed = startOfRunGc(dockerCli, {
     currentTag: image.tag,
     pathExists: existsSync,

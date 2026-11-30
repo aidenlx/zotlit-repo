@@ -2,9 +2,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { desktopStateDir } from "@zotlit/config/memory-gate";
 import { PINNED_ZOTERO_VERSION } from "@zotlit/scripts/fixture/paired-zotero";
 
 import { runImageTag } from "./container-image.ts";
+import { recordImageUse } from "./disk-gc.ts";
 import { OBSIDIAN_VERSION } from "./obsidian-version.ts";
 
 export const IMAGE_ARCHIVE_ENV = "ZOTLIT_E2E_IMAGE_ARCHIVE";
@@ -83,6 +85,7 @@ export function worktreeFiles(workspaceRoot: string): string {
 }
 
 export function ensureImage({ tag, platform, pnpm, context }: RunImage): void {
+  recordImageUse(desktopStateDir(), tag);
   const archive = process.env[IMAGE_ARCHIVE_ENV];
   const hasImage = () => docker(["image", "ls", "--quiet", tag]) !== "";
   let available = hasImage();
