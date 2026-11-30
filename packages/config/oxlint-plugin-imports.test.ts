@@ -37,7 +37,17 @@ const effect = [
     modules: [{ files: ["**/packages/plugin-kernel/src/effect.ts"], message }],
   },
 ];
-const kernel = join(repo, "packages/plugin-kernel/src/probe.ts");
+const wrappers = [
+  {
+    modules: [
+      { files: ["**/packages/plugin-kernel/src/effect.ts"], message },
+      { files: ["**/packages/plugin-kernel/src/effect-runtime.ts"], message },
+    ],
+  },
+];
+const kernelFile = (name: string) =>
+  join(repo, "packages/plugin-kernel/src", name);
+const kernel = kernelFile("probe.ts");
 const contract = join(repo, "packages/zotero-reads/src/contract/probe.ts");
 const script = join(repo, "apps/obsidian/scripts/replica-benchmark/probe.ts");
 const restricted = (source: string) => ({
@@ -66,6 +76,21 @@ tester.run("no-restricted-module", noRestrictedModule, {
       code: 'import { it } from "./effect-vitest.ts";',
       filename: kernel,
       options: effect,
+    },
+    {
+      code: 'export * as Effect from "./effect-runtime.ts";',
+      filename: kernelFile("effect.ts"),
+      options: wrappers,
+    },
+    {
+      code: 'import * as Effect from "./effect-runtime.ts";\nimport { Context } from "./effect.ts";',
+      filename: kernelFile("effect-runtime.test.ts"),
+      options: wrappers,
+    },
+    {
+      code: 'import { serve } from "./serve.ts";',
+      filename: join(repo, "packages/zotero-reads/src/worker/launch.ts"),
+      options: worker,
     },
     {
       code: 'import { floorSyntax } from "#scripts/floor-syntax.ts";',
@@ -111,6 +136,18 @@ tester.run("no-restricted-module", noRestrictedModule, {
       code: 'import { Effect } from "./effect.ts";',
       filename: kernel,
       options: effect,
+      errors: [restricted("./effect.ts")],
+    },
+    {
+      code: 'import * as runtime from "./effect-runtime.ts";',
+      filename: kernelFile("probe.test.ts"),
+      options: wrappers,
+      errors: [restricted("./effect-runtime.ts")],
+    },
+    {
+      code: 'import { Effect } from "./effect.ts";',
+      filename: kernelFile("effect-log.ts"),
+      options: wrappers,
       errors: [restricted("./effect.ts")],
     },
     {

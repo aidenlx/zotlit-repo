@@ -1,3 +1,4 @@
+import { it as entryIt } from "@effect/vitest";
 import { Scheduler } from "effect/Scheduler";
 import { TestClock } from "effect/testing";
 
@@ -13,6 +14,11 @@ const scheduler = Effect.gen(function* () {
   yield* Effect.yieldNow;
   expect(yield* Scheduler).toBe(browserScheduler);
 });
+
+entryIt.effect(
+  "runs it.effect from @effect/vitest with the browser scheduler",
+  () => scheduler,
+);
 
 describe("Effect tests", () => {
   it.effect("run on the browser scheduler", () => scheduler);

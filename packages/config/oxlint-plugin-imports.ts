@@ -1,7 +1,7 @@
 import { matchesGlob } from "node:path";
 
 import type { ModuleStatement, Rule } from "./oxlint-ast.ts";
-import { resolveSource } from "./oxlint-ast.ts";
+import { resolveSource, subjectOf } from "./oxlint-ast.ts";
 
 export type RestrictedModule = {
   files: string[];
@@ -30,7 +30,7 @@ export const noRestrictedModule: Rule = {
     type: "problem",
     docs: {
       description:
-        "Report an import or re-export whose resolved file matches a restricted module glob, whatever specifier names it.",
+        "Report an import or re-export whose resolved file matches a restricted module glob, whatever specifier names it. A restricted module and its own test (X.test.ts beside X.ts) import the restricted modules.",
     },
     messages: {
       restricted: "`{{source}}` resolves to a restricted module. {{message}}",
@@ -62,6 +62,13 @@ export const noRestrictedModule: Rule = {
     const { modules } = context.options[0] as {
       modules: RestrictedModule[];
     };
+    const owner = subjectOf(context.filename);
+    if (
+      modules.some((module) =>
+        module.files.some((glob) => matchesGlob(owner, glob)),
+      )
+    )
+      return {};
     const check = (node: unknown) => {
       const statement = node as ModuleStatement;
       const source = statement.source?.value;

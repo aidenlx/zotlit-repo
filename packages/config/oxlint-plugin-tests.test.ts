@@ -77,6 +77,22 @@ tester.run("no-class-assertion", noClassAssertion, {
       errors: ztClass,
     },
     { code: 'expect(el).toHaveClass("zt:sr-only")', errors: ztClass },
+    {
+      code: 'import { expect as check } from "vitest";\ncheck(el).toHaveClass("zt:sr-only")',
+      errors: ztClass,
+    },
+    {
+      code: 'const check = expect;\ncheck(el).toHaveClass("zt:sr-only")',
+      errors: ztClass,
+    },
+    {
+      code: 'import expect from "./expect.ts";\nexpect(el).toHaveClass("zt:sr-only")',
+      errors: ztClass,
+    },
+    {
+      code: 'import * as expect from "./expect.ts";\nexpect(el).toHaveClass("zt:sr-only")',
+      errors: ztClass,
+    },
     { code: 'expect(el.classList).toContain("zt:px-3")', errors: ztClass },
     { code: "expect(el.className).toMatch(/zt:text-/)", errors: ztClass },
     {
@@ -143,6 +159,7 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
       "expect(el.classList.contains(themeHook.citationKey)).toBe(true)",
       "expect(el.classList).toContain(themeHook.citationKey)",
       "expect(el.classList).not.toContain(themeHook.citationKey)",
+      'import { expect as check } from "vitest";\ncheck(el.classList).toContain(themeHook.citationKey)',
       "expect(el.className).toBe(themeHook.citation)",
       `const HOOK = themeHook.citation;
        expect(el.querySelector(\`.\${HOOK}\`)).toBeNull();
@@ -176,6 +193,7 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
     })),
     ...[
       'expect(el.classList.contains("is-active")).toBe(true)',
+      'import { expect as check } from "vitest";\ncheck(el.classList.contains("is-active")).toBe(true)',
       'expect(item.className).toBe("suggestion-item mod-complex")',
       'expect(rows.map((row) => row.className)).toEqual(["mod-complex"])',
       'expect(el.getAttribute("class")).toContain("is-active")',
@@ -342,6 +360,8 @@ tester.run("no-internal-mock", noInternalMock, {
   ],
   invalid: [
     'vi.mock("./module")',
+    'import { vi as mocks } from "vitest";\nmocks.mock("./module")',
+    'const mocks = vi;\nmocks.mock("./module")',
     'vi.doMock("../module")',
     'vi.mock("#module")',
     'vi.mock("@zotlit/db")',
@@ -531,6 +551,7 @@ tester.run("no-test-output", noTestOutput, {
   valid: [
     "onTestFailed(() => process.stdout.write(JSON.stringify(report)))",
     "onTestFailed(() => { console.log(report); })",
+    'import { onTestFailed as onFail } from "vitest";\nonFail(() => { console.log(report); })',
     "stream.write(text)",
     "vi.spyOn(console, 'error')",
     "logger.info('x')",

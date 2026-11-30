@@ -40,6 +40,13 @@ tester.run("no-effect-run-in-test", noEffectRunInTest, {
       code: 'import { runSyncWith } from "./effect-worker-runtime.ts";\nit("runs", () => { runSyncWith(context)(read); })',
       filename: kernelTest("effect-worker-runtime.test.ts"),
     },
+    `import { it as fx } from "@effect/vitest";\n${effect}fx.effect("reads", () => Effect.sync(() => Effect.runSync(read)))`,
+    `import { effect as fx } from "@effect/vitest";\n${effect}fx("reads", () => Effect.sync(() => Effect.runSync(read)))`,
+    `${effect}const fx = it.effect;\nfx("reads", () => Effect.sync(() => Effect.runSync(read)))`,
+    `${effect}const live = it.live;\nlive("reads", () => Effect.sync(() => Effect.runSync(read)))`,
+    `${effect}const fx = (name: string, body: () => unknown) => it.effect(name, body);\nfx("reads", () => Effect.sync(() => Effect.runSync(read)))`,
+    `import { describe as it } from "vitest";\n${effect}it("suite", () => { const ledger = Effect.runSync(make); })`,
+    `${effect}const run = Effect.runSync;\nconst ledger = run(make);`,
   ],
   invalid: [
     {
@@ -76,7 +83,7 @@ tester.run("no-effect-run-in-test", noEffectRunInTest, {
     },
     {
       code: 'import * as Effect from "./effect-runtime.ts";\nit("runs", () => { Effect.runSync(read); })',
-      filename: kernelTest("effect-entry.test.ts"),
+      filename: kernelTest("effect-bridge.test.ts"),
       errors: run,
     },
     {
@@ -87,6 +94,63 @@ tester.run("no-effect-run-in-test", noEffectRunInTest, {
     {
       code: 'import { Effect } from "./effect-worker.ts";\nit("runs", () => { Effect.runSync(read); })',
       filename: kernelTest("effect-log.test.ts"),
+      errors: run,
+    },
+    {
+      code: `import { it as spec } from "vitest";\n${effect}spec("reads", () => { Effect.runSync(read); })`,
+      errors: run,
+    },
+    {
+      code: `import * as Vitest from "vitest";\n${effect}Vitest.it("reads", () => { Effect.runSync(read); })`,
+      errors: run,
+    },
+    {
+      code: `import { test as base } from "vitest";\n${effect}const spec = base.extend({});\nspec("reads", () => { Effect.runSync(read); })`,
+      errors: run,
+    },
+    {
+      code: `${effect}const spec = it;\nspec("reads", () => { Effect.runSync(read); })`,
+      errors: run,
+    },
+    {
+      code: `${effect}const spec = test.skip;\nspec("reads", () => { Effect.runSync(read); })`,
+      errors: run,
+    },
+    {
+      code: `${effect}const each = it.each([1, 2]);\neach("reads %i", (n) => { Effect.runSync(read(n)); })`,
+      errors: run,
+    },
+    {
+      code: `${effect}const { it: spec } = await import("vitest");\nspec("reads", () => { Effect.runSync(read); })`,
+      errors: run,
+    },
+    {
+      code: `${effect}const spec = (name: string, body: () => void) => it(name, body);\nspec("reads", () => { Effect.runSync(read); })`,
+      errors: run,
+    },
+    {
+      code: `${effect}function spec(name: string, body: () => void) { return it.skip(name, body); }\nspec("reads", () => { Effect.runSync(read); })`,
+      errors: run,
+    },
+    {
+      code: `${effect}(it as Spec)("reads", () => { Effect.runSync(read); })`,
+      errors: run,
+    },
+    {
+      code: `${effect}layer(Probe)("probe", (spec) => { spec("reads", () => { Effect.runSync(read); }); })`,
+      errors: run,
+    },
+    {
+      code: `${effect}const run = Effect.runSync;\nit("reads", () => { run(read); })`,
+      errors: run,
+    },
+    {
+      code: `import { it as spec } from "./effect-vitest.ts";\n${effect}spec("reads", () => { Effect.runSync(read); })`,
+      filename: kernelTest("effect-log.test.ts"),
+      errors: run,
+    },
+    {
+      code: `import it from "./tester.ts";\n${effect}it("reads", () => { Effect.runSync(read); })`,
       errors: run,
     },
   ],
@@ -112,6 +176,9 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
     },
     'it.effect("expires", () => Effect.gen(function* () { yield* TestClock.adjust("1 millis"); yield* TestClock.adjust(500); }))',
     'it("expires", async () => { await vi.advanceTimersByTimeAsync(1); await vi.waitFor(() => expect(row).toBeDefined()); })',
+    `const live = it.live;\nlive("waits", () => Effect.promise(() => delay(50)))`,
+    `import { live } from "@effect/vitest";\nlive("waits", () => Effect.promise(() => delay(50)))`,
+    `const spec = it;\nspec("waits", async () => { await delay(50); })`,
   ],
   invalid: [
     {
@@ -190,6 +257,56 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
       code: 'import { TestClock as Clock } from "effect/testing";\nimport { Duration as Span } from "effect";\nit.effect("flushes", () => Clock.adjust(Span.zero))',
       errors: flush,
     },
+    {
+      code: `const fx = it.effect;\nfx("waits", () => Effect.promise(() => delay(50)))`,
+      errors: timer,
+    },
+    {
+      code: `import { effect } from "@effect/vitest";\neffect("waits", () => Effect.promise(() => delay(50)))`,
+      errors: timer,
+    },
+    {
+      code: `import * as EffectVitest from "@effect/vitest";\nEffectVitest.it.effect("waits", () => Effect.promise(() => delay(50)))`,
+      errors: timer,
+    },
+    {
+      code: `const fx = (name: string, body: () => unknown) => it.effect(name, body);\nfx("waits", () => Effect.promise(() => delay(50)))`,
+      errors: timer,
+    },
+    {
+      code: `layer(Probe)("probe", (spec) => { spec.effect("waits", () => Effect.promise(() => delay(50))); })`,
+      errors: timer,
+    },
+    {
+      code: `const { it: spec } = await import("@effect/vitest");\nspec.effect("waits", () => Effect.promise(() => delay(50)))`,
+      errors: timer,
+    },
+    {
+      code: `import { it as spec } from "./effect-vitest.ts";\nspec.effect("waits", () => Effect.promise(() => delay(50)))`,
+      filename: kernelTest("effect-log.test.ts"),
+      errors: timer,
+    },
+    {
+      code: `import { effect as fx } from "./effect-vitest.ts";\nfx("waits", () => Effect.promise(() => delay(50)))`,
+      filename: kernelTest("effect-log.test.ts"),
+      errors: timer,
+    },
+    {
+      code: `import { delay as pause } from "./wait.ts";\nit.effect("waits", () => Effect.promise(() => pause(50)))`,
+      errors: timer,
+    },
+    {
+      code: `const v = vi;\nit.effect("waits", () => Effect.promise(() => v.waitFor(() => ready)))`,
+      errors: poll,
+    },
+    {
+      code: `const check = expect;\nit.effect("waits", () => Effect.promise(() => check.poll(() => rows.length).toBe(1)))`,
+      errors: poll,
+    },
+    {
+      code: `const Clock = TestClock;\nit.effect("flushes", () => Clock.adjust(0))`,
+      errors: flush,
+    },
   ],
 });
 
@@ -211,6 +328,10 @@ tester.run("no-notice-mock", noNoticeMock, {
       errors: mock,
     },
     { code: 'vi.doMock("@zotlit/obsidian-kit/notice.ts")', errors: mock },
+    {
+      code: 'const v = vi;\nv.mock("@zotlit/obsidian-kit/notice.ts")',
+      errors: mock,
+    },
   ],
 });
 

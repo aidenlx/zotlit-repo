@@ -42,15 +42,6 @@ export default defineConfig({
       ]),
     }),
     {
-      files: [
-        "src/effect-entry.test.ts",
-        "src/effect-runtime.test.ts",
-        "src/effect-vitest.test.ts",
-        "src/effect-worker-runtime.test.ts",
-      ],
-      rules: { "zotlit-imports/no-restricted-module": "off" },
-    },
-    {
       files: ["src/effect-scope.ts"],
       rules: { "zotlit-services/scope-closed": "off" },
     },
@@ -88,10 +79,7 @@ export default defineConfig({
         "src/effect-worker.ts",
         "src/effect-worker-runtime.ts",
       ],
-      rules: {
-        "no-restricted-imports": ["error", commonImports],
-        "zotlit-imports/no-restricted-module": "off",
-      },
+      rules: { "no-restricted-imports": ["error", commonImports] },
     },
   ],
 });

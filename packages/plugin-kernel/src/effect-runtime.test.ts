@@ -1,3 +1,5 @@
+import { Effect as EntryEffect } from "effect";
+import * as NativeEffect from "effect/Effect";
 import { Scheduler } from "effect/Scheduler";
 import { expect, it } from "vitest";
 
@@ -13,6 +15,11 @@ import {
   Scope,
   Tracer,
 } from "./effect.ts";
+
+it("is the Effect that effect and effect/Effect resolve to", () => {
+  expect(EntryEffect.runSync).toBe(Effect.runSync);
+  expect(NativeEffect.runSync).toBe(Effect.runSync);
+});
 
 it("runs with the runtime services", () => {
   const services = Effect.runSync(Effect.context<never>());

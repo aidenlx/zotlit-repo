@@ -1,6 +1,7 @@
 import type { RuleTester } from "oxlint/plugins-dev";
 
-import { resolveSource } from "./oxlint-ast.ts";
+import type { Context } from "./oxlint-ast.ts";
+import { declaredName, resolveSource } from "./oxlint-ast.ts";
 import { isBoundaryAdapter } from "./oxlint-boundary-adapters.ts";
 import { isHostClass } from "./oxlint-host-classes.ts";
 
@@ -16,19 +17,24 @@ const ztClass = /(?<![\w-])zt\\*:(?=\S)/;
 const classQuery =
   /classList\.contains\(\s*["'`]zt:|\.zt\\+:|\[class[~*^$|]?=\s*["'`]?zt\\*:/;
 
-function isExpectChain(callee: CallNode["callee"]): boolean {
+function isNamed(context: Context, node: AnyNode, name: string): boolean {
+  return declaredName(context, node) === name;
+}
+
+function isExpectChain(context: Context, callee: CallNode["callee"]): boolean {
   let at: CallNode["callee"] = callee;
   for (;;) {
-    if (at.type === "Identifier") return at.name === "expect";
+    if (at.type === "Identifier") return isNamed(context, at, "expect");
     if (at.type === "MemberExpression") at = at.object;
     else if (at.type === "CallExpression") at = at.callee;
     else return false;
   }
 }
 
-function inAssertion(node: Node): boolean {
+function inAssertion(context: Context, node: Node): boolean {
   for (let at: Node["parent"] | null = node.parent; at; at = at.parent)
-    if (at.type === "CallExpression" && isExpectChain(at.callee)) return true;
+    if (at.type === "CallExpression" && isExpectChain(context, at.callee))
+      return true;
   return false;
 }
 
@@ -110,7 +116,7 @@ export const noClassAssertion: Rule = {
       if (
         (classQuery.test(text) ||
           (ztClass.test(text) &&
-            (inClassListContains(node) || inAssertion(node)))) &&
+            (inClassListContains(node) || inAssertion(context, node)))) &&
         !inRuleCases(node)
       )
         context.report({ node, messageId: "ztClass" });
@@ -215,7 +221,11 @@ function hookArguments(
   );
 }
 
-function assertsThemeHook(node: AnyNode, isThemeHook: IsThemeHook): boolean {
+function assertsThemeHook(
+  context: Context,
+  node: AnyNode,
+  isThemeHook: IsThemeHook,
+): boolean {
   const { parent } = node;
   if (parent?.type === "MemberExpression" && parent.object === node)
     return (
@@ -225,7 +235,7 @@ function assertsThemeHook(node: AnyNode, isThemeHook: IsThemeHook): boolean {
   if (
     parent?.type !== "CallExpression" ||
     parent.callee.type !== "Identifier" ||
-    parent.callee.name !== "expect" ||
+    !isNamed(context, parent.callee, "expect") ||
     parent.arguments[0] !== node
   )
     return false;
@@ -299,7 +309,7 @@ export const noMarkupAssertion: Rule = {
       let direct = true;
       for (let from = node, at = node.parent; at; from = at, at = at.parent) {
         if (at.type === "CallExpression") {
-          if (isExpectChain(at.callee)) return true;
+          if (isExpectChain(context, at.callee)) return true;
           if (
             direct &&
             at.arguments.includes(from as never) &&
@@ -344,7 +354,7 @@ export const noMarkupAssertion: Rule = {
         const name = staticName(node);
         if (
           (name === "className" || name === "classList") &&
-          !assertsThemeHook(node, isThemeHook) &&
+          !assertsThemeHook(context, node, isThemeHook) &&
           asserted(node)
         )
           context.report({ node, messageId: "markup" });
@@ -658,7 +668,7 @@ export const noInternalMock: Rule = {
         if (
           callee.type !== "MemberExpression" ||
           callee.object.type !== "Identifier" ||
-          callee.object.name !== "vi"
+          !isNamed(context, callee.object, "vi")
         )
           return;
         const name = staticName(callee);
@@ -1068,12 +1078,12 @@ function isConsoleOutput(callee: CallNode["callee"]): boolean {
   );
 }
 
-function inFailureHook(node: CallNode): boolean {
+function inFailureHook(context: Context, node: CallNode): boolean {
   for (let at: CallNode["parent"] | null = node.parent; at; at = at.parent)
     if (
       at.type === "CallExpression" &&
       at.callee.type === "Identifier" &&
-      at.callee.name === "onTestFailed"
+      isNamed(context, at.callee, "onTestFailed")
     )
       return true;
   return false;
@@ -1097,7 +1107,7 @@ export const noTestOutput: Rule = {
       CallExpression(node) {
         if (
           (isStdWrite(node.callee) || isConsoleOutput(node.callee)) &&
-          !inFailureHook(node)
+          !inFailureHook(context, node)
         )
           context.report({ node, messageId: "testOutput" });
       },

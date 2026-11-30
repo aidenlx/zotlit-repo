@@ -3,7 +3,7 @@ import { dirname, resolve, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 export type Rule = Parameters<RuleTester["run"]>[1];
-type Context = Parameters<NonNullable<Rule["create"]>>[0];
+export type Context = Parameters<NonNullable<Rule["create"]>>[0];
 
 export function resolveSource(specifier: string, importer: string): string {
   try {
@@ -13,6 +13,12 @@ export function resolveSource(specifier: string, importer: string): string {
       ? resolve(dirname(importer), specifier).split(sep).join("/")
       : specifier;
   }
+}
+
+const TEST_FILE = /\.test(?=\.[cm]?tsx?$)/u;
+
+export function subjectOf(filename: string): string {
+  return filename.split(sep).join("/").replace(TEST_FILE, "");
 }
 
 export interface AstNode {
@@ -46,6 +52,82 @@ export function isMemberOf(
   );
 }
 
+export interface Definition {
+  readonly type: string;
+  readonly name?: AstNode;
+  readonly node: AstNode & {
+    readonly id?: AstNode;
+    readonly init?: AstNode | null;
+    readonly importKind?: string;
+    readonly imported?: AstNode;
+  };
+  readonly parent?: (AstNode & ModuleStatement) | null;
+}
+
+export function definitionOf(
+  context: Context,
+  node: AstNode,
+): Definition | undefined {
+  for (
+    let scope = context.sourceCode.getScope(node as never);
+    scope;
+    scope = scope.upper!
+  ) {
+    const variable = scope.set.get(node.name as string);
+    if (variable) return variable.defs[0] as unknown as Definition | undefined;
+  }
+  return undefined;
+}
+
+export function importOf(
+  definition: Definition | undefined,
+): { readonly source: string; readonly name: string } | undefined {
+  const source = definition?.parent?.source?.value;
+  if (
+    definition?.type !== "ImportBinding" ||
+    definition.parent?.importKind === "type" ||
+    definition.node.importKind === "type" ||
+    typeof source !== "string"
+  )
+    return undefined;
+  const { node } = definition;
+  if (node.type === "ImportNamespaceSpecifier") return { source, name: "*" };
+  const name =
+    node.type === "ImportDefaultSpecifier"
+      ? "default"
+      : (node.imported?.name ?? node.imported?.value);
+  return typeof name === "string" ? { source, name } : undefined;
+}
+
+export function constOf(
+  definition: Definition | undefined,
+): { readonly id: AstNode; readonly init: AstNode } | undefined {
+  const { id, init } = definition?.node ?? {};
+  return definition?.type === "Variable" &&
+    definition.parent?.kind === "const" &&
+    id &&
+    init
+    ? { id, init }
+    : undefined;
+}
+
+export function declaredName(
+  context: Context,
+  node: AstNode | undefined,
+  seen = new Set<AstNode>(),
+): string | undefined {
+  if (node?.type !== "Identifier" || seen.has(node)) return undefined;
+  seen.add(node);
+  const definition = definitionOf(context, node);
+  const alias = constOf(definition);
+  if (alias?.id.type === "Identifier" && alias.init.type === "Identifier")
+    return declaredName(context, alias.init, seen);
+  const imported = importOf(definition)?.name;
+  return imported && imported !== "*" && imported !== "default"
+    ? imported
+    : (node.name as string);
+}
+
 export interface ModuleStatement extends AstNode {
   readonly importKind?: string;
   readonly source?: {
@@ -59,31 +141,6 @@ export interface ModuleStatement extends AstNode {
 
 export interface ModuleProgram extends AstNode {
   readonly body?: readonly ModuleStatement[];
-}
-
-export function importedLocals(
-  statement: ModuleStatement,
-  isSource: (source: string) => boolean,
-  imported: string,
-): string[] {
-  const source = statement.source?.value;
-  if (
-    statement.type !== "ImportDeclaration" ||
-    statement.importKind === "type" ||
-    typeof source !== "string" ||
-    !isSource(source)
-  )
-    return [];
-  return (statement.specifiers ?? []).flatMap((specifier) => {
-    const name = specifier.imported?.name ?? specifier.imported?.value;
-    const local = (specifier as { local?: AstNode }).local?.name;
-    return specifier.type === "ImportSpecifier" &&
-      specifier.importKind !== "type" &&
-      name === imported &&
-      typeof local === "string"
-      ? [local]
-      : [];
-  });
 }
 
 export function hasSource(node: ModuleStatement): boolean {

@@ -1,7 +1,13 @@
-import { sep } from "node:path";
-
-import type { AstNode, Rule } from "./oxlint-ast.ts";
-import { importedLocals, isMemberOf, resolveSource } from "./oxlint-ast.ts";
+import type { AstNode, Context, Rule } from "./oxlint-ast.ts";
+import {
+  constOf,
+  declaredName,
+  definitionOf,
+  importOf,
+  isMemberOf,
+  resolveSource,
+  subjectOf,
+} from "./oxlint-ast.ts";
 
 const TEST_FUNCTIONS = new Set(["it", "test"]);
 const EFFECT_TESTERS = new Set(["effect", "live", "layer", "prop"]);
@@ -46,7 +52,6 @@ interface ImportSpecifier {
 const WRAPPER_NAMESPACE_MODULE =
   /\/plugin-kernel\/src\/effect(?:-worker)?\.ts$/u;
 const WRAPPER_MODULE = /\/plugin-kernel\/src\/effect(?:-worker)?-runtime\.ts$/u;
-const TEST_FILE = /\.test(?=\.[cm]?tsx?$)/u;
 
 function runModule(
   source: string,
@@ -85,62 +90,156 @@ function collectRunNames(
   }
 }
 
-function isEffectRun(callee: AstNode | undefined, names: RunNames): boolean {
-  return (
-    isMemberOf(callee, names.namespaces, isRun) ||
-    (callee?.type === "Identifier" &&
-      names.functions.has(callee.name as string))
-  );
+function isEffectRun(
+  context: Context,
+  callee: AstNode | undefined,
+  names: RunNames,
+): boolean {
+  const seen = new Set<AstNode>();
+  for (let at = callee; at && !seen.has(at);) {
+    seen.add(at);
+    if (isMemberOf(at, names.namespaces, isRun)) return true;
+    if (at.type !== "Identifier") return false;
+    if (names.functions.has(at.name as string)) return true;
+    const alias = constOf(definitionOf(context, at));
+    at = alias?.id.type === "Identifier" ? alias.init : undefined;
+  }
+  return false;
 }
 
 const TEST_MODULES = new Set(["vitest", "@effect/vitest"]);
+const VITEST_WRAPPER = "/plugin-kernel/src/effect-vitest.ts";
 
-function collectTestNames(
-  node: AstNode & {
-    readonly source?: { readonly value?: unknown };
-    readonly specifiers?: readonly ImportSpecifier[];
-  },
-  names: Set<string>,
-): void {
-  if (!TEST_MODULES.has(node.source?.value as string)) return;
-  for (const specifier of node.specifiers ?? []) {
-    const imported = specifier.imported?.name ?? specifier.imported?.value;
-    if (
-      specifier.type === "ImportSpecifier" &&
-      typeof imported === "string" &&
-      TEST_FUNCTIONS.has(imported)
-    )
-      names.add(specifier.local.name);
-  }
+type CaseKind = "plain" | "effect" | "live";
+
+interface Tester {
+  readonly module?: boolean;
+  readonly suite?: boolean;
+  readonly kind?: CaseKind;
 }
 
-function caseKind(
-  callee: AstNode | undefined,
-  names: ReadonlySet<string> = TEST_FUNCTIONS,
-): "plain" | "effect" | "live" | undefined {
-  let node = callee;
-  let kind: "plain" | "effect" | "live" = "plain";
-  while (node) {
-    if (node.type === "Identifier")
-      return names.has(node.name as string) ? kind : undefined;
-    if (node.type === "MemberExpression") {
-      const name = node.property?.name as string;
-      if (name === "live") kind = "live";
-      else if (EFFECT_TESTERS.has(name) && kind === "plain") kind = "effect";
-      node = node.object;
-    } else if (node.type === "CallExpression") node = node.callee;
-    else return undefined;
-  }
-  return undefined;
+type Expression = AstNode & {
+  readonly expression?: Expression;
+  readonly argument?: Expression;
+  readonly source?: AstNode;
+  readonly body?: Expression | readonly Expression[];
+  readonly properties?: readonly (AstNode & {
+    readonly key?: AstNode;
+    readonly value?: AstNode;
+  })[];
+};
+
+const TRANSPARENT = new Set([
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+  "ParenthesizedExpression",
+]);
+const FUNCTIONS = new Set([
+  "ArrowFunctionExpression",
+  "FunctionExpression",
+  "FunctionDeclaration",
+]);
+
+function exported(name: string | undefined, testModule: boolean): Tester {
+  if (TEST_FUNCTIONS.has(name!)) return { kind: "plain" };
+  if (!testModule) return {};
+  if (name === "*") return { module: true };
+  if (name === "layer") return { suite: true };
+  if (name === "live") return { kind: "live" };
+  return EFFECT_TESTERS.has(name!) ? { kind: "effect" } : {};
 }
 
-function enclosingCase(
-  node: AstNode,
-  names?: ReadonlySet<string>,
-): ReturnType<typeof caseKind> {
+function member(base: Tester, name: string | undefined): Tester {
+  if (base.module) return exported(name, true);
+  if (!base.kind) return base;
+  if (name === "live") return { kind: "live" };
+  if (!EFFECT_TESTERS.has(name!)) return base;
+  return {
+    suite: base.suite || name === "layer",
+    kind: base.kind === "plain" ? "effect" : base.kind,
+  };
+}
+
+function onlyCall(node: Expression): Expression | undefined {
+  const body = node.body as Expression | undefined;
+  const statements =
+    body?.type === "BlockStatement"
+      ? (body.body as readonly Expression[])
+      : undefined;
+  if (statements && statements.length !== 1) return undefined;
+  const statement = statements?.[0];
+  const call = statement ? (statement.argument ?? statement.expression) : body;
+  return call?.type === "CallExpression" ? call : undefined;
+}
+
+function tester(context: Context, expression: AstNode | undefined): Tester {
+  const seen = new Set<AstNode>();
+  const isTestModule = (source: unknown) =>
+    typeof source === "string" &&
+    (TEST_MODULES.has(source) ||
+      resolveSource(source, context.filename).endsWith(VITEST_WRAPPER));
+  const named = (node: Expression): Tester => {
+    const definition = definitionOf(context, node);
+    if (!definition)
+      return node.name === "layer"
+        ? { suite: true }
+        : exported(node.name as string, false);
+    const imported = importOf(definition);
+    if (imported)
+      return exported(
+        imported.name === "default" ? (node.name as string) : imported.name,
+        isTestModule(imported.source),
+      );
+    let traced: Tester = {};
+    const alias = constOf(definition);
+    if (alias?.id.type === "Identifier") traced = resolve(alias.init);
+    else if (alias) {
+      const property = (alias.id as Expression).properties?.find(
+        (each) => each.value === definition.name,
+      );
+      if (property) traced = member(resolve(alias.init), keyName(property.key));
+    } else if (definition.type === "FunctionName")
+      traced = resolve(definition.node);
+    else if (definition.type === "Parameter") {
+      const call = definition.node.parent;
+      if (
+        call?.type === "CallExpression" &&
+        call.arguments?.includes(definition.node) &&
+        resolve(call.callee).suite
+      )
+        traced = { kind: "plain" };
+    }
+    return traced.kind || traced.module || traced.suite
+      ? traced
+      : exported(node.name as string, false);
+  };
+  const resolve = (node: Expression | undefined): Tester => {
+    if (!node || seen.has(node)) return {};
+    seen.add(node);
+    if (node.type === "Identifier") return named(node);
+    if (node.type === "MemberExpression")
+      return member(resolve(node.object), keyName(node.property));
+    if (node.type === "CallExpression") return resolve(node.callee);
+    if (node.type === "AwaitExpression") return resolve(node.argument);
+    if (TRANSPARENT.has(node.type)) return resolve(node.expression);
+    if (node.type === "ImportExpression")
+      return isTestModule(node.source?.value) ? { module: true } : {};
+    if (FUNCTIONS.has(node.type)) return resolve(onlyCall(node)?.callee);
+    return {};
+  };
+  return resolve(expression);
+}
+
+function keyName(node: AstNode | undefined): string | undefined {
+  const name = node?.type === "Identifier" ? node.name : node?.value;
+  return typeof name === "string" ? name : undefined;
+}
+
+function enclosingCase(context: Context, node: AstNode): CaseKind | undefined {
   for (let child = node, parent = node.parent; parent;) {
     if (parent.type === "CallExpression" && parent.arguments?.includes(child)) {
-      const kind = caseKind(parent.callee, names);
+      const { kind } = tester(context, parent.callee);
       if (kind) return kind;
     }
     child = parent;
@@ -154,7 +253,7 @@ export const noEffectRunInTest: Rule = {
     type: "suggestion",
     docs: {
       description:
-        "Rejects a call of an Effect run function in a plain test case; it.effect and it.live run the Effect. The test of a module that exports the run functions (X.test.ts beside X.ts) calls the run functions it imports from that module.",
+        "Rejects a call of an Effect run function in a plain test case; it.effect and it.live run the Effect. The rule reads the test function and the run function through their bindings: an import under another name, a const alias, a destructured name, a function that only calls a test function, and the parameter of a layer block. The test of a module that exports the run functions (X.test.ts beside X.ts) calls the run functions it imports from that module.",
     },
     messages: {
       run: "Write this case with it.effect from @effect/vitest and yield* the Effect; it runs on the TestClock. A case on real external async is an it.live case.",
@@ -163,10 +262,7 @@ export const noEffectRunInTest: Rule = {
   },
   create(context) {
     const names: RunNames = { namespaces: new Set(), functions: new Set() };
-    const subject = context.filename
-      .split(sep)
-      .join("/")
-      .replace(TEST_FILE, "");
+    const subject = subjectOf(context.filename);
     return {
       ImportDeclaration(node) {
         if (node.importKind === "type") return;
@@ -179,64 +275,47 @@ export const noEffectRunInTest: Rule = {
         );
       },
       CallExpression(node) {
-        if (isEffectRun(node.callee, names) && enclosingCase(node) === "plain")
+        if (
+          isEffectRun(context, node.callee, names) &&
+          enclosingCase(context, node) === "plain"
+        )
           context.report({ node, messageId: "run" });
       },
     };
   },
 };
 
-interface TestNames {
-  readonly vi: Set<string>;
-  readonly expect: Set<string>;
-  readonly TestClock: Set<string>;
-  readonly Duration: Set<string>;
+function memberName(
+  context: Context,
+  node: AstNode | undefined,
+  object: string,
+): string | undefined {
+  return node?.type === "MemberExpression" &&
+    !node.computed &&
+    declaredName(context, node.object) === object &&
+    node.property?.type === "Identifier" &&
+    typeof node.property.name === "string"
+    ? node.property.name
+    : undefined;
 }
 
-const testNames = (): TestNames => ({
-  vi: new Set(["vi"]),
-  expect: new Set(["expect"]),
-  TestClock: new Set(["TestClock"]),
-  Duration: new Set(["Duration"]),
-});
-
-const isEffectSource = (source: string) =>
-  source === "effect" || source.startsWith("effect/");
-
-function collectTestHelpers(
-  node: Parameters<typeof importedLocals>[0],
-  names: TestNames,
-): void {
-  for (const name of ["vi", "expect"] as const)
-    for (const local of importedLocals(
-      node,
-      (source) => TEST_MODULES.has(source),
-      name,
-    ))
-      names[name].add(local);
-  for (const name of ["TestClock", "Duration"] as const)
-    for (const local of importedLocals(node, isEffectSource, name))
-      names[name].add(local);
-}
-
-function isRealTimer(callee: AstNode | undefined, names: TestNames): boolean {
+function isRealTimer(context: Context, callee: AstNode | undefined): boolean {
   return (
-    (callee?.type === "Identifier" && REAL_TIMERS.has(callee.name as string)) ||
+    REAL_TIMERS.has(declaredName(context, callee)!) ||
     isMemberOf(callee, REAL_TIME_HOSTS, (name) => REAL_TIMERS.has(name)) ||
-    isMemberOf(callee, names.vi, isViTimer)
+    isViTimer(memberName(context, callee, "vi") ?? "")
   );
 }
 
-function isZeroAdjust(node: AstNode, names: TestNames): boolean {
-  if (!isMemberOf(node.callee, names.TestClock, (name) => name === "adjust"))
-    return false;
+function isZeroAdjust(context: Context, node: AstNode): boolean {
+  if (memberName(context, node.callee, "TestClock") !== "adjust") return false;
   const duration = node.arguments?.[0];
   if (duration?.type === "Literal")
     return (
       duration.value === 0 ||
       (typeof duration.value === "string" && ZERO_DURATION.test(duration.value))
     );
-  return isMemberOf(duration, names.Duration, (name) => name === "zero");
+  return memberName(context, duration, "Duration") === "zero";
 }
 
 const VI_ADVANCES = new Set([
@@ -249,22 +328,23 @@ function isEmptyBlock(node: unknown): boolean {
   return block?.type === "BlockStatement" && block.body?.length === 0;
 }
 
-function isFakeTimerFlush(node: AstNode, names: TestNames): boolean {
+function isFakeTimerFlush(context: Context, node: AstNode): boolean {
   const first = node.arguments?.[0];
-  if (isMemberOf(node.callee, names.vi, (name) => VI_ADVANCES.has(name)))
+  const method = memberName(context, node.callee, "vi");
+  if (VI_ADVANCES.has(method!))
     return first?.type === "Literal" && first.value === 0;
   return (
-    isMemberOf(node.callee, names.vi, (name) => name === "waitFor") &&
+    method === "waitFor" &&
     (first?.type === "ArrowFunctionExpression" ||
       first?.type === "FunctionExpression") &&
     isEmptyBlock((first as { readonly body?: unknown }).body)
   );
 }
 
-function isPoll(callee: AstNode | undefined, names: TestNames): boolean {
+function isPoll(context: Context, callee: AstNode | undefined): boolean {
   return (
-    isMemberOf(callee, names.vi, (name) => VI_POLLS.has(name)) ||
-    isMemberOf(callee, names.expect, (name) => name === "poll")
+    VI_POLLS.has(memberName(context, callee, "vi")!) ||
+    memberName(context, callee, "expect") === "poll"
   );
 }
 
@@ -287,23 +367,19 @@ export const noRealTimerInEffectTest: Rule = {
     schema: [],
   },
   create(context) {
-    const cases = new Set(TEST_FUNCTIONS);
-    const names = testNames();
     return {
-      ImportDeclaration(node) {
-        collectTestNames(node, cases);
-        collectTestHelpers(node, names);
-      },
       CallExpression(node) {
-        if (isZeroAdjust(node, names))
+        if (isZeroAdjust(context, node))
           return context.report({ node, messageId: "flush" });
-        if (isFakeTimerFlush(node, names))
+        if (isFakeTimerFlush(context, node))
           return context.report({ node, messageId: "timerFlush" });
-        if (enclosingCase(node, cases) !== "effect") return;
-        if (isRealTimer(node.callee, names))
-          context.report({ node, messageId: "timer" });
-        else if (isPoll(node.callee, names))
-          context.report({ node, messageId: "poll" });
+        const messageId = isRealTimer(context, node.callee)
+          ? "timer"
+          : isPoll(context, node.callee)
+            ? "poll"
+            : undefined;
+        if (messageId && enclosingCase(context, node) === "effect")
+          context.report({ node, messageId });
       },
     };
   },
@@ -572,19 +648,12 @@ export const noNoticeMock: Rule = {
     schema: [],
   },
   create(context) {
-    const names = testNames();
     return {
-      ImportDeclaration(node) {
-        collectTestHelpers(node, names);
-      },
       CallExpression(node) {
         const source = node.arguments?.[0] as AstNode | undefined;
+        const method = memberName(context, node.callee, "vi");
         if (
-          isMemberOf(
-            node.callee,
-            names.vi,
-            (name) => name === "mock" || name === "doMock",
-          ) &&
+          (method === "mock" || method === "doMock") &&
           source?.type === "Literal" &&
           NOTICE_MODULES.has(source.value as string)
         )
