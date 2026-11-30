@@ -65,7 +65,7 @@ it("creates an issue with its title, labels and body, and comments on the issue 
     await issues.create("owner/repo", {
       title: "a title",
       body: "a new body",
-      labels: ["needs-triage", "nightly"],
+      labels: ["needs-triage", "test-failure"],
     }),
   ).toBe("https://github.com/owner/repo/issues/9");
   await issues.comment("owner/repo", 7, "a comment");
@@ -76,7 +76,7 @@ it("creates an issue with its title, labels and body, and comments on the issue 
     create!.args.flatMap((arg, at) =>
       arg === "--label" ? [create!.args[at + 1]] : [],
     ),
-  ).toEqual(["needs-triage", "nightly"]);
+  ).toEqual(["needs-triage", "test-failure"]);
   expect(option(create!.args, "--repo")).toBe("owner/repo");
   expect(create!.body).toBe("a new body");
   expect(comment!.args.slice(0, 3)).toEqual(["issue", "comment", "7"]);

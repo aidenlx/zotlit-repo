@@ -46,9 +46,9 @@ To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/
 - Label a spec (PRD) issue `spec`. Label each tracer-bullet implementation issue carved from it `ticket`.
 - A ticket is a sub-issue of its spec and declares blocking edges to the tickets that gate it, using the relationship commands above.
 
-## Issues from nightly runs
+## Test failures
 
-An issue that a nightly run found carries the label `nightly`. The nightly report applies it to each issue it opens. When you file an issue from the results of a nightly run, add `nightly` next to its type label (`bug` or `ticket`).
+`test-failure` marks an issue for a failing test or a CI error, from any run. When you file one, add it beside the type label (`bug` or `ticket`). The nightly reports open their issues with it, so `gh issue list --label test-failure` lists the known failures: read that list first, and add your evidence to the open issue of the same failure.
 
 ## Ticket updates
 

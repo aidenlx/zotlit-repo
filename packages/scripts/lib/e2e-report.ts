@@ -6,7 +6,7 @@ import type { JsonTestResults } from "vitest/node";
 
 export const E2E_ISSUE_TITLE = "End-to-end Run fails on main";
 export const MAX_CASE_ISSUES = 5;
-const E2E_ISSUE_LABELS = ["needs-triage", "nightly"];
+const E2E_ISSUE_LABELS = ["needs-triage", "test-failure"];
 const EXCERPT_LINES = 80;
 const EXCERPT_LENGTH = 20_000;
 const LISTED_CASES = 50;
