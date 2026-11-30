@@ -173,14 +173,11 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
 ```
 
 1. Check out `main` at the tip of `origin/main`, with a clean tree. The
-   release gate refuses a tree whose Search Tokenizer libraries and SQLite engine
-   (`packages/search-tokenizer/libraries/`) do not all come from one run of
-   `search-tokenizer.yml` whose recorded source digest equals the digest of the
-   tree being released (`packages/search-tokenizer/scripts/source-digest.ts`):
-   the run of the record PR that last changed that source passes. With the downloaded artifact,
-   `node apps/resources/scripts/search-tokenizer-libraries.ts check --artifact <folder>`
-   also compares the pins with its `SHA256SUMS`. Take the artifact of that run and land it first:
-   `apps/resources/AGENTS.md` → Update a binary.
+   release takes the Search Tokenizer libraries and the SQLite engine from the
+   Tokenizer Build that a run on main stored for the source digest of the tree
+   (`packages/search-tokenizer/AGENTS.md`); the release workflow builds and
+   stores it first for a new digest, and the release check verifies its
+   attestation and refuses a local build.
    For a release that changes search, the SQLite Engine or the Worker, run
    the phone search pass with an iPhone connected and Obsidian unlocked in
    the foreground: `pnpm --filter @zotlit/obsidian measure:phone-search`.

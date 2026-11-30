@@ -9,7 +9,7 @@ import { obsidianMock, obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 
-import { ACCEPTED_BINARIES } from "./scripts/accepted-binaries.ts";
+import { acceptedBinaries } from "./scripts/accepted-binaries.ts";
 
 const packageRoot = import.meta.dirname;
 
@@ -47,7 +47,7 @@ export default defineConfig({
   },
   define: {
     ...buildConstants,
-    __ACCEPTED_BINARIES__: JSON.stringify(ACCEPTED_BINARIES),
+    __ACCEPTED_BINARIES__: JSON.stringify(acceptedBinaries()),
   },
   plugins: [
     effectEntry("renderer", {

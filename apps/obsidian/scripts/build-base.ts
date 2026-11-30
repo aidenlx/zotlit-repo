@@ -12,7 +12,7 @@ import type { Runtime } from "@zotlit/scripts/runtime-table";
 import { HOST_MODULES } from "@zotlit/scripts/shell/build";
 
 import packageJson from "../package.json" with { type: "json" };
-import { ACCEPTED_BINARIES } from "./accepted-binaries.ts";
+import { acceptedBinaries } from "./accepted-binaries.ts";
 import { rendererSqlCheck } from "./renderer-sql-check.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
@@ -50,7 +50,7 @@ export function pluginBuildBase(mode: string, runtime: Runtime) {
       __MIN_ELECTRON_VERSION__: JSON.stringify(
         parseMinElectronVersion(packageJson),
       ),
-      __ACCEPTED_BINARIES__: JSON.stringify(ACCEPTED_BINARIES),
+      __ACCEPTED_BINARIES__: JSON.stringify(acceptedBinaries()),
       "process.env.NODE_ENV": JSON.stringify(mode),
     },
     external: HOST_MODULES,

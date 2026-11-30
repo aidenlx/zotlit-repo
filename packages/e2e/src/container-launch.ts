@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { desktopStateDir } from "@zotlit/config/memory-gate";
@@ -65,6 +65,17 @@ export function parseLauncherArgs(argv: readonly string[]): LauncherArgs {
   return { kind: "run", repeat, vitestArgs };
 }
 
+const TOKENIZER_BUILD = "packages/search-tokenizer/libraries";
+
+function tokenizerBuildFiles(workspaceRoot: string): string[] {
+  const folder = resolve(workspaceRoot, TOKENIZER_BUILD);
+  return existsSync(folder)
+    ? readdirSync(folder, { withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map(({ name }) => `${TOKENIZER_BUILD}/${name}`)
+    : [];
+}
+
 export function worktreeFiles(workspaceRoot: string): string {
   const gitFiles = (args: string[]) =>
     execFileSync("git", ["ls-files", "-z", ...args], {
@@ -80,6 +91,7 @@ export function worktreeFiles(workspaceRoot: string): string {
     "--deduplicate",
   ])
     .filter((path) => !deleted.has(path))
+    .concat(tokenizerBuildFiles(workspaceRoot))
     .map((path) => `${path}\0`)
     .join("");
 }

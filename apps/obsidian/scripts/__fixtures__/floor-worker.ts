@@ -12,6 +12,7 @@ import type { WebApiReadsConfig } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { embeddedWorker } from "../embedded-worker.ts";
 import type { EmbeddedWorkerOptions } from "../embedded-worker.ts";
 import { webWorkerRoots } from "../web-worker.ts";
+import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 
 export type PostFloorApi =
   | { readonly global: string }
@@ -354,12 +355,4 @@ export const floorConfig = (key: string, baseUrl: string): WebApiReadsConfig => 
 });
 
 export const floorWasm = async (): Promise<Uint8Array<ArrayBuffer>> =>
-  new Uint8Array(
-    await readFile(
-      new URL(
-        import.meta.resolve(
-          "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm",
-        ),
-      ),
-    ),
-  );
+  new Uint8Array(await readFile(sqliteEngine()));

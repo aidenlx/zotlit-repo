@@ -1,7 +1,9 @@
 import type { PackReport } from "#pack-gate";
+import { join } from "node:path";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
-import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
+import { treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
+import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 
 import { LEGAL_FILES } from "./legal-files.ts";
 
@@ -33,7 +35,11 @@ export interface PluginProfile {
     readonly name: string;
     readonly bundlePackage: string;
   }): string;
-  checkMain(mainJs: string, appPackage: unknown): Promise<PackReport>;
+  checkMain(
+    mainJs: string,
+    appPackage: unknown,
+    appDir: string,
+  ): Promise<PackReport>;
 }
 
 const source = `[${SOURCE_REPOSITORY}](https://github.com/${SOURCE_REPOSITORY})`;
@@ -130,6 +136,19 @@ the npm package
 ${npmLink(bundlePackage)}
 at the version that \`package.json\` names: \`pnpm install\`, then
 \`pnpm run build\` copies \`main.js\` from the package, byte for byte.`,
-  checkMain: (mainJs, appPackage) =>
-    checkPack(mainJs, parsePackPins(appPackage)),
+  checkMain: (mainJs, appPackage, appDir) =>
+    checkPack(
+      mainJs,
+      packPins(appPackage, {
+        tree: treeBuild({
+          directory: join(
+            appDir,
+            "node_modules",
+            "@zotlit",
+            "search-tokenizer",
+            "libraries",
+          ),
+        }),
+      }),
+    ),
 };

@@ -19,6 +19,13 @@ if (primary) {
 
 await $`turbo run generate:language-packs`;
 
+const tokenizerBuild =
+  await $`node packages/search-tokenizer/scripts/tokenizer-build.ts`.nothrow();
+if (tokenizerBuild.exitCode !== 0)
+  console.warn(
+    "warning: this worktree has no Tokenizer Build, so the tests that read the Search Tokenizer libraries fail until it does. Each task that reads them asks for it again.",
+  );
+
 const obsidianRuntime = OBSIDIAN_RUNTIME_VERSION;
 const asarDirs: Record<string, string[]> = {
   darwin: [

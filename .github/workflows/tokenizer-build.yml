@@ -55,7 +55,7 @@ jobs:
               ;;
             404)
               if [ "$FORK" = true ]; then
-                echo "::error::The store has no Tokenizer Build of the source digest $DIGEST, and a pull request from a fork cannot write it. Push the branch to this repository and open the pull request from there."
+                echo "::error::The store has no Tokenizer Build of the source digest $DIGEST, and this workflow builds one only for a pull request from a branch of this repository. Push the branch to this repository and open the pull request from there."
                 exit 1
               fi
               echo "The store has no Tokenizer Build of the source digest $DIGEST: this run builds it."

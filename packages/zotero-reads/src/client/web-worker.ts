@@ -11,6 +11,7 @@ import { RpcClient, RpcWorker } from "effect/rpc";
 
 import { layerHostLogPort } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
 import type { AcceptedEntry } from "@zotlit/resource-pack/pins.ts";
+import { acceptedTokenizerVersion } from "@zotlit/resource-pack/pins.ts";
 import type { PackRead } from "@zotlit/resource-pack/reader.ts";
 import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
@@ -63,32 +64,18 @@ export function replicaDirectory(vaultId: string): string {
   return `/zotlit/${vaultId}`;
 }
 
-const ENGINE_TOKENIZER = "-search";
-
-export const engineTokenizerVersion = (version: string): number => {
-  const at = version.indexOf(ENGINE_TOKENIZER);
-  const tokenizer =
-    at === -1
-      ? Number.NaN
-      : Number.parseInt(version.slice(at + ENGINE_TOKENIZER.length), 10);
-  if (!Number.isInteger(tokenizer))
-    throw new Error(
-      `The accepted ${SQLITE_ENGINE_ENTRY} entry states version ${version}, which names no Search Tokenizer version after "${ENGINE_TOKENIZER}"`,
-    );
-  return tokenizer;
-};
-
 export const readWebWorkerWasm = Effect.fn("ZoteroReadsWeb.readWasm")(
   function* (pack: WebWorkerPack): Effect.fn.Return<WebWorkerWasm> {
     const location = yield* pack.locate;
     if (!location) return { kind: "pack-absent" };
     const engine = yield* pack.readEntry(location, SQLITE_ENGINE_ENTRY);
     if (!engine.ok) return refusalStatus(engine.failure);
-    const { version } = yield* pack.accepted(SQLITE_ENGINE_ENTRY);
     return {
       kind: "ready",
       wasm: engine.bytes,
-      tokenizerVersion: engineTokenizerVersion(version),
+      tokenizerVersion: acceptedTokenizerVersion(
+        yield* pack.accepted(SQLITE_ENGINE_ENTRY),
+      ),
     };
   },
 );

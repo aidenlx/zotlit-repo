@@ -223,6 +223,53 @@ export const cases: readonly ContainerCase[] = [
     expected: { notAVersion: "entry-damaged", earlierForm: "entry-older" },
   },
   {
+    name: "orders a pre-release before its release and pre-releases by their numbers, as the versions of the Resource Pack run",
+    run: async () => {
+      const recorded = async (upstreamVersion: string) =>
+        bytesRange(
+          await writePack({
+            entries: [
+              {
+                name: "beta",
+                bytes: ALPHA,
+                sha256: await sha256Hex(ALPHA),
+                upstreamVersion,
+              },
+            ],
+          }),
+        );
+      const pin = (version: string) => accepted("beta", BETA, version);
+      return {
+        betaUnderRelease: await outcome(
+          await recorded("1.0.0-beta.2"),
+          await pin("1.0.0"),
+          BETA,
+        ),
+        releaseOverBeta: await outcome(
+          await recorded("1.0.0"),
+          await pin("1.0.0-beta.2"),
+          BETA,
+        ),
+        beta2UnderBeta10: await outcome(
+          await recorded("1.0.0-beta.2"),
+          await pin("1.0.0-beta.10"),
+          BETA,
+        ),
+        beta10OverBeta2: await outcome(
+          await recorded("1.0.0-beta.10"),
+          await pin("1.0.0-beta.2"),
+          BETA,
+        ),
+      };
+    },
+    expected: {
+      betaUnderRelease: "entry-older",
+      releaseOverBeta: "entry-newer",
+      beta2UnderBeta10: "entry-older",
+      beta10OverBeta2: "entry-newer",
+    },
+  },
+  {
     name: "takes the hash from ZotLit, and not from the pack index",
     run: async () => {
       const pack = await fixturePack();

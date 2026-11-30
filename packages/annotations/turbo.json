@@ -21,7 +21,15 @@
       "dependsOn": [
         "$TURBO_EXTENDS$",
         "@zotlit/plugin-messages#generate:language-packs",
-        "@zotlit/pdf-reader#generate"
+        "@zotlit/pdf-reader#generate",
+        "@zotlit/search-tokenizer#libraries"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
       ]
     }
   }

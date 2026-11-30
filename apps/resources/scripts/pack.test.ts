@@ -2,27 +2,24 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
+import type { TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
+import { sqliteEngine, treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
+import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
+import { treeDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import { buildResourcePack } from "./pack.ts";
-import {
-  artifactGaps,
-  releaseCheckGaps,
-  releaseGaps,
-  sourceDigestGaps,
-} from "./search-tokenizer.ts";
 
 const PANDOC_VERSION = "3.10";
 const PANDOC_BINARY = new TextEncoder().encode("\0asm pretend pandoc");
 const PANDOC_LICENSE =
   "Pandoc is released under the [GPL], version 2 or later:\n\nCopyright (C) 2006-2024 John MacFarlane\n";
 
-const SQLITE_VERSION = "3.54.1-search1.1";
+const PACK_VERSION = "1.0.0-beta.3";
 const SQLITE_BINARY = new TextEncoder().encode("\0asm pretend sqlite");
 
 const sha256 = (bytes: Uint8Array) =>
@@ -41,30 +38,40 @@ async function installedPandoc(version = PANDOC_VERSION) {
   };
 }
 
-const TOKENIZER_VERSION = "1.1";
 const MAC_LIBRARY = new TextEncoder().encode("\xcf\xfa\xed\xfe pretend dylib");
 const LINUX_LIBRARY = new TextEncoder().encode("\x7fELF pretend so");
 const UNICODE_NOTICE =
   "UNICODE LICENSE V3\n\nCopyright © 2020-2024 Unicode, Inc.\n";
 
 const ENGINE_FILE = { "sqlite-engine.wasm": SQLITE_BINARY };
-const ENGINE_BUILT = { "sqlite-engine": "local" } as const;
 
 async function installedTokenizer(
   libraries: Readonly<Record<string, Uint8Array>> = ENGINE_FILE,
-  provenance: Readonly<Record<string, unknown>> = ENGINE_BUILT,
+  { local = false }: { readonly local?: boolean } = {},
 ) {
   const packageDir = await mkdtemp(join(tmpdir(), "zotlit-search-tokenizer-"));
-  await mkdir(join(packageDir, "libraries"), { recursive: true });
+  const folder = join(packageDir, "libraries");
+  await mkdir(folder, { recursive: true });
+  await mkdir(join(packageDir, "sqlite"), { recursive: true });
   await writeFile(join(packageDir, "NOTICE"), UNICODE_NOTICE);
-  for (const [file, bytes] of Object.entries(libraries))
-    await writeFile(join(packageDir, "libraries", file), bytes);
   await writeFile(
-    join(packageDir, "libraries", "provenance.json"),
-    JSON.stringify(provenance),
+    join(packageDir, "sqlite", "provenance.json"),
+    JSON.stringify({ version: "3.54.1" }),
   );
+  for (const [file, bytes] of Object.entries(libraries))
+    await writeFile(join(folder, file), bytes);
+  await writeFile(
+    join(folder, "SHA256SUMS"),
+    Object.entries(libraries)
+      .map(([file, bytes]) => `${sha256(bytes)}  ${file}\n`)
+      .join(""),
+  );
+  await writeFile(join(folder, "SOURCE_DIGEST"), `${treeDigest()}\n`);
+  if (local) await writeFile(join(folder, "LOCAL"), "built on this computer\n");
   return {
     packageDir,
+    tree: () =>
+      treeBuild({ directory: folder, copies: join(packageDir, "copies") }),
     [Symbol.asyncDispose]: () =>
       rm(packageDir, { recursive: true, force: true }),
   };
@@ -72,7 +79,7 @@ async function installedTokenizer(
 
 const PINS = {
   "pandoc-engine": { version: PANDOC_VERSION, sha256: sha256(PANDOC_BINARY) },
-  "sqlite-engine": { version: SQLITE_VERSION, sha256: sha256(SQLITE_BINARY) },
+  "sqlite-engine": { version: PACK_VERSION, sha256: sha256(SQLITE_BINARY) },
 };
 
 const readPinned = (pack: Uint8Array, name: keyof typeof PINS) =>
@@ -91,6 +98,7 @@ describe("buildResourcePack", () => {
       pins: PINS,
       pandocWasm: pandoc.packageDir,
       searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
     });
 
     const read = await readPinned(pack, "pandoc-engine");
@@ -115,6 +123,7 @@ describe("buildResourcePack", () => {
         },
         pandocWasm: pandoc.packageDir,
         searchTokenizer: tokenizer.packageDir,
+        tree: tokenizer.tree(),
       }),
     ).rejects.toThrow(
       `The bytes of "pandoc-engine" hash to ${sha256(PANDOC_BINARY)}, and its pin is ${"0".repeat(64)}`,
@@ -129,6 +138,7 @@ describe("buildResourcePack", () => {
         pins: PINS,
         pandocWasm: pandoc.packageDir,
         searchTokenizer: tokenizer.packageDir,
+        tree: tokenizer.tree(),
       }),
     ).rejects.toThrow(
       'The installed pandoc-wasm holds Pandoc 3.11, and the pin of "pandoc-engine" is 3.10',
@@ -142,14 +152,16 @@ describe("buildResourcePack", () => {
       pins: PINS,
       pandocWasm: pandoc.packageDir,
       searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
     });
 
     const read = await readPinned(pack, "sqlite-engine");
     expect(read.ok && Array.from(read.bytes)).toEqual(
       Array.from(SQLITE_BINARY),
     );
-    expect(versionInIndex(pack, "sqlite-engine")).toBe(SQLITE_VERSION);
+    expect(versionInIndex(pack, "sqlite-engine")).toBe(PACK_VERSION);
     const text = new TextDecoder().decode(pack);
+    expect(text).toContain("sqlite-engine: SQLite 3.54.1,");
     expect(text).toContain("dedicated to the public domain");
     expect(text).toContain("UNICODE LICENSE V3");
     expect(text).toContain(
@@ -158,14 +170,7 @@ describe("buildResourcePack", () => {
   });
 
   it("compresses an entry at least as small as the writer's own gzip does", async () => {
-    const binary = new Uint8Array(
-      await readFile(
-        fileURLToPath(
-          import.meta
-            .resolve("@zotlit/search-tokenizer/libraries/sqlite-engine.wasm"),
-        ),
-      ),
-    );
+    const binary = new Uint8Array(await readFile(sqliteEngine()));
     await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer();
     await writeFile(join(pandoc.packageDir, "src", "pandoc.wasm"), binary);
@@ -182,6 +187,7 @@ describe("buildResourcePack", () => {
       pins,
       pandocWasm: pandoc.packageDir,
       searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
     });
     const plain = await writePack({
       entries: [
@@ -199,55 +205,53 @@ describe("buildResourcePack", () => {
 });
 
 describe("the Search Tokenizer in the Resource Pack", () => {
-  const TOKENIZER_PINS = {
-    ...PINS,
-    "search-tokenizer-darwin-arm64": {
-      version: TOKENIZER_VERSION,
-      sha256: sha256(MAC_LIBRARY),
-    },
-    "search-tokenizer-linux-x64": {
-      version: TOKENIZER_VERSION,
-      sha256: sha256(LINUX_LIBRARY),
-    },
-  };
   const LIBRARIES = {
     ...ENGINE_FILE,
     "search-tokenizer-darwin-arm64.dylib": MAC_LIBRARY,
     "search-tokenizer-linux-x64.so": LINUX_LIBRARY,
   };
-  const BUILT = {
-    ...ENGINE_BUILT,
-    "search-tokenizer-darwin-arm64": {
-      run: "https://github.com/aidenlx/zotlit-repo/actions/runs/1",
-      revision: "856043019",
-    },
-    "search-tokenizer-linux-x64": "local",
-  } as const;
-  const ONE_RUN = Object.fromEntries(
-    [
-      "search-tokenizer-darwin-arm64",
-      "search-tokenizer-darwin-x64",
-      "search-tokenizer-linux-arm64",
-      "search-tokenizer-linux-x64",
-      "search-tokenizer-win32-arm64",
-      "search-tokenizer-win32-x64",
-      "sqlite-engine",
-    ].map((name) => [
-      name,
-      {
-        run: "https://github.com/aidenlx/zotlit-repo/actions/runs/1",
-        revision: "856043019",
-      },
-    ]),
-  );
+  const MANIFEST = {
+    version: PACK_VERSION,
+    packEntries: { "pandoc-engine": PINS["pandoc-engine"] },
+  };
+  const pinsOf = (tokenizer: { readonly tree: () => TreeBuild }) =>
+    packPins(MANIFEST, { tree: tokenizer.tree(), tokenizerVersion: 3 });
 
-  it("packs the library of each desktop target that has one, with the Unicode licence and the source once, and no entry for a target without one", async () => {
+  it("pins the Pandoc Engine from the manifest and each binary of the Tokenizer Build at the version of the pack", async () => {
+    await using tokenizer = await installedTokenizer(LIBRARIES);
+    expect(pinsOf(tokenizer)).toEqual({
+      "pandoc-engine": PINS["pandoc-engine"],
+      "search-tokenizer-darwin-arm64": {
+        version: PACK_VERSION,
+        sha256: sha256(MAC_LIBRARY),
+        tokenizerVersion: 3,
+      },
+      "search-tokenizer-linux-x64": {
+        version: PACK_VERSION,
+        sha256: sha256(LINUX_LIBRARY),
+        tokenizerVersion: 3,
+      },
+      "sqlite-engine": {
+        version: PACK_VERSION,
+        sha256: sha256(SQLITE_BINARY),
+        tokenizerVersion: 3,
+      },
+    });
+    await rm(join(tokenizer.packageDir, "libraries"), { recursive: true });
+    expect(packPins(MANIFEST, { tree: tokenizer.tree() })).toEqual({
+      "pandoc-engine": PINS["pandoc-engine"],
+    });
+  });
+
+  it("packs the library of each desktop target in the Tokenizer Build at the version of the pack, with the Unicode licence and the source once, and no entry for a target without one", async () => {
     await using pandoc = await installedPandoc();
-    await using tokenizer = await installedTokenizer(LIBRARIES, BUILT);
+    await using tokenizer = await installedTokenizer(LIBRARIES);
+    const pins = pinsOf(tokenizer);
     const pack = await buildResourcePack({
-      pins: TOKENIZER_PINS,
+      pins,
       pandocWasm: pandoc.packageDir,
       searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
     });
 
     for (const [name, bytes] of [
@@ -256,14 +260,14 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     ] as const) {
       const read = await readPackEntry(bytesRange(pack), {
         name,
-        ...TOKENIZER_PINS[name],
+        ...pins[name]!,
       });
       expect(read.ok && Array.from(read.bytes)).toEqual(Array.from(bytes));
-      expect(versionInIndex(pack, name)).toBe(TOKENIZER_VERSION);
+      expect(versionInIndex(pack, name)).toBe(PACK_VERSION);
     }
     const windows = await readPackEntry(bytesRange(pack), {
       name: "search-tokenizer-win32-x64",
-      version: TOKENIZER_VERSION,
+      version: PACK_VERSION,
       sha256: "0".repeat(64),
     });
     expect(windows.ok || windows.failure.kind).toBe("entry-missing");
@@ -274,180 +278,52 @@ describe("the Search Tokenizer in the Resource Pack", () => {
     );
   });
 
-  it("refuses a pin for a desktop target with no library", async () => {
+  it("packs a local build of the Search Tokenizer", async () => {
     await using pandoc = await installedPandoc();
     await using tokenizer = await installedTokenizer(LIBRARIES, {
-      ...ENGINE_BUILT,
-      "search-tokenizer-darwin-arm64": "local",
+      local: true,
     });
     await expect(
       buildResourcePack({
-        pins: TOKENIZER_PINS,
+        pins: pinsOf(tokenizer),
         pandocWasm: pandoc.packageDir,
         searchTokenizer: tokenizer.packageDir,
+        tree: tokenizer.tree(),
+      }),
+    ).resolves.toBeInstanceOf(Uint8Array);
+  });
+
+  it("refuses a pin for a desktop target that the Tokenizer Build has no library for", async () => {
+    await using pandoc = await installedPandoc();
+    await using tokenizer = await installedTokenizer(LIBRARIES);
+    await using other = await installedTokenizer({
+      ...ENGINE_FILE,
+      "search-tokenizer-darwin-arm64.dylib": MAC_LIBRARY,
+    });
+    await expect(
+      buildResourcePack({
+        pins: pinsOf(tokenizer),
+        pandocWasm: pandoc.packageDir,
+        searchTokenizer: other.packageDir,
+        tree: other.tree(),
       }),
     ).rejects.toThrow(
-      '"search-tokenizer-linux-x64" has a pin, and libraries/provenance.json of the Search Tokenizer records no library for it',
+      '"search-tokenizer-linux-x64" has a pin, and the Tokenizer Build in libraries/ of the Search Tokenizer has no search-tokenizer-linux-x64.so',
     );
   });
 
   it("refuses a library without a pin", async () => {
     await using pandoc = await installedPandoc();
-    await using tokenizer = await installedTokenizer(LIBRARIES, BUILT);
+    await using tokenizer = await installedTokenizer(LIBRARIES);
     await expect(
       buildResourcePack({
         pins: PINS,
         pandocWasm: pandoc.packageDir,
         searchTokenizer: tokenizer.packageDir,
+        tree: tokenizer.tree(),
       }),
     ).rejects.toThrow(
-      'package.json has no pin for "search-tokenizer-darwin-arm64"',
+      'The pins of the pack have no pin for "search-tokenizer-darwin-arm64"',
     );
-  });
-
-  it("names for a release each binary with no library or with a library that CI did not build", () => {
-    expect(releaseGaps(BUILT)).toEqual([
-      "search-tokenizer-darwin-x64: no library",
-      "search-tokenizer-linux-arm64: no library",
-      "search-tokenizer-linux-x64: built on a local machine, not by CI",
-      "search-tokenizer-win32-arm64: no library",
-      "search-tokenizer-win32-x64: no library",
-      "sqlite-engine: built on a local machine, not by CI",
-    ]);
-  });
-
-  it("asks a release for the six libraries and the SQLite engine of one run at one source revision", () => {
-    expect(releaseGaps(ONE_RUN)).toEqual([]);
-    expect(
-      releaseGaps({
-        ...ONE_RUN,
-        "search-tokenizer-win32-x64": {
-          run: "https://github.com/aidenlx/zotlit-repo/actions/runs/2",
-          revision: "b0f94c8de",
-        },
-      }),
-    ).toEqual([
-      "the libraries come from 2 runs, not one: https://github.com/aidenlx/zotlit-repo/actions/runs/1 at 856043019, https://github.com/aidenlx/zotlit-repo/actions/runs/2 at b0f94c8de",
-    ]);
-  });
-
-  const DIGEST = "a".repeat(64);
-  const ONE_SOURCE = Object.fromEntries(
-    Object.entries(ONE_RUN).map(([name, build]) => [
-      name,
-      { ...build, sourceDigest: DIGEST },
-    ]),
-  );
-
-  it("asks a release for libraries built from the source digest of the tree being released, and names both digests when they differ", () => {
-    expect(sourceDigestGaps(ONE_SOURCE, DIGEST)).toEqual([]);
-    expect(sourceDigestGaps(ONE_SOURCE, "b".repeat(64))).toEqual([
-      `the libraries were built from the source digest ${DIGEST}, and this tree has the source digest ${"b".repeat(64)}`,
-    ]);
-  });
-
-  it("refuses libraries whose provenance records no source digest and says to take them again", () => {
-    expect(sourceDigestGaps(ONE_RUN, DIGEST)).toEqual([
-      "libraries/provenance.json records no source digest: take the artifact of a new run of the Search Tokenizer workflow again",
-    ]);
-  });
-
-  describe("the SHA256SUMS of the run", () => {
-    const RUN = "https://github.com/aidenlx/zotlit-repo/actions/runs/1";
-    const FILES = {
-      "search-tokenizer-darwin-arm64": "search-tokenizer-darwin-arm64.dylib",
-      "search-tokenizer-darwin-x64": "search-tokenizer-darwin-x64.dylib",
-      "search-tokenizer-linux-arm64": "search-tokenizer-linux-arm64.so",
-      "search-tokenizer-linux-x64": "search-tokenizer-linux-x64.so",
-      "search-tokenizer-win32-arm64": "search-tokenizer-win32-arm64.dll",
-      "search-tokenizer-win32-x64": "search-tokenizer-win32-x64.dll",
-      "sqlite-engine": "sqlite-engine.wasm",
-    };
-    const hashOf = (file: string) => sha256(new TextEncoder().encode(file));
-    const SUMS = Object.values(FILES)
-      .map((file) => `${hashOf(file)}  ${file}`)
-      .join("\n");
-    const RUN_PINS = Object.fromEntries(
-      Object.entries(FILES).map(([name, file]) => [
-        name,
-        { version: "1.4", sha256: hashOf(file) },
-      ]),
-    );
-
-    it("accepts pins equal to the SHA256SUMS of the run that built the libraries", () => {
-      expect(
-        artifactGaps(ONE_RUN, RUN_PINS, {
-          directory: "art",
-          run: RUN,
-          sums: SUMS,
-        }),
-      ).toEqual([]);
-    });
-
-    it("names each pin that differs from the SHA256SUMS of the run", () => {
-      expect(
-        artifactGaps(
-          ONE_RUN,
-          {
-            ...RUN_PINS,
-            "search-tokenizer-win32-x64": {
-              version: "1.4",
-              sha256: "0".repeat(64),
-            },
-          },
-          {
-            directory: "art",
-            run: RUN,
-            sums: SUMS.split("\n")
-              .filter((line) => !line.endsWith("sqlite-engine.wasm"))
-              .join("\n"),
-          },
-        ),
-      ).toEqual([
-        `search-tokenizer-win32-x64: the pin is ${"0".repeat(64)}, and SHA256SUMS of art gives ${hashOf(FILES["search-tokenizer-win32-x64"])}`,
-        `sqlite-engine: the pin is ${hashOf(FILES["sqlite-engine"])}, and SHA256SUMS of art gives none`,
-      ]);
-    });
-
-    it("joins the gaps of the build, of the source digest and of the artifact in the release check", () => {
-      expect(
-        releaseCheckGaps({
-          provenance: { ...ONE_RUN, "sqlite-engine": "local" },
-          pins: RUN_PINS,
-          sourceDigest: DIGEST,
-          artifact: { directory: "art", run: RUN, sums: undefined },
-        }),
-      ).toEqual([
-        "sqlite-engine: built on a local machine, not by CI",
-        "libraries/provenance.json records no source digest: take the artifact of a new run of the Search Tokenizer workflow again",
-        "art has no SHA256SUMS",
-      ]);
-      expect(
-        releaseCheckGaps({
-          provenance: ONE_SOURCE,
-          pins: RUN_PINS,
-          sourceDigest: DIGEST,
-        }),
-      ).toEqual([]);
-    });
-
-    it("refuses the artifact of another run and an artifact without SHA256SUMS", () => {
-      expect(
-        artifactGaps(ONE_RUN, RUN_PINS, {
-          directory: "art",
-          run: "https://github.com/aidenlx/zotlit-repo/actions/runs/2",
-          sums: SUMS,
-        }),
-      ).toEqual([
-        `art is the artifact of https://github.com/aidenlx/zotlit-repo/actions/runs/2, and the libraries come from ${RUN}`,
-      ]);
-      expect(
-        artifactGaps(ONE_RUN, RUN_PINS, {
-          directory: "art",
-          run: RUN,
-          sums: undefined,
-        }),
-      ).toEqual(["art has no SHA256SUMS"]);
-    });
   });
 });

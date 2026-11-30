@@ -23,14 +23,13 @@ import { nodeReplicaDriver } from "#desktop/replica-driver-node.ts";
 import { wasmReplicaDriver } from "#worker/replica-driver-wasm.ts";
 import { layerWebApiSource } from "#worker/web-api-source.ts";
 import type { WebApiSourceOptions } from "#worker/web-api-source.ts";
+import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 
 const require = createRequire(import.meta.url);
 const wasm = readFileSync(
   require.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm"),
 );
-const engineWasm = readFileSync(
-  require.resolve("@zotlit/search-tokenizer/libraries/sqlite-engine.wasm"),
-);
+const engineWasm = readFileSync(sqliteEngine());
 
 export const FAKE_API_URL = "http://zotero-api.test";
 

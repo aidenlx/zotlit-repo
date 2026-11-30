@@ -1,10 +1,12 @@
 ---
-status: superseded in part by ADR-0122
+status: superseded in part by ADR-0122, ADR-0123
 ---
 
 # Managed Binaries ship in the Resource Pack, a third plugin that ZotLit reads without loading
 
 > **Superseded in part by [ADR 0122](0122-item-search-has-one-engine-a-sqlite-full-text-index-with-the-search-tokenizer.md).** The Chinese Segmenter is no longer a Pack Entry, and the worker reads no Segmenter from the pack. The pack, its format, its reader, the Managed Binary statuses and the one-time cleanup stand.
+
+> **Superseded in part by [ADR 0123](0123-the-search-tokenizer-binaries-are-kept-by-source-digest-outside-git.md).** The pins of the Search Tokenizer and SQLite engine entries come from the Tokenizer Build of the tree, not from `packEntries` of `apps/resources/package.json`, and the version of each of these entries is the version of the pack. One accepted hash for each Managed Binary, stated by the ZotLit build, and the rule that selects the state for other bytes stand.
 
 Revises the Managed Binary parts of [ADR 0069](0069-the-item-search-index-runs-in-the-zoteroreads-worker.md) and the "disabled companion pack" option of [ADR 0098](0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md).
 

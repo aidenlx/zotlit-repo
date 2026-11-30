@@ -56,7 +56,7 @@ const after = resolve(copies.after);
 const library = hostLibrary();
 if (library === null) {
   process.stderr.write(
-    `The Search Tokenizer library for ${process.platform}-${process.arch} is missing. Build it with: pnpm --filter @zotlit/search-tokenizer build:native\n`,
+    `The Search Tokenizer library for ${process.platform}-${process.arch} is missing. Get the Tokenizer Build of this tree with: node packages/search-tokenizer/scripts/tokenizer-build.ts\n`,
   );
   process.exit(2);
 }

@@ -30,7 +30,39 @@ export const SOURCE_FILES: readonly string[] = [
 const git = (root: string, args: readonly string[], input?: string) =>
   execFileSync("git", args, { cwd: root, encoding: "utf8", input });
 
-export function sourceDigest(root: string = REPOSITORY_ROOT): string {
+const digestOf = (entries: readonly (readonly [string, string])[]) =>
+  createHash("sha256")
+    .update(
+      entries
+        .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([path, blob]) => `${blob} ${path}\n`)
+        .join(""),
+    )
+    .digest("hex");
+
+function committedEntries(root: string, revision: string) {
+  return git(root, [
+    "ls-tree",
+    "-r",
+    "-z",
+    "--full-tree",
+    revision,
+    "--",
+    ...SOURCE_FILES,
+  ])
+    .split("\0")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const [meta = "", path = ""] = line.split("\t");
+      return [path, meta.split(" ")[2] ?? ""] as const;
+    });
+}
+
+export function sourceDigest(
+  root: string = REPOSITORY_ROOT,
+  revision?: string,
+): string {
+  if (revision !== undefined) return digestOf(committedEntries(root, revision));
   const paths = git(root, [
     "ls-files",
     "--cached",
@@ -51,10 +83,12 @@ export function sourceDigest(root: string = REPOSITORY_ROOT): string {
   )
     .trim()
     .split("\n");
-  return createHash("sha256")
-    .update(paths.map((path, index) => `${blobs[index]} ${path}\n`).join(""))
-    .digest("hex");
+  return digestOf(paths.map((path, index) => [path, blobs[index] ?? ""]));
 }
+
+let treeDigestOnce: string | undefined;
+
+export const treeDigest = (): string => (treeDigestOnce ??= sourceDigest());
 
 if (import.meta.main)
   await yargs(hideBin(process.argv))
@@ -72,7 +106,7 @@ if (import.meta.main)
         `The files: the files that git lists (tracked, and untracked but not ignored) under ${SOURCE_FILES.join(", ")}.`,
         "The digest is the SHA-256 of one line for each file, sorted by path: the git blob id of its content (git hash-object, which applies the line-ending rules of .gitattributes) and its path from the repository root. It is the same in each checkout of one commit, on each OS and from each working directory.",
         "Add a file to SOURCE_FILES when a build starts to read it.",
-        "The Search Tokenizer workflow writes it into the file SOURCE_DIGEST of its artifact search-tokenizer-libraries; the release check of apps/resources/scripts/search-tokenizer-libraries.ts compares it with the digest of the tree being released.",
+        "The Search Tokenizer workflow writes it into the file SOURCE_DIGEST of its artifact search-tokenizer-libraries, and the store keeps that Tokenizer Build under it; scripts/tokenizer-build.ts gets the Tokenizer Build of this digest.",
       ].join("\n"),
     )
     .strict()

@@ -18,6 +18,7 @@ import {
   writeLocalSearchStep,
 } from "@zotlit/db/search";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { Connection } from "./connection.ts";
 import { ItemSearch, layerFullTextItemSearch } from "./item-search.ts";
@@ -42,9 +43,7 @@ const require = createRequire(import.meta.url);
 const GLUE_WASM = readFileSync(
   require.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm"),
 );
-const ENGINE_WASM = readFileSync(
-  require.resolve("@zotlit/search-tokenizer/libraries/sqlite-engine.wasm"),
-);
+const ENGINE_WASM = readFileSync(sqliteEngine());
 
 const named = (
   entries: readonly { module?: string; name: string; kind: string }[],

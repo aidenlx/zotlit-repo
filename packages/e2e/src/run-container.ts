@@ -56,7 +56,7 @@ const help = yargs([])
   })
   .help()
   .epilogue(
-    `The Run Container builds a pinned image when needed and runs Vitest in an isolated desktop. The guest copies tracked and unignored worktree files, including local changes. Pass Vitest file filters, --project, or -t directly.
+    `The Run Container builds a pinned image when needed and runs Vitest in an isolated desktop. The guest copies tracked and unignored worktree files, including local changes, and the Tokenizer Build in packages/search-tokenizer/libraries/, so it needs no download. Pass Vitest file filters, --project, or -t directly.
 
 The guest keeps node_modules and the Turbo cache in a volume of this worktree, zotlit-e2e-worktree-<arch>-u<uid>-<worktree id>, so a later run installs and builds from cache. All other files of the guest worktree, the vaults included, start new on each run. A run that starts while another run of the same worktree is live uses no volume and starts cold. The volume carries the worktree path as a label. When the worktree is removed, the wt pre-remove hook removes its volume, and \`pnpm e2e:gc\` removes the volumes of removed worktrees, old images and old temp folders. Each run starts with the same volume and image clean-up, and refuses to start with less than 15 GB of free disk (exit ${EXIT_ADMISSION_BLOCKED}).
 

@@ -6,6 +6,7 @@ import { constants, gzip } from "node:zlib";
 import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
 import type { PackSource } from "@zotlit/resource-pack/writer.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
+import type { TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { searchTokenizerEntries } from "./search-tokenizer.ts";
 
@@ -64,16 +65,17 @@ export interface ResourcePackOptions {
   readonly pins: PackPins;
   readonly pandocWasm: string;
   readonly searchTokenizer: string;
+  readonly tree: TreeBuild;
 }
 
 export async function buildResourcePack(
   options: ResourcePackOptions,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const sources = [await pandocEngine(options.pins, options.pandocWasm)];
-  const tokenizer = await searchTokenizerEntries(
-    options.pins,
-    options.searchTokenizer,
-  );
+  const tokenizer = await searchTokenizerEntries(options.pins, {
+    tree: options.tree,
+    packageDir: options.searchTokenizer,
+  });
   return writePack({
     notice: [
       "The Resource Pack redistributes these binaries under their own licences.",

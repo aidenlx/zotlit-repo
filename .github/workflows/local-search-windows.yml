@@ -16,8 +16,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  tokenizer:
+    name: Tokenizer Build
+    uses: ./.github/workflows/tokenizer-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+    permissions:
+      contents: read
+
   windows-local-index:
     name: Local search index on Windows
+    needs: tokenizer
+    if: ${{ !cancelled() && needs.tokenizer.result == 'success' }}
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -26,6 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
         with:
@@ -35,6 +46,16 @@ jobs:
         run: pnpm install --filter "@zotlit/zotero-reads..." --frozen-lockfile --ignore-scripts
       - name: Generate the language packs
         run: pnpm --filter @zotlit/plugin-messages generate:language-packs
+      - name: Tokenizer Build of this run
+        if: needs.tokenizer.outputs.stored == 'false'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: search-tokenizer-libraries
+          path: ${{ runner.temp }}/search-tokenizer-libraries
+      - name: The Tokenizer Build of the tree
+        env:
+          ZOTLIT_TOKENIZER_ARTIFACT: ${{ needs.tokenizer.outputs.stored == 'false' && format('{0}/search-tokenizer-libraries', runner.temp) || '' }}
+        run: node packages/search-tokenizer/scripts/tokenizer-build.ts
       - name: Run the tests of the local search index
         working-directory: packages/zotero-reads
         run: pnpm exec vitest run src/desktop/local-search.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/local-search.json"

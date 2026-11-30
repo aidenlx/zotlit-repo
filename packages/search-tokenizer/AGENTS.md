@@ -1,6 +1,6 @@
 # @zotlit/search-tokenizer
 
-The Search Tokenizer: the full-text tokenizer of citation search. One Rust source with a small C shim builds two forms: a SQLite loadable extension for each desktop target (macOS, Windows and Linux, each x64 and arm64), and a part of the SQLite Engine, the WebAssembly build of SQLite that Mobile runs. The package holds the source, its pins, its build scripts and the built binaries that the Resource Pack carries. Its exports are `scripts/libraries.ts` (the six desktop targets), `scripts/smoke.ts`, `scripts/source-digest.ts` and `libraries/`.
+The Search Tokenizer: the full-text tokenizer of citation search. One Rust source with a small C shim builds two forms: a SQLite loadable extension for each desktop target (macOS, Windows and Linux, each x64 and arm64), and a part of the SQLite Engine, the WebAssembly build of SQLite that Mobile runs. Its exports are `libraries/` and five `scripts/` modules: `libraries.ts` (the six desktop targets), `tokenizer-build.ts`, `pack-pins.ts`, `smoke.ts` and `source-digest.ts`.
 
 ## Files
 
@@ -12,7 +12,7 @@ The Search Tokenizer: the full-text tokenizer of citation search. One Rust sourc
 - `NOTICE` — the Unicode licence of the generated tables. A copy of a built form ships with it.
 - `rust-toolchain.toml` (Rust) and `toolchain.json` (the Emscripten SDK, the Linux build image, rustup in that image, the macOS deployment target and the libraries a macOS library may need) — the pins. Change a pin there; the scripts read it.
 - `electron.json` — what the minimum Electron of ZotLit (`obsidian.minElectronVersion` in `apps/obsidian/package.json`) needs on Linux and Windows: the NEEDED libraries and highest symbol versions of its `electron` binary, the imports and delay-load imports of `electron.exe`, the files it ships, and the SHA-256 of each release archive (macOS too, for `scripts/check-electron.ts`). A Linux or Windows library may need only what that Electron needs. When the minimum rises, run `node scripts/electron-facts.ts --version <version> --work <empty folder> --out electron.json` (it needs `rustup component add llvm-tools`) and review the diff.
-- `libraries/` — the library of each desktop target, `search-tokenizer-<os>-<arch>.<suffix>`, the SQLite Engine `sqlite-engine.wasm`, and `provenance.json`: the CI run, source revision and source digest that built each one, `"local"`, or `null` for none. `apps/resources/scripts/search-tokenizer-libraries.ts take` fills it (`apps/resources/AGENTS.md`, Update a binary).
+- `libraries/` (not in git) — the Tokenizer Build of the tree: seven binaries, `SHA256SUMS`, `SOURCE_DIGEST`, `RUN` and `REVISION` or `LOCAL`. `mise run init` and the task `libraries` (inputs: `SOURCE_FILES`) get it with `node scripts/tokenizer-build.ts`. Each task that reads the binaries depends on it, with `libraries/**` as a `jit` input. Its reader `treeBuild` places the cached copy of this digest or refuses another.
 - `fixtures/smoke.json` — the smoke strings, queries and distances, and their expected results. `fixtures/cjk-titles.json` — real titles for the CJK substring property.
 
 ## Version
@@ -26,7 +26,7 @@ Run from this directory.
 - `node scripts/build-native.ts --target <triple> --out <dir>` builds `search-tokenizer.<dylib|dll|so>` and checks it: one exported symbol; on macOS the deployment target and the ad-hoc signature; the needed libraries: on macOS (`otool -L`) against `toolchain.json`; on Windows (`dumpbin /dependents`) and Linux (`objdump -p`: NEEDED and the highest version of each symbol family, such as GLIBC_ and GCC_) against `electron.json`. Linux needs `libgcc_s.so.1` for `_Unwind_Resume` of the prebuilt `alloc`; Electron needs it too. Windows links the C runtime statically, because `electron.exe` imports neither `VCRUNTIME140.dll` nor the Universal C runtime and does not ship them. macOS needs the Xcode command line tools, Windows the Visual Studio C++ tools of the target's architecture (the script finds them with `vswhere` and gives their environment to `cl` and `dumpbin` only), Linux Docker: the build runs in the pinned Debian 10 image, so the library needs glibc 2.17 at most.
 - `bash scripts/build-engine.sh <out> <toolchain cache>` builds the SQLite Engine on Linux: `sqlite3.wasm` and the Node glue `sqlite3-node.mjs`. The cache keeps the Emscripten SDK and the SQLite source between builds.
 
-A build of one commit gives the same bytes each time on one runner image. A Mac or Windows build on another machine can differ, because the SDK and the C compiler differ: CI gives the bytes that ship.
+A build of one commit gives the same bytes each time on one runner image. Another machine's SDK and C compiler can give other bytes: CI gives the bytes that ship.
 
 ## Tests
 

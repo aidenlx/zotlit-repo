@@ -14,6 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { acceptedTokenizerVersion } from "@zotlit/resource-pack/pins.ts";
 import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import type { SearchTokenizerFile } from "@zotlit/zotero-reads/desktop/replica-driver-node.ts";
@@ -152,10 +153,10 @@ export const makeSearchTokenizer = Effect.fn("SearchTokenizer.make")(function* (
         m.settings_search_tokenizer_refused({ error: loaded.value }),
         library,
       );
-    const { version } = yield* platform.accepted(entry);
+    const version = acceptedTokenizerVersion(yield* platform.accepted(entry));
     return {
       status: { kind: "ready", version: location.version },
-      library: { library, version: Number.parseInt(version, 10) },
+      library: { library, version },
     } satisfies Prepared;
   });
   const { publish, check, checkChanged, current, changes } =

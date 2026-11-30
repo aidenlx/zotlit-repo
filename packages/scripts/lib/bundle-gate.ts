@@ -184,6 +184,7 @@ export async function checkBundle(
   const pack = await profile.checkMain(
     mainJs,
     JSON.parse(await readFile(join(appDir, "package.json"), "utf8")),
+    appDir,
   );
   const sizes = [
     sizeLine("main.js", Buffer.byteLength(mainJs), plugin.budget.mainJsBytes),

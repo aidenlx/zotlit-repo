@@ -1,12 +1,24 @@
 export interface PackEntryPin {
   readonly version: string;
   readonly sha256: string;
+  readonly tokenizerVersion?: number;
 }
 
 export type PackPins = Readonly<Record<string, PackEntryPin>>;
 
 export interface AcceptedEntry extends PackEntryPin {
   readonly name: string;
+}
+
+export function acceptedTokenizerVersion({
+  name,
+  tokenizerVersion,
+}: AcceptedEntry): number {
+  if (tokenizerVersion === undefined)
+    throw new Error(
+      `The accepted ${name} entry states no Search Tokenizer version`,
+    );
+  return tokenizerVersion;
 }
 
 function isPin(value: unknown): value is PackEntryPin {

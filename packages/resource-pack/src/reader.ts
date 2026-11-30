@@ -44,6 +44,36 @@ async function decodeEntry(text: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
 
 const VERSION = /^(?:0|[1-9]\d*)(?:[.-](?:[a-z]+|[a-z]*(?:0|[1-9]\d*)))*$/;
 
+const NUMBER = /^\d+$/;
+
+function compareParts(a: readonly string[], b: readonly string[]): number {
+  for (let at = 0; at < Math.min(a.length, b.length); at++) {
+    const [left, right] = [a[at]!, b[at]!];
+    const order =
+      NUMBER.test(left) && NUMBER.test(right)
+        ? Number(left) - Number(right)
+        : NUMBER.test(left) !== NUMBER.test(right)
+          ? NUMBER.test(left)
+            ? -1
+            : 1
+          : left.localeCompare(right, "en", { numeric: true });
+    if (order !== 0) return order;
+  }
+  return a.length - b.length;
+}
+
+function compareVersions(a: string, b: string): number {
+  const [releaseA = "", ...preA] = a.split("-");
+  const [releaseB = "", ...preB] = b.split("-");
+  const release = compareParts(releaseA.split("."), releaseB.split("."));
+  if (release !== 0) return release;
+  if (preA.length === 0 || preB.length === 0) return preB.length - preA.length;
+  return compareParts(
+    preA.join("-").split(/[.-]/u),
+    preB.join("-").split(/[.-]/u),
+  );
+}
+
 function unaccepted(
   entry: PackIndexEntry,
   accepted: AcceptedEntry,
@@ -57,8 +87,7 @@ function unaccepted(
     return { kind: "entry-damaged", name: entry.name, detail };
   }
   const older =
-    version === undefined ||
-    version.localeCompare(accepted.version, "en", { numeric: true }) < 0;
+    version === undefined || compareVersions(version, accepted.version) < 0;
   return {
     kind: older ? "entry-older" : "entry-newer",
     name: entry.name,

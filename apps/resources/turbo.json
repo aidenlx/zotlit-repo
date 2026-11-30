@@ -7,13 +7,35 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/licences/**",
-        "$TURBO_ROOT$/packages/search-tokenizer/libraries/**",
-        "$TURBO_ROOT$/packages/search-tokenizer/NOTICE"
-      ]
+        "$TURBO_ROOT$/packages/search-tokenizer/NOTICE",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
+      ],
+      "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/search-tokenizer#libraries"]
     },
     "build:dev": {
       "cache": false,
-      "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"]
+      "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"],
+      "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/search-tokenizer#libraries"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
+      ]
+    },
+    "test": {
+      "dependsOn": ["$TURBO_EXTENDS$", "@zotlit/search-tokenizer#libraries"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
+      ]
     }
   }
 }

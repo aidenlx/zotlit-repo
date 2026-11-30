@@ -102,7 +102,7 @@ describe("ZoteroReadsWebWorker", () => {
         const service = yield* ZoteroReadsWebWorker;
         return yield* service.readWasm(
           yield* Effect.promise(async () =>
-            packWithEngine("3.48.0-build4", (await floorWasm()).slice(1)),
+            packWithEngine("0.9.0", (await floorWasm()).slice(1)),
           ),
         );
       }),

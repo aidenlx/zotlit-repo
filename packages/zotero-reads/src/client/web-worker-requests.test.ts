@@ -2,8 +2,9 @@ import type { WebRootOptions } from "#worker/serve-web-api.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Stream } from "effect";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { describe, expect } from "vitest";
+
+import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { startWebWorker } from "./web-worker.ts";
 
@@ -12,14 +13,7 @@ import { seededApi, webApiConfig } from "#__fixtures__/web-api.ts";
 import { workerChannel } from "#__fixtures__/worker-channel.ts";
 import { serveZoteroReadsWeb } from "#worker/serve-web.ts";
 
-const wasm = () =>
-  new Uint8Array(
-    readFileSync(
-      createRequire(import.meta.url).resolve(
-        "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm",
-      ),
-    ),
-  );
+const wasm = () => new Uint8Array(readFileSync(sqliteEngine()));
 
 const startReads = (api: ReturnType<typeof seededApi>) =>
   Effect.gen(function* () {

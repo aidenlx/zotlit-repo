@@ -4,7 +4,6 @@ import { join, resolve } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
-import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
 import { DEV_VAULT_CASE_ENV, getDevVaultDir } from "@zotlit/scripts/dev-vault";
 import { parseManifest } from "@zotlit/scripts/obsidian-manifest";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
@@ -16,10 +15,10 @@ import {
   BUNDLE_PACKAGE_DIR,
   PUBLISHED_PLUGINS,
 } from "@zotlit/scripts/shell/plugins";
-import { readProvenance } from "@zotlit/search-tokenizer/libraries.ts";
+import { treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
+import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 
 import { buildResourcePack } from "./pack.ts";
-import { releaseGaps } from "./search-tokenizer.ts";
 
 const OUT_DIR = { production: "dist", development: "dist-dev" } as const;
 
@@ -38,8 +37,9 @@ const options = await yargs(hideBin(process.argv))
       `in ${BUNDLE_PACKAGE_DIR}/, which pnpm release:publish resources packs for npm.`,
       `development writes ${OUT_DIR.development}/ with a dev version in the manifest, and copies it`,
       `into this worktree's Development Vault; ${DEV_VAULT_CASE_ENV}=<case> selects a Vault Case vault.`,
-      "Each Pack Entry comes from its installed upstream package and must equal its pin",
-      "in package.json (packEntries): the package version and the SHA-256 of the binary.",
+      "Each Pack Entry comes from its installed upstream package and must equal its pin: the Pandoc",
+      "Engine from package.json (packEntries), the Search Tokenizer entries from the Tokenizer Build",
+      "in packages/search-tokenizer/libraries/, at the version of this pack.",
     ].join("\n"),
   )
   .strict()
@@ -52,15 +52,18 @@ const packageJson: unknown = JSON.parse(
   await readFile(join(packageRoot, "package.json"), "utf8"),
 );
 
+const searchTokenizer = join(
+  packageRoot,
+  "node_modules",
+  "@zotlit",
+  "search-tokenizer",
+);
+const tree = treeBuild({ directory: join(searchTokenizer, "libraries") });
 const pack = await buildResourcePack({
-  pins: parsePackPins(packageJson),
+  pins: packPins(packageJson, { tree }),
   pandocWasm: join(packageRoot, "node_modules", "pandoc-wasm"),
-  searchTokenizer: join(
-    packageRoot,
-    "node_modules",
-    "@zotlit",
-    "search-tokenizer",
-  ),
+  searchTokenizer,
+  tree,
 });
 const manifest = parseManifest(packageJson);
 if (isDev) manifest.version = deriveDevVersion(manifest.version);
@@ -92,8 +95,10 @@ await writeFile(
 console.log(
   `Resource Pack v${manifest.version}: main.js ${pack.length.toLocaleString("en-US")} B`,
 );
-for (const gap of releaseGaps(readProvenance()))
-  console.log(`Search Tokenizer, not for a release: ${gap}`);
+if (tree.build?.local)
+  console.log(
+    `Search Tokenizer: a local build for the source digest ${tree.build.digest}, not for a release`,
+  );
 
 if (isDev) {
   const vaultPluginDir = join(

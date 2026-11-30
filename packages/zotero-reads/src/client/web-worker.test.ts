@@ -15,7 +15,6 @@ import type { PackSource } from "@zotlit/resource-pack/writer.ts";
 
 import type { StartWebWorkerOptions, WebWorkerPack } from "./web-worker.ts";
 import {
-  engineTokenizerVersion,
   readWebWorkerWasm,
   replicaDirectory,
   startWebWorker,
@@ -35,7 +34,7 @@ async function entry(
 
 const OTHER_WASM = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 0]);
 
-const ACCEPTED = "3.54.1-search1.1";
+const ACCEPTED = "1.0.0-beta.2";
 
 const engineEntry = () => entry("sqlite-engine", WASM, ACCEPTED);
 
@@ -47,6 +46,7 @@ function packOver(pack: Uint8Array): WebWorkerPack {
         name,
         version: ACCEPTED,
         sha256: await sha256Hex(WASM),
+        tokenizerVersion: 1,
       })),
     readEntry: (_location, name) =>
       Effect.promise(async () =>
@@ -114,11 +114,11 @@ describe("readWebWorkerWasm", () => {
   );
 
   it.effect.each([
-    ["pack-outdated", "3.48.0-build4"],
+    ["pack-outdated", "0.9.0"],
     ["pack-outdated", undefined],
-    ["pack-outdated", "3.54.1-build1"],
-    ["plugin-outdated", "3.54.1-search1.2"],
-    ["plugin-outdated", "3.55.0-search1.1"],
+    ["pack-outdated", "1.0.0-beta.1"],
+    ["plugin-outdated", "1.0.0-beta.10"],
+    ["plugin-outdated", "1.0.0"],
     ["pack-damaged", ACCEPTED],
   ] as const)(
     `gives %s for another SQLite engine whose entry states version %s, with ${ACCEPTED} accepted`,
@@ -157,22 +157,6 @@ describe("readWebWorkerWasm", () => {
         });
         expect(read).toEqual({ kind: "pack-damaged" });
       }),
-  );
-});
-
-describe("engineTokenizerVersion", () => {
-  it("reads the Search Tokenizer version after -search", () => {
-    expect(engineTokenizerVersion(ACCEPTED)).toBe(1);
-    expect(engineTokenizerVersion("3.54.1-search12.3")).toBe(12);
-  });
-
-  it.each(["3.54.1-build1", "3.54.1-search", "3.54.1-searchx.1"])(
-    "names the sqlite-engine entry for %s, which states no Search Tokenizer version",
-    (version) => {
-      expect(() => engineTokenizerVersion(version)).toThrow(
-        `The accepted sqlite-engine entry states version ${version}, which names no Search Tokenizer version after "-search"`,
-      );
-    },
   );
 });
 

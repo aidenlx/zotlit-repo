@@ -1,5 +1,5 @@
-import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
+import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
 
 import resources from "../../resources/package.json" with { type: "json" };
 
-export const ACCEPTED_BINARIES = parsePackPins(resources);
+export const acceptedBinaries = () => packPins(resources);

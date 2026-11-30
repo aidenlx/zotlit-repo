@@ -60,7 +60,7 @@ export async function acceptedPins(
     await Promise.all(
       Object.entries(entries).map(async ([name, bytes]) => [
         name,
-        { version, sha256: await sha256Hex(bytes) },
+        { version, sha256: await sha256Hex(bytes), tokenizerVersion: 1 },
       ]),
     ),
   );
