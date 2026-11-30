@@ -229,8 +229,7 @@ Obsidian 笔记编辑器不再在模板文件中提供 Eta 标签补全建议，
 ### 搜索与性能 [#search-and-performance]
 
 - 数据库读取、搜索和引文查找均在后台运行，因此在大型文库中 Obsidian 仍能保持流畅响应。
-- <SettingsPath page={m.settings_page_zotero()} /> 下的
-  <UiLabel name={m.settings_chinese_segmenter_name()} />
+- <SettingsPath page={m.settings_page_zotero()} /> 下的 **中文分词器**
   为可选下载项。它可以将中文标题切分为分词，从而使搜索能够匹配到标题中间的词语。
 - 对于 10,000 篇新笔记，<Command inline name={m.command_update_all_notes_name()} /> 的确认提示显示时间由约十秒缩减至约一秒。
 - 批量确认提示按配置方案对行进行分组，并在你展开各组时按需加载。参见[保持笔记最新](/docs/how-to/keep-notes-updated#batch)。

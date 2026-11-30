@@ -34,12 +34,15 @@ import type {
   Scope as MockScope,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { SearchTarget } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import {
   formatPlainTemplateDocument,
   parsePlainTemplateDocument,
@@ -3555,6 +3558,7 @@ describe("Template Workbench Item choice", () => {
               ],
               openSession: () => ({
                 search: async () => [],
+                state: () => ({ _tag: "Ready", updating: false }),
                 close: () => {},
                 [Symbol.dispose]() {},
               }),
@@ -3594,6 +3598,295 @@ describe("Template Workbench Item choice", () => {
       }),
   );
   it.effect(
+    "lists the sentence that the search index is not complete in place of found papers, with the action words, and opens the Search index row in place of a paper",
+    () =>
+      Effect.gen(function* () {
+        const opened: SearchTarget[] = [];
+        const { view } = setup({
+          runtime: testRuntime(),
+          itemLookup: stubService<TemplateWorkbenchDeps["itemLookup"]>(
+            "ItemLookup",
+            {
+              search: async () => [],
+              state: () => ({ _tag: "Incomplete", problem: "disk I/O error" }),
+              open: (target) => {
+                opened.push(target);
+              },
+              openSession: () => ({
+                search: async () => [],
+                state: () => ({
+                  _tag: "Incomplete",
+                  problem: "disk I/O error",
+                }),
+                close: () => {},
+                [Symbol.dispose]() {},
+              }),
+            },
+          ),
+        });
+        const shown = yield* watchModal("open");
+        const chosen = yield* Effect.forkChild(view.chooseItem(), {
+          startImmediately: true,
+        });
+        yield* shown.next;
+        expect(shown).toHaveBeenCalledOnce();
+        const chooser = shown.mock.contexts[0] as SuggestModal<{
+          id: string;
+          label: string;
+          hint?: string;
+        }>;
+        const rows = yield* Effect.promise(async () =>
+          chooser.getSuggestions("Engelbart"),
+        );
+        const notice = rows.find((row) => row.id === "search-notice");
+
+        expect(notice?.label).toBe(m.item_search_index_incomplete_row());
+        expect(notice?.hint).toBe(m.item_search_component_open_settings());
+        chooser.selectSuggestion(
+          notice!,
+          new KeyboardEvent("keydown", { key: "Enter" }),
+        );
+        expect(yield* Fiber.join(chosen)).toBe(false);
+        expect(opened).toEqual([
+          { kind: "setting", row: "settings_search_index" },
+        ]);
+      }),
+  );
+  it.effect(
+    "keeps the chooser open when the progress line of the search index is chosen",
+    () =>
+      Effect.gen(function* () {
+        const building: SearchState = {
+          _tag: "Building",
+          done: 120,
+          total: 7000,
+        };
+        const { view } = setup({
+          runtime: testRuntime(),
+          itemLookup: stubService<TemplateWorkbenchDeps["itemLookup"]>(
+            "ItemLookup",
+            {
+              search: async () => [],
+              state: () => building,
+              openSession: () => ({
+                search: async () => [],
+                state: () => building,
+                close: () => {},
+                [Symbol.dispose]() {},
+              }),
+            },
+          ),
+        });
+        const shown = yield* watchModal("open");
+        using closed = vi.spyOn(SuggestModal.prototype, "close");
+        const chosen = yield* Effect.forkChild(view.chooseItem(), {
+          startImmediately: true,
+        });
+        yield* shown.next;
+        expect(shown).toHaveBeenCalledOnce();
+        const chooser = shown.mock.contexts[0] as SuggestModal<{
+          id: string;
+          label: string;
+        }>;
+        const rows = yield* Effect.promise(async () =>
+          chooser.getSuggestions("Engelbart"),
+        );
+        const progress = rows.find((row) => row.id === "search-notice");
+
+        expect(progress?.label).toBe(
+          m.item_search_index_building({ done: 120, total: 7000 }),
+        );
+        chooser.selectSuggestion(
+          progress!,
+          new KeyboardEvent("keydown", { key: "Enter" }),
+        );
+        expect(closed).not.toHaveBeenCalled();
+        chooser.close();
+        expect(yield* Fiber.join(chosen)).toBe(false);
+      }),
+  );
+  it.effect(
+    "searches again while the chooser shows the progress line when the state of search changes, so the found paper replaces it when the build ends",
+    () =>
+      Effect.gen(function* () {
+        const zoteroReads = yield* Effect.acquireDisposable(
+          Effect.sync(() =>
+            inProcessReadsService(
+              memoryOpener(() =>
+                seedWorksSql([{ itemID: 1, key: FIRST, title: "First paper" }]),
+              ).open,
+            ),
+          ),
+        );
+        const first = (yield* zoteroReads.reads.ItemsByIndexedKeys({
+          indexedKeys: [FIRST],
+        })).get(FIRST)!;
+        const states = testEvent<SearchState>();
+        let state: SearchState = { _tag: "Building", done: 120, total: 7000 };
+        const { view } = setup({
+          runtime: testRuntime(),
+          services: { searchStates: states.stream },
+          itemLookup: stubService<TemplateWorkbenchDeps["itemLookup"]>(
+            "ItemLookup",
+            {
+              search: async () => [],
+              state: () => state,
+              openSession: () => ({
+                search: async () =>
+                  state._tag === "Ready"
+                    ? [
+                        {
+                          item: first,
+                          matches: [],
+                          library: null,
+                          cited: false,
+                        },
+                      ]
+                    : [],
+                state: () => state,
+                close: () => {},
+                [Symbol.dispose]() {},
+              }),
+            },
+          ),
+        });
+        const shown = yield* watchModal("open");
+        const chosen = yield* Effect.forkChild(view.chooseItem(), {
+          startImmediately: true,
+        });
+        yield* shown.next;
+        const chooser = shown.mock.contexts[0] as SuggestModal<{
+          id: string;
+          label: string;
+        }>;
+        void chooser.onOpen();
+        const typed = Promise.withResolvers<void>();
+        Object.defineProperty(chooser, "inputEl", {
+          value: {
+            dispatchEvent: (event: Event) => {
+              if (event.type === "input") typed.resolve();
+              return true;
+            },
+          },
+        });
+        yield* Effect.promise(async () => chooser.getSuggestions("Engelbart"));
+        yield* Effect.promise(() =>
+          states.whenSubscribers((count) => count === 1),
+        );
+
+        state = { _tag: "Ready", updating: false };
+        states.emit(state);
+        yield* Effect.promise(() => typed.promise);
+        const rows = yield* Effect.promise(async () =>
+          chooser.getSuggestions("Engelbart"),
+        );
+
+        expect(rows.some((row) => row.id === FIRST)).toBe(true);
+        expect(rows.some((row) => row.id === "search-notice")).toBe(false);
+        chooser.close();
+        expect(yield* Fiber.join(chosen)).toBe(false);
+      }),
+  );
+  it.effect(
+    "shows the found paper with no keystroke when the Resource Pack comes back, the search index is first idle with an empty answer, then ready",
+    () =>
+      Effect.gen(function* () {
+        const zoteroReads = yield* Effect.acquireDisposable(
+          Effect.sync(() =>
+            inProcessReadsService(
+              memoryOpener(() =>
+                seedWorksSql([{ itemID: 1, key: FIRST, title: "First paper" }]),
+              ).open,
+            ),
+          ),
+        );
+        const first = (yield* zoteroReads.reads.ItemsByIndexedKeys({
+          indexedKeys: [FIRST],
+        })).get(FIRST)!;
+        const states = testEvent<SearchState>();
+        let state: SearchState = {
+          _tag: "ComponentMissing",
+          component: "search-tokenizer",
+          cause: { kind: "pack-absent" },
+        };
+        const { view } = setup({
+          runtime: testRuntime(),
+          services: { searchStates: states.stream },
+          itemLookup: stubService<TemplateWorkbenchDeps["itemLookup"]>(
+            "ItemLookup",
+            {
+              search: async () => [],
+              state: () => state,
+              openSession: () => ({
+                search: async () =>
+                  state._tag === "Ready"
+                    ? [
+                        {
+                          item: first,
+                          matches: [],
+                          library: null,
+                          cited: false,
+                        },
+                      ]
+                    : [],
+                state: () => state,
+                close: () => {},
+                [Symbol.dispose]() {},
+              }),
+            },
+          ),
+        });
+        const shown = yield* watchModal("open");
+        const chosen = yield* Effect.forkChild(view.chooseItem(), {
+          startImmediately: true,
+        });
+        yield* shown.next;
+        const chooser = shown.mock.contexts[0] as SuggestModal<{
+          id: string;
+          label: string;
+        }>;
+        const answers =
+          yield* Queue.unbounded<readonly { id: string; label: string }[]>();
+        Object.defineProperty(chooser, "inputEl", {
+          value: {
+            value: "流域",
+            dispatchEvent(this: { value: string }, event: Event) {
+              if (event.type === "input")
+                void Promise.resolve(chooser.getSuggestions(this.value)).then(
+                  (rows) => Queue.offerUnsafe(answers, rows),
+                );
+              return true;
+            },
+          },
+        });
+        void chooser.onOpen();
+        const missing = yield* Effect.promise(async () =>
+          chooser.getSuggestions("流域"),
+        );
+        expect(missing.find((row) => row.id === "search-notice")?.label).toBe(
+          m.item_search_component_missing(),
+        );
+        yield* Effect.promise(() =>
+          states.whenSubscribers((count) => count === 1),
+        );
+
+        state = { _tag: "Idle" };
+        states.emit(state);
+        const idle = yield* Queue.take(answers);
+        expect(idle.some((row) => row.id === "search-notice")).toBe(false);
+        expect(idle.some((row) => row.id === FIRST)).toBe(false);
+
+        state = { _tag: "Ready", updating: false };
+        states.emit(state);
+        const ready = yield* Queue.take(answers);
+
+        expect(ready.some((row) => row.id === FIRST)).toBe(true);
+        expect(ready.some((row) => row.id === "search-notice")).toBe(false);
+        chooser.close();
+        expect(yield* Fiber.join(chosen)).toBe(false);
+      }),
+  );
+  it.effect(
     "closes the Zotero search when the view closes while it is open",
     () =>
       Effect.gen(function* () {
@@ -3605,6 +3898,7 @@ describe("Template Workbench Item choice", () => {
               search: async () => [],
               openSession: () => ({
                 search: async () => [],
+                state: () => ({ _tag: "Ready", updating: false }),
                 close: () => {},
                 [Symbol.dispose]() {},
               }),

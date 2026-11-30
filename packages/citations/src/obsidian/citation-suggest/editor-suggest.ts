@@ -21,6 +21,12 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { CurrentAnswer } from "@zotlit/plugin-services/obsidian/item-lookup/current-answer.ts";
+import {
+  isSearchGuidance,
+  renderSearchGuidance,
+  searchGuidance,
+} from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { SearchRow } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
 import type { SearchSession } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import { renderSuggestion as renderSearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/render-hit.ts";
 import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
@@ -33,14 +39,14 @@ import type { CitationSuggestDeps } from "./register.ts";
 const TRIGGER = regex("[\\[【]@([^\\]】]*)$");
 const AT_TRIGGER = regex("(?:^|[\\s(\\[{（【「\"'])@([^\\s\\]】]*)$");
 
-export class CitationEditorSuggest extends EditorSuggest<SearchHit> {
+export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
   readonly #deps: CitationSuggestDeps;
   #variant: CitationVariant = "main";
   #session: SearchSession | null = null;
   #lookupController?: AbortController;
   #documentController?: AbortController;
   #cited: Promise<readonly string[]> = Promise.resolve([]);
-  readonly #answer = new CurrentAnswer<SearchHit>(this.suggestEl);
+  readonly #answer = new CurrentAnswer<SearchRow>(this.suggestEl);
 
   constructor(deps: CitationSuggestDeps) {
     super(deps.app);
@@ -90,11 +96,11 @@ export class CitationEditorSuggest extends EditorSuggest<SearchHit> {
     };
   }
 
-  override getSuggestions(context: EditorSuggestContext): Promise<SearchHit[]> {
-    return this.#answer.track(this.#search(context)) as Promise<SearchHit[]>;
+  override getSuggestions(context: EditorSuggestContext): Promise<SearchRow[]> {
+    return this.#answer.track(this.#search(context)) as Promise<SearchRow[]>;
   }
 
-  async #search(context: EditorSuggestContext): Promise<SearchHit[] | null> {
+  async #search(context: EditorSuggestContext): Promise<SearchRow[] | null> {
     this.#lookupController?.abort();
     const controller = new AbortController();
     this.#lookupController = controller;
@@ -131,7 +137,13 @@ export class CitationEditorSuggest extends EditorSuggest<SearchHit> {
       }
     }
     if (!this.#session) {
-      this.#session = this.#deps.lookup.openSession();
+      this.#session = this.#deps.lookup.openSession({
+        onStateChange: () => {
+          const context = this.context;
+          if (context && this.isOpen)
+            this.trigger(context.editor, context.file, true);
+        },
+      });
       this.#documentController = new AbortController();
       this.#cited = readDocumentCitedKeys(
         this.#deps,
@@ -142,7 +154,13 @@ export class CitationEditorSuggest extends EditorSuggest<SearchHit> {
     const session = this.#session;
     const cited = await this.#cited;
     if (session !== this.#session) return [];
-    return session.search(context.query, { limit: this.limit, cited });
+    const hits = await session.search(context.query, {
+      limit: this.limit,
+      cited,
+    });
+    if (hits.length > 0) return hits;
+    const guidance = searchGuidance(session.state());
+    return guidance ? [guidance] : [];
   }
 
   override close(): void {
@@ -154,15 +172,28 @@ export class CitationEditorSuggest extends EditorSuggest<SearchHit> {
     super.close();
   }
 
-  override renderSuggestion(hit: SearchHit, el: HTMLElement): void {
+  override renderSuggestion(hit: SearchRow, el: HTMLElement): void {
+    if (isSearchGuidance(hit)) {
+      renderSearchGuidance(el, hit);
+      return;
+    }
     renderSearchHit(this.#deps.settings, this.#deps.bridge, hit, el);
   }
 
   override selectSuggestion(
-    hit: SearchHit,
+    hit: SearchRow,
     evt: MouseEvent | KeyboardEvent,
   ): void {
-    this.#answer.choose(hit, evt, (chosen) => void this.#insert(chosen, evt));
+    this.#answer.choose(hit, evt, (chosen) => {
+      if (!isSearchGuidance(chosen)) {
+        void this.#insert(chosen, evt);
+        return;
+      }
+      const { action } = chosen;
+      if (action === null) return;
+      this.close();
+      this.#deps.lookup.open(action.target);
+    });
   }
 
   async #insert(

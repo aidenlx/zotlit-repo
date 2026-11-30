@@ -18,6 +18,7 @@ A change keeps each of these; the named case of `src/sqlite-wasm.test.ts` holds 
 - The package never fetches the wasm and never falls back from `opfs-sahpool` to memory storage on its own ("gives a typed error when opfs-sahpool cannot open").
 - The load turns off the `opfs` VFSes and runs one load at a time, because the engine reads its configuration from a global ("loads three times at once with no line on the console").
 - The `jit` probe needs `new Function`, so `no-implied-eval` is off for `src/sqlite-wasm.ts` in `oxlint.config.ts`; the release ESLint needs the same exception when this package joins the reviewed sources.
+- The SQLite Engine of the Resource Pack (`packages/search-tokenizer/libraries/sqlite-engine.wasm`) runs under this glue. A version change of `@sqlite.org/sqlite-wasm` needs an engine built from the same SQLite version (`packages/search-tokenizer/sqlite/provenance.json`); `src/worker/replica-driver-wasm.test.ts` of `@zotlit/zotero-reads` fails when they differ.
 - Statements that are not prepared come from a bounded cache of the connection, because wasm memory has no garbage collection ("at most 64"); `renew`, `import` and `close` finalize them ("finalizes every prepared statement").
 
 ## Tests

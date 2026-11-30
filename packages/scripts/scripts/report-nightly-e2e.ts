@@ -3,11 +3,12 @@ import { mkdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { failedTurboTasks } from "#ci-log";
+import { failedTurboTasks, failedVitestCases } from "#ci-log";
 import { githubE2eIssues, lastPassingCommit } from "#e2e-issues";
 import {
   commitRange,
   E2E_RUN_ISSUE,
+  MEMORY_GATE_ISSUE,
   readFailedE2eCases,
   reportE2eFailure,
   TEST_RUN_ISSUE,
@@ -42,6 +43,21 @@ const RUNS = {
         failedTurboTasks(log).map((task) => ({
           id: task,
           title: task,
+          message: "",
+        })),
+      ),
+  },
+  "memory-gate": {
+    name: "nightly memory gate of the search index",
+    workflow: "nightly-e2e.yml",
+    directory: "nightly-memory-gate",
+    evidence: "the log",
+    issue: MEMORY_GATE_ISSUE,
+    cases: (_directory, log) =>
+      Promise.resolve(
+        failedVitestCases(log).map((test) => ({
+          id: test,
+          title: test,
           message: "",
         })),
       ),

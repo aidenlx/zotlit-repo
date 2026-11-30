@@ -21,12 +21,13 @@ import {
   layerWorkspaceFrom,
   Workspace,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
 import {
   layerPackDevice,
   packDevice,
-  packFile,
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -48,9 +49,7 @@ import { settingsOf } from "#obsidian/settings/__fixtures__.ts";
 
 vi.mock("virtual:zotero-reads-worker", () => ({ default: "" }));
 
-const EMPTY_MODULE = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
-
-const workerFixture = Effect.fn("workerFixture")(function* (installed = false) {
+const workerFixture = Effect.fn("workerFixture")(function* () {
   const spawned = yield* Queue.unbounded<StandInWorker>();
   const configured = yield* Queue.unbounded<FileReadsConfig>();
   const initial = yield* Queue.unbounded<
@@ -172,7 +171,7 @@ const workerFixture = Effect.fn("workerFixture")(function* (installed = false) {
   const settings = yield* settingsOf({
     plugin: { loadData: async () => null, saveData: async () => undefined },
   });
-  const device = packDevice(installed ? new Uint8Array() : null, "1.2.0");
+  const device = packDevice(null, "1.2.0", {});
   const pack = Context.get(
     yield* Layer.build(layerPackDevice(device)),
     ResourcePackPlatform,
@@ -198,6 +197,11 @@ const workerFixture = Effect.fn("workerFixture")(function* (installed = false) {
   };
 });
 
+const noSearchTokenizer = stubService<SearchTokenizer["Service"]>(
+  "SearchTokenizer",
+  { library: Effect.succeed(null) },
+);
+
 it.effect("starts the worker with the loaded profile data directory", () =>
   Effect.gen(function* () {
     const worker = yield* workerFixture();
@@ -217,6 +221,7 @@ it.effect("starts the worker with the loaded profile data directory", () =>
           Effect.provideService(ResourcePackPlatform, worker.pack),
           Effect.provideService(ObsidianEnv, testObsidianEnv()),
           Effect.provideService(Workspace, worker.workspace),
+          Effect.provideService(SearchTokenizer, noSearchTokenizer),
           Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
         ),
       ),
@@ -229,7 +234,6 @@ it.effect("starts the worker with the loaded profile data directory", () =>
     expect(yield* Queue.take(worker.initial)).toMatchObject({
       databasePath: "/research-data/zotero.sqlite",
       deferOpen: true,
-      chineseSegmenter: null,
     });
     worker.host.layoutReady();
     yield* Queue.take(worker.refreshed);
@@ -252,6 +256,7 @@ it.effect(
         Effect.provideService(ResourcePackPlatform, worker.pack),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
         Effect.forkChild,
       );
@@ -262,66 +267,6 @@ it.effect(
       expect((yield* Queue.take(worker.configured)).databasePath).toBe(
         "/changed-during-connect/zotero.sqlite",
       );
-    }),
-);
-
-it.effect(
-  "sends the segmenter entry of the installed pack in the worker's first configuration",
-  () =>
-    Effect.gen(function* () {
-      const worker = yield* workerFixture(true);
-      const f = yield* zoteroPrefFixture();
-      const opening = yield* workerClient().pipe(
-        Effect.provideService(PluginSettings, worker.settings),
-        Effect.provideService(ZoteroPref, f.pref),
-        Effect.provideService(ResourcePackPlatform, worker.pack),
-        Effect.provideService(ObsidianEnv, testObsidianEnv()),
-        Effect.provideService(Workspace, worker.workspace),
-        Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-        Effect.forkChild,
-      );
-      (yield* Queue.take(worker.spawned)).launch();
-      yield* Fiber.join(opening);
-      expect((yield* Queue.take(worker.initial)).chineseSegmenter).toEqual({
-        url: "app://device/plugins/zotlit-resources/main.js",
-        entry: "chinese-segmenter",
-        version: "1.2.0",
-      });
-    }),
-);
-
-it.effect(
-  "sends the worker the segmenter entry of a pack that Obsidian installs during the session",
-  () =>
-    Effect.gen(function* () {
-      const worker = yield* workerFixture();
-      const f = yield* zoteroPrefFixture();
-      const opening = yield* workerClient().pipe(
-        Effect.provideService(PluginSettings, worker.settings),
-        Effect.provideService(ZoteroPref, f.pref),
-        Effect.provideService(ResourcePackPlatform, worker.pack),
-        Effect.provideService(ObsidianEnv, testObsidianEnv()),
-        Effect.provideService(Workspace, worker.workspace),
-        Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-        Effect.forkChild,
-      );
-      (yield* Queue.take(worker.spawned)).launch();
-      yield* Fiber.join(opening);
-      expect((yield* Queue.take(worker.initial)).chineseSegmenter).toBeNull();
-
-      worker.device.install(
-        yield* Effect.promise(() =>
-          packFile({ "chinese-segmenter": EMPTY_MODULE }),
-        ),
-        "1.3.0",
-      );
-      worker.device.announce();
-
-      expect((yield* Queue.take(worker.configured)).chineseSegmenter).toEqual({
-        url: "app://device/plugins/zotlit-resources/main.js",
-        entry: "chinese-segmenter",
-        version: "1.3.0",
-      });
     }),
 );
 
@@ -337,6 +282,7 @@ it.effect(
         Effect.provideService(ResourcePackPlatform, worker.pack),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
         Effect.forkChild,
       );
@@ -381,6 +327,7 @@ it.effect(
         Effect.provideService(ResourcePackPlatform, worker.pack),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
         Effect.forkChild,
       );
@@ -428,6 +375,7 @@ it.effect(
         Effect.provideService(ResourcePackPlatform, worker.pack),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
         Effect.forkChild,
       );
@@ -463,6 +411,7 @@ it.effect(
         Effect.provideService(ResourcePackPlatform, worker.pack),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
         Effect.forkChild,
       );

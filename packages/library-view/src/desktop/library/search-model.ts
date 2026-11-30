@@ -6,6 +6,7 @@ import { createContext, useContext } from "react";
 
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { searchTerms } from "@zotlit/plugin-services/core/item-lookup/search-text.ts";
+import { searchRerunAtom } from "@zotlit/plugin-services/obsidian/item-lookup/atoms.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import {
   libraryScopeStateAtom,
@@ -54,7 +55,10 @@ export function makeSearchModel() {
     if (!request) return Effect.succeed<SearchFound | null>(null);
     if (everywhere || request.node.kind === "recent")
       get(resolvedLibraryScopeAtom);
-    if (words !== "") get(zoteroRevisionAtom);
+    if (words !== "") {
+      get(zoteroRevisionAtom);
+      get(searchRerunAtom);
+    }
     const readable = !get(zoteroUnavailableAtom);
     const libraryScope = get.once(libraryScopeStateAtom);
     const read = librariesOf(
@@ -78,13 +82,16 @@ export function makeSearchModel() {
             read.libraries.some((library) => sameLibrary(library, selector)),
         );
     return Effect.gen(function* () {
-      const hits =
+      const lookup =
         words === "" || !readable
           ? null
-          : yield* (yield* ItemLookup).search(words, {
-              limit: LIBRARY_SEARCH_LIMIT,
-              libraries,
-            });
+          : yield* (yield* ItemLookup).openSession;
+      const hits = lookup
+        ? yield* lookup.search(words, {
+            limit: LIBRARY_SEARCH_LIMIT,
+            libraries,
+          })
+        : null;
       return {
         text,
         ...(hits && { keys: hits.map(({ item }) => item.indexedKey) }),
@@ -92,7 +99,7 @@ export function makeSearchModel() {
           everywhere: libraries.map(({ selector }) => selector),
         }),
       } satisfies SearchFound;
-    });
+    }).pipe(Effect.scoped);
   });
   const found = Atom.map(loaded, (result) =>
     Option.getOrNull(AsyncResult.value(result)),

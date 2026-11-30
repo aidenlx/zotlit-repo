@@ -159,6 +159,7 @@ export interface WorkloadSample {
   readonly applyMs: number | null;
   readonly applyStepsMs: number | null;
   readonly commitMs: number | null;
+  readonly indexMs: number | null;
   readonly publishMs: number | null;
   readonly checkpointMs: number | null;
   readonly readGateClosedMs: number | null;
@@ -193,6 +194,7 @@ export const WORKLOAD_METRICS: readonly WorkloadMetric[] = [
   "applyMs",
   "applyStepsMs",
   "commitMs",
+  "indexMs",
   "publishMs",
   "checkpointMs",
   "readGateClosedMs",
@@ -364,6 +366,7 @@ const COLUMNS: readonly (readonly [
   timed("Apply", "applyMs"),
   timed("· Apply steps", "applyStepsMs"),
   timed("· Commit", "commitMs"),
+  timed("· Index", "indexMs"),
   timed("Publish", "publishMs"),
   timed("Checkpoint", "checkpointMs"),
   timed("Gate closed", "readGateClosedMs"),
@@ -421,7 +424,7 @@ export function workloadMarkdown(
     "",
     `Parameters: ${JSON.stringify(file.parameters)}`,
     "",
-    "Cases are grouped by how often a researcher meets them: common (many times a day), occasional (weekly), rare (a few times in a library's life). Times are the median / maximum of the runs, in milliseconds. A row marked · is a part of the row above it: Download = Serve + Decode + Staging + Download checkpoint + Waits, and Apply = Apply steps + Commit (Apply runs from the begin of the apply transaction to the end of its commit). Total = Download + Apply + Publish + Checkpoint, apart from scheduling between them. These sums hold for each run; a median or a maximum of a part can come from a different run than the median or maximum of its row, so the displayed values need not add up. Serve is the time in the fake Web API. Waits are the timed waits of the client that ran to their end, such as the restart delay after a library changed during the download. Decode is the rest of the download: requests, decoding and planning. Gate closed overlaps Apply, Publish and Checkpoint. First borrow and First read are counted from the end of the commit. A dash is a value this host does not measure.",
+    "Cases are grouped by how often a researcher meets them: common (many times a day), occasional (weekly), rare (a few times in a library's life). Times are the median / maximum of the runs, in milliseconds. A row marked · is a part of the row above it: Download = Serve + Decode + Staging + Download checkpoint + Waits, and Apply = Apply steps + Commit + Index (Apply runs from the begin of the apply transaction to the end of the search index step that follows its commit). Total = Download + Apply + Publish + Checkpoint, apart from scheduling between them. These sums hold for each run; a median or a maximum of a part can come from a different run than the median or maximum of its row, so the displayed values need not add up. Serve is the time in the fake Web API. Waits are the timed waits of the client that ran to their end, such as the restart delay after a library changed during the download. Decode is the rest of the download: requests, decoding and planning. Gate closed overlaps Apply, Publish and Checkpoint. First borrow and First read are counted from the end of the commit. A dash is a value this host does not measure.",
     "",
     row(COLUMNS.map(([title]) => title)),
     row(COLUMNS.map(() => "---")),

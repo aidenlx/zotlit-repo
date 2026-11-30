@@ -10,6 +10,7 @@ import {
   replicaFolder,
   replicaPath,
 } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
+import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import type { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 
@@ -38,7 +39,9 @@ const layerNodeReplicaRoot = Layer.effect(
   Effect.gen(function* () {
     const app = yield* ObsidianApp;
     const fs = yield* FileSystem.FileSystem;
+    const tokenizer = yield* SearchTokenizer;
     const userData = () => requireElectronRemote().app.getPath("userData");
+    let startedWithSearch: boolean | null = null;
     return ReplicaRoot.of({
       startWeb: Effect.fn("ReplicaRoot.startReplica")(function* (config) {
         const [{ startReplicaWorker }, { default: source }] =
@@ -48,15 +51,23 @@ const layerNodeReplicaRoot = Layer.effect(
               import("virtual:zotero-reads-worker"),
             ]),
           );
+        const searchTokenizer = yield* tokenizer.library;
+        startedWithSearch = searchTokenizer !== null;
         const client = yield* startReplicaWorker(source, {
           config,
           replicaPath: replicaPath(config.poolDirectory),
+          searchTokenizer,
         });
         return { kind: "ready", client } as const;
       }),
       poolDirectory: Effect.sync(() =>
         replicaFolder(userData(), app.appId),
       ).pipe(Effect.withSpan("ReplicaRoot.poolDirectory")),
+      searchArrived: Effect.suspend(() =>
+        startedWithSearch === false
+          ? Effect.map(tokenizer.library, (library) => library !== null)
+          : Effect.succeed(false),
+      ),
       removeStoredReplica: Effect.fn("ReplicaRoot.removeStoredReplica")(
         function* () {
           yield* removeVaultReplica({
@@ -102,6 +113,7 @@ export const layerDesktopReplicaRoot = Layer.unwrap(
       | ZoteroReadsWebWorker
       | ResourcePackPlatform
       | FileSystem.FileSystem
+      | SearchTokenizer
     > =>
       __DEV__ && app.loadLocalStorage(ONLINE_LIBRARY_ROOT_KEY) === "web"
         ? layerWebReplicaRoot

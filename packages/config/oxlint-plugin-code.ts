@@ -173,8 +173,6 @@ export const readerImports: RestrictedImports = withPatterns(runtimeImports, [
       "@zotlit/citations/**",
       "@zotlit/db",
       "@zotlit/db/**",
-      "@zotlit/item-lookup",
-      "@zotlit/item-lookup/**",
       "@zotlit/item-query",
       "@zotlit/item-query/**",
       "@zotlit/library-view",

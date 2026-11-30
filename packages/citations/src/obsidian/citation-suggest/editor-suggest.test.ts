@@ -24,6 +24,12 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { LogRecord } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { buildItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__.ts";
+import type {
+  SearchRow,
+  SearchTarget,
+} from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { SearchSessionOptions } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
+import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { UseKind } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
@@ -548,6 +554,7 @@ describe("Citation Suggester document citations", () => {
         lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
           openSession: () => ({
             search,
+            state: () => ({ _tag: "Ready", updating: false }),
             close,
             [Symbol.dispose]: close,
           }),
@@ -672,9 +679,9 @@ describe("Citation Suggester document citations", () => {
         );
         using _close = { [Symbol.dispose]: () => suggest.close() };
         const close = vi.spyOn(suggest, "close");
-        const showSuggestions = (hits: SearchHit[]) => {
+        const showSuggestions = (hits: SearchRow[]) => {
           if (hits.length === 0) suggest.close();
-          return hits.map((hit) => hit.item.indexedKey);
+          return hits.map((hit) => ("item" in hit ? hit.item.indexedKey : ""));
         };
         const first = suggest
           .getSuggestions({ ...context, query: "missing" })
@@ -809,15 +816,29 @@ describe("Citation Suggester choices while the typed query's answer is pending",
       return answer;
     };
     const record = vi.fn<(key: string, kind: UseKind) => void>();
+    const state: { current: SearchState } = {
+      current: { _tag: "Ready", updating: false },
+    };
+    const opened: SearchSessionOptions[] = [];
+    const targets: SearchTarget[] = [];
+    const targetOpened = Promise.withResolvers<void>();
     const suggest = new CitationEditorSuggest(
       stubService<CitationSuggestDeps>("CitationSuggestDeps", {
         app: stubService<App>("App", {}),
         lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
-          openSession: () => ({
-            search: (query: string) => answerTo(query).promise,
-            close: () => {},
-            [Symbol.dispose]: () => {},
-          }),
+          openSession: (options?: SearchSessionOptions) => {
+            if (options) opened.push(options);
+            return {
+              search: (query: string) => answerTo(query).promise,
+              state: () => state.current,
+              close: () => {},
+              [Symbol.dispose]: () => {},
+            };
+          },
+          open: (target: SearchTarget) => {
+            targets.push(target);
+            targetOpened.resolve();
+          },
         }),
         citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
           "CitationIndex",
@@ -843,9 +864,15 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         ),
       }),
     );
-    const shown = new Map<string, Promise<SearchHit[]>>();
+    const shown = new Map<string, Promise<SearchRow[]>>();
     return {
       suggest,
+      state,
+      targets,
+      targetOpened: targetOpened.promise,
+      opened,
+      editor,
+      shown: (query: string) => shown.get(query),
       note: () => note,
       inserted: (text: string) => edited.until(() => note === text),
       record,
@@ -887,6 +914,72 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         await h.answer("ten simple", [rules, figures]);
         await h.inserted("[@rougier2024]");
         expect(h.record).toHaveBeenCalledWith("RUGIER24", "cited");
+      }),
+  );
+
+  effectIt.effect(
+    "answers with the search component sentence where results would be, and opens the pack in place of a citation",
+    () =>
+      Effect.promise(async () => {
+        using h = setup();
+        h.state.current = {
+          _tag: "ComponentMissing",
+          component: "search-tokenizer",
+          cause: { kind: "pack-absent" },
+        };
+        h.type("长江");
+        await h.answer("长江", []);
+        const rows = await h.shown("长江");
+
+        h.suggest.selectSuggestion(rows![0]!, click);
+
+        expect(rows?.map((row) => "item" in row)).toEqual([false]);
+        expect(h.targets).toEqual([{ kind: "pack-page" }]);
+        expect(h.note()).toBe("[@长江");
+        expect(h.record).not.toHaveBeenCalled();
+      }),
+  );
+
+  effectIt.effect(
+    "asks again for the open query when the state of search changes, while the suggest is open",
+    () =>
+      Effect.promise(async () => {
+        using h = setup();
+        h.state.current = { _tag: "Building", done: 3, total: 7 };
+        h.type("长江");
+        await h.answer("长江", []);
+        const trigger = vi.fn(() => true);
+        h.suggest.trigger = trigger;
+        h.suggest.isOpen = true;
+        h.opened[0]?.onStateChange?.();
+        expect(trigger).toHaveBeenCalledWith(h.editor, undefined, true);
+        h.suggest.isOpen = false;
+        h.opened[0]?.onStateChange?.();
+        expect(trigger).toHaveBeenCalledOnce();
+      }),
+  );
+
+  effectIt.effect(
+    "opens the pack when Enter comes before an answer that has only the search component sentence",
+    () =>
+      Effect.promise(async () => {
+        using h = setup();
+        h.state.current = {
+          _tag: "ComponentMissing",
+          component: "search-tokenizer",
+          cause: { kind: "pack-absent" },
+        };
+        h.type("");
+        await h.answer("", [figures, rules]);
+        h.type("长江");
+
+        h.suggest.selectSuggestion(figures, enter);
+        await h.answer("长江", []);
+
+        await h.targetOpened;
+        expect(h.targets).toEqual([{ kind: "pack-page" }]);
+        expect(h.note()).toBe("[@长江");
+        expect(h.record).not.toHaveBeenCalled();
       }),
   );
 

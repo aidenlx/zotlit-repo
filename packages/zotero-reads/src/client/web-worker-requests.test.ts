@@ -16,7 +16,7 @@ const wasm = () =>
   new Uint8Array(
     readFileSync(
       createRequire(import.meta.url).resolve(
-        "@sqlite.org/sqlite-wasm/sqlite3.wasm",
+        "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm",
       ),
     ),
   );
@@ -35,6 +35,7 @@ const startReads = (api: ReturnType<typeof seededApi>) =>
           floor: new Blob(["/* floor */"]),
         },
         wasm: wasm(),
+        tokenizerVersion: 1,
       },
       {
         config: webApiConfig(api.key),

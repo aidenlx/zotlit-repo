@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { describe, expect } from "vitest";
 
 import {
+  acceptedPins,
   packBinary,
   packDevice,
   packFile,
@@ -22,9 +23,11 @@ const WASM_PATH = join(
 const NOT_WASM = new Uint8Array(new TextEncoder().encode("not wasm"));
 
 const device = Effect.fnUntraced(function* (binary: Uint8Array<ArrayBuffer>) {
+  const entries = { [PANDOC_ENGINE.id]: binary };
   return packDevice(
-    yield* Effect.promise(() => packFile({ [PANDOC_ENGINE.id]: binary })),
+    yield* Effect.promise(() => packFile(entries)),
     "1.2.0",
+    yield* Effect.promise(() => acceptedPins(entries)),
   );
 });
 

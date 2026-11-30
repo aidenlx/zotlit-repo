@@ -11,6 +11,7 @@ import {
 import type { Connection } from "./connection.ts";
 import type { HandlersOptions } from "./handlers.ts";
 import { handlersLayer } from "./handlers.ts";
+import type { ItemSearch } from "./item-search.ts";
 import type { WorkerScope } from "./worker-launch.ts";
 import { launchWorker } from "./worker-launch.ts";
 
@@ -22,11 +23,11 @@ export interface ZoteroReadsWorkerHost {
     readonly snapshotOwner: string;
     readonly deferOpen: boolean;
   }) => Layer.Layer<Connection, never, FileSystem.FileSystem>;
-  readonly handlers: Pick<
-    HandlersOptions,
-    "readSegmenter" | "queryJobs" | "snapshotRevision"
-  >;
+  readonly handlers: Pick<HandlersOptions, "queryJobs" | "snapshotRevision">;
   readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
+  readonly itemSearch: (
+    initial: FileReadsConfig,
+  ) => Layer.Layer<ItemSearch, never, Connection>;
 }
 
 export function serveZoteroReads(
@@ -40,9 +41,8 @@ export function serveZoteroReads(
         const level = Ref.makeUnsafe(config.logLevel);
         return handlersLayer({
           ...host.handlers,
-          locale: config.locale,
-          chineseSegmenter: config.chineseSegmenter,
           applyLogLevel: (next) => Ref.set(level, next),
+          itemSearch: host.itemSearch(config),
         }).pipe(
           Layer.provide(host.connection({ config, snapshotOwner, deferOpen })),
           Layer.provide(Logger.layer([makePortLogger(logs, level)])),

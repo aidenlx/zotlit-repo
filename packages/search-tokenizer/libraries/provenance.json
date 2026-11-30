@@ -1,0 +1,37 @@
+{
+  "search-tokenizer-darwin-arm64": {
+    "run": "https://github.com/aidenlx/zotlit-repo/actions/runs/46351565889",
+    "revision": "b286195c6b7b9fb018ab97a0f1bac6e949874081",
+    "sourceDigest": "2513ef6c176d98a1e40d05332941994361ce17295f8c5b7af7c934d7678de962"
+  },
+  "search-tokenizer-darwin-x64": {
+    "run": "https://github.com/aidenlx/zotlit-repo/actions/runs/46351565889",
+    "revision": "b286195c6b7b9fb018ab97a0f1bac6e949874081",
+    "sourceDigest": "2513ef6c176d98a1e40d05332941994361ce17295f8c5b7af7c934d7678de962"
+  },
+  "search-tokenizer-linux-arm64": {
+    "run": "https://github.com/aidenlx/zotlit-repo/actions/runs/46351565889",
+    "revision": "b286195c6b7b9fb018ab97a0f1bac6e949874081",
+    "sourceDigest": "2513ef6c176d98a1e40d05332941994361ce17295f8c5b7af7c934d7678de962"
+  },
+  "search-tokenizer-linux-x64": {
+    "run": "https://github.com/aidenlx/zotlit-repo/actions/runs/46351565889",
+    "revision": "b286195c6b7b9fb018ab97a0f1bac6e949874081",
+    "sourceDigest": "2513ef6c176d98a1e40d05332941994361ce17295f8c5b7af7c934d7678de962"
+  },
+  "search-tokenizer-win32-arm64": {
+    "run": "https://github.com/aidenlx/zotlit-repo/actions/runs/46351565889",
+    "revision": "b286195c6b7b9fb018ab97a0f1bac6e949874081",
+    "sourceDigest": "2513ef6c176d98a1e40d05332941994361ce17295f8c5b7af7c934d7678de962"
+  },
+  "search-tokenizer-win32-x64": {
+    "run": "https://github.com/aidenlx/zotlit-repo/actions/runs/46351565889",
+    "revision": "b286195c6b7b9fb018ab97a0f1bac6e949874081",
+    "sourceDigest": "2513ef6c176d98a1e40d05332941994361ce17295f8c5b7af7c934d7678de962"
+  },
+  "sqlite-engine": {
+    "run": "https://github.com/aidenlx/zotlit-repo/actions/runs/46351565889",
+    "revision": "b286195c6b7b9fb018ab97a0f1bac6e949874081",
+    "sourceDigest": "2513ef6c176d98a1e40d05332941994361ce17295f8c5b7af7c934d7678de962"
+  }
+}

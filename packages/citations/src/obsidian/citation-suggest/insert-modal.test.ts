@@ -355,6 +355,7 @@ describe("Insert Citation document citations", () => {
             lookup: {
               openSession: () => ({
                 search,
+                state: () => ({ _tag: "Ready", updating: false }),
                 close() {},
                 [Symbol.dispose]() {},
               }),
@@ -381,6 +382,7 @@ describe("Insert Citation document citations", () => {
         lookup: {
           openSession: () => ({
             search,
+            state: () => ({ _tag: "Ready", updating: false }),
             close() {},
             [Symbol.dispose]() {},
           }),

@@ -40,7 +40,6 @@
     "@types/turndown": "catalog:",
     "@zotlit/brand": "workspace:*",
     "@zotlit/config": "workspace:*",
-    "@zotlit/item-lookup": "workspace:*",
     "oxlint": "catalog:",
     "turndown": "catalog:",
     "typescript": "catalog:",

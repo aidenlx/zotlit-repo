@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-import { testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import {
   obsidianMock,
   obsidianSetupFile,
@@ -27,11 +27,7 @@ export default defineConfig({
       },
     ],
   },
-  define: {
-    __PLUGIN_ID__: JSON.stringify("zotlit"),
-    __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
-    __DOCS_SITE_URL__: JSON.stringify("https://zotlit.aidenlx.site"),
-  },
+  define: buildConstants,
   plugins: [
     effectEntry("renderer", {
       vitest: true,

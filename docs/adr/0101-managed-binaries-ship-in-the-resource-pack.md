@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: superseded in part by ADR-0122
 ---
 
 # Managed Binaries ship in the Resource Pack, a third plugin that ZotLit reads without loading
+
+> **Superseded in part by [ADR 0122](0122-item-search-has-one-engine-a-sqlite-full-text-index-with-the-search-tokenizer.md).** The Chinese Segmenter is no longer a Pack Entry, and the worker reads no Segmenter from the pack. The pack, its format, its reader, the Managed Binary statuses and the one-time cleanup stand.
 
 Revises the Managed Binary parts of [ADR 0069](0069-the-item-search-index-runs-in-the-zoteroreads-worker.md) and the "disabled companion pack" option of [ADR 0098](0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md).
 
@@ -245,3 +247,19 @@ Rejected:
 - **A release rule that changes the compatibility integer at each jieba-wasm upgrade:** no code holds the rule, and a forgotten change lets a mismatched binary reach the Segmenter.
 
 The maintainer chose "pin the jieba version" on 2026-11-23. [Issue 57](https://github.com/aidenlx/zotlit-repo/issues/57) · [PR 239](https://github.com/aidenlx/zotlit-repo/pull/239) (`fbab6f637`, `3245bdc64`)
+
+## Amendment (2026-11-29): ZotLit states the accepted hash of each Managed Binary
+
+Replaces the version checks of the amendment above and of the SQLite engine of the online library Worker. ZotLit states one SHA-256 for each Managed Binary: the build reads the pins of `apps/resources/package.json` with `parsePackPins`, the same pins that the pack build and `pnpm check:bundle` read, and gives them to the Resource Pack platform as `__ACCEPTED_BINARIES__`. The pack reader takes the pin from its caller, decodes the entry and hashes the bytes one time. It gives the bytes only when they have the accepted hash, whatever the entry's version says. For other bytes, or bytes that do not decode, the version in the index selects the state: the accepted version gives `pack-damaged`, an older version or none gives `pack-outdated`, and a newer version gives `plugin-outdated`. The reader does not read the hash in the index. The container format and the compatibility integer do not change, so installed packs stay readable.
+
+Accepted limits:
+
+- Exactly one hash for each binary. ZotLit and the Resource Pack release together, and a ZotLit build refuses the binaries of every other pack release with the "too old" or "too new" sentence.
+- A binary that does not start can no longer come from a test pack with other bytes: only the accepted bytes reach the engine.
+
+Rejected:
+
+- **A list of earlier accepted hashes:** it exists only to accept older packs, which the joint release makes unnecessary.
+- **The hash of the index as the authority:** a changed pack can state any hash; ZotLit's build is the one source that the pack does not write.
+
+The maintainer decided Q9, Q10 and Q15 of spec [#413](https://github.com/aidenlx/zotlit-repo/issues/413) on 2026-11-28. [Issue 422](https://github.com/aidenlx/zotlit-repo/issues/422)

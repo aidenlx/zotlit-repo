@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from "effect";
 
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import { bytesRange } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
@@ -11,14 +12,18 @@ import { layerPackBinary } from "./pack-binary.ts";
 import type { ResourcePackHostPorts } from "./pack-platform.ts";
 import { ResourcePackPlatform, resourcePackPorts } from "./pack-platform.ts";
 
+export type PackDevicePorts = ResourcePackHostPorts & {
+  readonly pins: PackPins;
+};
+
 export const layerPackDevice = (
-  ports: ResourcePackHostPorts,
+  ports: PackDevicePorts,
 ): Layer.Layer<ResourcePackPlatform> =>
-  Layer.succeed(ResourcePackPlatform, resourcePackPorts(ports));
+  Layer.succeed(ResourcePackPlatform, resourcePackPorts(ports, ports.pins));
 
 export function packBinary<Engine extends Disposable | AsyncDisposable>(
   binary: PackBinary<Engine>,
-  ports: ResourcePackHostPorts,
+  ports: PackDevicePorts,
 ) {
   const tag = Context.Service<PackBinaryApi<Engine>>(
     "zotlit/managed-binary/TestPackBinary",
@@ -27,6 +32,8 @@ export function packBinary<Engine extends Disposable | AsyncDisposable>(
     layerPackBinary(tag, binary).pipe(Layer.provide(layerPackDevice(ports))),
   ).pipe(Effect.map((context) => Context.get(context, tag)));
 }
+
+export const PACK_ENTRY_VERSION = "1.0.0";
 
 export async function packFile(
   entries: Readonly<Record<string, Uint8Array<ArrayBuffer>>>,
@@ -39,21 +46,38 @@ export async function packFile(
         name,
         bytes,
         sha256: await sha256Hex(bytes),
+        upstreamVersion: PACK_ENTRY_VERSION,
       })),
     ),
   });
 }
 
+export async function acceptedPins(
+  entries: Readonly<Record<string, Uint8Array>>,
+  version: string = PACK_ENTRY_VERSION,
+): Promise<PackPins> {
+  return Object.fromEntries(
+    await Promise.all(
+      Object.entries(entries).map(async ([name, bytes]) => [
+        name,
+        { version, sha256: await sha256Hex(bytes) },
+      ]),
+    ),
+  );
+}
+
 export function packDevice(
   file: Uint8Array | null,
   version = "1.0.0",
-): ResourcePackHostPorts & {
+  pins: PackPins = {},
+): PackDevicePorts & {
   install(file: Uint8Array | null, version?: string): void;
   announce(): void;
 } {
   let installed = file && { file, version };
   const reports = testEvent<void>();
   return {
+    pins,
     changes: reports.stream,
     announce: () => {
       reports.emit();

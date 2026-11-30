@@ -2,8 +2,6 @@ import { beforeAll, describe, expect, it } from "@effect/vitest";
 import { regex } from "arkregex";
 import { Effect, Stream } from "effect";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { parseSync } from "vite";
 
@@ -18,13 +16,11 @@ import type {
   QueryJob,
   QueryTypedJob,
 } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
-import { writePack } from "@zotlit/resource-pack/writer.ts";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import { startWebWorker } from "@zotlit/zotero-reads/client/web-worker.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { FloorFetch } from "./__fixtures__/floor-worker.ts";
 import {
   builtModule,
   builtRoot,
@@ -36,37 +32,6 @@ import {
   ROOTS,
 } from "./__fixtures__/floor-worker.ts";
 import { checkLoads } from "./worker-loads.ts";
-
-const PACK_URL = "https://pack.zotlit.test/main.js";
-
-async function jiebaPack(): Promise<string> {
-  const bytes = new Uint8Array(
-    await readFile(
-      fileURLToPath(
-        new URL("jieba_rs_wasm_bg.wasm", import.meta.resolve("jieba-wasm/web")),
-      ),
-    ),
-  );
-  const pack = await writePack({
-    entries: [
-      {
-        name: "chinese-segmenter",
-        bytes,
-        sha256: createHash("sha256").update(bytes).digest("hex"),
-      },
-    ],
-  });
-  return new TextDecoder().decode(pack);
-}
-
-function withPack(api: FloorFetch, pack: string): FloorFetch {
-  return {
-    handle: (request) =>
-      request.url === PACK_URL
-        ? Promise.resolve(new Response(pack))
-        : api.handle(request),
-  };
-}
 
 const inflated = (base64: string) =>
   new Blob([inflateRawSync(Buffer.from(base64, "base64"))]);
@@ -185,26 +150,18 @@ describe("the Web Worker root of main.js", () => {
         scenario.api.user.updateItem("ART2FULL", {
           title: "长江流域的城市化研究",
         });
-        const pack = yield* Effect.promise(() => jiebaPack());
         const answers = yield* Effect.scoped(
           Effect.gen(function* () {
             const reads = yield* startWebWorker(
-              { code, wasm: wasm.slice() },
+              { code, wasm: wasm.slice(), tokenizerVersion: 1 },
               {
                 config: floorConfig(scenario.key, "https://api.zotero.test"),
                 storage: "memory",
-                spawn: (url) =>
-                  floorWorker(url, floor, withPack(scenario.api, pack)),
+                spawn: (url) => floorWorker(url, floor, scenario.api),
               },
             );
             yield* reads.Refresh();
-            const segmenter = yield* reads.CheckChineseSegmenter({
-              binary: {
-                url: PACK_URL,
-                entry: "chinese-segmenter",
-                version: "1.0.0",
-              },
-            });
+            const searchIndex = yield* reads.SearchIndexStatus();
             const chinese = yield* reads.SearchItems({
               libraryIDs: [1],
               query: "流域",
@@ -312,7 +269,7 @@ describe("the Web Worker root of main.js", () => {
               suggesterView,
               collectionCounts,
               customFields,
-              segmenter,
+              searchIndex,
               chinese,
               status,
               libraries,
@@ -386,10 +343,71 @@ describe("the Web Worker root of main.js", () => {
         expect(attachments.rows?.map((row) => row.values.exists)).toEqual(
           attachments.rows?.map(() => false),
         );
-        expect(answers.segmenter).toMatchObject({ kind: "ready" });
+        expect(answers.searchIndex).toEqual({ _tag: "Ready", updating: false });
         expect(answers.chinese.map((hit) => hit.item.key)).toContain(
           "ART2FULL",
         );
+      }),
+    60_000,
+  );
+
+  it.live(
+    "answers searches of the full-text index with no growth of the SQLite engine's memory",
+    () =>
+      Effect.gen(function* () {
+        const code = yield* Effect.promise(() => built);
+        const floor = floorOf();
+        const wasm = yield* Effect.promise(() => floorWasm());
+        const scenario = yield* Effect.acquireDisposable(
+          Effect.sync(() => openScenarioApi()),
+        );
+        const words =
+          "ritual memory labour archive frontier empire coastal river migration ledger theory market protest garden plague harbour letters ballad colonial urban".split(
+            " ",
+          );
+        const titles = Array.from({ length: 2_000 }, (_, index) =>
+          [3, 7, 11]
+            .map((step) => words[(index * step) % words.length])
+            .join(" "),
+        );
+        titles.forEach((title, index) =>
+          scenario.api.user.putItem({
+            key: `SRCH${String(index).padStart(4, "0").replaceAll("0", "Z").replaceAll("1", "Y")}`,
+            itemType: "journalArticle",
+            title,
+            creators: [],
+          }),
+        );
+        const bytes = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const reads = yield* startWebWorker(
+              { code, wasm, tokenizerVersion: 1 },
+              {
+                config: floorConfig(scenario.key, "https://api.zotero.test"),
+                storage: "memory",
+                spawn: (url) => floorWorker(url, floor, scenario.api),
+              },
+            );
+            yield* reads.Refresh();
+            const found = yield* reads.SearchItems({
+              libraryIDs: [1],
+              query: "ritual",
+              limit: 50,
+            });
+            const synced = Atomics.load(floor.wasmBytes, 0);
+            for (const title of titles.slice(0, 200))
+              for (const query of [title.slice(0, 2), title.slice(0, 9), title])
+                yield* reads.SearchItems({ libraryIDs: [1], query, limit: 50 });
+            return {
+              found: found.length,
+              synced,
+              searched: Atomics.load(floor.wasmBytes, 0),
+            };
+          }),
+        );
+        expect(bytes.found).toBe(50);
+        expect(bytes.synced).toBeGreaterThan(0);
+        expect(bytes.searched).toBe(bytes.synced);
       }),
     60_000,
   );
@@ -402,7 +420,7 @@ describe("the Web Worker root of main.js", () => {
         const wasm = yield* Effect.promise(() => floorWasm());
         const error = yield* Effect.scoped(
           startWebWorker(
-            { code, wasm },
+            { code, wasm, tokenizerVersion: 1 },
             {
               config: floorConfig(
                 "unusedkey000000000000000",
@@ -441,7 +459,7 @@ describe("the Web Worker root of main.js", () => {
         const wasm = yield* Effect.promise(() => floorWasm());
         const error = yield* Effect.scoped(
           startWebWorker(
-            { code, wasm },
+            { code, wasm, tokenizerVersion: 1 },
             {
               config: floorConfig(
                 "unusedkey000000000000000",
@@ -487,6 +505,7 @@ describe("the Web Worker root of main.js", () => {
                   floor: new Blob(['throw new Error("No floor piece");']),
                 },
                 wasm,
+                tokenizerVersion: 1,
               },
               {
                 config: floorConfig(scenario.key, "https://api.zotero.test"),

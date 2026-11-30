@@ -1,4 +1,5 @@
-import type { PackFailure } from "#format.ts";
+import type { PackFailure, PackIndexEntry } from "#format.ts";
+import type { AcceptedEntry } from "#pins.ts";
 
 import { PACK_COMPAT, PACK_INDEX_BYTES, parseIndex } from "#format.ts";
 import { sha256Hex } from "#sha256.ts";
@@ -7,7 +8,7 @@ export type ReadRange = (offset: number, length: number) => Promise<Uint8Array>;
 
 export interface PackEntryLocation {
   readonly url: string;
-  readonly entry: string;
+  readonly entry: AcceptedEntry;
   readonly version: string;
 }
 
@@ -20,7 +21,6 @@ export type PackRead =
       readonly ok: true;
       readonly bytes: Uint8Array<ArrayBuffer>;
       readonly sha256: string;
-      readonly upstreamVersion: string | undefined;
     }
   | { readonly ok: false; readonly failure: PackFailure };
 
@@ -31,7 +31,7 @@ export function bytesRange(pack: Uint8Array): ReadRange {
 const refused = (failure: PackFailure): PackRead => ({ ok: false, failure });
 
 const detailOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+  error instanceof Error ? error.message || error.name : String(error);
 
 async function decodeEntry(text: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
   const response = await fetch(
@@ -42,9 +42,34 @@ async function decodeEntry(text: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await new Response(raw).arrayBuffer());
 }
 
+const VERSION = /^(?:0|[1-9]\d*)(?:[.-](?:[a-z]+|[a-z]*(?:0|[1-9]\d*)))*$/;
+
+function unaccepted(
+  entry: PackIndexEntry,
+  accepted: AcceptedEntry,
+  detail: string,
+): PackFailure {
+  const version = entry.upstreamVersion;
+  if (
+    version === accepted.version ||
+    (version !== undefined && !VERSION.test(version))
+  ) {
+    return { kind: "entry-damaged", name: entry.name, detail };
+  }
+  const older =
+    version === undefined ||
+    version.localeCompare(accepted.version, "en", { numeric: true }) < 0;
+  return {
+    kind: older ? "entry-older" : "entry-newer",
+    name: entry.name,
+    version,
+    accepted: accepted.version,
+  };
+}
+
 export async function readPackEntry(
   read: ReadRange,
-  name: string,
+  accepted: AcceptedEntry,
 ): Promise<PackRead> {
   let head: Uint8Array;
   try {
@@ -70,6 +95,7 @@ export async function readPackEntry(
       reader: PACK_COMPAT,
     });
   }
+  const { name } = accepted;
   const entry = index.entries.find((candidate) => candidate.name === name);
   if (!entry) return refused({ kind: "entry-missing", name });
 
@@ -79,22 +105,21 @@ export async function readPackEntry(
   } catch (error) {
     return refused({ kind: "pack-unreadable", detail: detailOf(error) });
   }
-  const actual = await sha256Hex(text);
-  if (actual !== entry.sha256) {
-    return refused({
-      kind: "entry-damaged",
-      name,
-      detail: `The entry text hashes to ${actual}, and the index states ${entry.sha256}`,
-    });
-  }
+  let bytes: Uint8Array<ArrayBuffer>;
   try {
-    return {
-      ok: true,
-      bytes: await decodeEntry(text),
-      sha256: entry.sha256,
-      upstreamVersion: entry.upstreamVersion,
-    };
+    bytes = await decodeEntry(text);
   } catch (error) {
-    return refused({ kind: "entry-damaged", name, detail: detailOf(error) });
+    return refused(unaccepted(entry, accepted, detailOf(error)));
   }
+  const actual = await sha256Hex(bytes);
+  if (actual !== accepted.sha256) {
+    return refused(
+      unaccepted(
+        entry,
+        accepted,
+        `The entry hashes to ${actual}, and ZotLit accepts ${accepted.sha256}`,
+      ),
+    );
+  }
+  return { ok: true, bytes, sha256: actual };
 }

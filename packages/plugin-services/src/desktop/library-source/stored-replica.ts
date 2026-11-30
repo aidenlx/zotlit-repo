@@ -22,6 +22,12 @@ export function replicaPath(folder: string): string {
   return join(folder, REPLICA_FILE);
 }
 
+const SEARCH_FILE = "zotero-search.sqlite";
+
+export function localSearchPath(folder: string): string {
+  return join(folder, SEARCH_FILE);
+}
+
 const VaultRegistry = Schema.fromJsonString(
   Schema.Struct({
     vaults: Schema.Record(
@@ -132,17 +138,21 @@ export const removeVaultReplica = Effect.fn("LibrarySource.removeVaultReplica")(
     if (type !== "Directory" || folder !== "Directory")
       return yield* refused({ store: type, folder });
     const path = replicaFolder(root.userData, id);
-    yield* fs
-      .remove(path, { recursive: true })
-      .pipe(
-        Effect.catchTag(
-          "PlatformError",
-          failed(
-            "ZotLit could not remove the online library data of this vault",
-            path,
-          ),
+    yield* Effect.gen(function* () {
+      for (const entry of yield* fs.readDirectoryEntries(path))
+        if (!entry.name.startsWith(SEARCH_FILE))
+          yield* fs.remove(join(path, entry.name), { recursive: true });
+      if ((yield* fs.readDirectory(path)).length === 0)
+        yield* fs.remove(path, { recursive: true });
+    }).pipe(
+      Effect.catchTag(
+        "PlatformError",
+        failed(
+          "ZotLit could not remove the online library data of this vault",
+          path,
         ),
-      );
+      ),
+    );
     yield* Effect.logInfo("Removed the online library data of this vault").pipe(
       Effect.annotateLogs({ id }),
     );
@@ -162,11 +172,12 @@ const goneVaultFolder = Effect.fn("LibrarySource.goneVaultFolder")(function* ({
   storeType,
   entry,
 }: GoneVaultCheck) {
-  if (storeType !== "Directory" || entry?.type !== "Directory") return false;
+  if (storeType !== "Directory" || entry?.type !== "Directory") return null;
   const id = entry.name;
-  if (!isVaultId(id) || id === root.thisVault || known.has(id)) return false;
+  if (!isVaultId(id) || id === root.thisVault || known.has(id)) return null;
   const inside = yield* entriesOf(replicaFolder(root.userData, id));
-  return typeIn(inside, REPLICA_FILE) === "File";
+  if (typeIn(inside, REPLICA_FILE) === "File") return "library";
+  return typeIn(inside, SEARCH_FILE) === "File" ? "search-index" : null;
 });
 
 const folderUse = (
@@ -205,18 +216,17 @@ export const listGoneVaultReplicas = Effect.fn(
     const store = yield* replicaStore(root.userData);
     const folders: StoredReplicaFolder[] = [];
     for (const entry of store.entries) {
-      if (
-        !(yield* goneVaultFolder({
-          root,
-          known,
-          storeType: store.type,
-          entry,
-        }))
-      )
-        continue;
+      const holds = yield* goneVaultFolder({
+        root,
+        known,
+        storeType: store.type,
+        entry,
+      });
+      if (holds === null) continue;
       const use = yield* folderUse(replicaFolder(root.userData, entry.name));
       folders.push({
         id: entry.name,
+        holds,
         bytes: use.bytes,
         changed: changedAt(use.changed),
       });
@@ -250,7 +260,7 @@ export const removeGoneVaultReplica = Effect.fn(
     storeType: store.type,
     entry,
   }).pipe(Effect.catchTag("PlatformError", (error) => unreadableData(error)));
-  if (!eligible)
+  if (eligible === null)
     return yield* new OtherDataRefused({
       id,
       message: m.settings_online_data_remove_refused({ id }),

@@ -14,7 +14,6 @@ import { getItemsByID, getItemsByKey, getItemsByLibrary } from "./items.ts";
 import { relations } from "#drizzle/relations.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { isChildItemFields } from "#lib/item-types.ts";
-import { parseItemLanguage } from "#lib/zt-lang.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -215,21 +214,13 @@ describe("getItemsByLibrary", () => {
     ).toEqual(["USER2", "USER1"]);
   });
 
-  it("returns raw language so consumers can parse with their own lookup", () => {
+  it("returns the raw language", () => {
     const [, item] = getItemsByLibrary(db, USER_LIBRARY_ID);
     if (!item || !("language" in item.fields)) {
       throw new Error("expected USER1 to have a language field");
     }
-    const parsed = parseItemLanguage(item.fields.language, (input) =>
-      input.toLowerCase() === "english" ? "en" : null,
-    );
 
     expect(item.fields.language).toBe("English");
-    expect(parsed).toEqual({
-      kind: "iso6391",
-      code: "en",
-      raw: "English",
-    });
   });
 });
 

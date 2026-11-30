@@ -49,6 +49,7 @@ describe("readDatabaseLayout", () => {
 
     expect(layout.missing).toEqual([]);
     expect(layout.versions).toEqual({ userdata: 131, compatibility: 9 });
+    expect(layout.has("items", "clientVersion")).toBe(true);
     expect(layout.has("libraries", "clientVersion")).toBe(true);
   });
 
@@ -59,6 +60,7 @@ describe("readDatabaseLayout", () => {
 
     expect(layout.missing).toEqual([]);
     expect(layout.versions).toEqual({ userdata: 125, compatibility: 7 });
+    expect(layout.has("items", "clientVersion")).toBe(false);
     expect(layout.has("libraries", "clientVersion")).toBe(false);
     expect(layout.has("libraries", "libraryID")).toBe(true);
   });

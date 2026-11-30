@@ -34,6 +34,9 @@
     "./__mocks__/**/*.ts",
     "./scripts/web-worker.test.ts",
     "./scripts/__fixtures__/floor-worker.ts",
+    "./scripts/__fixtures__/search-pass/**/*.ts",
+    "./scripts/phone-search/**/*.ts",
+    "./scripts/search-parity.test.ts",
     "../../packages/obsidian-kit/src/typings/*.d.ts"
   ],
   "exclude": [

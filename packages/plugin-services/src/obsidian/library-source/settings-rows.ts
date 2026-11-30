@@ -328,14 +328,37 @@ function dataSize(bytes: number): string {
   }).format(size);
 }
 
-function folderDesc({ bytes, changed }: StoredReplicaFolder): string {
+export interface OtherFolderWords {
+  readonly desc: string;
+  readonly title: string;
+  readonly content: string;
+}
+
+export function otherFolderWords(
+  scope: OtherDataScope,
+  { id, holds, bytes, changed }: StoredReplicaFolder,
+): OtherFolderWords {
   const size = dataSize(bytes);
-  return changed
+  const detail = changed
     ? m.settings_online_data_folder_desc({
         size,
         changed: formatSyncTime(toInstant(changed)),
       })
     : size;
+  if (holds === "search-index")
+    return {
+      desc: m.settings_online_data_folder_index({ detail }),
+      title: m.modal_online_data_remove_index_title({ id }),
+      content: m.modal_online_data_remove_index_content(),
+    };
+  return {
+    desc: detail,
+    title: m.modal_online_data_remove_title({ id }),
+    content:
+      scope === "gone-vaults"
+        ? m.modal_online_data_remove_gone_content()
+        : m.modal_online_data_remove_shared_content(),
+  };
 }
 
 function othersDesc(data: OtherDataView): string | DocumentFragment {
@@ -356,13 +379,11 @@ function confirmRemoveOther(
 ): void {
   void ctx.tab.run(
     Effect.gen(function* () {
+      const { title, content } = otherFolderWords(scope, folder);
       const confirmed = yield* awaitConfirm(
         {
-          title: m.modal_online_data_remove_title({ id: folder.id }),
-          content:
-            scope === "gone-vaults"
-              ? m.modal_online_data_remove_gone_content()
-              : m.modal_online_data_remove_shared_content(),
+          title,
+          content,
           action: m.modal_online_remove_action(),
           cancel: m.modal_online_remove_cancel(),
           destructive: true,
@@ -399,7 +420,7 @@ export function onlineLibraryDataItems(
         ? data.folders.map((folder) => ({
             id: `settings_online_data_folder:${folder.id}`,
             name: folder.id,
-            desc: folderDesc(folder),
+            desc: otherFolderWords(data.scope, folder).desc,
             searchable: false,
           }))
         : [],

@@ -5,6 +5,7 @@ import { DateTime, Effect, FileSystem } from "effect";
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -113,10 +114,36 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
           expect(yield* list()).toEqual([
             {
               id: REMOVED_VAULT,
+              holds: "library",
               bytes: 15,
               changed: DateTime.makeUnsafe("2026-09-03T10:30:00Z"),
             },
           ]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "lists and removes the folder of a gone vault that holds only the search index of its Zotero database",
+    () =>
+      onDisk(
+        Effect.gen(function* () {
+          const { folder, list, remove } = yield* setUp(registryOf(THIS_VAULT));
+          const path = folder(REMOVED_VAULT, {
+            "zotero-search.sqlite": ["123456", at("2026-09-02T09:00:00Z")],
+            "zotero-search.sqlite-wal": ["1234", at("2026-09-02T09:30:00Z")],
+          });
+
+          expect(yield* list()).toEqual([
+            {
+              id: REMOVED_VAULT,
+              holds: "search-index",
+              bytes: 10,
+              changed: DateTime.makeUnsafe("2026-09-02T09:30:00Z"),
+            },
+          ]);
+          yield* remove(REMOVED_VAULT);
+          expect(existsSync(path)).toBe(false);
         }),
       ),
   );
@@ -257,6 +284,7 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
           expect(yield* list()).toEqual([
             {
               id: REMOVED_VAULT,
+              holds: "library",
               bytes: 10,
               changed: DateTime.makeUnsafe("2026-09-03T10:30:00Z"),
             },
@@ -322,6 +350,28 @@ describe("the removal of this vault's replica folder", () => {
           yield* remove(THIS_VAULT);
           expect(existsSync(mine)).toBe(false);
           expect(existsSync(replicaPath(other))).toBe(true);
+        }),
+      ),
+  );
+
+  it.effect(
+    "keeps the local search index of this vault and removes the rest of its folder",
+    () =>
+      onDisk(
+        Effect.gen(function* () {
+          const { stored, remove } = yield* setUp();
+          const mine = stored(THIS_VAULT);
+          const index = [
+            "zotero-search.sqlite",
+            "zotero-search.sqlite-wal",
+            "zotero-search.sqlite-shm",
+          ];
+          for (const name of [...index, "zotero-replica.sqlite-shm"])
+            writeFileSync(join(mine, name), "data");
+          mkdirSync(join(mine, "staging"));
+          writeFileSync(join(mine, "staging", "part"), "data");
+          yield* remove(THIS_VAULT);
+          expect(readdirSync(mine).toSorted()).toEqual(index.toSorted());
         }),
       ),
   );

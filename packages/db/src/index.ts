@@ -142,13 +142,11 @@ export {
   getIndexedItemRowsRange,
   getIndexedItemsByID,
   getIndexedItemCount,
-  getIndexSignatureRange,
   getItemIDBounds,
-  sumSignatureRanges,
+  INDEXED_FIELD_NAMES,
   type IndexedCreator,
   type IndexedItem,
   type IndexedItemScanRow,
-  type IndexSignature,
 } from "./queries/index-items.ts";
 export { formatItemDate, parseItemDate, type ItemDate } from "./lib/zt-date.ts";
 export {
@@ -208,12 +206,6 @@ export {
   highlightColorToName,
   textColorToName,
 } from "./lib/zt-color.ts";
-export {
-  createLanguageLookup,
-  parseItemLanguage,
-  type ItemLanguage,
-  type LanguageNameLookup,
-} from "./lib/zt-lang.ts";
 export {
   parseAnnotationData,
   parseCitationData,

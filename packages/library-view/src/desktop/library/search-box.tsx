@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { Component } from "obsidian";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useSyncExternalStore } from "react";
@@ -8,6 +9,12 @@ import { SearchInput } from "@zotlit/obsidian-kit/components/obsidian/search-inp
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import {
+  openSearchTargetCommand,
+  searchStateAtom,
+} from "@zotlit/plugin-services/obsidian/item-lookup/atoms.ts";
+import { searchGuidance } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { SearchTarget } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
 import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
 import { useUniqueId } from "@zotlit/ui";
 import type {
@@ -128,6 +135,10 @@ export class LibrarySearch extends Component {
   widen(): void {
     this.#patch({ everywhere: true });
     void this.run();
+  }
+
+  openTarget(target: SearchTarget): void {
+    this.registry.set(openSearchTargetCommand, target);
   }
 
   narrow(): void {
@@ -286,6 +297,9 @@ function EmptyList({
   const text = useSearchState((s) => s.text.trim());
   const everywhere = useSearchState((s) => s.everywhere);
   const filters = useTreeState((s) => s.facets.length + s.tags.length);
+  const guidance = useAtomValue(searchStateAtom, (state) =>
+    searchGuidance(state),
+  );
   if (text === "")
     return filters === 0 ? (
       fallback
@@ -294,6 +308,29 @@ function EmptyList({
         {m.library_view_empty_facets()}
       </p>
     );
+  if (guidance) {
+    const { action } = guidance;
+    return (
+      <div className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground">
+        <p
+          className="zt:m-0 zt:text-balance"
+          role="status"
+          data-library-empty=""
+          {...{ [guidance.marker[0]]: guidance.marker[1] }}
+        >
+          {guidance.text}
+        </p>
+        {action && (
+          <TextAction
+            data-library-empty-action={actionName(action.target)}
+            onActivate={() => search.openTarget(action.target)}
+          >
+            {action.label}
+          </TextAction>
+        )}
+      </div>
+    );
+  }
   const widen = !everywhere && !search.onRecent;
   return (
     <div className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground">
@@ -313,6 +350,13 @@ function EmptyList({
     </div>
   );
 }
+
+const actionName = (target: SearchTarget): string =>
+  target.kind === "setting"
+    ? "open-settings"
+    : target.kind === "pack-page"
+      ? "open-pack"
+      : "open-plugin";
 
 function SearchAllButton({
   search,

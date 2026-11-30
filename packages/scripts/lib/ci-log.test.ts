@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { cleanCiLine, failedLogExcerpt, failedTurboTasks } from "./ci-log.ts";
+import {
+  cleanCiLine,
+  failedLogExcerpt,
+  failedTurboTasks,
+  failedVitestCases,
+} from "./ci-log.ts";
 
 const ESCAPE = String.fromCharCode(27);
 const stamp = (text: string) => `2026-11-27T05:59:33.6038680Z ${text}`;
@@ -138,5 +143,35 @@ describe("failedTurboTasks", () => {
 
   it("names no task when no turbo summary failed", () => {
     expect(failedTurboTasks(" Tasks:    2 successful, 2 total")).toEqual([]);
+  });
+});
+
+describe("failedVitestCases", () => {
+  it("names each failed case of the Vitest summary once, without colours or a turbo prefix", () => {
+    const raw = [
+      ` ${ESCAPE}[31m❯${ESCAPE}[39m src/worker/replica-driver-wasm.test.ts ${ESCAPE}[2m(${ESCAPE}[22m${ESCAPE}[2m3 tests${ESCAPE}[22m${ESCAPE}[2m | ${ESCAPE}[22m${ESCAPE}[31m2 failed${ESCAPE}[39m${ESCAPE}[2m)${ESCAPE}[22m`,
+      `${ESCAPE}[31m     ${ESCAPE}[31m×${ESCAPE}[31m stays within the budget at 100,000 items${ESCAPE}[39m${ESCAPE}[33m 1963${ESCAPE}[2mms${ESCAPE}[22m${ESCAPE}[39m`,
+      "",
+      `${ESCAPE}[31m⎯⎯⎯⎯⎯⎯⎯${ESCAPE}[39m${ESCAPE}[1m${ESCAPE}[41m Failed Tests 2 ${ESCAPE}[49m${ESCAPE}[22m${ESCAPE}[31m⎯⎯⎯⎯⎯⎯⎯${ESCAPE}[39m`,
+      "",
+      `${ESCAPE}[41m${ESCAPE}[1m FAIL ${ESCAPE}[22m${ESCAPE}[49m src/worker/replica-driver-wasm.test.ts${ESCAPE}[2m > ${ESCAPE}[22mthe search index${ESCAPE}[2m > ${ESCAPE}[22mstays within the budget at 100,000 items`,
+      `${ESCAPE}[31m${ESCAPE}[1mAssertionError${ESCAPE}[22m: expected 70 to be less than 64${ESCAPE}[39m`,
+      `@zotlit/zotero-reads:test: ${ESCAPE}[41m${ESCAPE}[1m FAIL ${ESCAPE}[22m${ESCAPE}[49m src/worker/replica-driver-wasm.test.ts${ESCAPE}[2m > ${ESCAPE}[22mthe search index${ESCAPE}[2m > ${ESCAPE}[22mbuilds at 50,000 items`,
+      `${ESCAPE}[41m${ESCAPE}[1m FAIL ${ESCAPE}[22m${ESCAPE}[49m src/worker/replica-driver-wasm.test.ts${ESCAPE}[2m > ${ESCAPE}[22mthe search index${ESCAPE}[2m > ${ESCAPE}[22mstays within the budget at 100,000 items`,
+      "Failed:    @zotlit/zotero-reads#test",
+    ].join("\n");
+
+    expect(failedVitestCases(raw)).toEqual([
+      "src/worker/replica-driver-wasm.test.ts > the search index > stays within the budget at 100,000 items",
+      "src/worker/replica-driver-wasm.test.ts > the search index > builds at 50,000 items",
+    ]);
+  });
+
+  it("names no case when the log has no Vitest failure", () => {
+    expect(
+      failedVitestCases(
+        " Tasks:    1 successful, 1 total\n ✓ src/a.test.ts (2 tests)",
+      ),
+    ).toEqual([]);
   });
 });

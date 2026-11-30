@@ -33,8 +33,6 @@ it.effect(
               databasePath: "/missing/zotero.sqlite",
               readMode: "copy",
               autoRefresh: false,
-              locale: null,
-              chineseSegmenter: null,
               logLevel: null,
             },
             ports: {

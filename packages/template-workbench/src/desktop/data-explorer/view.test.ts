@@ -61,6 +61,7 @@ function viewDeps(): ExplorerViewDeps {
       search: async () => [],
       openSession: () => ({
         search: async () => [],
+        state: () => ({ _tag: "Ready", updating: false }),
         close: () => {},
         [Symbol.dispose]() {},
       }),

@@ -58,6 +58,14 @@ export const TEST_RUN_ISSUE: RunIssue = {
   none: "The log names no failed task.",
 };
 
+export const MEMORY_GATE_ISSUE: RunIssue = {
+  title: "Memory gate of the search index fails on main",
+  maxCaseIssues: 0,
+  failed: (count) =>
+    count === 1 ? "1 case failed:" : `${count} cases failed:`,
+  none: "The log names no failed case.",
+};
+
 export interface E2eFailure {
   runIssue?: RunIssue;
   introduction: readonly string[];

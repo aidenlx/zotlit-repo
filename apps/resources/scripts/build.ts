@@ -16,8 +16,10 @@ import {
   BUNDLE_PACKAGE_DIR,
   PUBLISHED_PLUGINS,
 } from "@zotlit/scripts/shell/plugins";
+import { readProvenance } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { buildResourcePack } from "./pack.ts";
+import { releaseGaps } from "./search-tokenizer.ts";
 
 const OUT_DIR = { production: "dist", development: "dist-dev" } as const;
 
@@ -52,9 +54,13 @@ const packageJson: unknown = JSON.parse(
 
 const pack = await buildResourcePack({
   pins: parsePackPins(packageJson),
-  jiebaWasm: join(packageRoot, "node_modules", "jieba-wasm"),
   pandocWasm: join(packageRoot, "node_modules", "pandoc-wasm"),
-  sqliteWasm: join(packageRoot, "node_modules", "@sqlite.org", "sqlite-wasm"),
+  searchTokenizer: join(
+    packageRoot,
+    "node_modules",
+    "@zotlit",
+    "search-tokenizer",
+  ),
 });
 const manifest = parseManifest(packageJson);
 if (isDev) manifest.version = deriveDevVersion(manifest.version);
@@ -86,6 +92,8 @@ await writeFile(
 console.log(
   `Resource Pack v${manifest.version}: main.js ${pack.length.toLocaleString("en-US")} B`,
 );
+for (const gap of releaseGaps(readProvenance()))
+  console.log(`Search Tokenizer, not for a release: ${gap}`);
 
 if (isDev) {
   const vaultPluginDir = join(

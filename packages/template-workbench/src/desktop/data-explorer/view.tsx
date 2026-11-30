@@ -92,7 +92,7 @@ import {
 export const EXPLORER_VIEW_TYPE = "zotlit-template-data-explorer";
 export interface ExplorerViewDeps {
   registry: ViewRegistryHandle;
-  itemLookup: Pick<ItemLookupHandle, "search" | "openSession">;
+  itemLookup: Pick<ItemLookupHandle, "search" | "openSession" | "open">;
   settings: Pick<PluginSettings["Service"], "current" | "changes">;
   bridge: Pick<EffectBridge, "runSync">;
   pluginVersion: string;

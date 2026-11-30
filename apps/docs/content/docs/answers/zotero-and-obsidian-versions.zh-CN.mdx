@@ -9,7 +9,7 @@ faq:
   - question: 为什么在 Zotero 9 上无法编辑高亮？
     answer: 从 Obsidian 保存标注更改依赖于 Zotero 10 中首次引入的本地连接功能。在 Zotero 9 上，ZotLit 会显示“Zotero version is not supported”（不支持该 Zotero 版本）并提示你更新 Zotero。你仍可以在 Zotero 9 上查看现有标注，但若要编辑它们，则需要更新至 Zotero 10。
   - question: ZotLit 支持 iPad、iPhone 或 Android 吗？
-    answer: 支持，需通过 Zotero 在线文库。ZotLit 在 Android System WebView 133 或 iOS 18.6 及更新版本上，用 Zotero API 密钥读取你的文库。创建文献笔记、编辑标注和使用文库视图需要 Windows、macOS 或 Linux 上的桌面端。
+    answer: 支持，需使用 Zotero 在线文库。在 Android System WebView 133 或 iOS 18.6 及更高版本上，ZotLit 通过 Zotero API 密钥读取你的文库。在手机或平板上，还需从 Obsidian 第三方插件中安装 ZotLit Resource Pack 插件，ZotLit 需要它来读取在线文库，无需启用该插件。创建文献笔记、编辑标注和使用文库视图需要 Windows、macOS 或 Linux 上的桌面端。
   - question: 我需要哪个版本的 Companion？
     answer: 你需要与已安装的 ZotLit 插件版本相匹配的 Companion 版本，即 ZotLit 2.2 需要 Companion 2.2。在更新 Companion 之前，实时更新和处理多个条目的操作将停止工作，ZotLit 会提示你进行更新。
 ---
@@ -22,7 +22,8 @@ ZotLit 2.2.3 支持 Zotero 9 和 Zotero 10，并需要运行在 Windows、macOS 
 
 | 组件                                   | Obsidian                                            | Zotero                    | 其他要求                                                                                                                                                                                                                            |
 | -------------------------------------- | --------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ZotLit 插件（读取文库、笔记、引用）    | 1.15.1 或更高版本，且安装包版本为 1.13.4 或更高版本 | 9 或 10                   | Windows、macOS 或 Linux。在手机或平板上，使用 Zotero 在线文库。                                                                                                                                                                     |
+| ZotLit 插件（读取文库、笔记、引用）    | 1.15.1 或更高版本，且安装包版本为 1.13.4 或更高版本 | 9 或 10                   | Windows、macOS 或 Linux。手机或平板需要 Android System WebView 133 或 iOS 18.6 及更高版本，并使用 Zotero 在线文库。                                                                                                                 |
+| 搜索文库                               | 1.15.1 或更高版本                                   | 9 或 10                   | ZotLit Resource Pack 插件，它提供搜索组件。每个仓库需在 Obsidian 的第三方插件中安装一次，无需启用。                                                                                                                                 |
 | ZotLit Companion（可选的 Zotero 插件） | —                                                   | 9.0 至 10.x               | 版本必须与插件匹配：ZotLit 2.2 需要 Companion 2.2。                                                                                                                                                                                 |
 | 从 Obsidian 编辑标注                   | 1.15.1 或更高版本                                   | 10 或更高版本，且保持运行 | 在 Zotero 中开启“允许此计算机上的其他应用程序与 Zotero 通信”（**设置 > 高级**（Settings > Advanced）），并在 Zotero 提示时选择过一次“总是允许”，然后在 Obsidian 中选择 <UiLabel name={m.modal_zotero_editing_confirm_action()} />。 |
 | 引用格式化与 Word 导出                 | 1.15.1 或更高版本                                   | 9 或 10；导出时保持运行   | ZotLit Resource Pack 插件，它提供 Pandoc 引擎。每个仓库需在 Obsidian 的第三方插件中安装一次。                                                                                                                                       |
@@ -31,7 +32,7 @@ ZotLit 2.2.3 支持 Zotero 9 和 Zotero 10，并需要运行在 Windows、macOS 
 
 ## 关闭 Zotero 时 [#with-zotero-closed]
 
-在关闭 Zotero 的情况下，你依然可以使用文库视图、搜索文库，以及在 Obsidian 中打开带有标注的 PDF。ZotLit 直接从磁盘读取 Zotero 的数据库文件，这项操作无需任何附加插件。
+在关闭 Zotero 的情况下，你依然可以使用文库视图、搜索文库，以及在 Obsidian 中打开带有标注的 PDF。ZotLit 直接从磁盘读取 Zotero 的数据库文件，这项操作无需在 Zotero 中安装任何插件。搜索还需要 Obsidian 中的 ZotLit Resource Pack 插件，见上表。
 
 当你从 Obsidian 编辑标注或将草稿导出为 Word 时，需要保持 Zotero 运行。在 Windows 上配合 Zotero 10 使用时，或者在 Linux 上使用 ext4 等文件系统时，ZotLit 显示你在 Zotero 中所作更改可能会有微小延迟。安装 Companion 可以解决此问题——它会让 Zotero 在每次更改后不久将最新的更改写入主数据库文件；而在 macOS 上则无需如此。
 
@@ -63,7 +64,7 @@ ZotLit 仅针对 Zotero 9 和 10 进行过测试，且 Companion 插件无法安
 
 ### ZotLit 支持 iPad、iPhone 或 Android 吗？ [#does-zotlit-work-on-ipad-iphone-or-android]
 
-支持，需通过 Zotero 在线文库。ZotLit 在 Android System WebView 133 或 iOS 18.6 及更新版本上，用 Zotero API 密钥读取你的文库。创建文献笔记、编辑标注和使用文库视图需要 Windows、macOS 或 Linux 上的桌面端。
+支持，需使用 Zotero 在线文库。在 Android System WebView 133 或 iOS 18.6 及更高版本上，ZotLit 通过 Zotero API 密钥读取你的文库。在手机或平板上，还需从 Obsidian 第三方插件中安装 [ZotLit Resource Pack](/docs/reference/settings#resource-pack) 插件，ZotLit 需要它来读取在线文库，无需启用该插件。创建文献笔记、编辑标注和使用文库视图需要 Windows、macOS 或 Linux 上的桌面端。
 
 ### 我需要哪个版本的 Companion？ [#which-companion-version-do-i-need]
 

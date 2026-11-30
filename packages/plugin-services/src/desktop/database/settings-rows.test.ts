@@ -754,11 +754,13 @@ const unitText = (size: number, unit: string) =>
 
 const GONE: StoredReplicaFolder = {
   id: "removedvault0001",
+  holds: "library",
   bytes: 52_400_000,
   changed: DateTime.makeUnsafe("2026-09-03T10:30:00Z"),
 };
 const EMPTY: StoredReplicaFolder = {
   id: "removedvault0002",
+  holds: "library",
   bytes: 0,
   changed: null,
 };

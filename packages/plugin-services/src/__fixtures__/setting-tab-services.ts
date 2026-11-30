@@ -14,12 +14,13 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { AttachmentImport } from "#desktop/attachment-import/service.ts";
-import { ChineseSegmenter } from "#obsidian/chinese-segmenter/service.ts";
+import { SearchTokenizer } from "#desktop/search-tokenizer/service.ts";
 import { LanguagePack } from "#obsidian/language-pack/service.ts";
 import { LibraryScope } from "#obsidian/library-scope/service.ts";
 import { LibrarySource } from "#obsidian/library-source/service.ts";
 import type { LibrarySourceView } from "#obsidian/library-source/service.ts";
 import { NoteIndex } from "#obsidian/note-index/service.ts";
+import { ItemLookup } from "#obsidian/item-lookup/service.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
 const FILE_SOURCE_VIEW: LibrarySourceView = {
@@ -52,7 +53,8 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
     stubService<ObsidianEnv["Service"]>("ObsidianEnv", { language: "en" }),
   ),
   Layer.mock(LocalServer)({}),
-  Layer.mock(ChineseSegmenter)({}),
+  Layer.mock(ItemLookup)({}),
+  Layer.mock(SearchTokenizer)({}),
   Layer.mock(AttachmentImport)({}),
   Layer.succeed(
     LanguagePack,

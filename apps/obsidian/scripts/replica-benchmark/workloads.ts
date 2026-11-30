@@ -21,7 +21,12 @@ interface Advanced {
 interface ObservedSync {
   from: number;
   end: number;
-  apply: { beganAt: number; applyMillis: number; closedMillis: number } | null;
+  apply: {
+    beganAt: number;
+    applyMillis: number;
+    indexMillis: number;
+    closedMillis: number;
+  } | null;
   versions: readonly [string, number | null][];
 }
 
@@ -273,6 +278,7 @@ export async function serveBenchWorkloads({
             waitMs: null,
             applyStepsMs: null,
             commitMs: null,
+            indexMs: sync.apply?.indexMillis ?? null,
             publishMs: null,
             checkpointMs: null,
             firstBorrowMs: null,

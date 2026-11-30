@@ -57,7 +57,7 @@ ZotLit 还会排除代码、数学公式、`%%` 注释、属性（frontmatter）
 
 ### 解析机制 [#resolution]
 
-ZotLit 会在你的 <UiLabel name={m.settings_library_scope_name()} /> 所涵盖的所有文库中，对照 Zotero 原生的文献引用标识字段来解析 Pandoc 引用键。它不会使用属性中的 `citekey` 字段进行解析。
+ZotLit 会在你的 <UiLabel name={m.settings_library_scope_name()} /> 所涵盖的所有文库中，对照 Zotero 原生的文献引用标识（citation key）字段来解析 Pandoc 引用中的文献引用标识。它不会使用属性中的 `citekey` 字段进行解析。
 
 条目即使尚未创建文献笔记，也可以作为引用出现。打开该引用将先创建文献笔记，然后再打开它。未解析的键会保持其原生源码格式，并在侧边栏中显示为参考文献错误。
 

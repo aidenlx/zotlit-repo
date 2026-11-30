@@ -693,7 +693,7 @@ The Managed Binary that formats references and runs the built-in export: the Pan
 _Avoid_: Pandoc install (Pandoc CLI is a separate, user-owned install), bundled Pandoc (ZotLit's own bundle never holds the binary; the Resource Pack does)
 
 **Managed Binary**:
-A WASM binary that ZotLit depends on and that ships in the Resource Pack, outside ZotLit's own bundle: one Pack Entry, pinned to one upstream version and its SHA-256. Its absence is a normal mode, and its states (pack absent, pack too old, pack too new, pack damaged, ready, failed to start) each name themselves. The Pandoc Engine and the Chinese Segmenter are its two instances.
+A binary that ZotLit depends on and that ships in the Resource Pack, outside ZotLit's own bundle: a WebAssembly module or a native library, in one Pack Entry, pinned to one upstream version and its SHA-256. Each ZotLit build states the one SHA-256 that it accepts for each Managed Binary, taken at build time from the pins of the pack, and uses only bytes with that hash. For other bytes, the version that the entry records selects the state: pack too old, pack too new, or pack damaged when the version is the accepted one. Its absence is a normal mode, and its states (pack absent, pack too old, pack too new, pack damaged, ready, failed to start) each name themselves. The Pandoc Engine, the Search Tokenizer and the SQLite engine of the online library Worker are its instances.
 _Avoid_: dependency download (ZotLit downloads no binary), plugin asset (Language Packs and schemas ship on the Resource Release instead)
 
 **Resource Pack**:
@@ -814,16 +814,16 @@ The plugin-owned, internal vault-wide index of Citation Occurrences across every
 _Avoid_: citation cache (names the persistence, not the index), citation scanner (the per-file parse step, not the index)
 
 **Item Index** _(ZoteroReads)_:
-The search index over the Items of the Libraries in Library Scope, held by the ZoteroReads worker and answered through one `SearchItems` operation. Its identity is the list of covered Libraries and the connection it was built on; the worker rebuilds it from its own change feed, serves the last complete index while a rebuild runs, and hydrates the hits before it answers. It keeps the index of the list the latest search asked for; the index of another list leaves at the next change when no search asked for it since the change before. The renderer never holds the index.
-_Avoid_: search cache, item-lookup index (names the package, not the thing), MiniSearch index (names the engine)
+The full-text search index over the Items of a library source, kept on the device by the ZoteroReads worker and answered through one `SearchItems` operation for the Libraries in Library Scope. The Search Tokenizer splits its words. The worker keeps it current from its own change feed and hydrates the hits before it answers. An index that the worker could not complete answers that it is not complete, in place of hits. The renderer never holds the index; the **Search index** settings row shows its state.
+_Avoid_: search cache, item-lookup index (names the ItemLookup service that asks it, not the thing)
 
 **Search Session**:
 The searches one search surface — a picker or the Citation Suggester — asks of the Item Index while it is open: each new keystroke replaces the search before it, and a change of the Libraries in Library Scope drops the pending one. Other sessions and one-shot searches, such as the template workbench's recent Items, run beside it and keep their own answers.
 _Avoid_: search handle (names the mechanism), query session
 
-**Chinese Segmenter**:
-The Managed Binary that cuts Chinese text into search words for the Item Index: the pinned `jieba-wasm` binary, a Pack Entry of the Resource Pack, loaded inside the ZoteroReads worker for indexing and for queries. The worker states its status, which the settings row shows. Optional; without it, Chinese runs segment through the browser's own word segmentation.
-_Avoid_: jieba plugin, cm-chs-patch (a separate third-party plugin ZotLit no longer reads), tokenizer (the whole word-splitting step, of which the segmenter is one part)
+**Search Tokenizer**:
+The Managed Binary that decides what a word is for item search and citation search, the same on every device: one Rust source with a small C shim, in `packages/search-tokenizer`. On desktop it is a SQLite extension, one Pack Entry for each desktop platform (`search-tokenizer-<os>-<arch>`). ZotLit writes the entry of its platform to `<userData>/zotlit/bin/<SHA-256>.<suffix>`, which all vaults of the device share, checks the file's hash at each load, and loads it into the SQLite connection of the replica Worker at its start. On Mobile it is a part of the SQLite engine. A platform with no entry, and a load that the system refuses, show the failed state with the platform's name or the system's error.
+_Avoid_: search engine (the whole search), segmenter
 
 **Citekey Resolution Snapshot**:
 The point-in-time mapping of Citation Keys to Items that Citation Lookup answers from. Citation Key discovery covers the available Libraries in Library Scope; reverse lookup by exact Indexed Key covers every local Library.

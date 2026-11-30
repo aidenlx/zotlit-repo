@@ -7,6 +7,7 @@ import { DbUnavailable, WebApiReadsConfigSchema, ZoteroReads } from "./rpc.ts";
 
 export const WebWorkerInitSchema = Schema.Struct({
   wasm: Transferable.Uint8Array,
+  tokenizerVersion: Schema.Int,
   storage: Schema.Literals(["opfs-sahpool", "memory"]),
   config: WebApiReadsConfigSchema,
   logs: Transferable.MessagePort,
@@ -15,9 +16,14 @@ export type WebWorkerInit = typeof WebWorkerInitSchema.Type;
 
 export const ReplicaWorkerInitSchema = Schema.Struct({
   replicaPath: Schema.String,
+  searchTokenizer: Schema.NullOr(
+    Schema.Struct({ library: Schema.String, version: Schema.Int }),
+  ),
   config: WebApiReadsConfigSchema,
   logs: Transferable.MessagePort,
 });
+export type ReplicaWorkerInit = typeof ReplicaWorkerInitSchema.Type;
+
 const RemoteLibrarySchema = Schema.Struct({
   type: Schema.Literals(["user", "group"]),
   id: Schema.Int,
@@ -54,6 +60,7 @@ export const ReplicaApplyTimesSchema = Schema.Struct({
   beganAt: Schema.Finite,
   committedAt: Schema.Finite,
   applyMillis: Schema.Finite,
+  indexMillis: Schema.Finite,
   closedMillis: Schema.Finite,
 });
 export type ReplicaApplyTimes = typeof ReplicaApplyTimesSchema.Type;

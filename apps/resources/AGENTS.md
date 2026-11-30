@@ -6,9 +6,9 @@ The container format, its writer and its reader are in `@zotlit/resource-pack` (
 
 ## Navigation
 
-- `package.json` — the version and the manifest fields (`obsidian`), and `packEntries`: the pin of each Pack Entry, the version of its upstream package and the SHA-256 of its binary. `pnpm check:bundle` reads the same pins.
-- `scripts/pack.ts` — `buildResourcePack`: takes each binary from its installed upstream package (`jieba-wasm` for `chinese-segmenter`, `pandoc-wasm` for `pandoc-engine`, `@sqlite.org/sqlite-wasm` for `sqlite-engine`), refuses a package of another version or bytes of another hash than the pin, and writes the licence text and the source link of each binary into the pack. It gives the writer `node:zlib` gzip at level 9, the smallest that Node writes.
-- `licences/sqlite-wasm-LICENSE.md` of the workspace root — `LICENSE.md` of the sqlite-wasm repository at the pinned release, byte for byte: the Apache License 2.0 of the wrapper and the public-domain statement of SQLite. The npm package ships no licence file.
+- `package.json` — the version and the manifest fields (`obsidian`), and `packEntries`: the pin of each Pack Entry, the version of its upstream package and the SHA-256 of its binary. `pnpm check:bundle` reads the same pins, and the ZotLit build takes from them the one hash that ZotLit accepts for each binary.
+- `scripts/pack.ts` — `buildResourcePack`: takes each binary from its installed upstream package (`pandoc-wasm` for `pandoc-engine`, `@zotlit/search-tokenizer` for `sqlite-engine` and the `search-tokenizer-*` entries), refuses a package of another version or bytes of another hash than the pin, and writes the licence text and the source link of each binary into the pack. It gives the writer `node:zlib` gzip at level 9, the smallest that Node writes.
+- `scripts/search-tokenizer.ts` — the six `search-tokenizer-<os>-<arch>` entries and `sqlite-engine` from `libraries/` of `@zotlit/search-tokenizer`, with one notice. A target that `libraries/provenance.json` records with no library has no entry and no pin; ZotLit on that platform shows the failed state.
 - `licences/pandoc-COPYING.txt` — the GNU General Public License, version 2: `COPYING.md` of the Pandoc source at the pinned release, byte for byte. `pandoc-wasm` ships Pandoc's licence statement without this text, so the pack takes it from here.
 - `scripts/build.ts` — the build: `main.js` and `manifest.json`, and for production the bundle package `dist/package/` (`@zotlit/resources-plugin`: `main.js`, `package.json`, `README.md`, `LICENSE`, `NOTICE`). `node scripts/build.ts --help` has its options.
 - `scripts/container.electron.test.ts` — runs the Pack container cases of `@zotlit/resource-pack` in an Electron renderer.
@@ -32,7 +32,9 @@ The pack is the product `resources` (`PRODUCTS`, `packages/scripts/lib/release/l
 
 Update the upstream package in the catalog, then set the entry's `version` and `sha256` in `packEntries` to the new package's. The version of `pandoc-engine` is the Pandoc release that `pandoc-wasm/pandoc-version.txt` states; the README names it too. The build prints the hash of the installed binary when it differs from the pin.
 
-When you update `jieba-wasm`, also set `JIEBA_WASM_VERSION` in `packages/item-lookup/src/segmenter.ts` to the new version. A test checks it against the installed package. `LEGACY_PACK_JIEBA_VERSION` in `packages/item-lookup/src/segmenter-switch.ts` stays `2.4.0`: it is the version of the packs that record no `upstreamVersion`.
+The Search Tokenizer and the SQLite engine come from CI: download the artifact `search-tokenizer-libraries` of one run of `.github/workflows/search-tokenizer.yml` (`gh run download <id> -n search-tokenizer-libraries -D <dir>`), then `node scripts/search-tokenizer-libraries.ts take <dir>` copies the libraries, records the run, revision and source digest of the artifact, and writes their pins. `pnpm verify --release` runs its `check`, which refuses anything but the seven binaries of one run whose source digest equals that of the tree being released (`packages/search-tokenizer/scripts/source-digest.ts` prints it); `check --artifact <dir>` also compares the pins with the `SHA256SUMS` of the artifact.
+
+A new pin changes the hash that ZotLit accepts, so ZotLit and the pack release together: a ZotLit of the old pin refuses the new binary, and the version of the entry selects the message.
 
 ## Tests
 

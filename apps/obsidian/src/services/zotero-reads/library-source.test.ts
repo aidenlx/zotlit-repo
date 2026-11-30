@@ -36,7 +36,10 @@ import {
   floorWorker,
   ROOTS,
 } from "#scripts/__fixtures__/floor-worker.ts";
-import { SQLITE_ENGINE_PIN } from "#scripts/__fixtures__/pack-pins.ts";
+import {
+  PACK_PINS,
+  SQLITE_ENGINE_PIN,
+} from "#scripts/__fixtures__/pack-pins.ts";
 
 const texts = vi.hoisted(() => ({ worker: "", floor: "" }));
 vi.mock("virtual:zotero-reads-web-worker", () => ({
@@ -68,8 +71,11 @@ async function pack(): Promise<WebWorkerPack> {
   });
   return {
     locate: Effect.succeed({ version: "1.0.0", url: "app://pack/main.js" }),
+    accepted: (name) => Effect.succeed({ name, ...PACK_PINS[name]! }),
     readEntry: (_location, name) =>
-      Effect.promise(() => readPackEntry(bytesRange(written), name)),
+      Effect.promise(() =>
+        readPackEntry(bytesRange(written), { name, ...PACK_PINS[name]! }),
+      ),
   };
 }
 
@@ -120,7 +126,7 @@ describe("the Zotero language through the online library", () => {
           ) {
             const read = yield* worker.readWasm(packed);
             if (read.kind !== "ready") return read;
-            const client = yield* worker.start(read.wasm, {
+            const client = yield* worker.start(read, {
               config,
               storage: "memory",
               spawn: (url) => floorWorker(url, floorOf(), scenario.api),

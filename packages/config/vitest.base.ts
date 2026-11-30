@@ -1,5 +1,13 @@
 import { fileURLToPath } from "node:url";
 
+export const buildConstants = {
+  __PLUGIN_ID__: JSON.stringify("zotlit"),
+  __DEV__: JSON.stringify(true),
+  __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
+  __DOCS_SITE_URL__: JSON.stringify("https://zotlit.aidenlx.site"),
+  __ACCEPTED_BINARIES__: JSON.stringify({}),
+};
+
 export const testDefaults = {
   maxWorkers: 4,
   testTimeout: process.env.GITHUB_ACTIONS ? 15_000 : 5_000,

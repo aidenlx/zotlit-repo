@@ -9,23 +9,42 @@ import {
   FiberSet,
   Layer,
   Scope,
+  Stream,
+  SubscriptionRef,
 } from "effect";
 
-import { hasChineseRun } from "@zotlit/item-lookup";
+import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { awaitOwned } from "@zotlit/plugin-kernel/effect-fiber.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
+import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
+import { searchIndex } from "@zotlit/zotero-reads/client/events.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { selectorKey } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
   AvailableLibrary,
   ResolvedLibraryScope,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
-import type { SearchHit as ReadsSearchHit } from "@zotlit/zotero-reads/contract/rpc.ts";
+import type {
+  SearchHit as ReadsSearchHit,
+  SearchIndexState,
+} from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { segmenterNeed } from "#obsidian/chinese-segmenter/need.ts";
+import type { SearchTarget } from "./guidance.ts";
+import { openSearchTarget } from "./guidance.ts";
+import { SearchComponent } from "./search-component.ts";
+import type {
+  SearchComponentCause,
+  SearchComponentMissing,
+  SearchState,
+} from "./search-state.ts";
+import { IDLE, sameSearchState, searchStateOf } from "./search-state.ts";
+
 import { LibraryScope, scopeChanges } from "#obsidian/library-scope/service.ts";
+import { packNotice } from "#obsidian/managed-binary/pack-notice.ts";
 import { UseLedger } from "#obsidian/use-ledger/service.ts";
 
 export const DEFAULT_LIMIT = 50;
@@ -50,6 +69,9 @@ export class ItemLookup extends Context.Service<
   {
     search(query: string, opts?: SearchOptions): Effect.Effect<SearchHit[]>;
     readonly openSession: Effect.Effect<ItemLookupSession, never, Scope.Scope>;
+    readonly state: Effect.Effect<SearchState>;
+    readonly stateChanges: Stream.Stream<SearchState>;
+    open(target: SearchTarget): Effect.Effect<void>;
   }
 >()("zotlit/item-lookup/ItemLookup") {}
 
@@ -74,19 +96,74 @@ const runSearch = (fork: Effect.Effect<Fiber.Fiber<SearchHit[]>>) =>
 export const layerItemLookup = Layer.effect(
   ItemLookup,
   Effect.gen(function* () {
-    const { reads } = yield* ZoteroReads;
+    const zoteroReads = yield* ZoteroReads;
+    const { reads } = zoteroReads;
     const libraryScope = yield* LibraryScope;
     const useLedger = yield* UseLedger;
-    const needSegmenter = yield* segmenterNeed;
+    const component = yield* SearchComponent;
+    const host = yield* PluginHost;
+    const notices = yield* Effect.context<
+      DeviceStorage | Notifier | PluginHost
+    >();
     const scope = yield* Scope.Scope;
     const oneShots = yield* FiberSet.make<SearchHit[]>();
     const prewarms = yield* FiberSet.make<void>();
     const sessions = new Set<FiberHandle.FiberHandle<SearchHit[]>>();
+    let missing: SearchComponentMissing | null = null;
+    let index: SearchIndexState = IDLE;
+    const state = yield* SubscriptionRef.make<SearchState>(IDLE);
+    const startable = () => missing === null && index._tag === "Idle";
+    const idle = yield* SubscriptionRef.make(startable());
+    const publish = Effect.andThen(
+      SubscriptionRef.update(state, (before) => {
+        const next = searchStateOf(missing, index);
+        return sameSearchState(before, next) ? before : next;
+      }),
+      Effect.suspend(() => SubscriptionRef.set(idle, startable())),
+    );
+    const indexIs = (next: SearchIndexState) =>
+      Effect.suspend(() => {
+        index = next;
+        return publish;
+      });
+    const readComponent = Effect.flatMap(component.missing, (next) =>
+      Effect.suspend(() => {
+        missing = next;
+        return Effect.as(publish, next);
+      }),
+    );
+    const readIndex = Effect.suspend(() =>
+      zoteroReads.reads.SearchIndexStatus(),
+    ).pipe(
+      Effect.catch((error) =>
+        Effect.succeed<SearchIndexState>({
+          _tag: "Unavailable",
+          problem: error.message,
+        }),
+      ),
+      Effect.flatMap((next) => indexIs(next)),
+    );
+    const stateChanges = SubscriptionRef.changes(state).pipe(
+      Stream.changesWith(sameSearchState),
+    );
+    const open = Effect.fn("ItemLookup.open")((target: SearchTarget) =>
+      Effect.sync(() => openSearchTarget(target, host)),
+    );
+    yield* forkEach(searchIndex(zoteroReads), (next) => indexIs(next));
+    if (component.changes)
+      yield* forkEach(component.changes, () => readComponent);
+    yield* forkEach(zoteroReads.changes, () => readIndex);
 
     const searchItems = (
       libraries: readonly AvailableLibrary[],
       query: string,
-      { limit, cited }: { limit: number; cited?: readonly string[] },
+      {
+        limit,
+        cited,
+      }: {
+        limit: number;
+        cited?: readonly string[];
+      },
     ): Effect.Effect<SearchHit[]> =>
       Effect.gen(function* () {
         const labels =
@@ -94,7 +171,14 @@ export const layerItemLookup = Layer.effect(
             ? new Map(libraries.map((library) => [library.libraryID, library]))
             : null;
         const citedKeys = new Set(cited);
-        if (hasChineseRun(query)) yield* Effect.forkIn(needSegmenter, scope);
+        const absent = yield* readComponent;
+        if (absent !== null) {
+          if (query.trim() !== "")
+            yield* packNotice(packStatusOf(absent.cause)).pipe(
+              Effect.provide(notices),
+            );
+          return [];
+        }
         const t0 = yield* Clock.currentTimeMillis;
         const hits = yield* reads.SearchItems({
           libraryIDs: libraries.map((library) => library.libraryID),
@@ -118,12 +202,22 @@ export const layerItemLookup = Layer.effect(
           cited: citedKeys.has(hit.item.indexedKey),
         }));
       }).pipe(
-        Effect.catchTag("DbUnavailable", (error) =>
-          Effect.logDebug("Search answered empty; database unavailable").pipe(
-            Effect.annotateLogs({ error }),
-            Effect.as([]),
-          ),
-        ),
+        Effect.catchTags({
+          SearchIndexBuilding: () => Effect.as(readIndex, []),
+          SearchComponentMissing: () => Effect.as(readIndex, []),
+          SearchIndexIncomplete: ({ message }) =>
+            Effect.logDebug("Search answered empty; index not complete").pipe(
+              Effect.annotateLogs({ problem: message }),
+              Effect.andThen(readIndex),
+              Effect.as([]),
+            ),
+          DbUnavailable: (error) =>
+            Effect.logDebug("Search answered empty; database unavailable").pipe(
+              Effect.annotateLogs({ error }),
+              Effect.andThen(readIndex),
+              Effect.as([]),
+            ),
+        }),
         Effect.catch((error) => logFailure(error)),
         Effect.catchDefect((defect) => logFailure(defect)),
         withLogCategory("item-lookup"),
@@ -225,11 +319,32 @@ export const layerItemLookup = Layer.effect(
       }),
     );
 
+    yield* forkEach(
+      Stream.changes(SubscriptionRef.changes(idle)).pipe(Stream.drop(1)),
+      (now) =>
+        now
+          ? Effect.flatMap(libraryScope.current, (current) => prewarm(current))
+          : Effect.void,
+    );
+    yield* Effect.forkScoped(Effect.andThen(readComponent, readIndex));
+
     yield* Effect.logInfo("Item lookup ready");
     yield* prewarm(yield* libraryScope.current);
-    return ItemLookup.of({ search, openSession });
+    return ItemLookup.of({
+      search,
+      openSession,
+      state: SubscriptionRef.get(state).pipe(
+        Effect.withSpan("ItemLookup.state"),
+      ),
+      stateChanges,
+      open,
+    });
   }).pipe(withLogCategory("item-lookup")),
 );
+
+function packStatusOf(cause: SearchComponentCause): PackBinaryStatus | null {
+  return cause.kind === "unsupported-platform" ? null : cause;
+}
 
 function logFailure(error: unknown): Effect.Effect<SearchHit[]> {
   return Effect.logError("Search failed").pipe(

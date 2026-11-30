@@ -11,6 +11,7 @@ const FAILURE =
   /^\s*(FAIL\b|×|✖|❯ .*\(\d+ tests? \| \d+ failed)|\berror TS\d+|AssertionError|^\s*Error:/;
 const ERROR_LINE = "##[error]";
 const TURBO_FAILED = regex("^\\s*Failed:\\s+(?<tasks>.+)$");
+const VITEST_FAILED = regex("\\bFAIL\\s+(?<test>.+?)\\s*$");
 
 function isPrintable(code: number): boolean {
   return (
@@ -93,4 +94,12 @@ export function failedTurboTasks(raw: string): string[] {
     .map((task) => task.trim())
     .filter(Boolean);
   return [...new Set(tasks)];
+}
+
+export function failedVitestCases(raw: string): string[] {
+  const cases = raw
+    .split("\n")
+    .map(cleanCiLine)
+    .flatMap((line) => VITEST_FAILED.exec(line)?.groups.test ?? []);
+  return [...new Set(cases)];
 }

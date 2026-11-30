@@ -2,7 +2,7 @@ import preact from "@preact/preset-vite";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-import { testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 
 import { obsidianMock, obsidianSetupFile } from "./vitest.preset.ts";
@@ -13,11 +13,7 @@ export default defineConfig({
       obsidian: obsidianMock,
     },
   },
-  define: {
-    __PLUGIN_ID__: JSON.stringify("zotlit"),
-    __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
-    __DOCS_SITE_URL__: JSON.stringify("https://zotlit.aidenlx.site"),
-  },
+  define: buildConstants,
   plugins: [
     effectEntry("renderer", {
       vitest: true,

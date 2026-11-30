@@ -57,8 +57,46 @@ jobs:
       - name: Let the Electron of the renderer tests start its sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      - name: Playwright version of the search parity test
+        id: playwright
+        if: matrix.shard == strategy.job-total
+        run: |
+          echo "version=$(sed -n 's/^  playwright-core: //p' pnpm-workspace.yaml)" >> "$GITHUB_OUTPUT"
+      - name: WebKit of the search parity test
+        if: matrix.shard == strategy.job-total
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: webkit-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install WebKit and its system libraries
+        if: matrix.shard == strategy.job-total
+        run: pnpm --filter @zotlit/obsidian exec playwright-core install --with-deps webkit
+
       - name: pnpm verify --pr
+        env:
+          TURBO_RUN_SUMMARY: "true"
+          ZOTLIT_TEST_WEBKIT: ${{ matrix.shard == strategy.job-total && 'required' || 'optional' }}
         run: pnpm verify --pr --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Time of each task
+        if: always()
+        run: |
+          node -e '
+          const { existsSync, readdirSync, readFileSync } = require("node:fs");
+          if (!existsSync(".turbo/runs")) process.exit(0);
+          const seconds = (ms) => (ms / 1000).toFixed(1).padStart(7) + " s";
+          const runs = readdirSync(".turbo/runs")
+            .map((name) => JSON.parse(readFileSync(".turbo/runs/" + name, "utf8")))
+            .sort((a, b) => a.execution.startTime - b.execution.startTime);
+          for (const { execution, tasks } of runs) {
+            console.log(seconds(execution.endTime - execution.startTime) + "  " + execution.command);
+            for (const task of tasks
+              .filter((each) => each.execution)
+              .sort((a, b) => (b.execution.endTime - b.execution.startTime) - (a.execution.endTime - a.execution.startTime)))
+              console.log("  " + seconds(task.execution.endTime - task.execution.startTime) + "  " + task.cache.status.padEnd(4) + "  exit " + task.execution.exitCode + "  " + task.taskId);
+          }
+          '
+          rm -rf .turbo/runs
 
   tests:
     name: Record PR tests

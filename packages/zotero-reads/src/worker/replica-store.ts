@@ -1,3 +1,4 @@
+import type { SearchIndexState } from "#contract/rpc.ts";
 import type { SourceIdentity } from "#contract/source-identity.ts";
 import type {
   ReplicaApplyTimes,
@@ -20,6 +21,13 @@ import { getLibraries } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { checkDatabaseLayout } from "@zotlit/db/item-query";
 import { createReplica, ensureSyncTables } from "@zotlit/db/replica";
+import {
+  countPendingSearchRecords,
+  ensureSearchIndex,
+  hasSearchRecords,
+  searchIndexPending,
+  writePendingSearchRecords,
+} from "@zotlit/db/search";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import {
@@ -41,12 +49,13 @@ import {
 } from "./connection.ts";
 import { makeReadGate } from "./read-gate.ts";
 import type {
+  FullTextIndex,
   ReplicaDriver,
   ReplicaHandle,
   ReplicaWrites,
 } from "./replica-driver.ts";
 
-import { DbUnavailable } from "#contract/rpc.ts";
+import { DbUnavailable, READY, sameSearchIndexState } from "#contract/rpc.ts";
 
 export const APPLY_SLICE_MILLIS = 8;
 
@@ -131,6 +140,10 @@ export interface ReplicaStore {
     libraryID: number,
   ) => object;
   readonly databaseGeneration: (client: ZoteroDatabase) => number;
+  readonly searchIndex: {
+    readonly state: Effect.Effect<SearchIndexState>;
+    readonly changes: Stream.Stream<SearchIndexState>;
+  };
 }
 
 type Phase =
@@ -217,11 +230,15 @@ function handleOf(phase: Phase): ReplicaHandle | null {
   return "handle" in phase ? phase.handle : null;
 }
 
-function prepare(db: ZoteroDatabase): void {
+function prepare(
+  db: ZoteroDatabase,
+  fullText: FullTextIndex | undefined,
+): void {
   const empty = db.get("select 1 from sqlite_master limit 1") === undefined;
   if (empty) createReplica(db);
   else ensureSyncTables(db);
   checkDatabaseLayout(db);
+  if (fullText) ensureSearchIndex(db, fullText.tokenizerVersion);
 }
 
 export const makeReplicaStore = Effect.fnUntraced(function* (
@@ -256,6 +273,27 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     fileProblem: null,
   };
   let moved = Deferred.makeUnsafe<void>();
+  const searchIndex = yield* SubscriptionRef.make<SearchIndexState>({
+    _tag: "Idle",
+  });
+  let searchBuilder: ReplicaHandle | null = null;
+  let searchProgress = { done: 0, total: 0 };
+  const setSearch = (next: SearchIndexState) =>
+    SubscriptionRef.update(searchIndex, (before) =>
+      sameSearchIndexState(before, next) ? before : next,
+    );
+  const searchFailed = (message: string) =>
+    Effect.andThen(
+      setSearch({ _tag: "Incomplete", problem: message }),
+      logWarning("The replica could not build its search index", {
+        problem: message,
+      }),
+    );
+
+  const searchClosed = Effect.suspend(() => {
+    searchBuilder = null;
+    return setSearch({ _tag: "Idle" });
+  });
 
   const move = (next: Partial<StoreState>) => {
     state = { ...state, ...next };
@@ -362,6 +400,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       transitions.unavailable(problem);
       yield* clients.reset;
+      yield* searchClosed;
       yield* onUnavailable(problem);
     });
 
@@ -375,7 +414,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           const opened = yield* storage("The replica could not open", () => {
             const next = loaded.open(file);
             try {
-              prepare(next.db);
+              prepare(next.db, loaded.fullText);
               return next;
             } catch (cause) {
               next.close();
@@ -387,9 +426,106 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             lastCommitOf(opened.db),
           ).pipe(Effect.tapError(() => Effect.sync(() => opened.close())));
           transitions.served(opened, committed);
+          if (loaded.fullText) yield* startSearchBuild(opened, loaded.fullText);
         }),
       );
     }).pipe(Effect.tapError((problem) => becomeUnavailable(problem)));
+
+  const writeSearchBatch = (writer: ReplicaHandle, rows: number) => {
+    if (!searchIndexPending(writer.db)) return 0;
+    writer.exec("begin immediate");
+    try {
+      const taken = writePendingSearchRecords(writer.db, rows);
+      writer.exec("commit");
+      return taken;
+    } catch (cause) {
+      if (writer.inTransaction()) writer.exec("rollback");
+      throw cause;
+    }
+  };
+
+  const indexApplied = (writer: ReplicaHandle, fullText: FullTextIndex) =>
+    Effect.gen(function* () {
+      const elapsed = monotonicMillis(yield* Clock.Clock);
+      const { total, shown } = yield* storage(
+        "The replica could not count its search index",
+        () => {
+          const pending = countPendingSearchRecords(writer.db);
+          return {
+            total: pending,
+            shown: pending > 0 && !hasSearchRecords(writer.db),
+          };
+        },
+      );
+      let done = 0;
+      if (shown) yield* setSearch({ _tag: "Building", done, total });
+      const slice = storage("The replica could not index the apply", () => {
+        const start = elapsed();
+        do {
+          const written = writeSearchBatch(writer, fullText.sizes.changeRows);
+          if (written === 0) return true;
+          done += written;
+        } while (elapsed() - start < sliceMillis);
+        return false;
+      });
+      for (;;) {
+        const finished = yield* slice;
+        if (shown) yield* setSearch({ _tag: "Building", done, total });
+        if (finished) break;
+        yield* betweenSlices;
+      }
+      yield* setSearch(READY);
+    }).pipe(Effect.catch((problem) => searchFailed(problem.message)));
+
+  const startSearchBuild = (writer: ReplicaHandle, fullText: FullTextIndex) =>
+    Effect.gen(function* () {
+      searchBuilder = writer;
+      searchProgress = {
+        done: 0,
+        total: countPendingSearchRecords(writer.db),
+      };
+      if (searchProgress.total > 0)
+        yield* setSearch({ _tag: "Building", ...searchProgress });
+      const batch = gate.exclusive(
+        Effect.suspend(() => {
+          const { phase } = state;
+          if (handleOf(phase) !== writer) return Effect.succeed(null);
+          if (phase._tag !== "Open")
+            return Effect.succeed(Deferred.await(moved));
+          return storage("The replica could not build its search index", () =>
+            writeSearchBatch(writer, fullText.sizes.batchRows),
+          ).pipe(
+            Effect.flatMap((written) => {
+              if (written > 0) {
+                searchProgress = {
+                  ...searchProgress,
+                  done: searchProgress.done + written,
+                };
+                return Effect.as(
+                  setSearch({ _tag: "Building", ...searchProgress }),
+                  Effect.yieldNow,
+                );
+              }
+              searchBuilder = null;
+              return Effect.as(setSearch(READY), null);
+            }),
+            Effect.catch((problem) => {
+              searchBuilder = null;
+              return Effect.as(searchFailed(problem.message), null);
+            }),
+          );
+        }),
+      );
+      runFork(
+        Effect.gen(function* () {
+          for (;;) {
+            const next = yield* batch;
+            if (next === null) return;
+            yield* next;
+          }
+        }),
+      );
+    });
 
   const closeQuietly = (writer: ReplicaHandle, why: string) =>
     Effect.sync(() => writer.close()).pipe(
@@ -406,6 +542,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     transitions.closed();
     closing?.close();
     yield* clients.reset;
+    yield* searchClosed;
   });
 
   const removeFiles = Effect.gen(function* () {
@@ -615,6 +752,21 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         "The replica could not commit the apply",
         writer.commitApply,
       );
+      const fullText = driver?.fullText;
+      const indexBegan = elapsed();
+      if (fullText && searchBuilder !== writer)
+        yield* indexApplied(writer, fullText);
+      else if (fullText) {
+        const pending = yield* storage(
+          "The replica could not count its search index",
+          () => countPendingSearchRecords(writer.db),
+        );
+        searchProgress = {
+          ...searchProgress,
+          total: searchProgress.done + pending,
+        };
+        yield* setSearch({ _tag: "Building", ...searchProgress });
+      }
       transitions.committed(writer);
       return {
         applied: done!,
@@ -622,6 +774,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           beganAt,
           committedAt: clock.currentTimeMillisUnsafe(),
           applyMillis: elapsed() - began,
+          indexMillis: elapsed() - indexBegan,
         },
         writes: before ? since(writer, before) : null,
       };
@@ -785,5 +938,12 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       gate.exclusive(Effect.andThen(announce, removeFiles)),
     libraryRevision,
     databaseGeneration: generations.databaseGeneration,
+    searchIndex: {
+      state: SubscriptionRef.get(searchIndex),
+      changes: SubscriptionRef.changes(searchIndex).pipe(
+        Stream.changesWith(sameSearchIndexState),
+        Stream.drop(1),
+      ),
+    },
   } satisfies ReplicaStore;
 });

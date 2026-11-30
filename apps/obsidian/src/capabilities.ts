@@ -3,6 +3,7 @@ import { Effect, FileSystem, Layer } from "effect";
 import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import {
   layerLibrarySource,
   LibrarySource,
@@ -34,6 +35,7 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
           ZoteroReadsWebWorker,
           ResourcePackPlatform,
           FileSystem.FileSystem,
+          SearchTokenizer,
         ],
       },
       layerDesktopReplicaRoot,
@@ -57,7 +59,12 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
       "ZoteroFileSource",
       {
         provides: [ZoteroFileSource],
-        requires: [ResourcePackPlatform, FileSystem.FileSystem, ZoteroPref],
+        requires: [
+          ResourcePackPlatform,
+          FileSystem.FileSystem,
+          ZoteroPref,
+          SearchTokenizer,
+        ],
       },
       Layer.effect(
         ZoteroFileSource,
@@ -69,6 +76,7 @@ export const desktopCapabilities = extendFeature(onlineLibraryCapabilities, {
             | ObsidianEnv
             | Workspace
             | FileSystem.FileSystem
+            | SearchTokenizer
           >(),
           (context) =>
             ZoteroFileSource.of({

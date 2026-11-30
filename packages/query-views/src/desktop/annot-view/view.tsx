@@ -135,7 +135,7 @@ const VIEW_MENU_SECTIONS = [
 
 export interface AnnotViewDeps extends QueryViewDeps {
   bridge: Pick<EffectBridge, "runSync">;
-  itemLookup: Pick<ItemLookupHandle, "openSession">;
+  itemLookup: Pick<ItemLookupHandle, "openSession" | "open">;
   settings: Pick<PluginSettings["Service"], "current">;
   registry: ViewRegistryHandle;
   explorer: WorkbenchActionDeps;

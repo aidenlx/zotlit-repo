@@ -54,6 +54,7 @@ describe("the replica pools of other folders in the origin private file system",
         ).toEqual([
           {
             id: OTHER_VAULT,
+            holds: "library",
             bytes: 1_052_672,
             changed: DateTime.makeUnsafe("2026-10-04T18:15:00Z"),
           },

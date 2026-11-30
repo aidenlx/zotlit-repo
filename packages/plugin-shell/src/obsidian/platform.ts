@@ -20,15 +20,12 @@ import {
   AttachmentResolver,
   layerAttachmentResolver,
 } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
-import {
-  ChineseSegmenter,
-  layerChineseSegmenter,
-} from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
 import { layerDatabaseActions } from "@zotlit/plugin-services/obsidian/database/actions.ts";
 import { libraryTagNamesOf } from "@zotlit/plugin-services/obsidian/database/library-tag-names.ts";
 import { addIndexedKeyActions } from "@zotlit/plugin-services/obsidian/indexed-key/actions.ts";
 import { indexedKeyFileMenu } from "@zotlit/plugin-services/obsidian/indexed-key/menu.ts";
 import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
+import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import {
   ItemLookup,
   layerItemLookup,
@@ -40,7 +37,6 @@ import {
   LibraryScope,
   scopeChanges,
 } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { bindManagedBinary } from "@zotlit/plugin-services/obsidian/managed-binary/handle.ts";
 import {
   layerOldStoreCleanup,
   OldStoreCleanup,
@@ -83,14 +79,6 @@ export const platform = extendFeature(platformBase, {
       "ResourcePackPlatform",
       { provides: [ResourcePackPlatform] },
       layerResourcePackPlatform,
-    ),
-    serviceGroup(
-      "ChineseSegmenter",
-      {
-        provides: [ChineseSegmenter],
-        requires: [ResourcePackPlatform, ZoteroReads],
-      },
-      layerChineseSegmenter,
     ),
     serviceGroup(
       "OldStoreCleanup",
@@ -149,7 +137,7 @@ export const platform = extendFeature(platformBase, {
       "ItemLookup",
       {
         provides: [ItemLookup],
-        requires: [ZoteroReads, LibraryScope, UseLedger, ChineseSegmenter],
+        requires: [ZoteroReads, LibraryScope, UseLedger, SearchComponent],
       },
       layerItemLookup,
     ),
@@ -171,7 +159,6 @@ export const platform = extendFeature(platformBase, {
       useLedger: read(UseLedger),
       queryClient: read(QueryClients),
       noteIndex: read(NoteIndex),
-      chineseSegmenter: bindManagedBinary(bridge, read(ChineseSegmenter)),
       oldStoreCleanup: read(OldStoreCleanup),
       zoteroReads,
       acquireZoteroRead: () => acquireReadLease(zoteroReads, bridge),

@@ -7,6 +7,7 @@ import { DateTime, Effect } from "effect";
 import type { requestUrl as request } from "obsidian";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { engineTokenizerVersion } from "@zotlit/zotero-reads/client/web-worker.ts";
 
 import type { BenchInput, CaseControl } from "./bench.ts";
 import { runBench, summarize } from "./bench.ts";
@@ -23,11 +24,13 @@ async function input(
     asset("sqlite3.wasm"),
     asset("worker-build.json"),
   ]);
+  const info = build.json as { readonly sqliteEngine: string };
   return {
     source: source.text,
     floor: floor.text,
     wasm: new Uint8Array(wasm.arrayBuffer),
-    build: build.json,
+    tokenizerVersion: engineTokenizerVersion(info.sqliteEngine),
+    build: info,
   };
 }
 

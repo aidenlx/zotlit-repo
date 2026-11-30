@@ -44,6 +44,8 @@ import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { SearchTarget } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import type {
   SearchHit,
   SearchOptions,
@@ -608,7 +610,12 @@ async function pluginData(
   };
   const uses = { current: {} as Ledger };
   const usesChanged = testEvent<Ledger>();
-  const searchRun = { search };
+  const searchRun = {
+    search,
+    state: { _tag: "Ready", updating: false } as SearchState,
+    opened: [] as SearchTarget[],
+  };
+  const searchIndex = testEvent<SearchState>();
   const welcomeHost = cleanup.use(
     await makeLibraryHost({
       services: Layer.mergeAll(
@@ -633,10 +640,25 @@ async function pluginData(
           ),
         }),
         Layer.mock(ItemLookup, {
-          search: (words, options) =>
-            Effect.promise((signal) =>
-              searchRun.search(words, options, signal),
+          openSession: Effect.succeed({
+            search: (words: string, options?: SearchOptions) =>
+              Effect.promise((signal) =>
+                searchRun.search(words, options, signal),
+              ),
+          }),
+          state: Effect.sync(() => searchRun.state),
+          stateChanges: Stream.concat(
+            Stream.suspend(() => Stream.make(searchRun.state)),
+            Stream.tap(searchIndex.stream, (state) =>
+              Effect.sync(() => {
+                searchRun.state = state;
+              }),
             ),
+          ),
+          open: (target) =>
+            Effect.sync(() => {
+              searchRun.opened.push(target);
+            }),
         }),
         Layer.mock(QueryService, {
           run: (request) => Effect.promise((signal) => run(request, signal)),
@@ -855,6 +877,7 @@ async function pluginData(
       );
     },
     searchRun,
+    searchIndex,
   };
 }
 
@@ -2524,6 +2547,69 @@ it("says how to recover from a search that finds nothing, offering to search all
   });
   expect(searchBox(view).value).toBe("");
   expect(shown(view)).toHaveLength(5);
+});
+
+it("says that online library search needs the search component where the search results would be, and opens the pack", async () => {
+  const { deps, searchRun } = await pluginData(ON_MY_LIBRARY);
+  searchRun.search = () => Promise.resolve([]);
+  searchRun.state = {
+    _tag: "ComponentMissing",
+    component: "search-tokenizer",
+    cause: { kind: "pack-absent" },
+  };
+  const view = await openTab(deps);
+  await type(view, "Engelbart");
+  const empty = () =>
+    view.contentEl.querySelector<HTMLElement>("[data-query-empty]");
+
+  expect(shown(view)).toEqual([]);
+  expect(empty()?.textContent).toBe(
+    `${m.item_search_component_missing()}${m.settings_resource_pack_open()}`,
+  );
+  await act(() => {
+    empty()!.querySelector<HTMLElement>("[data-library-empty-action]")!.click();
+  });
+  expect(searchRun.opened).toEqual([{ kind: "pack-page" }]);
+});
+
+it("shows the results when the build of the search index ends with no keystroke", async () => {
+  const { deps, searchRun, searchIndex } = await pluginData(ON_MY_LIBRARY);
+  const search = searchRun.search;
+  searchRun.search = () => Promise.resolve([]);
+  searchRun.state = { _tag: "Building", done: 3, total: 7 };
+  const view = await openTab(deps);
+  await type(view, "figures");
+  expect(shown(view)).toEqual([]);
+
+  const answered = Promise.withResolvers<void>();
+  searchRun.search = async (...args: Parameters<typeof search>) => {
+    const hits = await search(...args);
+    answered.resolve();
+    return hits;
+  };
+  await act(() => searchIndex.emit({ _tag: "Ready", updating: false }));
+  await act(() => answered.promise);
+  expect(shown(view)).toEqual(["DDDDDDDD", "CCCCCCCC", "AAAAAAAA"]);
+});
+
+it("searches again when a background update of the search index ends, so papers that the update added show with no keystroke", async () => {
+  const { deps, searchRun, searchIndex } = await pluginData(ON_MY_LIBRARY);
+  const search = searchRun.search;
+  searchRun.search = () => Promise.resolve([]);
+  searchRun.state = { _tag: "Ready", updating: true };
+  const view = await openTab(deps);
+  await type(view, "figures");
+  expect(shown(view)).toEqual([]);
+
+  const answered = Promise.withResolvers<void>();
+  searchRun.search = async (...args: Parameters<typeof search>) => {
+    const hits = await search(...args);
+    answered.resolve();
+    return hits;
+  };
+  await act(() => searchIndex.emit({ _tag: "Ready", updating: false }));
+  await act(() => answered.promise);
+  expect(shown(view)).toEqual(["DDDDDDDD", "CCCCCCCC", "AAAAAAAA"]);
 });
 
 it("says the facets left nothing to list where no paper passes them", async () => {

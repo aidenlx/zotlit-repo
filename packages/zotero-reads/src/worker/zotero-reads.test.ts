@@ -1,35 +1,12 @@
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
-import type {
-  ChangeEvent,
-  ReadsConfig,
-  SegmenterBinary,
-} from "#contract/rpc.ts";
+import type { ChangeEvent, ReadsConfig } from "#contract/rpc.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
-import {
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Latch,
-  Layer,
-  Logger,
-  PubSub,
-  References,
-  Schema,
-  Scope,
-  Stream,
-} from "effect";
+import { Deferred, Effect, Exit, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { describe, expect } from "vitest";
 
-import {
-  buildNoteContextFromSource,
-  getIndexedItemRowsRange,
-  getIndexSignatureRange,
-} from "@zotlit/db";
+import { buildNoteContextFromSource } from "@zotlit/db";
 import type { NoteResolvers } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
@@ -41,17 +18,17 @@ import { layerRcRef } from "./connection.ts";
 import { Connection } from "./connection.ts";
 import type { HandlersOptions, QueryJobRunner } from "./handlers.ts";
 import { makeInProcessClient } from "./in-process.ts";
-import { layerUnpinnedConnectionItemSource } from "./item-source.ts";
+import { layerFullTextItemSearch } from "./item-search.ts";
 import { layerAbsentFileSystem } from "./serve-web-api.ts";
 import { exportItemSnapshot } from "./snapshot/export.ts";
 
 import {
-  fileConfig,
-  inProcessReadsService,
-  sharedClientOpener,
-} from "#__fixtures__/in-process.ts";
+  layerFixtureItemSearch,
+  withSearchTokenizer,
+} from "#__fixtures__/full-text-search.ts";
+import { fileConfig, inProcessReadsService } from "#__fixtures__/in-process.ts";
 import { SEED } from "#__fixtures__/reads-seed.ts";
-import { memoryWebApiSource, seededApi } from "#__fixtures__/web-api.ts";
+import { mobileWebApiSource, seededApi } from "#__fixtures__/web-api.ts";
 import { Instant } from "#contract/instant-codec.ts";
 import { DbUnavailable, SnapshotExpired, SnapshotId } from "#contract/rpc.ts";
 import { nodeClient } from "#desktop/node-client.ts";
@@ -78,8 +55,11 @@ function fixtureOpener(extra: (open: number) => string | null = () => "") {
     configs.push(config);
     const sql = extra(id);
     if (sql === null) throw new Error(`source #${id} is not readable`);
-    const client: NodeDatabaseClient = createClient(":memory:");
+    const client: NodeDatabaseClient = createClient(":memory:", {
+      connection: { allowExtension: true },
+    });
     const sqlite = client.$client;
+    withSearchTokenizer(sqlite);
     createFixtureSchema(sqlite);
     sqlite.exec(SEED);
     sqlite.exec(
@@ -135,7 +115,11 @@ function withReads<A, E>(
   options?: Partial<HandlersOptions>,
 ): Effect.Effect<A, E> {
   return Effect.gen(function* () {
-    const reads = yield* makeInProcessClient({ snapshotRevision, ...options });
+    const reads = yield* makeInProcessClient({
+      snapshotRevision,
+      ...options,
+      itemSearch: options?.itemSearch ?? layerFixtureItemSearch,
+    });
     return yield* body(reads);
   }).pipe(
     Effect.scoped,
@@ -229,7 +213,9 @@ const webApiSource: ReadsSource = {
     Effect.gen(function* () {
       const reads = yield* makeInProcessClient({
         snapshotRevision,
-        itemSource: layerUnpinnedConnectionItemSource,
+        itemSearch: layerFullTextItemSearch({
+          slipTerms: 8,
+        }),
         ...options,
       });
       const id = yield* itemIDs;
@@ -237,7 +223,7 @@ const webApiSource: ReadsSource = {
     }).pipe(
       Effect.scoped,
       Effect.provide([
-        memoryWebApiSource(
+        mobileWebApiSource(
           seededApi(
             `${SEED}\nupdate libraries set version = 1 where libraryID = 1;\n${extra}`,
             WEB_API_ACCOUNT,
@@ -1907,7 +1893,10 @@ describe("ZoteroReads connection lifetime", () => {
       Effect.gen(function* () {
         const { open, closed } = fixtureOpener();
         const result = yield* Effect.gen(function* () {
-          const reads = yield* makeInProcessClient({ snapshotRevision });
+          const reads = yield* makeInProcessClient({
+            snapshotRevision,
+            itemSearch: layerFixtureItemSearch,
+          });
           const snapshotScope = yield* Scope.make();
           const pull = yield* Stream.toPull(reads.Snapshot()).pipe(
             Scope.provide(snapshotScope),
@@ -2045,8 +2034,6 @@ describe("ZoteroReads connection lifetime", () => {
           databasePath: "/Zotero/zotero.sqlite",
           readMode: "immutable",
           autoRefresh: true,
-          locale: null,
-          chineseSegmenter: null,
           logLevel: null,
         };
         const seen = yield* withReads(open, (reads) =>
@@ -2115,8 +2102,6 @@ describe("Connection databaseGeneration", () => {
           databasePath: "/Backup/zotero.sqlite",
           readMode: "auto",
           autoRefresh: true,
-          locale: null,
-          chineseSegmenter: null,
           logLevel: null,
         };
         const result = yield* withReads(open, (reads) =>
@@ -2165,565 +2150,4 @@ describe("Connection databaseGeneration", () => {
         expect(result.third).toBeGreaterThan(result.second);
       }),
   );
-});
-
-describe("ZoteroReads SearchItems", () => {
-  const costOf =
-    (statements: () => number) =>
-    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      Effect.gen(function* () {
-        const before = statements();
-        const value = yield* effect;
-        return { value, cost: statements() - before };
-      });
-
-  const everything = { libraryIDs: [1, 2], query: "", limit: 10 };
-  const inLibrary = (libraryID: number, query = "") => ({
-    libraryIDs: [libraryID],
-    query,
-    limit: 10,
-  });
-  const keysOf = (hits: readonly { item: { indexedKey: string } }[]) =>
-    hits.map((hit) => hit.item.indexedKey);
-
-  const connect = (reads: ZoteroReadsClient) => reads.Libraries({});
-
-  function sqlOf(query: (client: NodeDatabaseClient) => unknown): string {
-    const client = createClient(":memory:");
-    const sqlite = client.$client;
-    try {
-      createFixtureSchema(sqlite);
-      const prepare = sqlite.prepare.bind(sqlite);
-      let seen = "";
-      sqlite.prepare = (source: string) => {
-        seen = source;
-        return prepare(source);
-      };
-      query(client);
-      return seen;
-    } finally {
-      sqlite.close();
-    }
-  }
-  const ID_READ = sqlOf((client) =>
-    getIndexedItemRowsRange(client, 1, { from: 0, to: 500 }),
-  );
-  const SIGNATURE_READ = sqlOf((client) =>
-    getIndexSignatureRange(client, 1, { from: 0, to: 1 }),
-  );
-
-  const indexBuilds = () => {
-    let count = 0;
-    const waiters: {
-      readonly total: number;
-      readonly done: Deferred.Deferred<void>;
-    }[] = [];
-    const logger = Logger.make(({ message }) => {
-      const text = Array.isArray(message) ? message.join(" ") : String(message);
-      if (text !== "Item index built") return;
-      count++;
-      for (const waiter of waiters.filter((entry) => entry.total <= count)) {
-        waiters.splice(waiters.indexOf(waiter), 1);
-        Deferred.doneUnsafe(waiter.done, Exit.void);
-      }
-    });
-    return {
-      until: (total: number) =>
-        Effect.suspend(() => {
-          if (count >= total) return Effect.void;
-          const done = Deferred.makeUnsafe<void>();
-          waiters.push({ total, done });
-          return Deferred.await(done);
-        }),
-      provide: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        effect.pipe(
-          Effect.provide(Logger.layer([logger])),
-          Effect.provideService(References.MinimumLogLevel, "All"),
-        ),
-    };
-  };
-
-  const controlledConnection = (opener: ConnectionOpener) => {
-    let failure: DbUnavailable | null = null;
-    let publish: (event: ChangeEvent) => Effect.Effect<void> = () =>
-      Effect.void;
-    const gate = Latch.makeUnsafe(true);
-    const arrived = Latch.makeUnsafe(false);
-    const layer = Layer.effect(Connection)(
-      Effect.gen(function* () {
-        const base = yield* Connection;
-        const extra = yield* PubSub.unbounded<ChangeEvent>();
-        publish = (event) => PubSub.publish(extra, event).pipe(Effect.asVoid);
-        return Connection.of({
-          ...base,
-          borrow: Effect.andThen(
-            Effect.andThen(arrived.open, gate.await),
-            Effect.suspend(() =>
-              failure ? Effect.fail(failure) : base.borrow,
-            ),
-          ),
-          changes: Stream.merge(base.changes, Stream.fromPubSub(extra)),
-        });
-      }),
-    ).pipe(Layer.provide(layerRcRef(opener)));
-    const degrade = Effect.suspend(() => {
-      failure = new DbUnavailable({ message: "database gone" });
-      return publish({ _tag: "degraded", error: failure });
-    });
-    return {
-      layer,
-      degrade,
-      holdBorrows: Effect.andThen(gate.close, arrived.close),
-      releaseBorrows: gate.open,
-      borrowHeld: arrived.await,
-    };
-  };
-
-  const withConnection = <A, E>(
-    connection: Layer.Layer<Connection>,
-    body: (reads: ZoteroReadsClient) => Effect.Effect<A, E, Scope.Scope>,
-  ): Effect.Effect<A, E> =>
-    Effect.gen(function* () {
-      const reads = yield* makeInProcessClient({ snapshotRevision });
-      return yield* body(reads);
-    }).pipe(Effect.scoped, Effect.provide([connection, NodeFileSystem.layer]));
-
-  it.effect(
-    "the first search builds the index and answers hydrated Items; later searches reuse it",
-    () =>
-      Effect.gen(function* () {
-        const { open, statements } = fixtureOpener();
-        const cost = costOf(statements);
-        const result = yield* withReads(open, (reads) =>
-          Effect.gen(function* () {
-            const first = yield* cost(reads.SearchItems(everything));
-            const second = yield* cost(reads.SearchItems(everything));
-            const third = yield* cost(reads.SearchItems(everything));
-            const used = yield* cost(
-              reads.SearchItems({
-                ...everything,
-                limit: 1,
-                uses: { RELB2345: 2208988800000 },
-              }),
-            );
-            return { first, second, third, used };
-          }),
-        );
-        expect(result.first.value.map((hit) => hit.item.indexedKey)).toEqual([
-          "GRPITEMSg900",
-          "MAIN2345",
-          "RELA2345",
-          "RELB2345",
-        ]);
-        expect(Schema.is(Instant)(result.first.value[0]!.item.dateAdded)).toBe(
-          true,
-        );
-        expect(result.second.value).toEqual(result.first.value);
-        expect(result.first.cost).toBeGreaterThan(result.second.cost);
-        expect(result.third.cost).toBe(result.second.cost);
-        expect(result.used.value.map((hit) => hit.item.indexedKey)).toEqual([
-          "RELB2345",
-        ]);
-        expect(result.used.cost).toBeLessThanOrEqual(result.second.cost);
-      }),
-  );
-
-  it.effect("two parallel first searches share one build", () =>
-    Effect.gen(function* () {
-      const { open, ran } = fixtureOpener();
-      const [a, b] = yield* withReads(open, (reads) =>
-        Effect.all(
-          [reads.SearchItems(everything), reads.SearchItems(everything)],
-          { concurrency: "unbounded" },
-        ),
-      );
-      expect(keysOf(b)).toEqual(keysOf(a));
-      expect(a).toHaveLength(4);
-      expect(ran(ID_READ)).toBe(2);
-    }),
-  );
-
-  it.effect(
-    "a refresh of the same database with equal signatures keeps the index",
-    () =>
-      Effect.gen(function* () {
-        const { open, ran, closed } = fixtureOpener((id) =>
-          id === 1
-            ? ""
-            : "update itemDataValues set value = 'Quagga Study' where valueID = 1;",
-        );
-        const result = yield* withReads(open, (reads) =>
-          Effect.gen(function* () {
-            yield* connect(reads);
-            yield* reads.SearchItems(everything);
-            yield* reads.Refresh();
-            yield* reads.SearchItems(everything);
-            yield* reads.Refresh();
-            yield* closed(2);
-            return {
-              signatures: ran(SIGNATURE_READ, 2),
-              builds: ran(ID_READ, 2),
-              renamed: yield* reads.SearchItems({
-                ...everything,
-                query: "quagga",
-              }),
-            };
-          }),
-        );
-        expect(result.signatures).toBeGreaterThan(0);
-        expect(result.builds).toBe(0);
-        expect(result.renamed).toEqual([]);
-      }),
-  );
-
-  it.effect(
-    "a refresh finds a renamed Item whose client modification time changed",
-    () =>
-      Effect.gen(function* () {
-        const { open, closed } = fixtureOpener((id) =>
-          id === 1
-            ? "update items set clientDateModified = '2024-02-01 00:00:00' where itemID = 1;"
-            : `
-              update items set clientDateModified = '2024-02-02 00:00:00'
-                where itemID = 1;
-              insert into itemDataValues (valueID, value) values (8, 'Quagga Study');
-              update itemData set valueID = 8 where itemID = 1 and fieldID = 10;
-            `,
-        );
-        const renamed = yield* withReads(open, (reads) =>
-          Effect.gen(function* () {
-            yield* reads.SearchItems(inLibrary(1));
-            yield* reads.Refresh();
-            yield* closed(1);
-            return yield* reads.SearchItems(inLibrary(1, "quagga"));
-          }),
-        );
-        expect(keysOf(renamed)).toEqual(["MAIN2345"]);
-        expect(renamed[0]!.item.fields).toMatchObject({
-          title: "Quagga Study",
-        });
-      }),
-  );
-
-  it.effect(
-    "a refresh to another database file whose Libraries have equal local ids rebuilds",
-    () =>
-      Effect.gen(function* () {
-        const { open } = fixtureOpener((id) =>
-          id === 1
-            ? ""
-            : `insert into settings (setting, key, value) values ('account', 'localUserKey', 'OTHERDB${id}');
-           update itemDataValues set value = 'Quagga Study' where valueID = 1;`,
-        );
-        const builds = indexBuilds();
-        const renamed = yield* withReads(open, (reads) =>
-          Effect.gen(function* () {
-            yield* connect(reads);
-            yield* reads.SearchItems(everything);
-            yield* reads.Refresh();
-            yield* builds.until(2);
-            return yield* reads.SearchItems({ ...everything, query: "quagga" });
-          }),
-        ).pipe(builds.provide);
-        expect(keysOf(renamed)).toEqual(["MAIN2345"]);
-        expect(renamed[0]!.item.fields).toMatchObject({
-          title: "Quagga Study",
-        });
-      }),
-  );
-
-  it.effect(
-    "a Configure that points to another database file rebuilds, also with equal ids and signatures",
-    () =>
-      Effect.gen(function* () {
-        const { open } = fixtureOpener((id) =>
-          id === 1
-            ? ""
-            : "update itemDataValues set value = 'Quagga Study' where valueID = 1;",
-        );
-        const builds = indexBuilds();
-        const renamed = yield* withReads(open, (reads) =>
-          Effect.gen(function* () {
-            yield* connect(reads);
-            yield* reads.SearchItems(everything);
-            yield* reads.Configure({
-              databasePath: "/Backup/zotero.sqlite",
-              readMode: "auto",
-              autoRefresh: true,
-              locale: null,
-              chineseSegmenter: null,
-              logLevel: null,
-            });
-            yield* builds.until(2);
-            return yield* reads.SearchItems({ ...everything, query: "quagga" });
-          }),
-        ).pipe(builds.provide);
-        expect(keysOf(renamed)).toEqual(["MAIN2345"]);
-      }),
-  );
-
-  it.effect("a hit whose Item vanished since the build is left out", () =>
-    Effect.gen(function* () {
-      const client = createClient(":memory:");
-      createFixtureSchema(client.$client);
-      client.$client.exec(SEED);
-      const answers = yield* withConnection(
-        layerRcRef(sharedClientOpener(client)),
-        (reads) =>
-          Effect.gen(function* () {
-            const before = yield* reads.SearchItems(inLibrary(1));
-            client.$client.exec(
-              "delete from itemData where itemID = 3; delete from items where itemID = 3;",
-            );
-            const after = yield* reads.SearchItems(inLibrary(1));
-            return { before, after };
-          }),
-      ).pipe(Effect.ensuring(Effect.sync(() => client.$client.close())));
-      expect(keysOf(answers.before)).toEqual([
-        "MAIN2345",
-        "RELA2345",
-        "RELB2345",
-      ]);
-      expect(keysOf(answers.after)).toEqual(["MAIN2345", "RELB2345"]);
-    }),
-  );
-
-  it.effect("a degraded connection fails the search with DbUnavailable", () =>
-    Effect.gen(function* () {
-      const { open } = fixtureOpener();
-      const { layer, degrade } = controlledConnection(open);
-      const result = yield* withConnection(layer, (reads) =>
-        Effect.gen(function* () {
-          const before = yield* reads.SearchItems(everything);
-          yield* degrade;
-          const exit = yield* Effect.exit(reads.SearchItems(everything));
-          const error = yield* Effect.flip(exit);
-          return { before, error };
-        }),
-      );
-      expect(result.before).toHaveLength(4);
-      expect(result.error).toBeInstanceOf(DbUnavailable);
-      expect(result.error.message).toBe("database gone");
-    }),
-  );
-
-  it.effect(
-    "a source that cannot open fails the search with DbUnavailable",
-    () =>
-      Effect.gen(function* () {
-        const { open } = fixtureOpener(() => null);
-        const error = yield* withReads(open, (reads) =>
-          Effect.flip(reads.SearchItems(everything)),
-        );
-        expect(error).toBeInstanceOf(DbUnavailable);
-      }),
-  );
-
-  it.effect("a locale change through Configure rebuilds the held index", () =>
-    Effect.gen(function* () {
-      const { open, ran } = fixtureOpener();
-      const quiet = Layer.effect(Connection)(
-        Effect.map(Effect.service(Connection), (base) =>
-          Connection.of({ ...base, configure: () => Effect.void }),
-        ),
-      ).pipe(Layer.provide(layerRcRef(open)));
-      const config = (locale: string | null): ReadsConfig => ({
-        databasePath: "/Zotero/zotero.sqlite",
-        readMode: "auto",
-        autoRefresh: true,
-        locale,
-        chineseSegmenter: null,
-        logLevel: null,
-      });
-      const built = indexBuilds();
-      const builds = yield* withConnection(quiet, (reads) =>
-        Effect.gen(function* () {
-          yield* reads.SearchItems(everything);
-          yield* reads.Configure(config("de"));
-          yield* built.until(2);
-          return ran(ID_READ);
-        }),
-      ).pipe(built.provide);
-      expect(builds).toBe(4);
-    }),
-  );
-
-  it.effect(
-    "a request sent during a build is answered before the build ends",
-    () =>
-      Effect.gen(function* () {
-        const { open } = fixtureOpener();
-        const { layer, holdBorrows, releaseBorrows, borrowHeld } =
-          controlledConnection(open);
-        const result = yield* withConnection(layer, (reads) =>
-          Effect.gen(function* () {
-            yield* connect(reads);
-            const order: string[] = [];
-            yield* holdBorrows;
-            const search = yield* Effect.forkChild(
-              reads
-                .SearchItems(inLibrary(1, "main"))
-                .pipe(
-                  Effect.tap(() => Effect.sync(() => order.push("search"))),
-                ),
-            );
-            yield* borrowHeld;
-            yield* reads.Ping();
-            order.push("ping");
-            const searching = search.pollUnsafe() === undefined;
-            yield* releaseBorrows;
-            yield* Fiber.join(search);
-            return { order, searching };
-          }),
-        );
-        expect(result.searching).toBe(true);
-        expect(result.order).toEqual(["ping", "search"]);
-      }),
-  );
-
-  describe("with the Chinese Segmenter", () => {
-    const CHINESE_TITLE =
-      "update itemDataValues set value = '长江流域的城市化研究' where valueID = 3;";
-    const JIEBA_ONLY = inLibrary(1, "流域");
-    const INSTALLED: SegmenterBinary = {
-      url: "app://vault/plugins/zotlit-resources/main.js",
-      entry: "chinese-segmenter",
-      version: "1.0.0",
-    };
-    const jiebaBytes = () =>
-      readFile(
-        fileURLToPath(
-          new URL(
-            "jieba_rs_wasm_bg.wasm",
-            import.meta.resolve("jieba-wasm/web"),
-          ),
-        ),
-      );
-    const config = (chineseSegmenter: SegmenterBinary | null): ReadsConfig => ({
-      databasePath: "/Zotero/zotero.sqlite",
-      readMode: "auto",
-      autoRefresh: true,
-      locale: null,
-      chineseSegmenter,
-      logLevel: null,
-    });
-
-    const withSegmenter = <A, E>(
-      options: Partial<HandlersOptions>,
-      body: (
-        reads: ZoteroReadsClient,
-        ran: (sql: string) => number,
-      ) => Effect.Effect<A, E, Scope.Scope>,
-    ): Effect.Effect<A, E> => {
-      const { open, ran } = fixtureOpener(() => CHINESE_TITLE);
-      const quiet = Layer.effect(Connection)(
-        Effect.map(Effect.service(Connection), (base) =>
-          Connection.of({ ...base, configure: () => Effect.void }),
-        ),
-      ).pipe(Layer.provide(layerRcRef(open)));
-      return Effect.gen(function* () {
-        const reads = yield* makeInProcessClient({
-          snapshotRevision,
-          ...options,
-        });
-        return yield* body(reads, ran);
-      }).pipe(Effect.scoped, Effect.provide([quiet, NodeFileSystem.layer]));
-    };
-
-    it.effect(
-      "an installed binary at start cuts Chinese titles and queries with jieba",
-      () =>
-        Effect.gen(function* () {
-          const bytes = yield* Effect.promise(() => jiebaBytes());
-          const asked: SegmenterBinary[] = [];
-          const hits = yield* withSegmenter(
-            {
-              chineseSegmenter: INSTALLED,
-              readSegmenter: (binary) => {
-                asked.push(binary);
-                return Effect.succeed({ bytes, upstreamVersion: undefined });
-              },
-            },
-            (reads) => reads.SearchItems(JIEBA_ONLY),
-          );
-          expect(asked).toEqual([INSTALLED]);
-          expect(keysOf(hits)).toEqual(["RELA2345"]);
-        }),
-    );
-
-    it.effect(
-      "CheckChineseSegmenter states the Segmenter that the Item Index cuts with",
-      () =>
-        Effect.gen(function* () {
-          const bytes = yield* Effect.promise(() => jiebaBytes());
-          let readable = false;
-          const builds = indexBuilds();
-          const result = yield* withSegmenter(
-            {
-              chineseSegmenter: INSTALLED,
-              readSegmenter: () =>
-                readable
-                  ? Effect.succeed({ bytes, upstreamVersion: undefined })
-                  : Effect.fail({
-                      kind: "pack-unreadable",
-                      detail: "The request for the pack file failed",
-                    } as const),
-            },
-            (reads) =>
-              Effect.gen(function* () {
-                const refused = {
-                  status: yield* reads.CheckChineseSegmenter({
-                    binary: INSTALLED,
-                  }),
-                  hits: keysOf(yield* reads.SearchItems(JIEBA_ONLY)),
-                };
-                readable = true;
-                const status = yield* reads.CheckChineseSegmenter({
-                  binary: INSTALLED,
-                });
-                yield* builds.until(2);
-                const hits = yield* reads.SearchItems(JIEBA_ONLY);
-                return { refused, ready: { status, hits: keysOf(hits) } };
-              }),
-          ).pipe(builds.provide);
-          expect(result).toEqual({
-            refused: { status: { kind: "pack-damaged" }, hits: [] },
-            ready: {
-              status: { kind: "ready", version: "1.0.0" },
-              hits: ["RELA2345"],
-            },
-          });
-        }),
-    );
-
-    it.effect(
-      "a Configure that changes the locale and installs the binary rebuilds every held index once",
-      () =>
-        Effect.gen(function* () {
-          const bytes = yield* Effect.promise(() => jiebaBytes());
-          const builds = indexBuilds();
-          const result = yield* withSegmenter(
-            {
-              readSegmenter: () =>
-                Effect.succeed({ bytes, upstreamVersion: undefined }),
-            },
-            (reads, ran) =>
-              Effect.gen(function* () {
-                yield* reads.SearchItems(JIEBA_ONLY);
-                yield* reads.SearchItems(everything);
-                yield* reads.Configure({ ...config(INSTALLED), locale: "zh" });
-                yield* builds.until(4);
-                for (const list of [
-                  JIEBA_ONLY,
-                  { ...everything, query: "流域" },
-                ]) {
-                  expect(yield* reads.SearchItems(list)).not.toEqual([]);
-                }
-                return ran(ID_READ);
-              }),
-          ).pipe(builds.provide);
-          expect(result).toBe(6);
-        }),
-    );
-  });
 });

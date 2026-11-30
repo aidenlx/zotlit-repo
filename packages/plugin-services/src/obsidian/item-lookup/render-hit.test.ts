@@ -4,11 +4,11 @@ import type { PluginSettings } from "#obsidian/settings/service.ts";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { makeCreator, makeItem } from "@zotlit/item-lookup/fixtures";
+import { makeCreator, makeItem } from "@zotlit/db/item-options-fixture";
 import type {
   ItemFixtureOptions,
   TypedItemFixtureOptions,
-} from "@zotlit/item-lookup/fixtures";
+} from "@zotlit/db/item-options-fixture";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { AvailableLibrary } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { ItemFields } from "@zotlit/zotero-types";

@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { RpcClient, RpcClientError } from "effect/rpc";
 import { WorkerError } from "effect/workers/WorkerError";
 
+import type { SnapshotCheck } from "./snapshot-integrity-check.ts";
 import {
   SnapshotIntegrity,
   snapshotFailure,
@@ -20,16 +21,21 @@ const invalidReply = () =>
 
 export type VerifySnapshot = (
   path: string,
+  check: SnapshotCheck,
 ) => Effect.Effect<void, DbUnavailable>;
 
 export function snapshotVerifier(workerUrl: string): VerifySnapshot {
   return typeof Worker === "undefined"
     ? verifySnapshotInProcess
-    : (path) => verifySnapshotInWorker(path, workerUrl);
+    : (path, level) => verifySnapshotInWorker(path, level, workerUrl);
 }
 
 const verifySnapshotInWorker = Effect.fnUntraced(
-  function* (path: string, url: string): Effect.fn.Return<void, DbUnavailable> {
+  function* (
+    path: string,
+    level: SnapshotCheck,
+    url: string,
+  ): Effect.fn.Return<void, DbUnavailable> {
     yield* Effect.scoped(
       Effect.gen(function* () {
         const worker = yield* Effect.acquireRelease(
@@ -44,7 +50,7 @@ const verifySnapshotInWorker = Effect.fnUntraced(
           const client = yield* RpcClient.make(SnapshotIntegrity, {
             disableTracing: true,
           }).pipe(Effect.provideService(RpcClient.Protocol, protocol));
-          yield* client.Check({ path });
+          yield* client.Check({ path, check: level });
         }).pipe(
           Effect.provide(BrowserWorker.layer(() => worker)),
           Effect.mapError((error) => {

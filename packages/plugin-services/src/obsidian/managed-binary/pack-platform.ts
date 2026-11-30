@@ -5,6 +5,7 @@ import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import { fetchRange } from "@zotlit/resource-pack/fetch-range.ts";
+import type { AcceptedEntry, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import type { PackRead, ReadRange } from "@zotlit/resource-pack/reader.ts";
 
@@ -27,6 +28,8 @@ export interface ResourcePackHostPorts {
 
 export interface ResourcePackPorts {
   readonly locate: Effect.Effect<PackLocation | null>;
+  accepts(name: string): Effect.Effect<boolean>;
+  accepted(name: string): Effect.Effect<AcceptedEntry>;
   readEntry(location: PackLocation, name: string): Effect.Effect<PackRead>;
   readonly changes: Stream.Stream<void>;
 }
@@ -38,12 +41,25 @@ export class ResourcePackPlatform extends Context.Service<
 
 export function resourcePackPorts(
   host: ResourcePackHostPorts,
+  pins: PackPins,
 ): ResourcePackPorts {
+  const accepted = (name: string): Effect.Effect<AcceptedEntry> => {
+    const pin = pins[name];
+    return pin
+      ? Effect.succeed({ name, ...pin })
+      : Effect.die(`ZotLit states no accepted hash for "${name}"`);
+  };
   return {
     locate: host.locate,
+    accepts: Effect.fn("ResourcePackPlatform.accepts")((name: string) =>
+      Effect.succeed(Object.hasOwn(pins, name)),
+    ),
+    accepted,
     readEntry: Effect.fn("ResourcePackPlatform.readEntry")(
       (location: PackLocation, name: string) =>
-        Effect.promise(() => readPackEntry(host.open(location.url), name)),
+        Effect.flatMap(accepted(name), (entry) =>
+          Effect.promise(() => readPackEntry(host.open(location.url), entry)),
+        ),
     ),
     changes: host.changes,
   };
@@ -72,19 +88,22 @@ export const layerResourcePackPlatform = Layer.effect(
         }),
       )
       .pipe(Effect.forkScoped({ startImmediately: true }));
-    return resourcePackPorts({
-      changes: Stream.fromPubSub(changed),
-      locate: Effect.gen(function* () {
-        const installed = manifest();
-        if (!installed?.dir) return null;
-        const url = yield* vault.resourcePath(`${installed.dir}/main.js`);
-        const query = url.lastIndexOf("?");
-        return {
-          version: installed.version,
-          url: query < 0 ? url : url.slice(0, query),
-        };
-      }),
-      open: (url) => fetchRange(url),
-    });
+    return resourcePackPorts(
+      {
+        changes: Stream.fromPubSub(changed),
+        locate: Effect.gen(function* () {
+          const installed = manifest();
+          if (!installed?.dir) return null;
+          const url = yield* vault.resourcePath(`${installed.dir}/main.js`);
+          const query = url.lastIndexOf("?");
+          return {
+            version: installed.version,
+            url: query < 0 ? url : url.slice(0, query),
+          };
+        }),
+        open: (url) => fetchRange(url),
+      },
+      __ACCEPTED_BINARIES__,
+    );
   }),
 );

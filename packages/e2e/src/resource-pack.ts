@@ -53,10 +53,12 @@ export async function restoreRunPack(
           await app.vault.adapter.writeBinary(`${manifest.dir}/main.js`, file);
         await app.plugins.loadManifest(manifest.dir);
         app.plugins.didChange();
+        await page.until(
+          "the state of search to read the restored pack",
+          () => zotlit.services.itemLookup.state()._tag !== "ComponentMissing",
+          30_000,
+        );
       }
-      await zotlit.services.chineseSegmenter.runPromise(
-        zotlit.services.chineseSegmenter.binary.check,
-      );
     },
     { noticeKey: PACK_NOTICE_KEY, title: noticeTitle },
     { timeoutMs: 60_000 },

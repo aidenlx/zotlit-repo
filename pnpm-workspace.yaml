@@ -80,13 +80,13 @@ catalog:
   effect: 4.1.5
   entities: 7.0.1
   fflate: ^0.8.2
-  jieba-wasm: 2.4.0
   jsonc-parser: ^3.3.1
   monkey-around: 3.0.0
   obsidian: 1.14.4
   oxc-parser: ^0.158.0
   oxfmt: ^0.80.0
   oxlint: 1.94.0
+  playwright-core: 1.65.1
   preact: 11.0.0-rc.2
   react: ^19.2.0
   react-dom: ^19.2.0

@@ -4,12 +4,12 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 import { pandocFilterVariants } from "@zotlit/citations/vite";
-import { testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import { obsidianMock, obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 
-import { SQLITE_ENGINE_VERSION } from "./scripts/sqlite-engine.ts";
+import { ACCEPTED_BINARIES } from "./scripts/accepted-binaries.ts";
 
 const packageRoot = import.meta.dirname;
 
@@ -49,11 +49,8 @@ export default defineConfig({
     },
   },
   define: {
-    __PLUGIN_ID__: JSON.stringify("zotlit"),
-    __DEV__: JSON.stringify(true),
-    __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
-    __DOCS_SITE_URL__: JSON.stringify("https://zotlit.aidenlx.site"),
-    __SQLITE_ENGINE_VERSION__: JSON.stringify(SQLITE_ENGINE_VERSION),
+    ...buildConstants,
+    __ACCEPTED_BINARIES__: JSON.stringify(ACCEPTED_BINARIES),
   },
   plugins: [
     effectEntry("renderer", {

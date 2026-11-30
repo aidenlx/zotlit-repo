@@ -15,6 +15,7 @@ import type { PackSource } from "@zotlit/resource-pack/writer.ts";
 
 import type { StartWebWorkerOptions, WebWorkerPack } from "./web-worker.ts";
 import {
+  engineTokenizerVersion,
   readWebWorkerWasm,
   replicaDirectory,
   startWebWorker,
@@ -32,15 +33,29 @@ async function entry(
   return { name, bytes, sha256: await sha256Hex(bytes), upstreamVersion };
 }
 
-const GLUE = "3.54.1-build1";
+const OTHER_WASM = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 0]);
 
-const engineEntry = () => entry("sqlite-engine", WASM, GLUE);
+const ACCEPTED = "3.54.1-search1.1";
+
+const engineEntry = () => entry("sqlite-engine", WASM, ACCEPTED);
 
 function packOver(pack: Uint8Array): WebWorkerPack {
   return {
     locate: Effect.succeed({ version: "1.0.0", url: "app://pack/main.js" }),
+    accepted: (name) =>
+      Effect.promise(async () => ({
+        name,
+        version: ACCEPTED,
+        sha256: await sha256Hex(WASM),
+      })),
     readEntry: (_location, name) =>
-      Effect.promise(() => readPackEntry(bytesRange(pack), name)),
+      Effect.promise(async () =>
+        readPackEntry(bytesRange(pack), {
+          name,
+          version: ACCEPTED,
+          sha256: await sha256Hex(WASM),
+        }),
+      ),
   };
 }
 
@@ -53,7 +68,7 @@ async function packOf(
 
 const readOf = (pack: () => Promise<WebWorkerPack>) =>
   Effect.promise(() => pack()).pipe(
-    Effect.flatMap((pack) => readWebWorkerWasm(pack, GLUE)),
+    Effect.flatMap((pack) => readWebWorkerWasm(pack)),
   );
 
 describe("readWebWorkerWasm", () => {
@@ -63,18 +78,17 @@ describe("readWebWorkerWasm", () => {
       expect(read.kind).toBe("ready");
       if (read.kind !== "ready") return;
       expect(Array.from(read.wasm)).toEqual(Array.from(WASM));
+      expect(read.tokenizerVersion).toBe(1);
     }),
   );
 
   it.effect("states that the pack is absent when it is not installed", () =>
     Effect.gen(function* () {
-      const read = yield* readWebWorkerWasm(
-        {
-          locate: Effect.succeed(null),
-          readEntry: () => Effect.die("unreachable"),
-        },
-        GLUE,
-      );
+      const read = yield* readWebWorkerWasm({
+        locate: Effect.succeed(null),
+        accepted: () => Effect.die("unreachable"),
+        readEntry: () => Effect.die("unreachable"),
+      });
       expect(read).toEqual({ kind: "pack-absent" });
     }),
   );
@@ -84,29 +98,34 @@ describe("readWebWorkerWasm", () => {
     () =>
       Effect.gen(function* () {
         const read = yield* readOf(async () =>
-          packOf([await entry("chinese-segmenter", WASM, "2.4.0")]),
+          packOf([await entry("pandoc-engine", WASM, "1.0.0")]),
         );
         expect(read).toEqual({ kind: "pack-outdated" });
       }),
   );
 
+  it.effect("gives the accepted engine whatever version its entry states", () =>
+    Effect.gen(function* () {
+      const read = yield* readOf(async () =>
+        packOf([await entry("sqlite-engine", WASM, "3.48.0-build4")]),
+      );
+      expect(read.kind).toBe("ready");
+    }),
+  );
+
   it.effect.each([
     ["pack-outdated", "3.48.0-build4"],
-    ["pack-outdated", "3.54.1-build0"],
     ["pack-outdated", undefined],
-    ["plugin-outdated", "3.55.0-build1"],
-    ["plugin-outdated", "3.54.1-build10"],
-    ["pack-damaged", "garbage"],
-    ["pack-damaged", "3.54.1"],
-    ["pack-damaged", "03.54.1-build2"],
-    ["pack-damaged", "3.054.1-build1"],
-    ["pack-damaged", "3.54.1-build01"],
+    ["pack-outdated", "3.54.1-build1"],
+    ["plugin-outdated", "3.54.1-search1.2"],
+    ["plugin-outdated", "3.55.0-search1.1"],
+    ["pack-damaged", ACCEPTED],
   ] as const)(
-    `gives %s for an SQLite engine of version %s with the glue of ${GLUE}`,
+    `gives %s for another SQLite engine whose entry states version %s, with ${ACCEPTED} accepted`,
     ([kind, version]) =>
       Effect.gen(function* () {
         const read = yield* readOf(async () =>
-          packOf([await entry("sqlite-engine", WASM, version)]),
+          packOf([await entry("sqlite-engine", OTHER_WASM, version)]),
         );
         expect(read).toEqual({ kind });
       }),
@@ -138,6 +157,22 @@ describe("readWebWorkerWasm", () => {
         });
         expect(read).toEqual({ kind: "pack-damaged" });
       }),
+  );
+});
+
+describe("engineTokenizerVersion", () => {
+  it("reads the Search Tokenizer version after -search", () => {
+    expect(engineTokenizerVersion(ACCEPTED)).toBe(1);
+    expect(engineTokenizerVersion("3.54.1-search12.3")).toBe(12);
+  });
+
+  it.each(["3.54.1-build1", "3.54.1-search", "3.54.1-searchx.1"])(
+    "names the sqlite-engine entry for %s, which states no Search Tokenizer version",
+    (version) => {
+      expect(() => engineTokenizerVersion(version)).toThrow(
+        `The accepted sqlite-engine entry states version ${version}, which names no Search Tokenizer version after "-search"`,
+      );
+    },
   );
 });
 
@@ -173,6 +208,7 @@ describe("startWebWorker", () => {
               floor: new Blob(["/* floor */"]),
             },
             wasm: WASM.slice(),
+            tokenizerVersion: 1,
           },
           {
             config: {
@@ -180,8 +216,6 @@ describe("startWebWorker", () => {
               apiKey: Redacted.make("loaderkey000000000000000"),
               baseUrl: "https://api.zotero.test",
               poolDirectory: "/zotlit/loader",
-              locale: null,
-              chineseSegmenter: null,
               logLevel: null,
             },
             storage: "memory",
@@ -201,6 +235,7 @@ describe("startWebWorker", () => {
         expect(source).toBe("/* worker */");
         expect(yield* Effect.promise(() => textOf(piece))).toBe("/* floor */");
         expect(JSON.stringify(init)).toContain('"memory"');
+        expect(JSON.stringify(init)).toContain('"tokenizerVersion":1');
         yield* Scope.close(scope, Exit.void);
         expect(resolveObjectURL(spawnedAt)).toBeUndefined();
         expect(resolveObjectURL(piece)).toBeUndefined();

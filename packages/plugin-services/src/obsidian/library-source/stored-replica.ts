@@ -5,6 +5,7 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export interface StoredReplicaFolder {
   readonly id: string;
+  readonly holds: "library" | "search-index";
   readonly bytes: number;
   readonly changed: DateTime.Utc | null;
 }
@@ -195,6 +196,7 @@ export const listOtherPools = Effect.fn("LibrarySource.listOtherPools")(
           const use = await poolUse(slots);
           folders.push({
             id: name,
+            holds: "library",
             bytes: use.bytes,
             changed: changedAt(use.changed),
           });

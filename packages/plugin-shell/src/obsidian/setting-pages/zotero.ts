@@ -1,11 +1,15 @@
-import type { SettingDefinitionItem, SettingDefinitionPage } from "obsidian";
+import type {
+  SettingDefinitionItem,
+  SettingDefinitionPage,
+  SettingGroupItem,
+} from "obsidian";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { chineseSegmenterDefinition } from "@zotlit/plugin-services/obsidian/chinese-segmenter/settings-row.ts";
 import {
   libraryScopeRow,
   selectedLibrariesList,
 } from "@zotlit/plugin-services/obsidian/library-scope/settings-rows.ts";
+import { searchIndexDefinition } from "@zotlit/plugin-services/obsidian/search-index/settings-row.ts";
 import type {
   SettingsKey,
   SettingTabContext,
@@ -17,6 +21,7 @@ declare module "@zotlit/plugin-services/obsidian/setting-tab/context.ts" {
     "zotero.database": unknown;
     "zotero.sync": unknown;
     "zotero.editing": unknown;
+    "zotero.search": unknown;
   }
 }
 
@@ -25,6 +30,7 @@ export const zoteroPageSlots = {
   database: "zotero.database",
   sync: "zotero.sync",
   editing: "zotero.editing",
+  search: "zotero.search",
 } as const;
 
 export function zoteroPage(
@@ -58,7 +64,12 @@ function zoteroPageItems(
       type: "group",
       id: "settings_zotero_search",
       heading: m.settings_zotero_search_heading(),
-      items: [chineseSegmenterDefinition(ctx)],
+      items: [
+        searchIndexDefinition(ctx),
+        ...(ctx.slot(
+          zoteroPageSlots.search,
+        ) as SettingGroupItem<SettingsKey>[]),
+      ],
     },
   ];
 }

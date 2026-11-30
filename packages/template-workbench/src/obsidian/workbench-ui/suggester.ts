@@ -1,5 +1,5 @@
 import type { WorkbenchRunner } from "#core/language/host-effects.ts";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Stream } from "effect";
 import type { App, IconName } from "obsidian";
 import {
   prepareSimpleSearch,
@@ -27,6 +27,7 @@ export interface WorkbenchSuggesterOption {
   readonly label: string;
   readonly hint?: string;
   readonly icon?: IconName;
+  readonly inert?: boolean;
 }
 
 export interface WorkbenchSuggesterGroup {
@@ -47,6 +48,7 @@ export interface WorkbenchSuggesterRequest {
     readonly items: (
       query: string,
     ) => Effect.Effect<readonly WorkbenchSuggesterOption[]>;
+    readonly refresh?: Stream.Stream<unknown>;
   };
 }
 
@@ -67,6 +69,7 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
   readonly #settle: (answer: string | null) => void;
   #picked = false;
   #search = prepareSimpleSearch("");
+  #refreshing: Fiber.Fiber<void> | null = null;
   readonly #request: WorkbenchSuggesterRequest;
   constructor(
     app: App,
@@ -194,6 +197,7 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
     value: GroupedSuggestion,
     event: MouseEvent | KeyboardEvent,
   ): void {
+    if (value.inert) return;
     this.#current.choose(value, event, (option) => {
       this.#picked = true;
       super.selectSuggestion(option, event);
@@ -202,8 +206,21 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
   override onChooseSuggestion(option: WorkbenchSuggesterOption): void {
     this.#settle(option.id);
   }
+  override onOpen(): void {
+    void super.onOpen();
+    const search = this.#request.search;
+    if (search?.refresh)
+      this.#refreshing = search.run(
+        Stream.runForEach(search.refresh, () =>
+          Effect.sync(() => this.inputEl.dispatchEvent(new Event("input"))),
+        ),
+      );
+  }
   override onClose(): void {
     super.onClose();
+    const refreshing = this.#refreshing;
+    this.#refreshing = null;
+    if (refreshing) this.#request.search?.run(Fiber.interrupt(refreshing));
     if (!this.#picked) this.#settle(null);
     this.#revision++;
     this.#latest = [];

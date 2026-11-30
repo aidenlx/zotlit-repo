@@ -12,6 +12,7 @@ import {
   MAX_CASE_ISSUES,
   readFailedE2eCases,
   reportE2eFailure,
+  MEMORY_GATE_ISSUE,
   TEST_RUN_ISSUE,
 } from "./e2e-report.ts";
 
@@ -326,6 +327,39 @@ describe("reportE2eFailure", () => {
       { title: "Nightly Test Run fails on main", label: "needs-triage" },
     ]);
     expect(issues.created[0]!.body).toContain("The log names no failed task.");
+  });
+
+  it("files a failure of the nightly memory gate under its own title, with the names of the failed cases", async () => {
+    const issues = fakeIssues([runIssue(4), runIssue(6, TEST_RUN_ISSUE.title)]);
+    const gate = (id: string): E2eCase => ({ id, title: id, message: "" });
+
+    await reportE2eFailure(issues.client, REPO, {
+      runIssue: MEMORY_GATE_ISSUE,
+      introduction: ["The introduction.", ""],
+      evidence: "The evidence is there.",
+      log: LOG,
+      cases: [
+        gate(
+          "src/worker/replica-driver-wasm.test.ts > the search index > stays within the budget at 100,000 items",
+        ),
+        gate(
+          "src/worker/replica-driver-wasm.test.ts > the search index > builds at 50,000 items",
+        ),
+      ],
+    });
+
+    expect(issues.comments).toEqual([]);
+    expect(issues.created).toMatchObject([
+      {
+        title: "Memory gate of the search index fails on main",
+        label: "needs-triage",
+      },
+    ]);
+    const { body } = issues.created[0]!;
+    expect(body).toContain(
+      "2 cases failed:\n\n~~~~~~text\nsrc/worker/replica-driver-wasm.test.ts > the search index > stays within the budget at 100,000 items\nsrc/worker/replica-driver-wasm.test.ts > the search index > builds at 50,000 items\n~~~~~~",
+    );
+    expect(body).toContain("\nlast line\n");
   });
 
   it("keeps a message with a code fence inside its block", async () => {

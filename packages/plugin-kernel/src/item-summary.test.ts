@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { isChildItemFields } from "@zotlit/db";
 import type { Creator, ItemDisplayInfo } from "@zotlit/db";
-import { makeItem } from "@zotlit/item-lookup/fixtures";
+import { makeItem } from "@zotlit/db/item-options-fixture";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 
 import { itemSummary, creatorSummary, workLabel } from "./item-summary.ts";

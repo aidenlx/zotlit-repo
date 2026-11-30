@@ -12,6 +12,9 @@ import { isChildItemFields } from "@zotlit/db";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { itemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { searchGuidance } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { SearchGuidance } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import { openRerunSession } from "@zotlit/plugin-services/obsidian/item-lookup/rerun-session.ts";
 import { awaitItem } from "@zotlit/plugin-services/obsidian/item-lookup/search-modal.ts";
 import type { ItemSearchDeps } from "@zotlit/plugin-services/obsidian/item-lookup/search-modal.ts";
 import {
@@ -44,6 +47,8 @@ const itemChoices = (hits: readonly SearchHit[]): WorkbenchItemChoice[] =>
 
 const NO_RECENT: readonly WorkbenchItemChoice[] = [];
 
+const SEARCH_NOTICE = "search-notice";
+
 export const recentItemChoices: Effect.Effect<
   readonly WorkbenchItemChoice[],
   never,
@@ -73,7 +78,8 @@ export const workbenchItemChoice = (
         ? [selected]
         : [];
     const found = new Map<string, WorkbenchItemChoice>();
-    const session = yield* lookup.openSession;
+    const shown: { notice: SearchGuidance | null } = { notice: null };
+    const session = yield* openRerunSession(lookup);
     const request: WorkbenchSuggesterRequest = {
       window: scope.window,
       title: m.workbench_choose_item(),
@@ -113,17 +119,46 @@ export const workbenchItemChoice = (
         run: scope.run,
         items: (query) =>
           session.search(query, { limit: DEFAULT_LIMIT }).pipe(
-            Effect.map((hits) =>
-              itemChoices(hits).map((choice) => {
-                found.set(choice.id, choice);
-                return { id: choice.id, label: choice.title ?? choice.id };
-              }),
+            Effect.flatMap((hits) =>
+              Effect.map(
+                hits.length > 0
+                  ? Effect.succeed(null)
+                  : Effect.map(lookup.state, (state) => searchGuidance(state)),
+                (guidance) => {
+                  shown.notice = guidance;
+                  return guidance === null
+                    ? itemChoices(hits).map((choice) => {
+                        found.set(choice.id, choice);
+                        return {
+                          id: choice.id,
+                          label: choice.title ?? choice.id,
+                        };
+                      })
+                    : [
+                        {
+                          id: SEARCH_NOTICE,
+                          label: guidance.text,
+                          ...(guidance.action && {
+                            hint: guidance.action.label,
+                          }),
+                          icon: "info",
+                          inert: guidance.action === null,
+                        },
+                      ];
+                },
+              ),
             ),
           ),
+        refresh: session.reruns,
       },
     };
     const id = yield* chooseWorkbenchOption(scope.app, request);
     if (id === "search-zotero") return yield* workbenchItemSearch(deps);
+    if (id === SEARCH_NOTICE) {
+      const action = shown.notice?.action ?? null;
+      if (action !== null) yield* lookup.open(action.target);
+      return null;
+    }
     return (
       [...retained, ...choices].find((item) => item.id === id) ??
       (id ? found.get(id) : null) ??

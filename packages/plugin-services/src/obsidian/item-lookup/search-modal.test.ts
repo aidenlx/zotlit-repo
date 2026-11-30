@@ -6,9 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import type { SearchSession } from "./handle.ts";
+import type { SearchTarget } from "./guidance.ts";
+import type { SearchSession, SearchSessionOptions } from "./handle.ts";
 import type { ItemSearchDeps } from "./search-modal.ts";
 import { ItemSearchModal, pickItem } from "./search-modal.ts";
+import type { SearchState } from "./search-state.ts";
 import type { SearchHit } from "./service.ts";
 
 import { platformDefaults as defaultSettings } from "#__fixtures__/platform-settings.ts";
@@ -35,9 +37,12 @@ class TestModal extends ItemSearchModal {
   }
 }
 
-function searches() {
+function searches(state: SearchState = { _tag: "Ready", updating: false }) {
   const answers = new Map<string, PromiseWithResolvers<SearchHit[]>>();
+  const opened: SearchSessionOptions[] = [];
+  const targets: SearchTarget[] = [];
   const session: SearchSession = {
+    state: () => state,
     search: (query) => {
       const answer = Promise.withResolvers<SearchHit[]>();
       answers.set(query, answer);
@@ -48,7 +53,15 @@ function searches() {
   };
   const deps: ItemSearchDeps = {
     app: stubService<App>("App", {}),
-    lookup: { openSession: () => session },
+    lookup: {
+      openSession: (options) => {
+        if (options) opened.push(options);
+        return session;
+      },
+      open: (target) => {
+        targets.push(target);
+      },
+    },
     settings: stubService<Pick<PluginSettings["Service"], "current">>(
       "PluginSettings",
       {
@@ -57,7 +70,7 @@ function searches() {
     ),
     bridge: { runSync: Effect.runSync },
   };
-  return { answers, deps };
+  return { answers, deps, opened, targets };
 }
 
 function driver(
@@ -97,6 +110,63 @@ function setup() {
 }
 
 describe("ItemSearchModal", () => {
+  const showMissing = (state: SearchState) => {
+    const { deps, opened, targets } = searches(state);
+    const modal = new TestModal(deps);
+    const close = vi.spyOn(modal, "close");
+    const shown: { press?: () => void }[] = [];
+    const empty = {
+      setAttribute: () => undefined,
+      createDiv: () => shown.push({}),
+      createEl: () => {
+        const row: { press?: () => void } = {};
+        shown.push(row);
+        return {
+          addEventListener: (_type: string, press: () => void) => {
+            row.press = press;
+          },
+        };
+      },
+    };
+    Object.defineProperty(modal, "resultContainerEl", {
+      value: {
+        setAttribute: () => undefined,
+        removeAttribute: () => undefined,
+        replaceChildren: () => {
+          shown.length = 0;
+        },
+        createDiv: () => empty,
+      },
+    });
+    modal.onOpen();
+    modal.onNoSuggestion();
+    return Object.assign(shown, { modal, opened, targets, close });
+  };
+
+  it("searches again when the state of search changes", () => {
+    const shown = showMissing({ _tag: "Building", done: 3, total: 7 });
+    const typed = vi.fn<(event: Event) => boolean>(() => true);
+    Object.defineProperty(shown.modal, "inputEl", {
+      value: { dispatchEvent: typed },
+    });
+
+    shown.opened[0]?.onStateChange?.();
+    expect(typed.mock.calls.map(([event]) => event.type)).toEqual(["input"]);
+  });
+
+  it("closes the dialog and opens the row that the guidance names when its button is pressed", () => {
+    const shown = showMissing({
+      _tag: "Incomplete",
+      problem: "disk I/O error",
+    });
+
+    shown.find(({ press }) => press)?.press?.();
+    expect(shown.close).toHaveBeenCalledOnce();
+    expect(shown.targets).toEqual([
+      { kind: "setting", row: "settings_search_index" },
+    ]);
+  });
+
   it("chooses a row at once when its answer is the typed query's", async () => {
     const { modal, type, answer } = setup();
     type("ten simple");

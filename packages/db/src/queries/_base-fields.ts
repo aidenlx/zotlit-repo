@@ -11,7 +11,7 @@ export interface BaseFieldTable<TName extends string> {
 const canonicalFieldsQuery = defineQuery<void>()(
   (db, _operators, args: { names: readonly string[] }) =>
     db.query.fieldsCombined.findMany({
-      where: { fieldName: { in: [...args.names] } },
+      where: { fieldName: { in: [...args.names] }, custom: 0 },
       columns: { fieldID: true, fieldName: true },
     }),
 );

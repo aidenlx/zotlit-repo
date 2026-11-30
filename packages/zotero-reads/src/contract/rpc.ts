@@ -24,14 +24,7 @@ import type {
   ZoteroDatabaseIdentity,
 } from "@zotlit/db";
 import type { AnnotationPositionRaw } from "@zotlit/db";
-import type {
-  SearchHit as ItemIndexHit,
-  SegmenterBinary as ItemIndexSegmenterBinary,
-} from "@zotlit/item-lookup";
-import type {
-  PackBinaryRefusal,
-  PackBinaryStatus,
-} from "@zotlit/resource-pack/status.ts";
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import type { ItemFields } from "@zotlit/zotero-types";
 
 import type {
@@ -52,6 +45,12 @@ import type {
 import type { LibraryScope } from "./library-scope.ts";
 import { libraryScopeWire } from "./library-scope.ts";
 import { DecodedQuery, DecodedValues } from "./query-codec.ts";
+import {
+  SearchComponentMissing,
+  SearchIndexBuilding,
+  SearchIndexIncomplete,
+} from "./search-index-building.ts";
+import { SearchIndexStateSchema } from "./search-index-state.ts";
 import type { ItemSnapshot } from "./snapshot/types.ts";
 import { SourceIdentitySchema } from "./source-identity.ts";
 
@@ -94,7 +93,17 @@ function codeRequest(
   return Effect.mapError(request, (error) => error.issue);
 }
 
-export { DbUnavailable };
+export {
+  DbUnavailable,
+  SearchComponentMissing,
+  SearchIndexBuilding,
+  SearchIndexIncomplete,
+};
+export { READY, sameSearchIndexState } from "./search-index-state.ts";
+export type {
+  SearchComponentName,
+  SearchIndexState,
+} from "./search-index-state.ts";
 
 export class SnapshotExpired extends Schema.TaggedError<
   SnapshotExpired,
@@ -335,7 +344,6 @@ export const SearchHitSchema = Schema.Struct({
   ),
 });
 export type SearchHit = typeof SearchHitSchema.Type;
-type _SearchHit = Expect<Equals<SearchHit, ItemIndexHit>>;
 
 export const DatabaseIdentitySchema = Schema.Struct({
   userID: Schema.NullOr(Schema.Int),
@@ -379,13 +387,6 @@ export const ItemSnapshotRequestSchema = Schema.Struct({
   ),
 });
 
-export const SegmenterBinarySchema = Schema.Struct({
-  url: Schema.String,
-  entry: Schema.String,
-  version: Schema.String,
-});
-export type SegmenterBinary = typeof SegmenterBinarySchema.Type;
-
 export const PackBinaryRefusalSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("pack-absent") }),
   Schema.Struct({ kind: Schema.Literal("pack-outdated") }),
@@ -397,20 +398,7 @@ type _PackBinaryRefusal = Expect<
   Equals<typeof PackBinaryRefusalSchema.Type, PackBinaryRefusal>
 >;
 
-export const PackBinaryStatusSchema = Schema.Union([
-  ...PackBinaryRefusalSchema.members,
-  Schema.Struct({ kind: Schema.Literal("ready"), version: Schema.String }),
-]);
-type _PackBinaryStatus = Expect<
-  Equals<typeof PackBinaryStatusSchema.Type, PackBinaryStatus>
->;
-type _SegmenterBinary = Expect<
-  Equals<SegmenterBinary, ItemIndexSegmenterBinary>
->;
-
 const readerConfig = {
-  locale: Schema.NullOr(Schema.String),
-  chineseSegmenter: Schema.NullOr(SegmenterBinarySchema),
   logLevel: Schema.NullOr(
     Schema.Literals(["trace", "debug", "info", "warning", "error", "fatal"]),
   ),
@@ -422,6 +410,15 @@ export const FileReadsConfigSchema = Schema.Struct({
   sourceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   readMode: Schema.Literals(["auto", "reflink", "copy", "immutable"]),
   autoRefresh: Schema.Boolean,
+  searchIndex: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        library: Schema.String,
+        version: Schema.Int,
+        path: Schema.String,
+      }),
+    ),
+  ),
   ...readerConfig,
 });
 export type FileReadsConfig = typeof FileReadsConfigSchema.Type;
@@ -485,6 +482,7 @@ export const ChangeEventSchema = Schema.Union([
   }),
   Schema.TaggedStruct("refreshing", { active: Schema.Boolean }),
   Schema.TaggedStruct("db-file-missing", {}),
+  Schema.TaggedStruct("search-index", { state: SearchIndexStateSchema }),
 ]);
 export type ChangeEvent = typeof ChangeEventSchema.Type;
 
@@ -688,10 +686,7 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("Refresh", { error: DbUnavailable }),
   Rpc.make("NotifyExternalChange", {}),
   Rpc.make("Configure", { payload: ReadsConfigSchema }),
-  Rpc.make("CheckChineseSegmenter", {
-    payload: { binary: Schema.NullOr(SegmenterBinarySchema) },
-    success: PackBinaryStatusSchema,
-  }),
+  Rpc.make("SearchIndexStatus", { success: SearchIndexStateSchema }),
   Rpc.make("Ping", {}),
   Rpc.make("AttachmentsByKeys", {
     payload: {
@@ -711,7 +706,12 @@ export class ZoteroReads extends RpcGroup.make(
       cited: Schema.optionalKey(Schema.Array(Schema.String)),
     },
     success: Schema.Array(SearchHitSchema),
-    error: DbUnavailable,
+    error: Schema.Union([
+      DbUnavailable,
+      SearchIndexBuilding,
+      SearchIndexIncomplete,
+      SearchComponentMissing,
+    ]),
   }),
   Rpc.make("DatabaseIdentity", {
     payload: snapshot,

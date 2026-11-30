@@ -1,0 +1,61 @@
+---
+version: "2.3.0-beta.1"
+date: "2026-11-30"
+description: "New search on desktop and phone, Chinese, Japanese and Korean titles without a download, ZotLit Resource Pack needed for search"
+---
+
+import { UiLabel } from "#components/ui-label.tsx";
+import { m } from "#paraglide/messages.js";
+
+This beta replaces the search of your Zotero library. It finds papers by the words you type in the same way on desktop and on a phone, and it finds Chinese, Japanese and Korean titles with no extra download.
+
+## Breaking Changes
+
+### Search needs ZotLit Resource Pack
+
+Search now needs the ZotLit Resource Pack plugin, on desktop and on a phone or tablet. Without it, the places where results would appear show one sentence and a button to install the pack:
+
+> <UiLabel name={m.item_search_component_missing()} />
+
+To update:
+
+1. Update ZotLit.
+2. Install or update ZotLit Resource Pack from Obsidian's community plugins. You do not need to turn it on.
+3. Search again. No restart is necessary.
+
+The first start after the update builds the search index of your library once, and the surfaces that search show how far it has come:
+
+> <UiLabel name={m.item_search_index_building({ done: 120, total: 7000 })} />
+
+Results appear when the build ends. After that, a change in Zotero updates only the papers that changed. No setting needs a change. See [Search needs the pack](/docs/reference/settings#resource-pack-search) for each state, and [Install ZotLit](/docs/install-zotlit) for the phone steps.
+
+### The Chinese Segmenter is gone
+
+The Chinese Segmenter setting and its download are removed. Chinese, Japanese and Korean titles and names are now found without it, as the search below describes.
+
+## What's New
+
+### One search for every place that searches
+
+The citation picker, the item search dialogs, the Library View and the search of the Zotero online library use the same search. A paper is found by its title, creators, year, publication (the court, for a legal case) and citation key. Desktop and phone give the same results, for Zotero on this computer and for the Zotero online library.
+
+- **Names and words with a hyphen or an apostrophe.** Type `obrien` or `O'Brien`, `levistrauss` or `Lévi-Strauss`: both forms find the paper.
+- **Accents, capitals and wide letters.** Search ignores them, so `muller` finds Müller, and full-width letters and digits match the usual ones.
+- **Chinese, Japanese and Korean.** Any part of a title or a name in its own script finds the paper.
+- **A citation key.** Paste a citation key, with or without the leading `@`, to find its paper. The start of a key finds it too.
+- **One or two letters.** A search of one or two letters lists the matching papers that changed most recently first. From three letters, the best match comes first.
+- **The recent list.** A search with no text lists papers by their last activity and opens at once, also in a large library. See [Recent](/docs/how-to/use-library-view#recent) for what counts as activity.
+
+### Check the search in the settings
+
+<UiLabel name={m.settings_search_index_name()} /> shows the state of the search
+index on this device, and <UiLabel name={m.settings_search_tokenizer_name()} />
+shows the state of the part of ZotLit Resource Pack that splits titles and names
+into search words. The component ships for Windows, macOS and Linux, each on
+Intel and on ARM processors. See [Search
+settings](/docs/reference/settings#search-index).
+
+## Limits
+
+- Search reads the title, short title, creators, year, publication, court and citation key. It does not search the text of PDFs or of notes.
+- While ZotLit updates its index after a large change in Zotero, such as an import of many papers, search shows results and can miss part of the change until the update ends.

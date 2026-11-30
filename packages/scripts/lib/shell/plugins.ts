@@ -93,7 +93,7 @@ export const PUBLISHED_PLUGINS = {
     readme: "apps/resources/README.md",
     giscus: false,
     budget: {
-      mainJsBytes: 26_200_000,
+      mainJsBytes: 23_150_000,
       stylesCssBytes: 0,
     },
     runtime: OBSIDIAN_MODULE_ONLY,

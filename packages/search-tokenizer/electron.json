@@ -1,0 +1,393 @@
+{
+  "electron": "43.0.0",
+  "release": "https://github.com/electron/electron/releases/download/v43.0.0",
+  "generated": "2026-11-29",
+  "archives": {
+    "electron-v43.0.0-linux-x64.zip": "53b5562e17ed87b728e01318fa4e7f9040709eafa8f2e09b327362e6abaf961c",
+    "electron-v43.0.0-linux-arm64.zip": "6fe9c068cc536b7f10af50ffd0ed7d6f86e399378e3868d10ad35b0899256dd5",
+    "electron-v43.0.0-win32-x64.zip": "a195f798837e4c5719b462d3210c47619f6fc44ce032d06dbdcfbc88327b26e0",
+    "electron-v43.0.0-win32-arm64.zip": "32c3dbc483263061a0994b6c3e97ea1d01c07237551cdbb2991e45234170434e",
+    "electron-v43.0.0-darwin-x64.zip": "c0102711ff41d8329426e2ca7378fa13a467775e721b69ebe413c0898da14f6e",
+    "electron-v43.0.0-darwin-arm64.zip": "e6994f68dba65a6371577eaf68ac69a5858d2c52371869837c64affc6157eca5"
+  },
+  "linux": {
+    "x64": {
+      "needed": [
+        "libffmpeg.so",
+        "libdl.so.2",
+        "libpthread.so.0",
+        "libglib-2.0.so.0",
+        "libgobject-2.0.so.0",
+        "libgio-2.0.so.0",
+        "libnspr4.so",
+        "libnss3.so",
+        "libnssutil3.so",
+        "libsmime3.so",
+        "libatk-1.0.so.0",
+        "libatk-bridge-2.0.so.0",
+        "libcups.so.2",
+        "libdbus-1.so.3",
+        "libcairo.so.2",
+        "libgtk-3.so.0",
+        "libpango-1.0.so.0",
+        "libX11.so.6",
+        "libXcomposite.so.1",
+        "libXdamage.so.1",
+        "libXext.so.6",
+        "libXfixes.so.3",
+        "libXrandr.so.2",
+        "libgbm.so.1",
+        "libexpat.so.1",
+        "libxcb.so.1",
+        "libxkbcommon.so.0",
+        "libudev.so.1",
+        "libasound.so.2",
+        "libatspi.so.0",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "versions": {
+        "GLIBC": "2.25",
+        "NSS": "3.30",
+        "NSSUTIL": "3.12.3",
+        "V": "0.5.0",
+        "LIBUDEV": "183",
+        "ALSA": "0.9",
+        "GCC": "4.2.0"
+      },
+      "shipped": {
+        "libEGL.so": {
+          "needed": [
+            "libdl.so.2",
+            "libpthread.so.0",
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "versions": {
+            "GLIBC": "2.16",
+            "GCC": "3.0"
+          }
+        },
+        "libGLESv2.so": {
+          "needed": [
+            "libdl.so.2",
+            "libpthread.so.0",
+            "libX11.so.6",
+            "libXext.so.6",
+            "libxcb.so.1",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "versions": {
+            "GLIBC": "2.17",
+            "GCC": "3.0"
+          }
+        },
+        "libffmpeg.so": {
+          "needed": [
+            "libpthread.so.0",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "versions": {
+            "GLIBC": "2.17",
+            "GCC": "3.0"
+          }
+        },
+        "libvk_swiftshader.so": {
+          "needed": [
+            "libdl.so.2",
+            "libpthread.so.0",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2"
+          ],
+          "versions": {
+            "GLIBC": "2.17",
+            "GCC": "3.0"
+          }
+        }
+      }
+    },
+    "arm64": {
+      "needed": [
+        "libffmpeg.so",
+        "libdl.so.2",
+        "libpthread.so.0",
+        "libglib-2.0.so.0",
+        "libgobject-2.0.so.0",
+        "libgio-2.0.so.0",
+        "libnspr4.so",
+        "libnss3.so",
+        "libnssutil3.so",
+        "libsmime3.so",
+        "libatk-1.0.so.0",
+        "libatk-bridge-2.0.so.0",
+        "libcups.so.2",
+        "libdbus-1.so.3",
+        "libcairo.so.2",
+        "libgtk-3.so.0",
+        "libpango-1.0.so.0",
+        "libX11.so.6",
+        "libXcomposite.so.1",
+        "libXdamage.so.1",
+        "libXext.so.6",
+        "libXfixes.so.3",
+        "libXrandr.so.2",
+        "libgbm.so.1",
+        "libexpat.so.1",
+        "libxcb.so.1",
+        "libxkbcommon.so.0",
+        "libudev.so.1",
+        "libasound.so.2",
+        "libatspi.so.0",
+        "libm.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "ld-linux-aarch64.so.1"
+      ],
+      "versions": {
+        "GLIBC": "2.25",
+        "NSS": "3.30",
+        "NSSUTIL": "3.12.3",
+        "V": "0.5.0",
+        "LIBUDEV": "183",
+        "ALSA": "0.9",
+        "GCC": "4.2.0"
+      },
+      "shipped": {
+        "libEGL.so": {
+          "needed": [
+            "libdl.so.2",
+            "libpthread.so.0",
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-aarch64.so.1"
+          ],
+          "versions": {
+            "GLIBC": "2.17",
+            "GCC": "3.0"
+          }
+        },
+        "libGLESv2.so": {
+          "needed": [
+            "libdl.so.2",
+            "libpthread.so.0",
+            "libX11.so.6",
+            "libXext.so.6",
+            "libxcb.so.1",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-aarch64.so.1"
+          ],
+          "versions": {
+            "GLIBC": "2.17",
+            "GCC": "3.0"
+          }
+        },
+        "libffmpeg.so": {
+          "needed": [
+            "libpthread.so.0",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-aarch64.so.1"
+          ],
+          "versions": {
+            "GLIBC": "2.17",
+            "GCC": "3.0"
+          }
+        },
+        "libvk_swiftshader.so": {
+          "needed": [
+            "libdl.so.2",
+            "libpthread.so.0",
+            "libm.so.6",
+            "libgcc_s.so.1",
+            "libc.so.6",
+            "ld-linux-aarch64.so.1"
+          ],
+          "versions": {
+            "GLIBC": "2.17",
+            "GCC": "3.0"
+          }
+        }
+      }
+    }
+  },
+  "win32": {
+    "x64": {
+      "imports": [
+        "VERSION.dll",
+        "WINMM.dll",
+        "WS2_32.dll",
+        "KERNEL32.dll",
+        "ntdll.dll",
+        "CRYPT32.dll",
+        "DWrite.dll",
+        "ffmpeg.dll",
+        "COMCTL32.dll",
+        "UIAutomationCore.DLL",
+        "WTSAPI32.dll",
+        "ADVAPI32.dll",
+        "dbghelp.dll",
+        "GDI32.dll",
+        "OLEAUT32.dll",
+        "SHELL32.dll",
+        "SHLWAPI.dll",
+        "USER32.dll",
+        "ole32.dll",
+        "dwmapi.dll",
+        "api-ms-win-core-winrt-string-l1-1-0.dll",
+        "api-ms-win-core-handle-l1-1-0.dll",
+        "IPHLPAPI.DLL",
+        "api-ms-win-core-winrt-l1-1-0.dll",
+        "SETUPAPI.dll",
+        "RPCRT4.dll",
+        "pdh.dll",
+        "PROPSYS.dll",
+        "d3d11.dll",
+        "dxgi.dll",
+        "MMDevAPI.DLL",
+        "MF.dll",
+        "MFPlat.DLL",
+        "MFReadWrite.dll",
+        "wevtapi.dll",
+        "OLEACC.dll",
+        "HID.DLL",
+        "WINTRUST.dll",
+        "api-ms-win-shcore-scaling-l1-1-1.dll",
+        "api-ms-win-power-base-l1-1-0.dll",
+        "api-ms-win-core-realtime-l1-1-1.dll",
+        "USERENV.dll",
+        "ncrypt.dll",
+        "WINSPOOL.DRV",
+        "UxTheme.dll",
+        "d3d12.dll",
+        "dcomp.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "bcryptprimitives.dll",
+        "Secur32.dll",
+        "CFGMGR32.dll",
+        "COMDLG32.dll",
+        "WINHTTP.dll",
+        "urlmon.dll",
+        "bthprops.cpl",
+        "WINUSB.DLL",
+        "dhcpcsvc.DLL"
+      ],
+      "shipped": [
+        "d3dcompiler_47.dll",
+        "dxcompiler.dll",
+        "dxil.dll",
+        "ffmpeg.dll",
+        "libEGL.dll",
+        "libGLESv2.dll",
+        "vk_swiftshader.dll",
+        "vulkan-1.dll"
+      ],
+      "runtime": {
+        "dxil.dll": [
+          "api-ms-win-crt-heap-l1-1-0.dll",
+          "api-ms-win-crt-runtime-l1-1-0.dll",
+          "api-ms-win-crt-string-l1-1-0.dll",
+          "api-ms-win-crt-stdio-l1-1-0.dll",
+          "api-ms-win-crt-utility-l1-1-0.dll",
+          "api-ms-win-crt-math-l1-1-0.dll",
+          "api-ms-win-crt-convert-l1-1-0.dll"
+        ]
+      }
+    },
+    "arm64": {
+      "imports": [
+        "VERSION.dll",
+        "WINMM.dll",
+        "WS2_32.dll",
+        "KERNEL32.dll",
+        "ntdll.dll",
+        "CRYPT32.dll",
+        "DWrite.dll",
+        "ffmpeg.dll",
+        "COMCTL32.dll",
+        "UIAutomationCore.DLL",
+        "WTSAPI32.dll",
+        "ADVAPI32.dll",
+        "dbghelp.dll",
+        "GDI32.dll",
+        "OLEAUT32.dll",
+        "SHELL32.dll",
+        "SHLWAPI.dll",
+        "USER32.dll",
+        "ole32.dll",
+        "dwmapi.dll",
+        "api-ms-win-core-winrt-string-l1-1-0.dll",
+        "api-ms-win-core-handle-l1-1-0.dll",
+        "IPHLPAPI.DLL",
+        "api-ms-win-core-winrt-l1-1-0.dll",
+        "SETUPAPI.dll",
+        "RPCRT4.dll",
+        "pdh.dll",
+        "PROPSYS.dll",
+        "d3d11.dll",
+        "dxgi.dll",
+        "MMDevAPI.DLL",
+        "MF.dll",
+        "MFPlat.DLL",
+        "MFReadWrite.dll",
+        "wevtapi.dll",
+        "OLEACC.dll",
+        "HID.DLL",
+        "WINTRUST.dll",
+        "api-ms-win-shcore-scaling-l1-1-1.dll",
+        "api-ms-win-power-base-l1-1-0.dll",
+        "api-ms-win-core-realtime-l1-1-1.dll",
+        "USERENV.dll",
+        "ncrypt.dll",
+        "WINSPOOL.DRV",
+        "UxTheme.dll",
+        "d3d12.dll",
+        "dcomp.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "bcryptprimitives.dll",
+        "Secur32.dll",
+        "CFGMGR32.dll",
+        "COMDLG32.dll",
+        "WINHTTP.dll",
+        "urlmon.dll",
+        "bthprops.cpl",
+        "WINUSB.DLL",
+        "dhcpcsvc.DLL"
+      ],
+      "shipped": [
+        "d3dcompiler_47.dll",
+        "dxcompiler.dll",
+        "dxil.dll",
+        "ffmpeg.dll",
+        "libEGL.dll",
+        "libGLESv2.dll",
+        "vk_swiftshader.dll",
+        "vulkan-1.dll"
+      ],
+      "runtime": {
+        "dxil.dll": [
+          "api-ms-win-crt-heap-l1-1-0.dll",
+          "api-ms-win-crt-runtime-l1-1-0.dll",
+          "api-ms-win-crt-string-l1-1-0.dll",
+          "api-ms-win-crt-stdio-l1-1-0.dll",
+          "api-ms-win-crt-utility-l1-1-0.dll",
+          "api-ms-win-crt-math-l1-1-0.dll",
+          "api-ms-win-crt-convert-l1-1-0.dll"
+        ]
+      }
+    }
+  }
+}

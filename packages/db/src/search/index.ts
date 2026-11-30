@@ -1,0 +1,37 @@
+export {
+  ensureSearchIndex,
+  searchIndexPending,
+  searchSizes,
+  type SearchSizes,
+} from "./index-tables.ts";
+export {
+  followLocalSearchIndex,
+  localSearchPragmas,
+  readLocalSearchRecords,
+  writeLocalSearchStep,
+  type LocalSearchFollow,
+  type LocalSearchSource,
+} from "./local-index.ts";
+export {
+  countPendingSearchRecords,
+  hasSearchRecords,
+  writePendingSearchRecords,
+  writeSearchRecords,
+} from "./records.ts";
+export {
+  hasTermWithPrefix,
+  nearTerms,
+  searchByCitationKeyPrefix,
+  searchByZoteroKey,
+  searchLibraryGroups,
+  searchNewest,
+  searchRanked,
+  searchRecent,
+  searchRecentByKey,
+  searchTokens,
+  titleHighlights,
+  type RecentRow,
+  type SearchRow,
+  type SearchScope,
+  type SearchToken,
+} from "./statements.ts";

@@ -1,10 +1,13 @@
 import { Script } from "node:vm";
 
+import type { PackFailure } from "@zotlit/resource-pack/format.ts";
 import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import { applyObsidianInstall } from "@zotlit/resource-pack/obsidian/install.ts";
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
-import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
+
+const failureText = (failure: PackFailure): string =>
+  "detail" in failure ? `${failure.kind}: ${failure.detail}` : failure.kind;
 
 export interface PackReport {
   readonly lines: readonly string[];
@@ -44,21 +47,14 @@ export async function checkPack(
     }
   }
   for (const [name, pin] of Object.entries(pins)) {
-    const result = await readPackEntry(read, name);
-    if (!result.ok) {
-      failures.push(
-        `Pack Entry "${name}" does not read back: ${result.failure.kind}`,
-      );
-      continue;
-    }
-    const actual = await sha256Hex(result.bytes);
-    if (actual === pin.sha256) {
+    const result = await readPackEntry(read, { name, ...pin });
+    if (result.ok) {
       lines.push(
         `${name} ${result.bytes.length.toLocaleString("en-US")} B, read back as its pin`,
       );
     } else {
       failures.push(
-        `Pack Entry "${name}" reads back as ${actual}, and its pin is ${pin.sha256}`,
+        `Pack Entry "${name}" does not read back as its pin: ${failureText(result.failure)}`,
       );
     }
   }

@@ -324,7 +324,7 @@ export interface TemplateWorkbenchDeps {
   render?: WorkbenchHost["render"];
   previewRender?: PreviewRenderDeps;
   pluginVersion?: string;
-  itemLookup: Pick<ItemLookupHandle, "search" | "openSession">;
+  itemLookup: Pick<ItemLookupHandle, "search" | "openSession" | "open">;
   settings: ItemSearchDeps["settings"];
   bridge: ItemSearchDeps["bridge"];
 }

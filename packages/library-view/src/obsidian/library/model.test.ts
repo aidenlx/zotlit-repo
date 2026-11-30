@@ -17,6 +17,7 @@ import {
 } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
+import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
@@ -139,20 +140,22 @@ it.effect(
         Effect.promise(() =>
           makeLibraryHost({
             services: Layer.mock(ItemLookup, {
-              search: (words) =>
-                Effect.promise((signal) => {
-                  Queue.offerUnsafe(started, words);
-                  return new Promise((resolve) =>
-                    signal.addEventListener(
-                      "abort",
-                      () => {
-                        Queue.offerUnsafe(cancelled, words);
-                        resolve([]);
-                      },
-                      { once: true },
-                    ),
-                  );
-                }),
+              openSession: Effect.succeed({
+                search: (words: string) =>
+                  Effect.promise<SearchHit[]>((signal) => {
+                    Queue.offerUnsafe(started, words);
+                    return new Promise((resolve) =>
+                      signal.addEventListener(
+                        "abort",
+                        () => {
+                          Queue.offerUnsafe(cancelled, words);
+                          resolve([]);
+                        },
+                        { once: true },
+                      ),
+                    );
+                  }),
+              }),
             }),
           }),
         ),

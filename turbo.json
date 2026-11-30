@@ -53,7 +53,12 @@
     },
     "test": {
       "dependsOn": ["transit"],
-      "env": ["GITHUB_ACTIONS", "ZOTLIT_TEST_ELECTRON_PATH"],
+      "env": [
+        "GITHUB_ACTIONS",
+        "ZOTLIT_TEST_ELECTRON_PATH",
+        "ZOTLIT_TEST_LARGE_LIBRARIES",
+        "ZOTLIT_TEST_WEBKIT"
+      ],
       "outputLogs": "errors-only"
     },
     "fixture": {

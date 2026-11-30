@@ -13,7 +13,8 @@ import { m } from "#paraglide/messages.js";
 本参考列出了 ZotLit 的所有命令、入口点、可用性以及 Obsidian CLI 参数。
 
 <Callout type="info">
-  ZotLit 仅支持桌面端。这些命令在 Obsidian 移动端不可用。
+  在 Obsidian 移动端，ZotLit 读取 Zotero 在线文库。需要 Zotero
+  或电脑上文件的命令仅在桌面端可用。
 </Callout>
 
 ## 数据库 [#database]
@@ -132,7 +133,7 @@ Zotero 入口将导入范围限制在你右键点击的行（包含子分类）�
 
 在输入搜索词之前，两个列表都会将当前笔记中已引用的文献排在最前。每个分组按“最近活动时间”倒序排列（最新的排在前面）。这与[文库视图中的 <UiLabel name={m.library_view_recent()} />](/docs/how-to/use-library-view#recent) 顺序一致。
 
-键入搜索内容时，两个列表均按相关度对所有结果进行排序。
+键入搜索内容时，两个列表均按相关度对所有结果进行排序。如果只输入一两个字母（例如 `c` 或 `li`），列表会显示含有以这些字母开头的词的文献，按修改日期从新到旧排列。
 
 当前笔记已引用的文献无论是否进行搜索，都会显示 <UiLabel name={m.citation_suggester_cited_in_note()} /> 标签。
 

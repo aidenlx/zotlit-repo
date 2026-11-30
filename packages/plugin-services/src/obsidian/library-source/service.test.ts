@@ -15,6 +15,7 @@ import {
   Scope,
   Stream,
   SubscriptionRef,
+  Ref,
 } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -190,6 +191,7 @@ const setup = Effect.fn("setup")(function* (
     readonly lifetime?: Scope.Scope;
     readonly others?: readonly StoredReplicaFolder[];
     readonly othersUnreadable?: DbUnavailable;
+    readonly searchArrived?: Ref.Ref<boolean>;
     readonly startUnawaited?: boolean;
   } = {},
 ) {
@@ -490,6 +492,9 @@ const setup = Effect.fn("setup")(function* (
           others = others.filter((folder) => folder.id !== id);
           crossed();
         }),
+      ...(options.searchArrived && {
+        searchArrived: Ref.get(options.searchArrived),
+      }),
       removeStoredReplica: (directory) =>
         Effect.andThen(
           Effect.sync(() => {
@@ -721,7 +726,6 @@ it.effect(
         baseUrl: "http://127.0.0.1:9",
         poolDirectory: "/zotlit/test-vault",
         zoteroLocale: "en-US",
-        locale: "en",
       });
       expect(worker!.calls).toEqual(["Refresh"]);
       expect((yield* source.view).status).toEqual({
@@ -878,6 +882,75 @@ it.effect(
       expect(yield* source.keySecret).toBeNull();
       expect(built.secrets.get(SECRET_NAME)).toBe(KEY);
       expect((yield* source.view).status).toEqual({ kind: "no-key" });
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "starts the Worker again when the Search Tokenizer arrives with a pack, and keeps it on another pack change",
+  () =>
+    Effect.gen(function* () {
+      const arrived = yield* Ref.make(false);
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        searchArrived: arrived,
+      });
+      expect(built.starts()).toBe(1);
+      const began = built.began();
+      yield* built.packChanged;
+      yield* until(
+        Effect.sync(() => expect(built.began()).toBeGreaterThan(began)),
+      );
+      yield* built.idle;
+      expect(built.starts()).toBe(1);
+      yield* Ref.set(arrived, true);
+      yield* built.packChanged;
+      yield* until(
+        Effect.sync(() => {
+          expect(built.starts()).toBe(2);
+          expect(built.workers.map((worker) => worker.stopped)).toEqual([
+            true,
+            false,
+          ]);
+        }),
+      );
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "asks the new Worker again for a read in flight when the online library starts again with the Search Tokenizer",
+  () =>
+    Effect.gen(function* () {
+      const arrived = yield* Ref.make(false);
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        searchArrived: arrived,
+      });
+      const source = yield* serviceOf(built);
+      const gate = yield* Deferred.make<void>();
+      built.behaviour.refresh = Deferred.await(gate);
+      const refreshes = () =>
+        built.workers[0]!.calls.filter((call) => call === "Refresh").length;
+      const before = refreshes();
+      const read = yield* Effect.forkChild(
+        Effect.exit(source.reads.Refresh()),
+        {
+          startImmediately: true,
+        },
+      );
+      yield* until(
+        Effect.sync(() => expect(refreshes()).toBeGreaterThan(before)),
+      );
+      yield* Ref.set(arrived, true);
+      yield* built.packChanged;
+      yield* until(Effect.sync(() => expect(built.starts()).toBe(2)));
+      yield* Deferred.succeed(gate, undefined);
+      expect(Exit.isSuccess(yield* Fiber.join(read))).toBe(true);
+      expect(built.workers.map((worker) => worker.stopped)).toEqual([
+        true,
+        false,
+      ]);
     }).pipe(Effect.scoped),
 );
 
@@ -2799,11 +2872,13 @@ it.effect("drops the answer to a stop of a sync that has ended", () =>
 
 const GONE_VAULT: StoredReplicaFolder = {
   id: "removedvault0001",
+  holds: "library",
   bytes: 52_428_800,
   changed: DateTime.makeUnsafe("2026-09-03T10:30:00Z"),
 };
 const OTHER_GONE_VAULT: StoredReplicaFolder = {
   id: "removedvault0002",
+  holds: "library",
   bytes: 1_048_576,
   changed: null,
 };

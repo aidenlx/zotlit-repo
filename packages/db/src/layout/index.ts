@@ -61,6 +61,7 @@ export const ITEM_QUERY_LAYOUT = {
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
 export const OPTIONAL_LAYOUT_COLUMNS = {
+  items: ["clientVersion"],
   libraries: ["clientVersion"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 

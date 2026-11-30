@@ -206,6 +206,10 @@ if (release) {
   await releaseRuns();
   await step("Obsidian guideline review", () => sh`pnpm review`);
   await step("Publish shell", () => sh`pnpm release:check-shell`);
+  await step(
+    "Search Tokenizer libraries",
+    () => sh`node apps/resources/scripts/search-tokenizer-libraries.ts check`,
+  );
 }
 
 async function localSteps(): Promise<void> {

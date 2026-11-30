@@ -9,6 +9,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { button } from "@zotlit/plugin-services/__fixtures__/managed-binary-rows.ts";
 import {
+  acceptedPins,
   layerPackDevice,
   packDevice,
   packFile,
@@ -25,11 +26,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const ENGINE = new Uint8Array(new TextEncoder().encode("pandoc wasm bytes"));
+
+const PINS = await acceptedPins({ "pandoc-engine": ENGINE });
+
 const engineRow = Effect.fnUntraced(function* (file: Uint8Array | null) {
   const services = yield* Layer.build(
     Layer.merge(
       layerPandocEngine.pipe(
-        Layer.provide(layerPackDevice(packDevice(file, "1.2.0"))),
+        Layer.provide(layerPackDevice(packDevice(file, "1.2.0", PINS))),
       ),
       testPluginHost({ manifest: { id: "zotlit" } }).layer,
     ),
@@ -98,11 +103,7 @@ describe("the Pandoc engine row", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const file = yield* Effect.promise(() =>
-          packFile({
-            "pandoc-engine": new Uint8Array(
-              new TextEncoder().encode("pandoc wasm bytes"),
-            ),
-          }),
+          packFile({ "pandoc-engine": ENGINE }),
         );
         const { shows } = yield* engineRow(file);
 

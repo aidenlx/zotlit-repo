@@ -918,7 +918,7 @@ export async function shortenSyncInterval(
   );
 }
 
-export type PackVariant = "older" | "newer" | "malformed";
+export type PackVariant = "older" | "newer" | "damaged";
 
 export async function installPackVariant(
   vaultId: string,
@@ -932,16 +932,19 @@ export async function installPackVariant(
       const head = new TextDecoder().decode(file.subarray(0, 8192));
       const entry = /\{[^{}]*"sqlite-engine"[^{}]*\}/.exec(head)![0];
       const version = /"upstreamVersion":"([^"]+)"/.exec(entry)![1]!;
-      const parts = /^(\d+)\.(\d+)\.(\d+)-build(\d+)$/.exec(version)!;
+      const offset = Number(/"offset":(\d+)/.exec(entry)![1]);
+      const parts = /^(\d+)\.(\d+)\.(\d+)-(.+)$/.exec(version)!;
       const patch = Number(parts[3]);
       const changed =
-        variant === "malformed"
-          ? version.replace(/build(\d)/, "buildX")
-          : `${parts[1]}.${parts[2]}.${variant === "older" ? patch - 1 : patch + 1}-build${parts[4]}`;
+        variant === "damaged"
+          ? version
+          : `${parts[1]}.${parts[2]}.${variant === "older" ? patch - 1 : patch + 1}-${parts[4]}`;
       if (changed.length !== version.length)
         throw new Error(`cannot change ${version} in place`);
       const at = head.indexOf(`"${version}"`) + 1;
       file.set(new TextEncoder().encode(changed), at);
+      const byte = offset + 1000;
+      file[byte] = file[byte] === 0x41 ? 0x42 : 0x41;
       await app.vault.adapter.writeBinary(`${dir}/main.js`, file.buffer);
       await app.plugins.loadManifest(dir);
       app.plugins.didChange();

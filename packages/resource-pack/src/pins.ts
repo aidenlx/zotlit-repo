@@ -5,6 +5,10 @@ export interface PackEntryPin {
 
 export type PackPins = Readonly<Record<string, PackEntryPin>>;
 
+export interface AcceptedEntry extends PackEntryPin {
+  readonly name: string;
+}
+
 function isPin(value: unknown): value is PackEntryPin {
   if (typeof value !== "object" || value === null) return false;
   const { version, sha256 } = value as Record<string, unknown>;

@@ -642,6 +642,7 @@ const lastApplyOf = (status: {
   lastApply?: {
     committedAt: number;
     applyMillis: number;
+    indexMillis: number;
     closedMillis: number;
   };
 }) => status.lastApply ?? null;
@@ -710,6 +711,13 @@ export async function perceivedStep(
         label: step.label,
         metric: "apply (supporting)",
         value: apply ? round(apply.applyMillis) : null,
+        unit: "ms",
+      });
+      ctx.cells.push({
+        moment: "first setup",
+        label: step.label,
+        metric: "index step of the apply (supporting)",
+        value: apply ? round(apply.indexMillis) : null,
         unit: "ms",
       });
       ctx.details[`${step.label} storage before`] = ctx.storage;
@@ -826,6 +834,13 @@ export async function perceivedStep(
         label: step.label,
         metric: "apply (supporting)",
         value: apply ? round(apply.applyMillis) : null,
+        unit: "ms",
+      });
+      ctx.cells.push({
+        moment,
+        label: step.label,
+        metric: "index step of the apply (supporting)",
+        value: apply ? round(apply.indexMillis) : null,
         unit: "ms",
       });
       ctx.cells.push({

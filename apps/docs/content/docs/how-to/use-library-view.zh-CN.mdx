@@ -83,7 +83,7 @@ Zotero，或编辑其 Zotero
 
 ## 搜索文献 [#search]
 
-在视图顶部的 <UiLabel name={m.library_view_search_label()} /> 框中输入内容。搜索结果的排序方式与[文献笔记快速切换器](/docs/reference/commands#quick-switcher)一致（最佳匹配排在最前），且搜索范围限制在当前选中的文库或分类内。标题会变为匹配结果计数，例如 <UiLabel name={m.library_view_heading_search({ count: 12, query: "figure" })} />，上方显示所搜索的文库或分类，屏幕阅读器会在计数变化时朗读。在结果按相关度排序期间，标题中的 <UiLabel name={m.query_view_sort()} /> 会保留在原位但处于停用状态；清除搜索后即可重新对列表进行排序。
+在视图顶部的 <UiLabel name={m.library_view_search_label()} /> 框中输入内容。搜索结果的排序方式与[文献笔记快速切换器](/docs/reference/commands#quick-switcher)一致（最佳匹配排在最前；只输入一两个字母时，最近修改的文献排在最前），且搜索范围限制在当前选中的文库或分类内。标题会变为匹配结果计数，例如 <UiLabel name={m.library_view_heading_search({ count: 12, query: "figure" })} />，上方显示所搜索的文库或分类，屏幕阅读器会在计数变化时朗读。在结果按相关度排序期间，标题中的 <UiLabel name={m.query_view_sort()} /> 会保留在原位但处于停用状态；清除搜索后即可重新对列表进行排序。
 
 若要按 Zotero 标签进行限定，可添加 `tag:` 标识符：例如 `tag:methods`，对于包含空格的标签可使用 `tag:"machine learning"`。添加多个标识符可筛选出同时包含这些标签的文献。仅由 `tag:` 标识符组成的搜索会保留列表的排序方式，而不按相关度排名。
 

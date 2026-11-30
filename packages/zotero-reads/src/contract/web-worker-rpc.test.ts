@@ -9,13 +9,12 @@ describe("WebWorkerInitSchema", () => {
   const key = "initmessagekey0123456789";
   const init = {
     wasm: new Uint8Array([0, 0x61, 0x73, 0x6d]),
+    tokenizerVersion: 1,
     storage: "opfs-sahpool",
     config: {
       source: "web-api",
       apiKey: key,
       poolDirectory: "/zotlit/vault",
-      locale: null,
-      chineseSegmenter: null,
       logLevel: null,
     },
     logs: new MessageChannel().port2,

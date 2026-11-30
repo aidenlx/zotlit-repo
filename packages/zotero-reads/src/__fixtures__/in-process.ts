@@ -8,6 +8,10 @@ import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 
 import { nodeClient } from "#desktop/node-client.ts";
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
+import {
+  layerFixtureItemSearch,
+  withSearchTokenizer,
+} from "./full-text-search.ts";
 import { testReads } from "./reads.ts";
 import type { TestReads } from "./reads.ts";
 import { layerRcRef } from "#worker/connection.ts";
@@ -26,7 +30,11 @@ export const inProcessClient = Effect.fnUntraced(function* (
     Layer.merge(connection, NodeFileSystem.layer),
   );
   const client = yield* Effect.provideContext(
-    makeInProcessClient({ snapshotRevision, ...options }),
+    makeInProcessClient({
+      snapshotRevision,
+      ...options,
+      itemSearch: options?.itemSearch ?? layerFixtureItemSearch,
+    }),
     services,
   );
   if (config) yield* Effect.orDie(client.Configure(config));
@@ -42,8 +50,6 @@ export function fileConfig(
     sourceId,
     readMode: "auto",
     autoRefresh: false,
-    locale: null,
-    chineseSegmenter: null,
     logLevel: null,
   };
 }
@@ -55,8 +61,11 @@ export function memoryOpener(seed: (open: number) => string | null) {
     const id = ++opened;
     const sql = seed(id);
     if (sql === null) throw new Error(`source #${id} is not readable`);
-    const client: NodeDatabaseClient = createClient(":memory:");
+    const client: NodeDatabaseClient = createClient(":memory:", {
+      connection: { allowExtension: true },
+    });
     const sqlite = client.$client;
+    withSearchTokenizer(sqlite);
     createFixtureSchema(sqlite);
     sqlite.exec(sql);
     const close = sqlite.close.bind(sqlite);

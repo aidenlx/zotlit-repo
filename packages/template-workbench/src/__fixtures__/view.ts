@@ -19,7 +19,9 @@ import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
+import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import type { SearchOptions } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
@@ -71,13 +73,18 @@ type ZoteroReadsFixture = {
 
 export type WorkbenchHostDeps = Omit<
   ExplorerViewDeps,
-  "pluginVersion" | "registry"
+  "pluginVersion" | "registry" | "itemLookup"
 > &
   TemplateDataDeps & {
+    itemLookup: Pick<
+      ItemLookupHandle,
+      "search" | "openSession" | "open" | "state"
+    >;
     services?: {
       template?: Template["Service"];
       profile?: Profile["Service"];
       zoteroReads?: ZoteroReads["Service"];
+      searchStates?: Stream.Stream<SearchState>;
     };
     app?: App;
     runtime: SubscriptionRuntime;
@@ -295,6 +302,14 @@ export function makeWorkbenchHost<Unread = never>(
               Effect.promise(() => session.search(query, opts)),
           }),
         ),
+        state: Effect.sync(() => deps.itemLookup.state()),
+        stateChanges: deps.services?.searchStates
+          ? Stream.concat(
+              Stream.fromEffect(Effect.sync(() => deps.itemLookup.state())),
+              deps.services.searchStates,
+            )
+          : Stream.never,
+        open: (target) => Effect.sync(() => deps.itemLookup.open(target)),
       }),
     ),
     Context.add(Profile, deps.services?.profile ?? profile),

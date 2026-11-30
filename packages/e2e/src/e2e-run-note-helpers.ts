@@ -406,6 +406,11 @@ function addMyLibraryItems(
   database.exec("begin");
   using rollback = new DisposableStack();
   rollback.defer(() => database.exec("rollback"));
+  database
+    .prepare(
+      "update libraries set clientVersion = clientVersion + 1 where libraryID = ?",
+    )
+    .run(libraryID);
   const value = database.prepare(
     "insert into itemDataValues (valueID, value) values (?, ?)",
   );
@@ -428,7 +433,7 @@ function addMyLibraryItems(
     return firstCreatorID + index;
   });
   const item = database.prepare(
-    "insert into items (itemID, itemTypeID, libraryID, key, dateAdded, dateModified, clientDateModified) values (?, ?, ?, ?, '2030-01-01 00:00:00', '2030-01-01 00:00:00', '2030-01-01 00:00:00')",
+    "insert into items (itemID, itemTypeID, libraryID, key, dateAdded, dateModified, clientDateModified, clientVersion) values (?, ?, ?, ?, '2030-01-01 00:00:00', '2030-01-01 00:00:00', datetime('now'), (select clientVersion from libraries where libraryID = ?))",
   );
   const data = database.prepare(
     "insert into itemData (itemID, fieldID, valueID) values (?, ?, ?)",
@@ -439,7 +444,7 @@ function addMyLibraryItems(
   const titleValueID = firstValueID + journals.length;
   titles.forEach((title, index) => {
     const itemID = firstItemID + index;
-    item.run(itemID, itemTypeID, libraryID, zoteroKey(itemID));
+    item.run(itemID, itemTypeID, libraryID, zoteroKey(itemID), libraryID);
     value.run(titleValueID + index, title);
     data.run(itemID, titleField, titleValueID + index);
     data.run(itemID, journalField, journals[index % journals.length]!);

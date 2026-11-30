@@ -1,13 +1,30 @@
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Layer, Stream, SubscriptionRef } from "effect";
 
+import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   inProcessClient,
   memoryOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
+import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { buildItemLookup } from "./__fixtures__.ts";
+import {
+  buildItemLookup,
+  layerTestItemLookup,
+  scopeState,
+} from "./__fixtures__.ts";
+import { searchGuidance } from "./guidance.ts";
+import { bindItemLookup } from "./handle.ts";
+import { SearchComponent } from "./search-component.ts";
+import type { SearchComponentMissing, SearchState } from "./search-state.ts";
+import type { SearchHit } from "./service.ts";
+import { ItemLookup } from "./service.ts";
+
+import { LibraryScope } from "#obsidian/library-scope/service.ts";
 
 const SEED = `
   insert into libraries (libraryID, type, version, clientVersion)
@@ -42,4 +59,110 @@ it.effect("answers every search empty after the runtime is disposed", () =>
     using later = lookup.openSession();
     expect(await later.search("Alpha")).toEqual([]);
   }),
+);
+
+it.effect(
+  "tells an open dialog when the search component arrives, so it leaves the guidance and finds the paper with no keystroke",
+  () =>
+    Effect.promise(async () => {
+      await using stack = new AsyncDisposableStack();
+      const missing = Effect.runSync(
+        SubscriptionRef.make<SearchComponentMissing | null>({
+          component: "search-tokenizer",
+          cause: { kind: "pack-absent" },
+        }),
+      );
+      const runtime = buildRuntime(
+        layerTestItemLookup(
+          layerZoteroReads(
+            inProcessClient(layerRcRef(memoryOpener(() => SEED).open)),
+          ),
+          Layer.mock(LibraryScope, {
+            current: Effect.succeed(
+              scopeState([
+                { selector: { type: "personal" }, libraryID: 1, name: null },
+              ]).current,
+            ),
+            changes: Stream.never,
+          }),
+          {
+            component: Layer.succeed(
+              SearchComponent,
+              SearchComponent.of({
+                missing: SubscriptionRef.get(missing),
+                changes: SubscriptionRef.changes(missing),
+              }),
+            ),
+          },
+        ),
+        stack,
+      );
+      await runtime.context();
+      const lookup = bindItemLookup(
+        effectBridge(runtime),
+        runtime.runSync(ItemLookup),
+      );
+      const changed = Promise.withResolvers<void>();
+      using session = lookup.openSession({
+        onStateChange: () => changed.resolve(),
+      });
+      expect(await session.search("Alpha")).toEqual([]);
+      expect(searchGuidance(session.state())?.text).toBe(
+        m.item_search_component_missing(),
+      );
+
+      Effect.runSync(SubscriptionRef.set(missing, null));
+      await changed.promise;
+
+      expect(searchGuidance(session.state())).toBeNull();
+      expect(keysOf(await session.search("Alpha"))).toEqual(["ALPHA222"]);
+    }),
+);
+
+it.effect(
+  "tells a session each change of the state of search while it shows no rows, and once it shows rows each change of the state's kind, such as the end of a background update",
+  () =>
+    Effect.promise(async () => {
+      const states = testEvent<SearchState>();
+      const answer: { hits: SearchHit[] } = { hits: [] };
+      const lookup = bindItemLookup(
+        { runSync: Effect.runSync, runPromiseExit: Effect.runPromiseExit },
+        ItemLookup.of({
+          search: () => Effect.succeed([]),
+          openSession: Effect.succeed({
+            search: () => Effect.sync(() => answer.hits),
+          }),
+          state: Effect.succeed({ _tag: "Building", done: 3, total: 7 }),
+          stateChanges: Stream.concat(
+            Stream.succeed<SearchState>({
+              _tag: "Building",
+              done: 3,
+              total: 7,
+            }),
+            states.stream,
+          ),
+          open: () => Effect.void,
+        }),
+      );
+      const changed: string[] = [];
+      using session = lookup.openSession({
+        onStateChange: () => changed.push("changed"),
+      });
+      await states.whenSubscribers((count) => count === 1);
+
+      states.emit({ _tag: "Building", done: 5, total: 7 });
+      expect(changed).toEqual([]);
+
+      expect(await session.search("Alpha")).toEqual([]);
+      states.emit({ _tag: "Building", done: 6, total: 7 });
+      expect(changed).toEqual(["changed"]);
+
+      answer.hits = [{ item: { indexedKey: "ALPHA222" } } as SearchHit];
+      expect(await session.search("Alpha")).toHaveLength(1);
+      states.emit({ _tag: "Building", done: 7, total: 7 });
+      expect(changed).toEqual(["changed"]);
+      states.emit({ _tag: "Ready", updating: true });
+      states.emit({ _tag: "Ready", updating: false });
+      expect(changed).toEqual(["changed", "changed", "changed"]);
+    }),
 );

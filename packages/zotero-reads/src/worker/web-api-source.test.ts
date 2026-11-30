@@ -42,7 +42,7 @@ import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api/scenario";
 import { Connection } from "./connection.ts";
 import type { QueryJobRunner } from "./handlers.ts";
 import { makeInProcessClient } from "./in-process.ts";
-import { layerUnpinnedConnectionItemSource } from "./item-source.ts";
+import { layerFullTextItemSearch } from "./item-search.ts";
 import { wasmReplicaDriver } from "./replica-driver-wasm.ts";
 import type { ReplicaDriver, ReplicaHandle } from "./replica-driver.ts";
 import { layerAbsentFileSystem } from "./serve-web-api.ts";
@@ -55,6 +55,7 @@ import {
   keyOwner,
   loadMemoryEngine,
   memoryWebApiSource,
+  mobileWebApiSource,
   seededApi,
   webApiConfig,
 } from "#__fixtures__/web-api.ts";
@@ -653,7 +654,7 @@ describe("the Web API source", () => {
         let probe: Effect.Effect<void> = Effect.void;
         const context = yield* Layer.build(
           Layer.merge(
-            memoryWebApiSource(api, {
+            mobileWebApiSource(api, {
               holdBack: HOLD_BACK,
               slicing: { pageSize: 1, sliceMillis: 0 },
               betweenSlices: Effect.suspend(() => probe),
@@ -665,7 +666,9 @@ describe("the Web API source", () => {
         const sync = Context.get(context, WebLibrarySync);
         const reads = yield* makeInProcessClient({
           snapshotRevision,
-          itemSource: layerUnpinnedConnectionItemSource,
+          itemSearch: layerFullTextItemSearch({
+            slipTerms: 8,
+          }),
         }).pipe(Effect.provideContext(context));
         yield* connection.refresh;
         const title = Effect.map(
@@ -2154,7 +2157,7 @@ describe("the Web API source", () => {
   ) =>
     makeInProcessClient({
       snapshotRevision,
-      itemSource: layerUnpinnedConnectionItemSource,
+      itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
       ...(queryJobs && { queryJobs }),
     }).pipe(
       Effect.provideContext(context),
@@ -2369,7 +2372,7 @@ describe("the Web API source", () => {
         const api = seeded();
         const context = yield* Layer.build(
           Layer.merge(
-            memoryWebApiSource(api, { holdBack: HOLD_BACK }),
+            mobileWebApiSource(api, { holdBack: HOLD_BACK }),
             layerAbsentFileSystem,
           ),
         );
@@ -2377,7 +2380,9 @@ describe("the Web API source", () => {
         const sync = Context.get(context, WebLibrarySync);
         const reads = yield* makeInProcessClient({
           snapshotRevision,
-          itemSource: layerUnpinnedConnectionItemSource,
+          itemSearch: layerFullTextItemSearch({
+            slipTerms: 8,
+          }),
         }).pipe(Effect.provideContext(context));
         yield* connection.refresh;
         expect(yield* reads.SourceIdentity({})).toEqual({
@@ -2759,8 +2764,10 @@ describe("the readers' caches over the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const reads = yield* inProcessClient(memoryWebApiSource(api), {
-          itemSource: layerUnpinnedConnectionItemSource,
+        const reads = yield* inProcessClient(mobileWebApiSource(api), {
+          itemSearch: layerFullTextItemSearch({
+            slipTerms: 8,
+          }),
         });
         const search = (query: string) =>
           Effect.map(
@@ -2798,8 +2805,10 @@ describe("the readers' caches over the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const reads = yield* inProcessClient(memoryWebApiSource(api), {
-          itemSource: layerUnpinnedConnectionItemSource,
+        const reads = yield* inProcessClient(mobileWebApiSource(api), {
+          itemSearch: layerFullTextItemSearch({
+            slipTerms: 8,
+          }),
         });
         yield* reads.SearchItems({
           libraryIDs: [1],

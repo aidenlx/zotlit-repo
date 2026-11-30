@@ -4,27 +4,37 @@ import { describe, expect } from "vitest";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { PACK_COMPAT } from "@zotlit/resource-pack/format.ts";
+import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
+import { writePack } from "@zotlit/resource-pack/writer.ts";
 
-import { packBinary, packDevice, packFile } from "./__fixtures__.ts";
+import {
+  acceptedPins,
+  PACK_ENTRY_VERSION,
+  packBinary,
+  packDevice,
+  packFile,
+} from "./__fixtures__.ts";
 import type { PackBinary, PackBinaryApi } from "./pack-binary.ts";
 
-const BINARY = new Uint8Array(new TextEncoder().encode("jieba wasm bytes"));
+const BINARY = new Uint8Array(new TextEncoder().encode("test binary bytes"));
+const OTHER = new Uint8Array([1, 2, 3]);
+const PINS = await acceptedPins({ "test-binary": BINARY });
 
 interface Started extends Disposable {
   readonly bytes: Uint8Array;
 }
 
-const SEGMENTER: PackBinary<Started> = {
-  id: "chinese-segmenter",
-  label: "Chinese segmenter",
-  logCategory: ["managed-binary", "chinese-segmenter"],
+const TEST_BINARY: PackBinary<Started> = {
+  id: "test-binary",
+  label: "Test binary",
+  logCategory: ["managed-binary", "test-binary"],
   createEngine: (bytes) =>
     Promise.resolve({ bytes, [Symbol.dispose]: () => undefined }),
 };
 
 const NO_START: PackBinary<Started> = {
-  ...SEGMENTER,
+  ...TEST_BINARY,
   createEngine: () => Promise.reject(new Error("Not a wasm module")),
 };
 
@@ -35,9 +45,9 @@ const pack = (
 
 const read = Effect.fnUntraced(function* (
   file: Uint8Array | null,
-  binary: PackBinary<Started> = SEGMENTER,
+  binary: PackBinary<Started> = TEST_BINARY,
 ) {
-  const service = yield* packBinary(binary, packDevice(file, "1.2.0"));
+  const service = yield* packBinary(binary, packDevice(file, "1.2.0", PINS));
   const status = yield* service.check;
   const engine = yield* service.getEngine.pipe(
     Effect.map((started) => started && [...started.bytes]),
@@ -64,7 +74,7 @@ const nextStatus = (
 describe("a Managed Binary of the Resource Pack", () => {
   it.effect("is ready from an installed pack and starts from its bytes", () =>
     Effect.gen(function* () {
-      const file = yield* pack({ "chinese-segmenter": BINARY });
+      const file = yield* pack({ "test-binary": BINARY });
 
       expect(yield* read(file)).toEqual({
         status: { kind: "ready", version: "1.2.0" },
@@ -77,7 +87,7 @@ describe("a Managed Binary of the Resource Pack", () => {
     Effect.gen(function* () {
       expect(yield* read(null)).toEqual({
         status: { kind: "pack-absent" },
-        engine: "The Resource Pack gave no Chinese segmenter: pack-absent",
+        engine: "The Resource Pack gave no Test binary: pack-absent",
       });
     }),
   );
@@ -86,14 +96,11 @@ describe("a Managed Binary of the Resource Pack", () => {
     "reports a pack below its compatibility integer as pack-outdated",
     () =>
       Effect.gen(function* () {
-        const file = yield* pack(
-          { "chinese-segmenter": BINARY },
-          PACK_COMPAT - 1,
-        );
+        const file = yield* pack({ "test-binary": BINARY }, PACK_COMPAT - 1);
 
         expect(yield* read(file)).toEqual({
           status: { kind: "pack-outdated" },
-          engine: "The Resource Pack gave no Chinese segmenter: pack-outdated",
+          engine: "The Resource Pack gave no Test binary: pack-outdated",
         });
       }),
   );
@@ -110,30 +117,55 @@ describe("a Managed Binary of the Resource Pack", () => {
     "reports a pack above its compatibility integer as plugin-outdated",
     () =>
       Effect.gen(function* () {
-        const file = yield* pack(
-          { "chinese-segmenter": BINARY },
-          PACK_COMPAT + 1,
-        );
+        const file = yield* pack({ "test-binary": BINARY }, PACK_COMPAT + 1);
 
         expect(yield* read(file)).toEqual({
           status: { kind: "plugin-outdated" },
-          engine:
-            "The Resource Pack gave no Chinese segmenter: plugin-outdated",
+          engine: "The Resource Pack gave no Test binary: plugin-outdated",
         });
       }),
   );
 
   it.effect("reports a pack with a changed entry byte as pack-damaged", () =>
     Effect.gen(function* () {
-      const file = yield* pack({ "chinese-segmenter": BINARY });
+      const file = yield* pack({ "test-binary": BINARY });
       const at = file.length - 8;
       file[at] = file[at] === 0x41 ? 0x42 : 0x41;
 
       expect(yield* read(file)).toEqual({
         status: { kind: "pack-damaged" },
-        engine: "The Resource Pack gave no Chinese segmenter: pack-damaged",
+        engine: "The Resource Pack gave no Test binary: pack-damaged",
       });
     }),
+  );
+
+  it.effect.each([
+    ["the accepted version", PACK_ENTRY_VERSION, "pack-damaged"],
+    ["an older version", "0.9.0", "pack-outdated"],
+    ["a newer version", "1.10.0", "plugin-outdated"],
+    ["no version", undefined, "pack-outdated"],
+  ] as const)(
+    "refuses an entry without the accepted hash that states %s as %s",
+    ([, upstreamVersion, kind]) =>
+      Effect.gen(function* () {
+        const file = yield* Effect.promise(async () =>
+          writePack({
+            entries: [
+              {
+                name: "test-binary",
+                bytes: OTHER,
+                sha256: await sha256Hex(OTHER),
+                upstreamVersion,
+              },
+            ],
+          }),
+        );
+
+        expect(yield* read(file)).toEqual({
+          status: { kind },
+          engine: `The Resource Pack gave no Test binary: ${kind}`,
+        });
+      }),
   );
 
   it.effect("reports a file that is no pack as pack-damaged", () =>
@@ -146,8 +178,11 @@ describe("a Managed Binary of the Resource Pack", () => {
 
   it.effect("reports a verified binary that does not start as failed", () =>
     Effect.gen(function* () {
-      const file = yield* pack({ "chinese-segmenter": BINARY });
-      const service = yield* packBinary(NO_START, packDevice(file));
+      const file = yield* pack({ "test-binary": BINARY });
+      const service = yield* packBinary(
+        NO_START,
+        packDevice(file, "1.0.0", PINS),
+      );
 
       const error = yield* Effect.flip(service.getEngine);
       expect(error.message).toBe("Not a wasm module");
@@ -172,24 +207,28 @@ describe("a Managed Binary of the Resource Pack", () => {
     "fails a borrow with the status of the refusal for %s",
     ([, file, status]) =>
       Effect.gen(function* () {
-        const service = yield* packBinary(SEGMENTER, packDevice(file));
+        const service = yield* packBinary(
+          TEST_BINARY,
+          packDevice(file, "1.0.0", PINS),
+        );
 
         expect((yield* Effect.flip(service.getEngine)).status).toEqual(status);
       }).pipe(Effect.scoped),
   );
 
   it.effect(
-    "keeps a failed start as the status of the same bytes in a later status read, until the pack gives other bytes",
+    "keeps a failed start as the status of the accepted bytes in a later status read, until the pack gives no accepted bytes",
     () =>
       Effect.gen(function* () {
-        const device = packDevice(yield* pack({ "chinese-segmenter": BINARY }));
+        const device = packDevice(
+          yield* pack({ "test-binary": BINARY }),
+          "1.0.0",
+          PINS,
+        );
         const service = yield* packBinary(
           {
-            ...SEGMENTER,
-            createEngine: (bytes) =>
-              bytes.length === BINARY.length
-                ? Promise.reject(new Error("Not a wasm module"))
-                : SEGMENTER.createEngine(bytes),
+            ...TEST_BINARY,
+            createEngine: () => Promise.reject(new Error("Not a wasm module")),
           },
           device,
         );
@@ -199,14 +238,10 @@ describe("a Managed Binary of the Resource Pack", () => {
         expect(yield* service.check).toEqual(failed);
         expect(yield* service.current).toEqual(failed);
 
-        device.install(
-          yield* pack({ "chinese-segmenter": new Uint8Array([1, 2, 3]) }),
-          "1.3.0",
-        );
-        expect(yield* service.check).toEqual({
-          kind: "ready",
-          version: "1.3.0",
-        });
+        device.install(yield* pack({ "test-binary": BINARY }), "1.3.0");
+        expect(yield* service.check).toEqual(failed);
+        device.install(yield* pack({ "test-binary": OTHER }), "1.3.0");
+        expect(yield* service.check).toEqual({ kind: "pack-damaged" });
       }).pipe(Effect.scoped),
   );
 
@@ -214,9 +249,13 @@ describe("a Managed Binary of the Resource Pack", () => {
     "joins status reads that run at the same time into one read of the pack",
     () =>
       Effect.gen(function* () {
-        const device = packDevice(yield* pack({ "chinese-segmenter": BINARY }));
+        const device = packDevice(
+          yield* pack({ "test-binary": BINARY }),
+          "1.0.0",
+          PINS,
+        );
         let reads = 0;
-        const service = yield* packBinary(SEGMENTER, {
+        const service = yield* packBinary(TEST_BINARY, {
           ...device,
           open: (url) => {
             const range = device.open(url);
@@ -248,9 +287,9 @@ describe("a Managed Binary of the Resource Pack", () => {
     "states where the binary stands with no read of the pack file",
     () =>
       Effect.gen(function* () {
-        const device = packDevice(null);
+        const device = packDevice(null, "1.0.0", PINS);
         let reads = 0;
-        const service = yield* packBinary(SEGMENTER, {
+        const service = yield* packBinary(TEST_BINARY, {
           ...device,
           open: (url) => {
             reads += 1;
@@ -262,7 +301,7 @@ describe("a Managed Binary of the Resource Pack", () => {
         expect(yield* Stream.runHead(service.changes)).toMatchObject({
           value: { kind: "pack-absent" },
         });
-        device.install(yield* pack({ "chinese-segmenter": BINARY }), "1.3.0");
+        device.install(yield* pack({ "test-binary": BINARY }), "1.3.0");
         expect(yield* service.current).toBeNull();
         expect(reads).toBe(0);
 
@@ -280,14 +319,16 @@ describe("a Managed Binary of the Resource Pack", () => {
   it.effect("keeps the refusal of the last read until the next read", () =>
     Effect.gen(function* () {
       const device = packDevice(
-        yield* pack({ "chinese-segmenter": BINARY }, PACK_COMPAT - 1),
+        yield* pack({ "test-binary": BINARY }, PACK_COMPAT - 1),
+        "1.0.0",
+        PINS,
       );
-      const service = yield* packBinary(SEGMENTER, device);
+      const service = yield* packBinary(TEST_BINARY, device);
 
       expect(yield* service.current).toBeNull();
       yield* Effect.flip(service.getEngine);
       expect(yield* service.current).toEqual({ kind: "pack-outdated" });
-      device.install(yield* pack({ "chinese-segmenter": BINARY }));
+      device.install(yield* pack({ "test-binary": BINARY }));
       expect(yield* service.current).toEqual({ kind: "pack-outdated" });
       yield* service.check;
       expect(yield* service.current).toEqual({
@@ -299,11 +340,11 @@ describe("a Managed Binary of the Resource Pack", () => {
 
   it.effect("follows a pack that Obsidian installs during the session", () =>
     Effect.gen(function* () {
-      const device = packDevice(null);
-      const service = yield* packBinary(SEGMENTER, device);
+      const device = packDevice(null, "1.0.0", PINS);
+      const service = yield* packBinary(TEST_BINARY, device);
       expect(yield* service.current).toEqual({ kind: "pack-absent" });
 
-      device.install(yield* pack({ "chinese-segmenter": BINARY }), "1.3.0");
+      device.install(yield* pack({ "test-binary": BINARY }), "1.3.0");
       device.announce();
 
       expect(yield* nextStatus(service, "ready")).toEqual({
@@ -315,8 +356,12 @@ describe("a Managed Binary of the Resource Pack", () => {
 
   it.effect("follows a pack that Obsidian removes during the session", () =>
     Effect.gen(function* () {
-      const device = packDevice(yield* pack({ "chinese-segmenter": BINARY }));
-      const service = yield* packBinary(SEGMENTER, device);
+      const device = packDevice(
+        yield* pack({ "test-binary": BINARY }),
+        "1.0.0",
+        PINS,
+      );
+      const service = yield* packBinary(TEST_BINARY, device);
       yield* service.check;
 
       device.install(null);
@@ -332,12 +377,14 @@ describe("a Managed Binary of the Resource Pack", () => {
     "states the status of a pack that Obsidian replaces before any read",
     () =>
       Effect.gen(function* () {
-        const device = packDevice(yield* pack({ "chinese-segmenter": BINARY }));
-        const service = yield* packBinary(SEGMENTER, device);
-
-        device.install(
-          yield* pack({ "chinese-segmenter": BINARY }, PACK_COMPAT + 1),
+        const device = packDevice(
+          yield* pack({ "test-binary": BINARY }),
+          "1.0.0",
+          PINS,
         );
+        const service = yield* packBinary(TEST_BINARY, device);
+
+        device.install(yield* pack({ "test-binary": BINARY }, PACK_COMPAT + 1));
         device.announce();
 
         expect(yield* nextStatus(service, "plugin-outdated")).toEqual({
@@ -347,27 +394,24 @@ describe("a Managed Binary of the Resource Pack", () => {
   );
 
   it.effect(
-    "starts the next borrow from the bytes of the pack that replaced the one its engine started from",
+    "starts the next borrow from the pack that replaced the one its engine started from",
     () =>
       Effect.gen(function* () {
-        const device = packDevice(yield* pack({ "chinese-segmenter": BINARY }));
-        const service = yield* packBinary(SEGMENTER, device);
-        const first = yield* Effect.scoped(
-          Effect.map(
-            service.getEngine,
-            (engine) => engine && [...engine.bytes],
-          ),
+        const device = packDevice(
+          yield* pack({ "test-binary": BINARY }),
+          "1.0.0",
+          PINS,
         );
-        const newer = new Uint8Array([1, 2, 3]);
+        const service = yield* packBinary(TEST_BINARY, device);
+        const first = yield* Effect.scoped(service.getEngine);
 
-        device.install(yield* pack({ "chinese-segmenter": newer }), "1.3.0");
+        device.install(yield* pack({ "test-binary": BINARY }), "1.3.0");
         device.announce();
         yield* nextStatus(service, "ready", "1.3.0");
 
-        expect(first).toEqual([...BINARY]);
-        expect([...((yield* service.getEngine)?.bytes ?? [])]).toEqual([
-          1, 2, 3,
-        ]);
+        const next = yield* service.getEngine;
+        expect(next).not.toBe(first);
+        expect([...(next?.bytes ?? [])]).toEqual([...BINARY]);
       }).pipe(Effect.scoped),
   );
 
@@ -379,10 +423,14 @@ describe("a Managed Binary of the Resource Pack", () => {
           Effect.sync(() => captureLogRecords()),
           (captured) => Effect.sync(captured.release),
         );
-        const device = packDevice(yield* pack({ "chinese-segmenter": BINARY }));
+        const device = packDevice(
+          yield* pack({ "test-binary": BINARY }),
+          "1.0.0",
+          PINS,
+        );
         const service = yield* packBinary(
           {
-            ...SEGMENTER,
+            ...TEST_BINARY,
             createEngine: (bytes) =>
               Promise.resolve({
                 bytes,
@@ -395,16 +443,13 @@ describe("a Managed Binary of the Resource Pack", () => {
         );
         yield* Effect.scoped(service.getEngine);
 
-        device.install(
-          yield* pack({ "chinese-segmenter": new Uint8Array([1, 2, 3]) }),
-          "1.3.0",
-        );
+        device.install(yield* pack({ "test-binary": BINARY }), "1.3.0");
         device.announce();
         yield* nextStatus(service, "ready", "1.3.0");
 
         expect([
           ...((yield* Effect.scoped(service.getEngine))?.bytes ?? []),
-        ]).toEqual([1, 2, 3]);
+        ]).toEqual([...BINARY]);
         expect(
           logs.records
             .filter(({ level }) => level === "error")
@@ -427,21 +472,17 @@ describe("a Managed Binary of the Resource Pack", () => {
         Effect.sync(() => captureLogRecords()),
         (captured) => Effect.sync(captured.release),
       );
-      const device = packDevice(null);
-      const service = yield* packBinary(SEGMENTER, device);
+      const device = packDevice(null, "1.0.0", PINS);
+      const service = yield* packBinary(TEST_BINARY, device);
 
       yield* service.check;
-      device.install(
-        yield* pack({ "chinese-segmenter": BINARY }, PACK_COMPAT - 1),
-      );
+      device.install(yield* pack({ "test-binary": BINARY }, PACK_COMPAT - 1));
       yield* service.check;
-      device.install(
-        yield* pack({ "chinese-segmenter": BINARY }, PACK_COMPAT + 1),
-      );
+      device.install(yield* pack({ "test-binary": BINARY }, PACK_COMPAT + 1));
       yield* service.check;
       device.install(new TextEncoder().encode("module.exports = {};\n"));
       yield* service.check;
-      device.install(yield* pack({ "chinese-segmenter": BINARY }));
+      device.install(yield* pack({ "test-binary": BINARY }));
       yield* service.check;
 
       expect(
@@ -462,7 +503,7 @@ describe("a Managed Binary of the Resource Pack", () => {
         ).map(([level, reason]) => ({
           level,
           rawMessage: "The Resource Pack gave no binary",
-          binary: "chinese-segmenter",
+          binary: "test-binary",
           reason,
         })),
       );
