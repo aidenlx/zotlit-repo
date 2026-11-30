@@ -191,7 +191,7 @@
       "name": "notice",
       "type": "registry:component",
       "title": "Notice",
-      "description": "Use for an inline status message in a pane or form; variant plain, callout or outline, tone info, warning or error with the role that matches it, size sm or xs.",
+      "description": "Use for an inline status message in a pane or form; variant plain, callout, muted or outline, tone info, warning or error with the role that matches it, size sm or xs.",
       "files": [
         {
           "path": "src/components/notice.tsx",

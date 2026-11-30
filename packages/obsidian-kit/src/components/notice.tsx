@@ -11,6 +11,7 @@ export const notice = cva("", {
     variant: {
       plain: "",
       callout: "zt:border-s-2 zt:bg-(--background-secondary) zt:px-3 zt:py-2",
+      muted: "zt:bg-muted zt:px-3 zt:py-2",
       outline:
         "zt:rounded-(--radius-m) zt:border-(length:--border-width) zt:px-(--size-4-3) zt:py-(--size-4-2)",
     },

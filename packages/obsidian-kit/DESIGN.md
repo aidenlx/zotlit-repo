@@ -113,8 +113,8 @@ record. Each animation runs under `motion-safe:`.
 - `Toggle`, `Slider` and `SearchInput` wrap Obsidian's controls. A
   bare native `input`, `textarea` or checkbox takes Obsidian's own style.
 - `TagsInput` in `packages/ui` is headless: the feature that uses it draws it.
-- `Notice`: `plain` for a line, `callout` for a banner, `outline` for a box
-  with its icon. `GhostButton` and `Disclosure`: `toolbar`, `link`, `heading`,
+- `Notice`: `plain` for a line, `callout` for a banner, `muted` for a status
+  strip above a list, `outline` for a box with its icon. `GhostButton` and `Disclosure`: `toolbar`, `link`, `heading`,
   `icon` for an expander. `PaneMessage`: `default` fills a pane, `compact` sits in one.
   `Chooser.Trigger`: `toolbar`, `toolbar-current` for a toolbar button that
   names the current choice, `filter` for a filter bar.

@@ -347,11 +347,7 @@ function citedByStatuses(
 
 function StatusStrip({ statuses }: { statuses: readonly CitedByStatus[] }) {
   return (
-    <Notice
-      variant="callout"
-      tone="warning"
-      className="zt:sticky zt:top-0 zt:z-1"
-    >
+    <Notice variant="muted" className="zt:sticky zt:top-0 zt:z-1">
       <div className="zt:flex zt:flex-col zt:gap-1">
         {statuses.map(({ key, message, warning }) => (
           <div className={cn(warning && "zt:text-(--text-warning)")} key={key}>
