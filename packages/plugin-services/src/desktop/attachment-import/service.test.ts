@@ -15,6 +15,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
@@ -113,7 +114,7 @@ describe("AttachmentImport", () => {
           source: batch.decide(image, "annotation-cache"),
           vaultName: "ANNOT.png",
         })(),
-      ).toBe(`[ANNOT.png](file://${image})`);
+      ).toBe(`[ANNOT.png](${pathToFileURL(image).href})`);
       expect(yield* batch.flush).toEqual(NOTHING);
       expect(yield* imported).toEqual({});
     }),
@@ -132,7 +133,7 @@ describe("AttachmentImport", () => {
             source: batch.decide(outside, "linked-absolute"),
             vaultName: "elsewhere.pdf",
           })(),
-        ).toBe(`[elsewhere.pdf](file://${outside})`);
+        ).toBe(`[elsewhere.pdf](${pathToFileURL(outside).href})`);
         expect(yield* batch.flush).toEqual({ ...NOTHING, blocked: 1 });
         expect(yield* imported).toEqual({});
       }),

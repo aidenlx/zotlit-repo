@@ -127,7 +127,7 @@ describe("readConnectionStatus", () => {
       const deps = yield* setup([ONE_LIBRARY], join(homedir(), "Zotero"));
 
       expect(yield* deps.read).toMatchObject({
-        path: "~/Zotero",
+        path: join("~", "Zotero"),
       });
     }),
   );

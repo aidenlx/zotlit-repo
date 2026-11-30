@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Attachment } from "@zotlit/db";
@@ -40,6 +41,7 @@ function makeAttachment(overrides: Partial<Attachment>): Attachment {
 }
 
 const ctx = { dataDir: "/data", baseAttachmentPath: "/base" };
+const PAPER = pathToFileURL("/data/storage/ATCH2345/paper.pdf").href;
 
 describe("attachmentFileLink", () => {
   it("builds a file link labelled with the basename by default", () => {
@@ -48,7 +50,7 @@ describe("attachmentFileLink", () => {
         makeAttachment({ path: "storage:paper.pdf", linkMode: 0 }),
         ctx,
       )(),
-    ).toBe("[paper.pdf](file:///data/storage/ATCH2345/paper.pdf)");
+    ).toBe(`[paper.pdf](${PAPER})`);
   });
 
   it("anchors an annotation link to its page and to the annotation itself", () => {
@@ -58,9 +60,7 @@ describe("attachmentFileLink", () => {
         ctx,
         { page: 3, annotation: "ANNX2345" },
       )(),
-    ).toBe(
-      "[paper.pdf](file:///data/storage/ATCH2345/paper.pdf#page=3&zt-annotation=ANNX2345)",
-    );
+    ).toBe(`[paper.pdf](${PAPER}#page=3&zt-annotation=ANNX2345)`);
   });
 
   it("overrides the display text and subpath when given", () => {
@@ -69,15 +69,9 @@ describe("attachmentFileLink", () => {
       ctx,
       { page: 3 },
     );
-    expect(link()).toBe(
-      "[paper.pdf](file:///data/storage/ATCH2345/paper.pdf#page=3)",
-    );
-    expect(link("The PDF")).toBe(
-      "[The PDF](file:///data/storage/ATCH2345/paper.pdf#page=3)",
-    );
-    expect(link("The PDF", "#section")).toBe(
-      "[The PDF](file:///data/storage/ATCH2345/paper.pdf#section)",
-    );
+    expect(link()).toBe(`[paper.pdf](${PAPER}#page=3)`);
+    expect(link("The PDF")).toBe(`[The PDF](${PAPER}#page=3)`);
+    expect(link("The PDF", "#section")).toBe(`[The PDF](${PAPER}#section)`);
   });
 
   it("returns null for an unresolvable attachment", () => {

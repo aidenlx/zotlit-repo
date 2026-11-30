@@ -1,7 +1,8 @@
 import { compile } from "@tailwindcss/node";
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, resolve } from "node:path";
+import * as nodePath from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseSync } from "vite";
 
 import { literalOf, walkScopes } from "#scope-walk";
@@ -13,6 +14,14 @@ const IMPORTS = new Set([
   "ImportExpression",
 ]);
 
+export function workspacePath(
+  root: string,
+  file: string,
+  host: Pick<typeof nodePath, "relative" | "sep"> = nodePath,
+): string {
+  return host.relative(root, file).split(host.sep).join("/");
+}
+
 const workspaceOf = (file: string) => file.split("/").slice(0, 2).join("/");
 
 export async function unimportedStylesheets(
@@ -23,7 +32,7 @@ export async function unimportedStylesheets(
   const imported = new Set<string>();
   const realRoot = realpathSync(root);
   const add = (path: string) =>
-    imported.add(relative(realRoot, realpathSync(path)));
+    imported.add(workspacePath(realRoot, realpathSync(path)));
   const importSpecifier = (file: string, specifier: string) => {
     const [path = ""] = specifier.split("?");
     if (!path.endsWith(".css")) return;

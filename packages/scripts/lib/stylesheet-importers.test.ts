@@ -1,9 +1,12 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { unimportedStylesheets } from "./stylesheet-importers.ts";
+import {
+  unimportedStylesheets,
+  workspacePath,
+} from "./stylesheet-importers.ts";
 
 const root = await mkdtemp(join(tmpdir(), "zt-stylesheet-importers-"));
 afterAll(() => rm(root, { recursive: true, force: true }));
@@ -38,5 +41,13 @@ describe("unimportedStylesheets", () => {
         files.filter((file) => file.endsWith(".css")),
       ),
     ).toEqual(["packages/b/src/style.css", "packages/d/src/style.css"]);
+  });
+});
+
+describe("workspacePath", () => {
+  it("names a stylesheet that Windows resolves with backslashes by its POSIX path", () => {
+    expect(
+      workspacePath("C:\\repo", "C:\\repo\\packages\\a\\src\\style.css", win32),
+    ).toBe("packages/a/src/style.css");
   });
 });

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { join, posix } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { getWorkspaceRoot } from "./package-roots.ts";
@@ -121,9 +121,9 @@ function consumerSurface(): Set<string> {
   const surface = new Set<string>();
   const pending: string[] = [];
   const add = (path: string): void => {
-    const file = relative(join(root, SCRIPTS), resolve(root, SCRIPTS, path));
-    for (const each of trackedUnder(join(SCRIPTS, file))) {
-      const inner = relative(SCRIPTS, each);
+    const file = posix.normalize(path);
+    for (const each of trackedUnder(posix.join(SCRIPTS, file))) {
+      const inner = posix.relative(SCRIPTS, each);
       if (!surface.has(inner)) {
         surface.add(inner);
         pending.push(inner);
@@ -153,7 +153,7 @@ function consumerSurface(): Set<string> {
     for (const [, path] of text.matchAll(PATH_REFERENCE)) add(path!);
     for (const [, specifier] of text.matchAll(IMPORT)) {
       const target = specifier!.startsWith(".")
-        ? join(dirname(file), specifier!)
+        ? posix.join(posix.dirname(file), specifier!)
         : specifier!.startsWith("#")
           ? alias(specifier!)
           : specifier!.startsWith("@zotlit/scripts/")

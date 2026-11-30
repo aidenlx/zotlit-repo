@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, Exit, Fiber, FileSystem, Scope } from "effect";
+import { join } from "node:path";
 import type {
   App,
   Command,
@@ -37,7 +38,9 @@ import { defaults } from "#obsidian/settings/schema.ts";
 const STYLE = "http://www.zotero.org/styles/test-style";
 const styles = FileSystem.makeNoop({
   readDirectory: (path) =>
-    Effect.succeed(path === "/zotero/styles" ? ["test-style.csl"] : []),
+    Effect.succeed(
+      path === join("/zotero", "styles") ? ["test-style.csl"] : [],
+    ),
   readFileString: () =>
     Effect.succeed(
       `<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text"><info><id>${STYLE}</id><title>Test style</title></info><citation><layout><text variable="title"/></layout></citation></style>`,

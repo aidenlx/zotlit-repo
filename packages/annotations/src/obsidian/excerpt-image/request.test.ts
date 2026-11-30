@@ -4,7 +4,7 @@ import type {
 } from "#obsidian/annotation-repository/service.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit } from "effect";
-import { join } from "node:path";
+import { posix } from "node:path";
 import { describe, expect, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
@@ -596,8 +596,13 @@ describe("Excerpt request for an Indexed Key", () => {
           sourceScope: dataDir,
           attachmentKey: "PDF2LIVE",
           libraryID: 1,
-          pdfPath: join(dataDir, "storage", "PDF2LIVE", "exact.pdf"),
-          zoteroPngPath: join(dataDir, "cache", "library", "ANN2IMAG.png"),
+          pdfPath: posix.join(dataDir, "storage", "PDF2LIVE", "exact.pdf"),
+          zoteroPngPath: posix.join(
+            dataDir,
+            "cache",
+            "library",
+            "ANN2IMAG.png",
+          ),
         });
       }),
   );

@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createContext, runInContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
@@ -28,7 +28,7 @@ const PLUGINS = [
 ];
 const HOST = "host-id";
 const DEV = "dev-id";
-const DEV_PATH = "/work/tests/fixture-vault-work";
+const DEV_PATH = resolve("/work/tests/fixture-vault-work");
 const RETRY = "node packages/scripts/scripts/obsidian-vault.ts open";
 
 interface VaultSpec {

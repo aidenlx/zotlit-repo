@@ -59,7 +59,8 @@ describe("sourceIdFromUris", () => {
 });
 
 describe("acceptedSourceIds", () => {
-  const toFileUri = (path: string) => pathToFileURL(path).href;
+  const toFileUri = (path: string) =>
+    pathToFileURL(path, { windows: false }).href;
   const profile =
     "/Users/me/Library/Application Support/Zotero/Profiles/abcd.default";
   const composed = "/Users/me/Caf\u00e9/Zotero";

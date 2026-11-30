@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Schema } from "effect";
+import { join, resolve } from "node:path";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
@@ -8,7 +9,7 @@ import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import {
-  DATA_DIR,
+  DATA_DIR as RESOLVER_DATA_DIR,
   openResolver,
 } from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__.ts";
 import type { ResolverHarnessOptions } from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__.ts";
@@ -21,7 +22,8 @@ import { layerTargetOpener, TargetOpener } from "#desktop/attachment-open/open-t
 import type { NativeOpener, ReaderOutcome } from "#desktop/attachment-open/open-target.ts";
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
 
-export const VAULT = "/fixture/vault";
+export const VAULT = resolve("/fixture/vault");
+export const DATA_DIR = resolve(RESOLVER_DATA_DIR);
 
 class FixtureReaderFailed extends Schema.TaggedError<
   FixtureReaderFailed,
@@ -29,9 +31,9 @@ class FixtureReaderFailed extends Schema.TaggedError<
 >()("FixtureReaderFailed", { path: Schema.String }) {}
 
 export const FILES = {
-  rougier: `${VAULT}/attachments/rougier-2014.pdf`,
-  stored: `${DATA_DIR}/storage/PDFSTR22/sakimas song.pdf`,
-  grouped: `${DATA_DIR}/storage/RGRGRUP9/shared.pdf`,
+  rougier: join(VAULT, "attachments", "rougier-2014.pdf"),
+  stored: join(DATA_DIR, "storage", "PDFSTR22", "sakimas song.pdf"),
+  grouped: join(DATA_DIR, "storage", "RGRGRUP9", "shared.pdf"),
 } as const;
 
 export const OPENER_ROWS = `
@@ -85,7 +87,7 @@ export async function openOpener(
     [];
   const handed: string[] = [];
   const harness = await openResolver(
-    { rows: OPENER_ROWS, ...options },
+    { rows: OPENER_ROWS, dataDir: DATA_DIR, ...options },
     context,
   );
   stack.defer(() => harness.close());

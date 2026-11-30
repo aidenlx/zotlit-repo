@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -20,7 +21,7 @@ describe("paneFromTarget", () => {
   );
 });
 
-const PDF_LINK = `file://${FILES.rougier}#page=7`;
+const PDF_LINK = `${pathToFileURL(FILES.rougier).href}#page=7`;
 const DURABLE =
   "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2";
 

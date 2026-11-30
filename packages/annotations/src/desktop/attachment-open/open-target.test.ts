@@ -1,12 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
+import { join, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { OpenTarget } from "./open-target.ts";
 
-import { FILES, openerFixture } from "#__fixtures__/attachment-open.ts";
+import {
+  DATA_DIR,
+  FILES,
+  openerFixture,
+  VAULT,
+} from "#__fixtures__/attachment-open.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 
 const ANNOTATION: OpenTarget = {
@@ -36,7 +43,7 @@ describe("open", () => {
             attachment: {
               indexedKey: "PDFSTR22",
               label: "sakimas song.pdf",
-              openPath: `file:${FILES.stored}`,
+              openPath: `file:${FILES.stored.replaceAll(sep, "/")}`,
               absolutePath: FILES.stored,
             },
             pane: "tab",
@@ -341,8 +348,7 @@ describe("open", () => {
   );
 });
 
-const STORED_LINK =
-  "file:///fixture/zotero-data/storage/PDFSTR22/sakimas%20song.pdf";
+const STORED_LINK = pathToFileURL(FILES.stored).href;
 const DURABLE =
   "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2";
 
@@ -362,11 +368,12 @@ describe("follow", () => {
     ["a string that is no URL", "not a url"],
     [
       "a file Zotero does not know",
-      "file:///fixture/vault/attachments/other.pdf",
+      pathToFileURL(join(VAULT, "attachments", "other.pdf")).href,
     ],
     [
       "a file Obsidian cannot host",
-      "file:///fixture/zotero-data/storage/EPUBSTR2/sakimas-song.epub",
+      pathToFileURL(join(DATA_DIR, "storage", "EPUBSTR2", "sakimas-song.epub"))
+        .href,
     ],
     ["a link that names no Annotation", "zotero://open/library/items/RGRPDF24"],
     [
@@ -423,7 +430,7 @@ describe("follow", () => {
             attachment: {
               indexedKey: "PDFSTR22",
               label: "sakimas song.pdf",
-              openPath: `file:${FILES.stored}`,
+              openPath: `file:${FILES.stored.replaceAll(sep, "/")}`,
               absolutePath: FILES.stored,
               subpath: "#page=7",
             },
@@ -439,7 +446,7 @@ describe("follow", () => {
       Effect.gen(function* () {
         const { opener, opened } = yield* openerFixture();
 
-        yield* followed(opener, `file://${FILES.rougier}`, false);
+        yield* followed(opener, pathToFileURL(FILES.rougier).href, false);
 
         expect(opened[0]?.attachment).toMatchObject({
           indexedKey: "RGRPDF24",

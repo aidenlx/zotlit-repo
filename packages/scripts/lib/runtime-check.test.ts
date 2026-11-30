@@ -6,10 +6,31 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { checkRoot, checkZone } from "./runtime-check.ts";
+import type { ZoneReport } from "./runtime-check.ts";
+import * as runtimeCheck from "./runtime-check.ts";
+
+const slashed = (text: string) => text.replaceAll(sep, "/");
+
+const posixReport = async (report: Promise<ZoneReport>) => {
+  const { violations, ...rest } = await report;
+  return {
+    ...rest,
+    violations: violations.map(({ file, rule, chain }) => ({
+      file: slashed(file),
+      rule: slashed(rule),
+      chain: chain.map(slashed),
+    })),
+  };
+};
+
+const checkZone = (...args: Parameters<typeof runtimeCheck.checkZone>) =>
+  posixReport(runtimeCheck.checkZone(...args));
+
+const checkRoot = (...args: Parameters<typeof runtimeCheck.checkRoot>) =>
+  posixReport(runtimeCheck.checkRoot(...args));
 
 interface Pkg {
   readonly layer?: string;

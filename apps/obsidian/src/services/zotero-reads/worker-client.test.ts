@@ -12,6 +12,7 @@ import {
 } from "effect";
 import { RpcGroup, RpcServer, RpcWorker } from "effect/rpc";
 import { TestClock } from "effect/testing";
+import { join } from "node:path";
 import { expect, vi } from "vitest";
 
 import { testObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
@@ -46,6 +47,8 @@ import { launchWorker } from "@zotlit/zotero-reads/worker/worker-launch.ts";
 import { workerClient } from "./worker-client.ts";
 
 import { settingsOf } from "#obsidian/settings/__fixtures__.ts";
+
+const dbPath = (dataDir: string) => join(dataDir, "zotero.sqlite");
 
 vi.mock("virtual:zotero-reads-worker", () => ({ default: "" }));
 
@@ -232,14 +235,14 @@ it.effect("starts the worker with the loaded profile data directory", () =>
     (yield* Queue.take(worker.spawned)).launch();
     yield* Fiber.join(opening);
     expect(yield* Queue.take(worker.initial)).toMatchObject({
-      databasePath: "/research-data/zotero.sqlite",
+      databasePath: dbPath("/research-data"),
       deferOpen: true,
     });
     worker.host.layoutReady();
     yield* Queue.take(worker.refreshed);
     yield* worker.settings.update({ "zotero.auto-refresh": false });
     expect((yield* Queue.take(worker.configured)).databasePath).toBe(
-      "/research-data/zotero.sqlite",
+      dbPath("/research-data"),
     );
   }),
 );
@@ -265,7 +268,7 @@ it.effect(
       spawned.launch();
       yield* Fiber.join(opening);
       expect((yield* Queue.take(worker.configured)).databasePath).toBe(
-        "/changed-during-connect/zotero.sqlite",
+        dbPath("/changed-during-connect"),
       );
     }),
 );
@@ -305,11 +308,11 @@ it.effect(
         startImmediately: true,
       });
       yield* Stream.runDrain(reads.NoteRefs({ itemIDs: [] }));
-      expect(worker.events).toEqual(["configure /library-b/zotero.sqlite"]);
+      expect(worker.events).toEqual([`configure ${dbPath("/library-b")}`]);
       yield* Deferred.succeed(held, undefined);
       yield* Fiber.join(asked);
       expect(worker.events).toEqual([
-        "configure /library-b/zotero.sqlite",
+        `configure ${dbPath("/library-b")}`,
         "query",
       ]);
     }),
@@ -353,11 +356,11 @@ it.effect(
         },
       );
       yield* Stream.runDrain(reads.NoteRefs({ itemIDs: [] }));
-      expect(worker.events).toEqual(["configure /library-b/zotero.sqlite"]);
+      expect(worker.events).toEqual([`configure ${dbPath("/library-b")}`]);
       yield* Deferred.succeed(held, undefined);
       yield* Fiber.join(asked);
       expect(worker.events).toEqual([
-        "configure /library-b/zotero.sqlite",
+        `configure ${dbPath("/library-b")}`,
         "answer",
       ]);
     }),
@@ -389,11 +392,11 @@ it.effect(
         startImmediately: true,
       });
       yield* Stream.runDrain(reads.NoteRefs({ itemIDs: [] }));
-      expect(worker.events).toEqual(["configure /library-b/zotero.sqlite"]);
+      expect(worker.events).toEqual([`configure ${dbPath("/library-b")}`]);
       yield* Deferred.succeed(held, undefined);
       yield* Fiber.join(asked);
       expect(worker.events).toEqual([
-        "configure /library-b/zotero.sqlite",
+        `configure ${dbPath("/library-b")}`,
         "identity",
       ]);
     }),

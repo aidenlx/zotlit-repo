@@ -25,6 +25,19 @@ describe("parseLinuxTestArgs", () => {
     });
   });
 
+  it("sends the package folder of a Windows shell to the Linux guest with forward slashes", () => {
+    expect(
+      parseLinuxTestArgs([
+        ".\\packages\\pdf-reader\\",
+        "src/core/find/find.test.ts",
+      ]),
+    ).toEqual({
+      kind: "run",
+      pkg: "packages/pdf-reader",
+      files: ["src/core/find/find.test.ts"],
+    });
+  });
+
   it("gives help for --help and -h", () => {
     expect(parseLinuxTestArgs(["--help"])).toEqual({ kind: "help" });
     expect(parseLinuxTestArgs(["packages/scripts", "-h"])).toEqual({
@@ -44,6 +57,12 @@ describe("parseLinuxTestArgs", () => {
       kind: "usage",
     });
     expect(parseLinuxTestArgs(["/abs/pkg", "a.test.ts"])).toMatchObject({
+      kind: "usage",
+    });
+    expect(parseLinuxTestArgs(["..\\other", "a.test.ts"])).toMatchObject({
+      kind: "usage",
+    });
+    expect(parseLinuxTestArgs(["C:\\pkg", "a.test.ts"])).toMatchObject({
       kind: "usage",
     });
   });

@@ -5,6 +5,7 @@ import type { ResolvedLiteratureNoteProfileBindings } from "#obsidian/profile/bi
 import type { TemplateOperations } from "#obsidian/template/service.ts";
 import { it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
+import { pathToFileURL } from "node:url";
 import type { TFile } from "obsidian";
 import { stringifyYaml } from "obsidian";
 import TurndownService from "turndown";
@@ -808,10 +809,10 @@ describe("NoteImporter", () => {
 
         const content = create.mock.calls[0]![1];
         expect(content).toContain(
-          "![MGNE2345-one.png](file:///elsewhere/one.png)",
+          `![MGNE2345-one.png](${pathToFileURL("/elsewhere/one.png").href})`,
         );
         expect(content).toContain(
-          "![MGTW2345-two.png](file:///elsewhere/two.png)",
+          `![MGTW2345-two.png](${pathToFileURL("/elsewhere/two.png").href})`,
         );
         expect(content).not.toContain("[[");
       }),

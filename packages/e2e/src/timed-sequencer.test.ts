@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { TestSpecification, Vitest } from "vitest/node";
 
@@ -36,7 +37,9 @@ describe("the timed sequencer", () => {
     expect(first).toContain("src/citation-index.e2e.ts");
     expect(second).toContain("src/library-view-long-list.e2e.ts");
     expect(
-      TIMINGS_BASELINE.endsWith("packages/e2e/timings-baseline.json"),
+      TIMINGS_BASELINE.endsWith(
+        join("packages", "e2e", "timings-baseline.json"),
+      ),
     ).toBe(true);
     expect(planShards([], 2)).toEqual([[], []]);
   });

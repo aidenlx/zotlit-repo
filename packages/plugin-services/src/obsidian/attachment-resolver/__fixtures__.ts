@@ -42,6 +42,7 @@ export interface ResolverHarnessOptions {
   seeds?: (string | null)[];
   rows?: string;
   prime?: boolean;
+  dataDir?: string;
   vaultDir?: string;
   withoutVaultDisk?: boolean;
 }
@@ -102,7 +103,9 @@ export async function openResolver(
   }));
   const baseAttachmentPath = options.baseAttachmentPath ?? null;
   const paths = Effect.runSync(
-    SubscriptionRef.make(prefSnapshot(DATA_DIR, baseAttachmentPath)),
+    SubscriptionRef.make(
+      prefSnapshot(options.dataDir ?? DATA_DIR, baseAttachmentPath),
+    ),
   );
 
   const runtime = buildRuntime(

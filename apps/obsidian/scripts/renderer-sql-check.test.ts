@@ -39,13 +39,13 @@ describe("rendererSqlCheck", () => {
 
   it("fails a renderer that reads an Item Seed through the Item Query package, with the import chain", async () => {
     await expect(bundle("item-seed-reader.ts")).rejects.toThrow(
-      /main\.js bundles drizzle-orm[^]*__fixtures__\/renderer-sql\/item-seed-reader\.ts\n {2}-> \.\.\/\.\.\/packages\/item-query\/src\/index\.ts\n[^]*drizzle-orm\//,
+      /main\.js bundles drizzle-orm[^]*__fixtures__[\\/]renderer-sql[\\/]item-seed-reader\.ts\n {2}-> \.\.[\\/]\.\.[\\/]packages[\\/]item-query[\\/]src[\\/]index\.ts\n[^]*drizzle-orm[\\/]/,
     );
   });
 
   it("fails a renderer that reaches an Item Query reader, with the import chain", async () => {
     await expect(bundle("library-reader.ts")).rejects.toThrow(
-      /main\.js bundles drizzle-orm[^]*__fixtures__\/renderer-sql\/library-reader\.ts\n {2}-> \.\.\/\.\.\/packages\/db\/src\/item-query\/index\.ts\n[^]*drizzle-orm\//,
+      /main\.js bundles drizzle-orm[^]*__fixtures__[\\/]renderer-sql[\\/]library-reader\.ts\n {2}-> \.\.[\\/]\.\.[\\/]packages[\\/]db[\\/]src[\\/]item-query[\\/]index\.ts\n[^]*drizzle-orm[\\/]/,
     );
   });
 });

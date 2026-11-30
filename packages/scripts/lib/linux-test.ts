@@ -1,4 +1,4 @@
-import { isAbsolute, normalize } from "node:path";
+import { posix, win32 } from "node:path";
 
 import { EXIT_ADMISSION_BLOCKED } from "@zotlit/config/memory-gate";
 
@@ -43,9 +43,9 @@ export function parseLinuxTestArgs(argv: readonly string[]): LinuxTestArgs {
       kind: "usage",
       message: "Pass a package folder and at least one test file.",
     };
-  const normalized = normalize(first);
+  const normalized = posix.normalize(first.replaceAll("\\", "/"));
   const pkg = normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
-  if (isAbsolute(pkg) || pkg === ".." || pkg.startsWith("../"))
+  if (win32.isAbsolute(first) || pkg === ".." || pkg.startsWith("../"))
     return {
       kind: "usage",
       message: `The package folder ${first} is outside the workspace; pass it relative to the workspace root.`,

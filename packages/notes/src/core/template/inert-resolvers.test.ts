@@ -133,7 +133,7 @@ function makeResolverDeps(
       if (!absPath) return () => null;
       const defaultAlias = basename(absPath) || "attachment";
       const defaultSubpath = anchor?.page == null ? "" : `#page=${anchor.page}`;
-      const href = pathToFileURL(absPath).href;
+      const href = pathToFileURL(absPath, { windows: false }).href;
       return (alias = defaultAlias, subpath = defaultSubpath) =>
         `[${alias}](${href}${subpath})`;
     },
@@ -145,7 +145,7 @@ function makeResolverDeps(
     commentToMarkdown: (html) => (html === "<b>hi</b>" ? "**hi**" : html),
     authorsShort: () => "Host author summary",
     fileUrlLink: (absPath, defaultAlias) => {
-      const href = pathToFileURL(absPath).href;
+      const href = pathToFileURL(absPath, { windows: false }).href;
       return (alias = defaultAlias, subpath = "") =>
         `[${alias}](${href}${subpath})`;
     },
