@@ -3,6 +3,7 @@ import { Context, Effect, Fiber, Layer, Redacted, Stream } from "effect";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { searchIndexSettled } from "@zotlit/zotero-reads/__fixtures__/search-index.ts";
+import { openWasmClient } from "@zotlit/db/client/wasm";
 import { REPLICA_FILE } from "@zotlit/zotero-reads/contract/web-worker.ts";
 import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 import {
@@ -26,7 +27,17 @@ export interface PassJob {
   readonly update: number;
   readonly wasm: Uint8Array<ArrayBuffer>;
   readonly queries: readonly PassQuery[];
+  readonly recordKeys?: readonly string[];
+  readonly keep?: boolean;
+  readonly restart?: boolean;
 }
+
+export type PassRecords = readonly (readonly [
+  key: string,
+  creators: string,
+  year: string,
+  date: string,
+])[];
 
 export type PassAnswers = readonly {
   readonly q: string;
@@ -44,6 +55,9 @@ export interface PassResult {
     readonly wasmMiB: Record<string, number>;
     readonly revisedHits: number | null;
     readonly firstBuildDone: number | null;
+    readonly firstBuildTotal: number | null;
+    readonly syncBuildDone: number | null;
+    readonly syncBuildTotal: number | null;
     readonly p50: number;
     readonly p95: number;
     readonly max: number;
@@ -52,6 +66,8 @@ export interface PassResult {
     readonly userAgent: string;
   };
   readonly answers: PassAnswers;
+  readonly finalAnswers: PassAnswers;
+  readonly records: PassRecords;
 }
 
 export interface PassProbe {
@@ -100,11 +116,13 @@ export async function runPass(
       yield* mark(`${name}:end`);
       return value;
     });
+  const loadStarted = performance.now();
   const engine = await loadSqliteWasm(
     job.storage === "memory"
       ? { wasm: job.wasm, storage: "memory" }
       : { wasm: job.wasm, storage: "opfs-sahpool", directory: job.poolDirectory },
   );
+  ms.engineLoad = Math.round(performance.now() - loadStarted);
   wasm.loaded = wasmMiB();
   const kept: SqliteWasm = {
     ...engine,
@@ -136,14 +154,89 @@ export async function runPass(
   const byClass: Record<string, number[]> = {};
   let revisedHits: number | null = null;
   let firstBuildDone: number | null = null;
-  const counted = (state: { readonly _tag: string; readonly done?: number }) =>
+  let firstBuildTotal: number | null = null;
+  const counted = (state: {
+    readonly _tag: string;
+    readonly done?: number;
+    readonly total?: number;
+  }) =>
     Effect.sync(() => {
-      if (state._tag === "Building")
-        firstBuildDone = Math.max(firstBuildDone ?? 0, state.done ?? 0);
+      if (state._tag !== "Building") return;
+      firstBuildDone = Math.max(firstBuildDone ?? 0, state.done ?? 0);
+      firstBuildTotal = Math.max(firstBuildTotal ?? 0, state.total ?? 0);
     });
+  let syncBuildDone: number | null = null;
+  let syncBuildTotal: number | null = null;
+  const countedInSync = (state: {
+    readonly _tag: string;
+    readonly done?: number;
+    readonly total?: number;
+  }) =>
+    Effect.sync(() => {
+      if (state._tag !== "Building") return;
+      syncBuildDone = Math.max(syncBuildDone ?? 0, state.done ?? 0);
+      syncBuildTotal = Math.max(syncBuildTotal ?? 0, state.total ?? 0);
+    });
+  const asked = (
+    search: ItemSearch["Service"],
+    into: { q: string; hits: (readonly [string, unknown])[] }[],
+  ) =>
+    Effect.forEach(job.queries, ({ q }) =>
+      Effect.map(
+        search.search({ libraryIDs: [1], query: q, limit: 50 }),
+        (hits) => {
+          into.push({
+            q,
+            hits: hits.map((hit) => [hit.item.key, hit.matches] as const),
+          });
+        },
+      ),
+    );
+  const finalAnswers: { q: string; hits: (readonly [string, unknown])[] }[] =
+    [];
+  let records: PassRecords = [];
+  const readRecords = () => {
+    const keys = job.recordKeys ?? [];
+    if (keys.length === 0) return;
+    const client = openWasmClient(kept, { file: REPLICA_FILE });
+    try {
+      records = client.db
+        .all<{ key: string; creators: string; year: string; date: string }>(
+          `select d.key, s.creators, s.year, coalesce((select v.value from itemData as t join fieldsCombined as f on f.fieldID = t.fieldID join itemDataValues as v on v.valueID = t.valueID where t.itemID = d.itemID and f.fieldName = 'date'), '') as date from itemIndexItems as d join itemIndex as s on s.rowid = d.itemID where d.key in (select value from json_each('${JSON.stringify(keys)}')) order by d.key`,
+        )
+        .map((row) => [row.key, row.creators, row.year, row.date] as const);
+    } finally {
+      client.close();
+    }
+  };
   let failure: string | null = null;
-  await Effect.runPromise(
+  const restartRun = Effect.scoped(
     Effect.gen(function* () {
+      const context = yield* phase(
+        "restartAnswer",
+        Effect.tap(Layer.build(indexed), (built) =>
+          Effect.gen(function* () {
+            const search = Context.get(built, ItemSearch);
+            const progress = yield* Stream.runForEach(
+              search.changes ?? Stream.empty,
+              ({ state }) => counted(state),
+            ).pipe(Effect.forkChild({ startImmediately: true }));
+            yield* Effect.flatMap(search.status, (state) => counted(state));
+            yield* searchIndexSettled(search);
+            yield* Fiber.interrupt(progress);
+            return yield* search.search({
+              libraryIDs: [1],
+              query: job.queries[0]?.q ?? "",
+              limit: 50,
+            });
+          }),
+        ),
+      );
+      yield* asked(Context.get(context, ItemSearch), finalAnswers);
+    }),
+  );
+  await Effect.runPromise(
+    (job.restart ? restartRun : Effect.gen(function* () {
       yield* phase(
         "syncWithoutIndex",
         Effect.scoped(
@@ -211,27 +304,38 @@ export async function runPass(
           revisedHits = revised.length;
         }),
       );
+      yield* Effect.sync(readRecords);
       if (job.update === 0) return;
       yield* Effect.sync(() => engine.remove(REPLICA_FILE));
-      yield* phase(
-        "syncWithIndex",
-        Effect.scoped(
-          Effect.flatMap(Layer.build(indexed), (context) =>
-            Effect.andThen(
-              Effect.andThen(
-                Context.get(context, Connection).refresh,
-                searchIndexSettled(Context.get(context, ItemSearch)),
-              ),
-              Context.get(context, ItemSearch).search({
-                libraryIDs: [1],
-                query: "revised",
-                limit: 1,
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const context = yield* phase(
+            "syncWithIndex",
+            Effect.tap(Layer.build(indexed), (built) =>
+              Effect.gen(function* () {
+                const search = Context.get(built, ItemSearch);
+                const progress = yield* Stream.runForEach(
+                  search.changes ?? Stream.empty,
+                  ({ state }) => countedInSync(state),
+                ).pipe(Effect.forkChild({ startImmediately: true }));
+                yield* Effect.flatMap(search.status, (state) =>
+                  countedInSync(state),
+                );
+                yield* Context.get(built, Connection).refresh;
+                yield* searchIndexSettled(search);
+                yield* Fiber.interrupt(progress);
+                return yield* search.search({
+                  libraryIDs: [1],
+                  query: "revised",
+                  limit: 1,
+                });
               }),
             ),
-          ),
-        ),
+          );
+          yield* asked(Context.get(context, ItemSearch), finalAnswers);
+        }),
       );
-    }).pipe(
+    })).pipe(
       Effect.catchCause((cause) =>
         Effect.sync(() => {
           failure = String(cause);
@@ -239,9 +343,10 @@ export async function runPass(
       ),
     ),
   );
-  engine.remove(REPLICA_FILE);
   engine.close();
-  if (job.storage === "opfs-sahpool") await removePool(job.poolDirectory);
+  if (!job.keep) {
+    if (job.storage === "opfs-sahpool") await removePool(job.poolDirectory);
+  }
   return {
     summary: {
       storage: engine.storage,
@@ -253,6 +358,9 @@ export async function runPass(
       wasmMiB: wasm,
       revisedHits,
       firstBuildDone,
+      firstBuildTotal,
+      syncBuildDone,
+      syncBuildTotal,
       p50: rounded(percentile(times, 0.5), 2),
       p95: rounded(percentile(times, 0.95), 2),
       max: rounded(Math.max(0, ...times), 1),
@@ -266,5 +374,7 @@ export async function runPass(
       userAgent: globalThis.navigator?.userAgent ?? "node",
     },
     answers,
+    finalAnswers,
+    records,
   };
 }

@@ -189,7 +189,16 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
    above the search budget. Paste the `report.md` that it names into the
    record PR of the release. `PHONE_MODE=webkit` runs the same pass in WebKit on
    the Mac, with no phone; `PHONE_MODE=clean` removes the OPFS pools of
-   earlier passes from the phone.
+   earlier passes from the phone. Set `PHONE_VAULT` to the name of the test
+   vault: a relaunch stops when the phone opens another vault.
+   `PHONE_MODE=plugin` runs the steps that need ZotLit itself in that vault.
+   It builds ZotLit and ZotLit Resource Pack with `build:dev`, installs them
+   and keeps the earlier files aside, syncs the served library, reads the
+   "Search index" row, runs "Remove the data of this vault", syncs again, and
+   puts the earlier files, device records and key back. It writes
+   `plugin-report.md`. `PHONE_PLUGIN_SYNC` is the longest time in seconds
+   that each sync can take (900). `PHONE_MODE=restore` puts the earlier files
+   back after a plugin run that stopped before its end.
 2. Run `pnpm release`. The interactive script bumps the versions, syncs the
    root `manifest.json` and `versions.json` for a stable plugin release,
    refreshes the lockfile, commits on a local release branch, and lands that

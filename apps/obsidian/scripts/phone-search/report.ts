@@ -1,5 +1,8 @@
 import type { AnswerComparison } from "../__fixtures__/search-pass/host.ts";
-import type { PassResult } from "../__fixtures__/search-pass/pass.ts";
+import type {
+  PassRecords,
+  PassResult,
+} from "../__fixtures__/search-pass/pass.ts";
 
 export interface FootprintSample {
   readonly at: number;
@@ -136,9 +139,124 @@ export function problemsOf(
   ];
 }
 
+export interface RecordRule {
+  readonly key: string;
+  readonly rule: string;
+  readonly creators?: string;
+  readonly holds?: readonly string[];
+  readonly datedYear?: boolean;
+}
+
+export function recordProblems(
+  { device, mac }: { readonly device: PassRecords; readonly mac: PassRecords },
+  rules: readonly RecordRule[],
+  yearOf: (date: string) => string,
+): string[] {
+  const stored = new Map(
+    device.map(([key, creators, year, date]) => [
+      key,
+      { creators, year, date },
+    ]),
+  );
+  const reference = new Map(
+    mac.map(([key, creators, year, date]) => [key, { creators, year, date }]),
+  );
+  return rules.flatMap(({ key, rule, creators, holds, datedYear }) => {
+    const record = stored.get(key);
+    if (!record)
+      return [`the phone stored no search record for the ${rule} item ${key}`];
+    const expected = reference.get(key);
+    return [
+      ...(expected?.creators === record.creators &&
+      expected.year === record.year
+        ? []
+        : [`the ${rule} record of ${key} differs from the Mac`]),
+      ...(creators !== undefined && record.creators !== creators
+        ? [
+            `the ${rule} record of ${key} stores the creators "${record.creators}", not "${creators}"`,
+          ]
+        : []),
+      ...(holds ?? []).flatMap((name) =>
+        record.creators.includes(name)
+          ? []
+          : [`the ${rule} record of ${key} lost the creator "${name}"`],
+      ),
+      ...(datedYear && record.year !== yearOf(record.date)
+        ? [
+            `the ${rule} record of ${key} stores the year "${record.year}" for the date "${record.date}", not "${yearOf(record.date)}"`,
+          ]
+        : []),
+    ];
+  });
+}
+
+export function progressProblems(
+  device: PassResult["summary"],
+  mac: PassResult["summary"],
+): string[] {
+  const { firstBuildDone: done, firstBuildTotal: total } = device;
+  const { syncBuildDone: syncDone, syncBuildTotal: syncTotal } = device;
+  return [
+    ...(syncTotal === null || syncTotal === 0
+      ? ["the first sync with the search index showed no total of items"]
+      : []),
+    ...(syncTotal !== null && syncDone !== null && syncDone > syncTotal
+      ? [`the first sync showed ${syncDone} done of ${syncTotal}`]
+      : []),
+    ...(syncTotal !== mac.syncBuildTotal
+      ? [
+          `the first sync showed a total of ${syncTotal} items, the Mac ${mac.syncBuildTotal}`,
+        ]
+      : []),
+    ...(total === null || total === 0
+      ? ["the first build of the search index showed no total of items"]
+      : []),
+    ...(total !== null && done !== null && done > total
+      ? [`the first build showed ${done} done of ${total}`]
+      : []),
+    ...(total !== mac.firstBuildTotal
+      ? [
+          `the first build showed a total of ${total} items, the Mac ${mac.firstBuildTotal}`,
+        ]
+      : []),
+  ];
+}
+
+export function restartProblems(
+  restart: PassResult | null,
+  comparison: AnswerComparison | null,
+  budgetMiB: number,
+): string[] {
+  if (!restart || !comparison)
+    return ["the phone returned no result after the restart"];
+  const heap = Math.max(0, ...Object.values(restart.summary.heapPeakMiB));
+  return [
+    ...(restart.summary.failure
+      ? [`the search after the restart failed: ${restart.summary.failure}`]
+      : []),
+    ...(restart.summary.firstBuildDone !== null
+      ? [
+          "the restart built the search index again instead of using the stored index",
+        ]
+      : []),
+    ...(heap > budgetMiB
+      ? [
+          `the SQLite heap after the restart peaked at ${heap} MiB, above the budget of ${budgetMiB} MiB`,
+        ]
+      : []),
+    ...(comparison.missing + comparison.extra + comparison.differ > 0
+      ? [
+          `after the restart ${comparison.differ} queries differ from the Mac, ${comparison.missing} have no answer and ${comparison.extra} are extra`,
+        ]
+      : []),
+  ];
+}
+
 export interface PhoneReport {
   readonly size: number;
   readonly device: PassResult["summary"] | null;
+  readonly restart?: PassResult["summary"] | null;
+  readonly restartFootprint?: ReturnType<typeof footprintOf>;
   readonly mac: PassResult["summary"];
   readonly comparison: AnswerComparison | null;
   readonly footprint: ReturnType<typeof footprintOf>;
@@ -165,8 +283,10 @@ export function markdownOf(reports: readonly PhoneReport[]): string {
       "WebContent peak MiB",
       "SQLite heap peak MiB",
       ...phases.map((phase) => `${phase} ms (MiB)`),
+      "Done of total: first build / first sync",
+      "Restart: engine + first answer ms (MiB)",
     ]),
-    row(Array.from({ length: 7 + phases.length }, () => "---")),
+    row(Array.from({ length: 9 + phases.length }, () => "---")),
     ...reports.map((report) =>
       row([
         report.size,
@@ -187,6 +307,12 @@ export function markdownOf(reports: readonly PhoneReport[]): string {
             ? "-"
             : `${report.device.ms[phase]} (${report.footprint.byPhase[phase] ?? "-"})`,
         ),
+        report.device
+          ? `${report.device.firstBuildDone ?? "-"} of ${report.device.firstBuildTotal ?? "-"} / ${report.device.syncBuildDone ?? "-"} of ${report.device.syncBuildTotal ?? "-"}`
+          : "-",
+        report.restart?.ms.restartAnswer === undefined
+          ? "-"
+          : `${report.restart.ms.engineLoad} + ${report.restart.ms.restartAnswer} (${report.restartFootprint?.peakMiB ?? "-"})`,
       ]),
     ),
     "",

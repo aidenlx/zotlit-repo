@@ -5,6 +5,9 @@ import {
   monitorSampled,
   parseSysmon,
   problemsOf,
+  progressProblems,
+  recordProblems,
+  restartProblems,
 } from "./report.ts";
 
 const MiB = 1024 * 1024;
@@ -218,5 +221,148 @@ describe("the verdict of a phone pass", () => {
 
   it("passes a pass whose answers equal the Mac's within the budget", () => {
     expect(problemsOf(result(null), same, 8)).toEqual([]);
+  });
+});
+
+describe("the stored search records of a phone pass", () => {
+  const yearOf = (date: string) => (date.startsWith("0987") ? "987" : "");
+  const mac = [
+    ["NAME0001", "Li Wei", "2020", "2020-00-00 2020"],
+    ["LONG0001", "Ada One; Bo Two; Cy Three", "2021", "2021-00-00 2021"],
+    ["DATE0001", "Ola Datewright", "987", "0987-00-00 987"],
+  ] as const;
+  const rules = [
+    { key: "NAME0001", rule: "name-order", creators: "Li Wei" },
+    { key: "LONG0001", rule: "long-authors", holds: ["Ada One", "Cy Three"] },
+    { key: "DATE0001", rule: "odd-date", datedYear: true },
+  ];
+
+  it("passes records that equal the Mac's and keep each rule", () => {
+    expect(recordProblems({ device: mac, mac }, rules, yearOf)).toEqual([]);
+  });
+
+  it("fails a missing record, a record that differs from the Mac, a wrong name order, a lost creator or a year that the date does not give", () => {
+    expect(
+      recordProblems(
+        {
+          device: [
+            ["NAME0001", "Wei Li", "2020", "2020-00-00 2020"],
+            ["LONG0001", "Ada One; Bo Two", "2021", "2021-00-00 2021"],
+          ],
+          mac,
+        },
+        rules,
+        yearOf,
+      ),
+    ).toEqual([
+      "the name-order record of NAME0001 differs from the Mac",
+      'the name-order record of NAME0001 stores the creators "Wei Li", not "Li Wei"',
+      "the long-authors record of LONG0001 differs from the Mac",
+      'the long-authors record of LONG0001 lost the creator "Cy Three"',
+      "the phone stored no search record for the odd-date item DATE0001",
+    ]);
+    expect(
+      recordProblems(
+        {
+          device: [["DATE0001", "Ola Datewright", "", "0987-00-00 987"]],
+          mac: [["DATE0001", "Ola Datewright", "", "0987-00-00 987"]],
+        },
+        [rules[2]!],
+        yearOf,
+      ),
+    ).toEqual([
+      'the odd-date record of DATE0001 stores the year "" for the date "0987-00-00 987", not "987"',
+    ]);
+  });
+});
+
+describe("the progress line of a phone pass", () => {
+  const summary = (
+    done: number | null,
+    total: number | null,
+    sync: readonly [number | null, number | null] = [900, 900],
+  ) =>
+    ({
+      firstBuildDone: done,
+      firstBuildTotal: total,
+      syncBuildDone: sync[0],
+      syncBuildTotal: sync[1],
+    }) as unknown as Parameters<typeof progressProblems>[0];
+
+  it("passes a count of done items of the total that the Mac showed", () => {
+    expect(progressProblems(summary(900, 900), summary(900, 900))).toEqual([]);
+  });
+
+  it("fails no total, more done than the total, or a total other than the Mac's", () => {
+    expect(progressProblems(summary(10, null), summary(900, 900))).toEqual([
+      "the first build of the search index showed no total of items",
+      "the first build showed a total of null items, the Mac 900",
+    ]);
+    expect(progressProblems(summary(950, 920), summary(900, 900))).toEqual([
+      "the first build showed 950 done of 920",
+      "the first build showed a total of 920 items, the Mac 900",
+    ]);
+  });
+
+  it("fails a first sync that showed no total, more done than the total, or a total other than the Mac's", () => {
+    expect(
+      progressProblems(summary(900, 900, [null, null]), summary(900, 900)),
+    ).toEqual([
+      "the first sync with the search index showed no total of items",
+      "the first sync showed a total of null items, the Mac 900",
+    ]);
+    expect(
+      progressProblems(summary(900, 900, [960, 930]), summary(900, 900)),
+    ).toEqual([
+      "the first sync showed 960 done of 930",
+      "the first sync showed a total of 930 items, the Mac 900",
+    ]);
+  });
+});
+
+describe("the search after a restart in a phone pass", () => {
+  const restart = (
+    summary: {
+      failure?: string | null;
+      firstBuildDone?: number | null;
+      heap?: number;
+    } = {},
+  ) =>
+    ({
+      summary: {
+        failure: summary.failure ?? null,
+        firstBuildDone: summary.firstBuildDone ?? null,
+        heapPeakMiB: { restartAnswer: summary.heap ?? 4.2 },
+      },
+    }) as unknown as Parameters<typeof restartProblems>[0];
+  const same = {
+    queries: 3,
+    missing: 0,
+    extra: 0,
+    empty: false,
+    differ: 0,
+    examples: [],
+  };
+
+  it("passes a search on the stored index with the Mac's answers", () => {
+    expect(restartProblems(restart(), same, 8)).toEqual([]);
+  });
+
+  it("fails no result, a failure, a new build, a heap above the budget or answers that differ", () => {
+    expect(restartProblems(null, null, 8)).toEqual([
+      "the phone returned no result after the restart",
+    ]);
+    expect(
+      restartProblems(
+        restart({ failure: "closed", firstBuildDone: 40, heap: 9.5 }),
+        { ...same, differ: 2, missing: 1 },
+        8,
+      ),
+    ).toEqual([
+      "the search after the restart failed: closed",
+      "the restart built the search index again instead of using the stored index",
+      "the SQLite heap after the restart peaked at 9.5 MiB, above the budget of 8 MiB",
+      "after the restart 2 queries differ from the Mac, 1 have no answer and 0 are extra",
+    ]);
   });
 });
