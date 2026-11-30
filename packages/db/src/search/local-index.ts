@@ -1,6 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { DatabaseLayout } from "#layout/index.ts";
-import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
 import { instantToSql } from "@zotlit/zotero-compat";
@@ -12,7 +11,7 @@ import {
 } from "./index-tables.ts";
 import type { RowChange, RowMark } from "./local-fingerprints.ts";
 import { readRowMark, rowChange } from "./local-fingerprints.ts";
-import type { ChangeMark, MarkMove } from "./local-marks.ts";
+import type { ChangeMark, MarkMove, MovedItems } from "./local-marks.ts";
 import { compareChangeMarks, readChangeMark } from "./local-marks.ts";
 import { inScope } from "./local-scope.ts";
 import {
@@ -79,10 +78,10 @@ const parentOfChild = sql`coalesce((select parentItemID from itemNotes where ite
   (select a.parentItemID from itemAnnotations as n join itemAttachments as a on a.itemID = n.parentItemID
     where n.itemID = i.itemID))`;
 
-const movedItems = (moved: SQL) =>
+const movedItems = ({ source, filter }: MovedItems) =>
   sql`select itemID from (select case t.column1 when 0 then i.itemID else ${parentOfChild} end as itemID
-    from items as i cross join (values (0), (1)) as t
-    where ${moved} and case t.column1 when 0 then ${inScopeOrIndexed} else ${isChild} end)
+    from ${source} cross join (values (0), (1)) as t
+    where ${filter} and case t.column1 when 0 then ${inScopeOrIndexed} else ${isChild} end)
     where itemID is not null`;
 
 function storedSource(db: ZoteroDatabase): Map<string, string> {
@@ -128,7 +127,7 @@ function rebuild(
   mark: string,
 ): LocalSearchFollow {
   db.transaction((tx) => {
-    createSearchIndex(tx, source.tokenizerVersion, { followItems: false });
+    createSearchIndex(tx, source.tokenizerVersion);
     tx.run(sql`drop table if exists itemIndexSource`);
     tx.run(
       sql`create table itemIndexSource (key text primary key, value text not null) without rowid`,

@@ -1,98 +1,84 @@
-import type { ZoteroDatabase } from "#client/database.ts";
-import { sql } from "drizzle-orm";
-
 export const SYNC_TABLES = [
   "replicaSyncAccount",
   "replicaSyncLibraries",
-  "replicaSyncObjects",
-  "replicaSyncDeletions",
   "replicaSyncSettings",
   "replicaSyncMeta",
   "replicaSyncReadTimes",
+  "replicaPending",
+  "replicaSkipped",
+  "replicaInbox",
+] as const;
+
+export const BUILD_TABLES = [
+  "replicaBuildSearch",
+  "replicaBuildMembers",
 ] as const;
 
 export const SYNC_DDL: readonly string[] = [
-  `create index if not exists replicaCollectionOrder on collectionItems (collectionID, orderIndex)`,
-  `create table if not exists replicaSyncAccount (
+  `create table replicaSyncAccount (
     account integer primary key check (account = 1),
     userID integer not null,
     username text not null)`,
-  `create table if not exists replicaSyncLibraries (
+  `create table replicaSyncLibraries (
     libraryType text not null check (libraryType in ('user', 'group')),
     remoteID integer not null,
-    state text not null check (state in ('idle', 'downloading', 'complete', 'remove')),
+    state text not null check (state in ('idle', 'downloading', 'complete')),
     sinceVersion integer not null default 0,
     targetVersion integer,
     notesAccess integer,
     targetNotesAccess integer,
-    targetRebuild integer,
-    groupJSON text,
     lastSync integer,
     primary key (libraryType, remoteID)) without rowid`,
-  `create table if not exists replicaSyncObjects (
-    libraryType text not null,
-    remoteID integer not null,
-    objectType text not null check (objectType in ('collection', 'item')),
-    key text not null,
-    version integer not null,
-    state text not null check (state in ('pending', 'deferred', 'skipped')),
-    vocabularyVersion integer,
-    parentKey text,
-    json text not null,
-    primary key (libraryType, remoteID, objectType, key)) without rowid`,
-  `create index if not exists replicaSyncObjectState on replicaSyncObjects (libraryType, remoteID, state, vocabularyVersion)`,
-  `create table if not exists replicaSyncDeletions (
-    libraryType text not null,
-    remoteID integer not null,
-    objectType text not null check (objectType in ('collection', 'item')),
-    key text not null,
-    primary key (libraryType, remoteID, objectType, key)) without rowid`,
-  `create table if not exists replicaSyncSettings (
+  `create table replicaSyncSettings (
     libraryType text not null,
     remoteID integer not null,
     key text not null,
     value integer,
     primary key (libraryType, remoteID, key)) without rowid`,
-  `create table if not exists replicaSyncMeta (
+  `create table replicaSyncMeta (
     key text primary key,
     value text not null) without rowid`,
-  `create table if not exists replicaSyncReadTimes (
+  `create table replicaSyncReadTimes (
     key text primary key,
     lastRead integer not null) without rowid`,
+  `create table replicaPending (
+    libraryID integer not null,
+    objectType text not null check (objectType in ('collection', 'item')),
+    key text not null,
+    parentKey text not null,
+    json text,
+    primary key (libraryID, objectType, key)) without rowid`,
+  "create index replicaPendingParent on replicaPending (libraryID, objectType, parentKey)",
+  `create table replicaSkipped (
+    libraryID integer not null,
+    key text not null,
+    version integer not null,
+    vocabularyVersion integer not null,
+    reason text not null,
+    primary key (libraryID, key)) without rowid`,
+  `create table replicaInbox (
+    seq integer primary key,
+    libraryType text not null,
+    remoteID integer not null,
+    list text not null check (list in ('collections', 'items', 'deletedItems', 'deletedCollections')),
+    json text not null)`,
+  "create index replicaInboxLibrary on replicaInbox (libraryType, remoteID, seq)",
 ];
 
-const ADDED_LIBRARY_COLUMNS = [
-  "notesAccess",
-  "targetNotesAccess",
-  "targetRebuild",
-] as const;
-
-function hasTable(db: ZoteroDatabase, name: string): boolean {
-  return (
-    db.get(
-      sql`select 1 from sqlite_master where type = 'table' and name = ${name}`,
-    ) !== undefined
-  );
-}
-
-export function ensureSyncTables(db: ZoteroDatabase): void {
-  const keepsReadTimes = hasTable(db, "replicaSyncReadTimes");
-  for (const statement of SYNC_DDL) db.run(sql.raw(statement));
-  if (!keepsReadTimes && hasTable(db, "itemAttachments"))
-    db.run(
-      sql`insert into replicaSyncReadTimes (key, lastRead)
-        select 'lastRead_g' || g.groupID || '_' || i.key, a.lastRead
-        from itemAttachments a join items i using (itemID) join groups g using (libraryID)
-        where a.lastRead is not null`,
-    );
-  const present = new Set(
-    db
-      .all<{ name: string }>(sql`pragma table_info(replicaSyncLibraries)`)
-      .map((column) => column.name),
-  );
-  for (const column of ADDED_LIBRARY_COLUMNS)
-    if (!present.has(column))
-      db.run(
-        sql`alter table replicaSyncLibraries add column ${sql.identifier(column)} integer`,
-      );
-}
+export const BUILD_DDL: readonly string[] = [
+  `create table replicaBuildSearch (
+    itemID integer primary key,
+    libraryID integer not null,
+    key text not null,
+    title text not null,
+    shortTitle text not null,
+    creators text not null,
+    venue text,
+    year text,
+    citationKey text not null,
+    modified text not null)`,
+  `create table replicaBuildMembers (
+    seq integer primary key,
+    itemID integer not null,
+    collectionID integer not null)`,
+];

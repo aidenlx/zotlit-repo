@@ -151,7 +151,7 @@ describe.skipIf(LIBRARY === null)(
                 }),
               );
               yield* wasm.connection.refresh;
-              expect(yield* wasm.pageSize).toBe(8192);
+              expect(yield* wasm.pageSize).toBe(4096);
               return yield* wasm.answers;
             }),
           );
@@ -164,7 +164,7 @@ describe.skipIf(LIBRARY === null)(
           const node = yield* opened(nodeSource(seeded, directory));
           expect(yield* node.answers).toEqual(fromWasm);
           expect(yield* node.marked).toEqual({ value: 1 });
-          expect(yield* node.pageSize).toBe(8192);
+          expect(yield* node.pageSize).toBe(4096);
         }),
       60_000,
     );

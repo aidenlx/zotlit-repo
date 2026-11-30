@@ -1,167 +1,392 @@
+import type { ReplicaDriver } from "#worker/replica-driver.ts";
+import {
+  REPLICA_CACHE_BYTES,
+  REPLICA_PAGE_SIZE,
+} from "#worker/replica-driver.ts";
+import type { Readable } from "#worker/replica-store.ts";
 import { it } from "@effect/vitest";
-import { Context, Effect, Layer } from "effect";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { Clock, Context, Effect, Layer, SubscriptionRef } from "effect";
+import { createHook } from "node:async_hooks";
+import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect } from "vitest";
 
-import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
+import { fetchNoteSource, getItemsByKey, getLibraries } from "@zotlit/db";
+import publicGroup from "@zotlit/db/replica/web-api-public-group.json" with { type: "json" };
+import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import { collectQuery, consumeQuery, ITEMS } from "@zotlit/item-query";
+import {
+  crossOriginFetch,
+  FakeZoteroApi,
+} from "@zotlit/web-library/fake-zotero-api";
 import {
   newApiKey,
   READ_ALL_ACCESS,
 } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
   changeSeededItems,
+  seedItemKey,
   seedLibrary,
 } from "@zotlit/web-library/fake-zotero-api/seed";
 
-import { Connection } from "#worker/connection.ts";
-import type { ReplicaDriver, ReplicaWrites } from "#worker/replica-driver.ts";
+import type { CountProbe, OperationCounts } from "./replica-count-meter.ts";
+import { operationMeter } from "./replica-count-meter.ts";
+import { FAKE_API_URL, memoryWebApiSource } from "./web-api.ts";
 
-import { FAKE_API_URL, fakeApiFetch, memoryWebApiSource } from "./web-api.ts";
+import { REPLICA_FILE } from "#contract/web-worker.ts";
+import { Connection } from "#worker/connection.ts";
+import { fullTextSearch } from "#worker/full-text.ts";
+import { hitsWithItems } from "#worker/item-search.ts";
+import { makeReplicaStore } from "#worker/replica-store.ts";
+import { REPLICA_POOL_CAPACITY } from "#worker/serve-web.ts";
 
 export const UPDATE_COUNT_BASELINES_ENV = "ZOTLIT_UPDATE_COUNT_BASELINES";
+const COUNT_BUDGET = 32 * 1024 ** 2;
+const OPEN_STATEMENTS = 3;
+type Counts = OperationCounts & { deferred?: number };
+type Metric = keyof Counts;
+type Baseline = Record<string, Counts>;
+type Setup = CountProbe & { driver: ReplicaDriver; close(): void };
 
-export const COUNT_MARGIN = 0.05;
-
-export interface SyncCounts {
-  readonly stage: {
-    readonly writes: number;
-    readonly statements: number;
-    readonly changes: number;
-  };
-  readonly apply: {
-    readonly applies: number;
-    readonly statements: number;
-    readonly changes: number;
-  };
+export function countOutside(field: Metric, actual: number, baseline: number) {
+  const margin = [
+    "misses",
+    "writes",
+    "fileBytes",
+    "logBytes",
+    "peakFileBytes",
+    "peakLogBytes",
+  ].includes(field)
+    ? 0.05
+    : 0;
+  return actual > baseline * (1 + margin);
 }
 
-type Baseline = Record<string, SyncCounts>;
-
-export interface ReplicaCountsSuite {
-  readonly driver: () => Promise<ReplicaDriver>;
-  readonly baseline: URL;
-}
-
-const ACCOUNT = { userID: 42, username: "reader" } as const;
-
-const SEEDS = [
-  { items: 5_000, changed: 100 },
-  { items: 50_000, changed: 5_000 },
-] as const;
-
-const count = (items: number) => items.toLocaleString("en-US");
-
-export function countOutside(actual: number, baseline: number): boolean {
-  return Math.abs(actual - baseline) > baseline * COUNT_MARGIN;
-}
-
-type CountRow = Readonly<Record<string, number>>;
-
-function compare(name: string, actual: SyncCounts, baseline?: SyncCounts) {
-  if (!baseline) return [`${name}: no baseline`];
-  const problems: string[] = [];
-  for (const part of ["stage", "apply"] as const) {
-    const expectedRow: CountRow = baseline[part];
-    for (const [field, value] of Object.entries(actual[part])) {
-      const expected = expectedRow[field];
-      if (expected === undefined || countOutside(value, expected))
-        problems.push(
-          `${name}: ${part} ${field} is ${value}, the baseline is ${expected} (margin ${COUNT_MARGIN * 100}%)`,
-        );
+function library(items: number, rich: boolean) {
+  const api = new FakeZoteroApi({
+    userID: 42,
+    username: "reader",
+    baseUrl: FAKE_API_URL,
+  });
+  seedLibrary(api.user, { items });
+  if (rich) {
+    for (let i = 0; i < items; i++) {
+      const parentItem = seedItemKey(i);
+      api.user.updateItem(parentItem, {
+        creators: [{ creatorType: "author", firstName: "明", lastName: "陳" }],
+      });
+      api.user.putItem({
+        key: `A${parentItem.slice(1)}`,
+        itemType: "note",
+        parentItem,
+        note: `<p>${"研究ノート。".repeat(512)}</p>`,
+        tags: [],
+        relations: {},
+      });
     }
   }
-  return problems;
+  const key = newApiKey();
+  api.addKey(key, READ_ALL_ACCESS);
+  const listed = new Set<string>();
+  let deferred = 0;
+  const fetch = crossOriginFetch((url, init) => {
+    const request = new Request(url, init);
+    const query = new URL(request.url).searchParams;
+    for (const [param, parentOf] of [
+      [
+        "collectionKey",
+        (key: string) =>
+          api.user.collections.get(key)?.data.parentCollection || undefined,
+      ],
+      ["itemKey", (key: string) => api.user.items.get(key)?.data.parentItem],
+    ] as const) {
+      const batch = query.get(param)?.split(",") ?? [];
+      for (const key of batch) {
+        const parent = parentOf(key);
+        if (parent && !listed.has(parent) && !batch.includes(parent))
+          deferred++;
+      }
+      for (const key of batch) listed.add(key);
+    }
+    return api.handle(request);
+  });
+  return { api, key, fetch, deferred: () => deferred };
 }
 
-const noCounts = () => ({
-  stage: { writes: 0, statements: 0, changes: 0 },
-  apply: { applies: 0, statements: 0, changes: 0 },
-});
-
-function recorder() {
-  let counts = noCounts();
-  const add = (
-    bucket: { statements: number; changes: number },
-    { statements, changes }: ReplicaWrites,
-  ) => {
-    bucket.statements += statements;
-    bucket.changes += changes;
-  };
-  return {
-    observer: {
-      staged: (writes: ReplicaWrites) => {
-        counts.stage.writes++;
-        add(counts.stage, writes);
+function measureLibrary(
+  setup: Setup,
+  { items, rich }: { items: number; rich: boolean },
+  measured: Baseline,
+) {
+  return Effect.gen(function* () {
+    const seed = library(items, rich);
+    const label = rich ? "long notes and CJK" : "seed";
+    const meter = operationMeter(setup);
+    const boundaries = createHook({ after: meter.yielded });
+    boundaries.enable();
+    yield* Effect.addFinalizer(() => Effect.sync(() => boundaries.disable()));
+    const record = <A, E, R>(operation: string, task: Effect.Effect<A, E, R>) =>
+      Effect.gen(function* () {
+        meter.begin();
+        const value = yield* task;
+        const row = meter.end();
+        expect(row.statements).toBeGreaterThan(0);
+        expect(row).toMatchObject({
+          pageSize: REPLICA_PAGE_SIZE,
+          cacheBytes: REPLICA_CACHE_BYTES,
+        });
+        measured[`${label} ${items} / ${operation}`] = row;
+        return value;
+      });
+    let openedAt = 0;
+    const driver = {
+      ...setup.driver,
+      open(file: string) {
+        const handle = setup.driver.open(file);
+        openedAt = setup.counters().statements;
+        return {
+          ...handle,
+          get db() {
+            return handle.db;
+          },
+          changes: () => setup.counters().changes,
+        };
       },
-      maintained: (writes: ReplicaWrites) => add(counts.stage, writes),
-      applied: (writes: ReplicaWrites) => {
-        counts.apply.applies++;
-        add(counts.apply, writes);
-      },
-    },
-    take: (): SyncCounts => {
-      const taken = counts;
-      counts = noCounts();
-      return taken;
-    },
-  };
+      close: () => {},
+    };
+    const stageCosts = new Set<number>();
+    let firstSync = true;
+    const sourceLayer = () =>
+      memoryWebApiSource(seed, {
+        driver: Effect.succeed(driver),
+        budgetBytes: COUNT_BUDGET,
+        observer: {
+          staged: (w) => {
+            if (firstSync) stageCosts.add(w.statements);
+          },
+          applied: () => {},
+        },
+      });
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const connection = yield* record(
+          "first sync",
+          Effect.gen(function* () {
+            const ctx = yield* Layer.build(sourceLayer());
+            const source = Context.get(ctx, Connection);
+            yield* source.refresh;
+            expect((yield* source.searchIndex!.state)._tag).toBe("Ready");
+            return source;
+          }),
+        );
+        firstSync = false;
+        measured[`${label} ${items} / first sync`]!.deferred = seed.deferred();
+        if (items === 1000) {
+          changeSeededItems(seed.api.user, { items: 1, round: 1 });
+          yield* record("later sync", connection.refresh);
+        }
+      }),
+    );
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const store = yield* makeReplicaStore({
+          driver: Effect.succeed(driver),
+          file: REPLICA_FILE,
+          readable: yield* SubscriptionRef.make<Readable>({
+            state: "ready",
+            error: null,
+          }),
+        });
+        const client = yield* record(
+          "open and first answer",
+          Effect.gen(function* () {
+            yield* store.open;
+            expect(setup.counters().statements - openedAt).toBeLessThanOrEqual(
+              OPEN_STATEMENTS,
+            );
+            const db = yield* store.borrow;
+            expect(getLibraries(db)).toHaveLength(1);
+            return db;
+          }),
+        );
+        if (items === 1000) {
+          const service = { client, budgetBytes: COUNT_BUDGET };
+          const request = {
+            libraries: [{ libraryID: 1, groupID: null, name: null }],
+            fields: ["title"],
+          };
+          const result = yield* record(
+            "query",
+            collectQuery(ITEMS, { ...request, limit: 50 }).pipe(
+              Effect.provideService(ItemQueryDatabase, service),
+            ),
+          );
+          expect(result.returnedCount).toBe(50);
+          const hits = yield* record(
+            "search",
+            Effect.sync(() =>
+              hitsWithItems(
+                client,
+                fullTextSearch(client, {
+                  libraryIDs: [1],
+                  query: "seeded",
+                  slipTerms: 8,
+                  limit: 10,
+                }),
+              ),
+            ),
+          );
+          expect(hits).toHaveLength(10);
+          let rows = 0;
+          yield* record(
+            "export",
+            consumeQuery(ITEMS, { ...request, limit: null }, () =>
+              Effect.succeed({
+                write: (chunk) =>
+                  Effect.sync(() => {
+                    rows += chunk.length;
+                  }),
+                end: Effect.void,
+              }),
+            ).pipe(Effect.provideService(ItemQueryDatabase, service)),
+          );
+          expect(rows).toBe(items);
+        }
+        const [noted] = getItemsByKey(client, [seedItemKey(0)], { libraryID: 1 });
+        const source = yield* record(
+          "note source",
+          Effect.sync(() => fetchNoteSource(client, noted!, { username: null })),
+        );
+        expect(source.collectionsByItemID.get(noted!.itemID)).toHaveLength(1);
+      }),
+    );
+    if (items === 1000)
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const ctx = yield* Layer.build(sourceLayer());
+          const connection = Context.get(ctx, Connection);
+          changeSeededItems(seed.api.user, { items, round: 2 });
+          yield* connection.refresh;
+          changeSeededItems(seed.api.user, { items, round: 3 });
+          yield* record("later sync of every item", connection.refresh);
+          seedLibrary(seed.api.addGroup(publicGroup.group), { items });
+          yield* record("later sync of a new library", connection.refresh);
+        }),
+      );
+    return [...stageCosts].sort((a, b) => a - b);
+  });
 }
 
 export function describeReplicaCounts(
   name: string,
-  suite: ReplicaCountsSuite,
-): void {
+  suite: { baseline: URL; setup(): Promise<Setup>; skip?: boolean },
+) {
   const updating = process.env[UPDATE_COUNT_BASELINES_ENV] === "1";
-  const committed: Baseline = existsSync(suite.baseline)
-    ? (JSON.parse(readFileSync(suite.baseline, "utf8")) as Baseline)
-    : {};
-  const measured: Baseline = {};
-
-  describe(`the count guards of the Replica Store on ${name}`, () => {
-    for (const seed of SEEDS)
-      it.effect(
-        `keeps the statements and changed rows of a first build of ${count(seed.items)} items and a sync of ${count(seed.changed)} changed items at the baseline`,
-        () =>
-          Effect.gen(function* () {
-            const api = new FakeZoteroApi({ ...ACCOUNT, baseUrl: FAKE_API_URL });
-            seedLibrary(api.user, { items: seed.items });
-            const key = newApiKey();
-            api.addKey(key, READ_ALL_ACCESS);
-            const counts = recorder();
-            const driver = yield* Effect.promise(() => suite.driver());
-            const context = yield* Layer.build(
-              memoryWebApiSource(
-                { api, key, fetch: fakeApiFetch(api) },
-                { driver: Effect.succeed(driver), observer: counts.observer },
+  describe.skipIf(suite.skip ?? false)(`Replica counts on ${name}`, () => {
+    it.effect(
+      "holds each data path operation to its ceiling",
+      () =>
+        Effect.gen(function* () {
+          const measured: Baseline = {};
+          const batches: number[][] = [];
+          for (const [items, rich] of [
+            [1000, false],
+            [2000, false],
+            [1000, true],
+          ] as const) {
+            const clock = yield* Clock.Clock;
+            let tick = 0n;
+            batches.push(
+              yield* Effect.scoped(
+                Effect.gen(function* () {
+                  const setup = yield* Effect.acquireRelease(
+                    Effect.promise(() => suite.setup()),
+                    (s) => Effect.sync(() => s.close()),
+                  );
+                  return yield* measureLibrary(
+                    setup,
+                    { items, rich },
+                    measured,
+                  );
+                }),
+              ).pipe(
+                Effect.provideService(Clock.Clock, {
+                  currentTimeMillisUnsafe: () =>
+                    clock.currentTimeMillisUnsafe(),
+                  currentTimeMillis: clock.currentTimeMillis,
+                  currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+                  currentTimeNanos: clock.currentTimeNanos,
+                  monotonicTimeNanos: Effect.sync(() => (tick += 1000000n)),
+                  sleep: (d) => clock.sleep(d),
+                  monotonicTimeNanosUnsafe: () => (tick += 1000000n),
+                }),
               ),
             );
-            const connection = Context.get(context, Connection);
-            yield* connection.refresh;
-            const build = `first build of ${count(seed.items)} items`;
-            measured[build] = counts.take();
-            changeSeededItems(api.user, { items: seed.changed, round: 1 });
-            yield* connection.refresh;
-            const change = `sync of ${count(seed.changed)} changed items in ${count(seed.items)}`;
-            measured[change] = counts.take();
-            expect(measured[build].apply.changes).toBeGreaterThan(seed.items);
-            expect(measured[change].apply.changes).toBeGreaterThanOrEqual(
-              seed.changed,
+          }
+          const issues: string[] = [];
+          const scale = (
+            key: string,
+            [a, b]: [number, number],
+            { constant }: { constant: boolean },
+          ) => {
+            if (constant ? a !== b : b > 2.1 * a)
+              issues.push(`${key}: ${a} -> ${b}`);
+          };
+          const [smallBatches, largeBatches] = batches.map((costs) =>
+            costs.join(", "),
+          );
+          if (smallBatches !== largeBatches)
+            issues.push(
+              `statements per staging batch: [${smallBatches!}] -> [${largeBatches!}]`,
             );
-            if (updating) {
-              writeFileSync(
-                suite.baseline,
-                `${JSON.stringify({ ...committed, ...measured }, null, 2)}\n`,
+          for (const op of [
+            "first sync",
+            "open and first answer",
+            "note source",
+          ]) {
+            const a = measured[`seed 1000 / ${op}`]!,
+              b = measured[`seed 2000 / ${op}`]!;
+            const read = op === "note source";
+            for (const k of Object.keys(a) as Metric[])
+              scale(`${op} ${k}`, [a[k]!, b[k]!], {
+                constant:
+                  k === "compiled" ||
+                  k === "longestRun" ||
+                  ((read || op.startsWith("open")) && k === "statements"),
+              });
+          }
+          for (const [op, row] of Object.entries(measured))
+            if ((row.filesOpenAtOnce ?? 0) > REPLICA_POOL_CAPACITY)
+              issues.push(
+                `${op}: SQLite opens ${row.filesOpenAtOnce} files at one time, the pool holds ${REPLICA_POOL_CAPACITY}`,
               );
-              return;
+          expect(issues, name).toEqual([]);
+          if (updating)
+            writeFileSync(
+              suite.baseline,
+              `${JSON.stringify(measured, null, 2)}\n`,
+            );
+          else {
+            const baseline = JSON.parse(
+              readFileSync(suite.baseline, "utf8"),
+            ) as Baseline;
+            expect(Object.keys(measured).sort()).toEqual(
+              Object.keys(baseline).sort(),
+            );
+            for (const [op, row] of Object.entries(measured)) {
+              expect(Object.keys(row).sort(), op).toEqual(
+                Object.keys(baseline[op]!).sort(),
+              );
+              for (const k of Object.keys(row) as Metric[]) {
+                expect(baseline[op]![k]).toBeTypeOf("number");
+                expect(
+                  countOutside(k, row[k]!, baseline[op]![k]!),
+                  `${op} ${k}: ${row[k]} vs ${baseline[op]![k]}`,
+                ).toBe(false);
+              }
             }
-            expect(
-              [build, change].flatMap((which) =>
-                compare(which, measured[which]!, committed[which]),
-              ),
-              `Counts outside the baseline. If the change is intended, run the guard with ${UPDATE_COUNT_BASELINES_ENV}=1 and commit ${suite.baseline.pathname.split("/").at(-1)}.`,
-            ).toEqual([]);
-          }).pipe(Effect.scoped),
-        600_000,
-      );
+          }
+        }),
+      600000,
+    );
   });
 }

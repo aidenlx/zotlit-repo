@@ -10,8 +10,7 @@ import type { BaseFieldTable } from "./_base-fields.ts";
 import { getBaseFieldTable } from "./_base-fields.ts";
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
 import { CHILD_ITEM_TYPES, defineQuery, defineKeyedQuery } from "./_shared.ts";
-import type { GroupIDMemo } from "./libraries.ts";
-import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
+import { libraryGroupID } from "./libraries.ts";
 
 import { items } from "#drizzle/schema.ts";
 import {
@@ -55,6 +54,7 @@ const itemFindOptions = {
     dateModified: true,
     itemTypeID: true,
   },
+  extras: { groupID: (item) => libraryGroupID(item.libraryID) },
   with: {
     itemType: {
       columns: { typeName: true },
@@ -182,9 +182,9 @@ function toFields(
 
 function toItem(
   row: ItemRow,
-  groupID: number | null,
   baseFieldTable: BaseFieldTable<ItemBaseFieldName>,
 ): Item {
+  const { groupID } = row;
   const { namedProps, customFields, baseFields } = toFields(
     row,
     baseFieldTable,
@@ -218,26 +218,21 @@ export function getItemsByLibrary(
   db: ZoteroDatabase,
   libraryID: number,
 ): Item[] {
-  const groupId = groupIDForLibrary(db, libraryID);
   const baseFieldTable = getBaseFieldTable(db, ITEM_BASE_FIELDS);
   return itemsByLibraryQuery
     .prepared(db)
     .all({ libraryID })
-    .map((r) => toItem(r, groupId, baseFieldTable));
+    .map((r) => toItem(r, baseFieldTable));
 }
 
 export function getItemsByID(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
-  opts?: { memo?: GroupIDMemo },
 ): Item[] {
   if (itemIDs.length === 0) return [];
 
-  const memo = opts?.memo ?? new Map();
   const baseFieldTable = getBaseFieldTable(db, ITEM_BASE_FIELDS);
-  return itemsByIdsQuery(db, itemIDs).map((row) =>
-    toItem(row, resolveGroupID(db, row.libraryID, memo), baseFieldTable),
-  );
+  return itemsByIdsQuery(db, itemIDs).map((row) => toItem(row, baseFieldTable));
 }
 
 export function getItemTypeByKey(
@@ -286,14 +281,13 @@ export function itemHydrationSizes(
 export function getItemsByKey(
   db: ZoteroDatabase,
   keys: readonly string[],
-  opts: { libraryID: number; memo?: GroupIDMemo },
+  opts: { libraryID: number },
 ): Item[] {
   if (keys.length === 0) return [];
 
   const { libraryID } = opts;
   const rows = itemsByKeysQuery(db, keys, { params: { libraryID } });
   if (rows.length === 0) return [];
-  const groupId = resolveGroupID(db, libraryID, opts.memo ?? new Map());
   const baseFieldTable = getBaseFieldTable(db, ITEM_BASE_FIELDS);
-  return rows.map((row) => toItem(row, groupId, baseFieldTable));
+  return rows.map((row) => toItem(row, baseFieldTable));
 }

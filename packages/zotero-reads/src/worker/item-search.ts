@@ -9,7 +9,7 @@ import { Context, Effect, Layer, Stream } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
 import { getItemsByKey } from "@zotlit/db";
-import type { GroupIDMemo, Item, ZoteroDatabase } from "@zotlit/db";
+import type { Item, ZoteroDatabase } from "@zotlit/db";
 
 import { Connection, read } from "./connection.ts";
 import type { FullTextHit } from "./full-text.ts";
@@ -54,13 +54,12 @@ export function hitsWithItems(
   client: ZoteroDatabase,
   hits: readonly FullTextHit[],
 ): SearchHit[] {
-  const memo: GroupIDMemo = new Map();
   const found = new Map<number, Item>();
   for (const [libraryID, group] of Map.groupBy(hits, (hit) => hit.libraryID))
     for (const item of getItemsByKey(
       client,
       group.map((hit) => hit.key),
-      { libraryID, memo },
+      { libraryID },
     ))
       found.set(item.itemID, item);
   return hits.flatMap((hit) => {

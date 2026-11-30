@@ -1,28 +1,23 @@
 import { openWasmClient } from "@zotlit/db/client/wasm";
 import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 
 import type { ReplicaDriver, ReplicaHandle } from "./replica-driver.ts";
-import { replicaMemoryPragmas, replicaSearchSizes } from "./replica-driver.ts";
+import { replicaPragmas } from "./replica-driver.ts";
 
-const PRAGMAS = [
+const PRAGMAS = replicaPragmas([
   "pragma locking_mode = exclusive",
   "pragma journal_mode = truncate",
   "pragma synchronous = normal",
   "pragma foreign_keys = off",
-].join("; ");
+]);
 
 export function wasmReplicaDriver(
   engine: SqliteWasm,
-  {
-    budgetBytes = workerMemoryBudgetBytes(),
-    tokenizerVersion = null,
-  }: { budgetBytes?: number; tokenizerVersion?: number | null } = {},
+  { tokenizerVersion = null }: { tokenizerVersion?: number | null } = {},
 ): ReplicaDriver {
-  const pragmas = `${PRAGMAS}; ${replicaMemoryPragmas(budgetBytes, tokenizerVersion !== null)}`;
   return {
     ...(tokenizerVersion !== null && {
-      fullText: { tokenizerVersion, sizes: replicaSearchSizes(budgetBytes) },
+      fullText: { tokenizerVersion },
     }),
     open: (file): ReplicaHandle => {
       let statements = 0;
@@ -37,14 +32,14 @@ export function wasmReplicaDriver(
         },
       });
       try {
-        database.exec(pragmas);
+        database.exec(PRAGMAS);
       } catch (cause) {
         database.close();
         throw cause;
       }
-      const exec = (text: string) => {
+      const run = (text: string) => {
         statements++;
-        database.exec(text);
+        database.run(text);
       };
       return {
         get db() {
@@ -64,8 +59,12 @@ export function wasmReplicaDriver(
           }
         },
         inTransaction: () => database.inTransaction(),
-        exec,
-        commitApply: () => exec("commit"),
+        exec: (text) => {
+          statements++;
+          database.exec(text);
+        },
+        run,
+        commitApply: () => run("commit"),
         checkpoint: () => undefined,
         renew: () => database.renew(),
         close: () => database.close(),

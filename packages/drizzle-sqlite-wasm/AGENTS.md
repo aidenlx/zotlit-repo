@@ -19,7 +19,7 @@ A change keeps each of these; the named case of `src/sqlite-wasm.test.ts` holds 
 - The load turns off the `opfs` VFSes and runs one load at a time, because the engine reads its configuration from a global ("loads three times at once with no line on the console").
 - The `jit` probe needs `new Function`, so `no-implied-eval` is off for `src/sqlite-wasm.ts` in `oxlint.config.ts`; the release ESLint needs the same exception when this package joins the reviewed sources.
 - The SQLite Engine of the Resource Pack (`packages/search-tokenizer/libraries/sqlite-engine.wasm`) runs under this glue. A version change of `@sqlite.org/sqlite-wasm` needs an engine built from the same SQLite version (`packages/search-tokenizer/sqlite/provenance.json`); `src/worker/replica-driver-wasm.test.ts` of `@zotlit/zotero-reads` fails when they differ.
-- Statements that are not prepared come from a bounded cache of the connection, because wasm memory has no garbage collection ("at most 64"); `renew`, `import` and `close` finalize them ("finalizes every prepared statement").
+- The connection holds one compiled statement for each SQL text, prepared or not, for its life ("holds one statement for each SQL text for the life of the connection"); `renew` keeps them, and `import` and `close` finalize them. A caller keeps each text constant, so the set stays as small as the code's texts. `run` runs one statement through this set; `exec` compiles a script each time.
 
 ## Tests
 

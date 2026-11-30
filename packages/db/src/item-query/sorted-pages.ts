@@ -9,7 +9,7 @@ export class ItemQuerySortRecordTooLarge extends RangeError {
   }
 }
 
-let nextTable = 0;
+let nextJob = 0;
 
 export function createSortedQueryPages<T, G>(
   db: ZoteroDatabase,
@@ -20,33 +20,26 @@ export function createSortedQueryPages<T, G>(
     readonly mergeStepSize: number;
   },
 ) {
-  const id = ++nextTable;
-  const rows = sql.identifier(`query_rows_${id}`),
-    groups = sql.identifier(`query_groups_${id}`);
+  const job = ++nextJob;
   const pageChars = Math.max(128, Math.floor(options.budgetBytes / 512));
   const rowLimit = Math.min(500, Math.max(1, Math.floor(pageChars / 64)));
   const runChars = Math.max(pageChars, Math.floor(options.budgetBytes / 16));
   const runRows = Math.max(rowLimit, Math.floor(options.budgetBytes / 512));
   db.run(
-    sql`create temp table ${rows}(run integer not null,page integer not null,data text not null,primary key(run,page)) without rowid`,
+    sql`create temp table if not exists query_rows(job integer not null,run integer not null,page integer not null,data text not null,primary key(job,run,page)) without rowid`,
   );
-  try {
-    if (options.grouped)
-      db.run(
-        sql`create temp table ${groups}(idx integer primary key,data text not null,n integer not null)`,
-      );
-  } catch (cause) {
-    db.run(sql`drop table temp.${rows}`);
-    throw cause;
-  }
+  if (options.grouped)
+    db.run(
+      sql`create temp table if not exists query_groups(job integer not null,idx integer not null,data text not null,n integer not null,primary key(job,idx)) without rowid`,
+    );
   const write = (run: number, page: number, encoded: string[]) =>
     db.run(
-      sql`insert into temp.${rows}(run,page,data) values(${run},${page},${`[${encoded.join(",")}]`})`,
+      sql`insert into temp.query_rows(job,run,page,data) values(${job},${run},${page},${`[${encoded.join(",")}]`})`,
     );
   function* pages(run: number): Generator<T[]> {
     for (let page = 0; ; page++) {
       const found = db.get<{ data: string }>(
-        sql`select data from temp.${rows} where run=${run} and page=${page}`,
+        sql`select data from temp.query_rows where job=${job} and run=${run} and page=${page}`,
       );
       if (!found) return;
       yield JSON.parse(found.data) as T[];
@@ -57,7 +50,7 @@ export function createSortedQueryPages<T, G>(
     for (const page of pages(run)) {
       yield* page;
       db.run(
-        sql`delete from temp.${rows} where run=${run} and page=${pageNumber++}`,
+        sql`delete from temp.query_rows where job=${job} and run=${run} and page=${pageNumber++}`,
       );
     }
   }
@@ -236,7 +229,7 @@ export function createSortedQueryPages<T, G>(
   }
   const groupAt = (idx: number) => {
     const row = db.get<{ data: string; n: number }>(
-      sql`select data,n from temp.${groups} where idx=${idx}`,
+      sql`select data,n from temp.query_groups where job=${job} and idx=${idx}`,
     );
     return row
       ? { value: JSON.parse(row.data) as G, count: Number(row.n) }
@@ -280,7 +273,7 @@ export function createSortedQueryPages<T, G>(
     read: readResult,
     putGroup(idx: number, value: G, count: number) {
       db.run(
-        sql`insert into temp.${groups}(idx,data,n) values(${idx},${JSON.stringify(value)},${count})`,
+        sql`insert into temp.query_groups(job,idx,data,n) values(${job},${idx},${JSON.stringify(value)},${count})`,
       );
     },
     groups: {
@@ -296,9 +289,10 @@ export function createSortedQueryPages<T, G>(
     close() {
       current = [];
       try {
-        db.run(sql`drop table temp.${rows}`);
+        db.run(sql`delete from temp.query_rows where job=${job}`);
       } finally {
-        if (options.grouped) db.run(sql`drop table temp.${groups}`);
+        if (options.grouped)
+          db.run(sql`delete from temp.query_groups where job=${job}`);
       }
     },
   };

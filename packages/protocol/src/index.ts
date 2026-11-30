@@ -12,6 +12,7 @@ export {
 } from "./note-status.ts";
 export {
   acceptedSourceIds,
+  djb2a,
   SOURCE_ID_HEADER,
   SOURCE_MISMATCH_STATUS,
   sourceIdFromUris,

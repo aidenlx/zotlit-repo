@@ -4,19 +4,12 @@ const WRAPPED_RE = /^<div class="zotero-note znv[0-9]+">[\s\S]*<\/div>$/;
 const MAX_TITLE_LENGTH = 120;
 
 export function cleanNoteText(text: string): string {
-  return Array.from(text)
-    .filter((char) => {
-      const code = char.codePointAt(0)!;
-      return !(
-        code <= 0x08 ||
-        code === 0x0b ||
-        code === 0x0c ||
-        (code >= 0x0e && code <= 0x1f) ||
-        code === 0x7f
-      );
-    })
-    .join("")
-    .trim();
+  return (
+    text
+      // oxlint-disable-next-line no-control-regex -- Zotero removes these control characters from notes.
+      .replaceAll(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+      .trim()
+  );
 }
 
 export function wrapNote(text: string): string {
@@ -27,12 +20,32 @@ export function noteToTitle(html: string): string {
   let text = html.trim();
   text = text.replaceAll(/(<\/(h\d|p|div)+>)/g, "$1\n");
   text = text.replaceAll(/<br\s*\/?>/g, " ");
-  text = unescapeHtml(text);
-  if (/^<[^>\n]+[^/]>\n/.test(html)) text = text.trim();
-  let title = text.slice(0, MAX_TITLE_LENGTH);
-  const lineEnd = title.indexOf("\n");
-  if (lineEnd > -1) title = title.slice(0, lineEnd);
-  return title;
+  const trim = /^<[^>\n]+[^/]>\n/.test(html);
+  if (!text.includes("<") && !text.includes("&")) {
+    if (trim) text = text.trim();
+    return text.slice(0, MAX_TITLE_LENGTH).split("\n", 1)[0]!;
+  }
+  let title = "";
+  let previousSpace = false;
+  let needsTrailingText = false;
+  for (const chunk of textChunks(text.replaceAll(/\r\n?/g, "\n"))) {
+    for (let index = 0; index < chunk.length; index++) {
+      const char = chunk[index]!;
+      if (needsTrailingText) {
+        if (char.trim()) return title;
+        continue;
+      }
+      if (trim && !title && !char.trim()) continue;
+      if (previousSpace && char === " ") continue;
+      previousSpace = char === " ";
+      if (char !== "\n") title += char;
+      if (char === "\n" || title.length === MAX_TITLE_LENGTH) {
+        if (!trim || title === title.trimEnd()) return title;
+        needsTrailingText = true;
+      }
+    }
+  }
+  return trim ? title.trimEnd() : title;
 }
 
 const LATIN_1_NAMES =
@@ -155,19 +168,18 @@ function rawTextEnd(html: string, from: number, name: string): number {
   return html.length;
 }
 
-function textContent(html: string): string {
-  let text = "";
+function* textChunks(html: string): Generator<string> {
   let index = 0;
   while (index < html.length) {
     const char = html[index]!;
     if (char === "&") {
       const [decoded, next] = decodeEntity(html, index);
-      text += decoded;
+      yield decoded;
       index = next;
     } else if (char !== "<") {
       let end = index + 1;
       while (end < html.length && html[end] !== "<" && html[end] !== "&") end++;
-      text += html.slice(index, end);
+      yield html.slice(index, end);
       index = end;
     } else if (html.startsWith("<!--", index)) {
       const end = html.indexOf("-->", index + 4);
@@ -180,7 +192,7 @@ function textContent(html: string): string {
       index = end + 1;
       if (RAW_TEXT_ELEMENTS.has(name)) {
         const close = rawTextEnd(html, index, name);
-        text += html.slice(index, close);
+        yield html.slice(index, close);
         index = close;
       }
     } else if (html[index + 1] === "/" && isLetter(html[index + 2])) {
@@ -196,14 +208,8 @@ function textContent(html: string): string {
       if (end === -1) break;
       index = end + 1;
     } else {
-      text += "<";
+      yield "<";
       index++;
     }
   }
-  return text;
-}
-
-export function unescapeHtml(html: string): string {
-  if (!html.includes("<") && !html.includes("&")) return html;
-  return textContent(html.replaceAll(/\r\n?/g, "\n")).replaceAll(/ {2,}/g, " ");
 }

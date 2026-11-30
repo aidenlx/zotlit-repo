@@ -20,7 +20,6 @@ import {
   getAttachmentsByParents,
   getCitekeysByLibrary,
   getCollectionIDByKey,
-  getCollectionIDsByItem,
   getCollectionNodesByLibrary,
   getIndexedItemIDsByLibrary,
   getIndexedItemIDsByCollection,
@@ -33,7 +32,7 @@ import {
   parseAnnotationPosition,
   getRelatedKeysByItemID,
   getSchemaVersions,
-  resolveItemTags,
+  getItemTags,
 } from "@zotlit/db";
 import type { IndexedItem } from "@zotlit/db";
 import { createClient } from "@zotlit/db/client/node";
@@ -186,12 +185,11 @@ function readIndexedItemSemantics(fixtureLayout: FixtureLayout): string {
       ),
     ]),
   );
-  const tagMemo = new Map();
   const items = getIndexedItemsByID(db, itemIDs).map(
     ({ dateModified, ...item }) => ({
       ...item,
       dateModified: dateModified.epochMilliseconds,
-      tags: resolveItemTags(db, item.itemID, tagMemo).map(({ tag, type }) => ({
+      tags: getItemTags(db, item.itemID).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -543,7 +541,7 @@ describe("the generated Zotero database", () => {
     using db = openClient();
 
     expect(
-      resolveItemTags(db, 1, new Map()).map(({ tag, type }) => ({
+      getItemTags(db, 1).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -1255,7 +1253,11 @@ describe("the generated Zotero database", () => {
       { key: "PERSNAL2", parentCollectionID: null },
       { key: "SHAREDCL", parentCollectionID: null },
     ]);
-    expect(getCollectionIDsByItem(db, 11)).toEqual([5]);
+    expect(
+      db.$client
+        .prepare("select collectionID from collectionItems where itemID = 11")
+        .all(),
+    ).toEqual([{ collectionID: 5 }]);
     expect(
       getIndexedItemIDsByCollection(db, {
         libraryID: 1,
@@ -1526,7 +1528,7 @@ describe("a Stress Build", () => {
       ],
     });
     expect(
-      resolveItemTags(db, synthetic.itemID, new Map()).map(({ tag, type }) => ({
+      getItemTags(db, synthetic.itemID).map(({ tag, type }) => ({
         name: tag.name,
         type,
       })),
@@ -1652,9 +1654,9 @@ describe("a one-Library Stress Build", () => {
     const attachments = getAttachmentsByParents(db, [paper.itemID]);
     expect(attachments).toHaveLength(1);
     expect(attachments[0]!.contentType).toBe("application/pdf");
-    expect(
-      resolveItemTags(db, paper.itemID, new Map()).map(({ tag }) => tag.name),
-    ).toContain("stress-dominant");
+    expect(getItemTags(db, paper.itemID).map(({ tag }) => tag.name)).toContain(
+      "stress-dominant",
+    );
     const marks = getAnnotationsByParent(db, attachments[0]!.itemID);
     expect(marks).toHaveLength(61);
     expect(marks.every((mark) => mark.tags.includes("stress-many-marks"))).toBe(
@@ -1665,7 +1667,7 @@ describe("a one-Library Stress Build", () => {
   it("gives rare, common, and dominant Tags", () => {
     using db = openClientAt(libraryLayout.databasePath);
     const tags = synthetic(db).flatMap(({ itemID }) =>
-      resolveItemTags(db, itemID, new Map()).map(({ tag }) => tag.name),
+      getItemTags(db, itemID).map(({ tag }) => tag.name),
     );
     expect(countBy(tags)).toEqual({
       "stress-rare": 2,
@@ -1839,7 +1841,7 @@ describe("a two-Library Stress Build", () => {
   it("gives the group Library rare, common, and dominant Tags", () => {
     using db = openClientAt(bothLayout.databasePath);
     const tags = synthetic(db, GROUP_LIBRARY_ID).flatMap(({ itemID }) =>
-      resolveItemTags(db, itemID, new Map()).map(({ tag }) => tag.name),
+      getItemTags(db, itemID).map(({ tag }) => tag.name),
     );
     expect(countBy(tags)).toEqual({
       "stress-rare": 1,

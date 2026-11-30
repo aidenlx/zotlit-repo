@@ -43,7 +43,12 @@ const localApiIdentityQuery = defineQuery<void>()((db) =>
 );
 
 export function getZoteroIdentity(db: ZoteroDatabase): ZoteroUserIdentity {
-  const rows = identityQuery.prepared(db).all();
+  return zoteroIdentityOf(identityQuery.prepared(db).all());
+}
+
+export function zoteroIdentityOf(
+  rows: readonly { readonly key: string | null; readonly value: unknown }[],
+): ZoteroUserIdentity {
   const text = (key: string): string | null => {
     const value = rows.find((row) => row.key === key)?.value;
     return typeof value === "string" && value !== "" ? value : null;

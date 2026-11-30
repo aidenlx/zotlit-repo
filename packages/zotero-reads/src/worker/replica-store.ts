@@ -19,22 +19,15 @@ import {
 
 import { getLibraries } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
-import { checkDatabaseLayout } from "@zotlit/db/item-query";
-import { createReplica, ensureSyncTables } from "@zotlit/db/replica";
 import {
-  countPendingSearchRecords,
-  ensureSearchIndex,
-  hasSearchRecords,
-  searchIndexPending,
-  writePendingSearchRecords,
-} from "@zotlit/db/search";
+  createReplica,
+  readReplicaCommit,
+  replicaStamp,
+} from "@zotlit/db/replica";
+import { createReplicaSearchTables } from "@zotlit/db/search";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
-import {
-  describeStorageFailure,
-  readSyncStatus,
-  replicaLocale,
-} from "@zotlit/web-library";
+import { describeStorageFailure } from "@zotlit/web-library";
 import type {
   AppliedLibrary,
   ApplyStep,
@@ -42,11 +35,7 @@ import type {
 } from "@zotlit/web-library";
 
 import type { OpenClient, YieldingBorrow } from "./connection.ts";
-import {
-  makeClientRef,
-  makeDatabaseGenerations,
-  webApiSourceIdentity,
-} from "./connection.ts";
+import { makeClientRef } from "./connection.ts";
 import { makeReadGate } from "./read-gate.ts";
 import type {
   FullTextIndex,
@@ -54,8 +43,10 @@ import type {
   ReplicaHandle,
   ReplicaWrites,
 } from "./replica-driver.ts";
+import { REPLICA_PAGE_SIZE } from "./replica-driver.ts";
 
 import { DbUnavailable, READY, sameSearchIndexState } from "#contract/rpc.ts";
+import { webApiSourceId } from "#contract/source-identity.ts";
 
 export const APPLY_SLICE_MILLIS = 8;
 
@@ -82,6 +73,7 @@ export interface ReplicaStoreOptions {
 }
 
 export interface CommittedReplica {
+  readonly complete: boolean;
   readonly libraries: WebSyncStatus["libraries"];
   readonly zoteroLocale: string | null;
   readonly identity: SourceIdentity | null;
@@ -90,12 +82,13 @@ export interface CommittedReplica {
 export interface ApplyRequest {
   readonly steps: (
     db: ZoteroDatabase,
-  ) => Iterator<ApplyStep, readonly AppliedLibrary[]>;
+  ) => Iterator<ApplyStep | void, readonly AppliedLibrary[]>;
   readonly incremental?: boolean;
   readonly visible: (applied: readonly AppliedLibrary[]) => boolean;
   readonly onProgress?: (step: ApplyStep) => void;
   readonly onWaiting?: () => void;
   readonly onCommit?: Effect.Effect<void>;
+  readonly complete?: boolean;
 }
 
 export type ReplicaStoreState =
@@ -166,6 +159,7 @@ interface StoreState {
 }
 
 const NOTHING_COMMITTED: CommittedReplica = {
+  complete: false,
   libraries: [],
   zoteroLocale: null,
   identity: null,
@@ -204,17 +198,6 @@ const unavailableProblem = (cause: DbUnavailable): WebSyncProblem => ({
   message: cause.message,
 });
 
-function readLibraries(db: ZoteroDatabase): WebSyncStatus["libraries"] {
-  return readSyncStatus(db)
-    .filter((library) => library.lastSync !== null)
-    .map((library) => ({
-      library: library.library,
-      committedVersion: library.committedVersion,
-      lastSync: library.lastSync,
-      retained: library.retained,
-    }));
-}
-
 function writesOf(writer: ReplicaHandle): ReplicaWrites {
   return { statements: writer.statements(), changes: writer.changes() };
 }
@@ -230,15 +213,73 @@ function handleOf(phase: Phase): ReplicaHandle | null {
   return "handle" in phase ? phase.handle : null;
 }
 
-function prepare(
+interface FileMark {
+  readonly stamp: number;
+  readonly complete: boolean;
+}
+
+const encodeMark = ({ stamp, complete }: FileMark) =>
+  stamp * 2 + (complete ? 1 : 0);
+
+const decodeMark = (mark: number): FileMark => ({
+  stamp: Math.floor(mark / 2),
+  complete: mark % 2 === 1,
+});
+
+function readMark(db: ZoteroDatabase): number {
+  return Number(
+    db.get<{ user_version: number }>("pragma user_version")?.user_version ?? 0,
+  );
+}
+
+function createFile(
   db: ZoteroDatabase,
+  stamp: number,
   fullText: FullTextIndex | undefined,
 ): void {
-  const empty = db.get("select 1 from sqlite_master limit 1") === undefined;
-  if (empty) createReplica(db);
-  else ensureSyncTables(db);
-  checkDatabaseLayout(db);
-  if (fullText) ensureSearchIndex(db, fullText.tokenizerVersion);
+  db.transaction((tx) => {
+    createReplica(tx);
+    if (fullText) createReplicaSearchTables(tx, fullText.tokenizerVersion);
+    tx.run(`pragma user_version = ${encodeMark({ stamp, complete: false })}`);
+  });
+}
+
+function openIdentified(
+  driver: ReplicaDriver,
+  file: string,
+  stamp: number,
+): {
+  readonly handle: ReplicaHandle;
+  readonly complete: boolean;
+  readonly created: boolean;
+} {
+  const opened = driver.open(file);
+  let mark: number;
+  try {
+    mark = readMark(opened.db);
+  } catch (cause) {
+    opened.close();
+    throw cause;
+  }
+  const found = decodeMark(mark);
+  if (found.stamp === stamp)
+    return { handle: opened, complete: found.complete, created: false };
+  let created = opened;
+  try {
+    if (
+      mark !== 0 ||
+      opened.db.get("select 1 from sqlite_schema") !== undefined
+    ) {
+      opened.close();
+      driver.remove(file);
+      created = driver.open(file);
+    }
+    createFile(created.db, stamp, driver.fullText);
+  } catch (cause) {
+    created.close();
+    throw cause;
+  }
+  return { handle: created, complete: false, created: true };
 }
 
 export const makeReplicaStore = Effect.fnUntraced(function* (
@@ -250,7 +291,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const betweenSlices = options.betweenSlices ?? Effect.yieldNow;
   const gate = yield* makeReadGate(options.holdBack);
   const runFork = yield* FiberSet.makeRuntime();
-  const generations = makeDatabaseGenerations();
+  let fileGeneration = 0;
+  const clientGenerations = new WeakMap<ZoteroDatabase, number>();
   const revisions = new WeakMap<ZoteroDatabase, Map<number, object>>();
   const libraryRevision = (client: ZoteroDatabase, libraryID: number) => {
     let libraries = revisions.get(client);
@@ -266,6 +308,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     return revision;
   };
   let driver: ReplicaDriver | null = null;
+  let stamp = 0;
   let state: StoreState = {
     phase: { _tag: "Closed" },
     committed: NOTHING_COMMITTED,
@@ -276,24 +319,11 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   const searchIndex = yield* SubscriptionRef.make<SearchIndexState>({
     _tag: "Idle",
   });
-  let searchBuilder: ReplicaHandle | null = null;
-  let searchProgress = { done: 0, total: 0 };
   const setSearch = (next: SearchIndexState) =>
     SubscriptionRef.update(searchIndex, (before) =>
       sameSearchIndexState(before, next) ? before : next,
     );
-  const searchFailed = (message: string) =>
-    Effect.andThen(
-      setSearch({ _tag: "Incomplete", problem: message }),
-      logWarning("The replica could not build its search index", {
-        problem: message,
-      }),
-    );
-
-  const searchClosed = Effect.suspend(() => {
-    searchBuilder = null;
-    return setSearch({ _tag: "Idle" });
-  });
+  const searchClosed = setSearch({ _tag: "Idle" });
 
   const move = (next: Partial<StoreState>) => {
     state = { ...state, ...next };
@@ -336,10 +366,9 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     SubscriptionRef.getUnsafe(readable).error ?? new DbUnavailable({ message });
 
   const wrap = (db: ZoteroDatabase) =>
-    Effect.gen(function* () {
-      const open: OpenClient = { client: db, close: Effect.void };
-      yield* generations.record(open, null);
-      return open;
+    Effect.sync((): OpenClient => {
+      clientGenerations.set(db, fileGeneration);
+      return { client: db, close: Effect.void };
     });
 
   const clients = yield* makeClientRef(
@@ -352,30 +381,29 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   );
 
   const serve = (db: ZoteroDatabase) =>
-    Effect.flatMap(
-      Effect.mapError(wrap(db), (cause) => unavailableProblem(cause)),
-      (next) => clients.swap(next),
-    );
+    Effect.flatMap(wrap(db), (next) => clients.swap(next));
 
-  const lastCommitOf = (db: ZoteroDatabase) =>
-    Effect.gen(function* () {
-      const libraries = yield* storage(
-        "The replica could not read its libraries",
-        () => readLibraries(db),
-      );
-      const zoteroLocale = yield* storage(
-        "The replica could not read its language",
-        () => replicaLocale(db),
-      );
-      const identity = yield* Effect.mapError(
-        webApiSourceIdentity(db),
-        (cause): WebSyncProblem => ({
-          _tag: "storage",
-          reason: "failed",
-          message: `The replica could not read its account: ${cause.message}`,
-        }),
-      );
-      return { libraries, zoteroLocale, identity } satisfies CommittedReplica;
+  const lastCommitOf = (db: ZoteroDatabase, complete: boolean) =>
+    storage("The replica could not read its last commit", () => {
+      const { libraries, zoteroLocale, account } = readReplicaCommit(db);
+      return {
+        complete,
+        libraries: libraries
+          .filter((library) => library.lastSync !== null)
+          .map((library) => ({
+            library: library.library,
+            committedVersion: library.committedVersion,
+            lastSync: library.lastSync,
+            retained: library.retained,
+          })),
+        zoteroLocale,
+        identity: {
+          kind: "web-api",
+          id: webApiSourceId(account.userID),
+          userID: account.userID,
+          username: account.username,
+        },
+      } satisfies CommittedReplica;
     }).pipe(
       Effect.tapError((problem) =>
         logWarning("The replica could not read its last commit", {
@@ -392,6 +420,10 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           (loaded) =>
             Effect.sync(() => {
               driver = loaded;
+              stamp = replicaStamp({
+                pageSize: REPLICA_PAGE_SIZE,
+                tokenizerVersion: loaded.fullText?.tokenizerVersion ?? null,
+              });
             }),
         ),
   );
@@ -411,121 +443,23 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         Effect.gen(function* () {
           const current = handleOf(state.phase);
           if (current && current !== replacing) return;
-          const opened = yield* storage("The replica could not open", () => {
-            const next = loaded.open(file);
-            try {
-              prepare(next.db, loaded.fullText);
-              return next;
-            } catch (cause) {
-              next.close();
-              throw cause;
-            }
-          });
+          const {
+            handle: opened,
+            complete,
+            created,
+          } = yield* storage("The replica could not open", () =>
+            openIdentified(loaded, file, stamp),
+          );
+          if (created || fileGeneration === 0) fileGeneration++;
           const committed = yield* Effect.andThen(
             serve(opened.db),
-            lastCommitOf(opened.db),
+            lastCommitOf(opened.db, complete),
           ).pipe(Effect.tapError(() => Effect.sync(() => opened.close())));
           transitions.served(opened, committed);
-          if (loaded.fullText) yield* startSearchBuild(opened, loaded.fullText);
+          if (loaded.fullText && complete) yield* setSearch(READY);
         }),
       );
     }).pipe(Effect.tapError((problem) => becomeUnavailable(problem)));
-
-  const writeSearchBatch = (writer: ReplicaHandle, rows: number) => {
-    if (!searchIndexPending(writer.db)) return 0;
-    writer.exec("begin immediate");
-    try {
-      const taken = writePendingSearchRecords(writer.db, rows);
-      writer.exec("commit");
-      return taken;
-    } catch (cause) {
-      if (writer.inTransaction()) writer.exec("rollback");
-      throw cause;
-    }
-  };
-
-  const indexApplied = (writer: ReplicaHandle, fullText: FullTextIndex) =>
-    Effect.gen(function* () {
-      const elapsed = monotonicMillis(yield* Clock.Clock);
-      const { total, shown } = yield* storage(
-        "The replica could not count its search index",
-        () => {
-          const pending = countPendingSearchRecords(writer.db);
-          return {
-            total: pending,
-            shown: pending > 0 && !hasSearchRecords(writer.db),
-          };
-        },
-      );
-      let done = 0;
-      if (shown) yield* setSearch({ _tag: "Building", done, total });
-      const slice = storage("The replica could not index the apply", () => {
-        const start = elapsed();
-        do {
-          const written = writeSearchBatch(writer, fullText.sizes.changeRows);
-          if (written === 0) return true;
-          done += written;
-        } while (elapsed() - start < sliceMillis);
-        return false;
-      });
-      for (;;) {
-        const finished = yield* slice;
-        if (shown) yield* setSearch({ _tag: "Building", done, total });
-        if (finished) break;
-        yield* betweenSlices;
-      }
-      yield* setSearch(READY);
-    }).pipe(Effect.catch((problem) => searchFailed(problem.message)));
-
-  const startSearchBuild = (writer: ReplicaHandle, fullText: FullTextIndex) =>
-    Effect.gen(function* () {
-      searchBuilder = writer;
-      searchProgress = {
-        done: 0,
-        total: countPendingSearchRecords(writer.db),
-      };
-      if (searchProgress.total > 0)
-        yield* setSearch({ _tag: "Building", ...searchProgress });
-      const batch = gate.exclusive(
-        Effect.suspend(() => {
-          const { phase } = state;
-          if (handleOf(phase) !== writer) return Effect.succeed(null);
-          if (phase._tag !== "Open")
-            return Effect.succeed(Deferred.await(moved));
-          return storage("The replica could not build its search index", () =>
-            writeSearchBatch(writer, fullText.sizes.batchRows),
-          ).pipe(
-            Effect.flatMap((written) => {
-              if (written > 0) {
-                searchProgress = {
-                  ...searchProgress,
-                  done: searchProgress.done + written,
-                };
-                return Effect.as(
-                  setSearch({ _tag: "Building", ...searchProgress }),
-                  Effect.yieldNow,
-                );
-              }
-              searchBuilder = null;
-              return Effect.as(setSearch(READY), null);
-            }),
-            Effect.catch((problem) => {
-              searchBuilder = null;
-              return Effect.as(searchFailed(problem.message), null);
-            }),
-          );
-        }),
-      );
-      runFork(
-        Effect.gen(function* () {
-          for (;;) {
-            const next = yield* batch;
-            if (next === null) return;
-            yield* next;
-          }
-        }),
-      );
-    });
 
   const closeQuietly = (writer: ReplicaHandle, why: string) =>
     Effect.sync(() => writer.close()).pipe(
@@ -579,7 +513,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     done: Deferred.Deferred<void>,
   ) =>
     storage(`The replica could not roll back ${what}`, () => {
-      if (writer.inTransaction()) writer.exec("rollback");
+      if (writer.inTransaction()) writer.run("rollback");
     }).pipe(
       Effect.tap(() => Effect.sync(() => transitions.rolledBack(writer))),
       Effect.catch((rollback) =>
@@ -606,7 +540,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     if (phase._tag === "Unavailable")
       return new DbUnavailable({ message: phase.problem.message });
     if (phase._tag === "Closed") return notOpen("The replica is not open");
-    if (phase._tag === "Recovering") return "wait";
+    if (phase._tag === "Recovering" || !state.committed.complete) return "wait";
     return "admit";
   };
 
@@ -696,7 +630,9 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     return Effect.gen(function* () {
       yield* checkpointOf(writer, "a download");
       if (before) observer?.maintained?.(since(writer, before));
-      const committed = yield* Effect.result(lastCommitOf(writer.db));
+      const committed = yield* Effect.result(
+        lastCommitOf(writer.db, state.committed.complete),
+      );
       if (committed._tag === "Failure")
         return yield* becomeUnavailable(committed.failure);
       if (handleOf(state.phase) === writer)
@@ -716,7 +652,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       const steps = yield* storage(
         "The replica could not begin the apply",
         () => {
-          writer.exec("begin immediate");
+          writer.run("begin immediate");
           return request.steps(writer.db);
         },
       );
@@ -728,6 +664,11 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           if (next.done) {
             done = next.value;
             return;
+          }
+          if (next.value === undefined) continue;
+          if (next.value.commit) {
+            writer.run("commit");
+            writer.run("begin immediate");
           }
           if (
             next.value.applied !== lastProgress?.applied ||
@@ -748,25 +689,15 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         }),
       );
       yield* Effect.yieldNow;
-      yield* storage(
-        "The replica could not commit the apply",
-        writer.commitApply,
-      );
-      const fullText = driver?.fullText;
-      const indexBegan = elapsed();
-      if (fullText && searchBuilder !== writer)
-        yield* indexApplied(writer, fullText);
-      else if (fullText) {
-        const pending = yield* storage(
-          "The replica could not count its search index",
-          () => countPendingSearchRecords(writer.db),
-        );
-        searchProgress = {
-          ...searchProgress,
-          total: searchProgress.done + pending,
-        };
-        yield* setSearch({ _tag: "Building", ...searchProgress });
-      }
+      yield* storage("The replica could not commit the apply", () => {
+        if (!state.committed.complete && request.complete !== false)
+          writer.run(
+            `pragma user_version = ${encodeMark({ stamp, complete: true })}`,
+          );
+        writer.commitApply();
+      });
+      if (driver?.fullText && request.complete !== false)
+        yield* setSearch(READY);
       transitions.committed(writer);
       return {
         applied: done!,
@@ -774,7 +705,6 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           beganAt,
           committedAt: clock.currentTimeMillisUnsafe(),
           applyMillis: elapsed() - began,
-          indexMillis: elapsed() - indexBegan,
         },
         writes: before ? since(writer, before) : null,
       };
@@ -782,8 +712,15 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
 
   const publish = (
     writer: ReplicaHandle,
-    changed: boolean,
-    touched?: readonly AppliedLibrary[],
+    {
+      changed,
+      complete,
+      touched,
+    }: {
+      readonly changed: boolean;
+      readonly complete: boolean;
+      readonly touched: readonly AppliedLibrary[] | undefined;
+    },
   ) =>
     Effect.gen(function* () {
       const previous = writer.db;
@@ -793,7 +730,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
               writer.renew(),
             )
           : writer.db;
-        const committed = yield* lastCommitOf(db);
+        const committed = yield* lastCommitOf(db, complete);
         if (changed) {
           const prior = revisions.get(previous);
           if (
@@ -852,13 +789,19 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
             }
             const { applied, times, writes } = exit.value;
             const changed = request.visible(applied);
-            const published = yield* publish(
-              writer,
+            const wasComplete = state.committed.complete;
+            const published = yield* publish(writer, {
               changed,
-              request.incremental ? applied : undefined,
-            );
+              complete: state.committed.complete || request.complete !== false,
+              touched: request.incremental ? applied : undefined,
+            });
             transitions.served(published.writer, published.committed);
-            if (changed && request.onCommit) yield* request.onCommit;
+            if (
+              published.committed.complete &&
+              (changed || !wasComplete) &&
+              request.onCommit
+            )
+              yield* request.onCommit;
             yield* Effect.yieldNow;
             const beforeCheckpoint = published.writer.statements();
             yield* checkpointOf(published.writer, "an apply");
@@ -937,7 +880,14 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     remove: (announce = Effect.void) =>
       gate.exclusive(Effect.andThen(announce, removeFiles)),
     libraryRevision,
-    databaseGeneration: generations.databaseGeneration,
+    databaseGeneration: (client) => {
+      const generation = clientGenerations.get(client);
+      if (generation === undefined)
+        throw new DbUnavailable({
+          message: "The client was not opened by this connection",
+        });
+      return generation;
+    },
     searchIndex: {
       state: SubscriptionRef.get(searchIndex),
       changes: SubscriptionRef.changes(searchIndex).pipe(

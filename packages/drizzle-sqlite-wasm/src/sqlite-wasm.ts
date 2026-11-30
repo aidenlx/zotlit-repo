@@ -41,6 +41,7 @@ export interface SqliteWasmDatabase<
   renew(): SqliteWasmDrizzle<TRelations>;
   inTransaction(): boolean;
   exec(sql: string): void;
+  run(sql: string): void;
   export(): Uint8Array;
   import(bytes: Uint8Array | ArrayBuffer): void;
   close(): void;
@@ -80,7 +81,6 @@ type InitModule = (module: {
 
 const DATABASE_HEADER = new TextEncoder().encode("SQLite format 3\0");
 const PAGE_UNIT = 512;
-const STATEMENT_CACHE_SIZE = 64;
 const FILE_NAME = /^\/?(?!\.{1,2}$)[\w.-]+$/;
 
 const API_CONFIG = { disable: { vfs: { opfs: true, "opfs-wl": true } } };
@@ -293,11 +293,8 @@ class Connection implements SqliteWasmConnection {
   readonly file: string;
   readonly #storage: Storage;
   readonly #readOnly: boolean;
-  #generation = 0;
   #current: Database | undefined;
-  readonly #kept = new Set<PreparedStatement>();
-  readonly #cached = new Map<string, PreparedStatement>();
-  #issued = new WeakSet<PreparedStatement>();
+  readonly #statements = new Map<string, PreparedStatement>();
 
   constructor(options: {
     sqlite3: Sqlite3Static;
@@ -312,51 +309,17 @@ class Connection implements SqliteWasmConnection {
     this.#current = this.#connect();
   }
 
-  get generation(): number {
-    return this.#generation;
-  }
-
-  keep(statement: PreparedStatement): void {
-    this.#kept.add(statement);
-  }
-
-  renew(): void {
-    this.database();
-    this.#generation++;
-    for (const statement of this.#kept) statement.finalize();
-    this.#kept.clear();
-    this.#dropCached();
-  }
-
-  take(sql: string): PreparedStatement {
-    const statement = this.#cached.get(sql);
-    if (statement) {
-      this.#cached.delete(sql);
-      return statement;
-    }
+  statement(sql: string): PreparedStatement {
+    const held = this.#statements.get(sql);
+    if (held) return held;
     const prepared = this.database().prepare(sql);
-    this.#issued.add(prepared);
+    this.#statements.set(sql, prepared);
     return prepared;
   }
 
-  give(sql: string, statement: PreparedStatement): void {
-    if (!this.#issued.has(statement) || this.#cached.has(sql)) {
-      statement.finalize();
-      return;
-    }
-    statement.resetNoThrow(true);
-    this.#cached.set(sql, statement);
-    if (this.#cached.size > STATEMENT_CACHE_SIZE) {
-      const [oldest, evicted] = this.#cached.entries().next().value!;
-      this.#cached.delete(oldest);
-      evicted.finalize();
-    }
-  }
-
-  #dropCached(): void {
-    for (const statement of this.#cached.values()) statement.finalize();
-    this.#cached.clear();
-    this.#issued = new WeakSet();
+  #finalizeStatements(): void {
+    for (const statement of this.#statements.values()) statement.finalize();
+    this.#statements.clear();
   }
 
   statementFailure(error: unknown): unknown {
@@ -377,8 +340,6 @@ class Connection implements SqliteWasmConnection {
   }
 
   #connect(): Database {
-    this.#generation++;
-    this.#kept.clear();
     try {
       return new this.sqlite3.oo1.DB({
         filename: this.file,
@@ -396,16 +357,27 @@ class Connection implements SqliteWasmConnection {
 
   close(): void {
     const current = this.#current;
-    this.#dropCached();
+    this.#finalizeStatements();
     this.#current = undefined;
-    this.#generation++;
-    this.#kept.clear();
     current?.close();
   }
 
   exec(sql: string): void {
     try {
       this.database().exec(sql);
+    } catch (error) {
+      throw this.statementFailure(error);
+    }
+  }
+
+  run(sql: string): void {
+    try {
+      const statement = this.statement(sql);
+      try {
+        while (statement.step());
+      } finally {
+        statement.resetNoThrow(true);
+      }
     } catch (error) {
       throw this.statementFailure(error);
     }
@@ -430,9 +402,8 @@ class Connection implements SqliteWasmConnection {
       );
     }
     const data = databaseBytes(this.sqlite3, bytes);
-    this.#dropCached();
+    this.#finalizeStatements();
     this.#current = undefined;
-    this.#generation++;
     database.close();
     try {
       this.#storage.write(this.file, data);
@@ -482,7 +453,7 @@ function openDatabase<TRelations extends AnyRelations>(
     },
     file: connection.file,
     renew() {
-      connection.renew();
+      connection.database();
       db = drizzle();
       return db;
     },
@@ -491,6 +462,9 @@ function openDatabase<TRelations extends AnyRelations>(
     },
     exec(sql) {
       connection.exec(sql);
+    },
+    run(sql) {
+      connection.run(sql);
     },
     export() {
       return connection.export();

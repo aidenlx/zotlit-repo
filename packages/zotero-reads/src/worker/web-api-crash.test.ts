@@ -1,21 +1,25 @@
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect";
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { describe, expect } from "vitest";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import { openWasmClient } from "@zotlit/db/client/wasm";
-import { stagingViolations } from "@zotlit/db/replica/staging-invariants";
-import type { StagingCheckOptions } from "@zotlit/db/replica/staging-invariants";
+import { closeState } from "@zotlit/db/replica";
+import { replicaViolations } from "@zotlit/db/replica/invariants";
+import type { ReplicaCheckOptions } from "@zotlit/db/replica/invariants";
 import type { FakeRequest } from "@zotlit/web-library/fake-zotero-api";
 import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api/scenario";
 
 import { Connection } from "./connection.ts";
+import { wasmReplicaDriver } from "./replica-driver-wasm.ts";
 import { WebLibrarySync } from "./web-api-source.ts";
 
+import { fedReads, settlesOn } from "#__fixtures__/fed-reads.ts";
 import { SEED } from "#__fixtures__/reads-seed.ts";
 import {
   keptEngine,
   loadMemoryEngine,
+  loadSearchEngine,
   memoryWebApiSource,
   seededApi,
   webApiConfig,
@@ -124,11 +128,11 @@ const world = Effect.gen(function* () {
 
 const staging = (
   { sqlite }: Effect.Success<typeof world>,
-  options?: StagingCheckOptions,
+  options?: ReplicaCheckOptions,
 ) =>
   Effect.sync(() => {
     using client = openWasmClient(sqlite, { file: REPLICA_FILE });
-    return stagingViolations(client.db, options);
+    return replicaViolations(client.db, options);
   });
 
 const boot = (
@@ -154,14 +158,16 @@ const boot = (
           zoteroLocale,
           consentedUserID: consented ? 42 : undefined,
         }),
-        slicing: { pageSize: 1, sliceMillis: 0 },
+        slicing: { sliceMillis: 0 },
         betweenSlices,
       }),
       scope,
     );
+    const connection = Context.get(context, Connection);
     return {
-      connection: Context.get(context, Connection),
+      connection,
       sync: Context.get(context, WebLibrarySync),
+      reads: yield* fedReads(connection, scope),
       crash: Scope.close(scope, Exit.void),
     };
   });
@@ -169,6 +175,7 @@ const boot = (
 const readable = (worker: Effect.Success<ReturnType<typeof boot>>) =>
   Effect.gen(function* () {
     const status = yield* worker.sync.status;
+    yield* settlesOn(worker.reads, status.state);
     if (status.state !== "ready") return null;
     const date = yield* Effect.scoped(
       Effect.map(worker.connection.borrow, (client) => storedDate(client)),
@@ -272,7 +279,7 @@ describe("crash points of the Web API source (P1: no account's data is deleted a
           marker: language,
         });
         yield* converged.crash;
-        expect(yield* staging(state, { afterApply: true })).toEqual([]);
+        expect(yield* staging(state, { complete: true })).toEqual([]);
       }),
   );
 });
@@ -304,3 +311,208 @@ it.effect(
       yield* Scope.close(scope, Exit.void);
     }),
 );
+
+describe("a first build stopped after each commit of its close (D38)", () => {
+  const PERSONAL_ONLY = {
+    user: READ_ALL_ACCESS.user,
+    groups: {},
+  } as const;
+  const WITHOUT_NOTES = {
+    user: { ...READ_ALL_ACCESS.user, notes: false },
+    groups: READ_ALL_ACCESS.groups,
+  } as const;
+
+  const searchWorld = Effect.gen(function* () {
+    const api = seededApi(SEED, ACCOUNT);
+    const kept = keptEngine(yield* Effect.promise(() => loadSearchEngine()));
+    return { api, engine: Effect.succeed(kept.engine), sqlite: kept.engine };
+  });
+  type SearchWorld = Effect.Success<typeof searchWorld>;
+
+  const start = (
+    { api, sqlite }: SearchWorld,
+    betweenSlices: Effect.Effect<void> = Effect.void,
+  ) =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.make();
+      const context = yield* Layer.buildWithScope(
+        memoryWebApiSource(api, {
+          holdBack: "50 millis",
+          driver: Effect.succeed(
+            wasmReplicaDriver(sqlite, { tokenizerVersion: 1 }),
+          ),
+          initial: webApiConfig(api.key, { consentedUserID: 42 }),
+          slicing: { sliceMillis: 0 },
+          betweenSlices,
+        }),
+        scope,
+      );
+      const connection = Context.get(context, Connection);
+      return {
+        connection,
+        sync: Context.get(context, WebLibrarySync),
+        reads: yield* fedReads(connection, scope),
+        crash: Scope.close(scope, Exit.void),
+      };
+    });
+
+  const facts = ({ sqlite }: SearchWorld) =>
+    Effect.sync(() => {
+      using client = openWasmClient(sqlite, { file: REPLICA_FILE });
+      const { db } = client;
+      const search = db.get<{ n: number }>(
+        "select count(*) as n from sqlite_schema where name = 'itemIndexItems'",
+      )!.n;
+      return {
+        close: closeState(db),
+        items: db.all<{ libraryID: number; key: string; version: number }>(
+          "select libraryID, key, version from items order by libraryID, key",
+        ),
+        notes: db.get<{ n: number }>(
+          "select count(*) as n from itemNotes join items using (itemID) where libraryID = 1",
+        )!.n,
+        search:
+          Number(search) === 0
+            ? null
+            : db.all<{ libraryID: number; key: string }>(
+                "select libraryID, key from itemIndexItems order by libraryID, key",
+              ),
+      };
+    });
+
+  const served = (worker: Effect.Success<ReturnType<typeof start>>) =>
+    Effect.gen(function* () {
+      const status = yield* worker.sync.status;
+      yield* settlesOn(worker.reads, status.state);
+      return status.state === "ready";
+    });
+
+  const stoppedAt = (step: number) =>
+    Effect.gen(function* () {
+      const state = yield* searchWorld;
+      let calls = 0;
+      const worker = yield* start(
+        state,
+        Effect.suspend(() =>
+          ++calls === step
+            ? Effect.die("the app stops after a step of the close")
+            : Effect.void,
+        ),
+      );
+      yield* Effect.exit(worker.connection.refresh);
+      yield* worker.crash;
+      return state;
+    });
+
+  it.effect(
+    "finishes the close without serving it, and serves the file only after the later sync of the same run reconciled the key's libraries and note access",
+    () =>
+      Effect.gen(function* () {
+        const whole = yield* searchWorld;
+        let steps = 0;
+        const plain = yield* start(
+          whole,
+          Effect.sync(() => {
+            steps++;
+          }),
+        );
+        yield* plain.connection.refresh;
+        expect(yield* served(plain)).toBe(true);
+        yield* plain.crash;
+        const reference = yield* facts(whole);
+        expect(reference.close).toBe("none");
+        expect(reference.search).not.toBeNull();
+        expect(reference.notes).toBeGreaterThan(0);
+        expect(steps).toBeGreaterThan(3);
+
+        const states = new Map<string, number>();
+        for (let step = 1; step <= steps; step++) {
+          const persisted = yield* facts(yield* stoppedAt(step));
+          if (persisted.close === "started")
+            states.set(JSON.stringify(persisted), step);
+        }
+        expect(states.size).toBeGreaterThan(1);
+        for (const step of states.values()) {
+          const resumed = yield* stoppedAt(step);
+          const worker = yield* start(resumed);
+          yield* worker.connection.refresh;
+          expect(yield* served(worker), `plain resume after step ${step}`).toBe(
+            true,
+          );
+          yield* worker.crash;
+          expect(
+            yield* facts(resumed),
+            `plain resume after step ${step}`,
+          ).toEqual(reference);
+          expect(yield* staging(resumed, { complete: true })).toEqual([]);
+
+          const lostGroup = yield* stoppedAt(step);
+          lostGroup.api.api.addKey(lostGroup.api.key, PERSONAL_ONLY, ACCOUNT);
+          const personal = yield* start(lostGroup);
+          yield* personal.connection.refresh;
+          expect(yield* served(personal)).toBe(true);
+          yield* personal.crash;
+          const only = (rows: readonly { libraryID: number }[] | null) =>
+            rows?.filter((row) => Number(row.libraryID) === 1);
+          const afterGroup = yield* facts(lostGroup);
+          expect(afterGroup.items, `lost group after step ${step}`).toEqual(
+            only(reference.items),
+          );
+          expect(afterGroup.search, `lost group after step ${step}`).toEqual(
+            only(reference.search),
+          );
+          expect(yield* staging(lostGroup, { complete: true })).toEqual([]);
+
+          const lostNotes = yield* stoppedAt(step);
+          lostNotes.api.api.addKey(lostNotes.api.key, WITHOUT_NOTES, ACCOUNT);
+          lostNotes.api.api.inject({
+            match: (request) => request.path === "/users/42/settings",
+            answer: { status: 400, body: "Bad request" },
+            times: 1,
+          });
+          const failing = yield* start(lostNotes);
+          yield* Effect.exit(failing.connection.refresh);
+          expect(yield* served(failing), `lost notes after step ${step}`).toBe(
+            false,
+          );
+          yield* failing.crash;
+          const recovered = yield* start(lostNotes);
+          yield* recovered.connection.refresh;
+          expect(yield* served(recovered)).toBe(true);
+          yield* recovered.crash;
+          expect((yield* facts(lostNotes)).notes).toBe(0);
+          expect(yield* staging(lostNotes, { complete: true })).toEqual([]);
+
+          const stopping = yield* stoppedAt(step);
+          const release = stopping.api.api.hold(
+            (request) => request.path === "/users/42/settings",
+          );
+          const before = stopping.api.api.requests.length;
+          const held = yield* start(stopping);
+          const refreshing = yield* Effect.forkChild(held.connection.refresh);
+          yield* Effect.promise(() =>
+            stopping.api.api.until((fake) =>
+              fake.requests
+                .slice(before)
+                .some((request) => request.path === "/users/42/settings"),
+            ),
+          );
+          const status = yield* held.sync.status;
+          expect(
+            yield* held.sync.stopSync(status.syncId ?? Number.NaN),
+            `a stop in the later sync after step ${step}`,
+          ).toBe(true);
+          release();
+          expect(Exit.isFailure(yield* Fiber.await(refreshing))).toBe(true);
+          expect(yield* served(held)).toBe(false);
+          yield* held.crash;
+          const converged = yield* start(stopping);
+          yield* converged.connection.refresh;
+          expect(yield* served(converged)).toBe(true);
+          yield* converged.crash;
+          expect(yield* facts(stopping)).toEqual(reference);
+        }
+      }),
+    120_000,
+  );
+});

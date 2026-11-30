@@ -455,7 +455,7 @@ const ANNOTATION_ITEMS = {
     itemType: "attachment",
     dateAdded: SAME_DAY_ADDED,
     dateModified: SAME_MODIFIED,
-    parent: "liveAttachment",
+    parent: "childNote",
     fields: { title: "embeddedImage", url: "" },
     attachment: {
       linkMode: 4,

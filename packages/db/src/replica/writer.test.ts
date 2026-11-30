@@ -1,4 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
+import { sql } from "drizzle-orm";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
@@ -13,18 +14,26 @@ import type {
   WebApiItemData,
 } from "@zotlit/zotero-types/web-api";
 
+import { openNodeReplica } from "./__fixtures__/parity.ts";
+import { replicaViolations } from "./__fixtures__/replica-invariants.ts";
+import { installStatementMeter } from "./__fixtures__/statement-meter.ts";
 import golden from "./__fixtures__/web-api-public-group.json" with { type: "json" };
 import sandbox from "./__fixtures__/web-api-sandbox-user.json" with { type: "json" };
+import { writeRecords } from "./__fixtures__/write-records.ts";
+import { createReplica } from "./create.ts";
 import {
-  applyRecords,
   findItemID,
   findItemKey,
   findLibraryID,
   upsertGroupLibrary,
-} from "./apply.ts";
-import { createReplica } from "./create.ts";
+} from "./libraries.ts";
+import { REPLICA_INDEX_DDL } from "./schema.ts";
+import { WAVE_SIZE } from "./wave.ts";
+import { drain, emptyReport, ReplicaWriter } from "./writer.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
+import { getAttachmentsByKey } from "#queries/attachments.ts";
+import { getItemsByLibrary } from "#queries/items.ts";
 
 const GROUP = golden.group as WebApiGroup;
 const GOLDEN_COLLECTIONS = golden.collections as WebApiCollection[];
@@ -33,11 +42,9 @@ const GOLDEN_ITEMS = golden.items as WebApiItem[];
 afterEach(() => setLibraryLogSink(undefined));
 
 function openReplica(foreignKeys = false) {
-  const sqlite = new DatabaseSync(":memory:", {
-    enableForeignKeyConstraints: foreignKeys,
-  });
-  const db = connectClient(sqlite);
+  const { sqlite, db } = openNodeReplica({ foreignKeys });
   createReplica(db);
+  for (const statement of REPLICA_INDEX_DDL) sqlite.exec(statement);
   return { sqlite, db };
 }
 
@@ -76,7 +83,7 @@ function applyScenario(
   for (const library of scenarioRecords(withoutMeta)) {
     const libraryID = library.group ? upsertGroupLibrary(db, library.group) : 1;
     results.push(
-      applyRecords(
+      writeRecords(
         db,
         {
           libraryID,
@@ -113,14 +120,28 @@ const DUMPED_TABLES = [
   "groups",
 ];
 
+const BY_CONTENT: Readonly<Record<string, string>> = {
+  itemDataValues: "select value from itemDataValues order by value",
+  itemData:
+    "select itemID, fieldID, value from itemData join itemDataValues using (valueID) order by 1, 2",
+  creators:
+    "select firstName, lastName, fieldMode from creators order by lastName, firstName, fieldMode",
+  itemCreators:
+    "select itemID, orderIndex, creatorTypeID, firstName, lastName, fieldMode from itemCreators join creators using (creatorID) order by 1, 2",
+};
+
 function dump(sqlite: DatabaseSync) {
   return Object.fromEntries(
     DUMPED_TABLES.map((table) => [
       table,
-      sqlite.prepare(`select * from ${table} order by 1, 2`).all(),
+      sqlite
+        .prepare(BY_CONTENT[table] ?? `select * from ${table} order by 1, 2`)
+        .all(),
     ]),
   );
 }
+
+installStatementMeter();
 
 describe("records of a real Web API library", () => {
   it("stores the public group's records as the Zotero client does", () => {
@@ -139,15 +160,15 @@ describe("records of a real Web API library", () => {
       },
     ]);
 
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID,
       collections: GOLDEN_COLLECTIONS,
       items: [...GOLDEN_ITEMS].reverse(),
     });
     expect(result).toEqual({
-      applied: { collections: ["AZBJE3R8"], items: ["KC6WFG78", "QK48VF5T"] },
-      removed: { collections: [], items: [] },
-      deferred: [],
+      written: 3,
+      removed: 0,
+      pending: [],
       skipped: [],
     });
 
@@ -253,14 +274,18 @@ describe("records of a real personal library", () => {
 
   it("stores a note, an annotation, attachments and creators of a sandbox library as the Zotero client does", () => {
     const { sqlite, db } = openReplica();
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID: 1,
       items: [...SANDBOX_ITEMS].reverse(),
     });
-    expect([...result.deferred, ...result.skipped]).toEqual([]);
-    expect(result.applied.items.toSorted()).toEqual(
-      SANDBOX_ITEMS.map((item) => item.key).toSorted(),
-    );
+    expect([...result.pending, ...result.skipped]).toEqual([]);
+    expect(result.written).toBe(SANDBOX_ITEMS.length);
+    expect(
+      db
+        .all<{ key: string }>(sql`select key from items where libraryID = 1`)
+        .map((row) => row.key)
+        .toSorted(),
+    ).toEqual(SANDBOX_ITEMS.map((item) => item.key).toSorted());
     const id = (key: string) => findItemID(db, 1, key)!;
 
     expect(
@@ -604,7 +629,7 @@ describe("applying records", () => {
     applyScenario(second.db, false, now);
     expect(dump(second.sqlite)).toEqual(dump(first.sqlite));
     const undated = (sqlite: DatabaseSync) => {
-      applyRecords(
+      writeRecords(
         connectClient(sqlite),
         {
           libraryID: 1,
@@ -646,7 +671,7 @@ describe("applying records", () => {
 
   it("reads a two-digit year by the year of the time of the apply when it is given no current year", () => {
     const { sqlite, db } = openReplica();
-    applyRecords(
+    writeRecords(
       db,
       {
         libraryID: 1,
@@ -671,7 +696,7 @@ describe("applying records", () => {
 
   it("refuses a connection with foreign keys on", () => {
     const { db } = openReplica(true);
-    expect(() => applyRecords(db, { libraryID: 1, items: [] })).toThrow(
+    expect(() => writeRecords(db, { libraryID: 1, items: [] })).toThrow(
       "foreign keys off",
     );
   });
@@ -700,7 +725,7 @@ describe("applying records", () => {
       ["en-GB", "2020-02-01 01/02/2020 Mai"],
     ] as const) {
       const { sqlite, db } = openReplica();
-      applyRecords(
+      writeRecords(
         db,
         { libraryID: 1, items: [record("BOOKDATE")] },
         locale === undefined ? {} : { locale },
@@ -731,7 +756,7 @@ describe("applying records", () => {
       ["CURRENT_TIMESTAMP", undefined],
     ] as const;
     const { sqlite, db } = openReplica();
-    applyRecords(db, {
+    writeRecords(db, {
       libraryID: 1,
       items: cases.map(([accessDate], index) => {
         const key = `ACCESS${String(index).padStart(2, "0")}`;
@@ -760,7 +785,7 @@ describe("applying records", () => {
 
   it("reads an item date at the end of a day as the start of the next day, as the client's Date does", () => {
     const { sqlite, db } = openReplica();
-    applyRecords(db, {
+    writeRecords(db, {
       libraryID: 1,
       items: [
         {
@@ -791,7 +816,7 @@ describe("applying records", () => {
 
   it("reads a local end-of-day hour in the given time zone as the next local midnight, across a daylight-saving gap", () => {
     const { sqlite, db } = openReplica();
-    applyRecords(
+    writeRecords(
       db,
       {
         libraryID: 1,
@@ -822,7 +847,7 @@ describe("applying records", () => {
     ).toEqual({ dateAdded: "2024-09-08 04:00:00" });
   });
 
-  it("shares one value, creator and tag row between items", () => {
+  it("stores one value row and one creator row for each link, and shares a tag row between items", () => {
     const { sqlite, db } = openReplica();
     applyScenario(db);
     const count = (query: string) =>
@@ -831,7 +856,7 @@ describe("applying records", () => {
       count(
         "select count(*) as n from itemDataValues where value = 'Journal of Testing'",
       ),
-    ).toBe(1);
+    ).toBe(2);
     expect(
       count(
         "select count(*) as n from itemData d join itemDataValues v using (valueID) where v.value = 'Journal of Testing'",
@@ -839,7 +864,7 @@ describe("applying records", () => {
     ).toBe(2);
     expect(
       count("select count(*) as n from creators where lastName = 'Lovelace'"),
-    ).toBe(1);
+    ).toBe(3);
     expect(
       count(
         "select count(*) as n from itemCreators join creators using (creatorID) where lastName = 'Lovelace'",
@@ -863,7 +888,7 @@ describe("applying records", () => {
     const { db, sqlite } = openReplica();
     const text = "Record📚\ud800";
     const article = GOLDEN_ITEMS[0]!;
-    applyRecords(db, {
+    writeRecords(db, {
       libraryID: 1,
       items: [
         {
@@ -891,7 +916,7 @@ describe("applying records", () => {
     );
   });
 
-  it("keeps collection positions when one update adds, removes and restores members in order", () => {
+  it("keeps the position of a member that the last record of a key keeps, and adds new members in order", () => {
     const { db, sqlite } = openReplica();
     const collection = GOLDEN_COLLECTIONS[0]!;
     const article = GOLDEN_ITEMS[0]!;
@@ -904,12 +929,12 @@ describe("applying records", () => {
         collections: joined ? [collection.key] : [],
       },
     });
-    applyRecords(db, {
+    writeRecords(db, {
       libraryID: 1,
       collections: [collection],
       items: [member("MEMBER2A", true), member("MEMBER2B", true)],
     });
-    applyRecords(db, {
+    writeRecords(db, {
       libraryID: 1,
       items: [
         member("MEMBER2C", true),
@@ -925,9 +950,9 @@ describe("applying records", () => {
         .all(),
     ).toEqual([
       { key: "MEMBER2A", orderIndex: 0 },
+      { key: "MEMBER2B", orderIndex: 1 },
       { key: "MEMBER2C", orderIndex: 2 },
       { key: "MEMBER2D", orderIndex: 3 },
-      { key: "MEMBER2B", orderIndex: 4 },
     ]);
   });
 
@@ -950,11 +975,11 @@ describe("applying records", () => {
       collections: ["CL2THSIS"],
       relations: {},
     };
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID: 1,
       items: [{ ...article, version: 99, data }],
     });
-    expect(result.applied.items).toEqual(["ART2FULL"]);
+    expect(result.written).toBe(1);
     expect(findItemID(db, 1, "ART2FULL")).toBe(itemID);
 
     expect(fieldsOf(sqlite, 1, "ART2FULL")).toEqual({
@@ -1005,14 +1030,11 @@ describe("applying records", () => {
   it("removes a deleted item with its child items and unused rows", () => {
     const { sqlite, db } = openReplica();
     applyScenario(db);
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID: 1,
       deleted: { items: ["ART2FULL", "NOT2HERE"], collections: ["CL2THSIS"] },
     });
-    expect(result.removed).toEqual({
-      items: ["ART2FULL"],
-      collections: ["CL2THSIS"],
-    });
+    expect(result.removed).toBe(2);
     const keys = (
       sqlite.prepare("select key from items where libraryID = 1").all() as {
         key: string;
@@ -1073,7 +1095,7 @@ describe("applying records", () => {
     ).toBeDefined();
   });
 
-  it("stores children that arrive before their parent and defers those whose parent is missing", () => {
+  it("stores children that arrive before their parent and keeps pending those whose parent is missing", () => {
     const { db } = openReplica();
     const [parent, child] = GOLDEN_ITEMS;
     const orphan: WebApiItem = {
@@ -1081,20 +1103,562 @@ describe("applying records", () => {
       key: "ORPH2AN2",
       data: { ...child!.data, key: "ORPH2AN2", parentItem: "GONE2KEY" },
     };
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID: upsertGroupLibrary(db, GROUP),
       collections: GOLDEN_COLLECTIONS,
       items: [orphan, child!, parent!],
     });
-    expect(result.applied.items).toEqual(["KC6WFG78", "QK48VF5T"]);
-    expect(result.deferred).toEqual([
+    expect(result.written).toBe(3);
+    expect(result.pending).toEqual([
       {
         objectType: "item",
         key: "ORPH2AN2",
+        version: child!.data.version,
         reason: "missingParent",
         detail: "parent item GONE2KEY is not stored",
       },
     ]);
+  });
+
+  const userItem = (
+    key: string,
+    version: number,
+    data: Record<string, unknown> = {},
+  ): WebApiItem => ({
+    key,
+    version,
+    library: { type: "user", id: 1, name: "reader" },
+    data: { key, version, itemType: "book", title: key, ...data },
+  });
+  const childNote = (key: string, version: number, parentItem: string) =>
+    userItem(key, version, {
+      itemType: "note",
+      note: `<p>${key} ${version}</p>`,
+      parentItem,
+    });
+  const pendingRows = (db: ReturnType<typeof openReplica>["db"]) =>
+    db.all(
+      sql`select objectType, key, parentKey, json ->> 'version' as version from replicaPending order by key`,
+    );
+  const parentKeyOf = (db: ReturnType<typeof openReplica>["db"], key: string) =>
+    db.get(
+      sql`select i.version, p.key as parent from items i
+        left join (select itemID, parentItemID from itemNotes union all select itemID, parentItemID from itemAttachments
+          union all select itemID, parentItemID from itemAnnotations) c using (itemID)
+        left join items p on p.itemID = c.parentItemID where i.libraryID = 1 and i.key = ${key}`,
+    );
+
+  it.each([
+    ["PARENT01", "PARENT02"],
+    ["PARENT02", "PARENT01"],
+  ])(
+    "keeps one pending row for a record that moves between two absent parents, and writes its last version under its last parent when %s and then %s arrive",
+    (first, second) => {
+      const { db } = openReplica();
+      const writer = new ReplicaWriter(db, "delta");
+      drain(
+        writer.wave(db, {
+          libraryID: 1,
+          items: [childNote("CHILD001", 1, "PARENT01")],
+        }),
+      );
+      drain(
+        writer.wave(db, {
+          libraryID: 1,
+          items: [childNote("CHILD001", 2, "PARENT02")],
+        }),
+      );
+      expect(writer.pending).toBe(1);
+      expect(pendingRows(db)).toEqual([
+        {
+          objectType: "item",
+          key: "CHILD001",
+          parentKey: "PARENT02",
+          version: 2,
+        },
+      ]);
+      for (const key of [first, second])
+        drain(writer.wave(db, { libraryID: 1, items: [userItem(key, 1)] }));
+      expect(writer.pending).toBe(0);
+      expect(pendingRows(db)).toEqual([]);
+      expect(parentKeyOf(db, "CHILD001")).toEqual({
+        version: 2,
+        parent: "PARENT02",
+      });
+      expect(replicaViolations(db)).toEqual([]);
+    },
+  );
+
+  it("leaves a stored attachment that must wait for a new parent in place with its annotation, and rewrites it in place when the parent arrives", () => {
+    const { db } = openReplica();
+    const attachment = (version: number, parentItem: string) =>
+      userItem("PDF2MOVE", version, {
+        itemType: "attachment",
+        linkMode: "imported_file",
+        filename: "a.pdf",
+        parentItem,
+      });
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        userItem("PARENT01", 1),
+        attachment(1, "PARENT01"),
+        userItem("NOTE2PDF", 1, {
+          itemType: "annotation",
+          parentItem: "PDF2MOVE",
+          annotationType: "note",
+          annotationComment: "Kept",
+          annotationSortIndex: "00000|000000|00000",
+          annotationPosition: "{}",
+        }),
+      ],
+    });
+    const moved = writeRecords(db, {
+      libraryID: 1,
+      items: [attachment(2, "PARENT02")],
+    });
+    expect(moved.pending.map((problem) => problem.key)).toEqual(["PDF2MOVE"]);
+    expect(parentKeyOf(db, "PDF2MOVE")).toEqual({
+      version: 1,
+      parent: "PARENT01",
+    });
+    expect(parentKeyOf(db, "NOTE2PDF")).toEqual({
+      version: 1,
+      parent: "PDF2MOVE",
+    });
+    expect(replicaViolations(db)).toEqual([]);
+    writeRecords(db, { libraryID: 1, items: [userItem("PARENT02", 1)] });
+    expect(parentKeyOf(db, "PDF2MOVE")).toEqual({
+      version: 2,
+      parent: "PARENT02",
+    });
+    expect(parentKeyOf(db, "NOTE2PDF")).toEqual({
+      version: 1,
+      parent: "PDF2MOVE",
+    });
+    expect(pendingRows(db)).toEqual([]);
+    expect(replicaViolations(db)).toEqual([]);
+  });
+
+  it("writes a changed child under a stored parent that the same wave refuses, and reports only the parent as skipped", () => {
+    const { db } = openReplica();
+    writeRecords(db, { libraryID: 1, items: [userItem("PARENT01", 1)] });
+    const result = writeRecords(db, {
+      libraryID: 1,
+      items: [
+        userItem("PARENT01", 2, { itemType: "spaceship" }),
+        childNote("CHILD001", 1, "PARENT01"),
+      ],
+    });
+    expect(result.skipped.map((problem) => problem.key)).toEqual(["PARENT01"]);
+    expect(result.pending).toEqual([]);
+    expect(parentKeyOf(db, "PARENT01")).toEqual({ version: 1, parent: null });
+    expect(parentKeyOf(db, "CHILD001")).toEqual({
+      version: 1,
+      parent: "PARENT01",
+    });
+  });
+
+  it("stops at two notes that name each other as parent, in a wave that also holds a record with an absent parent", () => {
+    const { db } = openReplica();
+    const result = writeRecords(db, {
+      libraryID: 1,
+      items: [
+        childNote("LOOP0001", 1, "LOOP0002"),
+        childNote("LOOP0002", 1, "LOOP0001"),
+        childNote("WAIT0001", 1, "ABSENT01"),
+      ],
+    });
+    expect(result.pending.map((problem) => problem.key)).toEqual(["WAIT0001"]);
+    expect(result.written).toBe(2);
+  });
+
+  const userCollection = (
+    key: string,
+    version: number,
+    parentCollection: string | false,
+  ): WebApiCollection => ({
+    key,
+    version,
+    library: { type: "user", id: 1, name: "reader" },
+    data: { key, version, name: key, parentCollection, relations: {} },
+  });
+  const parentOf = (db: ReturnType<typeof openReplica>["db"], key: string) =>
+    db.get<{ parent: string | null }>(
+      sql`select p.key as parent from collections c left join collections p on p.collectionID = c.parentCollectionID
+        where c.libraryID = 1 and c.key = ${key}`,
+    )?.parent;
+
+  it("stores at the top level the newest collection of a parent cycle that one pass makes, and reports it as skipped", () => {
+    const { db } = openReplica();
+    const result = writeRecords(db, {
+      libraryID: 1,
+      collections: [
+        userCollection("CYCLE001", 1, "CYCLE002"),
+        userCollection("CYCLE002", 1, "CYCLE001"),
+        userCollection("BELOW001", 1, "CYCLE001"),
+      ],
+    });
+    expect(
+      result.skipped
+        .map((problem) => [problem.key, problem.reason])
+        .toSorted(([a], [b]) => String(a).localeCompare(String(b))),
+    ).toEqual([["CYCLE002", "parentCycle"]]);
+    expect(parentOf(db, "CYCLE001")).toBe("CYCLE002");
+    expect(parentOf(db, "CYCLE002")).toBeNull();
+    expect(parentOf(db, "BELOW001")).toBe("CYCLE001");
+    expect(replicaViolations(db)).toEqual([]);
+  });
+
+  it("stores at the top level a collection whose new parent is its own descendant", () => {
+    const { db } = openReplica();
+    writeRecords(db, {
+      libraryID: 1,
+      collections: [
+        userCollection("TOP00001", 1, false),
+        userCollection("MIDDLE01", 1, "TOP00001"),
+        userCollection("BOTTOM01", 1, "MIDDLE01"),
+      ],
+    });
+    const result = writeRecords(db, {
+      libraryID: 1,
+      collections: [userCollection("TOP00001", 2, "BOTTOM01")],
+    });
+    expect(
+      result.skipped.map((problem) => [problem.key, problem.reason]),
+    ).toEqual([["TOP00001", "parentCycle"]]);
+    expect(parentOf(db, "TOP00001")).toBeNull();
+    expect(parentOf(db, "BOTTOM01")).toBe("MIDDLE01");
+    expect(replicaViolations(db)).toEqual([]);
+  });
+
+  it("keeps both parents of a swap of two collections that spans two waves of one pass", () => {
+    const { db } = openReplica();
+    writeRecords(db, {
+      libraryID: 1,
+      collections: [
+        userCollection("SWAPB001", 1, false),
+        userCollection("SWAPA001", 1, "SWAPB001"),
+      ],
+    });
+    const writer = new ReplicaWriter(db, "delta");
+    const report = emptyReport();
+    drain(
+      writer.wave(
+        db,
+        {
+          libraryID: 1,
+          collections: [userCollection("SWAPB001", 2, "SWAPA001")],
+        },
+        { report },
+      ),
+    );
+    drain(
+      writer.wave(
+        db,
+        { libraryID: 1, collections: [userCollection("SWAPA001", 2, false)] },
+        { report },
+      ),
+    );
+    drain(writer.closePass(db, 1, { report }));
+    expect(report.skipped).toEqual([]);
+    expect(parentOf(db, "SWAPA001")).toBeNull();
+    expect(parentOf(db, "SWAPB001")).toBe("SWAPA001");
+    expect(replicaViolations(db)).toEqual([]);
+  });
+
+  it("gives a collection that a cycle left at the top level its parent again when the server ends the cycle at the other collection", () => {
+    const { db } = openReplica();
+    writeRecords(db, {
+      libraryID: 1,
+      collections: [
+        userCollection("CYCLE001", 1, false),
+        userCollection("CYCLE002", 1, false),
+      ],
+    });
+    const cycled = writeRecords(db, {
+      libraryID: 1,
+      collections: [
+        userCollection("CYCLE001", 2, "CYCLE002"),
+        userCollection("CYCLE002", 3, "CYCLE001"),
+      ],
+    });
+    expect(cycled.skipped.map((problem) => problem.key)).toEqual(["CYCLE002"]);
+    expect(parentOf(db, "CYCLE002")).toBeNull();
+    writeRecords(db, {
+      libraryID: 1,
+      collections: [userCollection("CYCLE001", 4, false)],
+    });
+    expect(parentOf(db, "CYCLE001")).toBeNull();
+    expect(parentOf(db, "CYCLE002")).toBe("CYCLE001");
+    expect(pendingRows(db)).toEqual([]);
+    expect(replicaViolations(db)).toEqual([]);
+  });
+
+  it("releases 450 collections that wait for one parent, in slices of at most 200", () => {
+    const { db } = openReplica();
+    const keys = Array.from(
+      { length: 450 },
+      (_, n) => `CHILD${String(n).padStart(3, "0")}`,
+    );
+    writeRecords(db, {
+      libraryID: 1,
+      collections: keys.map((key) => userCollection(key, 1, "PARENT01")),
+    });
+    expect(
+      db.get(
+        sql`select count(*) as n from replicaPending where objectType = 'collection'`,
+      ),
+    ).toEqual({ n: 450 });
+    writeRecords(db, {
+      libraryID: 1,
+      collections: [userCollection("PARENT01", 1, false)],
+    });
+    expect(
+      db.get(
+        sql`select count(*) as n from collections c join collections p on p.collectionID = c.parentCollectionID where p.key = 'PARENT01'`,
+      ),
+    ).toEqual({ n: 450 });
+    expect(replicaViolations(db)).toEqual([]);
+  });
+
+  it("marks the library for a full comparison when a removed subtree holds an item that waits for another parent", () => {
+    const { db } = openReplica();
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        userItem("PARENT01", 1),
+        childNote("CHILD001", 1, "PARENT01"),
+        childNote("STAYS001", 1, "PARENT01"),
+      ],
+    });
+    writeRecords(db, {
+      libraryID: 1,
+      items: [childNote("CHILD001", 2, "PARENT02")],
+    });
+    const compare = () =>
+      db.all(
+        sql`select key from replicaSyncMeta where key like 'compareInFull:%'`,
+      );
+    expect(compare()).toEqual([]);
+    writeRecords(db, { libraryID: 1, deleted: { items: ["PARENT01"] } });
+    expect(compare()).toEqual([{ key: "compareInFull:1" }]);
+  });
+
+  it("marks the library for a full comparison when a removed subtree holds an item whose newer version is refused", () => {
+    const { db } = openReplica();
+    writeRecords(db, {
+      libraryID: 1,
+      items: [userItem("PARENT01", 1), childNote("CHILD001", 1, "PARENT01")],
+    });
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        userItem("CHILD001", 2, {
+          itemType: "spaceship",
+          parentItem: "PARENT02",
+        }),
+      ],
+    });
+    writeRecords(db, { libraryID: 1, deleted: { items: ["PARENT01"] } });
+    expect(
+      db.all(
+        sql`select key from replicaSyncMeta where key like 'compareInFull:%'`,
+      ),
+    ).toEqual([{ key: "compareInFull:1" }]);
+  });
+
+  it("removes 450 collections that wait for a deleted parent in slices of at most 200", () => {
+    const { db } = openReplica();
+    writeRecords(db, {
+      libraryID: 1,
+      collections: Array.from({ length: 450 }, (_, n) =>
+        userCollection(`CHILD${String(n).padStart(3, "0")}`, 1, "PARENT01"),
+      ),
+    });
+    writeRecords(db, { libraryID: 1, deleted: { collections: ["PARENT01"] } });
+    expect(pendingRows(db)).toEqual([]);
+  });
+
+  it("removes 450 items with one tag each and purges their tags in slices of at most 200", () => {
+    const { db } = openReplica();
+    const keys = Array.from(
+      { length: 450 },
+      (_, n) => `TAGGED${String(n).padStart(2, "0")}`,
+    );
+    writeRecords(db, {
+      libraryID: 1,
+      items: keys.map((key) => userItem(key, 1, { tags: [{ tag: key }] })),
+    });
+    writeRecords(db, { libraryID: 1, deleted: { items: keys } });
+    expect(db.all(sql`select name from tags`)).toEqual([]);
+  });
+
+  it("leaves a plain subtree removal without a mark for a full comparison", () => {
+    const { db } = openReplica();
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        userItem("PARENT01", 1),
+        childNote("CHILD001", 1, "PARENT01"),
+        childNote("WAITING1", 1, "ABSENT01"),
+      ],
+    });
+    writeRecords(db, { libraryID: 1, deleted: { items: ["PARENT01"] } });
+    expect(
+      db.all(
+        sql`select key from replicaSyncMeta where key like 'compareInFull:%'`,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([["build"], ["delta"]] as const)(
+    "keeps the stored rows of a key whose new version is refused, in %s mode",
+    (mode) => {
+      const { db } = openReplica();
+      writeRecords(db, {
+        libraryID: 1,
+        items: [userItem("PARENT01", 1), childNote("CHILD001", 1, "PARENT01")],
+      });
+      const writer = new ReplicaWriter(db, mode);
+      const report = drain(
+        writer.wave(db, {
+          libraryID: 1,
+          items: [userItem("PARENT01", 2, { itemType: "spaceship" })],
+        }),
+      );
+      expect(report.skipped.map((problem) => problem.key)).toEqual([
+        "PARENT01",
+      ]);
+      expect(report.removed).toBe(0);
+      expect(parentKeyOf(db, "PARENT01")).toEqual({ version: 1, parent: null });
+      expect(parentKeyOf(db, "CHILD001")).toEqual({
+        version: 1,
+        parent: "PARENT01",
+      });
+    },
+  );
+
+  it("removes from the report the pending entry of a waiting item that a later wave writes under a stored parent", () => {
+    const { db } = openReplica();
+    writeRecords(db, { libraryID: 1, items: [userItem("PARENT02", 1)] });
+    const writer = new ReplicaWriter(db, "delta");
+    const report = emptyReport();
+    drain(
+      writer.wave(
+        db,
+        { libraryID: 1, items: [childNote("CHILD001", 1, "PARENT01")] },
+        { report },
+      ),
+    );
+    expect(report.pending.map((problem) => problem.key)).toEqual(["CHILD001"]);
+    drain(
+      writer.wave(
+        db,
+        { libraryID: 1, items: [childNote("CHILD001", 2, "PARENT02")] },
+        { report },
+      ),
+    );
+    expect(report.pending).toEqual([]);
+    expect(pendingRows(db)).toEqual([]);
+  });
+
+  it("counts the records of five waves in the report and holds no key of them", () => {
+    const { db } = openReplica();
+    const writer = new ReplicaWriter(db, "delta");
+    const report = emptyReport();
+    for (let wave = 0; wave < 5; wave++)
+      drain(
+        writer.wave(
+          db,
+          {
+            libraryID: 1,
+            items: Array.from({ length: WAVE_SIZE }, (_, n) =>
+              userItem(`W${wave}${String(n).padStart(6, "0")}`, 1),
+            ),
+          },
+          { report },
+        ),
+      );
+    drain(writer.closePass(db, 1, { report }));
+    expect(report).toEqual({
+      written: 5 * WAVE_SIZE,
+      removed: 0,
+      pending: [],
+      skipped: [],
+    });
+  });
+
+  it("logs a refused record one time in a wave that also holds a waiting record", () => {
+    const logs: LibraryLogRecord[] = [];
+    setLibraryLogSink((record) => logs.push(record));
+    const { db } = openReplica();
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        userItem("REFUSED1", 1, { itemType: "spaceship" }),
+        childNote("WAITING1", 1, "ABSENT01"),
+      ],
+    });
+    expect(
+      logs.filter((record) => JSON.stringify(record).includes("REFUSED1")),
+    ).toHaveLength(1);
+  });
+
+  it("removes a released item from the pending list of the report of the same sync", () => {
+    const { db } = openReplica();
+    const writer = new ReplicaWriter(db, "delta");
+    const report = emptyReport();
+    drain(
+      writer.wave(
+        db,
+        { libraryID: 1, items: [childNote("CHILD001", 1, "PARENT01")] },
+        { report },
+      ),
+    );
+    expect(report.pending.map((problem) => problem.key)).toEqual(["CHILD001"]);
+    drain(
+      writer.wave(
+        db,
+        { libraryID: 1, items: [userItem("PARENT01", 1)] },
+        { report },
+      ),
+    );
+    expect(report.pending).toEqual([]);
+    expect(report.written).toBe(2);
+  });
+
+  it("keeps the embedded images of a library without access to notes pending and out of each reader, and writes them when the notes arrive", () => {
+    const { db } = openReplica();
+    const image = (key: string) =>
+      userItem(key, 1, {
+        itemType: "attachment",
+        linkMode: "embedded_image",
+        contentType: "image/png",
+        parentItem: "NOTE0001",
+      });
+    const images = ["IMAGE001", "IMAGE002"];
+    const first = writeRecords(db, {
+      libraryID: 1,
+      items: [userItem("PARENT01", 1), ...images.map(image)],
+    });
+    expect(first.pending.map((problem) => problem.key)).toEqual(images);
+    expect(getAttachmentsByKey(db, 1, images)).toEqual([]);
+    expect(getItemsByLibrary(db, 1).map((item) => item.key)).toEqual([
+      "PARENT01",
+    ]);
+    expect(pendingRows(db).map((row) => (row as { key: string }).key)).toEqual(
+      images,
+    );
+    writeRecords(db, {
+      libraryID: 1,
+      items: [childNote("NOTE0001", 1, "PARENT01")],
+    });
+    expect(
+      getAttachmentsByKey(db, 1, images).map((attachment) => attachment.key),
+    ).toEqual(images);
+    expect(pendingRows(db)).toEqual([]);
+    expect(replicaViolations(db)).toEqual([]);
   });
 
   it("skips and logs an unknown item type, and stores an item without its unknown field", () => {
@@ -1121,16 +1685,17 @@ describe("applying records", () => {
         futureField: "from a newer schema",
       },
     };
-    const result = applyRecords(db, { libraryID, items: [future, extended] });
+    const result = writeRecords(db, { libraryID, items: [future, extended] });
     expect(result.skipped).toEqual([
       {
         objectType: "item",
         key: "FUTR2TYP",
+        version: 12,
         reason: "unknownItemType",
         detail: "unknown item type hologram",
       },
     ]);
-    expect(result.applied.items).toEqual(["KC6WFG78"]);
+    expect(result.written).toBe(1);
     expect(fieldsOf(sqlite, libraryID, "KC6WFG78").title).toBe(
       "Zotero Web API Documentation",
     );
@@ -1153,7 +1718,7 @@ describe("applying records", () => {
     const logs: LibraryLogRecord[] = [];
     setLibraryLogSink((record) => logs.push(record));
     const { sqlite, db } = openReplica();
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID: 1,
       items: [
         {
@@ -1171,9 +1736,9 @@ describe("applying records", () => {
         },
       ],
     });
-    expect(result.applied.items).toEqual(["BOOK2FUT"]);
+    expect(result.written).toBe(1);
     expect(result.skipped).toEqual([]);
-    expect(result.deferred).toEqual([]);
+    expect(result.pending).toEqual([]);
     expect(fieldsOf(sqlite, 1, "BOOK2FUT")).toEqual({
       title: "Kept",
       extra: "Note: kept",
@@ -1195,7 +1760,7 @@ describe("applying records", () => {
       version: 1,
       library: { type: "user", id: 1, name: "reader" },
     } as const;
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID: 1,
       items: [
         {
@@ -1243,7 +1808,7 @@ describe("applying records", () => {
         },
       ],
     });
-    expect([...result.deferred, ...result.skipped]).toEqual([]);
+    expect([...result.pending, ...result.skipped]).toEqual([]);
     expect(
       sqlite
         .prepare(
@@ -1265,7 +1830,7 @@ describe("applying records", () => {
   it("stores the other records that the strict sync of the client rejects", () => {
     const { sqlite, db } = openReplica();
     const library = { type: "user", id: 1, name: "reader" } as const;
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID: 1,
       collections: [
         {
@@ -1329,7 +1894,7 @@ describe("applying records", () => {
         },
       ],
     });
-    expect([...result.deferred, ...result.skipped]).toEqual([]);
+    expect([...result.pending, ...result.skipped]).toEqual([]);
     expect(
       sqlite.prepare("select collectionName from collections").all(),
     ).toEqual([{ collectionName: "" }]);
@@ -1354,7 +1919,7 @@ describe("applying records", () => {
     const logs: LibraryLogRecord[] = [];
     setLibraryLogSink((record) => logs.push(record));
     const { sqlite, db } = openReplica();
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID: 1,
       items: [
         {
@@ -1377,7 +1942,7 @@ describe("applying records", () => {
         },
       ],
     });
-    expect(result.applied.items).toEqual(["BOOK2BAD"]);
+    expect(result.written).toBe(1);
     expect(fieldsOf(sqlite, 1, "BOOK2BAD")).toEqual({ title: "Kept" });
     expect(
       sqlite
@@ -1404,7 +1969,7 @@ describe("applying records", () => {
       version: 1,
       library: { type: "user", id: 1, name: "reader" },
     } as const;
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID: 1,
       items: [
         {
@@ -1433,12 +1998,14 @@ describe("applying records", () => {
       {
         objectType: "item",
         key: "FUTR2LNK",
+        version: 1,
         reason: "unknownLinkMode",
         detail: "unknown link mode hologram",
       },
       {
         objectType: "item",
         key: "FUTR2ANN",
+        version: 1,
         reason: "unknownAnnotationType",
         detail: "unknown annotation type hologram",
       },
@@ -1470,9 +2037,9 @@ describe("applying records", () => {
           "select lastRead from itemAttachments join items using (itemID) where key = 'PDF2SOON'",
         )
         .get();
-    applyRecords(db, { libraryID: 1, items: [attachment(1, 123)] });
+    writeRecords(db, { libraryID: 1, items: [attachment(1, 123)] });
     expect(stored()).toEqual({ lastRead: 123 });
-    applyRecords(db, { libraryID: 1, items: [attachment(2, "soon")] });
+    writeRecords(db, { libraryID: 1, items: [attachment(2, "soon")] });
     expect(stored()).toEqual({ lastRead: null });
   });
 
@@ -1492,7 +2059,7 @@ describe("applying records", () => {
         charset,
       },
     });
-    applyRecords(db, {
+    writeRecords(db, {
       libraryID: 1,
       items: [
         attachment("CHARSET1", " Latin1 "),
@@ -1519,7 +2086,7 @@ describe("applying records", () => {
   it("throws on a creator name or a collection name that is a number, as the importer did before the rules moved", () => {
     const { db } = openReplica();
     expect(() =>
-      applyRecords(db, {
+      writeRecords(db, {
         libraryID: 1,
         collections: [
           {
@@ -1537,7 +2104,7 @@ describe("applying records", () => {
       }),
     ).toThrow(TypeError);
     expect(() =>
-      applyRecords(db, {
+      writeRecords(db, {
         libraryID: 1,
         items: [
           {
@@ -1597,9 +2164,9 @@ describe("applying records", () => {
       },
     };
     const personal = { ...parent!, data: { ...parent!.data, collections: [] } };
-    applyRecords(db, { libraryID: 1, items: [personal, pdf, annotation] });
+    writeRecords(db, { libraryID: 1, items: [personal, pdf, annotation] });
     const groupID = upsertGroupLibrary(db, GROUP);
-    applyRecords(db, { libraryID: groupID, items: [personal, pdf] });
+    writeRecords(db, { libraryID: groupID, items: [personal, pdf] });
     expect(
       sqlite
         .prepare(
@@ -1641,7 +2208,6 @@ describe("applying records", () => {
 
   it("runs no correlated subquery that scans a table, so a purge reads each table once and probes the rest through an index", () => {
     const { sqlite, db } = openReplica();
-    applyScenario(db);
     const statements = new Set<string>();
     const prepare = sqlite.prepare.bind(sqlite);
     sqlite.prepare = (source: string) => {
@@ -1649,7 +2215,8 @@ describe("applying records", () => {
       return prepare(source);
     };
     applyScenario(db);
-    applyRecords(db, {
+    applyScenario(db);
+    writeRecords(db, {
       libraryID: 1,
       deleted: { items: ["ART2FULL"], collections: ["CL2THSIS"] },
     });

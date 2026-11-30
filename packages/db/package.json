@@ -20,7 +20,8 @@
     "./path": "./src/lib/zt-path.ts",
     "./replica": "./src/replica/index.ts",
     "./replica/parity-pair": "./src/replica/__fixtures__/parity.ts",
-    "./replica/staging-invariants": "./src/replica/__fixtures__/staging-invariants.ts",
+    "./replica/invariants": "./src/replica/__fixtures__/replica-invariants.ts",
+    "./replica/statement-meter": "./src/replica/__fixtures__/statement-meter.ts",
     "./replica/web-api-public-group.json": "./src/replica/__fixtures__/web-api-public-group.json",
     "./search": "./src/search/index.ts",
     "./template-data": "./src/template-data/index.ts",
@@ -35,7 +36,6 @@
   "scripts": {
     "db:pull": "drizzle-kit pull",
     "generate:contract": "node scripts/generate-contract.ts && oxfmt src/contract/generated",
-    "generate:replica-layout": "node scripts/generate-replica-layout.ts && oxfmt src/replica/layout.generated.ts",
     "typecheck": "tsc --noEmit -p tsconfig.lib.json && tsc --noEmit -p tsconfig.node.json",
     "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "lint": "oxlint",

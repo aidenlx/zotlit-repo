@@ -5,10 +5,10 @@ import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
 
 import {
   REPLICA_CHARSETS,
-  REPLICA_DDL,
   REPLICA_SCHEMA_VERSIONS,
-} from "./layout.generated.ts";
-import { ensureSyncTables } from "./sync-tables.ts";
+  REPLICA_TABLE_DDL,
+} from "./schema.ts";
+import { BUILD_DDL, SYNC_DDL } from "./sync-tables.ts";
 import { writeVocabulary } from "./vocabulary.ts";
 
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
@@ -25,7 +25,7 @@ export function createReplica(
   db: ZoteroDatabase,
   { randomBytes = defaultRandomBytes }: CreateReplicaOptions = {},
 ): void {
-  for (const statement of REPLICA_DDL) db.run(sql.raw(statement));
+  for (const statement of REPLICA_TABLE_DDL) db.run(sql.raw(statement));
   for (const [schema, version] of Object.entries({
     ...REPLICA_SCHEMA_VERSIONS,
     globalSchema: ZOTERO_VOCABULARY.version,
@@ -53,7 +53,8 @@ export function createReplica(
   db.run(
     sql`insert into settings (setting, key, value) values ('account', 'localUserKey', ${key})`,
   );
-  ensureSyncTables(db);
+  for (const statement of [...SYNC_DDL, ...BUILD_DDL])
+    db.run(sql.raw(statement));
 }
 
 function defaultRandomBytes(length: number): Uint8Array {

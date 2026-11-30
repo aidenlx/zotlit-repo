@@ -1,5 +1,6 @@
 export {
-  ensureSearchIndex,
+  createReplicaSearchTables,
+  createSearchIndex,
   searchIndexPending,
   searchSizes,
   type SearchSizes,

@@ -58,10 +58,6 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
       paths: ["packages/zotero-compat/AGENTS.md"],
     },
     {
-      task: "@zotlit/db#generate:replica-layout",
-      paths: ["packages/db/src/replica/layout.generated.ts"],
-    },
-    {
       task: "@zotlit/filter-expression#generate:parser",
       paths: ["packages/filter-expression/src/generated"],
     },

@@ -1773,7 +1773,7 @@ describe("ZoteroReads connection lifetime", () => {
   );
 
   it.effect(
-    "NoteSource reuses one Snapshot's tag, collection, and account lookups across reads",
+    "NoteSource reads its tags, collections, and account again on each read, in a Snapshot or not",
     () =>
       Effect.gen(function* () {
         const { open, statements } = fixtureOpener();
@@ -1802,7 +1802,7 @@ describe("ZoteroReads connection lifetime", () => {
             return { unbound, pinned };
           }),
         );
-        expect(counts.pinned[1]).toBeLessThan(counts.unbound[1]!);
+        expect(counts.pinned).toEqual([counts.unbound[1], counts.unbound[1]]);
       }),
   );
 

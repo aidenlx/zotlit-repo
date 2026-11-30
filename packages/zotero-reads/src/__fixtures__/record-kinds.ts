@@ -4,13 +4,11 @@ import { join } from "node:path";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { INDEXED_FIELD_NAMES } from "@zotlit/db";
 import { connectClient } from "@zotlit/db/client/node";
+import { createReplica, writeReplicaAccount } from "@zotlit/db/replica";
 import {
-  applyRecords,
-  createReplica,
-  upsertGroupLibrary,
-  writeReplicaAccount,
-} from "@zotlit/db/replica";
-import { DESKTOP_PREPARATION } from "@zotlit/db/replica/parity-pair";
+  buildRecords,
+  DESKTOP_PREPARATION,
+} from "@zotlit/db/replica/parity-pair";
 import type { ScenarioDatabase, ScenarioLayout } from "@zotlit/db-testing/scenario";
 import {
   openScenarioDatabase,
@@ -446,16 +444,7 @@ export function writeKindsReplica(
   db.transaction(() => {
     createReplica(db);
     writeReplicaAccount(db, KINDS_ACCOUNT);
-    for (const library of webApi)
-      applyRecords(
-        db,
-        {
-          libraryID: library.group ? upsertGroupLibrary(db, library.group) : 1,
-          collections: library.collections,
-          items: library.items,
-        },
-        { now: KINDS_APPLIED_AT },
-      );
+    buildRecords(db, webApi, { now: KINDS_APPLIED_AT });
   });
   return sqlite;
 }

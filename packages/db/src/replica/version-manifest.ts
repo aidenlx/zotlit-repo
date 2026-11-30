@@ -1,23 +1,50 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
 
-import type { ReplicaObjectType } from "./apply.ts";
-import { findLibraryID } from "./apply.ts";
+import { localLibraryID } from "./libraries.ts";
+import type { ReplicaObjectType } from "./normalize.ts";
 import type { RemoteLibrary } from "./sync-store.ts";
+import { json, list } from "./writer.ts";
 
 const scope = (library: RemoteLibrary) =>
   sql`libraryType = ${library.type} and remoteID = ${library.id}`;
 
+export interface ManifestPosition {
+  readonly rank: number;
+  readonly key: string;
+  readonly version: number;
+}
+
 export function resetVersionManifest(
   db: ZoteroDatabase,
   library: RemoteLibrary,
-  objectType: ReplicaObjectType,
+  { objectType, rank }: { objectType: ReplicaObjectType; rank: number },
 ) {
   db.run(
-    "create temp table if not exists replicaVersionManifest (libraryType text, remoteID integer, objectType text, key text, version integer not null, primary key(libraryType,remoteID,objectType,key)) without rowid",
+    "create temp table if not exists replicaVersionManifest (libraryType text, remoteID integer, objectType text, key text, version integer not null, rank integer not null, listed integer not null default 1, fetched integer, primary key(libraryType,remoteID,objectType,rank,key)) without rowid",
   );
   db.run(
-    sql`delete from temp.replicaVersionManifest where ${scope(library)} and objectType = ${objectType}`,
+    "create unique index if not exists temp.replicaVersionManifestKey on replicaVersionManifest (libraryType,remoteID,objectType,key)",
+  );
+  db.run(
+    sql`delete from temp.replicaVersionManifest where ${scope(library)} and objectType = ${objectType} and rank >= ${rank} and fetched is null`,
+  );
+  db.run(
+    sql`update temp.replicaVersionManifest set listed = 0 where ${scope(library)} and objectType = ${objectType} and rank >= ${rank}`,
+  );
+}
+
+export function markFetched(
+  db: ZoteroDatabase,
+  library: RemoteLibrary,
+  {
+    objectType,
+    keys,
+  }: { objectType: ReplicaObjectType; keys: readonly string[] },
+) {
+  db.run(
+    sql`update temp.replicaVersionManifest set fetched = version
+      where ${scope(library)} and objectType = ${objectType} and key in ${list(keys)}`,
   );
 }
 
@@ -26,31 +53,41 @@ export function appendVersionPage(
   library: RemoteLibrary,
   {
     objectType,
+    rank,
     page,
-  }: { objectType: ReplicaObjectType; page: Readonly<Record<string, number>> },
+  }: {
+    objectType: ReplicaObjectType;
+    rank: number;
+    page: Readonly<Record<string, number>>;
+  },
 ) {
-  db.run(sql`insert or replace into temp.replicaVersionManifest(libraryType,remoteID,objectType,key,version)
-    select ${library.type}, ${library.id}, ${objectType}, key, value from json_each(${JSON.stringify(page)})`);
+  db.run(sql`insert into temp.replicaVersionManifest(libraryType,remoteID,objectType,key,version,rank)
+    select ${library.type}, ${library.id}, ${objectType}, key, value, ${rank} from json_each(${json(page)}) where true
+    on conflict(libraryType,remoteID,objectType,key) do update set version = excluded.version, rank = min(rank, excluded.rank), listed = 1`);
 }
 
 export function versionManifest(
   db: ZoteroDatabase,
   library: RemoteLibrary,
-  { objectType, rebuild }: { objectType: ReplicaObjectType; rebuild: boolean },
+  {
+    objectType,
+    rebuild = false,
+  }: { objectType: ReplicaObjectType; rebuild?: boolean },
 ) {
-  const libraryID =
-    findLibraryID(
-      db,
-      library.type === "user"
-        ? { type: "user" }
-        : { type: "group", groupID: library.id },
-    ) ?? null;
+  const libraryID = localLibraryID(db, library) ?? null;
   const table = sql.identifier(objectType === "item" ? "items" : "collections");
   const entries = sql`from temp.replicaVersionManifest r
-    left join replicaSyncObjects s on s.libraryType=r.libraryType and s.remoteID=r.remoteID and s.objectType=r.objectType and s.key=r.key
-    left join ${table} l on l.libraryID=${rebuild ? null : libraryID} and l.key=r.key
-    where r.libraryType=${library.type} and r.remoteID=${library.id} and r.objectType=${objectType}`;
-  const wanted = sql`coalesce(s.version,l.version) is not r.version`;
+    left join ${table} l on l.libraryID=${libraryID} and l.key=r.key
+    where r.libraryType=${library.type} and r.remoteID=${library.id} and r.objectType=${objectType} and r.listed = 1`;
+  const held =
+    objectType === "item"
+      ? sql`coalesce(
+          (select p.json ->> 'version' from replicaPending p where p.libraryID=${libraryID} and p.objectType='item' and p.key=r.key),
+          (select s.version from replicaSkipped s where s.libraryID=${libraryID} and s.key=r.key),
+          l.version)`
+      : sql`l.version`;
+  const fresh = sql`r.fetched is not r.version`;
+  const wanted = rebuild ? fresh : sql`${fresh} and ${held} is not r.version`;
   return {
     counts() {
       const row = db.get<{ total: number; wanted: number }>(
@@ -58,43 +95,38 @@ export function versionManifest(
       )!;
       return { total: Number(row.total), wanted: Number(row.wanted) };
     },
-    keysAfter(after: string | null, limit: number) {
-      return db
-        .all<{ key: string }>(sql`select r.key ${entries} and ${wanted}
-        ${after === null ? sql`` : sql`and r.key > ${after}`} order by r.key limit ${limit}`)
-        .map((row) => row.key);
+    keysAfter(after: ManifestPosition | null, limit: number) {
+      const rows = db
+        .all<ManifestPosition>(sql`select r.rank, r.key, r.version ${entries} and ${wanted}
+        ${after === null ? sql`` : sql`and (r.rank, r.key) > (${after.rank}, ${after.key})`} order by r.rank, r.key limit ${limit}`)
+        .map((row) => ({
+          rank: Number(row.rank),
+          key: row.key,
+          version: Number(row.version),
+        }));
+      return rows.filter((row) => row.rank === rows[0]!.rank);
     },
   };
 }
 
-export function finishVersionComparison(
+export function absentKeys(
   db: ZoteroDatabase,
   library: RemoteLibrary,
-) {
-  const libraryID =
-    findLibraryID(
-      db,
-      library.type === "user"
-        ? { type: "user" }
-        : { type: "group", groupID: library.id },
-    ) ?? null;
-  db.transaction(() => {
-    db.run(sql`delete from replicaSyncDeletions where ${scope(library)}`);
-    for (const objectType of ["collection", "item"] as const) {
-      const table = sql.identifier(
-        objectType === "item" ? "items" : "collections",
-      );
-      db.run(sql`insert into replicaSyncDeletions(libraryType,remoteID,objectType,key)
-        select ${library.type},${library.id},${objectType},local.key from (
-          select key from ${table} where libraryID=${libraryID}
-          union select key from replicaSyncObjects where ${scope(library)} and objectType=${objectType}
-        ) local where not exists(select 1 from temp.replicaVersionManifest r where
-          r.libraryType=${library.type} and r.remoteID=${library.id} and r.objectType=${objectType} and r.key=local.key)`);
-    }
-    db.run(
-      sql`update replicaSyncLibraries set state='complete' where ${scope(library)}`,
-    );
-  });
+  objectType: ReplicaObjectType,
+): string[] {
+  const libraryID = localLibraryID(db, library) ?? null;
+  const table = sql.identifier(objectType === "item" ? "items" : "collections");
+  return db
+    .all<{ key: string }>(
+      sql`select local.key from (
+        select key from ${table} where libraryID = ${libraryID}
+        union select key from replicaPending where libraryID = ${libraryID} and objectType = ${objectType}
+        union select key from replicaSkipped where libraryID = ${libraryID} and ${objectType === "item" ? sql`true` : sql`false`}
+      ) as local where not exists (select 1 from temp.replicaVersionManifest r where
+        r.libraryType = ${library.type} and r.remoteID = ${library.id} and r.objectType = ${objectType} and r.key = local.key and r.listed = 1)
+      order by local.key`,
+    )
+    .map((row) => row.key);
 }
 
 export function clearVersionManifest(
@@ -110,4 +142,6 @@ export function clearVersionManifest(
   )
     return;
   db.run(sql`delete from temp.replicaVersionManifest where ${scope(library)}`);
+  if (!db.get("select 1 from temp.replicaVersionManifest limit 1"))
+    db.run("drop table temp.replicaVersionManifest");
 }

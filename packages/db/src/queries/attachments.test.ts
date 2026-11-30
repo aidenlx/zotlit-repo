@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -16,7 +15,7 @@ import {
   getAttachmentsByParents,
 } from "./attachments.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 
 let sqlite: DatabaseSync;
@@ -25,7 +24,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seed(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {

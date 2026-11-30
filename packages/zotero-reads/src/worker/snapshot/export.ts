@@ -8,15 +8,16 @@ import { Effect } from "effect";
 
 import {
   buildFilenameContext,
-  CollectionCache,
   CONTRACT_VERSION,
   fetchAnnotationsTemplateData,
   fetchNoteContext,
   getAnnotationsByKey,
+  getItemCollections,
+  getItemTags,
   getLibraryByGroupID,
   getItemsByKey,
   getRelatedKeysByItemID,
-  resolveItemTags,
+  toTemplateCollection,
   USER_LIBRARY_ID,
   withAnnotationCitation,
 } from "@zotlit/db";
@@ -55,19 +56,13 @@ export function exportItemSnapshot(
 
   const targets = normalizeTargets(options.vaultTargets);
   const resolvers = snapshotResolvers(targets);
-  const collectionCache = new CollectionCache();
-  const note = fetchNoteContext(client, item, {
-    resolvers,
-    collectionCache,
-    username: null,
-  });
+  const note = fetchNoteContext(client, item, { resolvers, username: null });
   const filename = buildFilenameContext({
     item,
-    tags: resolveItemTags(client, item.itemID, new Map()),
-    collections:
-      collectionCache
-        .byItemIDs(client, item.libraryID, [item.itemID])
-        .get(item.itemID) ?? [],
+    tags: getItemTags(client, item.itemID),
+    collections: (
+      getItemCollections(client, [item.itemID]).get(item.itemID) ?? []
+    ).map(toTemplateCollection),
     authorsShort,
   });
   const rawAnnotations = getAnnotationsByKey(

@@ -1,5 +1,4 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -11,7 +10,7 @@ import {
 
 import { getAnnotationsByKey, getAnnotationsByParent } from "./annotations.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 import { parseAnnotationPosition } from "#lib/zt-annot-pos.ts";
 
@@ -21,7 +20,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seed(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
@@ -123,7 +122,7 @@ describe("getAnnotationsByParent creator", () => {
       update version set version = 125 where schema = 'userdata';
       alter table items drop column clientVersion;
     `);
-    expect(creators(drizzle({ client: sqlite, relations }))).toEqual(expected);
+    expect(creators(connectClient(sqlite))).toEqual(expected);
   });
 });
 

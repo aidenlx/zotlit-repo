@@ -7,7 +7,7 @@ import type {
   WebApiItemData,
 } from "@zotlit/zotero-types/web-api";
 
-import { applyRecords } from "./apply.ts";
+import { writeRecords } from "./__fixtures__/write-records.ts";
 import { createReplica } from "./create.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
@@ -206,12 +206,12 @@ describe("hand-written Web API records give the rows the Zotero client stores", 
     });
     const db = connectClient(sqlite);
     createReplica(db);
-    const result = applyRecords(db, {
+    const result = writeRecords(db, {
       libraryID: 1,
       collections: COLLECTIONS,
       items: ITEMS,
     });
-    expect([...result.deferred, ...result.skipped]).toEqual([]);
+    expect([...result.pending, ...result.skipped]).toEqual([]);
   });
 
   it("stores a note cleaned, trimmed and wrapped, with its title and parent", () => {
@@ -379,7 +379,7 @@ describe("hand-written Web API records give the rows the Zotero client stores", 
     ]);
   });
 
-  it("stores trimmed creators by position and shares a creator between items", () => {
+  it("stores trimmed creators by position with one creator row for each link", () => {
     expect(
       rows(
         `select i.key, c.firstName, c.lastName, c.fieldMode, t.creatorType, ic.orderIndex
@@ -425,6 +425,7 @@ describe("hand-written Web API records give the rows the Zotero client stores", 
     ).toEqual([
       { firstName: "", lastName: "Ada Lovelace", fieldMode: 1 },
       { firstName: "Ada", lastName: "Lovelace", fieldMode: 0 },
+      { firstName: "", lastName: "WHO", fieldMode: 1 },
       { firstName: "", lastName: "WHO", fieldMode: 1 },
     ]);
   });

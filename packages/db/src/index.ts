@@ -5,7 +5,6 @@ export {
   getLibraryByGroupID,
   type Library,
 } from "./queries/libraries.ts";
-export { type GroupIDMemo } from "./queries/libraries.ts";
 export {
   getItemsByID,
   getItemTypeByKey,
@@ -103,17 +102,15 @@ export {
 export {
   getAllTagNames,
   getLibraryTagNames,
-  resolveItemTags,
-  type TagMemo,
+  getItemTags,
 } from "./queries/tags.ts";
 export { getRelatedKeysByItemID } from "./queries/item-relations.ts";
 export {
-  CollectionCache,
+  getItemCollections,
   toTemplateCollection,
   type TemplateCollection,
 } from "./lib/zt-collection.ts";
 export {
-  getCollectionIDsByItem,
   getCollectionNodesByLibrary,
   type CollectionNode,
 } from "./queries/collections.ts";

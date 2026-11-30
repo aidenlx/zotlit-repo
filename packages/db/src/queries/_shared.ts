@@ -35,22 +35,22 @@ export interface QueryOperators<TParams> {
   placeholder: ParamsPlaceholder<TParams>;
 }
 
-type CacheValue =
+type BuildValue =
   | string
   | number
   | boolean
   | null
   | readonly (string | number | boolean | null)[];
 
-type CacheArgs = Readonly<Record<string, CacheValue>>;
+type BuildArgs = Readonly<Record<string, BuildValue>>;
 
-type ArgsRest<T extends CacheArgs> = [Record<string, never>] extends [T]
+type ArgsRest<T extends BuildArgs> = [Record<string, never>] extends [T]
   ? [args?: T]
   : [args: T];
 
 export interface DefinedQuery<
   TParams,
-  TBuildArgs extends CacheArgs,
+  TBuildArgs extends BuildArgs,
   TSyncResult,
 > {
   (db: ZoteroDatabase, ...rest: ArgsRest<TBuildArgs>): TSyncResult;
@@ -60,17 +60,8 @@ export interface DefinedQuery<
   ): WithParams<Prepared<TSyncResult>, TParams>;
 }
 
-function cacheKey(args: CacheArgs | undefined): string {
-  if (!args) return "";
-  const keys = Object.keys(args).sort();
-  if (keys.length === 0) return "";
-  const sorted: Record<string, CacheValue> = {};
-  for (const k of keys) sorted[k] = args[k]!;
-  return JSON.stringify(sorted);
-}
-
 export function defineQuery<TParams = Record<string, unknown>>(): <
-  TBuildArgs extends CacheArgs = Record<string, never>,
+  TBuildArgs extends BuildArgs = Record<string, never>,
   TSyncResult = unknown,
 >(
   refImpl: (
@@ -84,15 +75,13 @@ export function defineQuery<TParams = Record<string, unknown>>(): <
       sql.placeholder(name)) as ParamsPlaceholder<TParams>,
   };
 
-  return <TBuildArgs extends CacheArgs, TSyncResult>(
+  return <TBuildArgs extends BuildArgs, TSyncResult>(
     refImpl: (
       db: ZoteroDatabase,
       operators: QueryOperators<TParams>,
       args: TBuildArgs,
     ) => TSyncResult,
   ): DefinedQuery<TParams, TBuildArgs, TSyncResult> => {
-    const cache = new WeakMap<ZoteroDatabase, Map<string, unknown>>();
-
     const normalizeArgs = (args: TBuildArgs | undefined): TBuildArgs =>
       (args ?? {}) as TBuildArgs;
 
@@ -103,19 +92,8 @@ export function defineQuery<TParams = Record<string, unknown>>(): <
 
     const call = (db: ZoteroDatabase, args?: TBuildArgs) => build(db, args);
 
-    const prepared = (db: ZoteroDatabase, args?: TBuildArgs) => {
-      let perDb = cache.get(db);
-      if (!perDb) {
-        perDb = new Map();
-        cache.set(db, perDb);
-      }
-      const key = cacheKey(args);
-      const hit = perDb.get(key);
-      if (hit) return hit;
-      const stmt = (build(db, args) as { prepare: () => unknown }).prepare();
-      perDb.set(key, stmt);
-      return stmt;
-    };
+    const prepared = (db: ZoteroDatabase, args?: TBuildArgs) =>
+      (build(db, args) as { prepare: () => unknown }).prepare();
 
     const fn = call as unknown as DefinedQuery<
       TParams,
@@ -155,7 +133,7 @@ export function defineKeyedQuery<
   K extends string | number,
   TParams extends Record<string, unknown> = Record<string, never>,
 >() {
-  return <R, TBuildArgs extends CacheArgs = Record<string, never>>(
+  return <R, TBuildArgs extends BuildArgs = Record<string, never>>(
     build: (
       db: ZoteroDatabase,
       operators: {

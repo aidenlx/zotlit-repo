@@ -106,6 +106,16 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect(versions.body).toEqual({ [collection!.key]: 13 });
   });
 
+  it("filters items by itemType with || and a negation that also drops annotations (model/Items.inc.php, model/API.inc.php getSearchParamValues)", async () => {
+    const { get } = openApi();
+    const versions = async (itemType: string) =>
+      (await get(`/groups/${GROUP.id}/items?format=versions&itemType=${encodeURIComponent(itemType)}`)).body;
+    expect(await versions("note || attachment")).toEqual({ QK48VF5T: 9 });
+    expect(await versions("webpage || attachment")).toEqual({ KC6WFG78: 12, QK48VF5T: 9 });
+    expect(await versions("annotation")).toEqual({});
+    expect(await versions("-attachment")).toEqual({ KC6WFG78: 12 });
+  });
+
   it("answers 304 to If-Modified-Since-Version on unchanged lists (controllers/ApiController.php, tests/remote/tests/3/version.test.js)", async () => {
     const { get } = openApi();
     const unchanged = await get(`/groups/${GROUP.id}/settings?since=12`, {

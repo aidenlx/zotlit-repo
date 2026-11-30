@@ -94,7 +94,8 @@ Derived files include (non-exhaustive):
                                           and setField
                                           (chrome/content/zotero/xpcom/utilities/date.js,
                                           chrome/content/zotero/xpcom/data/item.js)
-  packages/db/src/replica/apply.ts      — Zotero.Item.prototype.fromJSON and the item save
+  packages/db/src/replica/normalize.ts and writer.ts
+                                        — Zotero.Item.prototype.fromJSON and the item save
                                           (chrome/content/zotero/xpcom/data/item.js,
                                           chrome/content/zotero/xpcom/data/creators.js,
                                           chrome/content/zotero/xpcom/data/tags.js,

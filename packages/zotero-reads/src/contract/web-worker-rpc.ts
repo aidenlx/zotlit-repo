@@ -62,7 +62,6 @@ export const ReplicaApplyTimesSchema = Schema.Struct({
   beganAt: Schema.Finite,
   committedAt: Schema.Finite,
   applyMillis: Schema.Finite,
-  indexMillis: Schema.Finite,
   closedMillis: Schema.Finite,
 });
 export type ReplicaApplyTimes = typeof ReplicaApplyTimesSchema.Type;

@@ -1,29 +1,14 @@
 import type { MatchRulePaper } from "#__fixtures__/match-rules.ts";
 import type { SeededApi } from "#__fixtures__/web-api.ts";
-import type { SearchIndexState } from "#contract/rpc.ts";
 import type { ReplicaDriver } from "#worker/replica-driver.ts";
-import type { Readable, ReplicaStore } from "#worker/replica-store.ts";
 import { it } from "@effect/vitest";
-import {
-  Context,
-  DateTime,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Scope,
-  Stream,
-  SubscriptionRef,
-} from "effect";
-import { TestClock } from "effect/testing";
+import { Context, DateTime, Effect, Layer } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect } from "vitest";
 
-import type { ZoteroDatabase } from "@zotlit/db";
-import { getIndexedItemsByID, getLibraries } from "@zotlit/db";
+import { getIndexedItemsByID } from "@zotlit/db";
 import publicGroup from "@zotlit/db/replica/web-api-public-group.json" with { type: "json" };
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import type {
@@ -38,10 +23,8 @@ import { nodeReplicaDriver } from "./replica-driver-node.ts";
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
 import { searchIndexSettled } from "#__fixtures__/search-index.ts";
 import { seededApi, webApiConfig, keyOwner } from "#__fixtures__/web-api.ts";
-import { REPLICA_FILE } from "#contract/web-worker.ts";
 import { Connection } from "#worker/connection.ts";
 import { ItemSearch, layerFullTextItemSearch } from "#worker/item-search.ts";
-import { makeReplicaStore } from "#worker/replica-store.ts";
 import { layerWebApiSource } from "#worker/web-api-source.ts";
 
 const LIBRARY = hostLibrary();
@@ -134,12 +117,8 @@ interface Recorded {
 
 interface RecordedOptions {
   readonly version?: number;
-  readonly batchRows?: number;
-  readonly tokenizer?: boolean;
   readonly refusedKey?: string;
-  readonly onCommit?: () => void;
   readonly failCommit?: { current: boolean };
-  readonly onCommitApply?: (db: ZoteroDatabase) => void;
 }
 
 const REFUSE = (key: string) =>
@@ -148,36 +127,20 @@ const REFUSE = (key: string) =>
 
 function recordedDriver(
   directory: string,
-  {
-    version = 1,
-    batchRows,
-    tokenizer = true,
-    refusedKey,
-    onCommit,
-    failCommit,
-    onCommitApply,
-  }: RecordedOptions = {},
+  { version = 1, refusedKey, failCommit }: RecordedOptions = {},
 ): Recorded {
   const driver = nodeReplicaDriver(directory, {
-    searchTokenizer:
-      tokenizer && LIBRARY ? { library: LIBRARY, version } : null,
+    searchTokenizer: LIBRARY ? { library: LIBRARY, version } : null,
   });
   let begins = 0;
   return {
     driver: {
       ...driver,
-      ...(driver.fullText &&
-        batchRows !== undefined && {
-          fullText: {
-            ...driver.fullText,
-            sizes: { ...driver.fullText.sizes, batchRows },
-          },
-        }),
       open: (file) => {
         const handle = driver.open(file);
         return {
           ...handle,
-          exec: (text) => {
+          run: (text) => {
             if (text === "begin immediate") {
               begins++;
               if (driver.fullText)
@@ -187,16 +150,14 @@ function recordedDriver(
                     : "drop trigger if exists itemIndexRefused",
                 );
             }
-            handle.exec(text);
-            if (text === "commit") onCommit?.();
+            handle.run(text);
           },
           commitApply: () => {
             if (failCommit?.current) {
               failCommit.current = false;
-              handle.exec("rollback");
+              handle.run("rollback");
               throw new Error("The disk is full");
             }
-            onCommitApply?.(handle.db);
             handle.commitApply();
           },
         };
@@ -252,53 +213,6 @@ const openReplica = (seeded: SeededApi, driver: ReplicaDriver) =>
       count,
       libraries,
     };
-  });
-
-const unindexedReplica = (seeded: SeededApi) =>
-  Effect.gen(function* () {
-    const directory = mkdtempSync(join(replicas, "held-"));
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        const replica = yield* openReplica(
-          seeded,
-          recordedDriver(directory, { tokenizer: false }).driver,
-        );
-        yield* replica.connection.refresh;
-      }),
-    );
-    return directory;
-  });
-
-const heldBuild = (
-  directory: string,
-  until: SearchIndexState["_tag"],
-  change: (store: ReplicaStore) => Effect.Effect<void, unknown>,
-) =>
-  Effect.gen(function* () {
-    const store = yield* makeReplicaStore({
-      driver: Effect.succeed(
-        recordedDriver(directory, { batchRows: 1 }).driver,
-      ),
-      file: REPLICA_FILE,
-      readable: yield* SubscriptionRef.make<Readable>({
-        state: "ready",
-        error: null,
-      }),
-    });
-    const states = yield* store.searchIndex.changes.pipe(
-      Stream.takeUntil((state) => state._tag === until),
-      Stream.runCollect,
-      Effect.forkChild({ startImmediately: true }),
-    );
-    yield* store.open;
-    const held = yield* Scope.make();
-    yield* Scope.provide(store.borrow, held);
-    const changing = yield* Effect.forkChild(Effect.orDie(change(store)), {
-      startImmediately: true,
-    });
-    yield* Scope.close(held, Exit.void);
-    yield* Fiber.join(changing);
-    return { store, states: yield* Fiber.join(states) };
   });
 
 const allResults = (opened: Effect.Success<ReturnType<typeof openReplica>>) =>
@@ -398,7 +312,7 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect(
-      "builds the index of a replica made before it in bounded batches, rebuilds it for another tokenizer version, opens it with no build at the same version, and catches up on a sync applied with no tokenizer",
+      "opens a complete replica with no write, and builds a replica of another tokenizer version again from the Web API",
       () =>
         Effect.gen(function* () {
           const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
@@ -409,61 +323,45 @@ describe.skipIf(LIBRARY === null)(
               const replica = yield* openReplica(seeded, recorded.driver);
               return { ...recorded, replica };
             });
+          const expected = yield* freshResults(seeded);
           yield* Effect.scoped(
             Effect.gen(function* () {
-              const { replica } = yield* opened({ tokenizer: false });
+              const { replica } = yield* opened({});
               yield* replica.connection.refresh;
             }),
           );
-          const expected = yield* freshResults(seeded);
-          for (const [version, builds] of [
-            [1, true],
-            [1, false],
-            [2, true],
-          ] as const) {
-            yield* Effect.scoped(
-              Effect.gen(function* () {
-                const { replica, begins } = yield* opened({
-                  version,
-                  batchRows: 4,
-                });
-                yield* replica.built;
-                expect(yield* allResults(replica)).toEqual(expected);
-                expect(begins()).toBe(builds ? Math.ceil(30 / 4) : 0);
-              }),
-            );
-          }
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { replica, begins } = yield* opened({});
+              yield* replica.built;
+              expect(yield* allResults(replica)).toEqual(expected);
+              expect(begins()).toBe(0);
+            }),
+          );
           seeded.api.library({ type: "user", id: 42 }).updateItem(keyOf(1005), {
-            title: "Applied without the tokenizer",
+            title: "Built again for the new tokenizer",
           });
           yield* Effect.scoped(
             Effect.gen(function* () {
-              const { replica } = yield* opened({ tokenizer: false });
+              const { replica } = yield* opened({ version: 2 });
               yield* replica.connection.refresh;
-            }),
-          );
-          yield* Effect.scoped(
-            Effect.gen(function* () {
-              const { replica, begins } = yield* opened({
-                version: 2,
-                batchRows: 4,
-              });
               yield* replica.built;
-              expect(yield* replica.keys("without tokenizer")).toEqual([
+              expect(yield* replica.keys("new tokenizer")).toEqual([
                 keyOf(1005),
               ]);
-              expect(begins()).toBe(1);
+              expect(yield* allResults(replica)).toEqual(
+                yield* freshResults(seeded),
+              );
             }),
           );
         }).pipe(Effect.scoped),
     );
 
     it.effect(
-      "commits a sync when one item cannot enter the index, answers search as not complete until a later sync indexes it, and then finds it",
+      "fails a first sync when one item cannot enter the index, serves no replica, and the next sync finishes the index and finds it",
       () =>
         Effect.gen(function* () {
           const seeded = seededApi(matchRuleSeed(papers(12)), ACCOUNT);
-          const library = seeded.api.library({ type: "user", id: 42 });
           const directory = mkdtempSync(join(replicas, "refused-"));
           const refused = keyOf(1003);
           yield* Effect.scoped(
@@ -472,27 +370,10 @@ describe.skipIf(LIBRARY === null)(
                 seeded,
                 recordedDriver(directory, { refusedKey: refused }).driver,
               );
-              yield* replica.connection.refresh;
-              expect(
-                yield* replica.count("select count(*) as n from items"),
-              ).toBe(12);
-              expect(yield* Effect.flip(replica.keys("ritual"))).toMatchObject({
-                _tag: "SearchIndexIncomplete",
-                message: expect.stringContaining(
-                  "The search index is not complete",
-                ),
-              });
-              expect(yield* replica.status).toMatchObject({
-                _tag: "Incomplete",
-              });
-              library.updateItem(keyOf(1004), { title: "Second sync" });
-              yield* replica.connection.refresh;
-              expect(yield* replica.status).toMatchObject({
-                _tag: "Incomplete",
-              });
+              yield* Effect.flip(replica.connection.refresh);
+              expect(yield* replica.status).toEqual({ _tag: "Idle" });
             }),
           );
-          library.updateItem(keyOf(1005), { title: "Third sync" });
           yield* Effect.scoped(
             Effect.gen(function* () {
               const replica = yield* openReplica(
@@ -511,334 +392,6 @@ describe.skipIf(LIBRARY === null)(
               );
             }),
           );
-        }).pipe(Effect.scoped),
-    );
-
-    it.effect(
-      "resumes a streamed build that stopped with its Worker or failed on an item, with no batch built twice",
-      () =>
-        Effect.gen(function* () {
-          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
-          const expected = yield* freshResults(seeded);
-          const batches = Math.ceil(30 / 4);
-          const unindexed = () =>
-            Effect.gen(function* () {
-              const directory = mkdtempSync(join(replicas, "resumed-"));
-              yield* Effect.scoped(
-                Effect.gen(function* () {
-                  const replica = yield* openReplica(
-                    seeded,
-                    recordedDriver(directory, { tokenizer: false }).driver,
-                  );
-                  yield* replica.connection.refresh;
-                }),
-              );
-              return directory;
-            });
-
-          const stopped = yield* unindexed();
-          const firstBatch = yield* Deferred.make<void>();
-          const before = recordedDriver(stopped, {
-            batchRows: 4,
-            onCommit: () => Deferred.doneUnsafe(firstBatch, Exit.void),
-          });
-          yield* Effect.scoped(
-            Effect.andThen(
-              openReplica(seeded, before.driver),
-              Deferred.await(firstBatch),
-            ),
-          );
-          const after = recordedDriver(stopped, { batchRows: 4 });
-          const resumed = yield* openReplica(seeded, after.driver);
-          yield* resumed.built;
-          expect(yield* allResults(resumed)).toEqual(expected);
-          expect(before.begins()).toBeLessThan(batches);
-          expect(before.begins() + after.begins()).toBe(batches);
-
-          const failed = yield* unindexed();
-          yield* Effect.scoped(
-            Effect.gen(function* () {
-              const replica = yield* openReplica(
-                seeded,
-                recordedDriver(failed, {
-                  batchRows: 4,
-                  refusedKey: keyOf(1010),
-                }).driver,
-              );
-              yield* replica.built;
-              expect(yield* replica.status).toMatchObject({
-                _tag: "Incomplete",
-              });
-              expect(yield* Effect.flip(replica.keys("ritual"))).toMatchObject({
-                _tag: "SearchIndexIncomplete",
-                message: expect.stringContaining(
-                  "The search index is not complete",
-                ),
-              });
-            }),
-          );
-          const retried = recordedDriver(failed, { batchRows: 4 });
-          const replica = yield* openReplica(seeded, retried.driver);
-          yield* replica.built;
-          expect(yield* allResults(replica)).toEqual(expected);
-          expect(retried.begins()).toBe(batches - 2);
-        }).pipe(Effect.scoped),
-    );
-
-    it.effect(
-      "keeps the client and the revision token of each library through a build of the index alone",
-      () =>
-        Effect.gen(function* () {
-          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
-          const replica = yield* openReplica(
-            seeded,
-            recordedDriver(yield* unindexedReplica(seeded), { batchRows: 2 })
-              .driver,
-          );
-          const tokensOf = (client: ZoteroDatabase) =>
-            getLibraries(client).map(({ libraryID }) =>
-              replica.connection.libraryRevision!(client, libraryID),
-            );
-          const held = yield* Scope.make();
-          const before = yield* replica.connection.borrow.pipe(
-            Scope.provide(held),
-          );
-          const tokens = tokensOf(before);
-          expect(tokens).not.toEqual([]);
-          const during = yield* replica.status;
-          expect(during).toMatchObject({ _tag: "Building", total: 30 });
-          expect(during).not.toMatchObject({ done: 30 });
-          yield* Scope.close(held, Exit.void);
-          yield* replica.built;
-          expect(yield* replica.keys(papers(30)[0]!.title)).not.toEqual([]);
-          const after = yield* Effect.scoped(replica.connection.borrow);
-          expect(after).toBe(before);
-          const kept = tokensOf(after);
-          expect(kept).toHaveLength(tokens.length);
-          for (const [index, token] of kept.entries())
-            expect(token).toBe(tokens[index]);
-        }).pipe(Effect.scoped),
-    );
-
-    it.effect(
-      "answers the state of the index during a build of the online library, without a wait, and tells the change feed the items done after each batch and the end of the build",
-      () =>
-        Effect.gen(function* () {
-          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
-          const directory = mkdtempSync(join(replicas, "progress-"));
-          yield* Effect.scoped(
-            Effect.gen(function* () {
-              const replica = yield* openReplica(
-                seeded,
-                recordedDriver(directory, { tokenizer: false }).driver,
-              );
-              yield* replica.connection.refresh;
-            }),
-          );
-          const replica = yield* openReplica(
-            seeded,
-            recordedDriver(directory, { batchRows: 2 }).driver,
-          );
-          const held = yield* Scope.make();
-          yield* replica.connection.borrow.pipe(Scope.provide(held));
-          const events = yield* replica.search.changes!.pipe(
-            Stream.map((event) => event.state),
-            Stream.takeUntil((state) => state._tag !== "Building"),
-            Stream.runCollect,
-            Effect.forkScoped({ startImmediately: true }),
-          );
-          const during = yield* replica.status;
-          expect(during).toMatchObject({ _tag: "Building", total: 30 });
-          expect(yield* Effect.flip(replica.keys("ritual"))).toMatchObject({
-            _tag: "SearchIndexBuilding",
-          });
-          yield* Scope.close(held, Exit.void);
-          const seen = yield* Fiber.join(events);
-          expect(seen.at(-1)).toEqual({ _tag: "Ready", updating: false });
-          const done = seen.flatMap((state) =>
-            state._tag === "Building" ? [state.done] : [],
-          );
-          expect(done.length).toBeGreaterThan(1);
-          expect(
-            done.every((count, i) => i === 0 || count > done[i - 1]!),
-          ).toBe(true);
-          expect(done.at(-1)).toBe(30);
-        }).pipe(Effect.scoped),
-    );
-
-    it.effect(
-      "answers done of a total through a build of more than one batch, raises the total for an apply that commits during the build, and ends the build with done at the total",
-      () =>
-        Effect.gen(function* () {
-          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
-          const store = yield* makeReplicaStore({
-            driver: Effect.succeed(
-              recordedDriver(yield* unindexedReplica(seeded), { batchRows: 2 })
-                .driver,
-            ),
-            file: REPLICA_FILE,
-            readable: yield* SubscriptionRef.make<Readable>({
-              state: "ready",
-              error: null,
-            }),
-          });
-          const states = yield* store.searchIndex.changes.pipe(
-            Stream.takeUntil((state) => state._tag === "Ready"),
-            Stream.runCollect,
-            Effect.forkChild({ startImmediately: true }),
-          );
-          yield* store.open;
-          const held = yield* Scope.make();
-          const items = yield* Effect.map(
-            Scope.provide(store.borrow, held),
-            (db) =>
-              Number(
-                db.get<{ n: number }>("select count(*) as n from items")!.n,
-              ),
-          );
-          const applying = yield* Effect.forkChild(
-            store.apply({
-              steps: function* (db) {
-                for (const key of ["APPLIED1", "APPLIED2", "APPLIED3"]) {
-                  db.run(
-                    "create temp table appliedItem as select * from items order by itemID limit 1",
-                  );
-                  db.run(
-                    `update temp.appliedItem set itemID = (select max(itemID) + 1 from items), key = '${key}'`,
-                  );
-                  db.run("insert into items select * from temp.appliedItem");
-                  db.run("drop table temp.appliedItem");
-                  yield { applied: 1, total: 1 };
-                }
-                return [];
-              },
-              visible: () => true,
-            }),
-            { startImmediately: true },
-          );
-          yield* Scope.close(held, Exit.void);
-          yield* Fiber.join(applying);
-          const seen = yield* Fiber.join(states);
-          const building = seen.flatMap((state) =>
-            state._tag === "Building" ? [state] : [],
-          );
-
-          expect(items).toBe(30);
-          expect(seen[0]).toEqual({ _tag: "Building", done: 0, total: items });
-          expect(building.map(({ total }) => total)).toContain(items + 3);
-          expect(building.every(({ done, total }) => done <= total)).toBe(true);
-          expect(building.at(-1)).toEqual({
-            _tag: "Building",
-            done: items + 3,
-            total: items + 3,
-          });
-          expect(seen.at(-1)).toEqual({ _tag: "Ready", updating: false });
-        }).pipe(Effect.scoped),
-    );
-
-    it.effect(
-      "answers done of a total through the index step of the first apply into an empty replica, and sends no state for an apply that queues nothing",
-      () =>
-        Effect.gen(function* () {
-          const store = yield* makeReplicaStore({
-            driver: Effect.succeed(
-              recordedDriver(mkdtempSync(join(replicas, "first-"))).driver,
-            ),
-            file: REPLICA_FILE,
-            readable: yield* SubscriptionRef.make<Readable>({
-              state: "ready",
-              error: null,
-            }),
-            sliceMillis: 0,
-          });
-          yield* store.open;
-          expect(yield* store.searchIndex.state).toEqual({
-            _tag: "Ready",
-            updating: false,
-          });
-          const states = yield* store.searchIndex.changes.pipe(
-            Stream.takeUntil((state) => state._tag === "Ready"),
-            Stream.runCollect,
-            Effect.forkChild({ startImmediately: true }),
-          );
-          yield* store.apply({
-            steps: function* () {
-              yield { applied: 0, total: 0 };
-              return [];
-            },
-            visible: () => true,
-          });
-          yield* store.apply({
-            steps: function* (db) {
-              db.run(
-                `with recursive ids (i) as (values (1) union all select i + 1 from ids where i < 350)
-                  insert into items (itemTypeID, libraryID, key)
-                  select (select itemTypeID from itemTypesCombined where typeName = 'book'), 1, printf('FIRST%03d', i) from ids`,
-              );
-              yield { applied: 350, total: 350 };
-              return [];
-            },
-            visible: () => true,
-          });
-          const seen = yield* Fiber.join(states);
-          const building = seen.slice(0, -1);
-
-          expect(building[0]).toEqual({
-            _tag: "Building",
-            done: 0,
-            total: 350,
-          });
-          expect(building.length).toBeGreaterThan(2);
-          expect(
-            building.every(
-              (state, i) =>
-                state._tag === "Building" &&
-                state.total === 350 &&
-                (i === 0 ||
-                  state.done > (building[i - 1] as { done: number }).done),
-            ),
-          ).toBe(true);
-          expect(building.at(-1)).toEqual({
-            _tag: "Building",
-            done: 350,
-            total: 350,
-          });
-          expect(seen.at(-1)).toEqual({ _tag: "Ready", updating: false });
-        }).pipe(Effect.scoped),
-    );
-
-    it.effect(
-      "times the index step of an apply apart from its steps and commit, inside the time of the apply",
-      () =>
-        Effect.gen(function* () {
-          const store = yield* makeReplicaStore({
-            driver: Effect.succeed(
-              recordedDriver(mkdtempSync(join(replicas, "timed-"))).driver,
-            ),
-            file: REPLICA_FILE,
-            readable: yield* SubscriptionRef.make<Readable>({
-              state: "ready",
-              error: null,
-            }),
-            sliceMillis: 0,
-            betweenSlices: TestClock.adjust("10 millis"),
-          });
-          yield* store.open;
-          yield* store.apply({
-            steps: function* (db) {
-              db.run(
-                `with recursive ids (i) as (values (1) union all select i + 1 from ids where i < 350)
-                  insert into items (itemTypeID, libraryID, key)
-                  select (select itemTypeID from itemTypesCombined where typeName = 'book'), 1, printf('TIMED%03d', i) from ids`,
-              );
-              yield { applied: 350, total: 350 };
-              return [];
-            },
-            visible: () => true,
-          });
-          const times = store.report().lastApply!;
-          expect(times.indexMillis).toBeGreaterThan(0);
-          expect(times.applyMillis - times.indexMillis).toBe(10);
         }).pipe(Effect.scoped),
     );
 
@@ -949,7 +502,7 @@ describe.skipIf(LIBRARY === null)(
     );
 
     it.effect(
-      "stores for each paper the Last Activity of a fresh computation after each change of a child, and queues only the items that the sync names and their papers",
+      "stores for each paper the Last Activity of a fresh computation after each change of a child",
       () =>
         Effect.gen(function* () {
           const seeded = seededApi(matchRuleSeed(papers(3)), ACCOUNT);
@@ -984,18 +537,9 @@ describe.skipIf(LIBRARY === null)(
             dateAdded: at(1),
             dateModified: at(1),
           });
-          let queued: string[] = [];
           const replica = yield* openReplica(
             seeded,
-            recordedDriver(mkdtempSync(join(replicas, "activity-")), {
-              onCommitApply: (db) => {
-                queued = db
-                  .all<{ key: string }>(
-                    "select coalesce(i.key, '#' || p.itemID) as key from itemIndexPending as p left join items as i on i.itemID = p.itemID",
-                  )
-                  .map((row) => row.key);
-              },
-            }).driver,
+            recordedDriver(mkdtempSync(join(replicas, "activity-"))).driver,
           );
           const activities = Effect.scoped(
             Effect.map(replica.connection.borrow, (db) => {
@@ -1019,7 +563,6 @@ describe.skipIf(LIBRARY === null)(
           );
           const sync = (
             change: () => void,
-            named: readonly string[],
             worked: Readonly<Record<string, number>>,
           ) =>
             Effect.gen(function* () {
@@ -1037,7 +580,6 @@ describe.skipIf(LIBRARY === null)(
                     .map((row) => [row.key, row.stored]),
                 ),
               ).toEqual(worked);
-              expect(queued.toSorted()).toEqual([...named].toSorted());
             });
           yield* replica.connection.refresh;
           yield* replica.built;
@@ -1054,7 +596,6 @@ describe.skipIf(LIBRARY === null)(
                 dateAdded: at(2),
                 dateModified: at(2),
               }),
-            ["NOTE0001", first],
             { [first]: ms(2) },
           );
           yield* sync(
@@ -1063,7 +604,6 @@ describe.skipIf(LIBRARY === null)(
                 note: "<p>Edited reading note</p>",
                 dateModified: at(3),
               }),
-            ["NOTE0001", first],
             { [first]: ms(3) },
           );
           yield* sync(
@@ -1093,7 +633,6 @@ describe.skipIf(LIBRARY === null)(
                 dateModified: at(4),
               });
             },
-            ["PDF00001", "MARK0001", second],
             { [second]: ms(4) },
           );
           yield* sync(
@@ -1102,30 +641,21 @@ describe.skipIf(LIBRARY === null)(
                 annotationComment: "Edited comment",
                 dateModified: at(5),
               }),
-            ["MARK0001", second],
             { [second]: ms(5) },
           );
-          yield* sync(
-            () => library.trashItem("NOTE0001"),
-            ["NOTE0001", first],
-            { [first]: added },
-          );
-          yield* sync(
-            () => library.restoreItem("NOTE0001"),
-            ["NOTE0001", first],
-            { [first]: ms(3) },
-          );
+          yield* sync(() => library.trashItem("NOTE0001"), { [first]: added });
+          yield* sync(() => library.restoreItem("NOTE0001"), {
+            [first]: ms(3),
+          });
           yield* sync(
             () =>
               library.updateItem("PDF00001", {
                 lastRead: ms(6) / 1000,
               }),
-            ["PDF00001", second],
             { [second]: ms(6) },
           );
           yield* sync(
             () => library.updateItem("PDF00001", { title: "Renamed paper" }),
-            ["PDF00001"],
             { [second]: ms(6) },
           );
           yield* sync(
@@ -1134,22 +664,13 @@ describe.skipIf(LIBRARY === null)(
                 `lastRead_g${publicGroup.group.id}_GPDF0001`,
                 ms(7) / 1000,
               ),
-            ["GPAPER01"],
             { GPAPER01: ms(7) },
           );
           yield* sync(
             () => library.updateItem(third, { title: "Retitled ledger" }),
-            [third],
             { GPAPER01: ms(7) },
           );
-          const note = yield* replica.count(
-            "select itemID as n from items where key = 'NOTE0001'",
-          );
-          yield* sync(
-            () => library.deleteItem("NOTE0001"),
-            [`#${note}`, first],
-            { [first]: added },
-          );
+          yield* sync(() => library.deleteItem("NOTE0001"), { [first]: added });
           yield* sync(
             () =>
               library.putItem({
@@ -1166,17 +687,11 @@ describe.skipIf(LIBRARY === null)(
                 dateAdded: at(11),
                 dateModified: at(11),
               }),
-            ["MARK0002", second],
             { [second]: ms(11) },
           );
-          const mark2 = yield* replica.count(
-            "select itemID as n from items where key = 'MARK0002'",
-          );
-          yield* sync(
-            () => library.deleteItem("MARK0002"),
-            [`#${mark2}`, second],
-            { [second]: ms(6) },
-          );
+          yield* sync(() => library.deleteItem("MARK0002"), {
+            [second]: ms(6),
+          });
           yield* sync(
             () =>
               library.putItem({
@@ -1190,70 +705,44 @@ describe.skipIf(LIBRARY === null)(
                 dateAdded: at(2),
                 dateModified: at(2),
               }),
-            ["PDF00003", first],
             { [first]: ms(12) },
           );
-          const pdf3 = yield* replica.count(
-            "select itemID as n from items where key = 'PDF00003'",
-          );
-          yield* sync(
-            () => library.deleteItem("PDF00003"),
-            [`#${pdf3}`, first],
-            { [first]: added },
-          );
+          yield* sync(() => library.deleteItem("PDF00003"), { [first]: added });
           yield* sync(
             () => library.updateItem("PDF00001", { parentItem: third }),
-            ["PDF00001", second, third],
             { [second]: added, [third]: ms(6) },
           );
-          yield* sync(
-            () => library.trashItem("PDF00001"),
-            ["PDF00001", third],
-            { [third]: added },
-          );
-          yield* sync(
-            () => library.restoreItem("PDF00001"),
-            ["PDF00001", third],
-            { [third]: ms(6) },
-          );
+          yield* sync(() => library.trashItem("PDF00001"), { [third]: added });
+          yield* sync(() => library.restoreItem("PDF00001"), {
+            [third]: ms(6),
+          });
           yield* sync(
             () => library.updateItem("PDF00001", { lastRead: ms(4) / 1000 }),
-            ["PDF00001", third],
             { [third]: ms(5) },
           );
-          yield* sync(
-            () => library.trashItem("MARK0001"),
-            ["MARK0001", third],
-            { [third]: ms(4) },
-          );
-          yield* sync(
-            () => library.updateItem(third, { dateAdded: at(9) }),
-            [third],
-            { [third]: ms(9) },
-          );
-          yield* sync(
-            () => {
-              library.putItem({
-                key: "LONENOTE",
-                itemType: "note",
-                note: "<p>Standalone note</p>",
-                dateAdded: at(8),
-                dateModified: at(8),
-              });
-              library.putItem({
-                key: "LONEPDF1",
-                itemType: "attachment",
-                linkMode: "imported_file",
-                contentType: "application/pdf",
-                filename: "lone.pdf",
-                note: "<p>Note of a standalone attachment</p>",
-                dateAdded: at(8),
-                dateModified: at(8),
-              });
-            },
-            ["LONENOTE", "LONEPDF1"],
-            {},
-          );
+          yield* sync(() => library.trashItem("MARK0001"), { [third]: ms(4) });
+          yield* sync(() => library.updateItem(third, { dateAdded: at(9) }), {
+            [third]: ms(9),
+          });
+          yield* sync(() => {
+            library.putItem({
+              key: "LONENOTE",
+              itemType: "note",
+              note: "<p>Standalone note</p>",
+              dateAdded: at(8),
+              dateModified: at(8),
+            });
+            library.putItem({
+              key: "LONEPDF1",
+              itemType: "attachment",
+              linkMode: "imported_file",
+              contentType: "application/pdf",
+              filename: "lone.pdf",
+              note: "<p>Note of a standalone attachment</p>",
+              dateAdded: at(8),
+              dateModified: at(8),
+            });
+          }, {});
         }).pipe(Effect.scoped),
     );
 
@@ -1318,45 +807,6 @@ describe.skipIf(LIBRARY === null)(
           yield* replica.connection.refresh;
           expect(yield* replica.keys("")).toEqual([paper!.key]);
         }).pipe(Effect.scoped),
-    );
-
-    it.effect(
-      "ends a first build in Idle when the replica is removed while the build is held",
-      () =>
-        Effect.gen(function* () {
-          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
-          const { store, states } = yield* heldBuild(
-            yield* unindexedReplica(seeded),
-            "Idle",
-            (store) => store.remove(),
-          );
-          expect(states[0]).toEqual({ _tag: "Building", done: 0, total: 30 });
-          expect(states.at(-1)).toEqual({ _tag: "Idle" });
-          expect(yield* store.searchIndex.state).toEqual({ _tag: "Idle" });
-          expect(store.report().state).toBe("closed");
-        }).pipe(Effect.scoped),
-      10_000,
-    );
-
-    it.effect(
-      "ends a first build in the state of the new file when the replica is replaced while the build is held",
-      () =>
-        Effect.gen(function* () {
-          const seeded = seededApi(matchRuleSeed(papers(30)), ACCOUNT);
-          const { store, states } = yield* heldBuild(
-            yield* unindexedReplica(seeded),
-            "Ready",
-            (store) => store.empty(),
-          );
-          expect(states[0]).toEqual({ _tag: "Building", done: 0, total: 30 });
-          expect(states.at(-1)).toEqual({ _tag: "Ready", updating: false });
-          expect(yield* store.searchIndex.state).toEqual({
-            _tag: "Ready",
-            updating: false,
-          });
-          expect(store.report().state).toBe("open");
-        }).pipe(Effect.scoped),
-      10_000,
     );
   },
 );

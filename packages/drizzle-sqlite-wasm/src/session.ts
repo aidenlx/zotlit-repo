@@ -31,12 +31,9 @@ export interface SqliteWasmRunResult {
 
 export interface SqliteWasmConnection {
   readonly sqlite3: Sqlite3Static;
-  readonly generation: number;
   database(): Database;
   statementFailure(error: unknown): unknown;
-  keep(statement: PreparedStatement): void;
-  take(sql: string): PreparedStatement;
-  give(sql: string, statement: PreparedStatement): void;
+  statement(sql: string): PreparedStatement;
 }
 
 export interface SqliteWasmSessionOptions<TRelations extends AnyRelations> {
@@ -90,41 +87,25 @@ export class SqliteWasmSession<
   prepareQuery<T extends Omit<PreparedQueryConfig, "run">>(
     query: Query,
     mode: "arrays" | "objects" | "raw",
-    prepare: boolean,
+    _prepare: boolean,
     executeMethod?: SQLiteExecuteMethod,
     mapper?: (rows: any[]) => any,
   ): SQLiteAsyncPreparedQuery<T & { run: SqliteWasmRunResult }> {
     const connection = this.#connection;
     const { capi } = connection.sqlite3;
     const readBigInts = mapper !== undefined;
-    let kept: { statement: PreparedStatement; generation: number } | undefined;
 
     const use = <R>(
       params: unknown[],
       read: (statement: PreparedStatement) => R,
     ): R => {
       try {
-        let statement: PreparedStatement;
-        let release: () => void;
-        if (prepare) {
-          if (kept?.generation !== connection.generation) {
-            kept = {
-              statement: connection.database().prepare(query.sql),
-              generation: connection.generation,
-            };
-            connection.keep(kept.statement);
-          }
-          statement = kept.statement;
-          release = () => statement.resetNoThrow(true);
-        } else {
-          statement = connection.take(query.sql);
-          release = () => connection.give(query.sql, statement);
-        }
+        const statement = connection.statement(query.sql);
         try {
           if (params.length > 0) statement.bind(params as BindableValue[]);
           return read(statement);
         } finally {
-          release();
+          statement.resetNoThrow(true);
         }
       } catch (error) {
         throw connection.statementFailure(error);

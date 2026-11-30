@@ -23,9 +23,11 @@ import type { AddressInfo } from "node:net";
 import { describe, expect, vi } from "vitest";
 
 import { openWasmClient } from "@zotlit/db/client/wasm";
-import { createReplica, readSyncStatus } from "@zotlit/db/replica";
+import { closeState, createReplica, readSyncStatus } from "@zotlit/db/replica";
+import { replicaViolations } from "@zotlit/db/replica/invariants";
 import { openNodeReplica, PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import type { ReplicaClient } from "@zotlit/db/replica/parity-pair";
+import { installStatementMeter } from "@zotlit/db/replica/statement-meter";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
@@ -34,21 +36,21 @@ import type { FakeRequest } from "./__fixtures__/fake-zotero-api.ts";
 import { crossOriginFetch } from "./__fixtures__/fake-zotero-api.ts";
 import type { SyncHarness } from "./__fixtures__/harness.ts";
 import {
+  applyDownloaded,
+  downloadTo,
+  isBuilding,
   libraryVersions,
+  runClose,
   syncAndApply,
   syncHarness,
 } from "./__fixtures__/harness.ts";
 import { readerView } from "./__fixtures__/reader-view.ts";
+import { ranked, replicaRows } from "./__fixtures__/replica-rows.ts";
 import { newApiKey, READ_ALL_ACCESS } from "./__fixtures__/scenario.ts";
 import type { WebApiFetch } from "./index.ts";
-import {
-  applyDownload,
-  downloadReplica,
-  listKeyLibraries,
-  stageOn,
-  verifyKey,
-} from "./index.ts";
+import { listKeyLibraries, verifyKey } from "./index.ts";
 
+installStatementMeter({ runs: false });
 const USER = `/users/${PARITY_USER.userID}`;
 const GROUP_ID = 4815;
 const GROUP = `/groups/${GROUP_ID}`;
@@ -89,7 +91,7 @@ const stagedAtLeast = Effect.fnUntraced(function* (
   const staged = () =>
     Number(
       harness.replica.db.get<{ n: number }>(
-        sql`select count(*) as n from replicaSyncObjects where libraryType = 'user' and objectType = 'item'`,
+        sql`select (select count(*) from items where libraryID = 1) + (select count(*) from replicaPending where libraryID = 1 and objectType = 'item') as n`,
       )!.n,
     );
   const reached = Deferred.makeUnsafe<void>();
@@ -253,62 +255,35 @@ const driven = <A, E>(effect: Effect.Effect<A, E>) =>
     }),
   );
 
-const INTERNED: Readonly<Record<string, string>> = {
-  itemID: "select itemID as id, key as name from items",
-  parentItemID: "select itemID as id, key as name from items",
-  collectionID: "select collectionID as id, key as name from collections",
-  parentCollectionID: "select collectionID as id, key as name from collections",
-  libraryID:
-    "select l.libraryID as id, coalesce('group:' || g.groupID, l.type) as name from libraries l left join groups g using (libraryID)",
-  valueID: "select valueID as id, value as name from itemDataValues",
-  creatorID:
-    "select creatorID as id, firstName || '|' || lastName || '|' || fieldMode as name from creators",
-  tagID: "select tagID as id, name from tags",
-  predicateID:
-    "select predicateID as id, predicate as name from relationPredicates",
-};
+const SHARED_ROWS =
+  /^(itemDataValues|creators|tags|itemIndex(_.*)?|replicaPending)$/u;
 
-function replicaRows(db: ReplicaClient["db"]): Record<string, string[]> {
-  const names = Object.fromEntries(
-    Object.entries(INTERNED).map(([column, query]) => [
-      column,
-      new Map(
-        db
-          .all<{ id: number; name: string }>(sql.raw(query))
-          .map((row) => [Number(row.id), row.name]),
-      ),
-    ]),
-  );
-  const tables = db
-    .all<{ name: string }>(
-      sql`select name from sqlite_master where type = 'table'
-        and name not like 'replicaSync%' and name not like 'sqlite_%'
-        and name != 'relationPredicates' order by name`,
+function subtreeKeys(db: ReplicaClient["db"], key: string): string[] {
+  return db
+    .all<{ key: string }>(
+      sql`with recursive tree(itemID) as (
+        select itemID from items where key = ${key}
+        union select c.itemID from itemAttachments as c join tree on c.parentItemID = tree.itemID
+        union select c.itemID from itemNotes as c join tree on c.parentItemID = tree.itemID
+        union select c.itemID from itemAnnotations as c join tree on c.parentItemID = tree.itemID
+      ) select key from items join tree using (itemID)`,
     )
-    .map((row) => row.name);
+    .map((row) => row.key);
+}
+
+function rowsOutside(
+  rows: Record<string, string[]>,
+  keys: readonly string[],
+): Record<string, string[]> {
   return Object.fromEntries(
-    tables.map((table) => [
-      table,
-      db
-        .all<Record<string, unknown>>(
-          sql`select * from ${sql.identifier(table)}`,
-        )
-        .filter((row) => !(table === "settings" && row.key === "localUserKey"))
-        .map((row) =>
-          JSON.stringify(
-            Object.fromEntries(
-              Object.entries(row).map(([column, value]) => [
-                column,
-                value === null || !(column in names)
-                  ? value
-                  : (names[column]!.get(Number(value)) ??
-                    `missing:${typeof value === "string" ? value : Number(value)}`),
-              ]),
-            ),
-          ),
-        )
-        .sort(),
-    ]),
+    Object.entries(rows)
+      .filter(([table]) => !SHARED_ROWS.test(table))
+      .map(([table, lines]) => {
+        const kept = lines.filter(
+          (line) => !keys.some((key) => line.includes(`"${key}"`)),
+        );
+        return [table, table === "collectionItems" ? ranked(kept) : kept];
+      }),
   );
 }
 
@@ -356,9 +331,9 @@ describe("downloadReplica", () => {
             "staged",
             "staged",
           ]);
-          expect(
-            applied.every((library) => library.deferred.length === 0),
-          ).toBe(true);
+          expect(applied.every((library) => library.pending.length === 0)).toBe(
+            true,
+          );
           expect(data(readerView(harness.replica.db))).toEqual(
             data(readerView(harness.pair.replica.db)),
           );
@@ -682,6 +657,268 @@ describe("downloadReplica", () => {
   );
 
   it.effect(
+    "keeps an item whose key a collection of the same library also has, when an expired deletion log makes a full comparison",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          harness.api.user.putCollection({
+            key: "SAMEKEY1",
+            name: "Same key collection",
+            parentCollection: false,
+            relations: {},
+          });
+          harness.api.user.putItem({
+            key: "SAMEKEY1",
+            itemType: "book",
+            title: "Same key item",
+          });
+          yield* syncAndApply(harness);
+          expect(titleIn(harness, "user", "SAMEKEY1")).toBe("Same key item");
+
+          harness.api.user.updateItem(firstItem(harness, "user").key, {
+            title: "A changed title",
+          });
+          expireDeletionLog(harness);
+          yield* syncAndApply(harness);
+          expect(
+            harness.api.requests.some(
+              (request) =>
+                request.path === `${USER}/deleted` && request.status === 409,
+            ),
+          ).toBe(true);
+          expect(titleIn(harness, "user", "SAMEKEY1")).toBe("Same key item");
+          expect(
+            harness.replica.db.all(
+              sql`select collectionName from collections where key = 'SAMEKEY1'`,
+            ),
+          ).toEqual([{ collectionName: "Same key collection" }]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "stages a later sync of 450 records in inbox rows of at most 200 records",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          yield* syncAndApply(harness);
+          for (let n = 0; n < 450; n++)
+            harness.api.user.putItem({
+              key: `MANY${String(n).padStart(4, "0")}`,
+              itemType: "book",
+              title: `Book ${n}`,
+            });
+          yield* harness.download();
+          const rows = harness.replica.db.all<{ records: number }>(
+            sql`select json_array_length(json) as records from replicaInbox`,
+          );
+          expect(rows.reduce((sum, row) => sum + Number(row.records), 0)).toBe(
+            450,
+          );
+          expect(Math.max(...rows.map((row) => Number(row.records)))).toBe(200);
+          harness.apply();
+          expect(
+            itemsIn(harness, "user").filter((item) =>
+              item.key.startsWith("MANY"),
+            ),
+          ).toHaveLength(450);
+        }),
+      ),
+  );
+
+  it.effect(
+    "builds a library of 450 items with statements of at most 200 records each",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          for (let n = 0; n < 450; n++)
+            harness.api.user.putItem({
+              key: `BULK${String(n).padStart(4, "0")}`,
+              itemType: "book",
+              title: `Book ${n}`,
+              tags: [{ tag: `tag ${n}` }],
+            });
+          yield* syncAndApply(harness);
+          expect(
+            itemsIn(harness, "user").filter((item) =>
+              item.key.startsWith("BULK"),
+            ),
+          ).toHaveLength(450);
+        }),
+      ),
+  );
+
+  it.effect(
+    "removes a deleted parent and its 300 child notes with statements of at most 200 rows each",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          const { user } = harness.api;
+          user.putItem({ key: "BIGPAREN", itemType: "book", title: "Big" });
+          for (let n = 0; n < 300; n++)
+            user.putItem({
+              key: `NOTE${String(n).padStart(4, "0")}`,
+              itemType: "note",
+              note: `<p>${n}</p>`,
+              parentItem: "BIGPAREN",
+            });
+          yield* syncAndApply(harness);
+          user.deleteItem("BIGPAREN");
+          yield* syncAndApply(harness);
+          expect(
+            itemsIn(harness, "user").filter(
+              (item) => item.key === "BIGPAREN" || item.key.startsWith("NOTE"),
+            ),
+          ).toEqual([]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "stages a later deletion list of 450 keys in inbox rows of at most 200 keys, one row for each staging",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          const keys = Array.from(
+            { length: 450 },
+            (_, n) => `GONE${String(n).padStart(4, "0")}`,
+          );
+          for (const key of keys)
+            harness.api.user.putItem({ key, itemType: "book", title: key });
+          yield* syncAndApply(harness);
+          for (const key of keys) harness.api.user.deleteItem(key);
+          yield* harness.download();
+          const rows = harness.replica.db.all<{ records: number }>(
+            sql`select json_array_length(json) as records from replicaInbox where list = 'deletedItems'`,
+          );
+          expect(rows.map((row) => Number(row.records))).toEqual([
+            200, 200, 50,
+          ]);
+          harness.apply();
+          expect(
+            itemsIn(harness, "user").filter((item) =>
+              item.key.startsWith("GONE"),
+            ),
+          ).toEqual([]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "downloads no record again in a full comparison whose newer version the replica refused",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          harness.api.user.putItem({
+            key: "REFUSED1",
+            itemType: "book",
+            title: "Known type",
+          });
+          yield* syncAndApply(harness);
+          harness.api.user.putItem({
+            key: "REFUSED1",
+            itemType: "spaceship",
+            title: "Unknown type",
+          });
+          yield* syncAndApply(harness);
+          harness.api.user.putItem({
+            key: "LATER001",
+            itemType: "book",
+            title: "Later",
+          });
+          expireDeletionLog(harness);
+          const asked: string[] = [];
+          yield* harness.download(harness.key, (url, init) => {
+            asked.push(String(url));
+            return globalThis.fetch(url, init);
+          });
+          harness.apply();
+          expect(asked.some((url) => url.includes("LATER001"))).toBe(true);
+          expect(asked.filter((url) => url.includes("REFUSED1"))).toEqual([]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "downloads again the annotation of an attachment that waited for a new parent when the old parent is deleted",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          const { user } = harness.api;
+          user.putItem({ key: "OLDPAREN", itemType: "book", title: "Old" });
+          user.putItem({
+            key: "MOVEDPDF",
+            itemType: "attachment",
+            linkMode: "imported_url",
+            title: "Moved",
+            url: "https://example.org/a.pdf",
+            contentType: "application/pdf",
+            filename: "a.pdf",
+            parentItem: "OLDPAREN",
+          });
+          user.putItem({
+            key: "KEPTANNO",
+            itemType: "annotation",
+            parentItem: "MOVEDPDF",
+            annotationType: "highlight",
+            annotationText: "Kept",
+            annotationComment: "",
+            annotationColor: "#ffd400",
+            annotationPageLabel: "1",
+            annotationSortIndex: "00000|000000|00000",
+            annotationPosition: JSON.stringify({
+              pageIndex: 0,
+              rects: [[1, 2, 3, 4]],
+            }),
+          });
+          yield* syncAndApply(harness);
+          const annotation = () =>
+            harness.replica.db.all(
+              sql`select i.key, p.key as parent from itemAnnotations a join items i using (itemID)
+                join items p on p.itemID = a.parentItemID where i.key = 'KEPTANNO'`,
+            );
+          expect(annotation()).toEqual([
+            { key: "KEPTANNO", parent: "MOVEDPDF" },
+          ]);
+
+          user.putItem({
+            key: "NEWPAREN",
+            itemType: "spaceship",
+            title: "New",
+          });
+          user.updateItem("MOVEDPDF", { parentItem: "NEWPAREN" });
+          yield* syncAndApply(harness);
+          user.deleteItem("OLDPAREN");
+          yield* syncAndApply(harness);
+          expect(annotation()).toEqual([]);
+          expect(
+            harness.replica.db.all(
+              sql`select key from replicaSyncMeta where key like 'compareInFull:%'`,
+            ),
+          ).toEqual([{ key: "compareInFull:1" }]);
+
+          user.updateItem("NEWPAREN", { itemType: "book" });
+          yield* syncAndApply(harness);
+          expect(annotation()).toEqual([
+            { key: "KEPTANNO", parent: "MOVEDPDF" },
+          ]);
+          expect(
+            harness.replica.db.all(
+              sql`select key from replicaSyncMeta where key like 'compareInFull:%'`,
+            ),
+          ).toEqual([]);
+        }),
+      ),
+  );
+
+  it.effect(
     "in an incremental pass replaces a read time staged by a failed pass, so a setting that is now invalid keeps the stored read time",
     () =>
       Effect.scoped(
@@ -935,12 +1172,12 @@ describe("downloadReplica", () => {
   );
 
   it.effect(
-    "continues an interrupted first build from staging without fetching stored objects again",
+    "continues an interrupted first build from its written waves without fetching stored objects again",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const harness = yield* syncHarness();
-          for (let index = 0; index < 120; index++) {
+          for (let index = 0; index < 450; index++) {
             harness.api.user.putItem({
               key: `BULK${String(index).padStart(4, "0")}`,
               itemType: "book",
@@ -955,7 +1192,7 @@ describe("downloadReplica", () => {
               isItemBatch(request) &&
               harness.api.requests.filter(
                 (entry) => isItemBatch(entry) && entry.status !== null,
-              ).length >= 2,
+              ).length >= 4,
           );
           const fiber = yield* Effect.forkChild(harness.download(), {
             startImmediately: true,
@@ -965,15 +1202,15 @@ describe("downloadReplica", () => {
             (requests) =>
               requests.filter(
                 (entry) => isItemBatch(entry) && entry.status === 200,
-              ).length >= 2,
+              ).length >= 4,
           );
-          yield* stagedAtLeast(harness, 2 * 50);
+          yield* stagedAtLeast(harness, 4 * 50);
           yield* Fiber.interrupt(fiber);
           release();
           const firstRun = harness.api.requests.filter(
             (request) => isItemBatch(request) && request.status === 200,
           );
-          expect(firstRun.length).toBeGreaterThanOrEqual(2);
+          expect(firstRun.length).toBeGreaterThanOrEqual(4);
           expect(libraryVersions(harness.replica.db).user).toBe(0);
           harness.api.clearRequests();
 
@@ -992,7 +1229,7 @@ describe("downloadReplica", () => {
             string,
             { items: unknown[] }
           >;
-          expect(view.user!.items.length).toBeGreaterThan(120);
+          expect(view.user!.items.length).toBeGreaterThan(450);
         }),
       ),
   );
@@ -1057,10 +1294,11 @@ describe("downloadReplica", () => {
               request.path === `${USER}/items` &&
               request.query.itemKey !== undefined,
           );
-          expect(batches).toHaveLength(2);
-          expect(batches[1]!.query.itemKey!.split(",")).toHaveLength(
-            batches[0]!.query.itemKey!.split(",").length - 3,
+          const [first, retry] = batches.map((request) =>
+            request.query.itemKey!.split(","),
           );
+          expect(retry).toHaveLength(first!.length - 3);
+          expect(first).toEqual(expect.arrayContaining(retry!));
         }),
       ),
   );
@@ -1470,7 +1708,7 @@ describe("downloadReplica", () => {
             match: (request) => request.path === `${GROUP}/settings`,
             answer: { status: 400, body: "Bad request" },
           });
-          const rebuilt = yield* downloadReplica(stageOn(harness.replica.db), {
+          const rebuilt = yield* downloadTo(harness.replica.db, {
             apiKey: Redacted.make(harness.key),
             fetch: (url, init) => globalThis.fetch(url, init),
             baseUrl: harness.server.url,
@@ -1506,15 +1744,20 @@ describe("downloadReplica", () => {
         Effect.gen(function* () {
           const harness = yield* syncHarness();
           const now = Temporal.Instant.from("2026-11-27T12:00:00Z");
-          const download = (db: ReplicaClient["db"], rebuild = false) =>
-            downloadReplica(stageOn(db), {
+          const download = (
+            db: ReplicaClient["db"],
+            rebuild = false,
+            locale = "en-US",
+          ) =>
+            downloadTo(db, {
               apiKey: Redacted.make(harness.key),
               fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               rebuild,
+              writer: { now, locale },
             });
           yield* download(harness.replica.db);
-          applyDownload(harness.replica.db, { now, locale: "en-US" });
+          applyDownloaded(harness.replica.db, { now, locale: "en-US" });
           const user = harness.api.user;
           const records = harness.pair.records.find(
             (record) => record.group === null,
@@ -1558,7 +1801,7 @@ describe("downloadReplica", () => {
             });
 
           yield* download(harness.replica.db, true);
-          applyDownload(harness.replica.db, {
+          applyDownloaded(harness.replica.db, {
             now,
             locale: "en-GB",
             replacesLocale: true,
@@ -1566,12 +1809,19 @@ describe("downloadReplica", () => {
           const fresh = openNodeReplica();
           try {
             createReplica(fresh.db);
-            yield* download(fresh.db);
-            applyDownload(fresh.db, { now, locale: "en-GB" });
+            yield* download(fresh.db, false, "en-GB");
+            applyDownloaded(fresh.db, { now, locale: "en-GB" });
 
-            expect(replicaRows(harness.replica.db)).toEqual(
-              replicaRows(fresh.db),
+            const kept = subtreeKeys(harness.replica.db, parent.key);
+            expect(kept.length).toBeGreaterThan(1);
+            expect(rowsOutside(replicaRows(harness.replica.db), kept)).toEqual(
+              rowsOutside(replicaRows(fresh.db), kept),
             );
+            expect(
+              fresh.db.get(
+                sql`select 1 as stored from items where libraryID = 1 and key = ${parent.key}`,
+              ),
+            ).toBeUndefined();
           } finally {
             fresh.close();
           }
@@ -1586,23 +1836,30 @@ describe("downloadReplica", () => {
         Effect.gen(function* () {
           const harness = yield* syncHarness();
           const now = Temporal.Instant.from("2026-11-27T12:00:00Z");
-          const download = (db: ReplicaClient["db"], rebuild = false) =>
-            downloadReplica(stageOn(db), {
+          const download = (
+            db: ReplicaClient["db"],
+            rebuild = false,
+            locale = "en-US",
+          ) =>
+            downloadTo(db, {
               apiKey: Redacted.make(harness.key),
               fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               rebuild,
+              writer: { now, locale },
             });
-          const sameAsFresh = (locale: string) =>
+          const sameAsFresh = (locale: string, kept: readonly string[] = []) =>
             Effect.gen(function* () {
               const fresh = openNodeReplica();
               try {
                 createReplica(fresh.db);
-                yield* download(fresh.db);
-                applyDownload(fresh.db, { now, locale });
-                expect(replicaRows(harness.replica.db)).toEqual(
-                  replicaRows(fresh.db),
-                );
+                yield* download(fresh.db, false, locale);
+                applyDownloaded(fresh.db, { now, locale });
+                const rows = (db: ReplicaClient["db"]) =>
+                  kept.length
+                    ? rowsOutside(replicaRows(db), kept)
+                    : replicaRows(db);
+                expect(rows(harness.replica.db)).toEqual(rows(fresh.db));
               } finally {
                 fresh.close();
               }
@@ -1627,25 +1884,26 @@ describe("downloadReplica", () => {
                 join groups g using (libraryID) where g.groupID = ${GROUP_ID} and i.key = 'PDF2GRUP'`,
             )?.lastRead;
           yield* download(harness.replica.db);
-          applyDownload(harness.replica.db, { now, locale: "en-US" });
+          applyDownloaded(harness.replica.db, { now, locale: "en-US" });
 
           user.updateItem("PARENT01", { itemType: "unknownFutureType" });
           yield* download(harness.replica.db);
-          applyDownload(harness.replica.db, { now, locale: "en-US" });
+          applyDownloaded(harness.replica.db, { now, locale: "en-US" });
           expect(titleIn(harness, "user", "PARENT01")).toBe("A parent");
 
           yield* download(harness.replica.db, true);
-          applyDownload(harness.replica.db, {
+          applyDownloaded(harness.replica.db, {
             now,
             locale: "en-GB",
             replacesLocale: true,
           });
-          yield* sameAsFresh("en-GB");
+          yield* sameAsFresh("en-GB", ["PARENT01", "CHILD001"]);
+          expect(titleIn(harness, "user", "PARENT01")).toBe("A parent");
           expect(groupReadTime()).toBe(1700000400);
 
           user.updateItem("PARENT01", { itemType: "book" });
           yield* download(harness.replica.db);
-          applyDownload(harness.replica.db, { now, locale: "en-GB" });
+          applyDownloaded(harness.replica.db, { now, locale: "en-GB" });
           yield* sameAsFresh("en-GB");
           expect(titleIn(harness, "user", "PARENT01")).toBe("A parent");
         }),
@@ -1710,13 +1968,13 @@ describe("downloadReplica", () => {
           yield* syncAndApply(harness);
           expect(lastRead()).toBe(1700000200);
 
-          yield* downloadReplica(stageOn(harness.replica.db), {
+          yield* downloadTo(harness.replica.db, {
             apiKey: Redacted.make(harness.key),
             fetch: (url, init) => globalThis.fetch(url, init),
             baseUrl: harness.server.url,
             rebuild: true,
           });
-          applyDownload(harness.replica.db, {
+          applyDownloaded(harness.replica.db, {
             now,
             locale: "en-GB",
             replacesLocale: true,
@@ -1726,12 +1984,13 @@ describe("downloadReplica", () => {
           const fresh = openNodeReplica();
           try {
             createReplica(fresh.db);
-            yield* downloadReplica(stageOn(fresh.db), {
+            yield* downloadTo(fresh.db, {
               apiKey: Redacted.make(harness.key),
               fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
+              writer: { now, locale: "en-GB" },
             });
-            applyDownload(fresh.db, { now, locale: "en-GB" });
+            applyDownloaded(fresh.db, { now, locale: "en-GB" });
             expect(
               fresh.db.get<{ lastRead: number | null }>(
                 sql`select a.lastRead from itemAttachments a join items i using (itemID)
@@ -1845,16 +2104,15 @@ describe("downloadReplica", () => {
           yield* harness.download();
           const staging = () =>
             harness.replica.db.all(
-              sql`select l.libraryType, l.remoteID, l.state, l.targetVersion, count(o.key) as objects
-                from replicaSyncLibraries l left join replicaSyncObjects o using (libraryType, remoteID)
-                group by l.libraryType, l.remoteID order by l.libraryType, l.remoteID`,
+              sql`select libraryType, remoteID, state, targetVersion from replicaSyncLibraries
+                order by libraryType, remoteID`,
             );
           const staged = staging();
           expect(staged).toContainEqual(
             expect.objectContaining({
               libraryType: "group",
               remoteID: GROUP_ID,
-              state: "complete",
+              state: "downloading",
             }),
           );
           harness.api.inject({
@@ -1917,9 +2175,7 @@ describe("downloadReplica", () => {
             ),
           ).toEqual([]);
         }
-        expect(harness.replica.db.all(sql`pragma foreign_key_check`)).toEqual(
-          [],
-        );
+        expect(replicaViolations(harness.replica.db)).toEqual([]);
         expect(
           harness.replica.db.all(
             sql`select value from itemDataValues where valueID not in (select valueID from itemData)`,
@@ -1981,9 +2237,7 @@ describe("downloadReplica", () => {
               (library) => library.library.type,
             ),
           ).toEqual(["group"]);
-          expect(harness.replica.db.all(sql`pragma foreign_key_check`)).toEqual(
-            [],
-          );
+          expect(replicaViolations(harness.replica.db)).toEqual([]);
           expect(
             harness.replica.db.all(
               sql`select value from itemDataValues where valueID not in (select valueID from itemData)`,
@@ -2033,7 +2287,7 @@ describe("downloadReplica", () => {
             },
           });
           harness.api.inject({
-            match: (request) => request.path === `${GROUP}/deleted`,
+            match: (request) => request.path === `${GROUP}/collections`,
             times: 3,
             answer: { status: 500, body: "Internal error" },
           });
@@ -2240,7 +2494,7 @@ describe("downloadReplica at the edges of a pass", () => {
                   request.query.format === "versions",
               )
               .map((request) => request.query.since),
-          ).toEqual([committed, committed, "0", "0"]);
+          ).toEqual([...Array(5).fill(committed), ...Array(5).fill("0")]);
           expect(
             harness.api.requests.some(
               (request) =>
@@ -2319,6 +2573,56 @@ describe("downloadReplica at the edges of a pass", () => {
             { library: { name: string } }
           >;
           expect(view[`group:${GROUP_ID}`]!.library.name).toBe("Renamed group");
+        }),
+      ),
+  );
+
+  it.effect(
+    "leaves a group that fails in the middle of a first sync out of the published file, and downloads it as a new library in the next sync",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          harness.api.inject({
+            match: (request) =>
+              request.path === `${GROUP}/items` &&
+              request.query["itemKey"] !== undefined,
+            answer: {
+              status: 200,
+              body: "{}",
+              headers: { "Content-Type": "application/json" },
+            },
+          });
+          const report = yield* harness.download();
+          expect(report.libraries.map((library) => library.outcome)).toEqual([
+            "staged",
+            "failed",
+          ]);
+          expect(
+            harness.replica.db.all(sql`select groupID from groups`),
+          ).toEqual([{ groupID: GROUP_ID }]);
+          harness.apply();
+          expect(Object.keys(readerView(harness.replica.db))).toEqual(["user"]);
+          expect(harness.replica.db.all(sql`select * from groups`)).toEqual([]);
+          expect(
+            harness.replica.db.all(
+              sql`select 1 from items where libraryID != 1 union all select 1 from collections where libraryID != 1`,
+            ),
+          ).toEqual([]);
+
+          const { report: next } = yield* syncAndApply(harness);
+          expect(next.libraries).toContainEqual(
+            expect.objectContaining({
+              library: { type: "group", id: GROUP_ID },
+              outcome: "staged",
+            }),
+          );
+          expect(Object.keys(readerView(harness.replica.db)).sort()).toEqual(
+            ["group:4815", "user"].sort(),
+          );
+          expect(itemsIn(harness, `group:${GROUP_ID}`).length).toBeGreaterThan(
+            0,
+          );
         }),
       ),
   );
@@ -2494,12 +2798,79 @@ describe("downloadReplica at the edges of a pass", () => {
   );
 
   it.effect(
-    "applies a library larger than one page, with children before parents, as one apply",
+    "lists parent items, then notes, then attachments, then annotations, so each parent arrives first",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const harness = yield* syncHarness();
-          for (let index = 0; index < 12; index++) {
+          const before = new Set(harness.api.user.items.keys());
+          for (let index = 0; index < 60; index++) {
+            const parent = `Z${String(index).padStart(7, "0")}`;
+            const attachment = `M${String(index).padStart(7, "0")}`;
+            harness.api.user.putItem({
+              key: `A${String(index).padStart(7, "0")}`,
+              ...FIXED_DATES,
+              itemType: "annotation",
+              parentItem: attachment,
+              annotationType: "highlight",
+              annotationText: `Text ${index}`,
+              annotationColor: "#ffd400",
+              annotationSortIndex: "00000|000000|00000",
+              annotationPosition: '{"pageIndex":0,"rects":[[0,0,1,1]]}',
+            });
+            harness.api.user.putItem({
+              key: attachment,
+              ...FIXED_DATES,
+              itemType: "attachment",
+              parentItem: parent,
+              linkMode: "imported_file",
+              contentType: "application/pdf",
+              filename: `file-${index}.pdf`,
+            });
+            harness.api.user.putItem({
+              key: `B${String(index).padStart(7, "0")}`,
+              ...FIXED_DATES,
+              itemType: "note",
+              parentItem: parent,
+              note: `<p>Note ${index}</p>`,
+            });
+            harness.api.user.putItem({
+              key: parent,
+              ...FIXED_DATES,
+              itemType: "book",
+              title: `Book ${index}`,
+            });
+          }
+          yield* harness.download();
+          const listed = new Set<string>();
+          const late: string[] = [];
+          for (const request of harness.api.requests.filter(isItemBatch)) {
+            const keys = fetchedKeys([request]);
+            for (const key of keys) {
+              const parent = harness.api.user.items.get(key)?.data.parentItem;
+              if (
+                !before.has(key) &&
+                parent &&
+                !listed.has(parent) &&
+                !keys.includes(parent)
+              )
+                late.push(key);
+            }
+            for (const key of keys) listed.add(key);
+          }
+          expect(late).toEqual([]);
+          expect(listed.size).toBe(harness.api.user.items.size);
+        }),
+      ),
+  );
+
+  it.effect(
+    "applies a library larger than one wave, with children before parents, as one apply",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          for (let index = 0; index < 80; index++) {
             const parent = `Z${String(index).padStart(7, "0")}`;
             const attachment = `M${String(index).padStart(7, "0")}`;
             harness.api.user.putCollection({
@@ -2541,10 +2912,10 @@ describe("downloadReplica at the edges of a pass", () => {
             });
           }
           yield* harness.download();
-          const paged = harness.apply({ pageSize: 3 });
+          const paged = harness.apply();
           expect(
             paged.flatMap((library) => [
-              ...library.deferred,
+              ...library.pending,
               ...library.skipped,
             ]),
           ).toEqual([]);
@@ -2561,7 +2932,7 @@ describe("downloadReplica at the edges of a pass", () => {
           );
           expect(
             harness.replica.db.all(
-              sql`select count(*) as n from replicaSyncObjects`,
+              sql`select count(*) as n from replicaPending`,
             ),
           ).toEqual([{ n: 0 }]);
           expect(
@@ -2570,8 +2941,318 @@ describe("downloadReplica at the edges of a pass", () => {
                 sql`select count(*) as n from itemAnnotations a join items i using (itemID) where i.key like 'A0%' and i.libraryID = 1`,
               )!.n,
             ),
-          ).toBe(12);
+          ).toBe(80);
         }),
       ),
+  );
+});
+
+describe("a first sync that stops and resumes", () => {
+  const BULK = { books: 450, notes: 150 };
+  const bulkLibrary = (harness: SyncHarness) => {
+    for (let index = 0; index < BULK.books; index++)
+      harness.api.user.putItem({
+        key: `STOP${String(index).padStart(4, "0")}`,
+        ...FIXED_DATES,
+        itemType: "book",
+        title: `Stopped book ${index}`,
+        creators: [
+          {
+            creatorType: "author",
+            firstName: "Ada",
+            lastName: `Reader${index % 30}`,
+          },
+        ],
+        tags: [{ tag: `topic${index % 12}` }],
+      });
+    for (let index = 0; index < BULK.notes; index++)
+      harness.api.user.putItem({
+        key: `SNOT${String(index).padStart(4, "0")}`,
+        ...FIXED_DATES,
+        itemType: "note",
+        note: `<p>Note ${index}</p>`,
+        parentItem: `STOP${String(index * 3).padStart(4, "0")}`,
+      });
+  };
+  const stopAfter = (harness: SyncHarness, events: number) => {
+    let left = events;
+    return Effect.exit(
+      downloadTo(harness.replica.db, {
+        apiKey: Redacted.make(harness.key),
+        fetch: (url, init) => globalThis.fetch(url, init),
+        baseUrl: harness.server.url,
+        onProgress: () => {
+          if (--left === 0) throw new Error("the app stops");
+        },
+      }),
+    );
+  };
+  const resume = (harness: SyncHarness) =>
+    Effect.gen(function* () {
+      if (closeState(harness.replica.db) !== "started")
+        yield* harness.download();
+      harness.apply();
+    });
+  const freshView = (harness: SyncHarness) =>
+    Effect.gen(function* () {
+      const fresh = openNodeReplica();
+      try {
+        createReplica(fresh.db);
+        yield* downloadTo(fresh.db, {
+          apiKey: Redacted.make(harness.key),
+          fetch: (url, init) => globalThis.fetch(url, init),
+          baseUrl: harness.server.url,
+        });
+        applyDownloaded(fresh.db);
+        return data(readerView(fresh.db));
+      } finally {
+        fresh.close();
+      }
+    });
+  const leftovers = (db: ReplicaClient["db"]) =>
+    db.get(
+      sql`select
+        (select count(*) from itemDataValues where valueID not in (select valueID from itemData)) as values_,
+        (select count(*) from creators where creatorID not in (select creatorID from itemCreators)) as creators,
+        (select count(*) from sqlite_schema where name like 'replicaBuild%') as buildTables`,
+    );
+
+  it.effect(
+    "removes the personal library of a stopped first sync when the resumed sync has a key that reads only groups",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          bulkLibrary(harness);
+          const stopped = yield* Effect.exit(
+            downloadTo(harness.replica.db, {
+              apiKey: Redacted.make(harness.key),
+              fetch: (url, init) => globalThis.fetch(url, init),
+              baseUrl: harness.server.url,
+              onProgress: (event) => {
+                if (event.library.type === "group")
+                  throw new Error("the app stops");
+              },
+            }),
+          );
+          expect(Exit.isFailure(stopped)).toBe(true);
+          expect(
+            harness.replica.db.get(
+              sql`select count(*) as n from items where libraryID = 1`,
+            ),
+          ).not.toEqual({ n: 0 });
+          harness.api.addKey(harness.key, {
+            groups: { all: { library: true, write: false } },
+          });
+          yield* harness.download();
+          harness.apply();
+          expect(isBuilding(harness.replica.db)).toBe(false);
+          expect(
+            harness.replica.db.all(
+              sql`select 1 from items where libraryID = 1 union all select 1 from collections where libraryID = 1`,
+            ),
+          ).toEqual([]);
+          expect(
+            readSyncStatus(harness.replica.db).map(({ library }) => library),
+          ).toEqual([{ type: "group", id: GROUP_ID }]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "keeps the rows of a started close when a group's access ends, and removes the group in the later sync of the same run",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          const report = yield* harness.download();
+          expect(
+            runClose(harness.replica.db, {
+              built: report.built,
+              listed: report.listed,
+              commits: 1,
+            }),
+          ).toBeNull();
+          expect(closeState(harness.replica.db)).toBe("started");
+          harness.api.leaveGroup(GROUP_ID);
+          const applied = runClose(harness.replica.db, { listed: null });
+          expect(applied).not.toContainEqual(
+            expect.objectContaining({ outcome: "removed" }),
+          );
+          expect(closeState(harness.replica.db)).toBe("closed");
+          expect(
+            harness.replica.db.all(sql`select groupID from groups`),
+          ).toEqual([{ groupID: GROUP_ID }]);
+          const { applied: later } = yield* syncAndApply(harness);
+          expect(later).toContainEqual(
+            expect.objectContaining({
+              library: { type: "group", id: GROUP_ID },
+              outcome: "removed",
+            }),
+          );
+          expect(closeState(harness.replica.db)).toBe("none");
+          expect(Object.keys(readerView(harness.replica.db))).toEqual(["user"]);
+          expect(harness.replica.db.all(sql`select * from groups`)).toEqual([]);
+          expect(
+            replicaViolations(harness.replica.db, { complete: true }),
+          ).toEqual([]);
+        }),
+      ),
+  );
+
+  it.effect(
+    "reaches parity after a stop at each wave of the download and at each commit of the close, and serves no stopped file",
+    () =>
+      Effect.gen(function* () {
+        const counted = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const harness = yield* syncHarness();
+            bulkLibrary(harness);
+            yield* harness.download();
+            return harness.progress.length;
+          }),
+        );
+        expect(counted).toBeGreaterThan(4);
+        for (let events = 1; events <= counted; events++)
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const harness = yield* syncHarness();
+              bulkLibrary(harness);
+              expect(Exit.isFailure(yield* stopAfter(harness, events))).toBe(
+                true,
+              );
+              expect(isBuilding(harness.replica.db)).toBe(true);
+              yield* resume(harness);
+              expect(isBuilding(harness.replica.db)).toBe(false);
+              expect(data(readerView(harness.replica.db))).toEqual(
+                yield* freshView(harness),
+              );
+            }),
+          );
+        for (let commits = 1; ; commits++) {
+          const stopped = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const harness = yield* syncHarness();
+              bulkLibrary(harness);
+              const report = yield* harness.download();
+              if (
+                runClose(harness.replica.db, {
+                  built: report.built,
+                  listed: report.listed,
+                  commits,
+                }) !== null
+              )
+                return false;
+              expect(isBuilding(harness.replica.db)).toBe(true);
+              yield* resume(harness);
+              expect(isBuilding(harness.replica.db)).toBe(false);
+              expect(data(readerView(harness.replica.db))).toEqual(
+                yield* freshView(harness),
+              );
+              return true;
+            }),
+          );
+          if (!stopped) {
+            expect(commits).toBeGreaterThan(2);
+            break;
+          }
+        }
+      }),
+    120_000,
+  );
+
+  it.effect(
+    "reaches parity when the server edits, moves and deletes written records between a stop and the resume",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          bulkLibrary(harness);
+          let events = 0;
+          const stopped = yield* Effect.exit(
+            downloadTo(harness.replica.db, {
+              apiKey: Redacted.make(harness.key),
+              fetch: (url, init) => globalThis.fetch(url, init),
+              baseUrl: harness.server.url,
+              onProgress: (event) => {
+                events++;
+                if (event.phase === "items" && event.done >= 500)
+                  throw new Error("the app stops");
+              },
+            }),
+          );
+          expect(Exit.isFailure(stopped)).toBe(true);
+          const { db } = harness.replica;
+          const written = new Set(
+            db
+              .all<{ key: string }>(
+                sql`select key from items where libraryID = 1`,
+              )
+              .map((row) => row.key),
+          );
+          const user = harness.api.user;
+          const collections = [...user.collections.keys()];
+          const parents = [...written].filter((key) =>
+            [...written].some(
+              (child) => user.items.get(child)?.data.parentItem === key,
+            ),
+          );
+          const edited = [...written].find(
+            (key) =>
+              !user.items.get(key)!.data.parentItem && !parents.includes(key),
+          )!;
+          const child = [...written].find(
+            (key) =>
+              user.items.get(key)?.data.itemType === "note" &&
+              user.items.get(key)?.data.parentItem,
+          )!;
+          const removed = parents.find(
+            (key) => key !== user.items.get(child)!.data.parentItem,
+          )!;
+          const target = [...written].find(
+            (key) =>
+              key !== edited &&
+              key !== removed &&
+              !user.items.get(key)!.data.parentItem &&
+              user.items.get(key)!.data.itemType === "book",
+          )!;
+          user.updateItem(edited, {
+            title: "Edited between the stop and the resume",
+            creators: [
+              { creatorType: "editor", firstName: "Eve", lastName: "Changed" },
+            ],
+            tags: [{ tag: "edited" }],
+            collections: collections.slice(-1),
+          });
+          user.updateItem(child, { parentItem: target });
+          const children = [...user.items.values()]
+            .filter((item) => item.data.parentItem === removed)
+            .map((item) => item.data.key);
+          for (const key of children) user.deleteItem(key);
+          user.deleteItem(removed);
+          const deletedCollection = collections[0]!;
+          user.deleteCollection(deletedCollection);
+
+          yield* harness.download();
+          harness.apply();
+          expect(data(readerView(db))).toEqual(yield* freshView(harness));
+          expect(leftovers(db)).toEqual({
+            values_: 0,
+            creators: 0,
+            buildTables: 0,
+          });
+          const gone = [removed, ...children];
+          expect(
+            db.all(
+              sql`select key from items where key in (select value from json_each(${JSON.stringify(gone)}))
+                union all select key from replicaPending where key in (select value from json_each(${JSON.stringify(gone)}))
+                union all select key from replicaSkipped where key in (select value from json_each(${JSON.stringify(gone)}))
+                union all select key from collections where key = ${deletedCollection}`,
+            ),
+          ).toEqual([]);
+          expect(events).toBeGreaterThan(0);
+        }),
+      ),
+    60_000,
   );
 });

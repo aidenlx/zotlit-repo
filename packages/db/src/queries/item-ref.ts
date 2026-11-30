@@ -4,8 +4,7 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { defineQuery, defineKeyedQuery } from "./_shared.ts";
 import type { Item } from "./items.ts";
-import type { GroupIDMemo } from "./libraries.ts";
-import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
+import { libraryGroupID } from "./libraries.ts";
 
 export type ItemRef = Pick<
   Item,
@@ -16,6 +15,7 @@ const itemRefByIdQuery = defineQuery<{ itemID: number }>()(
   (db, { placeholder }) =>
     db.query.items.findMany({
       columns: { key: true, libraryID: true },
+      extras: { groupID: (item) => libraryGroupID(item.libraryID) },
       where: { itemID: placeholder("itemID"), deletedItem: false },
       limit: 1,
     }),
@@ -27,7 +27,7 @@ export function getItemRefByID(
 ): ItemRef | null {
   const row = itemRefByIdQuery.prepared(db).all({ itemID })[0];
   if (!row) return null;
-  const groupID = groupIDForLibrary(db, row.libraryID);
+  const { groupID } = row;
   return {
     itemID,
     key: row.key,
@@ -45,6 +45,7 @@ const itemDisplayRefByIdQuery = defineQuery<{ itemID: number }>()(
   (db, { placeholder }) =>
     db.query.items.findMany({
       columns: { key: true, libraryID: true },
+      extras: { groupID: (item) => libraryGroupID(item.libraryID) },
       where: { itemID: placeholder("itemID"), deletedItem: false },
       with: {
         itemData: {
@@ -65,13 +66,10 @@ const itemDisplayRefByIdQuery = defineQuery<{ itemID: number }>()(
 export function getItemDisplayRefByID(
   db: ZoteroDatabase,
   itemID: number,
-  opts?: { memo?: GroupIDMemo },
 ): ItemDisplayRef | null {
   const row = itemDisplayRefByIdQuery.prepared(db).all({ itemID })[0];
   if (!row) return null;
-  const groupID = opts?.memo
-    ? resolveGroupID(db, row.libraryID, opts.memo)
-    : groupIDForLibrary(db, row.libraryID);
+  const { groupID } = row;
   const title =
     row.itemData.find((d) => d.fieldsCombined?.fieldName === "title")
       ?.itemDataValue?.value ?? null;
@@ -89,6 +87,7 @@ const itemDisplayRefsByIdsQuery = defineKeyedQuery<number>()(
   (db, { contains }) =>
     db.query.items.findMany({
       columns: { itemID: true, key: true, libraryID: true },
+      extras: { groupID: (item) => libraryGroupID(item.libraryID) },
       where: { RAW: (item) => contains(item.itemID), deletedItem: false },
       with: {
         itemData: {
@@ -109,13 +108,11 @@ const itemDisplayRefsByIdsQuery = defineKeyedQuery<number>()(
 export function getItemDisplayRefsByIDs(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
-  opts?: { memo?: GroupIDMemo },
 ): Map<number, ItemDisplayRef> {
   const refs = new Map<number, ItemDisplayRef>();
   if (itemIDs.length === 0) return refs;
-  const memo = opts?.memo ?? new Map();
   for (const row of itemDisplayRefsByIdsQuery(db, itemIDs)) {
-    const groupID = resolveGroupID(db, row.libraryID, memo);
+    const { groupID } = row;
     refs.set(row.itemID, {
       itemID: row.itemID,
       key: row.key,

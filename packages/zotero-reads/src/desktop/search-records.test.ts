@@ -16,7 +16,6 @@ import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { ScenarioLayout } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import {
-  ensureSearchIndex,
   followLocalSearchIndex,
   writeLocalSearchStep,
   writePendingSearchRecords,
@@ -27,6 +26,7 @@ import { FIELD_ALIASES } from "@zotlit/zotero-types";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
+import { searchSource } from "#__fixtures__/full-text-search.ts";
 import expected from "#__fixtures__/record-kinds.expected.json" with { type: "json" };
 import {
   isKindRecord,
@@ -170,7 +170,7 @@ function replicaRecords(statements: string[] = []) {
     (opened) => loadSearchTokenizer(opened, LIBRARY!),
   );
   const db = recording(sqlite, statements);
-  ensureSearchIndex(db, 1);
+  followLocalSearchIndex(db, searchSource(db));
   const records = build(db);
   return {
     records,
@@ -294,7 +294,7 @@ describe.skipIf(LIBRARY === null)(
           loadSearchTokenizer(opened, LIBRARY!),
         );
         const db = connectClient(sqlite);
-        ensureSearchIndex(db, 1);
+        followLocalSearchIndex(db, searchSource(db));
         build(db);
       }
       using sqlite = new DatabaseSync(join(directory, "replica.sqlite"), {

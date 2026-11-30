@@ -23,7 +23,7 @@ import { getIndexedItemsByID } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { connectClient } from "@zotlit/db/client/node";
 import {
-  ensureSearchIndex,
+  followLocalSearchIndex,
   writePendingSearchRecords,
 } from "@zotlit/db/search";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
@@ -32,6 +32,7 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import {
   FIXTURE_LIBRARY,
+  searchSource,
   withSearchTokenizer,
 } from "#__fixtures__/full-text-search.ts";
 import { fileConfig } from "#__fixtures__/in-process.ts";
@@ -92,7 +93,7 @@ function recentSearch(usedPerGroup: number) {
       },
     },
   });
-  ensureSearchIndex(db, 1);
+  followLocalSearchIndex(db, searchSource(db));
   while (writePendingSearchRecords(db, 500) > 0);
   const used = GROUP_IDS.flatMap((groupID) =>
     Array.from({ length: usedPerGroup }, (_, item) =>
@@ -415,7 +416,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
           },
         },
       });
-      ensureSearchIndex(db, 1);
+      followLocalSearchIndex(db, searchSource(db));
       while (writePendingSearchRecords(db, 500) > 0);
       statements.length = 0;
       fullTextSearch(db, {

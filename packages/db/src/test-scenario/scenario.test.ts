@@ -18,10 +18,7 @@ import { connectClient } from "#desktop/node-client.ts";
 import { parseItemDate } from "#lib/zt-date.ts";
 import { getAnnotationsByParent } from "#queries/annotations.ts";
 import { getAttachmentsByParents } from "#queries/attachments.ts";
-import {
-  getCollectionIDsByItem,
-  getCollectionNodesByLibrary,
-} from "#queries/collections.ts";
+import { getCollectionNodesByLibrary } from "#queries/collections.ts";
 import { getItemsByKey, getItemsByLibrary } from "#queries/items.ts";
 import { getChildNotes } from "#queries/notes.ts";
 import { getSchemaVersions } from "#queries/schema-version.ts";
@@ -286,10 +283,15 @@ describe("scenario seed", () => {
       "Thesis/Methods",
     ]);
 
-    const memberships = getCollectionIDsByItem(
-      db,
-      item(scenario, "yearMonthBook").itemID,
-    ).map((id) => nameOf.get(id)?.key);
+    const memberships = (
+      db.$client
+        .prepare(
+          "select collectionID from collectionItems where itemID = ? and collectionID not in (select collectionID from deletedCollections)",
+        )
+        .all(item(scenario, "yearMonthBook").itemID) as {
+        collectionID: number;
+      }[]
+    ).map((row) => nameOf.get(row.collectionID)?.key);
     expect(memberships).toEqual(["CL2TCMTH"]);
   });
 

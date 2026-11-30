@@ -16,12 +16,11 @@ import {
   PARITY_USER,
   openNodeReplica,
 } from "./__fixtures__/parity.ts";
-import type { ApplyResult } from "./apply.ts";
+import type { WaveReport } from "./writer.ts";
 
 import { relations } from "#drizzle/relations.ts";
 import { ITEM_QUERY_LAYOUT } from "#layout/index.ts";
 import { fetchNoteSource } from "#lib/context/note-context.ts";
-import { CollectionCache } from "#lib/zt-collection.ts";
 import { getZoteroIdentity } from "#queries/account.ts";
 import { getAnnotViewAttachments } from "#queries/annot-view.ts";
 import {
@@ -159,7 +158,7 @@ function byKey(side: Side, value: unknown, field?: string): unknown {
 let desktop: Side;
 let replica: Side;
 let exported: WebApiLibraryExport[];
-let applied: ApplyResult[];
+let applied: WaveReport[];
 
 let pair: ParityPair;
 
@@ -253,7 +252,6 @@ function readAll(side: Side): unknown {
       noteSources: getItemsByLibrary(side.db, id).map((item) =>
         fetchNoteSource(side.db, item, {
           username: PARITY_USER.username,
-          collectionCache: new CollectionCache(),
         }),
       ),
     };
@@ -333,14 +331,11 @@ describe.each(CLIENTS)(
       );
       expect(records.length).toBe(43);
       expect(
-        applied.flatMap((result) => [...result.deferred, ...result.skipped]),
+        applied.flatMap((result) => [...result.pending, ...result.skipped]),
       ).toEqual([]);
       expect(
-        applied.flatMap((result) => result.applied.items).toSorted(),
-      ).toEqual(records.toSorted());
-      expect(
-        applied.flatMap((result) => result.applied.collections).length,
-      ).toBe(7);
+        applied.reduce((written, result) => written + result.written, 0),
+      ).toBe(records.length + 7);
     });
 
     it("gives the same libraries and account", () => {
@@ -564,7 +559,6 @@ describe.each(CLIENTS)(
             });
             return fetchNoteSource(side.db, same!, {
               username: PARITY_USER.username,
-              collectionCache: new CollectionCache(),
             });
           };
           expectSame(read, 1);

@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
@@ -7,7 +6,7 @@ import { createSortedQueryPages } from "./sorted-pages.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 
-it("keeps collation and stable ties across spill pages and deletes only its own tables", () => {
+it("keeps collation and stable ties across spill pages and deletes only its own rows", () => {
   using scenario = openScenarioDatabase(connectClient);
   const compareText = new Intl.Collator("en", { sensitivity: "base" });
   const compare = (
@@ -43,10 +42,10 @@ it("keeps collation and stable ties across spill pages and deletes only its own 
   ).toThrow(RangeError);
   right.close();
   expect(
-    scenario.db.all(
-      "select name from sqlite_temp_master where name glob 'query_*'",
+    scenario.db.get(
+      "select (select count(*) from temp.query_rows) + (select count(*) from temp.query_groups) as n",
     ),
-  ).toEqual([]);
+  ).toEqual({ n: 0 });
 });
 
 it("returns the same JSON value form when rows fit or spill", () => {
@@ -105,12 +104,9 @@ it.each(["add", "sort"] as const)(
         expect(comparisons - before).toBeLessThanOrEqual(21);
         if (next.done) break;
         steps++;
-        const tables = scenario.db.all<{ name: string }>(
-          "select name from sqlite_temp_master where name glob 'query_rows_*'",
-        );
         const pages = Number(
           scenario.db.get<{ n: number }>(
-            sql`select count(*) as n from ${sql.identifier(tables[0]!.name)}`,
+            "select count(*) as n from temp.query_rows",
           )!.n,
         );
         const libraries = scenario.db.all(

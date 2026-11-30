@@ -8,13 +8,14 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { connectClient } from "@zotlit/db/client/node";
 import { openWasmClient } from "@zotlit/db/client/wasm";
 import {
-  ensureSearchIndex,
+  followLocalSearchIndex,
   writePendingSearchRecords,
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
 
+import { searchSource } from "#__fixtures__/full-text-search.ts";
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
 import { loadSearchEngine } from "#__fixtures__/web-api.ts";
 
@@ -276,7 +277,7 @@ for (const engine of ENGINES)
     () => {
       it("stores the romanized creator of an item in cmn, cmn-Hans, chi and zh-guoyu family name first, and in jar given name first", async () => {
         using opened = await engine.open(matchRuleSeed(namePapers));
-        ensureSearchIndex(opened.db, 1);
+        followLocalSearchIndex(opened.db, searchSource(opened.db));
         while (writePendingSearchRecords(opened.db, BATCH_ROWS) > 0);
         const stored = new Map(
           opened.db

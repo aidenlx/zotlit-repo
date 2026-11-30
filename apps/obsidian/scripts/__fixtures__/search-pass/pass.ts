@@ -11,8 +11,7 @@ import {
   layerFullTextItemSearch,
 } from "@zotlit/zotero-reads/worker/item-search.ts";
 import { wasmReplicaDriver } from "@zotlit/zotero-reads/worker/replica-driver-wasm.ts";
-import { replicaSearchBudgetMiB } from "@zotlit/zotero-reads/worker/replica-driver.ts";
-import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
+import { SEARCH_BUDGET_MIB } from "@zotlit/zotero-reads/worker/replica-driver.ts";
 import { layerWebApiSource } from "@zotlit/zotero-reads/worker/web-api-source.ts";
 
 export interface PassQuery {
@@ -375,7 +374,7 @@ export async function runPass(
       ),
       failure,
       userAgent: globalThis.navigator?.userAgent ?? "node",
-      searchBudgetMiB: replicaSearchBudgetMiB(workerMemoryBudgetBytes()),
+      searchBudgetMiB: SEARCH_BUDGET_MIB,
     },
     answers,
     finalAnswers,

@@ -113,7 +113,6 @@ describe("the Replica Workload cases", () => {
       ) as Record<(typeof WORKLOAD_METRICS)[number], number>),
       applyMs,
       changedObjects: 100,
-      memoryKind: null,
     });
     const common = workloadCases({ scale: 0.1, profiles: ["typical"] }).filter(
       ({ frequency, change }) =>

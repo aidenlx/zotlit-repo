@@ -2,9 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { Effect, Layer } from "effect";
 
 import type { ZoteroDatabase } from "@zotlit/db";
+import { readDatabaseLayout } from "@zotlit/db";
+import type { LocalSearchSource } from "@zotlit/db/search";
 import {
-  ensureSearchIndex,
-  writePendingSearchRecords,
+  followLocalSearchIndex,
+  writeLocalSearchStep,
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 
@@ -24,9 +26,15 @@ export function withSearchTokenizer(sqlite: DatabaseSync): void {
   if (FIXTURE_LIBRARY !== null) loadSearchTokenizer(sqlite, FIXTURE_LIBRARY);
 }
 
+export const searchSource = (db: ZoteroDatabase): LocalSearchSource => ({
+  tokenizerVersion: TOKENIZER_VERSION,
+  directory: "fixture",
+  layout: readDatabaseLayout(db),
+});
+
 function indexed(db: ZoteroDatabase): ZoteroDatabase {
-  ensureSearchIndex(db, TOKENIZER_VERSION);
-  while (writePendingSearchRecords(db, BATCH_ROWS) > 0);
+  const follow = followLocalSearchIndex(db, searchSource(db));
+  while (writeLocalSearchStep(db, follow, BATCH_ROWS) > 0);
   return db;
 }
 

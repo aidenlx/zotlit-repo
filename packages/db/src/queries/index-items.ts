@@ -10,8 +10,7 @@ import type { BaseFieldTable } from "./_base-fields.ts";
 import { getBaseFieldTable } from "./_base-fields.ts";
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
 import { CHILD_ITEM_TYPES, defineQuery, defineKeyedQuery } from "./_shared.ts";
-import type { GroupIDMemo } from "./libraries.ts";
-import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
+import { libraryGroupID } from "./libraries.ts";
 
 import { deletedItems, items, itemTypes, libraries } from "#drizzle/schema.ts";
 
@@ -61,6 +60,7 @@ function indexedItemRelations(indexedFieldIDs: readonly number[]) {
       dateModified: true,
       itemTypeID: true,
     },
+    extras: { groupID: (item) => libraryGroupID(item.libraryID) },
     with: {
       itemType: {
         columns: { typeName: true },
@@ -205,7 +205,6 @@ export function getIndexedItemsByLibrary(
   const rows = indexedItemsQuery
     .prepared(db, { indexedFieldIDs: table.fieldIDs })
     .all({ libraryID });
-  const groupID = groupIDForLibrary(db, libraryID);
   const activity = new Map(
     activityByIDs(
       db,
@@ -215,7 +214,6 @@ export function getIndexedItemsByLibrary(
   return rows.map((row) =>
     toIndexedItem(
       { ...row, lastActivity: activity.get(row.itemID) ?? null },
-      groupID,
       table,
     ),
   );
@@ -234,11 +232,9 @@ export function getIndexedItemIDsByLibrary(
 export function getIndexedItemsByID(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
-  opts?: { memo?: GroupIDMemo },
 ): IndexedItem[] {
   if (itemIDs.length === 0) return [];
   const table = getBaseFieldTable(db, INDEXED_FIELD_NAMES);
-  const memo = opts?.memo ?? new Map();
   const activity = new Map(
     activityByIDs(db, itemIDs).map((row) => [row.itemID, row.lastActivity]),
   );
@@ -247,7 +243,6 @@ export function getIndexedItemsByID(
   }).map((row) =>
     toIndexedItem(
       { ...row, lastActivity: activity.get(row.itemID) ?? null },
-      resolveGroupID(db, row.libraryID, memo),
       table,
     ),
   );
@@ -300,14 +295,13 @@ export interface ItemIDRange {
 
 function toIndexedItem(
   row: IndexedItemRow & { lastActivity: number | null },
-  groupID: number | null,
   table: BaseFieldTable<IndexedFieldName>,
 ): IndexedItem {
   const item: IndexedItem = {
     itemID: row.itemID,
     libraryID: row.libraryID,
     key: row.key,
-    indexedKey: formatIndexedKey(row.key, groupID),
+    indexedKey: formatIndexedKey(row.key, row.groupID),
     dateModified: row.dateModified,
     lastActivity: row.lastActivity,
     itemType: row.itemType.typeName ?? "",

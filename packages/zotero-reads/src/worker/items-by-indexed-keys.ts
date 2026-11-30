@@ -3,7 +3,7 @@ import {
   getItemsByKey,
   resolveIndexedKeyLibrary,
 } from "@zotlit/db";
-import type { GroupIDMemo, Item, ZoteroDatabase } from "@zotlit/db";
+import type { Item, ZoteroDatabase } from "@zotlit/db";
 import { onlineReadLimits } from "@zotlit/shared/worker-memory";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -25,7 +25,6 @@ function groupKeys(
     if (indexedKeys.length > maxKeys) throw smallerPage(maxKeys);
   }
   const libraryByGroupID = new Map<number | null, number | null>();
-  const groupIDMemo: GroupIDMemo = new Map();
   const requested: { indexedKey: string; libraryID: number; key: string }[] =
     [];
   const keysByLibrary = new Map<number, string[]>();
@@ -40,13 +39,12 @@ function groupKeys(
     }
     const libraryID = libraryByGroupID.get(parsed.groupID);
     if (libraryID == null) continue;
-    groupIDMemo.set(libraryID, parsed.groupID);
     requested.push({ indexedKey, libraryID, key: parsed.key });
     const keys = keysByLibrary.get(libraryID);
     if (keys) keys.push(parsed.key);
     else keysByLibrary.set(libraryID, [parsed.key]);
   }
-  return { requested, keysByLibrary, groupIDMemo };
+  return { requested, keysByLibrary };
 }
 
 function pageCosts(
@@ -87,7 +85,7 @@ export function itemsByIndexedKeys(
   budgetBytes?: number,
 ): Map<string, Item> {
   const grouped = groupKeys(client, indexedKeys, budgetBytes);
-  const { requested, keysByLibrary, groupIDMemo } = grouped;
+  const { requested, keysByLibrary } = grouped;
   if (budgetBytes !== undefined) {
     let estimated = 0;
     for (const bytes of pageCosts(client, grouped).values()) estimated += bytes;
@@ -103,9 +101,10 @@ export function itemsByIndexedKeys(
     found.set(
       libraryID,
       new Map(
-        getItemsByKey(client, keys, { libraryID, memo: groupIDMemo }).map(
-          (item) => [item.key, item],
-        ),
+        getItemsByKey(client, keys, { libraryID }).map((item) => [
+          item.key,
+          item,
+        ]),
       ),
     );
   }

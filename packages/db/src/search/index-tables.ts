@@ -27,94 +27,7 @@ export function searchSizes(budgetMiB: number): SearchSizes {
   };
 }
 
-type Queued = readonly [itemID: string, from: string];
-
-const itself = (itemID: string): Queued => [itemID, ""];
-
-const parentsOf = (itemID: string): readonly Queued[] => [
-  ["n.parentItemID", `from itemNotes as n where n.itemID = ${itemID}`],
-  ["a.parentItemID", `from itemAttachments as a where a.itemID = ${itemID}`],
-  [
-    "a.parentItemID",
-    `from itemAnnotations as n join itemAttachments as a on a.itemID = n.parentItemID where n.itemID = ${itemID}`,
-  ],
-];
-
-const parentOfAttachment = (attachmentID: string): Queued => [
-  "a.parentItemID",
-  `from itemAttachments as a where a.itemID = ${attachmentID}`,
-];
-
-const TRIGGERS: readonly (readonly [
-  name: string,
-  event: string,
-  queued: readonly Queued[],
-])[] = [
-  ["itemIndexItemAdded", "after insert on items", [itself("new.itemID")]],
-  ["itemIndexItemChanged", "after update on items", [itself("new.itemID")]],
-  ["itemIndexItemRemoved", "after delete on items", [itself("old.itemID")]],
-  [
-    "itemIndexTrashed",
-    "after insert on deletedItems",
-    [itself("new.itemID"), ...parentsOf("new.itemID")],
-  ],
-  [
-    "itemIndexRestored",
-    "after delete on deletedItems",
-    [itself("old.itemID"), ...parentsOf("old.itemID")],
-  ],
-  [
-    "itemIndexNoteAdded",
-    "after insert on itemNotes",
-    [itself("new.parentItemID")],
-  ],
-  [
-    "itemIndexNoteChanged",
-    "after update on itemNotes",
-    [itself("new.parentItemID"), itself("old.parentItemID")],
-  ],
-  [
-    "itemIndexNoteRemoved",
-    "after delete on itemNotes",
-    [itself("old.parentItemID")],
-  ],
-  [
-    "itemIndexAttachmentAdded",
-    "after insert on itemAttachments",
-    [itself("new.parentItemID")],
-  ],
-  [
-    "itemIndexAttachmentChanged",
-    `after update on itemAttachments when new.lastRead is not old.lastRead
-      or new.parentItemID is not old.parentItemID or new.linkMode is not old.linkMode`,
-    [itself("new.parentItemID"), itself("old.parentItemID")],
-  ],
-  [
-    "itemIndexAttachmentRemoved",
-    "after delete on itemAttachments",
-    [itself("old.parentItemID")],
-  ],
-  [
-    "itemIndexAnnotationAdded",
-    "after insert on itemAnnotations",
-    [parentOfAttachment("new.parentItemID")],
-  ],
-  [
-    "itemIndexAnnotationChanged",
-    "after update on itemAnnotations",
-    [
-      parentOfAttachment("new.parentItemID"),
-      parentOfAttachment("old.parentItemID"),
-    ],
-  ],
-  [
-    "itemIndexAnnotationRemoved",
-    "after delete on itemAnnotations",
-    [parentOfAttachment("old.parentItemID")],
-  ],
-];
-
-const TABLE_DDL: readonly string[] = [
+const SEARCH_TABLE_DDL: readonly string[] = [
   `create virtual table itemIndex using fts5(
     title, shortTitle, creators, venue, year, tokenize = 'zotlit', prefix = '1 2')`,
   `create virtual table itemIndexTerms using fts5vocab(itemIndex, row)`,
@@ -125,28 +38,29 @@ const TABLE_DDL: readonly string[] = [
     citationKey text not null,
     modified text not null,
     activity integer)`,
-  `create index itemIndexItemKeys on itemIndexItems (key)`,
-  `create index itemIndexCitationKeys on itemIndexItems (citationKey)`,
-  `create index itemIndexModified on itemIndexItems (modified desc, key)`,
-  `create table itemIndexPending (itemID integer primary key)`,
   `create table itemIndexMeta (
     key text primary key,
     value integer not null) without rowid`,
 ];
 
-const TRIGGER_DDL: readonly string[] = TRIGGERS.map(
-  ([name, event, queued]) =>
-    `create trigger ${name} ${event} begin
-      ${queued
-        .map(
-          ([itemID, from]) =>
-            `insert into itemIndexPending (itemID) select ${itemID} ${from === "" ? "where" : `${from} and`}
-              ${itemID} is not null
-              and not exists (select 1 from itemIndexPending as p where p.itemID = ${itemID});`,
-        )
-        .join("\n")}
-    end`,
-);
+const SEARCH_KEY_DDL: readonly string[] = [
+  `create index if not exists itemIndexItemKeys on itemIndexItems (key)`,
+  `create index if not exists itemIndexCitationKeys on itemIndexItems (citationKey)`,
+  `create index if not exists itemIndexModified on itemIndexItems (modified desc, key)`,
+];
+
+export const SEARCH_ACTIVITY_DDL = `create index if not exists itemIndexActivity on itemIndexItems (activity desc, key, libraryID)`;
+
+export const REPLICA_SEARCH_INDEX_DDL: readonly string[] = [
+  ...SEARCH_KEY_DDL,
+  SEARCH_ACTIVITY_DDL,
+];
+
+const TABLE_DDL: readonly string[] = [
+  ...SEARCH_TABLE_DDL,
+  ...SEARCH_KEY_DDL,
+  `create table itemIndexPending (itemID integer primary key)`,
+];
 
 function storedVersions(db: ZoteroDatabase): Map<string, number> {
   const present = db.get(
@@ -163,13 +77,9 @@ function storedVersions(db: ZoteroDatabase): Map<string, number> {
 }
 
 function dropIndex(db: ZoteroDatabase): void {
-  for (const [name] of TRIGGERS)
-    db.run(sql`drop trigger if exists ${sql.identifier(name)}`);
   for (const table of [...SEARCH_INDEX_TABLES].reverse())
     db.run(sql`drop table if exists ${sql.identifier(table)}`);
 }
-
-type SearchIndexState = "current" | "rebuilt";
 
 export function isSearchIndexCurrent(
   db: ZoteroDatabase,
@@ -185,30 +95,27 @@ export function isSearchIndexCurrent(
 export function createSearchIndex(
   db: ZoteroDatabase,
   tokenizerVersion: number,
-  { followItems }: { readonly followItems: boolean },
 ): void {
   dropIndex(db);
-  for (const statement of followItems
-    ? [...TABLE_DDL, ...TRIGGER_DDL]
-    : TABLE_DDL)
-    db.run(sql.raw(statement));
+  for (const statement of TABLE_DDL) db.run(sql.raw(statement));
   db.run(
     sql`insert into itemIndexMeta (key, value)
       values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
   );
 }
 
-export function ensureSearchIndex(
+export function createReplicaSearchTables(
   db: ZoteroDatabase,
   tokenizerVersion: number,
-): SearchIndexState {
-  if (isSearchIndexCurrent(db, tokenizerVersion)) return "current";
-  db.transaction((tx) => {
-    createSearchIndex(tx, tokenizerVersion, { followItems: true });
-    tx.run(sql`insert into itemIndexPending (itemID) select itemID from items`);
-  });
-  return "rebuilt";
+): void {
+  for (const statement of SEARCH_TABLE_DDL) db.run(sql.raw(statement));
+  db.run(
+    sql`insert into itemIndexMeta (key, value)
+      values ('index', ${SEARCH_INDEX_VERSION}), ('tokenizer', ${tokenizerVersion})`,
+  );
 }
+
+export const REPLICA_SEARCH_SHAPE = [SEARCH_INDEX_VERSION, SEARCH_TABLE_DDL];
 
 export function searchIndexPending(db: ZoteroDatabase): boolean {
   return db.get(sql`select 1 from itemIndexPending limit 1`) !== undefined;
@@ -229,9 +136,7 @@ export function finishSearchIndex(db: ZoteroDatabase): void {
   );
   db.run(sql.raw(`pragma cache_size = -${SORT_CACHE_KIB}`));
   try {
-    db.run(
-      sql`create index itemIndexActivity on itemIndexItems (activity desc, key, libraryID)`,
-    );
+    db.run(sql.raw(SEARCH_ACTIVITY_DDL));
   } finally {
     db.run(sql.raw(`pragma cache_size = ${cache}`));
   }

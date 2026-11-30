@@ -7,9 +7,14 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import type { WebApiLibraryExport } from "@zotlit/db-testing/web-api";
 
-import { applyRecords, upsertGroupLibrary } from "#replica/apply.ts";
-import type { ApplyResult } from "#replica/apply.ts";
+import type { WebApiItem } from "@zotlit/zotero-types/web-api";
+
+import { closeBuild } from "#replica/close.ts";
 import { createReplica, writeReplicaAccount } from "#replica/create.ts";
+import { upsertGroupLibrary } from "#replica/libraries.ts";
+import type { WaveReport, WriterOptions } from "#replica/writer.ts";
+import { waves } from "#replica/wave.ts";
+import { drain, emptyReport, ReplicaWriter } from "#replica/writer.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 
@@ -224,8 +229,6 @@ export const PARITY_LEAVES_OUT = {
     "the state of a local file, which the replica does not have",
   "itemAttachments.storageModTime": "the state of a local file",
   "itemAttachments.storageHash": "the state of a local file",
-  "itemDataValues.valueNormalized":
-    "search columns of the client; no reader reads them",
   "tags.nameNormalized": "search columns of the client; no reader reads them",
   "creators.firstNameNormalized":
     "search columns of the client; no reader reads them",
@@ -250,7 +253,6 @@ export const PARITY_LEAVES_OUT_SENTINELS: Readonly<Record<string, string | numbe
   "itemAttachments.syncState": 3,
   "itemAttachments.storageModTime": 123456789,
   "itemAttachments.storageHash": "0123456789abcdef0123456789abcdef",
-  "itemDataValues.valueNormalized": "sentinel",
   "tags.nameNormalized": "sentinel",
   "creators.firstNameNormalized": "sentinel",
   "creators.lastNameNormalized": "sentinel",
@@ -286,7 +288,7 @@ export interface ParityPair extends Disposable {
   readonly desktop: ScenarioDatabase<ZoteroDatabase>;
   readonly replica: ReplicaClient;
   readonly records: readonly WebApiLibraryExport[];
-  readonly results: readonly ApplyResult[];
+  readonly results: readonly WaveReport[];
 }
 
 export interface ParityPairOptions {
@@ -294,11 +296,15 @@ export interface ParityPairOptions {
   readonly withSentinels?: boolean;
 }
 
-export function openNodeReplica(): ReplicaClient {
+export function openNodeReplica({
+  foreignKeys = false,
+}: { readonly foreignKeys?: boolean } = {}): ReplicaClient & {
+  readonly sqlite: DatabaseSync;
+} {
   const sqlite = new DatabaseSync(":memory:", {
-    enableForeignKeyConstraints: false,
+    enableForeignKeyConstraints: foreignKeys,
   });
-  return { db: connectClient(sqlite), close: () => sqlite.close() };
+  return { db: connectClient(sqlite), sqlite, close: () => sqlite.close() };
 }
 
 export function openParityPair({
@@ -312,20 +318,11 @@ export function openParityPair({
   const records = exportWebApiLibraries(desktop.sqlite, PARITY_USER);
   const replica = openReplica();
   const { db } = replica;
-  const results: ApplyResult[] = [];
+  let results: WaveReport[] = [];
   db.transaction(() => {
     createReplica(db);
     writeReplicaAccount(db, PARITY_USER);
-    for (const library of records) {
-      const libraryID = library.group ? upsertGroupLibrary(db, library.group) : 1;
-      results.push(
-        applyRecords(db, {
-          libraryID,
-          collections: library.collections,
-          items: library.items,
-        }),
-      );
-    }
+    results = buildRecords(db, records);
     if (withSentinels) writeParitySentinels(db);
   });
   return {
@@ -338,4 +335,41 @@ export function openParityPair({
       replica.close();
     },
   };
+}
+
+const TYPED_ORDER: Readonly<Record<string, number>> = {
+  note: 1,
+  attachment: 2,
+  annotation: 3,
+};
+
+export function typedOrder(items: readonly WebApiItem[]): WebApiItem[][] {
+  const lists: WebApiItem[][] = [[], [], [], []];
+  for (const item of items) {
+    const rank = item.data.parentItem
+      ? (TYPED_ORDER[item.data.itemType] ?? 0)
+      : 0;
+    lists[rank]!.push(item);
+  }
+  return lists;
+}
+
+export function buildRecords(
+  db: ZoteroDatabase,
+  libraries: readonly Pick<WebApiLibraryExport, "group" | "collections" | "items">[],
+  options?: WriterOptions,
+): WaveReport[] {
+  const writer = new ReplicaWriter(db, "build", options);
+  const reports = libraries.map((library) => {
+    const libraryID = library.group ? upsertGroupLibrary(db, library.group) : 1;
+    const report = emptyReport();
+    for (const collections of waves(library.collections))
+      drain(writer.wave(db, { libraryID, collections }, { report }));
+    for (const list of typedOrder(library.items))
+      for (const items of waves(list))
+        drain(writer.wave(db, { libraryID, items }, { report }));
+    return report;
+  });
+  drain(closeBuild(db));
+  return reports;
 }

@@ -1,3 +1,4 @@
+import type { SQLWrapper } from "drizzle-orm";
 import { and, count, eq, gt, lte, max, or, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -71,6 +72,15 @@ interface CollectionParams extends CandidateParams {
   collectionIDs: string;
 }
 
+const storedValueKey = (value: SQLWrapper) =>
+  sql`case typeof(${value}) when 'text' then substr(${value}, 1, 64) else ${value} end`;
+
+const storedValueIs = (value: SQLWrapper) =>
+  and(
+    eq(storedValueKey(itemDataValues.value), storedValueKey(value)),
+    eq(itemDataValues.value, value),
+  );
+
 const statements = (bounded: boolean) =>
   ({
     keys: defineStatement<ValueParams>(
@@ -136,9 +146,9 @@ const statements = (bounded: boolean) =>
         .where(
           and(
             or(
-              eq(itemDataValues.value, placeholder("value")),
-              eq(itemDataValues.value, placeholder("number")),
-              eq(itemDataValues.value, placeholder("integer")),
+              storedValueIs(placeholder("value")),
+              storedValueIs(placeholder("number")),
+              storedValueIs(placeholder("integer")),
             ),
             sql`${unindexed(itemData.fieldID)} in (select value from json_each(${placeholder("fieldIDs")}))`,
             eq(unindexed(items.libraryID), placeholder("libraryID")),

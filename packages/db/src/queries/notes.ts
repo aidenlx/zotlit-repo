@@ -4,8 +4,7 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
 import { defineQuery, defineKeyedQuery } from "./_shared.ts";
-import type { GroupIDMemo } from "./libraries.ts";
-import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
+import { libraryGroupID } from "./libraries.ts";
 
 export interface ChildNote {
   groupID: number | null;
@@ -28,7 +27,10 @@ const childNotesQuery = defineQuery<{ parentItemID: number }>()(
     db.query.itemNotes.findMany({
       columns: { title: true, itemID: true, parentItemID: true },
       with: {
-        item: { columns: { key: true, libraryID: true, dateModified: true } },
+        item: {
+          columns: { key: true, libraryID: true, dateModified: true },
+          extras: { groupID: (item) => libraryGroupID(item.libraryID) },
+        },
       },
       where: {
         parentItemID: placeholder("parentItemID"),
@@ -48,6 +50,7 @@ const noteOptions = {
         dateModified: true,
         libraryID: true,
       },
+      extras: { groupID: (item) => libraryGroupID(item.libraryID) },
     },
   },
 } satisfies FindManyOptions<"itemNotes">;
@@ -69,7 +72,8 @@ const noteByKeyQuery = defineQuery<{ libraryID: number; key: string }>()(
 type ChildNoteRow = QueryRow<typeof childNotesQuery>;
 type NoteRow = QueryRow<typeof noteByKeyQuery>;
 
-function toChildNote(row: ChildNoteRow, groupID: number | null): ChildNote {
+function toChildNote(row: ChildNoteRow): ChildNote {
+  const { groupID } = row.item;
   return {
     itemID: row.itemID,
     libraryID: row.item.libraryID,
@@ -82,7 +86,8 @@ function toChildNote(row: ChildNoteRow, groupID: number | null): ChildNote {
   };
 }
 
-function toNote(row: NoteRow, groupID: number | null): Note {
+function toNote(row: NoteRow): Note {
+  const { groupID } = row.item;
   return {
     itemID: row.itemID,
     libraryID: row.item.libraryID,
@@ -100,30 +105,22 @@ function toNote(row: NoteRow, groupID: number | null): Note {
 export function getChildNotes(
   db: ZoteroDatabase,
   parentItemID: number,
-  opts?: { memo?: GroupIDMemo },
 ): ChildNote[] {
-  const memo = opts?.memo ?? new Map();
   return childNotesQuery
     .prepared(db)
     .all({ parentItemID })
-    .map((row) =>
-      toChildNote(row, resolveGroupID(db, row.item.libraryID, memo)),
-    );
+    .map((row) => toChildNote(row));
 }
 
 export function getNoteByKey(
   db: ZoteroDatabase,
   noteKey: string,
-  opts: { libraryID: number; memo?: GroupIDMemo },
+  opts: { libraryID: number },
 ): Note | null {
   const row = noteByKeyQuery
     .prepared(db)
     .all({ libraryID: opts.libraryID, key: noteKey })[0];
-  if (!row) return null;
-  return toNote(
-    row,
-    resolveGroupID(db, opts.libraryID, opts.memo ?? new Map()),
-  );
+  return row ? toNote(row) : null;
 }
 
 const notesByKeysQuery = defineKeyedQuery<string, { libraryID: number }>()(
@@ -147,10 +144,9 @@ export function getNotesByKey(
   keys: readonly string[],
 ): Note[] {
   if (keys.length === 0) return [];
-  const rows = notesByKeysQuery(db, keys, { params: { libraryID } });
-  if (rows.length === 0) return [];
-  const groupID = groupIDForLibrary(db, libraryID);
-  return rows.map((row) => toNote(row, groupID));
+  return notesByKeysQuery(db, keys, { params: { libraryID } }).map((row) =>
+    toNote(row),
+  );
 }
 
 export interface NoteRef {
@@ -165,6 +161,7 @@ const noteRefsByItemIdsQuery = defineKeyedQuery<number>()(
       with: {
         item: {
           columns: { key: true, libraryID: true, dateModified: true },
+          extras: { groupID: (item) => libraryGroupID(item.libraryID) },
           with: { deletedItem: { columns: { itemID: true } } },
         },
       },
@@ -177,17 +174,15 @@ const noteRefsByItemIdsQuery = defineKeyedQuery<number>()(
 export function getNoteRefsByItemIDs(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
-  opts?: { memo?: GroupIDMemo },
 ): Map<number, NoteRef> {
   const refs = new Map<number, NoteRef>();
   if (itemIDs.length === 0) return refs;
-  const memo = opts?.memo ?? new Map();
   for (const row of noteRefsByItemIdsQuery(
     db,
     [...new Set(itemIDs)].toSorted((a, b) => a - b),
   )) {
     refs.set(row.itemID, {
-      note: toChildNote(row, resolveGroupID(db, row.item.libraryID, memo)),
+      note: toChildNote(row),
       trashed: row.item.deletedItem !== null,
     });
   }
@@ -199,7 +194,10 @@ const childNotesByParentsQuery = defineKeyedQuery<number>()(
     db.query.itemNotes.findMany({
       columns: { title: true, itemID: true, parentItemID: true },
       with: {
-        item: { columns: { key: true, libraryID: true, dateModified: true } },
+        item: {
+          columns: { key: true, libraryID: true, dateModified: true },
+          extras: { groupID: (item) => libraryGroupID(item.libraryID) },
+        },
       },
       where: {
         RAW: (note) => contains(note.parentItemID),
@@ -213,11 +211,9 @@ const childNotesByParentsQuery = defineKeyedQuery<number>()(
 export function getChildNotesByParentIDs(
   db: ZoteroDatabase,
   parentItemIDs: readonly number[],
-  opts?: { memo?: GroupIDMemo },
 ): ChildNote[] {
   if (parentItemIDs.length === 0) return [];
-  const memo = opts?.memo ?? new Map();
   return childNotesByParentsQuery(db, parentItemIDs).map((row) =>
-    toChildNote(row, resolveGroupID(db, row.item.libraryID, memo)),
+    toChildNote(row),
   );
 }

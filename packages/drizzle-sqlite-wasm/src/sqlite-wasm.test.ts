@@ -433,23 +433,21 @@ describe("transactions", () => {
 });
 
 describe("statements", () => {
-  it("keeps one statement for each recent text of a query that is not prepared, and at most 64", () => {
+  it("holds one statement for each SQL text for the life of the connection", () => {
     using database = openNotes();
+    const base = openStatements(database);
     for (let index = 0; index < 50; index++) {
       expect(database.db.select().from(note).all()).toHaveLength(2);
     }
-    expect(openStatements(database)).toBe(1);
+    expect(openStatements(database)).toBe(base + 1);
     for (let index = 0; index < 100; index++) {
-      database.db.all(sql.raw(`select ${index} as n`));
+      database.db.all(sql.raw(`select ${index % 10} as n`));
     }
-    expect(openStatements(database)).toBe(64);
+    expect(openStatements(database)).toBe(base + 11);
   });
 
-  it("frees the kept statements of queries that are not prepared when the database renews or closes", () => {
+  it("finalizes the statements of the connection when the database closes", () => {
     const database = openNotes();
-    database.db.select().from(note).all();
-    database.renew();
-    expect(openStatements(database)).toBe(0);
     database.db.select().from(note).all();
     database.close();
     expect(() => database.db.select().from(note).all()).toThrow();
@@ -482,15 +480,23 @@ describe("statements", () => {
     expect(body(3)).toEqual({ body: "third" });
   });
 
-  it("keeps one statement for a prepared query", () => {
+  it("shares one statement between a prepared query and the same text run again", () => {
     using database = openNotes();
+    const base = openStatements(database);
     const statement = database.db
       .select({ id: note.id })
       .from(note)
       .where(eq(note.id, sql.placeholder("id")))
       .prepare();
     for (let index = 0; index < 50; index++) statement.all({ id: 1 });
-    expect(openStatements(database)).toBe(1);
+    expect(
+      database.db
+        .select({ id: note.id })
+        .from(note)
+        .where(eq(note.id, 1))
+        .all(),
+    ).toEqual([{ id: 1 }]);
+    expect(openStatements(database)).toBe(base + 1);
   });
 
   it("runs a prepared statement again after it failed", () => {
@@ -537,7 +543,7 @@ describe("the transaction state", () => {
 });
 
 describe("renewing the Drizzle database", () => {
-  it("gives a new database object over the same connection and finalizes every prepared statement of the connection", () => {
+  it("gives a new database object over the same connection and keeps the statements of the connection", () => {
     using database = openNotes(["kept"]);
     const base = openStatements(database);
     for (let round = 0; round < 5; round++) {
@@ -552,11 +558,11 @@ describe("renewing the Drizzle database", () => {
       const renewed = database.renew();
       expect(renewed).not.toBe(before);
       expect(database.db).toBe(renewed);
-      expect(openStatements(database)).toBe(base);
+      expect(openStatements(database)).toBe(base + 1);
       expect(statement.get({ id: 1 })).toEqual({ body: "kept" });
       database.renew();
     }
-    expect(openStatements(database)).toBe(base);
+    expect(openStatements(database)).toBe(base + 1);
     expect(database.db.select().from(note).all()).toEqual([
       { id: 1, body: "kept" },
     ]);

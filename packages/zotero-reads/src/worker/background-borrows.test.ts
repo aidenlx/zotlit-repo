@@ -253,7 +253,7 @@ describe("background reads over the Web API source", () => {
         const reads = yield* inProcessClient(
           mobileWebApiSource(api, {
             holdBack: "50 millis",
-            slicing: { pageSize: 1, sliceMillis: 0 },
+            slicing: { sliceMillis: 0 },
             betweenSlices: Effect.suspend(() => probe),
           }),
           {

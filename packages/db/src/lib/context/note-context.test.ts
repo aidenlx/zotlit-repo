@@ -1,7 +1,6 @@
 import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import type { TemplateItemResolvers } from "#lib/context/zt-template-item.ts";
 import type { Annotation } from "#lib/zt-annot.ts";
-import type { TagMemo } from "#queries/tags.ts";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -22,11 +21,9 @@ import {
 
 import { relations } from "#drizzle/relations.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
-import { CollectionCache } from "#lib/zt-collection.ts";
 import { getAnnotationsByParent } from "#queries/annotations.ts";
 import { getAttachmentByItemId } from "#queries/attachments.ts";
 import { getItemsByKey } from "#queries/items.ts";
-import { resolveItemTagsByIDs } from "#queries/tags.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -78,7 +75,6 @@ describe("fetchNoteContext", () => {
     const ctx = fetchNoteContext(db, main!, {
       resolvers: noteResolvers,
       username: "sample-reader",
-      collectionCache: new CollectionCache(),
     });
 
     expect(ctx.tags.map((t) => t.name)).toEqual(["zt"]);
@@ -109,28 +105,20 @@ describe("fetchNoteContext", () => {
     expect(ctx.notes[0]!.title).toBe("Methods");
   });
 
-  it("reuses a caller-supplied TagMemo/CollectionCache instead of re-querying", () => {
+  it("reads tags and collections from the database on each call", () => {
     const [main] = getItemsByKey(db, ["MAIN0001"], {
       libraryID: USER_LIBRARY_ID,
     });
-
-    const tagMemo: TagMemo = new Map();
-    const collectionCache = new CollectionCache();
-    resolveItemTagsByIDs(db, [main!.itemID], tagMemo);
-    collectionCache.byItemIDs(db, USER_LIBRARY_ID, [main!.itemID]);
+    const options = { resolvers: noteResolvers, username: "sample-reader" };
+    fetchNoteContext(db, main!, options);
 
     sqlite.exec("delete from itemTags where itemID = 1");
     sqlite.exec("delete from collectionItems where itemID = 1");
 
-    const ctx = fetchNoteContext(db, main!, {
-      resolvers: noteResolvers,
-      username: "sample-reader",
-      tagMemo,
-      collectionCache,
-    });
+    const ctx = fetchNoteContext(db, main!, options);
 
-    expect(ctx.tags.map((t) => t.name)).toEqual(["zt"]);
-    expect(ctx.collections.map((c) => c.name)).toEqual(["Reading"]);
+    expect(ctx.tags).toEqual([]);
+    expect(ctx.collections).toEqual([]);
   });
 });
 
@@ -142,7 +130,6 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
 
     const source = fetchNoteSource(db, main!, {
       username: "sample-reader",
-      collectionCache: new CollectionCache(),
     });
 
     expect(functionPaths(source)).toEqual([]);
@@ -155,7 +142,6 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
 
     const source = fetchNoteSource(db, main!, {
       username: "sample-reader",
-      collectionCache: new CollectionCache(),
     });
     const ctx = buildNoteContextFromSource(overTheWire(source), noteResolvers);
 
@@ -188,9 +174,7 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
       libraryID: USER_LIBRARY_ID,
     });
 
-    const source = fetchNoteSource(db, main!, {
-      collectionCache: new CollectionCache(),
-    });
+    const source = fetchNoteSource(db, main!);
 
     expect(source.username).toBe("fromdb");
   });

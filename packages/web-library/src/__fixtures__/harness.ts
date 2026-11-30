@@ -2,9 +2,19 @@ import { sql } from "drizzle-orm";
 import { Effect, Redacted } from "effect";
 
 import type { ZoteroDatabase } from "@zotlit/db";
-import { createReplica } from "@zotlit/db/replica";
-import { stagingViolations } from "@zotlit/db/replica/staging-invariants";
-import type { StagingCheckOptions } from "@zotlit/db/replica/staging-invariants";
+import {
+  closeState,
+  createReplica,
+  drain,
+  hasTable,
+} from "@zotlit/db/replica";
+import type {
+  AppliedLibrary,
+  BuiltLibrary,
+  RemoteLibrary,
+} from "@zotlit/db/replica";
+import { replicaViolations } from "@zotlit/db/replica/invariants";
+import type { ReplicaCheckOptions } from "@zotlit/db/replica/invariants";
 import { openNodeReplica } from "@zotlit/db/replica/parity-pair";
 import type { ReplicaClient } from "@zotlit/db/replica/parity-pair";
 import type { WebApiKey } from "@zotlit/zotero-types/web-api";
@@ -13,8 +23,14 @@ import { startFakeZoteroServer } from "./fake-zotero-server.ts";
 import type { FakeZoteroServer } from "./fake-zotero-server.ts";
 import { openScenarioApi } from "./scenario.ts";
 
-import { applyDownload, downloadReplica, stageOn } from "#index.ts";
-import type { SyncProgress, WebApiFetch } from "#index.ts";
+import { closeSteps, deltaSteps, downloadReplica, stageOn } from "#index.ts";
+import type {
+  DownloadOptions,
+  DownloadReport,
+  ReplicaStage,
+  SyncProgress,
+  WebApiFetch,
+} from "#index.ts";
 import type { ScenarioApi } from "./scenario.ts";
 
 export interface SyncHarness extends ScenarioApi {
@@ -25,31 +41,153 @@ export interface SyncHarness extends ScenarioApi {
     key?: string,
     fetch?: WebApiFetch,
   ) => ReturnType<typeof downloadReplica>;
-  readonly apply: (options?: {
-    readonly pageSize?: number;
-  }) => ReturnType<typeof applyDownload>;
+  readonly apply: () => AppliedLibrary[];
 }
 
 export interface SyncHarnessOptions {
   readonly budgetBytes?: number;
+  readonly waveSize?: number;
   readonly access?: WebApiKey["access"];
   readonly openReplica?: () => ReplicaClient;
 }
 
-export function expectStagingInvariants(
+export function expectReplicaInvariants(
   db: ZoteroDatabase,
-  options?: StagingCheckOptions,
+  options?: ReplicaCheckOptions,
 ): void {
-  const violations = stagingViolations(db, options);
+  const violations = replicaViolations(db, options);
   if (violations.length > 0)
     throw new Error(
-      `The staging breaks its rules: ${JSON.stringify(violations)}`,
+      `The replica breaks its rules: ${JSON.stringify(violations)}`,
     );
+}
+
+export function isBuilding(db: ZoteroDatabase): boolean {
+  return hasTable(db, "replicaBuildSearch");
+}
+
+const downloads = new WeakMap<ZoteroDatabase, DownloadReport>();
+
+const inboxRows = (db: ZoteroDatabase) =>
+  Number(
+    db.get<{ n: number }>(sql`select count(*) as n from replicaInbox`)!.n,
+  );
+
+function stagedOnce(db: ZoteroDatabase, appended: number[]): ReplicaStage {
+  const stage = stageOn(db);
+  return (write) => {
+    const before = inboxRows(db);
+    const result = stage(write);
+    appended.push(inboxRows(db) - before);
+    return result;
+  };
+}
+
+export function downloadTo(db: ZoteroDatabase, options: DownloadOptions) {
+  const appended: number[] = [];
+  return downloadReplica(stagedOnce(db, appended), {
+    build: isBuilding(db),
+    ...options,
+  }).pipe(
+    Effect.tap((report) =>
+      Effect.sync(() => {
+        const most = Math.max(0, ...appended);
+        if (most > 1)
+          throw new Error(
+            `One staging transaction appended ${most} inbox rows`,
+          );
+        downloads.set(db, report);
+      }),
+    ),
+  );
+}
+
+export function runClose(
+  db: ZoteroDatabase,
+  {
+    built = [],
+    listed = db
+      .all<{ type: "user" | "group"; id: number }>(
+        sql`select libraryType as type, remoteID as id from replicaSyncLibraries`,
+      )
+      .map(({ type, id }) => ({ type, id: Number(id) })),
+    now = Temporal.Now.instant(),
+    commits = Infinity,
+  }: {
+    readonly built?: readonly BuiltLibrary[];
+    readonly listed?: readonly RemoteLibrary[] | null;
+    readonly now?: Temporal.Instant;
+    readonly commits?: number;
+  } = {},
+): AppliedLibrary[] | null {
+  const steps = closeSteps(db, built, { now, listed });
+  let left = commits;
+  db.run(sql`begin immediate`);
+  try {
+    for (;;) {
+      const next = steps.next();
+      if (next.done) {
+        db.run(sql`commit`);
+        return next.value;
+      }
+      if (
+        next.value &&
+        !(
+          Number.isInteger(next.value.applied) &&
+          Number.isInteger(next.value.total)
+        )
+      )
+        throw new Error(
+          `The close reported the progress ${next.value.applied} of ${next.value.total}`,
+        );
+      if (next.value?.commit) {
+        db.run(sql`commit`);
+        if (--left === 0) return null;
+        db.run(sql`begin immediate`);
+      }
+    }
+  } catch (cause) {
+    db.run(sql`rollback`);
+    throw cause;
+  }
+}
+
+export function applyDownloaded(
+  db: ZoteroDatabase,
+  {
+    now = Temporal.Now.instant(),
+    locale,
+    replacesLocale,
+  }: {
+    readonly now?: Temporal.Instant;
+    readonly locale?: string;
+    readonly replacesLocale?: boolean;
+  } = {},
+): AppliedLibrary[] {
+  const report = downloads.get(db);
+  downloads.delete(db);
+  let applied: AppliedLibrary[] = [];
+  if (isBuilding(db)) {
+    if (!report?.built.length && closeState(db) !== "started") return [];
+    applied =
+      runClose(db, {
+        now,
+        ...(report ? { built: report.built, listed: report.listed } : {}),
+      }) ?? [];
+  } else if (report?.changes || closeState(db) === "closed") {
+    const changes = report?.changes ?? { libraries: [], removed: [] };
+    applied = db.transaction(() =>
+      drain(deltaSteps(db, changes, { now, locale, replacesLocale })),
+    );
+  }
+  expectReplicaInvariants(db, { complete: true });
+  return applied;
 }
 
 export function syncHarness({
   access,
   budgetBytes,
+  waveSize,
   openReplica = openNodeReplica,
 }: SyncHarnessOptions = {}) {
   return Effect.acquireRelease(
@@ -68,47 +206,33 @@ export function syncHarness({
           key = scenario.key,
           fetch: WebApiFetch = (url, init) => globalThis.fetch(url, init),
         ) =>
-          downloadReplica(stageOn(replica.db), {
-            budgetBytes,            apiKey: Redacted.make(key),
+          downloadTo(replica.db, {
+            budgetBytes,
+            ...(waveSize !== undefined && { waveSize }),
+            apiKey: Redacted.make(key),
             fetch,
             baseUrl: server.url,
             onProgress: (event) => {
-              expectStagingInvariants(replica.db);
+              expectReplicaInvariants(replica.db, { inPass: true });
               progress.push(event);
             },
           }).pipe(
             Effect.tap((report) =>
-              Effect.sync(() =>
-                expectStagingInvariants(replica.db, {
+              Effect.sync(() => {
+                expectReplicaInvariants(replica.db, {
                   listed: report.libraries
                     .filter((library) => library.outcome !== "removed")
-                    .map(({ library }) => ({
-                      ...library,
-                      notesAccess:
-                        library.type === "group" ||
-                        !!scenario.api.keys.get(key)?.access.user?.notes,
-                    })),
-                  rebuild: false,
-                }),
-              ),
+                    .map(({ library }) => library),
+                });
+              }),
             ),
             Effect.ensuring(
-              Effect.sync(() => expectStagingInvariants(replica.db)),
+              Effect.sync(() =>
+                expectReplicaInvariants(replica.db, { inPass: true }),
+              ),
             ),
           ),
-        apply: (options = {}) => {
-          let applied = false;
-          try {
-            const result = applyDownload(replica.db, {
-              budgetBytes,              now: Temporal.Now.instant(),
-              ...options,
-            });
-            applied = true;
-            return result;
-          } finally {
-            expectStagingInvariants(replica.db, { afterApply: applied });
-          }
-        },
+        apply: () => applyDownloaded(replica.db),
       };
     }),
     (harness) =>

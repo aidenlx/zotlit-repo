@@ -151,68 +151,25 @@ export interface LibraryCounts {
 export interface WorkloadSample {
   readonly totalMs: number;
   readonly downloadMs: number;
-  readonly serveMs: number | null;
-  readonly decodeMs: number | null;
-  readonly stagingMs: number | null;
-  readonly downloadCheckpointMs: number | null;
-  readonly waitMs: number | null;
   readonly applyMs: number | null;
-  readonly applyStepsMs: number | null;
-  readonly commitMs: number | null;
-  readonly indexMs: number | null;
-  readonly publishMs: number | null;
-  readonly checkpointMs: number | null;
   readonly readGateClosedMs: number | null;
-  readonly firstBorrowMs: number | null;
-  readonly firstReadMs: number | null;
   readonly applies: number | null;
-  readonly stageWrites: number | null;
-  readonly stageStatements: number | null;
-  readonly stageChanges: number | null;
-  readonly applyStatements: number | null;
-  readonly applyChanges: number | null;
   readonly requests: number | null;
-  readonly fetchedObjects: number | null;
   readonly changedObjects: number;
   readonly fileBytes: number | null;
-  readonly memoryStartBytes: number | null;
-  readonly memoryPeakBytes: number | null;
-  readonly memoryPeakDeltaBytes: number | null;
-  readonly memoryKind: "rss" | "jsHeap" | null;
 }
 
-export type WorkloadMetric = Exclude<keyof WorkloadSample, "memoryKind">;
+export type WorkloadMetric = keyof WorkloadSample;
 
 export const WORKLOAD_METRICS: readonly WorkloadMetric[] = [
   "totalMs",
   "downloadMs",
-  "serveMs",
-  "decodeMs",
-  "stagingMs",
-  "downloadCheckpointMs",
-  "waitMs",
   "applyMs",
-  "applyStepsMs",
-  "commitMs",
-  "indexMs",
-  "publishMs",
-  "checkpointMs",
   "readGateClosedMs",
-  "firstBorrowMs",
-  "firstReadMs",
   "applies",
-  "stageWrites",
-  "stageStatements",
-  "stageChanges",
-  "applyStatements",
-  "applyChanges",
   "requests",
-  "fetchedObjects",
   "changedObjects",
   "fileBytes",
-  "memoryStartBytes",
-  "memoryPeakBytes",
-  "memoryPeakDeltaBytes",
 ];
 
 export type WorkloadSummary = Readonly<Record<WorkloadMetric, number | null>>;
@@ -358,30 +315,9 @@ const COLUMNS: readonly (readonly [
   ["Changed", (result) => count(result.median.changedObjects)],
   timed("Total", "totalMs"),
   timed("Download", "downloadMs"),
-  timed("· Serve", "serveMs"),
-  timed("· Decode", "decodeMs"),
-  timed("· Staging", "stagingMs"),
-  timed("· Download checkpoint", "downloadCheckpointMs"),
-  timed("· Waits", "waitMs"),
   timed("Apply", "applyMs"),
-  timed("· Apply steps", "applyStepsMs"),
-  timed("· Commit", "commitMs"),
-  timed("· Index", "indexMs"),
-  timed("Publish", "publishMs"),
-  timed("Checkpoint", "checkpointMs"),
   timed("Gate closed", "readGateClosedMs"),
-  timed("First borrow", "firstBorrowMs"),
-  timed("First read", "firstReadMs"),
-  ["Apply statements", (result) => count(result.median.applyStatements)],
-  ["Apply rows", (result) => count(result.median.applyChanges)],
-  ["Fetched objects", (result) => count(result.median.fetchedObjects)],
   ["File MB", (result) => megabytes(result.median.fileBytes)],
-  ["RSS start MB", (result) => megabytes(result.median.memoryStartBytes)],
-  ["RSS peak MB (max)", (result) => megabytes(result.max.memoryPeakBytes)],
-  [
-    "RSS growth MB (max)",
-    (result) => megabytes(result.max.memoryPeakDeltaBytes),
-  ],
   ["Apply µs / changed", (result) => ms(applyMicrosPerChanged(result))],
   ["Checks", checkCell],
 ];

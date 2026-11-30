@@ -3,12 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import {
-  CollectionCache,
-  fetchNoteContext,
-  getItemsByKey,
-  USER_LIBRARY_ID,
-} from "@zotlit/db";
+import { fetchNoteContext, getItemsByKey, USER_LIBRARY_ID } from "@zotlit/db";
 import type {
   Annotation,
   Attachment,
@@ -424,7 +419,6 @@ describe("buildInertNoteResolvers over a real fetchNoteContext tree", () => {
 
     const ctx = fetchNoteContext(client, main!, {
       resolvers,
-      collectionCache: new CollectionCache(),
       username: null,
     });
 

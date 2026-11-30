@@ -1,50 +1,299 @@
 {
-  "first build of 5,000 items": {
-    "stage": {
-      "writes": 148,
-      "statements": 683,
-      "changes": 15063
-    },
-    "apply": {
-      "applies": 1,
-      "statements": 4172,
-      "changes": 66443
-    }
+  "seed 1000 / first sync": {
+    "compiled": 161,
+    "statements": 824,
+    "misses": 1,
+    "writes": 538,
+    "changes": 24761,
+    "longestRun": 595,
+    "fileBytes": 1593344,
+    "logBytes": 0,
+    "peakFileBytes": 1593344,
+    "peakLogBytes": 1310192,
+    "pageSize": 4096,
+    "cacheBytes": 4194304,
+    "deferred": 0
   },
-  "sync of 100 changed items in 5,000": {
-    "stage": {
-      "writes": 20,
-      "statements": 105,
-      "changes": 302
-    },
-    "apply": {
-      "applies": 1,
-      "statements": 105,
-      "changes": 2002
-    }
+  "seed 1000 / later sync": {
+    "compiled": 29,
+    "statements": 149,
+    "misses": 0,
+    "writes": 39,
+    "changes": 54,
+    "longestRun": 32,
+    "fileBytes": 1593344,
+    "logBytes": 0,
+    "peakFileBytes": 1593344,
+    "peakLogBytes": 135992,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
   },
-  "first build of 50,000 items": {
-    "stage": {
-      "writes": 1296,
-      "statements": 5927,
-      "changes": 150063
-    },
-    "apply": {
-      "applies": 1,
-      "statements": 41072,
-      "changes": 651443
-    }
+  "seed 1000 / open and first answer": {
+    "compiled": 17,
+    "statements": 17,
+    "misses": 16,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 17,
+    "fileBytes": 1593344,
+    "logBytes": 0,
+    "peakFileBytes": 1593344,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
   },
-  "sync of 5,000 changed items in 50,000": {
-    "stage": {
-      "writes": 144,
-      "statements": 673,
-      "changes": 15002
-    },
-    "apply": {
-      "applies": 1,
-      "statements": 3927,
-      "changes": 100002
-    }
+  "seed 1000 / query": {
+    "compiled": 4,
+    "statements": 6,
+    "misses": 34,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 6,
+    "fileBytes": 1593344,
+    "logBytes": 0,
+    "peakFileBytes": 1593344,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "seed 1000 / search": {
+    "compiled": 7,
+    "statements": 9,
+    "misses": 39,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 9,
+    "fileBytes": 1593344,
+    "logBytes": 0,
+    "peakFileBytes": 1593344,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "seed 1000 / export": {
+    "compiled": 2,
+    "statements": 11,
+    "misses": 44,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 6,
+    "fileBytes": 1593344,
+    "logBytes": 0,
+    "peakFileBytes": 1593344,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "seed 1000 / note source": {
+    "compiled": 5,
+    "statements": 5,
+    "misses": 10,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 5,
+    "fileBytes": 1593344,
+    "logBytes": 0,
+    "peakFileBytes": 1593344,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "seed 1000 / later sync of every item": {
+    "compiled": 0,
+    "statements": 301,
+    "misses": 0,
+    "writes": 611,
+    "changes": 41398,
+    "longestRun": 32,
+    "fileBytes": 2605056,
+    "logBytes": 0,
+    "peakFileBytes": 2605056,
+    "peakLogBytes": 1569752,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "seed 1000 / later sync of a new library": {
+    "compiled": 9,
+    "statements": 258,
+    "misses": 5,
+    "writes": 737,
+    "changes": 25728,
+    "longestRun": 32,
+    "fileBytes": 3481600,
+    "logBytes": 0,
+    "peakFileBytes": 3481600,
+    "peakLogBytes": 2055912,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "seed 2000 / first sync": {
+    "compiled": 161,
+    "statements": 894,
+    "misses": 1,
+    "writes": 980,
+    "changes": 48818,
+    "longestRun": 595,
+    "fileBytes": 2846720,
+    "logBytes": 0,
+    "peakFileBytes": 2846720,
+    "peakLogBytes": 2434952,
+    "pageSize": 4096,
+    "cacheBytes": 4194304,
+    "deferred": 0
+  },
+  "seed 2000 / open and first answer": {
+    "compiled": 17,
+    "statements": 17,
+    "misses": 16,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 17,
+    "fileBytes": 2846720,
+    "logBytes": 0,
+    "peakFileBytes": 2846720,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "seed 2000 / note source": {
+    "compiled": 5,
+    "statements": 5,
+    "misses": 10,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 5,
+    "fileBytes": 2846720,
+    "logBytes": 0,
+    "peakFileBytes": 2846720,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "long notes and CJK 1000 / first sync": {
+    "compiled": 163,
+    "statements": 867,
+    "misses": 560,
+    "writes": 3066,
+    "changes": 26743,
+    "longestRun": 595,
+    "fileBytes": 11804672,
+    "logBytes": 0,
+    "peakFileBytes": 11804672,
+    "peakLogBytes": 5442552,
+    "pageSize": 4096,
+    "cacheBytes": 4194304,
+    "deferred": 0
+  },
+  "long notes and CJK 1000 / later sync": {
+    "compiled": 29,
+    "statements": 149,
+    "misses": 17,
+    "writes": 39,
+    "changes": 50,
+    "longestRun": 32,
+    "fileBytes": 11804672,
+    "logBytes": 0,
+    "peakFileBytes": 11804672,
+    "peakLogBytes": 135992,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "long notes and CJK 1000 / open and first answer": {
+    "compiled": 17,
+    "statements": 17,
+    "misses": 16,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 17,
+    "fileBytes": 11804672,
+    "logBytes": 0,
+    "peakFileBytes": 11804672,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "long notes and CJK 1000 / query": {
+    "compiled": 4,
+    "statements": 6,
+    "misses": 55,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 6,
+    "fileBytes": 11804672,
+    "logBytes": 0,
+    "peakFileBytes": 11804672,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "long notes and CJK 1000 / search": {
+    "compiled": 7,
+    "statements": 9,
+    "misses": 39,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 9,
+    "fileBytes": 11804672,
+    "logBytes": 0,
+    "peakFileBytes": 11804672,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "long notes and CJK 1000 / export": {
+    "compiled": 2,
+    "statements": 11,
+    "misses": 44,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 6,
+    "fileBytes": 11804672,
+    "logBytes": 0,
+    "peakFileBytes": 11804672,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "long notes and CJK 1000 / note source": {
+    "compiled": 5,
+    "statements": 5,
+    "misses": 15,
+    "writes": 0,
+    "changes": 0,
+    "longestRun": 5,
+    "fileBytes": 11804672,
+    "logBytes": 0,
+    "peakFileBytes": 11804672,
+    "peakLogBytes": 0,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "long notes and CJK 1000 / later sync of every item": {
+    "compiled": 0,
+    "statements": 301,
+    "misses": 0,
+    "writes": 553,
+    "changes": 37361,
+    "longestRun": 32,
+    "fileBytes": 12689408,
+    "logBytes": 0,
+    "peakFileBytes": 12689408,
+    "peakLogBytes": 1421432,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
+  },
+  "long notes and CJK 1000 / later sync of a new library": {
+    "compiled": 9,
+    "statements": 258,
+    "misses": 5,
+    "writes": 691,
+    "changes": 25453,
+    "longestRun": 32,
+    "fileBytes": 13443072,
+    "logBytes": 0,
+    "peakFileBytes": 13443072,
+    "peakLogBytes": 1866392,
+    "pageSize": 4096,
+    "cacheBytes": 4194304
   }
 }

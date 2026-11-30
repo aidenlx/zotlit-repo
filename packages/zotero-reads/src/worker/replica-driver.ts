@@ -1,6 +1,4 @@
 import type { ZoteroDatabase } from "@zotlit/db";
-import { searchSizes } from "@zotlit/db/search";
-import type { SearchSizes } from "@zotlit/db/search";
 
 export interface ReplicaWrites {
   readonly statements: number;
@@ -13,6 +11,7 @@ export interface ReplicaHandle {
   readonly changes: () => number;
   readonly inTransaction: () => boolean;
   readonly exec: (sql: string) => void;
+  readonly run: (sql: string) => void;
   readonly commitApply: () => void;
   readonly checkpoint: () => void;
   readonly renew: () => ZoteroDatabase;
@@ -21,19 +20,12 @@ export interface ReplicaHandle {
 
 export const SEARCH_BUDGET_MIB = 8;
 
-const ACTIVE_INDEX_CACHE_KIB = searchSizes(SEARCH_BUDGET_MIB).cacheKiB;
-
-export function replicaSearchBudgetMiB(budgetBytes: number): number {
-  return Math.floor(budgetBytes / (4 * 1024 * 1024));
-}
-
-export function replicaSearchSizes(budgetBytes: number): SearchSizes {
-  return searchSizes(replicaSearchBudgetMiB(budgetBytes));
-}
+export const REPLICA_PAGE_SIZE = 4096;
+export const REPLICA_CACHE_BYTES = 4 * 1024 * 1024;
+export const REPLICA_TEMP_CACHE_BYTES = 256 * 1024;
 
 export interface FullTextIndex {
   readonly tokenizerVersion: number;
-  readonly sizes: SearchSizes;
 }
 
 export interface ReplicaDriver {
@@ -43,15 +35,12 @@ export interface ReplicaDriver {
   readonly close: () => void;
 }
 
-export function replicaMemoryPragmas(
-  budgetBytes: number,
-  fullText: boolean,
-): string {
-  const kib = Math.floor(budgetBytes / 1024);
-  const mainKiB = Math.floor(kib / 8);
+export function replicaPragmas(platform: readonly string[]): string {
   return [
+    `pragma page_size = ${REPLICA_PAGE_SIZE}`,
+    ...platform,
     "pragma temp_store = file",
-    `pragma main.cache_size = -${fullText ? Math.min(mainKiB, ACTIVE_INDEX_CACHE_KIB) : mainKiB}`,
-    `pragma temp.cache_size = -${Math.floor(kib / 128)}`,
+    `pragma cache_size = -${REPLICA_CACHE_BYTES / 1024}`,
+    `pragma temp.cache_size = -${REPLICA_TEMP_CACHE_BYTES / 1024}`,
   ].join("; ");
 }

@@ -118,13 +118,13 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
   },
   {
     port: "attachmentLastRead",
-    importer: "writeAttachment",
+    importer: "ReplicaWriter",
     args: ["soon"],
     client: { outcome: "keeps the read time that it has" },
     result: null,
     acceptedBy: ACCEPTED,
     reason:
-      "an update with a read time that is not an integer, for a personal attachment that has a read time: the client leaves out the field and keeps the old value (item.js:5756, item.js:5995), and the importer of the replica writes no read time; the API sends integers. packages/db/src/replica/apply.test.ts holds the importer's result",
+      "an update with a read time that is not an integer, for a personal attachment that has a read time: the client leaves out the field and keeps the old value (item.js:5756, item.js:5995), and the importer of the replica writes no read time; the API sends integers. packages/db/src/replica/writer.test.ts holds the importer's result",
   },
   {
     port: "attachmentPath",

@@ -779,12 +779,14 @@ export class FakeZoteroApi {
         })
       : [...source.entries()];
     const includeTrashed = !!query.includeTrashed && query.includeTrashed !== "0";
+    const typeFilter = itemTypeFilter(queryValue(query, "itemType"));
     const resolvesParents = target === "items/top" && keys !== undefined;
     let matched = candidates.filter(([, stored]) => {
       if (!resolvesParents && stored.version <= since) return false;
       if (objectType === "item") {
         const data = stored.data as WebApiItemData;
         if (!notes && data.itemType === "note") return false;
+        if (typeFilter && !typeFilter(data.itemType)) return false;
         const trashed = !!data.deleted;
         if (target === "items/trash") return trashed;
         if (trashed && !includeTrashed) return false;
@@ -927,6 +929,15 @@ function canReadNotes(
 ): boolean {
   if (!canRead(grant, library, memberUserID)) return false;
   return library.ref.type === "group" || !!grant?.access.user?.notes;
+}
+
+function itemTypeFilter(value: string | undefined): ((itemType: string) => boolean) | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  const negation = trimmed.startsWith("-");
+  const types = new Set((negation ? trimmed.slice(1) : trimmed).split(/\s+\|\|\s+/));
+  return (itemType) =>
+    negation ? !types.has(itemType) && itemType !== "annotation" : types.has(itemType);
 }
 
 function queryValue(query: FakeRequest["query"], name: string): string | undefined {

@@ -31,7 +31,7 @@ import { describe, expect, vi } from "vitest";
 import { getItemsByKey, getLibraries } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { storedGroupLastReadSettings } from "@zotlit/db/replica";
-import { stagingViolations } from "@zotlit/db/replica/staging-invariants";
+import { replicaViolations } from "@zotlit/db/replica/invariants";
 import type {
   SqliteWasm,
   SqliteWasmDatabase,
@@ -162,8 +162,8 @@ const read = <A>(
 
 const staging = (
   connection: Connection["Service"],
-  options?: Parameters<typeof stagingViolations>[1],
-) => read(connection, (client) => stagingViolations(client, options));
+  options?: Parameters<typeof replicaViolations>[1],
+) => read(connection, (client) => replicaViolations(client, options));
 
 const keysRequests = (api: SeededApi) =>
   api.api.requests.filter((request) => request.path === "/keys/current").length;
@@ -368,7 +368,7 @@ describe("the Web API source", () => {
       Effect.gen(function* () {
         const api = seeded();
         const { connection, events } = yield* source(api, {
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
         });
         api.api.library({ type: "group", id: 900 }).putItem({
           key: "GPDF2345",
@@ -471,7 +471,7 @@ describe("the Web API source", () => {
         let configured = false;
         let onSlice: Effect.Effect<void> = Effect.void;
         const { connection, sync, events, until } = yield* source(api, {
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
           betweenSlices: Effect.suspend(() => onSlice),
         });
         onSlice = Effect.suspend(() => {
@@ -535,7 +535,7 @@ describe("the Web API source", () => {
           sync: service,
           until,
         } = yield* source(api, {
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
           betweenSlices: Effect.suspend(() =>
             sync
               ? Effect.map(sync.status, (status) => {
@@ -564,7 +564,7 @@ describe("the Web API source", () => {
         release();
         yield* Fiber.join(refreshing);
         expect(seen.length).toBeGreaterThan(1);
-        expect(seen).toContainEqual({ phase: "apply", done: 1, total: 2 });
+        expect(seen).toContainEqual({ phase: "apply", done: 0, total: 2 });
         expect(seen.at(-1)).toEqual({ phase: "apply", done: 2, total: 2 });
         expect((yield* service.status).progress).toBeNull();
       }).pipe(Effect.scoped),
@@ -579,7 +579,7 @@ describe("the Web API source", () => {
         const readers: Fiber.Fiber<unknown, DbUnavailable>[] = [];
         let probe: Effect.Effect<void> = Effect.void;
         const { connection, sync } = yield* source(api, {
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
           betweenSlices: Effect.suspend(() => probe),
         });
         yield* connection.refresh;
@@ -629,7 +629,7 @@ describe("the Web API source", () => {
         const seen: unknown[] = [];
         let probe: Effect.Effect<void> = Effect.void;
         const { connection } = yield* source(api, {
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
           betweenSlices: Effect.suspend(() => probe),
         });
         yield* connection.refresh;
@@ -664,7 +664,7 @@ describe("the Web API source", () => {
           Layer.merge(
             mobileWebApiSource(api, {
               holdBack: HOLD_BACK,
-              slicing: { pageSize: 1, sliceMillis: 0 },
+              slicing: { sliceMillis: 0 },
               betweenSlices: Effect.suspend(() => probe),
             }),
             layerAbsentFileSystem,
@@ -720,7 +720,7 @@ describe("the Web API source", () => {
         const api = seeded();
         const schedulers = new Set<Scheduler.Scheduler>();
         const { connection } = yield* source(api, {
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
           betweenSlices: Effect.gen(function* () {
             schedulers.add(yield* Scheduler.Scheduler);
             yield* Effect.yieldNow;
@@ -738,7 +738,7 @@ describe("the Web API source", () => {
         const api = seeded();
         let probe: Effect.Effect<void> = Effect.void;
         const { connection, sync } = yield* source(api, {
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
           betweenSlices: Effect.suspend(() => probe),
         });
         yield* connection.refresh;
@@ -833,10 +833,10 @@ describe("the Web API source", () => {
             return {
               ...handle,
               db,
-              exec: (text) => {
+              run: (text) => {
                 if (broken && text === "rollback")
                   throw new Error("disk I/O error at the rollback");
-                handle.exec(text);
+                handle.run(text);
               },
             } satisfies ReplicaHandle;
           },
@@ -940,10 +940,10 @@ describe("the Web API source", () => {
           open: (options) => {
             const database = engine.open(options);
             return Object.assign(Object.create(database) as typeof database, {
-              exec: (text: string) => {
+              run: (text: string) => {
                 if (failing && (text === "commit" || text === "rollback"))
                   throw new Error(`disk I/O error at ${text}`);
-                database.exec(text);
+                database.run(text);
               },
             });
           },
@@ -985,7 +985,7 @@ describe("the Web API source", () => {
           "Committed later",
         );
         expect((yield* sync.status).problem).toBeNull();
-        expect(yield* staging(connection, { afterApply: true })).toEqual([]);
+        expect(yield* staging(connection, { complete: true })).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -1033,7 +1033,7 @@ describe("the Web API source", () => {
           let full = false;
           const { connection, sync } = yield* source(api, {
             driver: Effect.succeed(driver),
-            slicing: { pageSize: 1, sliceMillis: 0 },
+            slicing: { sliceMillis: 0 },
             betweenSlices: Effect.sync(() => {
               if (!full) return;
               full = false;
@@ -1074,35 +1074,48 @@ describe("the Web API source", () => {
         }).pipe(Effect.scoped),
     );
 
-    it.effect("reports a full storage while the download is staged", () =>
-      Effect.gen(function* () {
-        const api = seeded();
-        const { opened, driver } = yield* recorded;
-        const { connection, sync } = yield* source(api, {
-          driver: Effect.succeed(driver),
-        });
-        yield* connection.refresh;
-        const writer = opened[0]!;
-        const pages = Number(
-          writer.db.get<{ page_count: number }>("pragma page_count")!
-            .page_count,
-        );
-        writer.exec(`pragma max_page_count = ${pages}`);
-        const library = api.api.library({ type: "user", id: 42 });
-        library.putItem({
-          ...library.items.get("RELA2345")!.data,
-          key: "ZZZZ2345",
-          title: "Too large ".repeat(200_000),
-        });
-        yield* Effect.flip(connection.refresh);
-        expect((yield* sync.status).problem).toMatchObject({
-          _tag: "storage",
-          reason: "full",
-          message: expect.stringContaining(
-            "could not store the download: the storage is full (",
-          ),
-        });
-      }).pipe(Effect.scoped),
+    it.effect(
+      "reports a full storage while a first sync writes its download",
+      () =>
+        Effect.gen(function* () {
+          const api = seeded();
+          const { opened, driver } = yield* recorded;
+          const { connection, sync } = yield* source(api, {
+            driver: Effect.succeed(driver),
+          });
+          const library = api.api.library({ type: "user", id: 42 });
+          library.putItem({
+            ...library.items.get("RELA2345")!.data,
+            key: "ZZZZ2345",
+            title: "Too large ".repeat(200_000),
+          });
+          const release = api.api.hold((request) =>
+            request.path.endsWith("/items"),
+          );
+          const refreshing = yield* Effect.forkChild(
+            Effect.flip(connection.refresh),
+          );
+          yield* Effect.promise(() =>
+            api.api.until((fake) =>
+              fake.requests.some((request) => request.path.endsWith("/items")),
+            ),
+          );
+          const writer = opened[0]!;
+          const pages = Number(
+            writer.db.get<{ page_count: number }>("pragma page_count")!
+              .page_count,
+          );
+          writer.exec(`pragma max_page_count = ${pages}`);
+          release();
+          yield* Fiber.join(refreshing);
+          expect((yield* sync.status).problem).toMatchObject({
+            _tag: "storage",
+            reason: "full",
+            message: expect.stringContaining(
+              "could not store the download: the storage is full (",
+            ),
+          });
+        }).pipe(Effect.scoped),
     );
   });
 
@@ -1123,7 +1136,7 @@ describe("the Web API source", () => {
         };
         const { connection, sync } = yield* source(api, {
           engine: Effect.succeed(counted),
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
         });
         yield* connection.refresh;
         const writer = opened[0]!;
@@ -1148,7 +1161,7 @@ describe("the Web API source", () => {
           "Ended by SQLite",
         );
         expect((yield* sync.status).problem).toBeNull();
-        expect(yield* staging(connection, { afterApply: true })).toEqual([]);
+        expect(yield* staging(connection, { complete: true })).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -1158,7 +1171,7 @@ describe("the Web API source", () => {
       Effect.gen(function* () {
         const api = seeded();
         const { connection, sync } = yield* source(api, {
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
         });
         yield* connection.refresh;
         const seen: (number | null)[] = [];
@@ -1189,7 +1202,7 @@ describe("the Web API source", () => {
   );
 
   it.effect(
-    "keeps the old replica complete when the source stops between slices, and the next sync finishes from the staging",
+    "keeps the old replica complete when the source stops between slices, and the next sync downloads the changes again",
     () =>
       Effect.gen(function* () {
         const api = seeded();
@@ -1203,7 +1216,7 @@ describe("the Web API source", () => {
           Effect.gen(function* () {
             const { connection } = yield* source(api, {
               engine,
-              slicing: { pageSize: 1, sliceMillis: 0 },
+              slicing: { sliceMillis: 0 },
               betweenSlices: Effect.suspend(() =>
                 slices >= 0 && ++slices === 2
                   ? Effect.andThen(
@@ -1242,12 +1255,13 @@ describe("the Web API source", () => {
             ["MAIN2345", "RELA2345"].map((key) => titleOf(client, key)),
           ),
         ).toEqual(["Stopped MAIN2345", "Stopped RELA2345"]);
-        expect(yield* staging(connection, { afterApply: true })).toEqual([]);
+        expect(yield* staging(connection, { complete: true })).toEqual([]);
         expect(
           api.api.requests
             .slice(stopped)
-            .filter((request) => request.query.itemKey !== undefined),
-        ).toEqual([]);
+            .filter((request) => request.query.itemKey !== undefined)
+            .map((request) => request.query.itemKey),
+        ).toEqual(["MAIN2345,RELA2345"]);
       }).pipe(Effect.scoped),
   );
 
@@ -1335,7 +1349,7 @@ describe("the Web API source", () => {
   );
 
   it.effect(
-    "keeps the number of open statements flat across applies with a change",
+    "keeps the number of open statements flat from the first apply with a change on",
     () =>
       Effect.gen(function* () {
         const api = seeded();
@@ -1355,7 +1369,7 @@ describe("the Web API source", () => {
           getLibraries(client),
         ]);
         yield* round;
-        const counts: number[] = [yield* statements()];
+        const counts: number[] = [];
         for (let i = 0; i < 5; i++) {
           api.api
             .library({ type: "user", id: 42 })
@@ -1380,7 +1394,7 @@ describe("the Web API source", () => {
         yield* connection.refresh;
         expect(yield* read(connection, (client) => client)).toBe(before);
         expect(tags(events)).toEqual(["refreshing:true", "refreshing:false"]);
-        expect(yield* staging(connection, { afterApply: true })).toEqual([]);
+        expect(yield* staging(connection, { complete: true })).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -1395,7 +1409,7 @@ describe("the Web API source", () => {
         const stopped = Deferred.makeUnsafe<void>();
         const { connection } = yield* source(api, {
           engine,
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
           betweenSlices: Effect.suspend(() => {
             if (!stopping) return Effect.void;
             return Effect.andThen(
@@ -1450,7 +1464,7 @@ describe("the Web API source", () => {
           state: "degraded",
           problem: {
             _tag: "storage",
-            message: expect.stringContaining("could not read its libraries"),
+            message: expect.stringContaining("could not read its last commit"),
           },
         });
         release();
@@ -1465,7 +1479,7 @@ describe("the Web API source", () => {
         const seen: number[][] = [];
         let probe: Effect.Effect<void> = Effect.void;
         const { connection, sync } = yield* source(api, {
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
           betweenSlices: Effect.suspend(() => probe),
         });
         yield* connection.refresh;
@@ -1508,7 +1522,7 @@ describe("the Web API source", () => {
         const { connection } = yield* source(api, { engine });
         yield* connection.refresh;
         expect(yield* groupsOf(connection)).toEqual([]);
-        expect(yield* staging(connection, { afterApply: true })).toEqual([]);
+        expect(yield* staging(connection, { complete: true })).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -1528,7 +1542,7 @@ describe("the Web API source", () => {
         const { connection } = yield* source(api, { engine });
         yield* connection.refresh;
         expect(yield* groupsOf(connection)).toEqual([900]);
-        expect(yield* staging(connection, { afterApply: true })).toEqual([]);
+        expect(yield* staging(connection, { complete: true })).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -1576,7 +1590,7 @@ describe("the Web API source", () => {
         });
         events.length = 0;
         yield* connection.refresh;
-        expect(yield* staging(connection, { afterApply: true })).toEqual([]);
+        expect(yield* staging(connection, { complete: true })).toEqual([]);
         expect(
           yield* read(connection, (client) =>
             client.get<{ value: string }>(
@@ -1708,7 +1722,7 @@ describe("the Web API source", () => {
         expect(after.localUserKey).not.toEqual(before);
         expect(kept.opens()).toBe(2);
         expect((yield* sync.status).state).toBe("ready");
-        expect(yield* staging(connection, { afterApply: true })).toEqual([]);
+        expect(yield* staging(connection, { complete: true })).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -2141,7 +2155,7 @@ describe("the Web API source", () => {
         expect(yield* libraryIDs()).toEqual(before.libraries);
         expect(tags(events.slice(built))).not.toContain("state:loading");
         expect(tags(events.slice(built))).toContain("changed");
-        expect(yield* staging(connection, { afterApply: true })).toEqual([]);
+        expect(yield* staging(connection, { complete: true })).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -2177,7 +2191,7 @@ describe("the Web API source", () => {
     date: "2020-01-02 01/02/2020",
   };
   const NEW_VERSION = {
-    itemIDs: { MAIN2345: 1, RELB2345: 2 },
+    itemIDs: { MAIN2345: 1, RELB2345: 3 },
     date: "2020-02-01 01/02/2020",
   };
 
@@ -2706,7 +2720,7 @@ describe("the progress and the stop of a sync", () => {
         );
         const personal = itemRequests(api, "/users/42/items");
         yield* connection.refresh;
-        expect(itemRequests(api, "/users/42/items")).toBe(personal);
+        expect(itemRequests(api, "/users/42/items")).toBe(personal + 1);
         expect(yield* read(connection, (client) => titleOf(client))).toBe(
           "Changed before the stop",
         );
@@ -2723,7 +2737,7 @@ describe("the progress and the stop of a sync", () => {
         let stopped = false;
         let confirmed: boolean | null = null;
         const { connection, sync } = yield* source(api, {
-          slicing: { pageSize: 1, sliceMillis: 0 },
+          slicing: { sliceMillis: 0 },
           betweenSlices: Effect.suspend(() => {
             if (stopped) return Effect.void;
             stopped = true;

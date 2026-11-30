@@ -971,7 +971,7 @@ The Zotero account whose libraries the device agreed to hold in its Web Library 
 _Avoid_: account binding, login, authorization (Write Authorization is a different grant)
 
 **Replica Store** _(Web Library Replica)_:
-The Worker module that keeps the storage rules of a Web Library Replica on its one connection: when a read may borrow the replica, the short staging writes of a download, the apply of a sync as one transaction, and the last commit that the status reports.
+The Worker module that keeps the storage rules of a Web Library Replica on its one connection: when a read may borrow the replica, the short staging writes of a download, the apply of a later sync as one transaction, the commit of each wave and each closing line of a first sync, and the last commit that the status reports.
 _Avoid_: replica cache, database manager
 
 **Replica Driver** _(Web Library Replica)_:

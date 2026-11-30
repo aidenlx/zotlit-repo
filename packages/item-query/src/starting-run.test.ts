@@ -33,12 +33,12 @@ it.effect.each([false, true])(
         pause: (resume) =>
           hostPause(() => {
             const table = scenario.db.get<{ name: string }>(
-              "select name from sqlite_temp_master where name glob 'query_rows_*'",
+              "select name from sqlite_temp_master where name = 'query_rows'",
             );
             const pages = table
               ? Number(
                   scenario.db.get<{ n: number }>(
-                    `select count(*) as n from "${table.name}" where run=0`,
+                    "select count(*) as n from temp.query_rows where run=0",
                   )!.n,
                 )
               : 0;
@@ -52,7 +52,7 @@ it.effect.each([false, true])(
                   expect(
                     Number(
                       scenario.db.get<{ n: number }>(
-                        `select count(*) as n from "${table!.name}" where run=0`,
+                        "select count(*) as n from temp.query_rows where run=0",
                       )!.n,
                     ),
                   ).toBe(1);
@@ -110,9 +110,7 @@ it.effect.each([false, true])(
         expect(result.exit).toEqual(Exit.succeed(200));
       }
       expect(
-        scenario.db.all(
-          "select name from sqlite_temp_master where name glob 'query_*'",
-        ),
-      ).toEqual([]);
+        scenario.db.get("select count(*) as n from temp.query_rows"),
+      ).toEqual({ n: 0 });
     }),
 );

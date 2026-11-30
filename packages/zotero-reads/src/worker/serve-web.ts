@@ -15,6 +15,8 @@ import type { WorkerScope } from "./worker-launch.ts";
 
 import { WebWorkerInitSchema } from "#contract/web-worker-rpc.ts";
 
+export const REPLICA_POOL_CAPACITY = 8;
+
 const loadEngine = (init: WebWorkerInit): Promise<SqliteWasm> =>
   init.storage === "memory"
     ? loadSqliteWasm({ wasm: init.wasm, storage: "memory" })
@@ -22,7 +24,7 @@ const loadEngine = (init: WebWorkerInit): Promise<SqliteWasm> =>
         wasm: init.wasm,
         storage: "opfs-sahpool",
         directory: init.config.poolDirectory,
-        minimumCapacity: 8,
+        minimumCapacity: REPLICA_POOL_CAPACITY,
       });
 
 export function serveZoteroReadsWeb(
@@ -33,14 +35,13 @@ export function serveZoteroReadsWeb(
     scope,
     {
       init: WebWorkerInitSchema,
-      driver: (init, budgetBytes) =>
+      driver: (init) =>
         Effect.tryPromise({
           try: () => loadEngine(init),
           catch: toDbUnavailable,
         }).pipe(
           Effect.map((engine) =>
             wasmReplicaDriver(engine, {
-              budgetBytes,
               tokenizerVersion: init.tokenizerVersion,
             }),
           ),

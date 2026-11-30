@@ -25,10 +25,9 @@ export function serveZoteroReadsReplica(
     scope,
     {
       init: ReplicaWorkerInitSchema,
-      driver: (init, budgetBytes) =>
+      driver: (init) =>
         Effect.sync(() =>
           nodeReplicaDriver(dirname(init.replicaPath), {
-            budgetBytes,
             searchTokenizer: init.searchTokenizer,
           }),
         ),

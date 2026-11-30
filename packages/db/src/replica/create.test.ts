@@ -1,16 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { openPristineDatabase } from "@zotlit/db-testing/scenario";
 
+import { openNodeReplica } from "./__fixtures__/parity.ts";
 import { createReplica, writeReplicaAccount } from "./create.ts";
-import {
-  REPLICA_DDL,
-  REPLICA_SCHEMA_VERSIONS,
-  REPLICA_TABLES,
-} from "./layout.generated.ts";
-import { beginLibraryPass, committedNotesAccess } from "./sync-store.ts";
-import { ensureSyncTables } from "./sync-tables.ts";
+import { REPLICA_SCHEMA_VERSIONS } from "./schema.ts";
+import { replicaStamp } from "./stamp.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { checkDatabaseLayout } from "#item-query/layout.ts";
@@ -19,10 +15,7 @@ import { getLibraries } from "#queries/libraries.ts";
 import { getSchemaVersions } from "#queries/schema-version.ts";
 
 function openReplica(seed = 7) {
-  const sqlite = new DatabaseSync(":memory:", {
-    enableForeignKeyConstraints: false,
-  });
-  const db = connectClient(sqlite);
+  const { sqlite, db } = openNodeReplica();
   createReplica(db, {
     randomBytes: (length) => Uint8Array.from({ length }, (_, i) => i * seed),
   });
@@ -30,26 +23,32 @@ function openReplica(seed = 7) {
 }
 
 describe("the replica layout", () => {
-  it("holds the generated DDL equal to the pristine Zotero database", () => {
+  it("has each table of the replica with the column names of the pristine Zotero database, less the search columns that no reader reads", () => {
     using pristine = openPristineDatabase();
-    const schema = pristine
-      .prepare(
-        "select type, name, tbl_name as tableName, sql from sqlite_schema where sql is not null and type in ('table', 'index') order by rowid",
-      )
-      .all() as {
-      type: string;
-      name: string;
-      tableName: string;
-      sql: string;
-    }[];
-    const tables = new Set<string>(REPLICA_TABLES);
-    expect(REPLICA_DDL).toEqual(
-      schema.filter((row) => tables.has(row.tableName)).map((row) => row.sql),
-    );
-    expect(
-      schema.filter((row) => row.type === "table" && tables.has(row.name))
-        .length,
-    ).toBe(REPLICA_TABLES.length);
+    const { sqlite } = openReplica();
+    const columns = (database: DatabaseSync, table: string) =>
+      (
+        database
+          .prepare(`select name from pragma_table_info(?)`)
+          .all(table) as {
+          name: string;
+        }[]
+      ).map((row) => row.name);
+    const tables = (
+      sqlite
+        .prepare(
+          "select name from sqlite_schema where type = 'table' and name not like 'replica%' and name not like 'sqlite%' order by name",
+        )
+        .all() as { name: string }[]
+    ).map((row) => row.name);
+    expect(tables.length).toBeGreaterThan(20);
+    const unread = new Set(["itemDataValues.valueNormalized"]);
+    for (const table of tables)
+      expect(columns(sqlite, table), table).toEqual(
+        columns(pristine, table).filter(
+          (column) => !unread.has(`${table}.${column}`),
+        ),
+      );
     const versions = pristine
       .prepare(
         "select schema, version from version where schema in ('userdata', 'compatibility') order by schema",
@@ -118,42 +117,21 @@ describe("the replica layout", () => {
   });
 });
 
-describe("the staging tables of a replica made before the note permission", () => {
-  it("gain the columns of the note permission and the rebuild at open, with an unknown grant in each library row", () => {
-    const sqlite = new DatabaseSync(":memory:");
-    const db = connectClient(sqlite);
-    createReplica(db);
-    sqlite.exec("drop table replicaSyncLibraries");
-    sqlite.exec(`create table replicaSyncLibraries (
-      libraryType text not null check (libraryType in ('user', 'group')),
-      remoteID integer not null,
-      state text not null check (state in ('idle', 'downloading', 'complete', 'remove')),
-      sinceVersion integer not null default 0,
-      targetVersion integer,
-      groupJSON text,
-      lastSync integer,
-      primary key (libraryType, remoteID)) without rowid`);
-    sqlite.exec(
-      "insert into replicaSyncLibraries (libraryType, remoteID, state, sinceVersion) values ('user', 7, 'idle', 3)",
-    );
-
-    ensureSyncTables(db);
-    ensureSyncTables(db);
-
-    expect(committedNotesAccess(db, { type: "user", id: 7 })).toBeNull();
-    beginLibraryPass(db, {
-      library: { type: "user", id: 7 },
-      sinceVersion: 3,
-      targetVersion: 4,
-      notesAccess: false,
-      rebuild: true,
-    });
-    expect(
-      sqlite
-        .prepare(
-          "select targetNotesAccess, targetRebuild from replicaSyncLibraries",
-        )
-        .get(),
-    ).toEqual({ targetNotesAccess: 0, targetRebuild: 1 });
+describe("the replica stamp", () => {
+  it("names the layout, the page size and the search tokenizer of a file in a positive header number", () => {
+    const shape = { pageSize: 4096, tokenizerVersion: 1 };
+    const stamps = [
+      replicaStamp(shape),
+      replicaStamp({ ...shape, pageSize: 8192 }),
+      replicaStamp({ ...shape, tokenizerVersion: 2 }),
+      replicaStamp({ ...shape, tokenizerVersion: null }),
+    ];
+    expect(new Set(stamps).size).toBe(stamps.length);
+    expect(replicaStamp(shape)).toBe(stamps[0]);
+    for (const stamp of stamps) {
+      expect(Number.isInteger(stamp)).toBe(true);
+      expect(stamp).toBeGreaterThan(0);
+      expect(stamp).toBeLessThan(2 ** 30);
+    }
   });
 });

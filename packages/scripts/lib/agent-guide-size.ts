@@ -13,7 +13,7 @@ export const GUIDE_LIMITS = {
 export const GUIDE_BASELINE: Readonly<Record<string, GuideCount>> = {
   "apps/docs/AGENTS.md": { lines: 94, words: 2823 },
   "apps/obsidian/AGENTS.md": { lines: 51, words: 1318 },
-  "packages/db/AGENTS.md": { lines: 81, words: 2317 },
+  "packages/db/AGENTS.md": { lines: 81, words: 2274 },
   "packages/item-query/AGENTS.md": { lines: 57, words: 2331 },
   "packages/zotero-compat/AGENTS.md": { lines: 65, words: 1586 },
 };

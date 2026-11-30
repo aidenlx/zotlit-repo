@@ -105,10 +105,10 @@ it.each(Array.from({ length: 17 }, (_, i) => 2 ** (i + 11)))(
       }
     }
     expect(
-      scenario.db.all(
-        "select name from sqlite_temp_master where name glob 'query_*'",
+      scenario.db.get(
+        "select (select count(*) from temp.query_rows) + (select count(*) from temp.query_groups) as n",
       ),
-    ).toEqual([]);
+    ).toEqual({ n: 0 });
   },
 );
 

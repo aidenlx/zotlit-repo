@@ -108,10 +108,11 @@ function faulty(driver: ReplicaDriver, faults: Faults): ReplicaDriver {
         statements: () => handle.statements(),
         changes: () => handle.changes(),
         inTransaction: () => handle.inTransaction(),
-        exec: (text) => {
+        exec: (text) => handle.exec(text),
+        run: (text) => {
           if (faults.failing && text === "rollback")
             throw new Error(`disk I/O error at ${text}`);
-          handle.exec(text);
+          handle.run(text);
         },
         commitApply: () => {
           if (faults.failing) throw new Error("disk I/O error at commit");
@@ -143,6 +144,28 @@ export function describeReplicaStore(
   name: string,
   suite: ReplicaStoreSuite,
 ): void {
+  const completeFile = (file: string) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const store = yield* makeReplicaStore({
+          driver: Effect.promise(() => suite.driver()),
+          readable: yield* SubscriptionRef.make<Readable>({
+            state: "ready",
+            error: null,
+          }),
+          file,
+        });
+        yield* store.open;
+        if (store.report().committed.complete) return;
+        store.stage((db) =>
+          db.run(
+            "create table storeNotes (id integer primary key, body text not null)",
+          ),
+        );
+        yield* store.apply({ steps: inserts([]), visible: () => false });
+      }),
+    ).pipe(Effect.orDie);
+
   const openStore = (
     options: Partial<ReplicaStoreOptions> & {
       readonly base?: ReplicaDriver;
@@ -154,6 +177,7 @@ export function describeReplicaStore(
       const { base, faults, opened = true, ...rest } = options;
       const driver = base ?? (yield* Effect.promise(() => suite.driver()));
       const file = rest.file ?? `replica-store-${++files}.sqlite`;
+      if (opened) yield* completeFile(file);
       const store = yield* makeReplicaStore({
         driver: Effect.succeed(faults ? faulty(driver, faults) : driver),
         readable: yield* SubscriptionRef.make<Readable>({
@@ -204,7 +228,7 @@ export function describeReplicaStore(
           steps: function* (db) {
             db.run("insert into storeNotes (body) values ('changed')");
             yield { applied: 1, total: 1 };
-            return [{library, outcome: "applied", version: 2, applied: 1, removed: 0, changed: true, deferred: [], skipped: []}];
+            return [{library, outcome: "applied", version: 2, applied: 1, removed: 0, changed: true, pending: [], skipped: []}];
           },
           visible: () => true,
         });
@@ -438,7 +462,12 @@ export function describeReplicaStore(
       () =>
         Effect.gen(function* () {
           const faults: Faults = { failing: false, opens: 0 };
-          const { store, read } = yield* openStore({ faults, opened: false });
+          const file = yield* closedReplica(() => Effect.void);
+          const { store, read } = yield* openStore({
+            faults,
+            file,
+            opened: false,
+          });
           const opening = yield* Effect.forkChild(store.open);
           faults.onOpen = () => opening.interruptUnsafe();
           const exit = yield* Fiber.await(opening);
@@ -689,7 +718,7 @@ export function describeReplicaStore(
     );
 
     it.effect(
-      "lists only the libraries that an apply committed: a staged new group is absent, and a library that waits for its removal stays",
+      "lists only the libraries that an apply committed: a staged new group is absent, and a committed library stays",
       () =>
         Effect.gen(function* () {
           const committedList = (store: ReplicaStore) =>
@@ -700,7 +729,7 @@ export function describeReplicaStore(
             Effect.gen(function* () {
               store.stage((db) => {
                 db.run(
-                  "insert into replicaSyncLibraries (libraryType, remoteID, state, sinceVersion, lastSync) values ('group', 8, 'remove', 3, 1000)",
+                  "insert into replicaSyncLibraries (libraryType, remoteID, state, sinceVersion, lastSync) values ('group', 8, 'idle', 3, 1000)",
                 );
                 beginLibraryPass(db, {
                   library: { type: "group", id: 7 },
@@ -922,6 +951,66 @@ export function describeReplicaStore(
     );
 
     it.effect(
+      "serves a file stopped before the commit that completes it only after that commit, and resumes it with its staged rows",
+      () =>
+        Effect.gen(function* () {
+          const file = `replica-store-${++files}.sqlite`;
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { store } = yield* openStore({ file, opened: false });
+              yield* store.open;
+              store.stage((db) => {
+                db.run(
+                  "create table storeNotes (id integer primary key, body text not null)",
+                );
+                db.run("insert into storeNotes (body) values ('staged')");
+              });
+            }),
+          );
+          const { store, read } = yield* openStore({ file, opened: false });
+          yield* store.open;
+          expect(store.report().committed.complete).toBe(false);
+          expect(store.stage(notes)).toEqual(["staged"]);
+          const reader = yield* Effect.forkChild(read(notes), {
+            startImmediately: true,
+          });
+          yield* Effect.yieldNow;
+          expect(reader.pollUnsafe()).toBeUndefined();
+          yield* store.apply({ steps: inserts(["closed"]), visible: () => true });
+          expect(store.report().committed.complete).toBe(true);
+          expect(yield* Fiber.join(reader)).toEqual(["staged", "closed"]);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "deletes a file with another stamp and builds an empty replica in its place",
+      () =>
+        Effect.gen(function* () {
+          for (const mark of [0, 12_345]) {
+            const file = yield* closedReplica((store) =>
+              store.apply({ steps: inserts(["old"]), visible: () => true }),
+            );
+            const driver = yield* Effect.promise(() => suite.driver());
+            const handle = driver.open(file);
+            handle.exec(`pragma user_version = ${mark}`);
+            handle.close();
+            driver.close();
+            const { store } = yield* openStore({ file, opened: false });
+            yield* store.open;
+            expect(store.report().committed.complete).toBe(false);
+            expect(
+              store.stage((db) =>
+                db.get("select 1 from sqlite_master where name = 'storeNotes'"),
+              ),
+            ).toBeUndefined();
+            expect(
+              store.stage((db) => db.get("select 1 from sqlite_master where name = 'items'")),
+            ).toBeDefined();
+          }
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
       "empties the replica into a new one in the same file once no borrow is held",
       () =>
         Effect.gen(function* () {
@@ -939,6 +1028,8 @@ export function describeReplicaStore(
           yield* Scope.close(pin, Exit.void);
           yield* Fiber.join(emptying);
           expect(announced).toBe(true);
+          expect(store.report().committed.complete).toBe(false);
+          yield* store.apply({ steps: inserts([]), visible: () => true });
           expect(
             yield* read((db) =>
               db.get("select 1 from sqlite_master where name = 'storeNotes'"),

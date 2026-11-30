@@ -34,6 +34,17 @@ export function isoToSql(
       { year: Number(year), month: Number(month), day: Number(day) },
       { overflow: "reject" },
     );
+    if (
+      value?.length === 20 &&
+      offset === "Z" &&
+      hour !== undefined &&
+      hour < "24" &&
+      minute !== undefined &&
+      minute < "60" &&
+      second < "60"
+    ) {
+      return `${year}-${month}-${day} ${hour}:${minute}:${second}`;
+    }
     const date = endOfDay ? given.add({ days: 1 }) : given;
     const instant =
       hour === undefined

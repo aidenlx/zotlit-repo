@@ -17,9 +17,14 @@ export type ChangeMark = CounterMark | DateMark;
 
 type MarkRetreat = "none" | "activity" | "every-item";
 
+export interface MovedItems {
+  readonly source: SQL;
+  readonly filter: SQL;
+}
+
 export interface MarkMove {
   readonly retreat: MarkRetreat;
-  readonly moved: SQL | null;
+  readonly moved: MovedItems | null;
 }
 
 interface MarkForm<Mark extends ChangeMark> {
@@ -30,7 +35,7 @@ interface MarkForm<Mark extends ChangeMark> {
     before: Mark,
     now: Mark,
   ) => MarkRetreat;
-  readonly moved: (before: Mark, now: Mark) => SQL | null;
+  readonly moved: (before: Mark, now: Mark) => MovedItems | null;
 }
 
 const libraryCounters: MarkForm<CounterMark> = {
@@ -59,13 +64,13 @@ const libraryCounters: MarkForm<CounterMark> = {
       ([libraryID, version]) => version !== seen.get(libraryID),
     );
     if (moved.length === 0) return null;
-    return sql`(${sql.join(
-      moved.map(
-        ([libraryID]) =>
-          sql`(+i.libraryID = ${libraryID} and i.clientVersion > ${seen.get(libraryID) ?? -1})`,
-      ),
-      sql` or `,
-    )})`;
+    const since = JSON.stringify(
+      moved.map(([libraryID]) => [libraryID, seen.get(libraryID) ?? -1]),
+    );
+    return {
+      source: sql`json_each(${since}) as m cross join items as i on i.libraryID = m.value ->> 0`,
+      filter: sql`i.clientVersion > m.value ->> 1`,
+    };
   },
 };
 
@@ -94,7 +99,10 @@ const clientDate: MarkForm<DateMark> = {
     if (now.modified >= before.modified) return "none";
     return changedBehindMark(db) ? "every-item" : "activity";
   },
-  moved: (before) => sql`i.clientDateModified >= ${before.modified}`,
+  moved: (before) => ({
+    source: sql`items as i`,
+    filter: sql`i.clientDateModified >= ${before.modified}`,
+  }),
 };
 
 export const readChangeMark = (

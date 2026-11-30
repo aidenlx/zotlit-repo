@@ -27,7 +27,6 @@ import {
 } from "effect";
 
 import {
-  CollectionCache,
   fetchAnnotationSources,
   fetchAttachmentSources,
   fetchItemFacets,
@@ -60,18 +59,11 @@ import {
   getNoteItemIDsByLibrary,
   getNoteRefsByItemIDs,
   getRelatedKeysByItemID,
-  getZoteroIdentity,
   getZoteroDatabaseIdentity,
   isChildItemFields,
   resolveIndexedKeyLibrary,
 } from "@zotlit/db";
-import type {
-  Attachment,
-  GroupIDMemo,
-  Item,
-  TagMemo,
-  ZoteroDatabase,
-} from "@zotlit/db";
+import type { Attachment, Item, ZoteroDatabase } from "@zotlit/db";
 import {
   onlineReadLimits,
   payloadMemoryBytes,
@@ -205,24 +197,8 @@ const noQueryJobs: QueryJobRunner = {
   },
 };
 
-interface NoteMemos {
-  readonly collectionCache: CollectionCache;
-  readonly tagMemo: TagMemo;
-  readonly groupIdMemo: GroupIDMemo;
-  username?: string | null;
-}
-
-function noteMemos(): NoteMemos {
-  return {
-    collectionCache: new CollectionCache(),
-    tagMemo: new Map(),
-    groupIdMemo: new Map(),
-  };
-}
-
 interface Pinned {
   readonly client: ZoteroDatabase;
-  readonly memos: NoteMemos;
   readonly scope: Scope.Closeable;
   readonly counters: Ref.Ref<{
     readonly active: number;
@@ -258,19 +234,14 @@ export function handlersLayer(options: HandlersOptions) {
       size,
     }: {
       size?: "note-refs" | "child-notes";
-      lookup: (
-        client: ZoteroDatabase,
-        ids: readonly number[],
-        opts: { memo: GroupIDMemo },
-      ) => L;
+      lookup: (client: ZoteroDatabase, ids: readonly number[]) => L;
       entry: (itemID: number, found: L) => E;
     },
   ): Stream.Stream<E[], DbUnavailable | ReadTooLarge> => {
-    const memo: GroupIDMemo = new Map();
     const pages = Stream.fromIterable(slicesOf(itemIDs), { chunkSize: 1 });
     const hydrate = (ids: number[]) =>
       read(client, (c) => {
-        const found = lookup(c, ids, { memo });
+        const found = lookup(c, ids);
         return ids.map((id) => entry(id, found));
       });
     if (!size || budget === undefined)
@@ -414,9 +385,6 @@ export function handlersLayer(options: HandlersOptions) {
           ),
         );
 
-      const memosOf = (snapshot: SnapshotId | undefined): NoteMemos =>
-        (snapshot !== undefined && pinned.get(snapshot)?.memos) || noteMemos();
-
       const withClientStream = <A>(
         snapshot: SnapshotId | undefined,
         f: (
@@ -532,29 +500,19 @@ export function handlersLayer(options: HandlersOptions) {
 
         NoteSource: (payload) =>
           withClient(payload.snapshot, (client) => {
-            const memos = memosOf(payload.snapshot);
-            const item = getItemsByID(client, [payload.itemID], {
-              memo: memos.groupIdMemo,
-            })[0];
+            const item = getItemsByID(client, [payload.itemID])[0];
             if (!item) return null;
-            if (!("username" in payload) && memos.username === undefined)
-              memos.username = getZoteroIdentity(client).username;
             return fetchNoteSource(client, item, {
-              collectionCache: memos.collectionCache,
-              tagMemo: memos.tagMemo,
-              groupIdMemo: memos.groupIdMemo,
-              username:
-                "username" in payload
-                  ? (payload.username ?? null)
-                  : (memos.username ?? null),
+              ...("username" in payload && {
+                username: payload.username ?? null,
+              }),
             });
           }),
 
         ItemFacets: ({ items, snapshot }) =>
           withClientStream(snapshot, (client) => {
-            const memos = memosOf(snapshot);
             return sliced(client, slicesOf(items), (c, slice) => {
-              const facets = fetchItemFacets(c, slice, memos);
+              const facets = fetchItemFacets(c, slice);
               return slice.map(({ itemID }) => ({
                 itemID,
                 facets: facets.get(itemID)!,
@@ -687,15 +645,10 @@ export function handlersLayer(options: HandlersOptions) {
 
         AttachmentPathIndex: ({ snapshot }) =>
           withClientStream(snapshot, (client) => {
-            const memo: GroupIDMemo = new Map();
             return Stream.unfold(0, (afterItemID) =>
               Effect.map(
                 read(client, (c) =>
-                  getAttachmentPage(
-                    c,
-                    { afterItemID, limit: sliceSize },
-                    { memo },
-                  ),
+                  getAttachmentPage(c, { afterItemID, limit: sliceSize }),
                 ),
                 (page) =>
                   page.length === 0
@@ -723,7 +676,6 @@ export function handlersLayer(options: HandlersOptions) {
                 const id = SnapshotId.make(crypto.randomUUID());
                 const entry: Pinned = {
                   client,
-                  memos: noteMemos(),
                   scope,
                   counters: yield* Ref.make({
                     active: 0,
@@ -894,10 +846,10 @@ export function handlersLayer(options: HandlersOptions) {
           withClientStream(snapshot, (client) =>
             idEntries(client, itemIDs, {
               size: "child-notes",
-              lookup: (c, ids, opts) => ({
-                refs: getItemDisplayRefsByIDs(c, ids, opts),
+              lookup: (c, ids) => ({
+                refs: getItemDisplayRefsByIDs(c, ids),
                 notes: Map.groupBy(
-                  getChildNotesByParentIDs(c, ids, opts),
+                  getChildNotesByParentIDs(c, ids),
                   (note) => note.parentItemID,
                 ),
               }),

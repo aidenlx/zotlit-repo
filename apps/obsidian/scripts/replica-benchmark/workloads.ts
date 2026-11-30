@@ -27,7 +27,6 @@ interface ObservedSync {
   apply: {
     beganAt: number;
     applyMillis: number;
-    indexMillis: number;
     closedMillis: number;
   } | null;
   versions: readonly [string, number | null][];
@@ -274,29 +273,7 @@ export async function serveBenchWorkloads({
             changedObjects:
               delta?.changedObjects ?? run.details.library.objects,
             fileBytes: run.storage.poolBytes,
-            serveMs: null,
-            decodeMs: null,
-            stagingMs: null,
-            downloadCheckpointMs: null,
-            waitMs: null,
-            applyStepsMs: null,
-            commitMs: null,
-            indexMs: sync.apply?.indexMillis ?? null,
-            publishMs: null,
-            checkpointMs: null,
-            firstBorrowMs: null,
-            firstReadMs: null,
-            stageWrites: null,
-            stageStatements: null,
-            stageChanges: null,
-            applyStatements: null,
-            applyChanges: null,
             requests: run.details.remote.requests,
-            fetchedObjects: null,
-            memoryStartBytes: null,
-            memoryPeakBytes: null,
-            memoryPeakDeltaBytes: null,
-            memoryKind: null,
           };
           return {
             sample,

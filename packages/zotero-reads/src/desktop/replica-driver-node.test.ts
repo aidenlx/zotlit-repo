@@ -17,6 +17,11 @@ import type { ConformanceConnection } from "@zotlit/db-testing/conformance";
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 
 import { describeReplicaStore } from "#__fixtures__/replica-store-suite.ts";
+import {
+  REPLICA_CACHE_BYTES,
+  REPLICA_PAGE_SIZE,
+  REPLICA_TEMP_CACHE_BYTES,
+} from "#worker/replica-driver.ts";
 
 const root = mkdtempSync(join(tmpdir(), "zotlit-replica-node-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -69,11 +74,8 @@ function committedReplica(folder: string): void {
   handle.close();
 }
 
-function openInTest(
-  folder: string,
-  options?: { budgetBytes: number },
-): ReplicaHandle {
-  const handle = nodeReplicaDriver(folder, options).open(FILE);
+function openInTest(folder: string): ReplicaHandle {
+  const handle = nodeReplicaDriver(folder).open(FILE);
   onTestFinished(() => handle.close());
   return handle;
 }
@@ -93,23 +95,20 @@ function applyingWorker(folder: string): Promise<Worker> {
 }
 
 describe("the node:sqlite replica driver", () => {
-  it.each([32, 64, 128])(
-    "sets the main and temporary cache targets for %i MiB",
-    (mib) => {
-      using conn = connection(
-        nodeReplicaDriver(nextFolder(), { budgetBytes: mib * 1024 ** 2 }).open(
-          FILE,
-        ),
-      );
-      expect(conn.db.get("pragma temp_store")).toEqual({ temp_store: 1 });
-      expect(conn.db.get("pragma main.cache_size")).toEqual({
-        cache_size: -mib * 128,
-      });
-      expect(conn.db.get("pragma temp.cache_size")).toEqual({
-        cache_size: -mib * 8,
-      });
-    },
-  );
+  it("gives a new file pages of the replica size and the cache of the replica in bytes", () => {
+    using conn = connection(nodeReplicaDriver(nextFolder()).open(FILE));
+    conn.db.run("create table notes (id integer primary key)");
+    expect(conn.db.get("pragma temp_store")).toEqual({ temp_store: 1 });
+    expect(conn.db.get("pragma page_size")).toEqual({
+      page_size: REPLICA_PAGE_SIZE,
+    });
+    expect(conn.db.get("pragma main.cache_size")).toEqual({
+      cache_size: -REPLICA_CACHE_BYTES / 1024,
+    });
+    expect(conn.db.get("pragma temp.cache_size")).toEqual({
+      cache_size: -REPLICA_TEMP_CACHE_BYTES / 1024,
+    });
+  });
   it("holds the file for one connection from its open, before any write", () => {
     const folder = nextFolder();
     committedReplica(folder);
@@ -140,7 +139,7 @@ describe("the node:sqlite replica driver", () => {
   it("copies the applied pages into the database at the checkpoint after publication", () => {
     const folder = nextFolder();
     committedReplica(folder);
-    const handle = openInTest(folder, { budgetBytes: 32 * 1024 ** 2 });
+    const handle = openInTest(folder);
     const cacheBytes =
       -handle.db.get<{ cache_size: number }>("pragma cache_size")!.cache_size *
       1024;

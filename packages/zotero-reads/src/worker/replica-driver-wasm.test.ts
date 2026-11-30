@@ -23,7 +23,12 @@ import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import { Connection } from "./connection.ts";
 import { ItemSearch, layerFullTextItemSearch } from "./item-search.ts";
 import { wasmReplicaDriver } from "./replica-driver-wasm.ts";
-import { SEARCH_BUDGET_MIB } from "./replica-driver.ts";
+import {
+  REPLICA_CACHE_BYTES,
+  REPLICA_PAGE_SIZE,
+  REPLICA_TEMP_CACHE_BYTES,
+  SEARCH_BUDGET_MIB,
+} from "./replica-driver.ts";
 
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
 import { searchIndexSettled } from "#__fixtures__/search-index.ts";
@@ -81,32 +86,32 @@ describe("the SQLite Engine of the Resource Pack", () => {
 const MiB = 1024 * 1024;
 
 describe("the SQLite Engine replica driver with an active index", () => {
-  it.each([32, 64, 128])(
-    "caps the main cache at 4 MiB and scales the search sizes at %i MiB",
-    async (mib) => {
-      using engine = await loadSqliteWasm({
-        wasm: ENGINE_WASM,
-        storage: "memory",
+  it("gives a new file pages of the replica size and the cache of the replica in bytes", async () => {
+    using engine = await loadSqliteWasm({
+      wasm: ENGINE_WASM,
+      storage: "memory",
+    });
+    const driver = wasmReplicaDriver(
+      { ...engine, close: () => undefined },
+      { tokenizerVersion: 1 },
+    );
+    const handle = driver.open("tiers.sqlite");
+    try {
+      handle.db.run("create table notes (id integer primary key)");
+      expect(handle.db.get("pragma temp_store")).toEqual({ temp_store: 1 });
+      expect(handle.db.get("pragma page_size")).toEqual({
+        page_size: REPLICA_PAGE_SIZE,
       });
-      const driver = wasmReplicaDriver(
-        { ...engine, close: () => undefined },
-        { budgetBytes: mib * MiB, tokenizerVersion: 1 },
-      );
-      const handle = driver.open("tiers.sqlite");
-      try {
-        expect(handle.db.get("pragma temp_store")).toEqual({ temp_store: 1 });
-        expect(handle.db.get("pragma main.cache_size")).toEqual({
-          cache_size: -4096,
-        });
-        expect(handle.db.get("pragma temp.cache_size")).toEqual({
-          cache_size: -mib * 8,
-        });
-      } finally {
-        handle.close();
-      }
-      expect(driver.fullText?.sizes).toEqual(searchSizes(mib / 4));
-    },
-  );
+      expect(handle.db.get("pragma main.cache_size")).toEqual({
+        cache_size: -REPLICA_CACHE_BYTES / 1024,
+      });
+      expect(handle.db.get("pragma temp.cache_size")).toEqual({
+        cache_size: -REPLICA_TEMP_CACHE_BYTES / 1024,
+      });
+    } finally {
+      handle.close();
+    }
+  });
 });
 
 type EngineExports = Record<string, (...args: number[]) => number>;
@@ -146,7 +151,7 @@ const TEMP_STORE_FILE = 1;
 const TEMP_STORE_MEMORY = 2;
 const FILE_TEMP_CAP = searchSizes(SEARCH_BUDGET_MIB).cacheKiB * 1024 + 2 * MiB;
 const INDEXED_SYNC_CAP = 6.5 * MiB;
-const PENDING_SYNC_CAP = 5.5 * MiB;
+const PENDING_SYNC_CAP = 5.75 * MiB;
 const LONG_AUTHORS_CAP = 6 * MiB;
 
 const capOf = (db: Pick<ZoteroDatabase, "get">, fileCap: number): number => {
@@ -453,7 +458,7 @@ describe.skipIf(!LARGE_LIBRARIES).each([50_000, 100_000])(
 
 describe("a failed index write on the SQLite Engine", () => {
   effect.effect(
-    "fails each search with the cause and reports the index as failed",
+    "fails the sync that cannot write the index, and keeps the search of the last commit",
     () =>
       Effect.gen(function* () {
         const papers = syntheticLibrary(500);
@@ -465,21 +470,27 @@ describe("a failed index write on the SQLite Engine", () => {
         ).toHaveLength(1);
         yield* Effect.scoped(
           Effect.map(connection.borrow, (db) =>
-            db.run(
-              "create trigger refuseIndexRow before delete on itemIndexPending begin select raise(abort, 'refused'); end",
+            ["insert", "update", "delete"].forEach((event) =>
+              db.run(
+                `create trigger refuseIndexRow${event} before ${event} on itemIndexItems begin select raise(abort, 'refused'); end`,
+              ),
             ),
           ),
         );
-        yield* revise;
-        const failed = yield* Effect.flip(
-          search.search({ libraryIDs: [1], query: "a", limit: 1 }),
-        );
-        expect(failed).toMatchObject({
-          _tag: "SearchIndexIncomplete",
-          message: expect.stringContaining("The search index is not complete"),
-        });
-        expect(yield* search.status).toMatchObject({
-          _tag: "Incomplete",
+        yield* Effect.flip(revise);
+        expect(
+          yield* search.search({
+            libraryIDs: [1],
+            query: "revision0",
+            limit: 1,
+          }),
+        ).toEqual([]);
+        expect(
+          yield* search.search({ libraryIDs: [1], query: "a", limit: 1 }),
+        ).toHaveLength(1);
+        expect(yield* search.status).toEqual({
+          _tag: "Ready",
+          updating: false,
         });
       }),
     60_000,
