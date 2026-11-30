@@ -6,7 +6,9 @@ import {
   DeviceStorage,
   layerDeviceStorageFrom,
 } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
+import type { RemovalSteps } from "./consent.ts";
 import {
   CONSENTED_ACCOUNT_KEY,
   makeConsent,
@@ -31,5 +33,74 @@ it.effect(
       device.saveLocalStorage(PENDING_REMOVAL_KEY, true);
       yield* consent.grantFirst(B);
       expect(yield* consent.current).toBeNull();
+    }),
+);
+
+const consentOver = (device: MemoryDeviceStorage) =>
+  Effect.map(DeviceStorage, (storage) => makeConsent(storage)).pipe(
+    Effect.provide(layerDeviceStorageFrom(device)),
+  );
+
+const recordedSteps = (replica: "removed" | "fails") => {
+  const steps: string[] = [];
+  const removal: RemovalSteps = {
+    forgetKey: Effect.sync(() => steps.push("forgetKey")),
+    deleteReplica:
+      replica === "removed"
+        ? Effect.sync(() => steps.push("deleteReplica"))
+        : Effect.andThen(
+            Effect.sync(() => steps.push("deleteReplica")),
+            Effect.fail(new DbUnavailable({ message: "the folder is busy" })),
+          ),
+  };
+  return { steps, removal };
+};
+
+it.effect.each([
+  ["a new request", "remove", null, ["forgetKey", "deleteReplica"]],
+  [
+    "a new request after an unfinished one",
+    "remove",
+    "replica",
+    ["forgetKey", "deleteReplica"],
+  ],
+  [
+    "the retry of a record written before stages",
+    "finishRemoval",
+    true,
+    ["forgetKey", "deleteReplica"],
+  ],
+  [
+    "the retry of a removal with only the replica left",
+    "finishRemoval",
+    "replica",
+    ["deleteReplica"],
+  ],
+  ["a retry with no removal recorded", "finishRemoval", null, []],
+] as const)("runs the steps that %s needs", ([, run, recorded, expected]) =>
+  Effect.gen(function* () {
+    const device = new MemoryDeviceStorage();
+    device.saveLocalStorage(PENDING_REMOVAL_KEY, recorded);
+    const consent = yield* consentOver(device);
+    const { steps, removal } = recordedSteps("removed");
+    yield* consent[run](removal);
+    expect(steps).toEqual(expected);
+    expect(device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBeNull();
+  }),
+);
+
+it.effect(
+  "records that only the replica is left when the replica step fails after the key and the account are cleared",
+  () =>
+    Effect.gen(function* () {
+      const device = new MemoryDeviceStorage();
+      device.saveLocalStorage(CONSENTED_ACCOUNT_KEY, A);
+      const consent = yield* consentOver(device);
+      const { steps, removal } = recordedSteps("fails");
+      yield* Effect.flip(consent.remove(removal));
+      expect(steps).toEqual(["forgetKey", "deleteReplica"]);
+      expect(yield* consent.current).toBeNull();
+      expect(yield* consent.removalPending).toBe(true);
+      expect(device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBe("replica");
     }),
 );

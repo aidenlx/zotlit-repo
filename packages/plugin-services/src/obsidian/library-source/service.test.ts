@@ -1383,6 +1383,7 @@ it.effect(
         `${PENDING_REMOVAL_KEY}=true`,
         `${WEB_API_KEY_SECRET_KEY}=null`,
         `${CONSENTED_ACCOUNT_KEY}=null`,
+        `${PENDING_REMOVAL_KEY}="replica"`,
         "RemoveReplica",
         "delete:42",
         "removeStoredReplica",
@@ -1430,7 +1431,50 @@ it.effect(
       const blockedSource = yield* serviceOf(blocked);
       expect(blocked.device.writes).not.toContain("startWeb");
       expect((yield* blockedSource.view).status).toEqual({ kind: "stopped" });
-      expect(blocked.device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBe(true);
+      expect(blocked.device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBe(
+        "replica",
+      );
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "keeps a key selected after a removal that failed at the replica, removes only the replica at the next start, and starts the sync",
+  () =>
+    Effect.gen(function* () {
+      const built = yield* setup({ source: "web-api", key: KEY });
+      const source = yield* serviceOf(built);
+      built.failRemoval(new DbUnavailable({ message: "the folder is busy" }));
+      expect(yield* Effect.flip(source.removeData)).toMatchObject({
+        _tag: "DbUnavailable",
+      });
+      expect(built.device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBe(
+        "replica",
+      );
+      expect(built.device.loadLocalStorage(WEB_API_KEY_SECRET_KEY)).toBeNull();
+
+      yield* source.selectKeySecret(SECRET_NAME);
+      expect(built.device.loadLocalStorage(WEB_API_KEY_SECRET_KEY)).toBe(
+        SECRET_NAME,
+      );
+
+      built.device.writes.length = 0;
+      const restarted = yield* setup({
+        source: "web-api",
+        key: KEY,
+        device: built.device,
+        replica: built.replica,
+      });
+      const writes = restarted.device.writes;
+      expect(writes).not.toContain(`${WEB_API_KEY_SECRET_KEY}=null`);
+      expect(writes.indexOf(`${PENDING_REMOVAL_KEY}=null`)).toBeGreaterThan(
+        writes.indexOf("removeStoredReplica"),
+      );
+      expect(writes.indexOf("startWeb")).toBeGreaterThan(
+        writes.indexOf(`${PENDING_REMOVAL_KEY}=null`),
+      );
+      expect(restarted.device.loadLocalStorage(WEB_API_KEY_SECRET_KEY)).toBe(
+        SECRET_NAME,
+      );
     }).pipe(Effect.scoped),
 );
 

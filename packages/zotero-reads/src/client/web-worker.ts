@@ -17,6 +17,9 @@ import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 
+import type { ClosingWorkers } from "./worker-host.ts";
+import { terminateWhenClosed, watchWorkerClose } from "./worker-host.ts";
+
 import { admitReads } from "#contract/admit-reads.ts";
 import {
   ReplicaWorkerInitSchema,
@@ -113,6 +116,8 @@ const connectWebApiWorker = Effect.fnUntraced(function* (
   never,
   Scope.Scope
 > {
+  const workers: ClosingWorkers = new Map();
+  yield* Effect.addFinalizer(() => terminateWhenClosed(workers));
   const { port1, port2 } = new MessageChannel();
   yield* Layer.build(
     layerHostLogPort(port1, {
@@ -125,7 +130,9 @@ const connectWebApiWorker = Effect.fnUntraced(function* (
       size: 1,
       concurrency: WORKER_REQUEST_CONCURRENCY,
     }).pipe(
-      Layer.provide(BrowserWorker.layer(spawn)),
+      Layer.provide(
+        BrowserWorker.layer(() => watchWorkerClose(workers, spawn())),
+      ),
       Layer.provide(initialMessage(port2)),
     ),
   ).pipe(Effect.orDie);

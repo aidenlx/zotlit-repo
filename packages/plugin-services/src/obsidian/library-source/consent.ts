@@ -9,6 +9,7 @@ import type { ReplicaFolderRefused } from "./stored-replica.ts";
 
 export const CONSENTED_ACCOUNT_KEY = "zotlit-online-library-account";
 export const PENDING_REMOVAL_KEY = "zotlit-online-library-removal";
+const REPLICA_LEFT = "replica" as const;
 
 export interface RemovalSteps {
   readonly forgetKey: Effect.Effect<void, DbUnavailable>;
@@ -24,6 +25,7 @@ export interface Consent {
   grantFirst(userID: number): Effect.Effect<void, DbUnavailable>;
   replaceWith(userID: number): Effect.Effect<void, DbUnavailable>;
   remove(steps: RemovalSteps): Effect.Effect<void, DbUnavailable>;
+  finishRemoval(steps: RemovalSteps): Effect.Effect<void, DbUnavailable>;
 }
 
 export function makeConsent(storage: DeviceStorage["Service"]): Consent {
@@ -45,10 +47,33 @@ export function makeConsent(storage: DeviceStorage["Service"]): Consent {
   const current = Effect.map(read(CONSENTED_ACCOUNT_KEY), (raw) =>
     typeof raw === "number" && Number.isInteger(raw) ? raw : null,
   );
-  const removalPending = Effect.map(
-    read(PENDING_REMOVAL_KEY),
-    (raw) => raw === true,
+  const removalStage = Effect.map(read(PENDING_REMOVAL_KEY), (raw) =>
+    raw === true || raw === REPLICA_LEFT ? raw : null,
   );
+  const removalPending = Effect.map(removalStage, (stage) => stage !== null);
+  const removeFrom = (stage: true | typeof REPLICA_LEFT, steps: RemovalSteps) =>
+    Effect.gen(function* () {
+      if (stage === true) {
+        yield* steps.forgetKey;
+        yield* write(CONSENTED_ACCOUNT_KEY, null);
+        yield* write(PENDING_REMOVAL_KEY, REPLICA_LEFT);
+      }
+      yield* steps.deleteReplica;
+      yield* write(PENDING_REMOVAL_KEY, null);
+    }).pipe(
+      Effect.mapError((error) =>
+        error._tag === "ReplicaFolderRefused"
+          ? error
+          : unavailable(m.settings_online_remove_key_unsaved()),
+      ),
+      Effect.catchTag("ReplicaFolderRefused", (refused) =>
+        Effect.andThen(
+          write(PENDING_REMOVAL_KEY, null),
+          Effect.fail(unavailable(refused.message)),
+        ),
+      ),
+      Effect.andThen(Effect.logInfo("The online library data was removed")),
+    );
   return {
     current,
     removalPending,
@@ -72,25 +97,13 @@ export function makeConsent(storage: DeviceStorage["Service"]): Consent {
           unavailable(m.settings_online_remove_not_started()),
         ),
       );
-      yield* Effect.gen(function* () {
-        yield* steps.forgetKey;
-        yield* write(CONSENTED_ACCOUNT_KEY, null);
-        yield* steps.deleteReplica;
-        yield* write(PENDING_REMOVAL_KEY, null);
-      }).pipe(
-        Effect.mapError((error) =>
-          error._tag === "ReplicaFolderRefused"
-            ? error
-            : unavailable(m.settings_online_remove_key_unsaved()),
-        ),
-        Effect.catchTag("ReplicaFolderRefused", (refused) =>
-          Effect.andThen(
-            write(PENDING_REMOVAL_KEY, null),
-            Effect.fail(unavailable(refused.message)),
-          ),
-        ),
-      );
-      yield* Effect.logInfo("The online library data was removed");
+      yield* removeFrom(true, steps);
+    }),
+    finishRemoval: Effect.fn("Consent.finishRemoval")(function* (
+      steps: RemovalSteps,
+    ) {
+      const stage = yield* removalStage;
+      if (stage !== null) yield* removeFrom(stage, steps);
     }),
   };
 }

@@ -48,6 +48,44 @@ const HEARTBEAT_TIMEOUT = Duration.seconds(15);
 
 const HEARTBEAT_RETRY_TIMEOUT = Duration.seconds(5);
 
+export type ClosingWorkers = Map<Worker, Deferred.Deferred<void>>;
+
+export function watchWorkerClose(
+  workers: ClosingWorkers,
+  worker: Worker,
+): Worker {
+  const closed = Deferred.makeUnsafe<void>();
+  worker.addEventListener("message", (event: MessageEvent<unknown>) => {
+    if (event.data === WORKER_CLOSED) Deferred.doneUnsafe(closed, Exit.void);
+  });
+  worker.addEventListener("error", () =>
+    Deferred.doneUnsafe(closed, Exit.void),
+  );
+  workers.set(worker, closed);
+  return worker;
+}
+
+export const terminateWhenClosed = Effect.fn("ZoteroReads.terminateWhenClosed")(
+  function* (workers: ClosingWorkers) {
+    const answered = yield* Effect.forEach(
+      workers.values(),
+      (closed) => Deferred.await(closed),
+      { concurrency: "unbounded" },
+    ).pipe(Effect.timeoutOption(WORKER_CLOSE_TIMEOUT));
+    if (Option.isNone(answered))
+      yield* Effect.logWarning(
+        "Database worker did not confirm its close in time; terminating it",
+      ).pipe(
+        Effect.annotateLogs({
+          timeout: Duration.format(WORKER_CLOSE_TIMEOUT),
+        }),
+        withLogCategory("zotero-reads"),
+      );
+    for (const worker of workers.keys()) worker.terminate();
+    workers.clear();
+  },
+);
+
 export interface WorkerConnection {
   readonly client: ZoteroReadsClient;
   readonly died: Effect.Effect<DbUnavailable>;
@@ -96,7 +134,7 @@ export const connectWorker = Effect.fnUntraced(function* (
   const url = URL.createObjectURL(
     new Blob([source], { type: "text/javascript" }),
   );
-  const workers = new Map<Worker, Deferred.Deferred<void>>();
+  const workers: ClosingWorkers = new Map();
   const logScope = yield* Ref.make<Scope.Closeable | null>(null);
   const died = yield* Deferred.make<DbUnavailable>();
   const snapshotOwner = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
@@ -117,42 +155,22 @@ export const connectWorker = Effect.fnUntraced(function* (
     }),
   );
   yield* Effect.addFinalizer(() =>
-    Effect.gen(function* () {
-      const answered = yield* Effect.forEach(
-        workers.values(),
-        (deferred) => Deferred.await(deferred),
-        {
-          concurrency: "unbounded",
-        },
-      ).pipe(Effect.timeoutOption(WORKER_CLOSE_TIMEOUT));
-      if (Option.isNone(answered))
-        yield* Effect.logWarning(
-          "Database worker did not confirm its close in time; terminating it",
-        ).pipe(
-          Effect.annotateLogs({
-            timeout: Duration.format(WORKER_CLOSE_TIMEOUT),
-          }),
-          withLogCategory("zotero-reads"),
-        );
-      for (const worker of workers.keys()) worker.terminate();
-      workers.clear();
-      URL.revokeObjectURL(url);
-    }),
+    Effect.andThen(
+      terminateWhenClosed(workers),
+      Effect.sync(() => URL.revokeObjectURL(url)),
+    ),
   );
 
   const spawn = () => {
     for (const worker of workers.keys()) worker.terminate();
     workers.clear();
-    const worker = new Worker(url, {
-      name: "zotlit-zotero-reads",
-    });
-    const shutDown = Deferred.makeUnsafe<void>();
-    worker.addEventListener("message", (event: MessageEvent<unknown>) => {
-      if (event.data === WORKER_CLOSED)
-        Deferred.doneUnsafe(shutDown, Exit.void);
-    });
+    const worker = watchWorkerClose(
+      workers,
+      new Worker(url, {
+        name: "zotlit-zotero-reads",
+      }),
+    );
     worker.addEventListener("error", (event) => {
-      Deferred.doneUnsafe(shutDown, Exit.void);
       Deferred.doneUnsafe(
         died,
         Exit.succeed(
@@ -162,7 +180,6 @@ export const connectWorker = Effect.fnUntraced(function* (
         ),
       );
     });
-    workers.set(worker, shutDown);
     return worker;
   };
 

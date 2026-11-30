@@ -1,6 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
 import { regex } from "arkregex";
-import { Deferred, Effect, Exit, Redacted, Scope } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Redacted,
+  Scope,
+} from "effect";
+import { TestClock } from "effect/testing";
 import { resolveObjectURL } from "node:buffer";
 
 import {
@@ -21,6 +30,7 @@ import {
 } from "./web-worker.ts";
 
 import { FLOOR_PIECE_URL_GLOBAL } from "#contract/web-worker.ts";
+import { WORKER_CLOSED } from "#contract/worker-signal.ts";
 
 const WASM = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
 
@@ -171,15 +181,21 @@ describe("startWebWorker", () => {
       Effect.gen(function* () {
         const posted = yield* Deferred.make<unknown>();
         let spawnedAt = "";
+        const listeners: Array<(event: { data: unknown }) => void> = [];
         const standIn = {
-          postMessage: (message: unknown) =>
-            Deferred.doneUnsafe(posted, Effect.succeed(message)),
+          postMessage: (message: unknown) => {
+            Deferred.doneUnsafe(posted, Effect.succeed(message));
+            if (Array.isArray(message) && message[0] === 1)
+              for (const listener of listeners)
+                listener({ data: WORKER_CLOSED });
+          },
           addEventListener: (
             type: string,
             listener: (event: { data: unknown }) => void,
           ) => {
-            if (type === "message")
-              queueMicrotask(() => listener({ data: [0] }));
+            if (type !== "message") return;
+            listeners.push(listener);
+            queueMicrotask(() => listener({ data: [0] }));
           },
           removeEventListener: () => {},
           terminate: () => {},
@@ -223,6 +239,84 @@ describe("startWebWorker", () => {
         yield* Scope.close(scope, Exit.void);
         expect(resolveObjectURL(spawnedAt)).toBeUndefined();
         expect(resolveObjectURL(piece)).toBeUndefined();
+      }),
+  );
+});
+
+class ClosingWorker extends EventTarget {
+  readonly initialized = Deferred.makeUnsafe<void>();
+  readonly closeAsked = Deferred.makeUnsafe<void>();
+  readonly steps: string[] = [];
+  constructor() {
+    super();
+    queueMicrotask(() =>
+      this.dispatchEvent(new MessageEvent("message", { data: [0] })),
+    );
+  }
+  postMessage(data: unknown): void {
+    Deferred.doneUnsafe(this.initialized, Exit.void);
+    if (Array.isArray(data) && data[0] === 1)
+      Deferred.doneUnsafe(this.closeAsked, Exit.void);
+  }
+  terminate(): void {
+    this.steps.push("terminated");
+  }
+  closed(): void {
+    this.steps.push("closed");
+    this.dispatchEvent(new MessageEvent("message", { data: WORKER_CLOSED }));
+  }
+}
+
+describe("the close of a started Web Worker", () => {
+  it.effect(
+    "ends only after the Worker confirms that it closed its storage, so the removal of its folder runs after it",
+    () =>
+      Effect.gen(function* () {
+        const spawned = Deferred.makeUnsafe<ClosingWorker>();
+        const scope = yield* Scope.make();
+        yield* startWebWorker(
+          {
+            code: {
+              source: new Blob(["/* worker */"]),
+              floor: new Blob(["/* floor */"]),
+            },
+            wasm: WASM.slice(),
+            tokenizerVersion: 1,
+          },
+          {
+            config: {
+              source: "web-api",
+              apiKey: Redacted.make("closekey0000000000000000"),
+              baseUrl: "https://api.zotero.test",
+              poolDirectory: "/zotlit/close",
+              logLevel: null,
+            },
+            spawn: () => {
+              const worker = new ClosingWorker();
+              Deferred.doneUnsafe(spawned, Exit.succeed(worker));
+              return worker as unknown as HostWorker;
+            },
+          },
+        ).pipe(Scope.provide(scope));
+        const worker = yield* Deferred.await(spawned);
+        yield* Deferred.await(worker.initialized);
+        const closing = yield* Scope.close(scope, Exit.void).pipe(
+          Effect.andThen(
+            Effect.sync(() => worker.steps.push("folder removed")),
+          ),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.await(worker.closeAsked);
+        yield* TestClock.adjust(Duration.seconds(4));
+        expect(worker.steps).toEqual([]);
+
+        worker.closed();
+        yield* Fiber.join(closing);
+        expect(worker.steps).toEqual([
+          "closed",
+          "terminated",
+          "folder removed",
+        ]);
       }),
   );
 });

@@ -1,5 +1,6 @@
 import { delay as wait } from "@std/async";
-import { Deferred, Effect, Exit, Redacted, Scope } from "effect";
+import type { Effect } from "effect";
+import { Exit, Redacted, Scope } from "effect";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type {
@@ -13,7 +14,6 @@ import {
   measureSync,
 } from "@zotlit/web-library/fake-zotero-api/sync-measure";
 import { startWebWorker } from "@zotlit/zotero-reads/client/web-worker.ts";
-import { WORKER_CLOSED } from "@zotlit/zotero-reads/contract/worker-signal.ts";
 
 import { BENCH_KEY, BENCH_USER_ID } from "./account.ts";
 import { benchmarkTime as now } from "./clock.ts";
@@ -119,20 +119,8 @@ export async function startBenchWorker(
   config: { readonly apiUrl: string; readonly poolDirectory: string },
 ): Promise<{ readonly client: Client; readonly close: () => Promise<void> }> {
   const scope = Scope.makeUnsafe();
-  const workers = new Map<Worker, Deferred.Deferred<void>>();
   const close = async () => {
-    try {
-      await input.execute(Scope.close(scope, Exit.void));
-      await input.execute(
-        Effect.forEach(workers.values(), (closed) => Deferred.await(closed), {
-          concurrency: "unbounded",
-          discard: true,
-        }).pipe(Effect.timeoutOption("5 seconds")),
-      );
-    } finally {
-      for (const worker of workers.keys()) worker.terminate();
-      workers.clear();
-    }
+    await input.execute(Scope.close(scope, Exit.void));
   };
   const run = <A, E>(
     effect: Effect.Effect<A, E>,
@@ -156,21 +144,10 @@ export async function startBenchWorker(
           tokenizerVersion: input.tokenizerVersion,
         },
         {
-          spawn(url) {
-            const worker = new Worker(url, {
+          spawn: (url) =>
+            new Worker(url, {
               name: "ZotLit replica benchmark",
-            });
-            const closed = Deferred.makeUnsafe<void>();
-            worker.addEventListener("message", (event) => {
-              if (event.data === WORKER_CLOSED)
-                Deferred.doneUnsafe(closed, Exit.void);
-            });
-            worker.addEventListener("error", () =>
-              Deferred.doneUnsafe(closed, Exit.void),
-            );
-            workers.set(worker, closed);
-            return worker;
-          },
+            }),
           config: {
             source: "web-api",
             apiKey: Redacted.make(input.account?.apiKey ?? BENCH_KEY),

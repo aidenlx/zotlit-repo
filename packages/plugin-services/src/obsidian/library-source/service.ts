@@ -609,20 +609,23 @@ const makeLibrarySource = (
       yield* ports.removeStoredReplica(yield* ports.poolDirectory);
     });
 
-    const removeAll = consent.remove({
+    const removalSteps = {
       forgetKey: strictSave(WEB_API_KEY_SECRET_KEY, null),
       deleteReplica: Effect.andThen(removeStored, noKey),
-    });
-    const removal = Effect.gen(function* () {
-      removalActive = true;
-      yield* showView;
-      const exit = yield* Effect.exit(removeAll);
-      removalActive = Exit.isFailure(exit)
-        ? yield* Effect.orElseSucceed(consent.removalPending, () => true)
-        : false;
-      yield* showView;
-      return yield* exit;
-    });
+    };
+    const removal = (
+      remove: Effect.Effect<void, DbUnavailable>,
+    ): Effect.Effect<void, DbUnavailable> =>
+      Effect.gen(function* () {
+        removalActive = true;
+        yield* showView;
+        const exit = yield* Effect.exit(remove);
+        removalActive = Exit.isFailure(exit)
+          ? yield* Effect.orElseSucceed(consent.removalPending, () => true)
+          : false;
+        yield* showView;
+        return yield* exit;
+      });
 
     const lost = (
       client: WebReadsClient,
@@ -715,7 +718,9 @@ const makeLibrarySource = (
         if (Exit.isFailure(recorded))
           return yield* Effect.as(deviceRecord(recorded.cause), false);
         if (recorded.value[0]) {
-          const removed = yield* Effect.exit(removal);
+          const removed = yield* Effect.exit(
+            removal(consent.finishRemoval(removalSteps)),
+          );
           if (Exit.isFailure(removed))
             return yield* Effect.as(halt({ kind: "stopped" }), false);
         }
@@ -818,7 +823,7 @@ const makeLibrarySource = (
 
     if (yield* Effect.orElseSucceed(consent.removalPending, () => false))
       yield* Effect.ignore(
-        removal.pipe(
+        removal(consent.finishRemoval(removalSteps)).pipe(
           Effect.tapError((error) =>
             Effect.logWarning(
               "The online library data could not be removed; ZotLit tries again at the next start",
@@ -899,7 +904,7 @@ const makeLibrarySource = (
       return Effect.andThen(
         showView,
         enqueue(
-          removal.pipe(
+          removal(consent.remove(removalSteps)).pipe(
             Effect.tapError(() =>
               Effect.flatMap(
                 Effect.orElseSucceed(consent.removalPending, () => true),
