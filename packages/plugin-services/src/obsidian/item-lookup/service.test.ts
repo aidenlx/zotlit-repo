@@ -7,9 +7,11 @@ import {
   Exit,
   Fiber,
   Layer,
+  Logger,
   Option,
   Queue,
   Ref,
+  References,
   Scope,
   Stream,
   SubscriptionRef,
@@ -33,6 +35,7 @@ import type {
   ZoteroReadsClient,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import {
+  ReadTooLarge,
   SearchComponentMissing as SearchComponentMissingError,
   SearchIndexBuilding,
   SearchIndexIncomplete,
@@ -49,6 +52,8 @@ import { SearchComponent } from "./search-component.ts";
 import type { SearchComponentMissing, SearchState } from "./search-state.ts";
 import type { SearchHit } from "./service.ts";
 import { ItemLookup } from "./service.ts";
+
+import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
 
 const keys = (hits: readonly SearchHit[]) => hits.map((hit) => hit.item.key);
 
@@ -531,6 +536,56 @@ describe("ItemLookup", () => {
 
         expect(hits.map((hit) => hit.item.libraryID)).toEqual([2]);
         expect(reads.searches.at(-1)?.libraryIDs).toEqual([2]);
+      }),
+  );
+
+  it.effect(
+    "returns empty hits for online refusals and reports only researcher searches",
+    () =>
+      Effect.gen(function* () {
+        const prewarmed = yield* Deferred.make<void>();
+        const attempts: { query: string; foreground: boolean }[] = [];
+        const logs: { level: string; message: string }[] = [];
+        const raw = yield* readsOver(() => seed(perLibraryRows()));
+        const observed = {
+          ...raw,
+          client: Effect.map(raw.client, (client) => ({
+            ...client,
+            SearchItems: (({ query }: SearchPayload) =>
+              Effect.gen(function* () {
+                attempts.push({ query, foreground: yield* ReadRefusalNotice });
+                if (query === "") yield* Deferred.succeed(prewarmed, undefined);
+                return yield* new ReadTooLarge({ reason: "queue" });
+              })) as ZoteroReadsClient["SearchItems"],
+          })),
+        };
+        yield* Effect.gen(function* () {
+          const { lookup } = yield* lookupOver(observed);
+          yield* Deferred.await(prewarmed);
+          expect(attempts).toContainEqual({ query: "", foreground: false });
+          expect(yield* lookup.search("alpha")).toEqual([]);
+          const session = yield* lookup.openSession;
+          expect(yield* session.search("beta")).toEqual([]);
+        }).pipe(
+          Effect.provide(
+            Logger.layer([
+              Logger.make(({ logLevel, message }) => {
+                logs.push({
+                  level: logLevel,
+                  message: [message].flat().join(" "),
+                });
+              }),
+            ]),
+          ),
+          Effect.provideService(References.MinimumLogLevel, "Debug"),
+        );
+        expect(attempts).toContainEqual({ query: "alpha", foreground: true });
+        expect(attempts).toContainEqual({ query: "beta", foreground: true });
+        expect(logs).toContainEqual({
+          level: "Debug",
+          message: "Online library search refused",
+        });
+        expect(logs.some((log) => log.level === "Error")).toBe(false);
       }),
   );
 

@@ -158,10 +158,10 @@ function recordedDriver(
     onCommitApply,
   }: RecordedOptions = {},
 ): Recorded {
-  const driver = nodeReplicaDriver(
-    directory,
-    tokenizer && LIBRARY ? { library: LIBRARY, version } : null,
-  );
+  const driver = nodeReplicaDriver(directory, {
+    searchTokenizer:
+      tokenizer && LIBRARY ? { library: LIBRARY, version } : null,
+  });
   let begins = 0;
   return {
     driver: {

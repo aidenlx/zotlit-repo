@@ -10,8 +10,11 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 import {
   DbUnavailable,
+  ReadTooLarge,
   ZoteroReads as ZoteroReadsRpc,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
+
+import { ReadRefusalNotice } from "./read-feedback.ts";
 
 export interface ReadsFacade {
   readonly client: ZoteroReadsClient;
@@ -52,6 +55,7 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
   starting: DbUnavailable = new DbUnavailable({
     message: "The online library is starting",
   }),
+  onReadRefused?: (error: ReadTooLarge) => Effect.Effect<void>,
 ) {
   let current: ZoteroReadsClient | null = null;
   let error = starting;
@@ -84,6 +88,15 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
       if (!stream) return Effect.fail(error);
       return streamOrQueue(Stream.fail(error), options);
     };
+    const explain = (error: unknown) =>
+      name !== "ItemQuery" &&
+      name !== "QueryAnswer" &&
+      error instanceof ReadTooLarge &&
+      onReadRefused
+        ? Effect.flatMap(ReadRefusalNotice, (requested) =>
+            requested ? onReadRefused(error) : Effect.void,
+          )
+        : Effect.void;
     const answer = (
       payload?: object,
       options?: StreamOptions,
@@ -105,17 +118,25 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
       );
     client[tag] = stream
       ? (payload?: object, options?: StreamOptions) =>
-          options?.asQueue
-            ? answer(payload, options)
-            : Stream.unwrap(
-                Effect.andThen(
-                  decided.await,
-                  Effect.sync(
-                    () => call(payload, options) as Stream.Stream<unknown>,
-                  ),
+          streamOrQueue(
+            Stream.unwrap(
+              Effect.andThen(
+                decided.await,
+                Effect.sync(
+                  () =>
+                    call(payload, {
+                      ...options,
+                      asQueue: false,
+                    }) as Stream.Stream<unknown, unknown>,
                 ),
-              )
-      : answer;
+              ),
+            ).pipe(Stream.tapError((error) => explain(error))),
+            { ...options, streamBufferSize: 0 },
+          )
+      : (payload?: object, options?: StreamOptions) =>
+          answer(payload, options).pipe(
+            Effect.tapError((error) => explain(error)),
+          );
   }
   client.Changes = (_payload?: object, options?: StreamOptions) =>
     streamOrQueue(

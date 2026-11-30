@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { planItemFilter } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { runtime } from "@zotlit/plugin-messages/runtime.ts";
+import chinesePack from "@zotlit/plugin-messages/zh-CN.json";
 
 import type {
   LibraryRead,
@@ -36,6 +38,9 @@ const TABLE: Record<ViewFailureCode, ByRead> = {
     degraded: m.query_view_failure_library_unavailable,
     missing: locate,
   },
+  "online-read-busy": m.online_library_read_queue_full,
+  "online-record-too-large": m.online_library_read_large_record,
+  "online-result-too-large": m.online_library_read_too_large,
   "database-error": m.query_view_failure_read_error,
   "unsupported-database-layout": m.query_view_failure_layout,
   "no-library-available": m.query_view_failure_no_library,
@@ -98,8 +103,52 @@ describe("the reader text of a failed Query View", () => {
     },
   );
 
+  it.each([
+    [
+      "online-read-busy",
+      "The online library is busy. Try again when the current read finishes.",
+      "在线文库正忙。请在当前读取完成后重试。",
+    ],
+    [
+      "online-record-too-large",
+      "This record is too large to read from the online library.",
+      "这条记录过大，无法从在线文库读取。",
+    ],
+    [
+      "online-result-too-large",
+      "This online library result is too large. Select fewer items or narrow the query.",
+      "在线文库的结果过大。请减少选择的条目或缩小查询范围。",
+    ],
+  ] as const)(
+    "shows the recovery for %s in English and Chinese",
+    (code, english, chinese) => {
+      const refusal = { code, message: "RPC refused", hint: "CLI hint" };
+      expect(readerFailureText(refusal, READS.ready)).toBe(english);
+      try {
+        runtime.install({
+          schemaVersion: 1,
+          locale: "zh-CN",
+          messages: {
+            online_library_read_queue_full:
+              chinesePack.messages.online_library_read_queue_full,
+            online_library_read_large_record:
+              chinesePack.messages.online_library_read_large_record,
+            online_library_read_too_large:
+              chinesePack.messages.online_library_read_too_large,
+          },
+        });
+        expect(readerFailureText(refusal, READS.ready)).toBe(chinese);
+      } finally {
+        runtime.reset();
+      }
+    },
+  );
+
   it("has an English and a Chinese text for each catalogue message", () => {
     const keys = [
+      "online_library_read_queue_full",
+      "online_library_read_large_record",
+      "online_library_read_too_large",
       "query_view_failure_library_loading",
       "query_view_failure_library_unavailable",
       "query_view_failure_database_missing",

@@ -25,6 +25,9 @@ export type ViewDiagnostic = ReaderDiagnosticSource & {
 };
 
 const FAILURE_MESSAGES = {
+  online_library_read_queue_full: m.online_library_read_queue_full,
+  online_library_read_large_record: m.online_library_read_large_record,
+  online_library_read_too_large: m.online_library_read_too_large,
   query_view_failure_library_loading: m.query_view_failure_library_loading,
   query_view_failure_library_unavailable:
     m.query_view_failure_library_unavailable,
@@ -74,6 +77,12 @@ export function readerFailure(
       return message("query_view_failure_no_library");
     case "library-not-found":
       return message("query_view_failure_library_not_found");
+    case "online-read-busy":
+      return message("online_library_read_queue_full");
+    case "online-record-too-large":
+      return message("online_library_read_large_record");
+    case "online-result-too-large":
+      return message("online_library_read_too_large");
     case "result-too-large":
       return message("query_view_failure_too_large");
     case "export-unavailable":

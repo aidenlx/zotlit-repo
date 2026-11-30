@@ -9,6 +9,7 @@ import {
   createFixtureSchema,
 } from "@zotlit/db-testing";
 
+import { hydrationReadBytes } from "./hydration-bytes.ts";
 import {
   getChildNotesByParentIDs,
   getNoteRefsByItemIDs,
@@ -60,6 +61,34 @@ describe("getNoteRefsByItemIDs", () => {
   it("returns an empty map for empty input", () => {
     expect(getNoteRefsByItemIDs(db, [])).toEqual(new Map());
   });
+});
+
+it("charges the note body only for reads that return it", () => {
+  const noteID = Number(
+    sqlite.prepare("select itemID from items where key='LIVE'").get()!.itemID,
+  );
+  const titles = () =>
+    hydrationReadBytes(db, { kind: "note-refs", ids: [noteID] });
+  const bodies = () =>
+    hydrationReadBytes(db, {
+      kind: "note-bodies",
+      libraryID: 1,
+      keys: ["LIVE"],
+    });
+  const beforeTitle = titles(),
+    beforeBody = bodies();
+  sqlite
+    .prepare("update itemNotes set note=? where itemID=?")
+    .run("論".repeat(8192), noteID);
+  expect(titles()).toBe(beforeTitle);
+  expect(bodies()).toBeGreaterThan(beforeBody + 8192);
+  expect(
+    hydrationReadBytes(db, {
+      kind: "note-bodies",
+      libraryID: 1,
+      keys: ["TRASHED", "MISSING"],
+    }),
+  ).toBe(0);
 });
 
 describe("getNotesByKey", () => {

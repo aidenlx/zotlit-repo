@@ -119,6 +119,7 @@ export function makeDatabaseGenerations() {
 export type ConnectionOpener = (config: FileReadsConfig | null) => OpenClient;
 
 export function toDbUnavailable(cause: unknown): DbUnavailable {
+  if (cause instanceof DbUnavailable) return cause;
   let error = cause;
   while (error instanceof Error && error.cause instanceof Error) {
     error = error.cause;

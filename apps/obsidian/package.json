@@ -86,6 +86,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/drizzle-sqlite-wasm": "workspace:*",
+    "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/item-query": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",

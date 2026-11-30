@@ -1581,7 +1581,7 @@ describe("the Web API source", () => {
   );
 
   it.effect(
-    "keeps one open of the replica file across syncs, with temporary files in memory",
+    "keeps one open of the replica file across syncs, with file-backed temporary storage",
     () =>
       Effect.gen(function* () {
         const api = seeded();
@@ -1605,7 +1605,7 @@ describe("the Web API source", () => {
           yield* read(connection, (client) =>
             client.get<{ temp_store: number }>("pragma temp_store"),
           ),
-        ).toEqual({ temp_store: 2 });
+        ).toEqual({ temp_store: 1 });
       }).pipe(Effect.scoped),
   );
 

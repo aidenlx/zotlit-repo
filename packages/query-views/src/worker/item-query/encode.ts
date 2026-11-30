@@ -113,7 +113,7 @@ function jsonRows(result: QuerySummary, head: string): RowsFormat {
     start:
       result.returnedCount === 0 ? head : `${head.slice(0, -NO_ROWS.length)}[`,
     group(groupIndex, previous) {
-      const group = result.groups![groupIndex]!;
+      const group = result.groups!.at(groupIndex)!;
       const header = JSON.stringify({ ...group, rows: [] }, null, 2);
       return `${previous === undefined ? "" : "\n      ]\n    },"}\n    ${header.slice(0, -NO_ROWS.length).replaceAll("\n", "\n    ")}[`;
     },
@@ -142,7 +142,7 @@ function delimitedRows(
     group: () => "",
     rows(chunk, groupIndex) {
       const group = grouped
-        ? [valueText(result.groups[groupIndex!]!.value)]
+        ? [valueText(result.groups.at(groupIndex!)!.value)]
         : [];
       const wire = JSON.parse(JSON.stringify(chunk)) as readonly {
         indexedKey: string;

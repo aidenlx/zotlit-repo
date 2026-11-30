@@ -6,7 +6,7 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "isolatedDeclarations": false,
-    "types": []
+    "types": ["vite/client"]
   },
   "include": ["./src/**/*.ts"],
   "exclude": ["./node_modules", "./src/**/*.test.ts"]

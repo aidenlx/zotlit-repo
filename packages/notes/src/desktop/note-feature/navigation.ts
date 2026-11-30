@@ -15,6 +15,7 @@ import { readActionItem } from "@zotlit/zotero-reads/client/read-item.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   DbUnavailable,
+  ReadTooLarge,
   SnapshotExpired,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
@@ -60,6 +61,7 @@ export const openLiteratureNote = Effect.fn("LiteratureNoteNavigation.open")(
     LiteratureNoteOutcome,
     | ProfileOperationError
     | DbUnavailable
+    | ReadTooLarge
     | SnapshotExpired
     | RpcClientError.RpcClientError
     | TemplateFailure

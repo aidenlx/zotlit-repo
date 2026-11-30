@@ -17,6 +17,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/library-source/stored-replica.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 
+import { readRefusalNotice } from "./read-refusal-notice.ts";
 import { readServerSchemaVersion } from "./schema-version.ts";
 import { ZoteroReadsWebWorker } from "./web-worker-client.ts";
 
@@ -74,6 +75,7 @@ export const sharedPorts = Effect.fn("LibrarySource.sharedPorts")(function* (
   const workspace = yield* Workspace;
   return {
     systemLanguage,
+    onReadRefused: readRefusalNotice(),
     focused: windowFocus(workspace.changes, workspace.windows),
     secrets: app.secretStorage,
     ...(__DEV__ && {

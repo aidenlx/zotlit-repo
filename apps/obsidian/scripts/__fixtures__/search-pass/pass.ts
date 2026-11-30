@@ -113,7 +113,7 @@ export async function runPass(
   };
   const source = (tokenizerVersion: number | null) =>
     layerWebApiSource({
-      driver: Effect.succeed(wasmReplicaDriver(kept, tokenizerVersion)),
+      driver: Effect.succeed(wasmReplicaDriver(kept, { tokenizerVersion })),
       fetch: (url, init) => fetch(url, init),
       initial: {
         source: "web-api",

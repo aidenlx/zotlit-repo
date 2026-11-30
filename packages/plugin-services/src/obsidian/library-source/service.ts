@@ -26,6 +26,7 @@ import {
   settledOnStop,
   stoppedErrors,
 } from "@zotlit/zotero-reads/client/settle-on-stop.ts";
+import type { ReadTooLarge } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebApiReadsConfig } from "@zotlit/zotero-reads/contract/rpc.ts";
 import {
   DbUnavailable,
@@ -84,6 +85,7 @@ export type WebStart =
   | { readonly kind: "code-unreadable" };
 
 export interface LibrarySourcePorts {
+  readonly onReadRefused?: (error: ReadTooLarge) => Effect.Effect<void>;
   readonly systemLanguage: Effect.Effect<string | null>;
   readonly focused: Stream.Stream<boolean>;
   readonly secrets: Pick<SecretStorage, "getSecret">;
@@ -258,7 +260,10 @@ const makeLibrarySource = (
       active === "file" && fileSource
         ? { facade: null, reads: yield* fileSource.reads }
         : yield* Effect.map(
-            makeReadsFacade(unavailable(textOf({ kind: "starting" }))),
+            makeReadsFacade(
+              unavailable(textOf({ kind: "starting" })),
+              shared.onReadRefused,
+            ),
             (made) => ({ facade: made, reads: made.client }),
           );
     let serverSchemaVersion: number | null = null;

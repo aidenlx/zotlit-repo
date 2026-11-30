@@ -7,6 +7,7 @@ import {
   layerLibraryLogPort,
   makePortLogger,
 } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
+import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 import type { WebApiFetch } from "@zotlit/web-library";
 
 import type { Connection } from "./connection.ts";
@@ -39,6 +40,7 @@ export const layerReplicaRequests = ReplicaRequests.toLayer(
 );
 
 export interface WebRootOptions {
+  readonly budgetBytes?: number;
   readonly fetch?: WebApiFetch;
   readonly queryJobs: QueryJobRunner;
 }
@@ -46,12 +48,14 @@ export interface WebRootOptions {
 type WebApiInit = Schema.Decoder<{
   readonly config: WebApiReadsConfig;
   readonly logs: MessagePort;
+  readonly budgetBytes?: number;
 }>;
 
 export interface WebApiRoot<S extends WebApiInit> {
   readonly init: S;
   readonly driver: (
     init: S["Type"],
+    budgetBytes: number,
   ) => Effect.Effect<ReplicaDriver, DbUnavailable>;
   readonly file?: (init: S["Type"]) => string;
   readonly itemSearch: (
@@ -62,16 +66,22 @@ export interface WebApiRoot<S extends WebApiInit> {
 export function serveWebApiReads<S extends WebApiInit>(
   scope: WorkerScope,
   root: WebApiRoot<S>,
-  { fetch = globalFetch, queryJobs }: WebRootOptions,
+  {
+    budgetBytes: fallbackBudget = workerMemoryBudgetBytes(),
+    fetch = globalFetch,
+    queryJobs,
+  }: WebRootOptions,
 ): void {
   const handlers = Layer.unwrap(
     RpcWorker.initialMessage(root.init).pipe(
       Effect.orDie,
       Effect.map((init) => {
+        const budgetBytes = init.budgetBytes ?? fallbackBudget;
         const level = Ref.makeUnsafe(init.config.logLevel);
         const file = root.file?.(init);
         const source = layerWebApiSource({
-          driver: root.driver(init),
+          driver: root.driver(init, budgetBytes),
+          budgetBytes,
           betweenSlices: Effect.sleep("1 millis"),
           fetch,
           initial: init.config,
@@ -79,6 +89,7 @@ export function serveWebApiReads<S extends WebApiInit>(
         });
         return Layer.mergeAll(
           handlersLayer({
+            budgetBytes,
             snapshotRevision: sha256Hex,
             applyLogLevel: (next) => Ref.set(level, next),
             queryJobs,

@@ -32,7 +32,7 @@ import type {
   CitekeyResolution,
   SnapshotItem,
 } from "./citation-lookup.ts";
-import { DbUnavailable } from "./db-unavailable.ts";
+import { DbUnavailable, ReadTooLarge } from "./db-unavailable.ts";
 import { Instant } from "./instant-codec.ts";
 import type {
   ItemQueryAnswer,
@@ -95,6 +95,7 @@ function codeRequest(
 
 export {
   DbUnavailable,
+  ReadTooLarge,
   SearchComponentMissing,
   SearchIndexBuilding,
   SearchIndexIncomplete,
@@ -110,7 +111,11 @@ export class SnapshotExpired extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SnapshotExpired", { snapshot: Schema.String }) {}
 
-export const ReadError = Schema.Union([DbUnavailable, SnapshotExpired]);
+export const ReadError = Schema.Union([
+  DbUnavailable,
+  ReadTooLarge,
+  SnapshotExpired,
+]);
 
 export class QueryFailed extends Schema.TaggedError<
   QueryFailed,
@@ -541,12 +546,17 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("ItemQuery", {
     payload: { job: jsonObject<ItemQueryTypedJob>(), ...snapshot },
     success: jsonObject<ItemQueryAnswer>(),
-    error: Schema.Union([DbUnavailable, SnapshotExpired]),
+    error: Schema.Union([DbUnavailable, ReadTooLarge, SnapshotExpired]),
   }),
   Rpc.make("QueryAnswer", {
     payload: { job: QueryJobSchema, ...snapshot },
     success: QueryAnswerPartSchema,
-    error: Schema.Union([DbUnavailable, SnapshotExpired, QueryFailed]),
+    error: Schema.Union([
+      DbUnavailable,
+      ReadTooLarge,
+      SnapshotExpired,
+      QueryFailed,
+    ]),
     stream: true,
   }),
   Rpc.make("CitationLookup", {
@@ -557,7 +567,7 @@ export class ZoteroReads extends RpcGroup.make(
       annotationKeys: Schema.optionalKey(Schema.Array(Schema.String)),
     },
     success: CitationLookupAnswerSchema,
-    error: DbUnavailable,
+    error: Schema.Union([DbUnavailable, ReadTooLarge]),
   }),
   Rpc.make("Libraries", {
     payload: snapshot,
@@ -567,6 +577,11 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("ConnectionReadout", {
     payload: snapshot,
     success: Schema.Struct({ itemCount: Schema.Int }),
+    error: ReadError,
+  }),
+  Rpc.make("ItemHydrationSizes", {
+    payload: { indexedKeys: Schema.Array(Schema.String), ...snapshot },
+    success: Schema.ReadonlyMap(Schema.String, Schema.Int),
     error: ReadError,
   }),
   Rpc.make("ItemsByIndexedKeys", {
@@ -708,6 +723,7 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.Array(SearchHitSchema),
     error: Schema.Union([
       DbUnavailable,
+      ReadTooLarge,
       SearchIndexBuilding,
       SearchIndexIncomplete,
       SearchComponentMissing,

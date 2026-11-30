@@ -9,6 +9,7 @@ import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { ReadRefusalNotice } from "@zotlit/plugin-services/obsidian/library-source/read-feedback.ts";
 import type { FilterValues } from "@zotlit/template-workbench/obsidian/workbench-ui/index.tsx";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { selectorKey } from "@zotlit/zotero-reads/contract/library-scope.ts";
@@ -122,7 +123,7 @@ export const readFilterValues = Effect.gen(function* () {
       name,
     })),
   };
-}).pipe(Effect.scoped);
+}).pipe(Effect.scoped, Effect.provideService(ReadRefusalNotice, true));
 
 const NO_FILTER_VALUES: FilterValues = {
   tags: [],

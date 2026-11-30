@@ -23,6 +23,8 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { libraryTagNames, libraryTagNamesOf } from "./library-tag-names.ts";
 
+import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
+
 interface Logged {
   level: string;
   category: readonly string[];
@@ -101,6 +103,25 @@ function snapshotOf(
 }
 
 describe("libraryTagNames", () => {
+  it.effect(
+    "requests refusal feedback for the tag editor's library and tag reads",
+    () =>
+      Effect.gen(function* () {
+        const snapshot = snapshotOf(
+          () =>
+            Effect.map(ReadRefusalNotice, (requested) =>
+              requested ? [{ libraryID: 7, groupID: 42 }] : [],
+            ),
+          () =>
+            Effect.map(ReadRefusalNotice, (requested) =>
+              requested ? ["visible"] : [],
+            ),
+        );
+        expect(
+          yield* libraryTagNames(readsOf(ready, snapshot.api), GROUP_KEY),
+        ).toEqual(["visible"]);
+      }),
+  );
   it.effect("returns no tags while the database is degraded", () =>
     Effect.gen(function* () {
       const snapshot = snapshotOf(() => Effect.succeed([]));

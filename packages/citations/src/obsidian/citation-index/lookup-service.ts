@@ -25,6 +25,7 @@ import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/ser
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type { CitationLookupRequest } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
+import type { ReadTooLarge } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export interface CitationLookupObservation extends Disposable {
@@ -49,7 +50,7 @@ export class CitationLookup extends Context.Service<
       request: CitationLookupRequest,
     ): Effect.Effect<
       CitationLookupAnswer,
-      DbUnavailable | RpcClientError.RpcClientError
+      DbUnavailable | ReadTooLarge | RpcClientError.RpcClientError
     >;
     observe(changed: () => void): Effect.Effect<CitationLookupObservation>;
     readonly whenResolved: Effect.Effect<void>;

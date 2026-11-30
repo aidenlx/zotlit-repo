@@ -1,10 +1,14 @@
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
 
+import { ItemQueryDatabase, sortOperation } from "@zotlit/db/item-query";
 import type {
-  ItemQueryDatabase,
   ItemQueryDatabaseError,
   ItemQueryLayoutError,
 } from "@zotlit/db/item-query";
+import {
+  onlineReadLimits,
+  payloadMemoryBytes,
+} from "@zotlit/shared/worker-memory";
 
 import { collectionWarnings } from "./collection-warnings.ts";
 import { datasetEngine } from "./dataset-engines.ts";
@@ -29,7 +33,9 @@ import type {
 import { planRequest } from "./request.ts";
 
 export interface QuerySummary extends QueryMetadata {
-  readonly groups?: readonly Omit<QueryGroup, "rows">[];
+  readonly groups?: Iterable<Omit<QueryGroup, "rows">> & {
+    at(index: number): Omit<QueryGroup, "rows"> | undefined;
+  };
   readonly totalCount?: number;
   readonly matchedCount: number;
 }
@@ -66,16 +72,89 @@ export interface QueryConsumer<A, E = never, R = never> {
   readonly end: Effect.Effect<A, E, R>;
 }
 
+export class ItemQueryResultTooLarge extends Data.TaggedError(
+  "ItemQueryResultTooLarge",
+) {
+  override get message() {
+    return "The complete result exceeds the available memory.";
+  }
+}
+
+export function admitCollectedQuery<
+  A,
+  S extends Pick<QuerySummary, "returnedCount" | "groups">,
+>(summary: S, collect: (admitted: S) => QueryConsumer<A>) {
+  return Effect.gen(function* () {
+    const { budgetBytes } = yield* ItemQueryDatabase;
+    if (budgetBytes === undefined) return collect(summary);
+    let remaining = onlineReadLimits.completeViewBytes;
+    if (summary.returnedCount * 96 > remaining)
+      return yield* new ItemQueryResultTooLarge();
+    let admitted = summary;
+    if (summary.groups) {
+      const groups: Omit<QueryGroup, "rows">[] = [];
+      const cursor = summary.groups[Symbol.iterator]();
+      let done = false;
+      while (!done && remaining >= 0) {
+        yield* sortOperation(() => {
+          for (let i = 0; i < 128; i++) {
+            const next = cursor.next();
+            if (next.done) {
+              done = true;
+              break;
+            }
+            remaining -= 96 + payloadMemoryBytes(next.value.value, remaining);
+            if (remaining < 0) break;
+            groups.push(next.value);
+          }
+        });
+      }
+      if (remaining < 0) return yield* new ItemQueryResultTooLarge();
+      admitted = { ...summary, groups };
+    }
+    const pages: { rows: readonly QueryRow[]; groupIndex?: number }[] = [];
+    return {
+      write: (rows: readonly QueryRow[], groupIndex?: number) =>
+        Effect.suspend(() => {
+          let bytes = 64;
+          for (const row of rows) {
+            bytes +=
+              96 +
+              2 *
+                (row.indexedKey.length +
+                  (row.itemIndexedKey?.length ?? 0) +
+                  (row.attachmentIndexedKey?.length ?? 0));
+            bytes += payloadMemoryBytes(row.values, remaining - bytes);
+            if (bytes > remaining) break;
+          }
+          if (bytes > remaining)
+            return Effect.fail(new ItemQueryResultTooLarge());
+          remaining -= bytes;
+          pages.push({ rows, groupIndex });
+          return Effect.void;
+        }),
+      end: Effect.gen(function* () {
+        const sink = collect(admitted);
+        for (const page of pages) yield* sink.write(page.rows, page.groupIndex);
+        return yield* sink.end;
+      }),
+    } satisfies QueryConsumer<A, ItemQueryResultTooLarge>;
+  });
+}
+
 export function collectQuery(
   dataset: QueryDataset,
   request: ItemQueryRequest,
 ): Effect.Effect<
   QueryResult,
-  ItemQueryError | ItemQueryLayoutError | ItemQueryDatabaseError,
+  | ItemQueryError
+  | ItemQueryLayoutError
+  | ItemQueryDatabaseError
+  | ItemQueryResultTooLarge,
   ItemQueryDatabase
 > {
   return consumeQuery(dataset, request, (summary) =>
-    Effect.sync(() => {
+    admitCollectedQuery(summary, (summary) => {
       const rows: QueryRow[] = [];
       const {
         groups: summaries,
@@ -83,10 +162,12 @@ export function collectQuery(
         matchedCount: _matched,
         ...metadata
       } = summary;
-      const groups = summaries?.map((group) => ({
-        ...group,
-        rows: [] as QueryRow[],
-      }));
+      const groups =
+        summaries &&
+        Array.from(summaries, (group) => ({
+          ...group,
+          rows: [] as QueryRow[],
+        }));
       return {
         write: (chunk, groupIndex) =>
           Effect.sync(() => {

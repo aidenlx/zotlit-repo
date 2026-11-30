@@ -22,6 +22,7 @@ const loadEngine = (init: WebWorkerInit): Promise<SqliteWasm> =>
         wasm: init.wasm,
         storage: "opfs-sahpool",
         directory: init.config.poolDirectory,
+        minimumCapacity: 8,
       });
 
 export function serveZoteroReadsWeb(
@@ -32,13 +33,16 @@ export function serveZoteroReadsWeb(
     scope,
     {
       init: WebWorkerInitSchema,
-      driver: (init) =>
+      driver: (init, budgetBytes) =>
         Effect.tryPromise({
           try: () => loadEngine(init),
           catch: toDbUnavailable,
         }).pipe(
           Effect.map((engine) =>
-            wasmReplicaDriver(engine, init.tokenizerVersion),
+            wasmReplicaDriver(engine, {
+              budgetBytes,
+              tokenizerVersion: init.tokenizerVersion,
+            }),
           ),
         ),
       itemSearch: () =>

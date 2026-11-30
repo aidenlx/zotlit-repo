@@ -24,8 +24,6 @@ import {
   SQLiteAsyncTransaction,
 } from "drizzle-orm/sqlite-core";
 
-import { toSqliteError } from "./errors.ts";
-
 export interface SqliteWasmRunResult {
   changes: number;
   lastInsertRowid: number | bigint;
@@ -35,6 +33,7 @@ export interface SqliteWasmConnection {
   readonly sqlite3: Sqlite3Static;
   readonly generation: number;
   database(): Database;
+  statementFailure(error: unknown): unknown;
   keep(statement: PreparedStatement): void;
   take(sql: string): PreparedStatement;
   give(sql: string, statement: PreparedStatement): void;
@@ -128,7 +127,7 @@ export class SqliteWasmSession<
           release();
         }
       } catch (error) {
-        throw toSqliteError(connection.sqlite3, error);
+        throw connection.statementFailure(error);
       }
     };
 

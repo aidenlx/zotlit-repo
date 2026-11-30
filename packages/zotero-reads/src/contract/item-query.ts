@@ -12,6 +12,12 @@ export interface ItemQueryTypedJobShape {
   readonly command: string;
 }
 
+export function cancelledItemQuery<C extends string>(job: {
+  readonly command: C;
+}) {
+  return { command: job.command, cancelled: true as const };
+}
+
 export interface ItemQueryAnswerShape {
   readonly command: string;
 }

@@ -34,10 +34,22 @@ export class ItemQueryDatabaseError extends Data.TaggedError(
   }
 }
 
+export const sortOperation = <A>(read: () => A) =>
+  Effect.try({
+    try: read,
+    catch: (cause) =>
+      new ItemQueryDatabaseError({
+        query: "order Item Query matches",
+        params: [],
+        cause,
+      }),
+  });
+
 export class ItemQueryDatabase extends Context.Service<
   ItemQueryDatabase,
   {
     readonly client: ZoteroDatabase;
+    readonly budgetBytes?: number;
     readonly libraryRevision?: (libraryID: number) => object;
   }
 >()("@zotlit/db/ItemQueryDatabase") {}

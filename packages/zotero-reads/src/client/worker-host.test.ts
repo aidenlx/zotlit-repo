@@ -972,6 +972,63 @@ describe("connectWorker close", () => {
     vi.unstubAllGlobals();
   });
 
+  it.effect("answers a local item read while two query blocks are open", () =>
+    Effect.gen(function* () {
+      const { scope, connection, worker } = yield* openConnection(
+        Effect.succeed(readsConfig("zotero.sqlite")),
+        () => Effect.void,
+      );
+      const requests = yield* Queue.unbounded<{ tag: string; id: string }>();
+      const post = worker.postMessage.bind(worker);
+      vi.spyOn(worker, "postMessage").mockImplementation((data) => {
+        post(data);
+        const message = (
+          data as [number, { _tag?: string; tag: string; id: string }]
+        )[1];
+        if (
+          message?._tag === "Request" &&
+          (message.tag === "ItemQuery" || message.tag === "ItemType")
+        )
+          Queue.offerUnsafe(requests, message);
+      });
+      const reply = (id: string, value: unknown) =>
+        worker.dispatchEvent(
+          new MessageEvent("message", {
+            data: [
+              1,
+              { _tag: "Exit", requestId: id, exit: { _tag: "Success", value } },
+            ],
+          }),
+        );
+      const queries = yield* Effect.forkChild(
+        Effect.forEach(
+          ["a", "b"],
+          (id) => connection.client.ItemQuery({ job: { id, command: "view" } }),
+          { concurrency: "unbounded" },
+        ),
+      );
+      const queryRequests = [
+        yield* Queue.take(requests),
+        yield* Queue.take(requests),
+      ];
+      expect(queryRequests.map((message) => message.tag)).toEqual([
+        "ItemQuery",
+        "ItemQuery",
+      ]);
+      const item = yield* Effect.forkChild(
+        connection.client.ItemType({ indexedKey: "ITEM0001" }),
+      );
+      const request = yield* Queue.take(requests);
+      expect(request.tag).toBe("ItemType");
+      reply(request.id, null);
+      expect(yield* Fiber.join(item)).toBeNull();
+      expect(queries.pollUnsafe()).toBeUndefined();
+      for (const { id } of queryRequests) reply(id, { command: "view" });
+      yield* Fiber.join(queries);
+      yield* Scope.close(scope, Exit.void);
+    }),
+  );
+
   const closeOnStillClock = Effect.fnUntraced(function* () {
     const { scope, worker } = yield* openConnection(
       Effect.succeed(readsConfig("zotero.sqlite")),

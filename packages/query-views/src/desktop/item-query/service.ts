@@ -45,7 +45,10 @@ import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/ser
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
+import type {
+  DbUnavailable,
+  ReadTooLarge,
+} from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import type {
   QueryFailed,
   SnapshotExpired,
@@ -67,14 +70,27 @@ import {
   rejectionDiagnostic,
 } from "#worker/item-query/contract.ts";
 
-function unavailableAnswer(
+function readRefusal(error: ReadTooLarge): Diagnostic {
+  return diagnostic(
+    (
+      {
+        queue: "online-read-busy",
+        record: "online-record-too-large",
+        request: "online-result-too-large",
+      } as const
+    )[error.reason],
+    error.message,
+  );
+}
+
+function failedAnswer(
   command: QueryViewCommand | QueryCustomFieldsCommand,
-  unavailable: Diagnostic,
+  reason: Diagnostic,
 ): QueryAnswer {
   return "view" in command
     ? {
         command: command.command,
-        view: { kind: "failed", diagnostic: unavailable },
+        view: { kind: "failed", diagnostic: reason },
       }
     : { command: command.command };
 }
@@ -216,9 +232,11 @@ export function layerQueryService({
               })
               .pipe(
                 Effect.catchTags({
+                  ReadTooLarge: (error) =>
+                    Effect.succeed(failedAnswer(command, readRefusal(error))),
                   DbUnavailable: (error) =>
                     Effect.succeed(
-                      unavailableAnswer(
+                      failedAnswer(
                         command,
                         diagnostic("source-unavailable", error.message),
                       ),
@@ -404,7 +422,11 @@ function replyFailure(command: QueryCommand) {
   return <R>(
     reply: Effect.Effect<
       string,
-      ItemQueryError | DbUnavailable | QueryFailed | DeliveryFailure,
+      | ItemQueryError
+      | DbUnavailable
+      | ReadTooLarge
+      | QueryFailed
+      | DeliveryFailure,
       R
     >,
   ): Effect.Effect<string, ItemQueryError, R> =>
@@ -417,6 +439,8 @@ function replyFailure(command: QueryCommand) {
               diagnostic("source-unavailable", error.message),
             ),
           ),
+        ReadTooLarge: (error) =>
+          Effect.succeed(failure(command.command, readRefusal(error))),
         QueryFailed: (error) =>
           Effect.succeed(failure(command.command, error.diagnostic)),
         DeliveryFailure: ({ code, message }) =>

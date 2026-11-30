@@ -95,10 +95,9 @@ const installed = (
   );
 
 const replicaConnectionTokenizes = (library: SearchTokenizerFile | null) => {
-  const handle = nodeReplicaDriver(
-    join(root, `replica-${++devices}`),
-    library,
-  ).open("zotero-replica.sqlite");
+  const handle = nodeReplicaDriver(join(root, `replica-${++devices}`), {
+    searchTokenizer: library,
+  }).open("zotero-replica.sqlite");
   try {
     handle.exec(
       "create virtual table titles using fts5(title, tokenize='zotlit')",

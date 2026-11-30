@@ -392,7 +392,9 @@ it("keeps the limit plus one row per group when papers fan out to many Tag group
   const result = run.exit.value;
   expect(scanned).toHaveLength(BULK_ITEMS);
   const papers = (residue: number) => (residue < 200 ? 9 : 8);
-  expect(result.groups!.map(({ value, count }) => [value, count])).toEqual([
+  expect(
+    Array.from(result.groups!, ({ value, count }) => [value, count]),
+  ).toEqual([
     ["bulk", BULK_ITEMS],
     ["bulk-fifth", 520],
     ...Array.from({ length: TAGS }, (_, index) => [

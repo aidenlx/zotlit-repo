@@ -21,6 +21,7 @@ import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 
 import { Connection } from "./connection.ts";
 import { ItemSearch, layerFullTextItemSearch } from "./item-search.ts";
+import { wasmReplicaDriver } from "./replica-driver-wasm.ts";
 import { SEARCH_BUDGET_MIB } from "./replica-driver.ts";
 
 import { matchRuleSeed } from "#__fixtures__/match-rules.ts";
@@ -80,6 +81,35 @@ describe("the SQLite Engine of the Resource Pack", () => {
 
 const MiB = 1024 * 1024;
 
+describe("the SQLite Engine replica driver with an active index", () => {
+  it.each([32, 64, 128])(
+    "caps the main cache at 4 MiB and scales the search sizes at %i MiB",
+    async (mib) => {
+      using engine = await loadSqliteWasm({
+        wasm: ENGINE_WASM,
+        storage: "memory",
+      });
+      const driver = wasmReplicaDriver(
+        { ...engine, close: () => undefined },
+        { budgetBytes: mib * MiB, tokenizerVersion: 1 },
+      );
+      const handle = driver.open("tiers.sqlite");
+      try {
+        expect(handle.db.get("pragma temp_store")).toEqual({ temp_store: 1 });
+        expect(handle.db.get("pragma main.cache_size")).toEqual({
+          cache_size: -4096,
+        });
+        expect(handle.db.get("pragma temp.cache_size")).toEqual({
+          cache_size: -mib * 8,
+        });
+      } finally {
+        handle.close();
+      }
+      expect(driver.fullText?.sizes).toEqual(searchSizes(mib / 4));
+    },
+  );
+});
+
 type EngineExports = Record<string, (...args: number[]) => number>;
 let loaded: { exports: EngineExports; memory: WebAssembly.Memory } | undefined;
 const instantiate = WebAssembly.instantiate.bind(WebAssembly);
@@ -111,17 +141,21 @@ function heapPeak(engine: NonNullable<typeof loaded>): number {
 }
 
 const ACCOUNT = { userID: 42, username: "reader" } as const;
+const WORKER_BUDGET = 32 * MiB;
 const BUDGET = SEARCH_BUDGET_MIB * MiB;
 const TEMP_STORE_FILE = 1;
 const TEMP_STORE_MEMORY = 2;
 const FILE_TEMP_CAP = searchSizes(SEARCH_BUDGET_MIB).cacheKiB * 1024 + 2 * MiB;
+const INDEXED_SYNC_CAP = 6.5 * MiB;
+const PENDING_SYNC_CAP = 5.5 * MiB;
+const LONG_AUTHORS_CAP = 6 * MiB;
 
-const capOf = (db: Pick<ZoteroDatabase, "get">): number => {
+const capOf = (db: Pick<ZoteroDatabase, "get">, fileCap: number): number => {
   const tempStore = Number(
     db.get<{ temp_store: number }>("pragma temp_store")?.temp_store,
   );
   if (tempStore === TEMP_STORE_MEMORY) return BUDGET;
-  if (tempStore === TEMP_STORE_FILE) return FILE_TEMP_CAP;
+  if (tempStore === TEMP_STORE_FILE) return fileCap;
   throw new Error(
     `The connection has temp_store ${tempStore}, which the gate has no cap for`,
   );
@@ -159,7 +193,10 @@ const replicaOf = (papers: readonly SyntheticPaper[]) =>
     return bytes;
   });
 
-const replicaWithoutIndex = (papers: readonly SyntheticPaper[]) =>
+const replicaWithoutIndex = (
+  papers: readonly SyntheticPaper[],
+  fileCap: number,
+) =>
   Effect.gen(function* () {
     const replica = yield* replicaOf(papers);
     const seeded = syntheticApi(papers, ACCOUNT);
@@ -172,7 +209,10 @@ const replicaWithoutIndex = (papers: readonly SyntheticPaper[]) =>
     const context = yield* Layer.build(
       Layer.provideMerge(
         layerFullTextItemSearch({ slipTerms: 8 }),
-        mobileWebApiSource(seeded, { engine: Effect.succeed(fresh.engine) }),
+        mobileWebApiSource(seeded, {
+          engine: Effect.succeed(fresh.engine),
+          budgetBytes: WORKER_BUDGET,
+        }),
       ),
     );
     const revise = Effect.gen(function* () {
@@ -185,7 +225,9 @@ const replicaWithoutIndex = (papers: readonly SyntheticPaper[]) =>
       yield* Context.get(context, Connection).refresh;
     });
     const cap = yield* Effect.scoped(
-      Effect.map(Context.get(context, Connection).borrow, (db) => capOf(db)),
+      Effect.map(Context.get(context, Connection).borrow, (db) =>
+        capOf(db, fileCap),
+      ),
     );
     const withinBudget = () => {
       const peak = heapPeak(engine);
@@ -234,7 +276,7 @@ const sizeCases = (count: number) => {
       Effect.gen(function* () {
         const papers = library();
         const { engine, search, built, revise, revised, withinBudget } =
-          yield* replicaWithoutIndex(papers);
+          yield* replicaWithoutIndex(papers, INDEXED_SYNC_CAP);
         heapPeak(engine);
         yield* built;
         const found = yield* search.search({
@@ -260,7 +302,7 @@ const sizeCases = (count: number) => {
     () =>
       Effect.gen(function* () {
         const { engine, built, revise, revised, withinBudget } =
-          yield* replicaWithoutIndex(library());
+          yield* replicaWithoutIndex(library(), PENDING_SYNC_CAP);
         heapPeak(engine);
         yield* revise;
         withinBudget();
@@ -298,9 +340,9 @@ describe("the full-text index of papers with long author lists on the SQLite Eng
           ),
         }));
         const { engine, connection, search, built } =
-          yield* replicaWithoutIndex(papers);
+          yield* replicaWithoutIndex(papers, LONG_AUTHORS_CAP);
         const cap = yield* Effect.scoped(
-          Effect.map(connection.borrow, (db) => capOf(db)),
+          Effect.map(connection.borrow, (db) => capOf(db, LONG_AUTHORS_CAP)),
         );
         heapPeak(engine);
         yield* built;
@@ -351,7 +393,7 @@ const localCases = (count: number) => {
     }
     using index = openWasmClient(sqlite, { file: "search.sqlite" });
     index.exec(LOCAL_PRAGMAS.index);
-    const cap = capOf(index.db);
+    const cap = capOf(index.db, FILE_TEMP_CAP);
     const withinBudget = () => {
       const layout = (() => {
         using zotero = openWasmClient(sqlite, { file: "zotero.sqlite" });
@@ -417,7 +459,7 @@ describe("a failed index write on the SQLite Engine", () => {
       Effect.gen(function* () {
         const papers = syntheticLibrary(500);
         const { connection, search, built, revise } =
-          yield* replicaWithoutIndex(papers);
+          yield* replicaWithoutIndex(papers, INDEXED_SYNC_CAP);
         yield* built;
         expect(
           yield* search.search({ libraryIDs: [1], query: "a", limit: 1 }),

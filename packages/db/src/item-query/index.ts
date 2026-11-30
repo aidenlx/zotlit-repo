@@ -15,6 +15,7 @@ export {
 export {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
+  sortOperation,
   type ItemQueryReader,
   type ItemQueryReaderError,
   ItemQueryStatementObserver,
@@ -89,3 +90,8 @@ export {
   type ParentCandidates,
   type ParentCandidateLeaf,
 } from "./parent-candidates.ts";
+
+export {
+  createSortedQueryPages,
+  ItemQuerySortRecordTooLarge,
+} from "./sorted-pages.ts";

@@ -186,6 +186,74 @@ describe("the sync staging of a replica", () => {
     expect(planning).toBeGreaterThan(130000 / 5000);
   });
 
+  it("keeps the single-page apply order across root, child and insert page boundaries", () => {
+    const order = (budgetBytes: number) => {
+      using pair = openParityPair();
+      const { db } = pair.replica;
+      const library = { type: "user", id: 42 } as const;
+      beginLibraryPass(db, { library, sinceVersion: 0, targetVersion: 99 });
+      db.run(sql`with recursive n(i) as (select 0 union all select i+1 from n where i<23)
+        insert into replicaSyncObjects (libraryType,remoteID,objectType,key,version,state,parentKey,json)
+        select 'user',42,'item',printf('K%07d',i),99,'pending',
+          case when i>=8 then printf('K%07d',(i-8)/4) end,
+          json_object('key',printf('K%07d',i),'version',99,'data',json_object('key',printf('K%07d',i),'version',99,
+            'itemType',case when i<8 then 'book' else 'note' end,'parentItem',case when i>=8 then printf('K%07d',(i-8)/4) else json('false') end))
+        from n order by i desc`);
+      completeLibraryPass(db, library, { collections: [], items: [] });
+      applyStagedPasses(db, { now: NOW, pageSize: 2, budgetBytes });
+      return db
+        .all<{ key: string }>(
+          sql`select key from items where key like 'K%' order by itemID`,
+        )
+        .map((r) => r.key);
+    };
+    const expected = order(32 * 1024 ** 2);
+    expect(expected).toHaveLength(24);
+    expect(order(2 * 8192)).toEqual(expected);
+  });
+
+  it.each([
+    [32, 500],
+    [64, 1000],
+    [128, 2000],
+  ])(
+    "applies the same items at %i MiB in pages of %i",
+    (mib, expectedBatch) => {
+      using pair = openParityPair();
+      const { db } = pair.replica;
+      const library = { type: "user", id: 42 } as const;
+      beginLibraryPass(db, { library, sinceVersion: 0, targetVersion: 99 });
+      db.run(sql`with recursive n(i) as (select 0 union all select i+1 from n where i<2004)
+      insert into replicaSyncObjects (libraryType,remoteID,objectType,key,version,state,json)
+      select 'user',42,'item',printf('K%07d',i),99,'pending',
+      json_object('key',printf('K%07d',i),'version',99,'data',json_object('key',printf('K%07d',i),'version',99,'itemType','book'))
+      from n order by i desc`);
+      completeLibraryPass(db, library, { collections: [], items: [] });
+      let previous = 0,
+        largest = 0;
+      for (const step of applyStagedSteps(db, {
+        now: NOW,
+        budgetBytes: mib * 1024 ** 2,
+      })) {
+        largest = Math.max(largest, step.applied - previous);
+        previous = step.applied;
+      }
+      expect(largest).toBe(expectedBatch);
+      expect(
+        db
+          .all<{ key: string }>(
+            sql`select key from items where key like 'K%' order by itemID`,
+          )
+          .map((row) => row.key),
+      ).toEqual(
+        Array.from(
+          { length: 2005 },
+          (_, i) => `K${String(i).padStart(7, "0")}`,
+        ),
+      );
+    },
+  );
+
   it("refuses a page size that is not a positive integer", () => {
     using pair = openParityPair();
     stageUserLibrary(pair);
@@ -222,59 +290,116 @@ describe("the sync staging of a replica", () => {
     expect(snapshot(db)).toEqual(snapshot(whole.replica.db));
   });
 
-  it("leaves no orphan value, creator or tag after an apply in pages that replaces them", () => {
-    using pair = openParityPair();
-    const { db } = pair.replica;
-    stageUserLibrary(pair);
-    applyStagedPasses(db, { now: NOW, pageSize: 2 });
-    const before = {
-      creators: Number(
-        db.get<{ n: number }>(sql`select count(*) as n from itemCreators`)!.n,
-      ),
-    };
-    const user = pair.records.find((record) => record.group === null)!;
-    const library = { type: "user", id: user.library.id } as const;
-    beginLibraryPass(db, { library, sinceVersion: 99, targetVersion: 100 });
-    stageObjects(db, library, {
-      items: user.items.slice(0, -1).map((item) => ({
-        ...item,
-        version: 100,
-        data: {
-          ...item.data,
+  it.each([2048, 32 * 1024 ** 2])(
+    "purges only unshared rows with a %i-byte orphan budget",
+    (budgetBytes) => {
+      using pair = openParityPair();
+      const { db } = pair.replica;
+      stageUserLibrary(pair);
+      applyStagedPasses(db, { now: NOW, pageSize: 2 });
+      const before = {
+        creators: Number(
+          db.get<{ n: number }>(sql`select count(*) as n from itemCreators`)!.n,
+        ),
+      };
+      const user = pair.records.find((record) => record.group === null)!;
+      const library = { type: "user", id: user.library.id } as const;
+      beginLibraryPass(db, { library, sinceVersion: 99, targetVersion: 100 });
+      stageObjects(db, library, {
+        items: user.items.slice(0, -1).map((item) => ({
+          ...item,
           version: 100,
-          ...(typeof item.data.title === "string"
-            ? { title: `${item.data.title} again` }
-            : {}),
-          creators: [],
-          tags: [],
-        },
-      })),
-    });
-    completeLibraryPass(db, library, { collections: [], items: [] });
+          data: {
+            ...item.data,
+            version: 100,
+            ...(typeof item.data.title === "string"
+              ? { title: `${item.data.title} again` }
+              : {}),
+            creators: [],
+            tags: [],
+          },
+        })),
+      });
+      completeLibraryPass(db, library, { collections: [], items: [] });
 
-    applyStagedPasses(db, { now: NOW, pageSize: 2 });
+      const kept = db.get<{ valueID: number; value: string }>(sql`
+      select v.valueID, v.value from itemDataValues v join itemData d using(valueID)
+      join items i using(itemID) where i.libraryID != 1 and exists
+      (select 1 from itemData u join items p using(itemID) where p.libraryID=1 and u.valueID=v.valueID) limit 1`);
+      expect(kept).toBeDefined();
+      const sharedCreator = db.get<{ creatorID: number }>(
+        "select creatorID from itemCreators join items using(itemID) where libraryID=1 limit 1",
+      )!;
+      const sharedTag = db.get<{ tagID: number }>(
+        "select tagID from itemTags join items using(itemID) where libraryID=1 limit 1",
+      )!;
+      const survivor = db.get<{ itemID: number }>(
+        "select itemID from items where libraryID != 1 limit 1",
+      )!;
+      db.run(sql`insert or ignore into itemCreators(itemID, creatorID, creatorTypeID, orderIndex)
+      values (${survivor.itemID}, ${sharedCreator.creatorID}, 1, 999)`);
+      db.run(sql`insert or ignore into itemTags(itemID, tagID, type)
+      values (${survivor.itemID}, ${sharedTag.tagID}, 0)`);
+      db.run("begin");
+      let spilled = false;
+      const spilledShared = new Set<string>();
+      for (const _step of applyStagedSteps(db, {
+        now: NOW,
+        pageSize: 1,
+        budgetBytes,
+      })) {
+        if (
+          db.get("select 1 from sqlite_temp_master where name='replicaOrphans'")
+        ) {
+          spilled = true;
+          for (const row of db.all<{ kind: string }>(sql`
+          select kind from temp.replicaOrphans
+          where (kind='creatorIDs' and id=${sharedCreator.creatorID})
+             or (kind='tagIDs' and id=${sharedTag.tagID})`))
+            spilledShared.add(row.kind);
+        }
+      }
+      db.run("commit");
+      expect(spilled).toBe(budgetBytes === 2048);
+      expect(spilledShared).toEqual(
+        new Set(budgetBytes === 2048 ? ["creatorIDs", "tagIDs"] : []),
+      );
+      expect(
+        db.get(
+          sql`select creatorID from creators where creatorID=${sharedCreator.creatorID}`,
+        ),
+      ).toEqual(sharedCreator);
+      expect(
+        db.get(sql`select tagID from tags where tagID=${sharedTag.tagID}`),
+      ).toEqual(sharedTag);
+      expect(
+        db.get(
+          sql`select valueID, value from itemDataValues where valueID=${kept!.valueID}`,
+        ),
+      ).toEqual(kept);
 
-    const count = (query: ReturnType<typeof sql>) =>
-      Number(db.get<{ n: number }>(query)!.n);
-    expect(count(sql`select count(*) as n from itemCreators`)).toBeLessThan(
-      before.creators,
-    );
-    expect(
-      count(
-        sql`select count(*) as n from itemDataValues where valueID not in (select valueID from itemData)`,
-      ),
-    ).toBe(0);
-    expect(
-      count(
-        sql`select count(*) as n from creators where creatorID not in (select creatorID from itemCreators)`,
-      ),
-    ).toBe(0);
-    expect(
-      count(
-        sql`select count(*) as n from tags where tagID not in (select tagID from itemTags)`,
-      ),
-    ).toBe(0);
-  });
+      const count = (query: ReturnType<typeof sql>) =>
+        Number(db.get<{ n: number }>(query)!.n);
+      expect(count(sql`select count(*) as n from itemCreators`)).toBeLessThan(
+        before.creators,
+      );
+      expect(
+        count(
+          sql`select count(*) as n from itemDataValues where valueID not in (select valueID from itemData)`,
+        ),
+      ).toBe(0);
+      expect(
+        count(
+          sql`select count(*) as n from creators where creatorID not in (select creatorID from itemCreators)`,
+        ),
+      ).toBe(0);
+      expect(
+        count(
+          sql`select count(*) as n from tags where tagID not in (select tagID from itemTags)`,
+        ),
+      ).toBe(0);
+    },
+  );
 
   it("keeps the read times of group attachments of a replica made before the committed read times, so the next apply writes them again", () => {
     using pair = openParityPair();

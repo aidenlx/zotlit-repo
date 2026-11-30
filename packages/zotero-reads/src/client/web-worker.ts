@@ -14,7 +14,9 @@ import type { AcceptedEntry } from "@zotlit/resource-pack/pins.ts";
 import type { PackRead } from "@zotlit/resource-pack/reader.ts";
 import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
+import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 
+import { admitReads } from "#contract/admit-reads.ts";
 import {
   ReplicaWorkerInitSchema,
   WebWorkerInitSchema,
@@ -95,12 +97,14 @@ export const WEB_WORKER_NAME = "zotlit-zotero-reads-web";
 
 export interface StartWebWorkerOptions {
   readonly config: WebApiReadsConfig;
+  readonly budgetBytes?: number;
   readonly storage?: "opfs-sahpool" | "memory";
   readonly spawn?: (url: string) => Worker;
 }
 
 export interface StartReplicaWorkerOptions {
   readonly config: WebApiReadsConfig;
+  readonly budgetBytes?: number;
   readonly replicaPath: string;
   readonly searchTokenizer: ReplicaWorkerInit["searchTokenizer"];
   readonly spawn?: (url: string) => Worker;
@@ -140,6 +144,7 @@ const connectWebApiWorker = Effect.fnUntraced(function* (
   ).pipe(Effect.orDie);
   return yield* RpcClient.make(ZoteroReadsWebGroup).pipe(
     Effect.provideContext(protocol),
+    Effect.map((client) => admitReads(client)),
   );
 });
 
@@ -147,6 +152,7 @@ export const startWebWorker = Effect.fnUntraced(function* (
   ready: WebWorkerEngine & { readonly code: WebWorkerCode },
   {
     config,
+    budgetBytes = workerMemoryBudgetBytes(),
     storage = "opfs-sahpool",
     spawn = (url) => new Worker(url, { name: WEB_WORKER_NAME }),
   }: StartWebWorkerOptions,
@@ -166,6 +172,7 @@ export const startWebWorker = Effect.fnUntraced(function* (
           tokenizerVersion: ready.tokenizerVersion,
           storage,
           config,
+          budgetBytes,
           logs,
         }),
       ),
@@ -176,6 +183,7 @@ export const startReplicaWorker = Effect.fnUntraced(function* (
   source: string,
   {
     config,
+    budgetBytes = workerMemoryBudgetBytes(),
     replicaPath,
     searchTokenizer,
     spawn = (url) => new Worker(url, { name: REPLICA_WORKER }),
@@ -187,7 +195,13 @@ export const startReplicaWorker = Effect.fnUntraced(function* (
     (logs) =>
       RpcWorker.layerInitialMessage(
         ReplicaWorkerInitSchema,
-        Effect.succeed({ replicaPath, searchTokenizer, config, logs }),
+        Effect.succeed({
+          replicaPath,
+          searchTokenizer,
+          config,
+          budgetBytes,
+          logs,
+        }),
       ),
   );
 });

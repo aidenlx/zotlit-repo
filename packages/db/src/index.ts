@@ -1,3 +1,4 @@
+export { hydrationReadBytes } from "./queries/hydration-bytes.ts";
 export type { ZoteroDatabase } from "./client/database.ts";
 export {
   getLibraries,
@@ -10,6 +11,7 @@ export {
   getItemTypeByKey,
   getItemsByLibrary,
   getItemsByKey,
+  itemHydrationSizes,
   type BaseItem,
   type Creator,
   type Item,

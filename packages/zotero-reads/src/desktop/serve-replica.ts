@@ -1,9 +1,11 @@
 import type { WebRootOptions } from "#worker/serve-web-api.ts";
 import type { WorkerScope } from "#worker/worker-launch.ts";
 import { Effect } from "effect";
+import { totalmem } from "node:os";
 import { basename, dirname } from "node:path";
 
 import { searchSizes } from "@zotlit/db/search";
+import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 
@@ -23,9 +25,12 @@ export function serveZoteroReadsReplica(
     scope,
     {
       init: ReplicaWorkerInitSchema,
-      driver: (init) =>
+      driver: (init, budgetBytes) =>
         Effect.sync(() =>
-          nodeReplicaDriver(dirname(init.replicaPath), init.searchTokenizer),
+          nodeReplicaDriver(dirname(init.replicaPath), {
+            budgetBytes,
+            searchTokenizer: init.searchTokenizer,
+          }),
         ),
       file: (init) => basename(init.replicaPath),
       itemSearch: (init) =>
@@ -35,6 +40,9 @@ export function serveZoteroReadsReplica(
               slipTerms: searchSizes(SEARCH_BUDGET_MIB).slipTerms,
             }),
     },
-    options,
+    {
+      ...options,
+      budgetBytes: options.budgetBytes ?? workerMemoryBudgetBytes(totalmem()),
+    },
   );
 }

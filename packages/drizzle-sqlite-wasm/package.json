@@ -28,6 +28,7 @@
     "@zotlit/db-testing": "workspace:*",
     "oxlint": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:"
   },
   "zotlit": {

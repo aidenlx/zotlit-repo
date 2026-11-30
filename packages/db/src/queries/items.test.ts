@@ -9,7 +9,12 @@ import {
   createFixtureSchema,
 } from "@zotlit/db-testing";
 
-import { getItemsByID, getItemsByKey, getItemsByLibrary } from "./items.ts";
+import {
+  getItemsByID,
+  getItemsByKey,
+  getItemsByLibrary,
+  itemHydrationSizes,
+} from "./items.ts";
 
 import { relations } from "#drizzle/relations.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
@@ -26,6 +31,21 @@ beforeEach(() => {
 
 afterEach(() => {
   sqlite.close();
+});
+
+it("charges only fields of the requested eligible items before hydration", () => {
+  const size = (keys: string[]) =>
+    itemHydrationSizes(db, USER_LIBRARY_ID, keys).reduce(
+      (n, r) => n + Number(r.bytes),
+      0,
+    );
+  const one = size(["USER1"]);
+  expect(one).toBeGreaterThan(4096);
+  expect(size(["DELETED", "ATTACH", "NOTE", "ANNOT"])).toBe(0);
+  sqlite
+    .prepare("update itemDataValues set value=? where valueID=107")
+    .run("名".repeat(50_000));
+  expect(size(["USER1", "DELETED", "NOTE"])).toBe(one);
 });
 
 describe("isChildItemFields", () => {

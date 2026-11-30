@@ -8,6 +8,7 @@ import type { ResolveAttachmentFile } from "@zotlit/item-query";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { scheduleWorkerTask } from "@zotlit/plugin-kernel/worker/scheduling.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
+import { cancelledItemQuery } from "@zotlit/zotero-reads/contract/item-query.ts";
 import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { QueryJobRunner } from "@zotlit/zotero-reads/worker/handlers.ts";
@@ -31,6 +32,7 @@ import type {
 
 export interface QueryJobEnv {
   readonly yieldToForeground?: boolean;
+  readonly budgetBytes?: number;
   client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
   identity: Effect.Effect<QueryIdentity, DbUnavailable>;
@@ -42,7 +44,11 @@ export function runQueryJob(
   job: QueryTypedJob,
   env: Pick<
     QueryJobEnv,
-    "client" | "attachmentFiles" | "yieldToForeground" | "libraryRevision"
+    | "client"
+    | "attachmentFiles"
+    | "yieldToForeground"
+    | "libraryRevision"
+    | "budgetBytes"
   >,
 ): Effect.Effect<QueryAnswer> {
   return (
@@ -94,6 +100,7 @@ export function answerParts(
             onItemQueryDatabase(env),
           ),
         measured,
+        env.budgetBytes,
       );
     }),
   );
@@ -104,10 +111,18 @@ const onItemQueryDatabase =
     client,
     yieldToForeground,
     libraryRevision,
-  }: Pick<QueryJobEnv, "client" | "yieldToForeground" | "libraryRevision">) =>
+    budgetBytes,
+  }: Pick<
+    QueryJobEnv,
+    "client" | "yieldToForeground" | "libraryRevision" | "budgetBytes"
+  >) =>
   <A, E>(run: Effect.Effect<A, E, ItemQueryDatabase>): Effect.Effect<A, E> =>
     run.pipe(
-      Effect.provideService(ItemQueryDatabase, { client, libraryRevision }),
+      Effect.provideService(ItemQueryDatabase, {
+        client,
+        libraryRevision,
+        budgetBytes,
+      }),
       Effect.provideService(
         Scheduler.Scheduler,
         new ItemQueryScheduler(
@@ -116,11 +131,10 @@ const onItemQueryDatabase =
       ),
     );
 
-const CHUNK_BYTES = 256 * 1024;
-
 export function answerStream<E, R>(
   produce: (sink: AnswerSink) => Effect.Effect<void, E, R>,
   measured?: () => WorkerMeasurement,
+  budgetBytes?: number,
 ): Stream.Stream<QueryAnswerPart, E, R> {
   return Stream.callback<QueryAnswerPart, E, R>(
     (queue) =>
@@ -128,31 +142,44 @@ export function answerStream<E, R>(
         const offer = (part: QueryAnswerPart) =>
           Effect.asVoid(Queue.offer(queue, part));
         let pending = "";
-        const flush = Effect.suspend(() => {
-          if (pending === "") return Effect.void;
-          const bytes = encoder.encode(pending);
+        const chunkBytes =
+          budgetBytes === undefined
+            ? 256 * 1024
+            : Math.max(4, Math.floor(budgetBytes / 128));
+        const flush = Effect.gen(function* () {
+          for (let at = 0; at < pending.length;) {
+            const bytes = new Uint8Array(
+              Math.min(chunkBytes, (pending.length - at) * 3),
+            );
+            const encoded = encoder.encodeInto(pending.slice(at), bytes);
+            at += encoded.read;
+            yield* offer({
+              _tag: "Chunk",
+              bytes: bytes.subarray(0, encoded.written),
+            });
+          }
           pending = "";
-          if (bytes.byteLength <= CHUNK_BYTES)
-            return offer({ _tag: "Chunk", bytes });
-          const starts: number[] = [];
-          for (let at = 0; at < bytes.byteLength; at += CHUNK_BYTES)
-            starts.push(at);
-          return Effect.forEach(
-            starts,
-            (at) =>
-              offer({
-                _tag: "Chunk",
-                bytes: bytes.slice(at, at + CHUNK_BYTES),
-              }),
-            { discard: true },
-          );
         });
         yield* produce({
           head: (summary) => offer({ _tag: "Head", summary }),
           emit: (piece) =>
-            Effect.suspend(() => {
-              pending += piece;
-              return pending.length >= CHUNK_BYTES ? flush : Effect.void;
+            Effect.gen(function* () {
+              for (let at = 0; at < piece.length;) {
+                let end = Math.min(
+                  piece.length,
+                  at + Math.max(1, chunkBytes - pending.length),
+                );
+                const tail = piece.charCodeAt(end - 1);
+                if (end < piece.length && tail >= 0xd800 && tail <= 0xdbff)
+                  end++;
+                pending += piece.slice(at, end);
+                at = end;
+                if (
+                  pending.length >= chunkBytes &&
+                  !(end === piece.length && tail >= 0xd800 && tail <= 0xdbff)
+                )
+                  yield* flush;
+              }
             }),
         });
         yield* flush;
@@ -172,22 +199,24 @@ export const makeQueryJobRunner = ({
   meter,
   yieldToForeground,
 }: QueryJobRoot): QueryJobRunner => ({
-  run: (job, { client, libraryRevision }) =>
+  run: (job, { client, libraryRevision, budgetBytes }) =>
     Effect.gen(function* () {
       return yield* runQueryJob(job, {
         yieldToForeground,
+        budgetBytes,
         client,
         libraryRevision,
         attachmentFiles: yield* makeAttachmentFileResolver(job.attachmentPaths),
       });
     }),
-  answer: (job, { client, identity, libraryRevision }) =>
+  answer: (job, { client, identity, libraryRevision, budgetBytes }) =>
     Stream.unwrap(
       Effect.map(
         makeAttachmentFileResolver(job.attachmentPaths),
         (attachmentFiles) =>
           answerParts(job, {
             yieldToForeground,
+            budgetBytes,
             client,
             libraryRevision,
             attachmentFiles,
@@ -199,10 +228,7 @@ export const makeQueryJobRunner = ({
           }),
       ),
     ),
-  cancelled: (job) => ({
-    command: job.command,
-    cancelled: true,
-  }),
+  cancelled: cancelledItemQuery,
 });
 
 const encoder = new TextEncoder();

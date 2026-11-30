@@ -9,6 +9,7 @@ import type { Connection } from "./connection.ts";
 import type { HandlersOptions } from "./handlers.ts";
 import { handlersLayer } from "./handlers.ts";
 
+import { admitReads } from "#contract/admit-reads.ts";
 import { ZoteroReads } from "#contract/rpc.ts";
 
 export const makeInProcessClient = Effect.fnUntraced(function* (
@@ -26,5 +27,8 @@ export const makeInProcessClient = Effect.fnUntraced(function* (
   );
   return yield* RpcClient.make(ZoteroReads).pipe(
     Effect.provideService(RpcClient.Protocol, protocols.client),
+    Effect.map((client) =>
+      options.budgetBytes === undefined ? client : admitReads(client),
+    ),
   );
 });

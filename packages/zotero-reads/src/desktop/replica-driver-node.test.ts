@@ -69,8 +69,11 @@ function committedReplica(folder: string): void {
   handle.close();
 }
 
-function openInTest(folder: string): ReplicaHandle {
-  const handle = nodeReplicaDriver(folder).open(FILE);
+function openInTest(
+  folder: string,
+  options?: { budgetBytes: number },
+): ReplicaHandle {
+  const handle = nodeReplicaDriver(folder, options).open(FILE);
   onTestFinished(() => handle.close());
   return handle;
 }
@@ -90,6 +93,23 @@ function applyingWorker(folder: string): Promise<Worker> {
 }
 
 describe("the node:sqlite replica driver", () => {
+  it.each([32, 64, 128])(
+    "sets the main and temporary cache targets for %i MiB",
+    (mib) => {
+      using conn = connection(
+        nodeReplicaDriver(nextFolder(), { budgetBytes: mib * 1024 ** 2 }).open(
+          FILE,
+        ),
+      );
+      expect(conn.db.get("pragma temp_store")).toEqual({ temp_store: 1 });
+      expect(conn.db.get("pragma main.cache_size")).toEqual({
+        cache_size: -mib * 128,
+      });
+      expect(conn.db.get("pragma temp.cache_size")).toEqual({
+        cache_size: -mib * 8,
+      });
+    },
+  );
   it("holds the file for one connection from its open, before any write", () => {
     const folder = nextFolder();
     committedReplica(folder);
@@ -120,7 +140,7 @@ describe("the node:sqlite replica driver", () => {
   it("copies the applied pages into the database at the checkpoint after publication", () => {
     const folder = nextFolder();
     committedReplica(folder);
-    const handle = openInTest(folder);
+    const handle = openInTest(folder, { budgetBytes: 32 * 1024 ** 2 });
     const cacheBytes =
       -handle.db.get<{ cache_size: number }>("pragma cache_size")!.cache_size *
       1024;

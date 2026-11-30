@@ -45,6 +45,7 @@ const captureLog = (logs: CapturedLog[]): Logger.Logger<unknown, void> =>
   });
 
 export interface RunOptions {
+  budgetBytes?: number;
   client?: ZoteroDatabase;
   now?: string;
   timeZone?: string;
@@ -87,6 +88,7 @@ export async function runEffect<A, E>(
     Context.add(QueryTimeZone, options.timeZone ?? "UTC"),
     Context.add(ItemQueryTuning, { ...PRODUCTION_TUNING, ...options.tuning }),
     Context.add(ItemQueryDatabase, {
+      budgetBytes: options.budgetBytes,
       get client(): ZoteroDatabase {
         if (options.client) return options.client;
         throw new Error("the test passed no database client to runEffect.");

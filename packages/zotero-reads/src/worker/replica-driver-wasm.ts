@@ -1,26 +1,28 @@
 import { openWasmClient } from "@zotlit/db/client/wasm";
-import { searchSizes } from "@zotlit/db/search";
 import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 
 import type { ReplicaDriver, ReplicaHandle } from "./replica-driver.ts";
-import { SEARCH_BUDGET_MIB } from "./replica-driver.ts";
+import { replicaMemoryPragmas, replicaSearchSizes } from "./replica-driver.ts";
 
 const PRAGMAS = [
   "pragma locking_mode = exclusive",
   "pragma journal_mode = truncate",
   "pragma synchronous = normal",
   "pragma foreign_keys = off",
-  "pragma temp_store = memory",
-  `pragma cache_size = -${searchSizes(SEARCH_BUDGET_MIB).cacheKiB}`,
 ].join("; ");
 
 export function wasmReplicaDriver(
   engine: SqliteWasm,
-  tokenizerVersion: number | null = null,
+  {
+    budgetBytes = workerMemoryBudgetBytes(),
+    tokenizerVersion = null,
+  }: { budgetBytes?: number; tokenizerVersion?: number | null } = {},
 ): ReplicaDriver {
+  const pragmas = `${PRAGMAS}; ${replicaMemoryPragmas(budgetBytes, tokenizerVersion !== null)}`;
   return {
     ...(tokenizerVersion !== null && {
-      fullText: { tokenizerVersion, sizes: searchSizes(SEARCH_BUDGET_MIB) },
+      fullText: { tokenizerVersion, sizes: replicaSearchSizes(budgetBytes) },
     }),
     open: (file): ReplicaHandle => {
       let statements = 0;
@@ -35,7 +37,7 @@ export function wasmReplicaDriver(
         },
       });
       try {
-        database.exec(PRAGMAS);
+        database.exec(pragmas);
       } catch (cause) {
         database.close();
         throw cause;

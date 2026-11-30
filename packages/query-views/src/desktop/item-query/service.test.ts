@@ -50,6 +50,7 @@ import {
 } from "@zotlit/zotero-reads/client/service.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
+import { ReadTooLarge } from "@zotlit/zotero-reads/contract/rpc.ts";
 import {
   Connection,
   layerRcRef,
@@ -1827,3 +1828,85 @@ it.effect("tells a Query View of a Use recorded after it subscribes", () =>
     }).pipe(Effect.provide(layer));
   }),
 );
+
+for (const [reason, code, hint] of [
+  ["queue", "online-read-busy", "retry"],
+  ["record", "online-record-too-large", "Exclude this record"],
+  ["request", "online-result-too-large", "Narrow the query"],
+] as const) {
+  it.effect(
+    `reports an online ${reason} refusal in both the Query View and CLI`,
+    () =>
+      Effect.gen(function* () {
+        const service = yield* QueryService;
+        const view = yield* service.run({ from: "items" });
+        const cli = yield* json(service.query({ from: "items" }));
+        expect(view).toMatchObject({ kind: "failed", diagnostic: { code } });
+        expect(cli.diagnostic).toMatchObject({
+          code,
+          hint: expect.stringContaining(hint),
+        });
+        expect(cli.diagnostic.hint).not.toContain("output=");
+      }).pipe(
+        Effect.provide(
+          layerTestQueryService({
+            reads: readsAnswering({
+              ItemQuery: () => Effect.fail(new ReadTooLarge({ reason })),
+              QueryAnswer: () => Stream.fail(new ReadTooLarge({ reason })),
+            }),
+            source: {
+              sourceId: "online",
+              databasePath: "",
+              dataDir: "",
+              baseAttachmentPath: null,
+            },
+          }),
+        ),
+      ),
+  );
+}
+
+for (const [titleLength, code, hint] of [
+  [1_050_000, "online-record-too-large", "Exclude this record"],
+  [10_000, "online-result-too-large", "Narrow the query"],
+] as const) {
+  it.effect(
+    `delivers the Worker's ${code} refusal through the Item Query RPC`,
+    () =>
+      Effect.gen(function* () {
+        const scenario = yield* scenarioOf({ storage: "temp-directory" });
+        seedBulkLibrary(
+          scenario.sqlite,
+          code === "online-record-too-large" ? 1 : 300,
+        );
+        scenario.sqlite
+          .prepare(
+            "update itemDataValues set value = value || ? where value like 'Bulk item %'",
+          )
+          .run("a".repeat(titleLength));
+        for (const mib of [32, 64, 128]) {
+          const budgetBytes = mib * 1024 ** 2;
+          const { service } = yield* harness(
+            scenario,
+            sharedClientOpener(scenario.db),
+            {
+              ...queryJobRunner,
+              run: (job, read) =>
+                queryJobRunner.run(job, { ...read, budgetBytes }),
+            },
+          );
+          const result = yield* service.run({
+            from: "items",
+            libraries: bulkLibraries,
+            fields: ["title"],
+            sort: [{ field: "title", direction: "asc" }],
+            limit: null,
+          });
+          expect(result).toMatchObject({
+            kind: "failed",
+            diagnostic: { code, hint: expect.stringContaining(hint) },
+          });
+        }
+      }).pipe(Effect.scoped),
+  );
+}

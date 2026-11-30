@@ -7,6 +7,8 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
+
 export const libraryTagNames = (
   reads: Pick<ZoteroReads["Service"], "current" | "snapshot">,
   annotationKey: string,
@@ -26,6 +28,7 @@ export const libraryTagNames = (
       }),
     );
   }).pipe(
+    Effect.provideService(ReadRefusalNotice, true),
     recover(
       (cause) =>
         Effect.logWarning("Failed to read a library's tag names").pipe(

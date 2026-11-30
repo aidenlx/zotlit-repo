@@ -44,6 +44,7 @@ import type {
 import { IDLE, sameSearchState, searchStateOf } from "./search-state.ts";
 
 import { LibraryScope, scopeChanges } from "#obsidian/library-scope/service.ts";
+import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
 import { packNotice } from "#obsidian/managed-binary/pack-notice.ts";
 import { UseLedger } from "#obsidian/use-ledger/service.ts";
 
@@ -203,6 +204,11 @@ export const layerItemLookup = Layer.effect(
         }));
       }).pipe(
         Effect.catchTags({
+          ReadTooLarge: (error) =>
+            Effect.logDebug("Online library search refused").pipe(
+              Effect.annotateLogs({ reason: error.reason }),
+              Effect.as([]),
+            ),
           SearchIndexBuilding: () => Effect.as(readIndex, []),
           SearchComponentMissing: () => Effect.as(readIndex, []),
           SearchIndexIncomplete: ({ message }) =>
@@ -231,7 +237,10 @@ export const layerItemLookup = Layer.effect(
         const limit = opts?.limit ?? DEFAULT_LIMIT;
         const libraries = opts?.libraries ?? current?.available ?? [];
         if (limit <= 0 || libraries.length === 0) return undefined;
-        return searchItems(libraries, query, { limit, cited: opts?.cited });
+        return searchItems(libraries, query, {
+          limit,
+          cited: opts?.cited,
+        }).pipe(Effect.provideService(ReadRefusalNotice, true));
       });
 
     const prewarm = (resolved: ResolvedLibraryScope | null) => {

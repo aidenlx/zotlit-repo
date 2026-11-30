@@ -154,7 +154,14 @@ export function mobileWebApiSource(
   } = {},
 ) {
   return layerWebApiSource({
-    driver: Effect.map(engine, (loaded) => wasmReplicaDriver(loaded, 1)),
+    driver: Effect.map(engine, (loaded) =>
+      wasmReplicaDriver(loaded, {
+        tokenizerVersion: 1,
+        ...(options.budgetBytes !== undefined && {
+          budgetBytes: options.budgetBytes,
+        }),
+      }),
+    ),
     fetch: seeded.fetch,
     initial: webApiConfig(seeded.key, { consentedUserID: keyOwner(seeded) }),
     ...options,
@@ -173,7 +180,7 @@ export function nodeWebApiSource(
   },
 ) {
   return layerWebApiSource({
-    driver: Effect.sync(() => nodeReplicaDriver(directory, searchTokenizer)),
+    driver: Effect.sync(() => nodeReplicaDriver(directory, { searchTokenizer })),
     fetch: seeded.fetch,
     initial: webApiConfig(seeded.key, { consentedUserID: keyOwner(seeded) }),
     ...options,

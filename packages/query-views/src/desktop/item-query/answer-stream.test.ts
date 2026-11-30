@@ -112,3 +112,62 @@ describe("the answer stream over the Worker channel", () => {
     30_000,
   );
 });
+
+it.effect(
+  "preserves multibyte local text across chunk and emit boundaries",
+  () =>
+    Effect.gen(function* () {
+      const prefix = "a".repeat(CHUNK - 1);
+      const text = `${prefix}😀研究é`;
+      const parts = yield* Stream.runCollect(
+        answerStream((sink) =>
+          Effect.gen(function* () {
+            yield* sink.head({ ok: true, identity: IDENTITY });
+            yield* sink.emit(`${prefix}\ud83d`);
+            yield* sink.emit("\ude00研究é");
+          }),
+        ),
+      );
+      const chunks = Array.from(parts).flatMap((part) =>
+        part._tag === "Chunk" ? [part.bytes] : [],
+      );
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(chunks.every((bytes) => bytes.byteLength <= CHUNK)).toBe(true);
+      expect(
+        chunks
+          .map((bytes) =>
+            new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+          )
+          .join(""),
+      ).toBe(text);
+    }),
+);
+
+it.effect.each([32, 64, 128])("pages the same online export at %i MiB", (mib) =>
+  Effect.gen(function* () {
+    const bytes = mib * 1024 ** 2;
+    const text = `${"a".repeat(1024 ** 2)}研究😀`;
+    const parts = yield* Stream.runCollect(
+      answerStream(
+        (sink) =>
+          Effect.gen(function* () {
+            yield* sink.head({ ok: true, identity: IDENTITY });
+            yield* sink.emit(text);
+          }),
+        undefined,
+        bytes,
+      ),
+    );
+    const chunks = Array.from(parts).flatMap((part) =>
+      part._tag === "Chunk" ? [part.bytes] : [],
+    );
+    expect(Math.max(...chunks.map((chunk) => chunk.byteLength))).toBe(
+      bytes / 128,
+    );
+    expect(
+      chunks
+        .map((chunk) => new TextDecoder("utf-8", { fatal: true }).decode(chunk))
+        .join(""),
+    ).toBe(text);
+  }),
+);

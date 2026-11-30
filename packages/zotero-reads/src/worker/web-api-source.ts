@@ -26,6 +26,7 @@ import {
 import type { ZoteroDatabase } from "@zotlit/db";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 import {
   applyDownloadSteps,
   describeStorageFailure,
@@ -93,6 +94,7 @@ export class WebLibrarySync extends Context.Service<
 >()("zotlit/zotero-reads/WebLibrarySync") {}
 
 export interface WebApiSourceOptions {
+  readonly budgetBytes?: number;
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
   readonly fetch: WebApiFetch;
   readonly initial: WebApiReadsConfig;
@@ -197,7 +199,15 @@ export function layerWebApiSource(
       const lifetime = yield* Scope.Scope;
       const lifecycle = yield* Semaphore.make(1);
       let config = options.initial;
-      const slicing = { ...APPLY_SLICING, ...options.slicing };
+      const budgetBytes = options.budgetBytes ?? workerMemoryBudgetBytes();
+      const slicing = {
+        ...APPLY_SLICING,
+        pageSize: Math.max(
+          1,
+          Math.floor((APPLY_SLICING.pageSize * budgetBytes) / (32 * 1024 ** 2)),
+        ),
+        ...options.slicing,
+      };
       let machine: SourceState = INITIAL;
       let running: RunningSync | null = null;
       let lastSyncId = 0;
@@ -312,6 +322,7 @@ export function layerWebApiSource(
               applyDownloadSteps(db, {
                 now,
                 pageSize: slicing.pageSize,
+                budgetBytes,
                 locale,
                 replacesLocale,
               }),
@@ -467,6 +478,7 @@ export function layerWebApiSource(
         };
         const download = yield* Effect.exit(
           downloadReplica(store.stage, {
+            budgetBytes,
             apiKey: settings.apiKey,
             fetch: options.fetch,
             baseUrl: settings.baseUrl,

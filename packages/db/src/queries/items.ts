@@ -1,6 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
 import type { ItemBaseFieldName, ItemBaseFields } from "#lib/zt-venue.ts";
+import { sql } from "drizzle-orm";
 
 import type { ItemFields } from "@zotlit/zotero-types";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -12,6 +13,7 @@ import { CHILD_ITEM_TYPES, defineQuery, defineKeyedQuery } from "./_shared.ts";
 import type { GroupIDMemo } from "./libraries.ts";
 import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
 
+import { items } from "#drizzle/schema.ts";
 import {
   EMPTY_ITEM_BASE_FIELDS,
   ITEM_BASE_FIELDS,
@@ -247,6 +249,38 @@ export function getItemTypeByKey(
     itemTypeByKeyQuery.prepared(db).all({ libraryID, key })[0]?.itemType
       .typeName ?? null
   );
+}
+
+const hydrationSize = defineQuery<{ libraryID: number; keys: string }>()(
+  (db, { placeholder }) =>
+    db
+      .select({
+        key: items.key,
+        bytes: sql<number>`4096 +
+      (select coalesce(sum(512 + 16 * (length(cast(v.value as blob)) + length(cast(f.fieldName as blob)))), 0)
+       from itemData d join itemDataValues v on v.valueID=d.valueID
+       join fieldsCombined f on f.fieldID=d.fieldID where d.itemID="items"."itemID") +
+      (select coalesce(sum(512 + 16 * (coalesce(length(cast(c.firstName as blob)),0) + coalesce(length(cast(c.lastName as blob)),0))), 0)
+       from itemCreators ic join creators c on c.creatorID=ic.creatorID where ic.itemID="items"."itemID")
+    `,
+      })
+      .from(items)
+      .where(
+        sql`${items.libraryID}=${placeholder("libraryID")} and ${items.key} in (select value from json_each(${placeholder("keys")}))
+          and not exists (select 1 from deletedItems d where d.itemID="items"."itemID")
+          and exists (select 1 from itemTypesCombined t where t.itemTypeID=${items.itemTypeID}
+            and t.typeName not in (select value from json_each(${JSON.stringify(CHILD_ITEM_TYPES)})))`,
+      ),
+);
+
+export function itemHydrationSizes(
+  db: ZoteroDatabase,
+  libraryID: number,
+  keys: readonly string[],
+) {
+  return hydrationSize
+    .prepared(db)
+    .all({ libraryID, keys: JSON.stringify(keys) });
 }
 
 export function getItemsByKey(

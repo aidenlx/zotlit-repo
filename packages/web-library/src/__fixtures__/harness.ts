@@ -31,6 +31,7 @@ export interface SyncHarness extends ScenarioApi {
 }
 
 export interface SyncHarnessOptions {
+  readonly budgetBytes?: number;
   readonly access?: WebApiKey["access"];
   readonly openReplica?: () => ReplicaClient;
 }
@@ -48,6 +49,7 @@ export function expectStagingInvariants(
 
 export function syncHarness({
   access,
+  budgetBytes,
   openReplica = openNodeReplica,
 }: SyncHarnessOptions = {}) {
   return Effect.acquireRelease(
@@ -67,7 +69,7 @@ export function syncHarness({
           fetch: WebApiFetch = (url, init) => globalThis.fetch(url, init),
         ) =>
           downloadReplica(stageOn(replica.db), {
-            apiKey: Redacted.make(key),
+            budgetBytes,            apiKey: Redacted.make(key),
             fetch,
             baseUrl: server.url,
             onProgress: (event) => {
@@ -98,7 +100,7 @@ export function syncHarness({
           let applied = false;
           try {
             const result = applyDownload(replica.db, {
-              now: Temporal.Now.instant(),
+              budgetBytes,              now: Temporal.Now.instant(),
               ...options,
             });
             applied = true;

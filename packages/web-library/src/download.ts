@@ -16,14 +16,18 @@ import {
   stageAccount,
   stageLibraryRemoval,
   stageObjects,
-  stagedObjectVersions,
+  appendVersionPage,
+  clearVersionManifest,
+  finishVersionComparison,
+  resetVersionManifest,
+  versionManifest,
   stageSettings,
   storedGroupLastReadSettings,
   storedGroupVersions,
-  storedObjectVersions,
 } from "@zotlit/db/replica";
 import type { ListedLibrary, RemoteLibrary } from "@zotlit/db/replica";
 import { withLogCategory } from "@zotlit/shared/logging";
+import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 import type {
   WebApiCollection,
   WebApiGroup,
@@ -80,6 +84,7 @@ export type LibraryCount =
     };
 
 export interface DownloadOptions extends WebApiClientOptions {
+  readonly budgetBytes?: number;
   readonly onProgress?: (progress: SyncProgress) => void;
   readonly onLibraryCount?: (count: LibraryCount) => void;
   readonly onLibraries?: (libraries: readonly RemoteLibrary[]) => void;
@@ -230,6 +235,7 @@ function atAnchor(
 }
 
 interface LibraryRun {
+  readonly budgetBytes: number;
   readonly stage: ReplicaStage;
   readonly client: WebApiClient;
   readonly library: RemoteLibrary;
@@ -246,20 +252,42 @@ const fetchVersions = Effect.fnUntraced(function* (
   { since, anchor }: { since: number; anchor: number },
 ) {
   const path = `${libraryPath(run.library)}/${objectType === "item" ? "items" : "collections"}`;
-  const answer = yield* run.client.get({
-    path,
-    query: {
-      format: "versions",
-      since,
-      ...(objectType === "item" ? { includeTrashed: 1 } : {}),
+  const write = (op: (db: ZoteroDatabase) => void) => {
+    try {
+      run.stage(op);
+    } catch (cause) {
+      throw new ReplicaStorageError(
+        describeStorageFailure(
+          "The replica could not store the version map",
+          cause,
+        ),
+      );
+    }
+  };
+  const answer = yield* run.client.getVersions(
+    {
+      path,
+      query: {
+        format: "versions",
+        since,
+        ...(objectType === "item" ? { includeTrashed: 1 } : {}),
+      },
     },
-  });
+    {
+      pageBytes: run.budgetBytes / 256,
+      begin: () =>
+        write((db) => resetVersionManifest(db, run.library, objectType)),
+      append: (page) =>
+        write((db) => appendVersionPage(db, run.library, { objectType, page })),
+    },
+  );
   yield* atAnchor(answer, path, anchor);
-  return yield* decoded(VersionMap, {
-    body: answer.body,
-    path,
-    what: "a version map",
-  });
+  return yield* storage(run.stage, (db) =>
+    versionManifest(db, run.library, {
+      objectType,
+      rebuild: run.mode === "rebuild",
+    }).counts(),
+  );
 });
 
 const fetchBatch = Effect.fnUntraced(function* (
@@ -310,48 +338,52 @@ const downloadObjects = Effect.fnUntraced(function* (
   {
     versions,
     anchor,
-  }: { versions: Readonly<Record<string, number>>; anchor: number },
+  }: { versions: { total: number; wanted: number }; anchor: number },
 ) {
-  const known = yield* storage(run.stage, (db) =>
-    (run.mode === "rebuild" ? stagedObjectVersions : storedObjectVersions)(
-      db,
-      run.library,
-      objectType,
-    ),
-  );
-  const wanted = Object.entries(versions)
-    .filter(([key, version]) => known.get(key) !== version)
-    .map(([key]) => key);
-  const total = Object.keys(versions).length;
-  let done = total - wanted.length;
+  const { total, wanted } = versions;
+  let done = total - wanted;
   const phase = objectType === "item" ? "items" : "collections";
   const report = () =>
     run.onProgress?.({ library: run.library, phase, done, total });
   report();
-  const batches: string[][] = [];
-  for (let start = 0; start < wanted.length; start += OBJECTS_PER_REQUEST) {
-    batches.push(wanted.slice(start, start + OBJECTS_PER_REQUEST));
-  }
-  yield* Effect.forEach(
-    batches,
-    (keys) =>
-      Effect.gen(function* () {
-        const objects = yield* fetchBatch(run, objectType, { keys, anchor });
-        yield* storage(run.stage, (db) =>
-          stageObjects(
-            db,
-            run.library,
-            objectType === "item"
-              ? { items: objects as WebApiItem[] }
-              : { collections: objects as WebApiCollection[] },
-          ),
-        );
-        done += keys.length;
-        report();
-      }),
-    { concurrency: MAX_CONCURRENT_REQUESTS, discard: true },
+  const width = Math.min(
+    OBJECTS_PER_REQUEST,
+    Math.max(1, Math.floor(run.budgetBytes / (512 * 1024))),
   );
-  return wanted.length;
+  let after: string | null = null;
+  while (done < total) {
+    const keys: string[] = yield* storage(run.stage, (db) =>
+      versionManifest(db, run.library, {
+        objectType,
+        rebuild: run.mode === "rebuild",
+      }).keysAfter(after, width * MAX_CONCURRENT_REQUESTS),
+    );
+    if (!keys.length) break;
+    after = keys.at(-1)!;
+    const batches: string[][] = [];
+    for (let i = 0; i < keys.length; i += width)
+      batches.push(keys.slice(i, i + width));
+    yield* Effect.forEach(
+      batches,
+      (keys) =>
+        Effect.gen(function* () {
+          const objects = yield* fetchBatch(run, objectType, { keys, anchor });
+          yield* storage(run.stage, (db) =>
+            stageObjects(
+              db,
+              run.library,
+              objectType === "item"
+                ? { items: objects as WebApiItem[] }
+                : { collections: objects as WebApiCollection[] },
+            ),
+          );
+          done += keys.length;
+          report();
+        }),
+      { concurrency: MAX_CONCURRENT_REQUESTS, discard: true },
+    );
+  }
+  return wanted;
 });
 
 const fetchDeleted = Effect.fnUntraced(function* (
@@ -407,18 +439,19 @@ const reconcile = Effect.fnUntraced(function* (
       }),
     );
   }
-  return (yield* compareInFull(run, anchor)).deleted;
+  yield* compareInFull(run, anchor);
+  return null;
 });
 
 function countLibrary(
   run: LibraryRun,
-  collections: Readonly<Record<string, number>>,
-  items: Readonly<Record<string, number>>,
+  collections: { total: number },
+  items: { total: number },
 ): void {
   run.onLibraryCount?.({
     library: run.library,
     count: "known",
-    total: Object.keys(collections).length + Object.keys(items).length,
+    total: collections.total + items.total,
   });
 }
 
@@ -427,7 +460,6 @@ const compareInFull = Effect.fnUntraced(function* (
   anchor: number,
 ) {
   const window = { since: 0, anchor };
-  const deleted = { collections: [] as string[], items: [] as string[] };
   let fetched = 0;
   run.onLibraryCount?.({ library: run.library, count: "pending" });
   const maps = {
@@ -438,13 +470,8 @@ const compareInFull = Effect.fnUntraced(function* (
   for (const objectType of ["collection", "item"] as const) {
     const versions = maps[objectType];
     fetched += yield* downloadObjects(run, objectType, { versions, anchor });
-    const local = yield* storage(run.stage, (db) =>
-      storedObjectVersions(db, run.library, objectType),
-    );
-    const gone = [...local.keys()].filter((key) => !(key in versions));
-    (objectType === "item" ? deleted.items : deleted.collections).push(...gone);
   }
-  return { deleted, fetched };
+  return fetched;
 });
 
 const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
@@ -517,8 +544,11 @@ const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
       : stageAllSettings(run, changed);
   }
   if (run.mode !== "incremental") {
-    const { deleted, fetched } = yield* compareInFull(run, anchor);
-    yield* storage(stage, (db) => completeLibraryPass(db, library, deleted));
+    const fetched = yield* compareInFull(run, anchor);
+    yield* storage(stage, (db) => {
+      finishVersionComparison(db, library);
+      clearVersionManifest(db, library);
+    });
     return { outcome: "staged", version: anchor, fetched } as const;
   }
   const window = { since, anchor };
@@ -542,7 +572,7 @@ const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
     ),
   );
   yield* storage(stage, (db) => {
-    if (library.type === "user" && "settings" in deleted) {
+    if (deleted && library.type === "user" && "settings" in deleted) {
       stageSettings(
         db,
         library,
@@ -553,7 +583,9 @@ const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
         ),
       );
     }
-    completeLibraryPass(db, library, deleted);
+    if (deleted) completeLibraryPass(db, library, deleted);
+    else finishVersionComparison(db, library);
+    clearVersionManifest(db, library);
   });
   return {
     outcome: "staged",
@@ -568,6 +600,11 @@ const syncLibrary = Effect.fnUntraced(function* (
   const label = libraryLabel(run.library);
   for (let attempt = 1; ; attempt++) {
     const result = yield* runPass(run).pipe(
+      Effect.onError(() =>
+        storage(run.stage, (db) =>
+          clearVersionManifest(db, run.library, { ifPresent: true }),
+        ).pipe(Effect.ignore),
+      ),
       Effect.map((value): LibraryDownload => ({
         ...value,
         library: run.library,
@@ -722,6 +759,7 @@ export const downloadReplica = Effect.fnUntraced(
       onLibraryCount,
       verified,
       rebuild = false,
+      budgetBytes = workerMemoryBudgetBytes(),
       ...clientOptions
     }: DownloadOptions,
   ): Effect.fn.Return<DownloadReport, WebLibrarySyncError> {
@@ -814,6 +852,7 @@ export const downloadReplica = Effect.fnUntraced(
           onProgress,
           onLibraryCount,
           mode,
+          budgetBytes,
           notesAccess,
         }),
       );

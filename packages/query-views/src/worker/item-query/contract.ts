@@ -46,6 +46,12 @@ export function queryCancelledText(id: string): string {
 }
 
 export const DIAGNOSTIC_HINTS = {
+  "online-read-busy":
+    "Wait for the current online library read to finish, then retry.",
+  "online-record-too-large":
+    "Exclude this record from the online library request.",
+  "online-result-too-large":
+    "Narrow the query with a filter or a limit, or request fewer fields.",
   "result-too-large":
     "Run the query with output=<absolute-path> to write the complete response to a new JSON file, or reduce the fields or limit.",
   "export-unavailable":

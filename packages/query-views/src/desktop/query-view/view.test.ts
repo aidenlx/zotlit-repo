@@ -46,8 +46,10 @@ import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { libraryAvailabilityRevisionAtom } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
+import { ReadRefusalNotice } from "@zotlit/plugin-services/obsidian/library-source/read-feedback.ts";
 import { zoteroRevisionAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
+import { ReadTooLarge } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { filterValuesAtom } from "./atoms.ts";
 import { formulaIssuesOf } from "./results.ts";
@@ -203,7 +205,11 @@ async function mount(
     values = {},
     notePaths = [],
     queryRead,
+    filterTagRead,
   }: {
+    filterTagRead?: (
+      libraryID: number,
+    ) => Effect.Effect<string[], ReadTooLarge>;
     queryRead?: QueryHostDeps["query"]["run"];
     notes?: Record<string, string>;
     frontmatter?: Record<string, Record<string, unknown>>;
@@ -340,6 +346,7 @@ async function mount(
             Promise.resolve({
               reads: {
                 TagNames: ({ libraryID }: { libraryID: number }) =>
+                  filterTagRead?.(libraryID) ??
                   Effect.succeed(
                     libraryID === 1 ? ["figure", "method"] : ["group"],
                   ),
@@ -1781,6 +1788,35 @@ it("shows the query's diagnostic at the wrong condition in the Filter popover", 
     "colourName is not a field of Annotations. Use colorName.",
   );
   expect(rows[1]!.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("requests feedback for a refused tag read when the researcher opens the filter", async () => {
+  const feedback: boolean[] = [];
+  const { view, el, settle } = await mount(
+    [result([row("ANNOTBBB")])],
+    () => {},
+    {
+      filterTagRead: () =>
+        Effect.gen(function* () {
+          feedback.push(yield* ReadRefusalNotice);
+          return yield* new ReadTooLarge({ reason: "queue" });
+        }),
+    },
+  );
+  await act(() => view.setText(FILE));
+  await settle();
+  expect(feedback).toEqual([]);
+  await openPopover(el, "filter");
+  await untilAtom(
+    view.registry,
+    filterValuesAtom,
+    (values) => values._tag === "Success",
+  );
+  expect(feedback).toEqual([true]);
+  expect(view.registry.get(filterValuesAtom)).toMatchObject({
+    _tag: "Success",
+    value: { tags: [] },
+  });
 });
 
 it("offers the Tags and Collections of the Libraries the view reads", async () => {

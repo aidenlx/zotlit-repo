@@ -20,7 +20,7 @@ export type SqliteWasmBinary = BufferSource | WebAssembly.Module;
 
 export type LoadSqliteWasmOptions = { wasm: SqliteWasmBinary } & (
   | { storage: "memory" }
-  | { storage: "opfs-sahpool"; directory?: string }
+  | { storage: "opfs-sahpool"; directory?: string; minimumCapacity?: number }
 );
 
 export type OpenSqliteWasmOptions<TRelations extends AnyRelations> =
@@ -61,6 +61,7 @@ interface Storage {
   readonly vfs: string | undefined;
   read(file: string, database: Database): Uint8Array;
   write(file: string, bytes: Uint8Array): void;
+  statementFailure(error: unknown): unknown;
   openFailure(open: {
     file: string;
     readOnly: boolean;
@@ -136,6 +137,7 @@ function memoryStorage(sqlite3: Sqlite3Static): Storage {
         throw storageError("memory", "failed", error);
       }
     },
+    statementFailure: (error) => toSqliteError(sqlite3, error),
     openFailure: ({ error }) => toSqliteError(sqlite3, error),
     remove(file) {
       const unlink = sqlite3.wasm.xWrap("sqlite3__wasm_vfs_unlink", "int", [
@@ -153,16 +155,30 @@ function memoryStorage(sqlite3: Sqlite3Static): Storage {
 
 async function sahPoolStorage(
   sqlite3: Sqlite3Static,
-  options: { directory?: string },
+  options: { directory?: string; minimumCapacity?: number },
 ): Promise<Storage> {
   let pool: SAHPoolUtil;
   try {
     pool = await sqlite3.installOpfsSAHPoolVfs({
       directory: options.directory,
+      ...(options.minimumCapacity !== undefined && {
+        initialCapacity: options.minimumCapacity,
+      }),
       preserveOnInitFailure: true,
     });
   } catch (error) {
     throw storageError("opfs-sahpool", "unavailable", error);
+  }
+  if (options.minimumCapacity !== undefined) {
+    await pool
+      .reserveMinimumCapacity(options.minimumCapacity)
+      .catch((cause: unknown) => {
+        sqlite3.config.warn("Continuing with the available OPFS slots", {
+          requested: options.minimumCapacity,
+          available: pool.getCapacity(),
+          cause,
+        });
+      });
   }
   const capacityError = (file: string, cause: unknown) =>
     storageError(
@@ -189,6 +205,15 @@ async function sahPoolStorage(
       } catch (error) {
         throw storageError("opfs-sahpool", "failed", error);
       }
+    },
+    statementFailure(error) {
+      if (
+        error instanceof sqlite3.SQLite3Error &&
+        (error.resultCode & 0xff) === sqlite3.capi.SQLITE_CANTOPEN &&
+        pool.getFileCount() >= pool.getCapacity()
+      )
+        return capacityError("a statement file", error);
+      return toSqliteError(sqlite3, error);
     },
     openFailure({ file, readOnly, error }) {
       if (
@@ -334,6 +359,10 @@ class Connection implements SqliteWasmConnection {
     this.#issued = new WeakSet();
   }
 
+  statementFailure(error: unknown): unknown {
+    return this.#storage.statementFailure(error);
+  }
+
   inTransaction(): boolean {
     return this.sqlite3.capi.sqlite3_get_autocommit(this.database()) === 0;
   }
@@ -378,7 +407,7 @@ class Connection implements SqliteWasmConnection {
     try {
       this.database().exec(sql);
     } catch (error) {
-      throw toSqliteError(this.sqlite3, error);
+      throw this.statementFailure(error);
     }
   }
 

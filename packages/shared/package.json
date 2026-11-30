@@ -9,6 +9,7 @@
     "./log-formatter": "./src/log-formatter.ts",
     "./logging": "./src/logging.ts",
     "./platform": "./src/platform.ts",
+    "./worker-memory": "./src/worker-memory.ts",
     "./sorted-runs": "./src/sorted-runs.ts",
     "./package.json": "./package.json"
   },

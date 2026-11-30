@@ -11,7 +11,6 @@ import type {
 } from "#contract/rpc.ts";
 import type { DbUnavailable } from "#contract/rpc.ts";
 import type { SourceIdentity } from "#contract/source-identity.ts";
-import { chunk } from "@std/collections/chunk";
 import {
   Cause,
   Effect,
@@ -33,6 +32,7 @@ import {
   fetchAttachmentSources,
   fetchItemFacets,
   fetchNoteSource,
+  hydrationReadBytes,
   getAccountUserID,
   getAnnotationsByKey,
   getAnnotationsByParent,
@@ -72,17 +72,29 @@ import type {
   TagMemo,
   ZoteroDatabase,
 } from "@zotlit/db";
+import {
+  onlineReadLimits,
+  payloadMemoryBytes,
+} from "@zotlit/shared/worker-memory";
 
 import { CITEKEY_WINDOW, makeCitationLookup } from "./citation-lookup.ts";
-import { Connection, read } from "./connection.ts";
+import { Connection, read, toDbUnavailable } from "./connection.ts";
 import { readIndexedItemIDs } from "./item-scan.ts";
 import { ItemSearch } from "./item-search.ts";
-import { itemsByIndexedKeys } from "./items-by-indexed-keys.ts";
+import {
+  hydrationPageCosts,
+  itemsByIndexedKeys,
+} from "./items-by-indexed-keys.ts";
 import { listCollectionChoices } from "./membership.ts";
 import type { SnapshotRevision } from "./snapshot/export.ts";
 import { exportItemSnapshot } from "./snapshot/export.ts";
 
-import { SnapshotExpired, SnapshotId, ZoteroReads } from "#contract/rpc.ts";
+import {
+  ReadTooLarge,
+  SnapshotExpired,
+  SnapshotId,
+  ZoteroReads,
+} from "#contract/rpc.ts";
 
 const COLLECTION_SCOPE_QUERIES = {
   "literature-items": getIndexedItemIDsByCollection,
@@ -90,6 +102,7 @@ const COLLECTION_SCOPE_QUERIES = {
 } as const;
 
 interface QueryRead {
+  readonly budgetBytes?: number;
   readonly client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
   readonly identity: Effect.Effect<SourceIdentity, DbUnavailable>;
@@ -114,6 +127,7 @@ export interface QueryJobRunner {
 export const DEFAULT_SLICE_SIZE = 500;
 
 export interface HandlersOptions {
+  readonly budgetBytes?: number;
   sliceSize?: number;
   citationWindowSize?: number;
   applyLogLevel?: (level: ReadsConfig["logLevel"]) => Effect.Effect<void>;
@@ -125,7 +139,7 @@ export interface HandlersOptions {
 
 function sliced<I, O>(
   client: ZoteroDatabase,
-  slices: readonly I[][],
+  slices: Iterable<I[]>,
   query: (client: ZoteroDatabase, slice: I[]) => O,
 ): Stream.Stream<O, DbUnavailable> {
   return Stream.fromIterable(slices, { chunkSize: 1 }).pipe(
@@ -217,8 +231,23 @@ interface Pinned {
 }
 
 export function handlersLayer(options: HandlersOptions) {
-  const sliceSize = options.sliceSize ?? DEFAULT_SLICE_SIZE;
-  const slicesOf = <I>(inputs: readonly I[]): I[][] => chunk(inputs, sliceSize);
+  const budget = options.budgetBytes;
+  const sliceSize = Math.max(
+    1,
+    Math.min(
+      options.sliceSize ?? DEFAULT_SLICE_SIZE,
+      budget === undefined ? Infinity : Math.floor(budget / 65536),
+    ),
+  );
+  function* slicesOf<I>(inputs: readonly I[]) {
+    for (let i = 0; i < inputs.length; i += sliceSize)
+      yield inputs.slice(i, i + sliceSize);
+  }
+
+  const admitRead = (bytes: number) => {
+    if (budget !== undefined && bytes > onlineReadLimits.hydrationBytes)
+      throw new ReadTooLarge({ reason: "request" });
+  };
 
   const idEntries = <L, E>(
     client: ZoteroDatabase,
@@ -226,7 +255,9 @@ export function handlersLayer(options: HandlersOptions) {
     {
       lookup,
       entry,
+      size,
     }: {
+      size?: "note-refs" | "child-notes";
       lookup: (
         client: ZoteroDatabase,
         ids: readonly number[],
@@ -234,12 +265,36 @@ export function handlersLayer(options: HandlersOptions) {
       ) => L;
       entry: (itemID: number, found: L) => E;
     },
-  ): Stream.Stream<E[], DbUnavailable> => {
+  ): Stream.Stream<E[], DbUnavailable | ReadTooLarge> => {
     const memo: GroupIDMemo = new Map();
-    return sliced(client, slicesOf(itemIDs), (c, ids) => {
-      const found = lookup(c, ids, { memo });
-      return ids.map((itemID) => entry(itemID, found));
-    });
+    const pages = Stream.fromIterable(slicesOf(itemIDs), { chunkSize: 1 });
+    const hydrate = (ids: number[]) =>
+      read(client, (c) => {
+        const found = lookup(c, ids, { memo });
+        return ids.map((id) => entry(id, found));
+      });
+    if (!size || budget === undefined)
+      return pages.pipe(Stream.mapEffect((ids) => hydrate(ids)));
+    const bounded = (
+      ids: number[],
+    ): Stream.Stream<E[], DbUnavailable | ReadTooLarge> =>
+      Stream.unwrap(
+        Effect.map(
+          read(client, (c) => hydrationReadBytes(c, { kind: size, ids })),
+          (bytes) => {
+            if (bytes <= onlineReadLimits.hydrationBytes)
+              return Stream.fromEffect(hydrate(ids));
+            if (ids.length === 1)
+              return Stream.fail(new ReadTooLarge({ reason: "record" }));
+            const middle = Math.ceil(ids.length / 2);
+            return Stream.concat(
+              bounded(ids.slice(0, middle)),
+              bounded(ids.slice(middle)),
+            );
+          },
+        ),
+      );
+    return pages.pipe(Stream.flatMap((ids) => bounded(ids)));
   };
 
   const itemSearchLayer = options.itemSearch;
@@ -341,7 +396,22 @@ export function handlersLayer(options: HandlersOptions) {
         f: (client: ZoteroDatabase) => A,
       ) =>
         Effect.scoped(
-          Effect.flatMap(borrow(snapshot), (client) => read(client, f)),
+          Effect.flatMap(borrow(snapshot), (client) =>
+            Effect.try({
+              try: () => {
+                const answer = f(client);
+                if (
+                  budget !== undefined &&
+                  payloadMemoryBytes(answer, onlineReadLimits.unaryReplyBytes) >
+                    onlineReadLimits.unaryReplyBytes
+                )
+                  throw new ReadTooLarge({ reason: "request" });
+                return answer;
+              },
+              catch: (cause) =>
+                cause instanceof ReadTooLarge ? cause : toDbUnavailable(cause),
+            }),
+          ),
         );
 
       const memosOf = (snapshot: SnapshotId | undefined): NoteMemos =>
@@ -349,14 +419,51 @@ export function handlersLayer(options: HandlersOptions) {
 
       const withClientStream = <A>(
         snapshot: SnapshotId | undefined,
-        f: (client: ZoteroDatabase) => Stream.Stream<A, DbUnavailable>,
-      ) => Stream.unwrap(Effect.map(borrow(snapshot), (client) => f(client)));
+        f: (
+          client: ZoteroDatabase,
+        ) => Stream.Stream<A[], DbUnavailable | ReadTooLarge>,
+      ) =>
+        Stream.unwrap(
+          Effect.map(borrow(snapshot), (client) =>
+            budget === undefined
+              ? f(client)
+              : f(client).pipe(
+                  Stream.flatMap((rows) => {
+                    const pageBytes = onlineReadLimits.streamRowBytes;
+                    function* pages() {
+                      let start = 0;
+                      let bytes = 64;
+                      for (const [i, row] of rows.entries()) {
+                        const size = 16 + payloadMemoryBytes(row, pageBytes);
+                        if (size + 64 > pageBytes) {
+                          yield Effect.fail(
+                            new ReadTooLarge({ reason: "record" }),
+                          );
+                          return;
+                        }
+                        if (bytes + size > pageBytes) {
+                          yield Effect.succeed(rows.slice(start, i));
+                          start = i;
+                          bytes = 64;
+                        }
+                        bytes += size;
+                      }
+                      yield Effect.succeed(start ? rows.slice(start) : rows);
+                    }
+                    return Stream.fromIterable(pages(), { chunkSize: 1 }).pipe(
+                      Stream.mapEffect((page) => page),
+                    );
+                  }),
+                ),
+          ),
+        );
 
       const queryRead = (client: ZoteroDatabase): QueryRead => {
         const revision = connection.libraryRevision;
         return {
           client,
           identity: connection.identity(client),
+          budgetBytes: options.budgetBytes,
           ...(revision && {
             libraryRevision: (id: number) => revision(client, id),
           }),
@@ -399,9 +506,14 @@ export function handlersLayer(options: HandlersOptions) {
             itemCount: getIndexedItemCount(client),
           })),
 
+        ItemHydrationSizes: ({ indexedKeys, snapshot }) =>
+          withClient(snapshot, (client) =>
+            hydrationPageCosts(client, indexedKeys, budget),
+          ),
+
         ItemsByIndexedKeys: ({ indexedKeys, snapshot }) =>
           withClient(snapshot, (client) =>
-            itemsByIndexedKeys(client, indexedKeys),
+            itemsByIndexedKeys(client, indexedKeys, budget),
           ),
 
         ItemFamily: ({ itemID, snapshot }) =>
@@ -451,13 +563,21 @@ export function handlersLayer(options: HandlersOptions) {
           }),
 
         AnnotationSources: (payload) =>
-          withClient(payload.snapshot, (client) =>
-            fetchAnnotationSources(
+          withClient(payload.snapshot, (client) => {
+            if (budget !== undefined)
+              admitRead(
+                hydrationReadBytes(client, {
+                  kind: "annotation-keys",
+                  libraryID: payload.libraryID,
+                  keys: payload.keys,
+                }),
+              );
+            return fetchAnnotationSources(
               client,
               getAnnotationsByKey(client, payload.keys, payload.libraryID),
               { ...("username" in payload && { username: payload.username }) },
-            ),
-          ),
+            );
+          }),
 
         AnnotationsOfAttachment: ({ attachmentKey, snapshot }) =>
           withClient(snapshot, (client) => {
@@ -465,6 +585,13 @@ export function handlersLayer(options: HandlersOptions) {
             const attachment = library
               ? getAttachmentByKey(client, library.key, library.libraryID)
               : null;
+            if (attachment && budget !== undefined)
+              admitRead(
+                hydrationReadBytes(client, {
+                  kind: "attachment-annotations",
+                  ids: [attachment.itemID],
+                }),
+              );
             return {
               attachment,
               annotations: attachment
@@ -477,11 +604,33 @@ export function handlersLayer(options: HandlersOptions) {
         AnnotationsOfAttachments: ({ attachmentKeys, snapshot }) =>
           withClient(snapshot, (client) => {
             const accountUserID = getAccountUserID(client);
-            return attachmentKeys.map((attachmentKey) => {
+            const attachments = attachmentKeys.map((attachmentKey) => {
               const library = resolveIndexedKeyLibrary(client, attachmentKey);
               const attachment = library
                 ? getAttachmentByKey(client, library.key, library.libraryID)
                 : null;
+              return { attachmentKey, attachment };
+            });
+            if (budget !== undefined) {
+              const unique = new Map<number, number>();
+              for (const { attachment } of attachments)
+                if (attachment)
+                  unique.set(
+                    attachment.itemID,
+                    (unique.get(attachment.itemID) ?? 0) + 1,
+                  );
+              let bytes = 0;
+              for (const [id, copies] of unique) {
+                bytes +=
+                  copies *
+                  hydrationReadBytes(client, {
+                    kind: "attachment-annotations",
+                    ids: [id],
+                  });
+                admitRead(bytes);
+              }
+            }
+            return attachments.map(({ attachmentKey, attachment }) => {
               return {
                 attachmentKey,
                 attachment,
@@ -510,9 +659,17 @@ export function handlersLayer(options: HandlersOptions) {
           ),
 
         NoteBodies: ({ libraryID, keys, snapshot }) =>
-          withClient(snapshot, (client) =>
-            getNotesByKey(client, libraryID, keys),
-          ),
+          withClient(snapshot, (client) => {
+            if (budget !== undefined)
+              admitRead(
+                hydrationReadBytes(client, {
+                  kind: "note-bodies",
+                  libraryID,
+                  keys,
+                }),
+              );
+            return getNotesByKey(client, libraryID, keys);
+          }),
 
         WorkLabels: ({ indexedKeys, snapshot }) =>
           withClient(snapshot, (client) => {
@@ -720,6 +877,7 @@ export function handlersLayer(options: HandlersOptions) {
         NoteRefs: ({ itemIDs, snapshot }) =>
           withClientStream(snapshot, (client) =>
             idEntries(client, itemIDs, {
+              size: "note-refs",
               lookup: getNoteRefsByItemIDs,
               entry: (itemID, refs) => {
                 const ref = refs.get(itemID);
@@ -735,6 +893,7 @@ export function handlersLayer(options: HandlersOptions) {
         ChildNoteRefs: ({ itemIDs, snapshot }) =>
           withClientStream(snapshot, (client) =>
             idEntries(client, itemIDs, {
+              size: "child-notes",
               lookup: (c, ids, opts) => ({
                 refs: getItemDisplayRefsByIDs(c, ids, opts),
                 notes: Map.groupBy(

@@ -1,17 +1,14 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
 
+import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 import type {
   WebApiCollection,
   WebApiGroup,
   WebApiItem,
 } from "@zotlit/zotero-types/web-api";
 
-import type {
-  ReplicaObjectType,
-  ReplicaOrphans,
-  ReplicaProblem,
-} from "./apply.ts";
+import type { ReplicaObjectType, ReplicaProblem } from "./apply.ts";
 import {
   applyRecordSteps,
   findLibraryID,
@@ -529,6 +526,7 @@ export interface ApplyStagedOptions {
   readonly locale?: string;
   readonly replacesLocale?: boolean;
   readonly pageSize?: number;
+  readonly budgetBytes?: number;
 }
 
 export interface ApplyStep {
@@ -557,7 +555,8 @@ export function* applyStagedSteps(
     currentYear,
     locale: asked,
     replacesLocale = false,
-    pageSize = APPLY_PAGE_SIZE,
+    budgetBytes = workerMemoryBudgetBytes(),
+    pageSize = Math.floor((budgetBytes / (32 * 1024 ** 2)) * APPLY_PAGE_SIZE),
   }: ApplyStagedOptions,
 ): Generator<ApplyStep, AppliedLibrary[]> {
   if (!Number.isSafeInteger(pageSize) || pageSize < 1) {
@@ -622,7 +621,11 @@ export function* applyStagedSteps(
       id: Number(row.remoteID),
     });
     if (libraryID !== undefined)
-      yield* clearLibrarySteps(db, libraryID, { pageSize, progress });
+      yield* clearLibrarySteps(db, libraryID, {
+        pageSize,
+        progress,
+        budgetBytes,
+      });
   }
   const results: AppliedLibrary[] = [];
   for (const row of rows) {
@@ -631,7 +634,9 @@ export function* applyStagedSteps(
       id: Number(row.remoteID),
     };
     if (row.state === "remove") {
-      results.push(yield* removeLibrary(db, { library, pageSize, progress }));
+      results.push(
+        yield* removeLibrary(db, { library, pageSize, progress, budgetBytes }),
+      );
       continue;
     }
     results.push(
@@ -647,6 +652,7 @@ export function* applyStagedSteps(
         currentYear,
         locale,
         pageSize,
+        budgetBytes,
         progress,
       }),
     );
@@ -699,6 +705,7 @@ function* applyLibrary(
     now,
     currentYear,
     locale,
+    budgetBytes,
     pageSize,
     progress,
   }: {
@@ -709,6 +716,7 @@ function* applyLibrary(
     now: Temporal.Instant;
     currentYear: number | undefined;
     locale: string | undefined;
+    budgetBytes: number;
     pageSize: number;
     progress: { applied: number } & ApplyStep;
   },
@@ -725,31 +733,51 @@ function* applyLibrary(
       `The staged pass of group ${library.id} has no group record`,
     );
   }
-  const deletions = db.all<{ objectType: ReplicaObjectType; key: string }>(
-    sql`select objectType, key from replicaSyncDeletions where ${where(library)}`,
-  );
-  const plan = yield* planApply(db, { library, vocabularyVersion, progress });
-  for (let start = 0; start < deletions.length; start += STAGING_CHUNK) {
-    const page = deletions.slice(start, start + STAGING_CHUNK);
+  const related =
+    db.get(sql`select 1 from replicaSyncObjects s where s.libraryType = ${library.type}
+    and s.remoteID = ${library.id} and s.parentKey is not null and exists (
+      select 1 from replicaSyncObjects p where p.libraryType=s.libraryType and p.remoteID=s.remoteID
+      and p.objectType=s.objectType and p.key=s.parentKey) limit 1`) !==
+    undefined;
+  if (related)
+    yield* prepareApplyOrder(db, {
+      library,
+      vocabularyVersion,
+      progress,
+      budgetBytes,
+    });
+  for (const page of deletionPages(db, library, pageSize)) {
     for (const objectType of ["collection", "item"] as const) {
       const keys = page
         .filter((row) => row.objectType === objectType)
         .map((row) => row.key);
-      if (keys.length === 0) continue;
-      const planned = plan.get(objectType)!;
-      for (const key of keys) {
-        if (planned.delete(key)) progress.applied++;
+      if (!keys.length) continue;
+      const deletedKeys = sql`select value from json_each(${JSON.stringify(keys)})`;
+      if (related) {
+        db.run(
+          sql`delete from temp.replicaApplyOrder where objectType = ${objectType} and key in (${deletedKeys})`,
+        );
+        progress.applied += Number(
+          db.get<{ n: number }>("select changes() as n")!.n,
+        );
+      } else {
+        progress.applied += Number(
+          db.get<{
+            n: number;
+          }>(sql`select count(*) as n from replicaSyncObjects where ${where(library)}
+          and objectType = ${objectType} and key in (${deletedKeys}) and (state <> 'skipped' or coalesce(vocabularyVersion,0) < ${vocabularyVersion})`)!
+            .n,
+        );
       }
       db.run(
-        sql`delete from replicaSyncObjects where ${where(library)} and objectType = ${objectType}
-          and key in (select value from json_each(${JSON.stringify(keys)}))`,
+        sql`delete from replicaSyncObjects where ${where(library)} and objectType = ${objectType} and key in (${deletedKeys})`,
       );
     }
     yield { ...progress };
   }
-  const orphans = newReplicaOrphans();
+  const candidates = collectOrphans(db, pageSize, budgetBytes);
   const options = {
-    orphans,
+    orphans: candidates.pending,
     now,
     ...(currentYear === undefined ? {} : { currentYear }),
     ...(locale === undefined ? {} : { locale }),
@@ -758,19 +786,24 @@ function* applyLibrary(
   const deferred: ReplicaProblem[] = [];
   const skipped: ReplicaProblem[] = [];
   for (const objectType of ["collection", "item"] as const) {
-    const order = yield* applyOrder(plan.get(objectType)!, progress);
-    for (let start = 0; start < order.length; start += pageSize) {
-      const keys = order.slice(start, start + pageSize);
-      const json = new Map(
-        db
-          .all<{ key: string; json: string }>(
-            sql`select key, json from replicaSyncObjects where ${where(library)} and objectType = ${objectType}
-              and key in (select value from json_each(${JSON.stringify(keys)}))`,
-          )
-          .map((row) => [row.key, row.json]),
+    let after = { depth: -1, key: "" };
+    for (;;) {
+      const rows = db.all<{ depth: number; key: string; json: string }>(
+        related
+          ? sql`
+        select planned.depth, planned.key, staged.json
+        from temp.replicaApplyOrder planned
+        join replicaSyncObjects staged on staged.libraryType = ${library.type}
+          and staged.remoteID = ${library.id} and staged.objectType = planned.objectType and staged.key = planned.key
+        where planned.objectType = ${objectType} and (planned.depth, planned.key) > (${after.depth}, ${after.key})
+        order by planned.depth, planned.key limit ${pageSize}`
+          : sql`select 0 as depth,key,json from replicaSyncObjects where ${where(library)} and objectType=${objectType} and key > ${after.key} and (state <> 'skipped' or coalesce(vocabularyVersion,0) < ${vocabularyVersion}) order by key limit ${pageSize}`,
       );
-      const objects = keys.map(
-        (key) => JSON.parse(json.get(key)!) as WebApiCollection & WebApiItem,
+      if (!rows.length) break;
+      const last = rows.at(-1)!;
+      after = { depth: Number(last.depth), key: last.key };
+      const objects = rows.map(
+        (row) => JSON.parse(row.json) as WebApiCollection & WebApiItem,
       );
       const result = yield* withProgress(
         applyRecordSteps(
@@ -782,6 +815,7 @@ function* applyLibrary(
         ),
         { ...progress },
       );
+      candidates.spillPage();
       totals.applied +=
         result.applied.collections.length + result.applied.items.length;
       deferred.push(...result.deferred);
@@ -804,8 +838,8 @@ function* applyLibrary(
       yield { ...progress };
     }
   }
-  for (let start = 0; start < deletions.length; start += pageSize) {
-    const page = deletions.slice(start, start + pageSize);
+  if (related) db.run("drop table temp.replicaApplyOrder");
+  for (const page of deletionPages(db, library, pageSize)) {
     const keysOf = (objectType: ReplicaObjectType) =>
       page.filter((row) => row.objectType === objectType).map((row) => row.key);
     const result = yield* withProgress(
@@ -819,12 +853,13 @@ function* applyLibrary(
       ),
       { ...progress },
     );
+    candidates.spillPage();
     totals.removed +=
       result.removed.collections.length + result.removed.items.length;
     progress.applied += page.length;
     yield { ...progress };
   }
-  yield* purgeInSteps(db, orphans, progress);
+  yield* candidates.purge(progress);
   db.run(sql`delete from replicaSyncDeletions where ${where(library)}`);
   if (library.type === "user") commitReadTimes(db, library);
   db.run(
@@ -861,133 +896,171 @@ function groupRecordDiffers(db: ZoteroDatabase, group: WebApiGroup): boolean {
 const PURGE_CHUNK = 5000;
 const STAGING_CHUNK = 1000;
 
-function* purgeInSteps(
+function collectOrphans(
   db: ZoteroDatabase,
-  orphans: ReplicaOrphans,
-  progress: ApplyStep,
-): Generator<ApplyStep> {
-  const none = new Set<number>();
-  for (const kind of ["valueIDs", "creatorIDs", "tagIDs"] as const) {
-    const ids = [...orphans[kind]];
-    for (let start = 0; start < ids.length; start += PURGE_CHUNK) {
-      purgeOrphans(db, {
-        valueIDs: none,
-        creatorIDs: none,
-        tagIDs: none,
-        [kind]: new Set(ids.slice(start, start + PURGE_CHUNK)),
-      });
-      yield { ...progress };
+  pageSize: number,
+  budgetBytes: number,
+) {
+  const pending = newReplicaOrphans();
+  const kinds = ["valueIDs", "creatorIDs", "tagIDs"] as const;
+  const limit = Math.min(PURGE_CHUNK, pageSize * 4);
+  const residentLimit = Math.max(1, Math.floor(budgetBytes / 512));
+  let spilled = false;
+  function flush() {
+    for (const kind of kinds) {
+      const ids = pending[kind];
+      if (!ids.size) continue;
+      db.run(sql`insert or ignore into temp.replicaOrphans(kind,id)
+        select ${kind}, value from json_each(${JSON.stringify([...ids])})`);
+      ids.clear();
     }
+  }
+  return {
+    pending,
+    spillPage() {
+      if (
+        kinds.reduce((count, kind) => count + pending[kind].size, 0) <=
+        residentLimit
+      )
+        return;
+      if (!spilled) {
+        db.run(
+          "create temp table replicaOrphans (kind text not null, id integer not null, primary key(kind,id)) without rowid",
+        );
+        spilled = true;
+      }
+      flush();
+    },
+    *purge(progress: ApplyStep): Generator<ApplyStep> {
+      if (!spilled) {
+        for (const kind of kinds) {
+          if (!pending[kind].size) continue;
+          purgeOrphans(db, { ...newReplicaOrphans(), [kind]: pending[kind] });
+          yield { ...progress };
+        }
+        return;
+      }
+      flush();
+      for (const kind of kinds) {
+        let after = -1;
+        for (;;) {
+          const rows = db.all<{ id: number }>(
+            sql`select id from temp.replicaOrphans where kind = ${kind} and id > ${after} order by id limit ${limit}`,
+          );
+          if (!rows.length) break;
+          after = rows.at(-1)!.id;
+          purgeOrphans(db, {
+            ...newReplicaOrphans(),
+            [kind]: new Set(rows.map((row) => row.id)),
+          });
+          yield { ...progress };
+        }
+      }
+      db.run("drop table temp.replicaOrphans");
+    },
+  };
+}
+
+function* deletionPages(
+  db: ZoteroDatabase,
+  library: RemoteLibrary,
+  pageSize: number,
+) {
+  let after = { objectType: "", key: "" };
+  for (;;) {
+    const rows = db.all<{ objectType: ReplicaObjectType; key: string }>(sql`
+      select objectType, key from replicaSyncDeletions where ${where(library)}
+      and (objectType, key) > (${after.objectType}, ${after.key})
+      order by objectType, key limit ${pageSize}`);
+    if (!rows.length) return;
+    after = rows.at(-1)!;
+    yield rows;
   }
 }
 
-const PLAN_CHUNK = 5000;
-
-function* planApply(
+function* prepareApplyOrder(
   db: ZoteroDatabase,
   {
     library,
     vocabularyVersion,
     progress,
+    budgetBytes,
   }: {
     library: RemoteLibrary;
     vocabularyVersion: number;
     progress: ApplyStep;
+    budgetBytes: number;
   },
-): Generator<ApplyStep, Map<ReplicaObjectType, Map<string, number>>> {
-  const parents = new Map<ReplicaObjectType, Map<string, string | null>>([
-    ["collection", new Map()],
-    ["item", new Map()],
-  ]);
-  let after = { objectType: "", key: "" };
-  for (;;) {
-    const rows = db.all<{
-      objectType: ReplicaObjectType;
-      key: string;
-      parentKey: string | null;
-      state: string;
-      vocabularyVersion: number | null;
-    }>(
-      sql`select objectType, key, parentKey, state, vocabularyVersion from replicaSyncObjects
-        where ${where(library)} and (objectType, key) > (${after.objectType}, ${after.key})
-        order by objectType, key limit ${PLAN_CHUNK}`,
-    );
-    for (const row of rows) {
-      const eligible =
-        row.state !== "skipped" ||
-        Number(row.vocabularyVersion) < vocabularyVersion;
-      if (eligible) parents.get(row.objectType)!.set(row.key, row.parentKey);
+): Generator<ApplyStep> {
+  const chunkSize = Math.min(5000, Math.max(1, Math.floor(budgetBytes / 8192)));
+  db.run(
+    "create temp table replicaApplyOrder (objectType text not null, key text not null, parentKey text, depth integer not null, primary key(objectType,key)) without rowid",
+  );
+  db.run(
+    "create index temp.replicaApplyDepth on replicaApplyOrder(objectType,depth,key)",
+  );
+  db.run(
+    "create index temp.replicaApplyParent on replicaApplyOrder(objectType,parentKey,depth,key)",
+  );
+  for (const objectType of ["collection", "item"] as const) {
+    let after = "";
+    for (;;) {
+      const { last } = db.get<{ last: string | null }>(sql`
+        select max(key) as last from (select key from replicaSyncObjects
+        where ${where(library)} and objectType = ${objectType} and key > ${after}
+        order by key limit ${chunkSize})`)!;
+      if (last === null) break;
+      db.run(sql`insert into temp.replicaApplyOrder(objectType,key,parentKey,depth)
+        select s.objectType,s.key,s.parentKey, case when s.parentKey is null or not exists (
+          select 1 from replicaSyncObjects p where p.libraryType = s.libraryType and p.remoteID = s.remoteID
+          and p.objectType = s.objectType and p.key = s.parentKey and
+          (p.state <> 'skipped' or coalesce(p.vocabularyVersion,0) < ${vocabularyVersion})
+        ) then 0 else -1 end from replicaSyncObjects s
+        where s.libraryType = ${library.type} and s.remoteID = ${library.id} and s.objectType = ${objectType}
+        and s.key > ${after} and s.key <= ${last}
+        and (s.state <> 'skipped' or coalesce(s.vocabularyVersion,0) < ${vocabularyVersion})`);
+      after = last;
+      yield { ...progress };
     }
-    if (rows.length < PLAN_CHUNK) break;
-    after = rows.at(-1)!;
-    yield { ...progress };
-  }
-  const plan = new Map<ReplicaObjectType, Map<string, number>>();
-  for (const [objectType, parentOf] of parents) {
-    plan.set(objectType, yield* depthsByParentage(parentOf, progress));
-  }
-  return plan;
-}
-
-function* applyOrder(
-  depths: ReadonlyMap<string, number>,
-  progress: ApplyStep,
-): Generator<ApplyStep, string[]> {
-  const levels: string[][] = [];
-  let counted = 0;
-  for (const [key, depth] of depths) {
-    (levels[depth] ??= []).push(key);
-    if (++counted % PLAN_CHUNK === 0) yield { ...progress };
-  }
-  return levels.flat();
-}
-
-function* depthsByParentage(
-  parentOf: ReadonlyMap<string, string | null>,
-  progress: ApplyStep,
-): Generator<ApplyStep, Map<string, number>> {
-  const children = new Map<string, string[]>();
-  const depths = new Map<string, number>();
-  let level: string[] = [];
-  let counted = 0;
-  const tick = () => ++counted % PLAN_CHUNK === 0;
-  for (const [key, parent] of parentOf) {
-    if (parent === null || !parentOf.has(parent)) level.push(key);
-    else {
-      const siblings = children.get(parent);
-      if (siblings) siblings.push(key);
-      else children.set(parent, [key]);
-    }
-    if (tick()) yield { ...progress };
-  }
-  let depth = 0;
-  while (level.length > 0) {
-    const next: string[] = [];
-    for (const key of level) {
-      depths.set(key, depth);
-      const below = children.get(key);
-      for (const child of below ?? []) {
-        next.push(child);
-        if (tick()) yield { ...progress };
+    let depth = 0;
+    for (;;) {
+      let parent = "";
+      let advanced = false;
+      for (;;) {
+        const roots = db.all<{
+          key: string;
+        }>(sql`select key from temp.replicaApplyOrder
+          where objectType = ${objectType} and depth = ${depth} and key > ${parent} order by key limit ${chunkSize}`);
+        if (!roots.length) break;
+        const keys = JSON.stringify(roots.map((row) => row.key));
+        parent = roots.at(-1)!.key;
+        let changed: number;
+        do {
+          db.run(sql`update temp.replicaApplyOrder set depth = ${depth + 1}
+            where objectType = ${objectType} and key in (
+              select key from temp.replicaApplyOrder indexed by replicaApplyParent
+              where objectType = ${objectType} and depth = -1 and parentKey in (select value from json_each(${keys}))
+              limit ${chunkSize})`);
+          changed = Number(db.get<{ n: number }>("select changes() as n")!.n);
+          if (changed) advanced = true;
+          yield { ...progress };
+        } while (changed === chunkSize);
       }
-      if (tick()) yield { ...progress };
+      depth++;
+      if (!advanced) break;
     }
-    level = next;
-    depth++;
+    for (;;) {
+      db.run(sql`update temp.replicaApplyOrder set depth = ${depth} where objectType = ${objectType} and key in (
+        select key from temp.replicaApplyOrder where objectType = ${objectType} and depth = -1 limit ${chunkSize})`);
+      const changed = Number(db.get<{ n: number }>("select changes() as n")!.n);
+      if (changed < chunkSize) break;
+      yield { ...progress };
+    }
   }
-  for (const key of parentOf.keys()) {
-    if (!depths.has(key)) depths.set(key, depth);
-    if (tick()) yield { ...progress };
-  }
-  const ordered = new Map<string, number>();
-  for (const key of parentOf.keys()) {
-    ordered.set(key, depths.get(key)!);
-    if (tick()) yield { ...progress };
-  }
-  return ordered;
 }
 
 interface GroupRemoval {
+  readonly budgetBytes: number;
   readonly pageSize: number;
   readonly progress: ApplyStep;
 }
@@ -998,12 +1071,21 @@ function* removeLibrary(
     library,
     pageSize,
     progress,
+    budgetBytes,
   }: GroupRemoval & { readonly library: RemoteLibrary },
 ): Generator<ApplyStep, AppliedLibrary> {
   const removed =
     library.type === "group"
-      ? yield* removeGroupSteps(db, library.id, { pageSize, progress })
-      : yield* clearPersonalLibrarySteps(db, { pageSize, progress });
+      ? yield* removeGroupSteps(db, library.id, {
+          pageSize,
+          progress,
+          budgetBytes,
+        })
+      : yield* clearPersonalLibrarySteps(db, {
+          pageSize,
+          progress,
+          budgetBytes,
+        });
   db.run(sql`delete from replicaSyncSettings where ${where(library)}`);
   for (const table of ["replicaSyncObjects", "replicaSyncDeletions"] as const) {
     for (;;) {
@@ -1038,6 +1120,7 @@ export function removeGroupLibrary(
   return drain(
     removeGroupSteps(db, groupID, {
       pageSize: APPLY_PAGE_SIZE,
+      budgetBytes: workerMemoryBudgetBytes(),
       progress: { applied: 0, total: 0 },
     }),
   );
@@ -1074,9 +1157,9 @@ function* clearPersonalLibrarySteps(
 function* clearLibrarySteps(
   db: ZoteroDatabase,
   libraryID: number,
-  { pageSize, progress }: GroupRemoval,
+  { pageSize, progress, budgetBytes }: GroupRemoval,
 ): Generator<ApplyStep, number> {
-  const orphans = newReplicaOrphans();
+  const candidates = collectOrphans(db, pageSize, budgetBytes);
   let removed = 0;
   for (const table of ["items", "collections"] as const) {
     let after: string | null = null;
@@ -1097,15 +1180,16 @@ function* clearLibrarySteps(
             deleted:
               table === "items" ? { items: keys } : { collections: keys },
           },
-          { orphans },
+          { orphans: candidates.pending },
         ),
         { ...progress },
       );
+      candidates.spillPage();
       removed +=
         result.removed.items.length + result.removed.collections.length;
       yield { ...progress };
     }
   }
-  yield* purgeInSteps(db, orphans, progress);
+  yield* candidates.purge(progress);
   return removed;
 }

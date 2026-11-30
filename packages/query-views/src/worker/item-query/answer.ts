@@ -1,12 +1,15 @@
 import { Cause, Data, Effect } from "effect";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
+import { ItemQuerySortRecordTooLarge } from "@zotlit/db/item-query";
 import { readLibraries } from "@zotlit/db/item-query";
 import type {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
   ItemQueryLayoutError,
 } from "@zotlit/db/item-query";
+import type { ItemQueryResultTooLarge } from "@zotlit/item-query";
+import { admitCollectedQuery } from "@zotlit/item-query";
 import {
   listQueryValues,
   AttachmentFileResolver,
@@ -306,7 +309,10 @@ export function answerView(
     const result = yield* consumeQuery(
       CLI_DATASETS[view.from].dataset,
       request,
-      (summary) => Effect.sync(() => collectView(summary, libraries)),
+      (summary) =>
+        admitCollectedQuery(summary, (admitted) =>
+          collectView(admitted, libraries),
+        ),
     ).pipe(
       Effect.provideService(
         AttachmentFileResolver,
@@ -342,12 +348,15 @@ const viewReply = (
 function collectView(summary: QuerySummary, libraries: readonly LibraryWire[]) {
   const { groups: summaries, totalCount, ...metadata } = summary;
   const rows: QueryViewRow[] = [];
-  const groups = summaries?.map(
-    (group): QueryViewGroup & { rows: QueryViewRow[] } => ({
-      ...group,
-      rows: [],
-    }),
-  );
+  const groups =
+    summaries &&
+    Array.from(
+      summaries,
+      (group): QueryViewGroup & { rows: QueryViewRow[] } => ({
+        ...group,
+        rows: [],
+      }),
+    );
   return {
     write: (chunk: readonly QueryRow[], groupIndex?: number) =>
       Effect.sync(() => {
@@ -520,6 +529,7 @@ const createDocument = Effect.fnUntraced(function* (
 });
 
 export type AnswerFailure =
+  | ItemQueryResultTooLarge
   | DbUnavailable
   | ItemQueryError
   | ItemQueryLayoutError
@@ -545,6 +555,12 @@ function failureDiagnostic(
   failed: AnswerFailure,
   parameter: NamedLibraries["parameter"] | undefined,
 ): Effect.Effect<Diagnostic> {
+  if (failed._tag === "ItemQueryResultTooLarge")
+    return Effect.succeed(
+      diagnostic("online-result-too-large", failed.message, {
+        parameter: "limit",
+      }),
+    );
   if (failed._tag === "TargetLibrariesUnavailable")
     return Effect.succeed(targetLibrariesFailure(failed, parameter));
   if (failed._tag === "ItemQueryError")
@@ -561,6 +577,12 @@ function failureDiagnostic(
       diagnostic("unsupported-database-layout", failed.message),
     );
   }
+  if (failed.cause instanceof ItemQuerySortRecordTooLarge)
+    return Effect.succeed(
+      diagnostic("online-record-too-large", failed.cause.message, {
+        parameter: "sort",
+      }),
+    );
   return Effect.logError(
     "ZotLit Query failed to read the Zotero database",
   ).pipe(

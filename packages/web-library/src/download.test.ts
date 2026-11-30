@@ -344,12 +344,12 @@ function firstItem(harness: SyncHarness, library: "user" | "group") {
 }
 
 describe("downloadReplica", () => {
-  it.effect(
-    "builds the personal and group libraries that the readers read as the scenario",
-    () =>
+  it.effect.each([32, 64, 128])(
+    "builds the same personal and group library records at %i MiB",
+    (mib) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const harness = yield* syncHarness();
+          const harness = yield* syncHarness({ budgetBytes: mib * 1024 ** 2 });
           const { report, applied } = yield* syncAndApply(harness);
 
           expect(report.libraries.map((library) => library.outcome)).toEqual([

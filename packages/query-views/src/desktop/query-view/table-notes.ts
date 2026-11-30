@@ -26,7 +26,10 @@ import type {
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { noteIndexSnapshotAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
+import type {
+  DbUnavailable,
+  ReadTooLarge,
+} from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { replacedKeysAtom } from "./note-atoms.ts";
 
@@ -94,6 +97,7 @@ export interface VaultLinkRef {
 }
 
 export type NoteCreationFailure =
+  | ReadTooLarge
   | DbUnavailable
   | ItemQueryError
   | ProfileOperationError

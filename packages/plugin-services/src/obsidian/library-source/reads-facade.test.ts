@@ -5,8 +5,12 @@ import type {
   ChangeEvent,
   ZoteroReadsClient,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
-import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
+import {
+  DbUnavailable,
+  ReadTooLarge,
+} from "@zotlit/zotero-reads/contract/rpc.ts";
 
+import { ReadRefusalNotice } from "./read-feedback.ts";
 import { makeReadsFacade } from "./reads-facade.ts";
 
 const fakeWorker = (events: readonly ChangeEvent[]) =>
@@ -191,4 +195,46 @@ it.effect(
       ]);
       yield* Scope.close(worker, Exit.void);
     }).pipe(Effect.scoped),
+);
+
+it.effect("reports a refused read and keeps the online library ready", () =>
+  Effect.gen(function* () {
+    const notices: string[] = [];
+    const facade = yield* makeReadsFacade(undefined, (error) =>
+      Effect.sync(() => {
+        notices.push(error.reason);
+      }),
+    );
+    const refusal = new ReadTooLarge({ reason: "record" });
+    yield* facade.attach(
+      {
+        ...fakeWorker([{ _tag: "state", state: "ready", error: null }]),
+        TagNames: () => Effect.fail(refusal),
+        ItemQuery: () => Effect.fail(refusal),
+        QueryAnswer: () => Stream.fail(refusal),
+      } as unknown as ZoteroReadsClient,
+      new DbUnavailable({ message: "closed" }),
+      Effect.void,
+    );
+    const error = yield* Effect.flip(facade.client.TagNames({ libraryID: 1 }));
+    expect(error).toBe(refusal);
+    expect(notices).toEqual([]);
+    expect(
+      yield* Effect.flip(facade.client.TagNames({ libraryID: 1 })).pipe(
+        Effect.provideService(ReadRefusalNotice, true),
+      ),
+    ).toBe(refusal);
+    const job = { id: "refused", command: "view" };
+    yield* Effect.flip(facade.client.ItemQuery({ job })).pipe(
+      Effect.provideService(ReadRefusalNotice, true),
+    );
+    yield* Effect.flip(
+      Stream.runDrain(facade.client.QueryAnswer({ job })),
+    ).pipe(Effect.provideService(ReadRefusalNotice, true));
+    expect(notices).toEqual(["record"]);
+    expect(yield* facade.client.Libraries({})).toEqual([{ libraryID: 1 }]);
+    expect(
+      yield* Stream.runCollect(facade.client.Changes().pipe(Stream.take(1))),
+    ).toMatchObject([{ state: "ready" }]);
+  }).pipe(Effect.scoped),
 );

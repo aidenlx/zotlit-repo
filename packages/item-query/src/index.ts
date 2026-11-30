@@ -66,6 +66,8 @@ export {
   collectQuery,
   consumeQuery,
   type QueryConsumer,
+  admitCollectedQuery,
+  ItemQueryResultTooLarge,
   type QuerySummary,
 } from "./query.ts";
 export { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";

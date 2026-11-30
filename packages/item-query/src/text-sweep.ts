@@ -6,6 +6,7 @@ import {
   TEXT_SWEEP_WINDOW_SIZE,
 } from "@zotlit/db/item-query";
 import type { TextSweepCandidateLeaf } from "@zotlit/db/item-query";
+import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 
 import type { CandidateFallback, CandidateSources } from "./candidate-plan.ts";
 import { isStoredStringField } from "./fields.ts";
@@ -66,10 +67,12 @@ interface SweepRequest extends SweepScope {
   readonly limit: number;
 }
 
-const lastSweep = new WeakMap<
+let cachedBytes = 0;
+const lastSweep = new Map<
   object,
   {
     key: string;
+    bytes: number;
     fallbackMaxItemID: number | undefined;
     answer: number[] | CandidateFallback;
   }
@@ -78,7 +81,7 @@ const lastSweep = new WeakMap<
 export const readTextSweep = Effect.fnUntraced(function* (
   request: SweepRequest,
 ) {
-  const { libraryRevision } = yield* ItemQueryDatabase;
+  const { libraryRevision, budgetBytes } = yield* ItemQueryDatabase;
   if (!libraryRevision) return yield* scan(request);
   const revision = libraryRevision(request.libraryID);
   const { fieldIDs, pattern } = request.leaf;
@@ -97,12 +100,29 @@ export const readTextSweep = Effect.fnUntraced(function* (
   )
     return previous.answer;
   const answer = yield* scan(request);
-  lastSweep.set(revision, {
-    key,
-    answer,
-    fallbackMaxItemID:
-      typeof answer === "string" ? request.maxItemID : undefined,
-  });
+  const bytes =
+    256 + key.length * 2 + (Array.isArray(answer) ? answer.length * 16 : 64);
+  const limit = Math.floor((budgetBytes ?? workerMemoryBudgetBytes()) / 32);
+  const replaced = lastSweep.get(revision);
+  if (replaced) {
+    lastSweep.delete(revision);
+    cachedBytes -= replaced.bytes;
+  }
+  if (bytes <= limit) {
+    for (const [old, entry] of lastSweep) {
+      if (cachedBytes + bytes <= limit) break;
+      lastSweep.delete(old);
+      cachedBytes -= entry.bytes;
+    }
+    lastSweep.set(revision, {
+      key,
+      bytes,
+      answer,
+      fallbackMaxItemID:
+        typeof answer === "string" ? request.maxItemID : undefined,
+    });
+    cachedBytes += bytes;
+  }
   return answer;
 });
 

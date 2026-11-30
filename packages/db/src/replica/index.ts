@@ -58,3 +58,10 @@ export {
 export { ensureSyncTables, SYNC_TABLES } from "./sync-tables.ts";
 export { REPLICA_TABLES } from "./layout.generated.ts";
 export { isMultipartDate } from "@zotlit/zotero-types/date";
+export {
+  resetVersionManifest,
+  appendVersionPage,
+  versionManifest,
+  clearVersionManifest,
+  finishVersionComparison,
+} from "./version-manifest.ts";

@@ -19,6 +19,7 @@ function fake(
   id: "items" | "attachments" | "annotations" = "items",
 ) {
   const reads: number[] = [];
+  const limits: number[] = [];
   const dataset: CandidateDataset<string> = {
     id,
     lowerCandidate: (node) =>
@@ -33,6 +34,7 @@ function fake(
     readCandidate: ({ libraryID, limit, afterItemID = 0 }) =>
       Effect.sync(() => {
         reads.push(libraryID);
+        limits.push(limit);
         return ids.filter((id) => id > afterItemID).slice(0, limit);
       }),
     readRowCount: () => Effect.succeed(count),
@@ -47,7 +49,7 @@ function fake(
           }
         : undefined,
   };
-  return { dataset, reads };
+  return { dataset, reads, limits };
 }
 
 it.each(["items", "attachments", "annotations"] as const)(
@@ -94,9 +96,16 @@ async function choose(
   text?: string,
   {
     forceScan = false,
+    capRatio = PRODUCTION_TUNING.capRatio,
     libraryID = 1,
     relationPageBudget = PRODUCTION_TUNING.relationPageBudget,
-  } = {},
+    budgetBytes,
+  }: Partial<
+    Pick<
+      typeof PRODUCTION_TUNING,
+      "forceScan" | "capRatio" | "relationPageBudget"
+    >
+  > & { libraryID?: number; budgetBytes?: number } = {},
 ) {
   const filter = text === undefined ? undefined : planFilter(text);
   if (filter && !("root" in filter)) throw new Error("Invalid test filter");
@@ -112,9 +121,9 @@ async function choose(
           collectionPaths: undefined,
         }),
       },
-      tuning: { ...PRODUCTION_TUNING, forceScan, relationPageBudget },
+      tuning: { ...PRODUCTION_TUNING, forceScan, capRatio, relationPageBudget },
     }),
-    { logs },
+    { logs, budgetBytes },
   );
   if (run.exit._tag === "Failure") throw new Error(String(run.exit.cause));
   return run.exit.value;
@@ -494,5 +503,32 @@ it.each([false, true])(
     expect(logs[0]?.properties).toMatchObject({
       reason: exhausted ? "parent-page-budget-exhausted" : null,
     });
+  },
+);
+
+it("preserves the local candidate read limit for a cap ratio above one", async () => {
+  const { dataset, limits } = fake(2, [1, 2]);
+  expect(
+    await choose(dataset, 'tags.contains("selected")', { capRatio: 2 }),
+  ).toEqual(new Set([1, 2]));
+  expect(limits).toEqual([5]);
+  expect(logs[0]?.properties).toMatchObject({
+    candidateCap: 4,
+    plan: "candidates",
+  });
+});
+
+it.each([32, 64, 128])(
+  "preserves candidate IDs as the online read cap grows at %i MiB",
+  async (mib) => {
+    const { dataset, limits } = fake(2_000_000, [1, 2]);
+    const budgetBytes = mib * 1024 ** 2;
+    expect(
+      await choose(dataset, 'tags.contains("selected")', {
+        budgetBytes,
+        capRatio: 1,
+      }),
+    ).toEqual(new Set([1, 2]));
+    expect(limits).toEqual([Math.floor(budgetBytes / 512) + 1]);
   },
 );

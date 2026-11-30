@@ -127,6 +127,44 @@ function withReads<A, E>(
   );
 }
 
+it.effect(
+  "returns large tag lists locally and reports the online reply limit through RPC",
+  () =>
+    Effect.gen(function* () {
+      const fixture = fixtureOpener(
+        () => `insert into tags (tagID,name) values (4,hex(zeroblob(600000)));
+      insert into itemTags (itemID,tagID,type) values (300,4,1)`,
+      );
+      const names = (client: ZoteroReadsClient) => client.TagNames({});
+      const local = yield* withReads(fixture.open, names);
+      expect(local.some((name) => name.length === 1200000)).toBe(true);
+      for (const mib of [32, 64, 128]) {
+        const opts = { budgetBytes: mib * 1024 ** 2 };
+        expect(
+          yield* Effect.flip(withReads(fixture.open, names, opts)),
+        ).toMatchObject({
+          _tag: "ReadTooLarge",
+          reason: "request",
+        });
+        const facets = (client: ZoteroReadsClient) =>
+          Stream.runDrain(
+            client.ItemFacets({ items: [{ itemID: 300, libraryID: 2 }] }),
+          );
+        expect(
+          yield* Effect.flip(withReads(fixture.open, facets, opts)),
+        ).toMatchObject({
+          _tag: "ReadTooLarge",
+          reason: "record",
+        });
+        const small = (client: ZoteroReadsClient) =>
+          client.ConnectionReadout({});
+        expect(yield* withReads(fixture.open, small, opts)).toEqual(
+          yield* withReads(fixture.open, small),
+        );
+      }
+    }),
+);
+
 const connectionSeen = (reads: ZoteroReadsClient, snapshot?: SnapshotId) =>
   Effect.map(
     reads.Libraries(snapshot === undefined ? {} : { snapshot }),
