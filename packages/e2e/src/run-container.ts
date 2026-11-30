@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chownSync, mkdirSync, statSync } from "node:fs";
+import { chownSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { constants, hostname } from "node:os";
 import { resolve } from "node:path";
 import yargs from "yargs";
@@ -22,6 +22,13 @@ import {
   runImage,
   worktreeFiles,
 } from "./container-launch.ts";
+import {
+  dockerCli,
+  ensureWorktreeVolume,
+  passDiskGate,
+  startOfRunGc,
+  worktreeVolumeName,
+} from "./disk-gc.ts";
 import { HOLD_ENV, HOLD_FILE } from "./hold-mode.ts";
 import { E2E_PERFORMANCE_ENV } from "./performance-mode.ts";
 import {
@@ -49,7 +56,7 @@ const help = yargs([])
   .epilogue(
     `The Run Container builds a pinned image when needed and runs Vitest in an isolated desktop. The guest copies tracked and unignored worktree files, including local changes. Pass Vitest file filters, --project, or -t directly.
 
-The guest keeps node_modules and the Turbo cache in a volume of this worktree, zotlit-e2e-worktree-<arch>-u<uid>-<worktree id>, so a later run installs and builds from cache. All other files of the guest worktree, the vaults included, start new on each run. A run that starts while another run of the same worktree is live uses no volume and starts cold. Remove the volume of a removed worktree with \`docker volume rm\`.
+The guest keeps node_modules and the Turbo cache in a volume of this worktree, zotlit-e2e-worktree-<arch>-u<uid>-<worktree id>, so a later run installs and builds from cache. All other files of the guest worktree, the vaults included, start new on each run. A run that starts while another run of the same worktree is live uses no volume and starts cold. The volume carries the worktree path as a label. When the worktree is removed, the wt pre-remove hook removes its volume, and \`pnpm e2e:gc\` removes the volumes of removed worktrees, old images and old temp folders. Each run starts with the same volume and image clean-up, and refuses to start with less than 15 GB of free disk (exit ${EXIT_ADMISSION_BLOCKED}).
 
 Set ${HOLD_ENV}=1 to inspect the guest while you write a journey. After each case and its afterEach hooks, the run writes ${HOLD_FILE} to the evidence folder and waits until you delete it. The file names the case, its state, the container, the open vault ids, and the Paired Zotero debugger port (null in the desktop project). \`docker exec <container> <command>\` runs in the guest copy of the worktree with the guest's display and Obsidian CLI socket; /results is the evidence folder.
 
@@ -114,6 +121,17 @@ if (
 )
   throw new Error(`Set ${VNC_ENV} to a local TCP port (1–65535).`);
 
+try {
+  const removed = startOfRunGc(dockerCli, image.tag, existsSync);
+  if (removed.length > 0)
+    console.log(`Removed old e2e data: ${removed.join(", ")}`);
+} catch (error) {
+  console.warn(
+    `warning: skipped the e2e clean-up: ${(error as Error).message}`,
+  );
+}
+passDiskGate("pnpm e2e", workspaceRoot);
+
 await admitMemoryRun();
 
 const worktree = createHash("sha256")
@@ -136,6 +154,13 @@ if (liveRuns > 0)
   console.log(
     "Another run of this worktree is live, so this run starts without the worktree volume.",
   );
+const worktreeVolume = worktreeVolumeName(
+  process.arch,
+  runtimeUid,
+  workspaceRoot,
+);
+if (liveRuns === 0)
+  ensureWorktreeVolume(dockerCli, worktreeVolume, workspaceRoot);
 
 const child = spawn(
   "docker",
@@ -166,7 +191,7 @@ const child = spawn(
       ? []
       : [
           "--mount",
-          `type=volume,source=zotlit-e2e-worktree-${process.arch}-u${runtimeUid}-${worktree.slice(0, 12)},target=/workspace/worktree`,
+          `type=volume,source=${worktreeVolume},target=/workspace/worktree`,
         ]),
     "--env",
     "ZOTLIT_E2E_RESULTS=/results",

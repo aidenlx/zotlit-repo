@@ -1,0 +1,136 @@
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+
+import type { Docker } from "./disk-gc.ts";
+import {
+  dockerCli,
+  folderBytes,
+  formatBytes,
+  listTempFolders,
+  planImages,
+  planTempFolders,
+  planVolumes,
+  readDockerSizes,
+  readListing,
+  removeDockerObject,
+  removeFolder,
+  WORKTREE_PATH_LABEL,
+  worktreeId,
+} from "./disk-gc.ts";
+
+const HELP = `Usage: pnpm e2e:gc [--dry-run]
+       node packages/e2e/src/e2e-gc.ts --worktree <path>
+
+Removes the disk space that e2e runs leave:
+- zotlit-e2e-worktree-* volumes whose labelled worktree no longer exists,
+- zotlit-e2e image tags other than the current one (pnpm e2e --image-tag),
+- zotlit-scenario-*, zotlit-replica-* and zotlit-zotero-* folders older than 24 h in the temp folder.
+A volume or image that a container (running or stopped) uses stays. A volume without a worktree label stays and is listed.
+
+--dry-run         Print what it would remove and the space it would free.
+--worktree <path> Remove only the volumes of the worktree at <path>. The pre-remove hook of wt runs this.`;
+
+const { values } = parseArgs({
+  options: {
+    "dry-run": { type: "boolean", default: false },
+    worktree: { type: "string" },
+    help: { type: "boolean", short: "h", default: false },
+  },
+});
+if (values.help) {
+  console.log(HELP);
+  process.exit(0);
+}
+const dryRun = values["dry-run"];
+const docker: Docker = dockerCli;
+try {
+  docker(["info", "--format", "{{.ServerVersion}}"]);
+} catch {
+  console.error("pnpm e2e:gc: Docker is not running, so it removed nothing.");
+  process.exit(1);
+}
+
+if (values.worktree !== undefined) {
+  const path = values.worktree;
+  const plan = planVolumes(readListing(docker), {
+    kind: "worktree",
+    path,
+    id: worktreeId(path),
+  });
+  for (const name of plan.remove) {
+    const refused = dryRun
+      ? undefined
+      : removeDockerObject(docker, "volume", name);
+    console.log(
+      refused
+        ? `Kept the e2e volume ${name}: ${refused}`
+        : `${dryRun ? "Would remove" : "Removed"} the e2e volume ${name} of ${path}.`,
+    );
+  }
+  for (const name of plan.inUse)
+    console.log(`Kept the e2e volume ${name}: a container uses it.`);
+  process.exit(0);
+}
+
+const { getWorkspaceRoot } = await import("@zotlit/scripts/package-roots");
+const { runImage } = await import("./container-launch.ts");
+const currentTag = runImage(await getWorkspaceRoot(import.meta.dirname)).tag;
+
+const listing = readListing(docker);
+const sizes = readDockerSizes(docker);
+const volumes = planVolumes(listing, {
+  kind: "removed-worktrees",
+  pathExists: existsSync,
+});
+const labels = new Map(
+  listing.volumes.map((v) => [v.name, v.labels[WORKTREE_PATH_LABEL]]),
+);
+const temp = tmpdir();
+const folders = planTempFolders(
+  listTempFolders(temp),
+  Temporal.Now.instant().epochMilliseconds,
+).map((name) => join(temp, name));
+
+const verb = dryRun ? "Would remove" : "Removed";
+let freed = 0;
+const kept: string[] = [];
+function report(
+  label: string,
+  bytes: number,
+  remove: () => string | undefined,
+) {
+  const refused = dryRun ? undefined : remove();
+  if (refused) {
+    kept.push(`${label}: ${refused}`);
+    return;
+  }
+  freed += bytes;
+  console.log(`${verb} ${label} (${formatBytes(bytes)})`);
+}
+for (const name of volumes.remove)
+  report(`volume ${name} of ${labels.get(name)}`, sizes.get(name) ?? 0, () =>
+    removeDockerObject(docker, "volume", name),
+  );
+for (const ref of planImages(listing, currentTag))
+  report(`image ${ref}`, sizes.get(ref) ?? 0, () =>
+    removeDockerObject(docker, "image", ref),
+  );
+for (const folder of folders)
+  report(`folder ${folder}`, folderBytes(folder), () => {
+    removeFolder(folder);
+    return undefined;
+  });
+
+for (const name of volumes.inUse)
+  kept.push(`volume ${name}: a container uses it`);
+if (kept.length > 0)
+  console.log(`Kept:\n${kept.map((line) => `  ${line}`).join("\n")}`);
+if (volumes.unlabelled.length > 0)
+  console.log(
+    `Kept these volumes because they name no worktree. Remove one with docker volume rm when its worktree is gone:\n${volumes.unlabelled
+      .map((name) => `  ${name} (${formatBytes(sizes.get(name) ?? 0)})`)
+      .join("\n")}`,
+  );
+console.log(`${dryRun ? "Would free" : "Freed"} ${formatBytes(freed)}.`);

@@ -1,5 +1,7 @@
 import { isAbsolute, normalize } from "node:path";
 
+import { EXIT_ADMISSION_BLOCKED } from "@zotlit/config/memory-gate";
+
 import { OBSIDIAN_RUNTIME_VERSION } from "./obsidian-runtime.ts";
 
 export const EXIT_USAGE = 2;
@@ -18,6 +20,7 @@ Exit codes:
   0      the tests passed
   1      a test failed
   ${EXIT_USAGE}      usage error
+  ${EXIT_ADMISSION_BLOCKED}     less than 15 GB of free disk; run pnpm e2e:gc
   other  the exit code of Vitest, the guest set-up or docker`;
 
 export type LinuxTestArgs =

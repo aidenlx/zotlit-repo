@@ -13,6 +13,7 @@ import {
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { ensureImage, runImage, worktreeFiles } from "./container-launch.ts";
+import { passDiskGate } from "./disk-gc.ts";
 
 const args = parseLinuxTestArgs(process.argv.slice(2));
 if (args.kind === "help") {
@@ -35,6 +36,7 @@ if (missing.length > 0) {
   process.exit(EXIT_USAGE);
 }
 
+passDiskGate("pnpm test:linux", workspaceRoot);
 const image = runImage(workspaceRoot);
 ensureImage(image);
 const child = spawn(
