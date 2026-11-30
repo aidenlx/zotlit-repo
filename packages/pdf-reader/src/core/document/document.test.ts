@@ -37,7 +37,7 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "stops the load, a render wait, the annotation popup, the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides",
+  "answers the waiters of a document that becomes ready, fails, is disposed or reloads, stops the load, a render wait, the annotation popup, the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "lifetime.browser-test.ts"),
@@ -51,6 +51,32 @@ it.skipIf(!testElectron)(
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
 
+    expect(report.waiters).toEqual({
+      ready: {
+        ready: "document",
+        rendered: "page 1",
+        settled: "resolved",
+        navigate: "shown",
+      },
+      failed: {
+        ready: "null",
+        rendered: "null",
+        settled: "resolved",
+        navigate: "no-document",
+      },
+      disposed: {
+        ready: "null",
+        rendered: "null",
+        settled: "AbortError",
+        navigate: "no-document",
+      },
+      reloaded: {
+        ready: "document",
+        rendered: "null",
+        settled: "resolved",
+        navigate: "shown",
+      },
+    });
     expect(report.load).toEqual({
       outcome: "no-document",
       lookups: 1,

@@ -17,7 +17,17 @@ import {
   within,
 } from "#test/reader.ts";
 
+export type WaiterEnd = "ready" | "failed" | "disposed" | "reloaded";
+
+export interface WaiterReport {
+  readonly ready: string;
+  readonly rendered: string;
+  readonly settled: string;
+  readonly navigate: string;
+}
+
 export interface LifetimeReport {
+  readonly waiters: Record<WaiterEnd, WaiterReport>;
   readonly load: {
     readonly outcome: string;
     readonly lookups: number;
@@ -75,6 +85,35 @@ function reloadingSource(
   };
 }
 
+interface GatedSource extends DocumentSource {
+  change(): void;
+  release(): void;
+}
+
+function gatedSource(fixture: FixturePdf): GatedSource {
+  const listeners = new Set<() => void>();
+  const name = fixture.slice(fixture.lastIndexOf("/") + 1);
+  const gate = Promise.withResolvers<void>();
+  return {
+    key: name,
+    name,
+    read: async () => {
+      await gate.promise;
+      return fixturePdf(fixture);
+    },
+    watch: (onChange) => {
+      listeners.add(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+    change: () => {
+      for (const listener of listeners) listener();
+    },
+    release: () => gate.resolve(),
+  };
+}
+
 function frame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
@@ -122,6 +161,53 @@ function press(reader: PdfReader, pageIndex: number): void {
     target.dispatchEvent(
       new PointerEvent(type, { bubbles: true, clientX, clientY, button: 0 }),
     );
+  }
+}
+
+function answered<A>(
+  promise: Promise<A>,
+  describe: (value: A) => string,
+): Promise<string> {
+  return Promise.race([
+    promise.then(describe, (error: unknown) =>
+      error instanceof DOMException ? error.name : String(error),
+    ),
+    pause(5000).then(() => "pending"),
+  ]);
+}
+
+async function waitersAt(
+  engine: PdfEngine,
+  end: WaiterEnd,
+): Promise<WaiterReport> {
+  const source = gatedSource(
+    end === "failed"
+      ? "excerpt-rendering/corrupt.pdf"
+      : "pdf-reader/navigation.pdf",
+  );
+  const mounted = mountFixture(engine, { source });
+  try {
+    const { reader } = mounted;
+    const ready = answered(reader.whenReady(), (document) =>
+      document === null ? "null" : "document",
+    );
+    const rendered = answered(reader.whenRendered(1), (page) =>
+      page === null ? "null" : `page ${page.pageIndex}`,
+    );
+    const settled = answered(reader.settled(), () => "resolved");
+    const navigate = answered(reader.navigate({ pageIndex: 1 }), String);
+    await pause(100);
+    if (end === "disposed") mounted[Symbol.dispose]();
+    if (end === "reloaded") source.change();
+    source.release();
+    return {
+      ready: await ready,
+      rendered: await rendered,
+      settled: await settled,
+      navigate: await navigate,
+    };
+  } finally {
+    mounted[Symbol.dispose]();
   }
 }
 
@@ -319,6 +405,12 @@ export async function run(): Promise<LifetimeReport> {
   installStyles();
   using engine = testEngine();
   return {
+    waiters: {
+      ready: await waitersAt(engine, "ready"),
+      failed: await waitersAt(engine, "failed"),
+      disposed: await waitersAt(engine, "disposed"),
+      reloaded: await waitersAt(engine, "reloaded"),
+    },
     load: await loadAfterReload(engine),
     renderWait: await renderWaitAfterReload(engine),
     popup: await popupAfterReload(engine),

@@ -16,6 +16,7 @@ import type {
 import type { PageRegistry } from "#/core/viewer/pages.ts";
 import type { ReaderViewer } from "#/core/viewer/viewer.ts";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Fiber from "effect/Fiber";
@@ -77,6 +78,10 @@ function failureOf(error: PdfLoadError): Failure {
   }
 }
 
+function answer<A, E>(deferred: Deferred.Deferred<A, E>): Promise<A> {
+  return Effect.runPromiseWith(readerServices)(Deferred.await(deferred));
+}
+
 function untilVisible(element: HTMLElement): Effect.Effect<void> {
   return Effect.callback<void>((resume) => {
     const View = element.ownerDocument.defaultView?.IntersectionObserver;
@@ -98,12 +103,12 @@ function untilVisible(element: HTMLElement): Effect.Effect<void> {
 export class DocumentLifetime<K> {
   readonly #options: LifetimeOptions<K>;
   readonly #scope = Scope.makeUnsafe();
-  readonly #readyWaiters = new Set<(document: ReaderDocument | null) => void>();
   readonly #renderWaiters = new Map<
     number,
-    Set<(page: ReaderPage | null) => void>
+    Deferred.Deferred<ReaderPage | null>
   >();
-  readonly #settleChecks = new Set<() => void>();
+  #readyWaiter: Deferred.Deferred<ReaderDocument | null> | null = null;
+  #settleWaiter: Deferred.Deferred<void, DOMException> | null = null;
   #session: Fiber.Fiber<void> | null = null;
   #current: Held | null = null;
   #password: string | undefined = undefined;
@@ -160,10 +165,13 @@ export class DocumentLifetime<K> {
   }
 
   queue(target: NavigationTarget): Promise<NavigateOutcome> {
-    const { promise, resolve } = Promise.withResolvers<NavigateOutcome>();
+    const outcome = Deferred.makeUnsafe<NavigateOutcome>();
     this.#queued?.resolve("superseded");
-    this.#queued = { target, resolve };
-    return promise;
+    this.#queued = {
+      target,
+      resolve: (value) => Deferred.doneUnsafe(outcome, Exit.succeed(value)),
+    };
+    return answer(outcome);
   }
 
   takeQueued(): Queued | null {
@@ -179,9 +187,8 @@ export class DocumentLifetime<K> {
       return Promise.resolve(this.#current.lease.document);
     }
     if (status === "failed") return Promise.resolve(null);
-    const { promise, resolve } = Promise.withResolvers<ReaderDocument | null>();
-    this.#readyWaiters.add(resolve);
-    return promise;
+    this.#readyWaiter ??= Deferred.makeUnsafe();
+    return answer(this.#readyWaiter);
   }
 
   whenRendered(pageIndex: number): Promise<ReaderPage | null> {
@@ -194,43 +201,43 @@ export class DocumentLifetime<K> {
     const { pages } = this.#options;
     const view = pages.view(pageIndex);
     if (view && isPainted(view)) return Promise.resolve(pages.page(pageIndex));
-    const { promise, resolve } = Promise.withResolvers<ReaderPage | null>();
-    let waiters = this.#renderWaiters.get(pageIndex);
-    if (!waiters) {
-      waiters = new Set();
-      this.#renderWaiters.set(pageIndex, waiters);
+    let waiter = this.#renderWaiters.get(pageIndex);
+    if (!waiter) {
+      waiter = Deferred.makeUnsafe();
+      this.#renderWaiters.set(pageIndex, waiter);
     }
-    waiters.add(resolve);
-    return promise;
+    return answer(waiter);
   }
 
   rendered(page: ReaderPage): void {
-    const waiters = this.#renderWaiters.get(page.pageIndex);
-    if (waiters) {
+    const waiter = this.#renderWaiters.get(page.pageIndex);
+    if (waiter) {
       this.#renderWaiters.delete(page.pageIndex);
-      for (const answer of waiters) answer(page);
+      Deferred.doneUnsafe(waiter, Exit.succeed(page));
     }
     this.check();
   }
 
   settled(): Promise<void> {
-    const { promise, resolve, reject } = Promise.withResolvers<void>();
-    const check = () => {
-      if (this.#disposed) {
-        this.#settleChecks.delete(check);
-        reject(new DOMException("The reader was disposed", "AbortError"));
-      } else if (this.#settledNow()) {
-        this.#settleChecks.delete(check);
-        resolve();
-      }
-    };
-    this.#settleChecks.add(check);
-    check();
+    this.#settleWaiter ??= Deferred.makeUnsafe();
+    const promise = answer(this.#settleWaiter);
+    this.check();
     return promise;
   }
 
   check(): void {
-    for (const check of this.#settleChecks) check();
+    const waiter = this.#settleWaiter;
+    if (!waiter) return;
+    if (this.#disposed) {
+      this.#settleWaiter = null;
+      Deferred.doneUnsafe(
+        waiter,
+        Exit.fail(new DOMException("The reader was disposed", "AbortError")),
+      );
+    } else if (this.#settledNow()) {
+      this.#settleWaiter = null;
+      Deferred.doneUnsafe(waiter, Exit.void);
+    }
   }
 
   dispose(): void {
@@ -420,11 +427,11 @@ export class DocumentLifetime<K> {
     }
     viewer.open(null);
     pages.clear();
-    const waiters = [...this.#renderWaiters.values()].flatMap((set) => [
-      ...set,
-    ]);
+    const waiters = [...this.#renderWaiters.values()];
     this.#renderWaiters.clear();
-    for (const answer of waiters) answer(null);
+    for (const waiter of waiters) {
+      Deferred.doneUnsafe(waiter, Exit.succeed(null));
+    }
     if (held) {
       held.headless[Symbol.asyncDispose]().then(undefined, (error: unknown) => {
         host.report(error, { phase: "dispose" });
@@ -433,16 +440,16 @@ export class DocumentLifetime<K> {
   }
 
   #answerReady(document: ReaderDocument | null): void {
-    const waiters = [...this.#readyWaiters];
-    this.#readyWaiters.clear();
-    for (const answer of waiters) answer(document);
+    const waiter = this.#readyWaiter;
+    this.#readyWaiter = null;
+    if (waiter) Deferred.doneUnsafe(waiter, Exit.succeed(document));
   }
 
   #answerOutOfRange(): void {
-    for (const [pageIndex, waiters] of this.#renderWaiters) {
+    for (const [pageIndex, waiter] of this.#renderWaiters) {
       if (this.inRange(pageIndex)) continue;
       this.#renderWaiters.delete(pageIndex);
-      for (const answer of waiters) answer(null);
+      Deferred.doneUnsafe(waiter, Exit.succeed(null));
     }
   }
 }
