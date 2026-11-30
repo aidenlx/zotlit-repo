@@ -41,12 +41,32 @@ export function forkIn<A, E>(
   );
 }
 
+export function answerInterrupt<A, E, B>(
+  effect: Effect.Effect<A, E>,
+  answer: () => B,
+): Effect.Effect<A | B, E> {
+  return effect.pipe(
+    Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.sync(answer)),
+  );
+}
+
+export function reportFailure<A, E>(
+  effect: Effect.Effect<A, E>,
+  report: (error: unknown) => void,
+): Effect.Effect<A | void, E> {
+  return effect.pipe(
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterruptsOnly(cause),
+      (cause) => Effect.sync(() => report(Cause.squash(cause))),
+    ),
+  );
+}
+
 export interface LatestSlot {
   readonly join: <A>(
     scope: Scope.Scope,
     effect: Effect.Effect<A>,
-    answers: { readonly superseded: A; readonly closed: A },
-  ) => Effect.Effect<A>;
+  ) => Effect.Effect<A | "superseded" | "no-document">;
   readonly supersede: () => void;
   readonly release: () => void;
 }
@@ -55,20 +75,23 @@ export function latestSlot(): LatestSlot {
   let current: (() => void) | null = null;
   const supersede = () => current?.();
   return {
-    join: (scope, effect, answers) => {
+    join: (scope, effect) => {
       supersede();
       let superseded = false;
-      let started: Fiber.Fiber<unknown> | null = null;
+      let running: Fiber.Fiber<unknown, unknown> | null = null;
       current = () => {
         superseded = true;
-        started?.interruptUnsafe();
+        running?.interruptUnsafe();
       };
-      const fiber = forkIn(scope, effect);
-      started = fiber;
-      return Fiber.join(fiber).pipe(
-        Effect.catchCauseIf(Cause.hasInterruptsOnly, () =>
-          Effect.sync(() => (superseded ? answers.superseded : answers.closed)),
-        ),
+      const fiber = forkIn(
+        scope,
+        Effect.withFiber((self) => {
+          running = self;
+          return effect;
+        }),
+      );
+      return answerInterrupt(Fiber.join(fiber), () =>
+        superseded ? ("superseded" as const) : ("no-document" as const),
       );
     },
     supersede,
@@ -81,13 +104,10 @@ export function latestSlot(): LatestSlot {
 export function settleIn<A>(
   scope: Scope.Scope,
   effect: Effect.Effect<A>,
-  interrupted: A,
+  options: { readonly interrupted: A },
 ): Promise<A> {
+  const { interrupted } = options;
   return Effect.runPromiseWith(readerServices)(
-    Fiber.join(forkIn(scope, effect)).pipe(
-      Effect.catchCauseIf(Cause.hasInterruptsOnly, () =>
-        Effect.succeed(interrupted),
-      ),
-    ),
+    answerInterrupt(Fiber.join(forkIn(scope, effect)), () => interrupted),
   );
 }

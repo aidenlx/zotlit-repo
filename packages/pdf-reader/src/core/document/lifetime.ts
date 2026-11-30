@@ -15,7 +15,6 @@ import type {
 } from "#/core/types.ts";
 import type { PageRegistry } from "#/core/viewer/pages.ts";
 import type { ReaderViewer } from "#/core/viewer/viewer.ts";
-import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -23,8 +22,9 @@ import type * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 
 import { holdDocument } from "#/core/document/document.ts";
+import { acquireDocument } from "#/core/engine/acquire.ts";
 import { PdfLoadError } from "#/core/engine/error.ts";
-import { readerServices } from "#/core/internal/scheduler.ts";
+import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
 import { askPassword, fail, loading, ready } from "#/core/state/transitions.ts";
 import { SelectionLinks } from "#/core/subpath/legacy-selection.ts";
 import { isPainted } from "#/core/viewer/viewer.ts";
@@ -78,7 +78,7 @@ function failureOf(error: PdfLoadError): Failure {
   }
 }
 
-function answer<A, E>(deferred: Deferred.Deferred<A, E>): Promise<A> {
+function promiseOf<A, E>(deferred: Deferred.Deferred<A, E>): Promise<A> {
   return Effect.runPromiseWith(readerServices)(Deferred.await(deferred));
 }
 
@@ -171,7 +171,7 @@ export class DocumentLifetime<K> {
       target,
       resolve: (value) => Deferred.doneUnsafe(outcome, Exit.succeed(value)),
     };
-    return answer(outcome);
+    return promiseOf(outcome);
   }
 
   takeQueued(): Queued | null {
@@ -188,7 +188,7 @@ export class DocumentLifetime<K> {
     }
     if (status === "failed") return Promise.resolve(null);
     this.#readyWaiter ??= Deferred.makeUnsafe();
-    return answer(this.#readyWaiter);
+    return promiseOf(this.#readyWaiter);
   }
 
   whenRendered(pageIndex: number): Promise<ReaderPage | null> {
@@ -206,7 +206,7 @@ export class DocumentLifetime<K> {
       waiter = Deferred.makeUnsafe();
       this.#renderWaiters.set(pageIndex, waiter);
     }
-    return answer(waiter);
+    return promiseOf(waiter);
   }
 
   rendered(page: ReaderPage): void {
@@ -220,7 +220,7 @@ export class DocumentLifetime<K> {
 
   settled(): Promise<void> {
     this.#settleWaiter ??= Deferred.makeUnsafe();
-    const promise = answer(this.#settleWaiter);
+    const promise = promiseOf(this.#settleWaiter);
     this.check();
     return promise;
   }
@@ -266,17 +266,10 @@ export class DocumentLifetime<K> {
 
   #start(effect: Effect.Effect<void>): void {
     this.#session?.interruptUnsafe();
-    const bounded = effect.pipe(
-      Effect.catchCauseIf(
-        (cause) => !Cause.hasInterruptsOnly(cause),
-        (cause) =>
-          Effect.sync(() => {
-            const error = Cause.squash(cause);
-            this.#options.host.report(error, { phase: "load" });
-            this.#failed(new PdfLoadError("invalid", { cause: error }));
-          }),
-      ),
-    );
+    const bounded = reportFailure(effect, (error) => {
+      this.#options.host.report(error, { phase: "load" });
+      this.#failed(new PdfLoadError("invalid", { cause: error }));
+    });
     this.#session = Effect.runSyncWith(readerServices)(
       Effect.forkIn(bounded, this.#scope),
     );
@@ -288,35 +281,43 @@ export class DocumentLifetime<K> {
   ): Effect.Effect<void> {
     const { engine, source, host, root, viewer, view } = this.#options;
     const password = this.#password;
-    const load = Effect.tryPromise({
-      try: (signal) =>
-        engine.load(source, {
-          signal,
-          ownerDocument: root.ownerDocument,
-          ...(password === undefined ? {} : { password }),
-        }),
-      catch: (cause) =>
-        cause instanceof PdfLoadError
-          ? cause
-          : new PdfLoadError("invalid", { cause }),
+    const adopt = Effect.suspend(() => {
+      const scope = Scope.forkUnsafe(this.#scope);
+      return Effect.gen({ self: this }, function* () {
+        const headless = yield* acquireDocument(
+          (signal) =>
+            engine.load(source, {
+              signal,
+              ownerDocument: root.ownerDocument,
+              ...(password === undefined ? {} : { password }),
+            }),
+          {
+            disposeFailed: (error) => host.report(error, { phase: "dispose" }),
+          },
+        );
+        const { lease, links } = yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const lease = holdDocument(headless);
+            return {
+              lease,
+              links: new SelectionLinks(host, lease.document, password),
+            };
+          }),
+          ({ lease, links }) =>
+            Effect.sync(() => {
+              lease.retire();
+              links[Symbol.dispose]();
+            }),
+        );
+        const held: Held = { headless, lease, links, scope, labels: null };
+        this.#current = held;
+        this.#answerOutOfRange();
+        return held;
+      }).pipe(
+        Scope.provide(scope),
+        Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
+      );
     });
-    const adopt = Effect.uninterruptibleMask((restore) =>
-      restore(load).pipe(
-        Effect.map((headless): Held => {
-          const lease = holdDocument(headless);
-          const held: Held = {
-            headless,
-            lease,
-            links: new SelectionLinks(host, lease.document, password),
-            scope: Scope.forkUnsafe(this.#scope),
-            labels: null,
-          };
-          this.#current = held;
-          this.#answerOutOfRange();
-          return held;
-        }),
-      ),
-    );
     return Effect.gen({ self: this }, function* () {
       if (options.deferred) yield* untilVisible(root);
       const held = yield* adopt.pipe(
@@ -412,16 +413,11 @@ export class DocumentLifetime<K> {
   }
 
   #close(): void {
-    const { atoms, emitter, host, viewer, pages, view } = this.#options;
+    const { atoms, emitter, viewer, pages, view } = this.#options;
     const held = this.#current;
     this.#current = null;
-    if (held) {
-      Effect.runForkWith(readerServices)(Scope.close(held.scope, Exit.void));
-    }
     view.closing();
     if (held) {
-      held.lease.retire();
-      held.links[Symbol.dispose]();
       atoms.setDocument(null);
       emitter.emit("document", { document: null });
     }
@@ -433,9 +429,7 @@ export class DocumentLifetime<K> {
       Deferred.doneUnsafe(waiter, Exit.succeed(null));
     }
     if (held) {
-      held.headless[Symbol.asyncDispose]().then(undefined, (error: unknown) => {
-        host.report(error, { phase: "dispose" });
-      });
+      Effect.runForkWith(readerServices)(Scope.close(held.scope, Exit.void));
     }
   }
 

@@ -6,7 +6,7 @@ import { TFile } from "obsidian";
 
 import { PdfEmbed } from "#/obsidian/embed.ts";
 import { bytesSource, pagesPdf } from "#test/pdf.ts";
-import { pause, testEngine } from "#test/reader.ts";
+import { onRender, testEngine, within } from "#test/reader.ts";
 
 export interface EmbedReport {
   readonly painted: { readonly images: number; readonly reports: number };
@@ -15,9 +15,22 @@ export interface EmbedReport {
     readonly images: number;
     readonly reports: number;
   };
+  readonly acquired: {
+    readonly steps: readonly string[];
+    readonly images: number;
+    readonly reports: number;
+  };
 }
 
-function staticEmbed(engine: PdfEngine, reports: string[], steps: string[]) {
+function staticEmbed(
+  engine: PdfEngine,
+  record: {
+    readonly reports: string[];
+    readonly steps: string[];
+    readonly loaded?: () => void;
+  },
+) {
+  const { reports, steps, loaded = () => {} } = record;
   const containerEl = document.createElement("div");
   document.body.append(containerEl);
   const file = Object.assign(new TFile(), {
@@ -36,6 +49,7 @@ function staticEmbed(engine: PdfEngine, reports: string[], steps: string[]) {
     engine: {
       load: async (...args: Parameters<PdfEngine["load"]>) => {
         const document = await engine.load(...args);
+        queueMicrotask(loaded);
         return {
           ...document,
           [Symbol.asyncDispose]: () => {
@@ -74,41 +88,59 @@ async function pageProto(engine: PdfEngine): Promise<PDFPageProxy> {
 export async function run(): Promise<EmbedReport> {
   using engine = testEngine();
   const paintedReports: string[] = [];
-  const painted = staticEmbed(engine, paintedReports, []);
+  const painted = staticEmbed(engine, {
+    reports: paintedReports,
+    steps: [],
+  });
   await painted.embed.loadFile();
   painted.embed.unload();
 
+  const acquiredSteps: string[] = [];
+  const acquiredReports: string[] = [];
+  const acquired = staticEmbed(engine, {
+    reports: acquiredReports,
+    steps: acquiredSteps,
+    loaded: () => {
+      acquiredSteps.push("loaded");
+      acquired.embed.unload();
+    },
+  });
+  await acquired.embed.loadFile();
+
   const proto = await pageProto(engine);
-  const render = Object.getOwnPropertyDescriptor(proto, "render")!;
   const steps: string[] = [];
   const unloadedReports: string[] = [];
-  const unloaded = staticEmbed(engine, unloadedReports, steps);
-  proto.render = function (this: PDFPageProxy, ...args) {
-    const task = (render.value as PDFPageProxy["render"]).apply(this, args);
-    task.onContinue = () => {};
-    task.onError = (error: unknown) => steps.push((error as Error).name);
-    task.promise.then(
-      () => steps.push("done"),
-      () => {},
-    );
-    queueMicrotask(() => unloaded.embed.unload());
-    return task;
-  };
-  try {
+  const unloaded = staticEmbed(engine, {
+    reports: unloadedReports,
+    steps,
+  });
+  let rendered: Promise<unknown> = Promise.resolve();
+  {
+    using _rendering = onRender(proto, (task) => {
+      task.onError = (error: unknown) => steps.push((error as Error).name);
+      rendered = task.promise.then(
+        () => steps.push("done"),
+        () => {},
+      );
+      queueMicrotask(() => unloaded.embed.unload());
+    });
     await unloaded.embed.loadFile();
-    await pause(200);
-    return {
-      painted: {
-        images: painted.containerEl.querySelectorAll("img").length,
-        reports: paintedReports.length,
-      },
-      unloaded: {
-        steps,
-        images: unloaded.containerEl.querySelectorAll("img").length,
-        reports: unloadedReports.length,
-      },
-    };
-  } finally {
-    Object.defineProperty(proto, "render", render);
+    await within("the render task", rendered);
   }
+  return {
+    painted: {
+      images: painted.containerEl.querySelectorAll("img").length,
+      reports: paintedReports.length,
+    },
+    unloaded: {
+      steps,
+      images: unloaded.containerEl.querySelectorAll("img").length,
+      reports: unloadedReports.length,
+    },
+    acquired: {
+      steps: acquiredSteps,
+      images: acquired.containerEl.querySelectorAll("img").length,
+      reports: acquiredReports.length,
+    },
+  };
 }

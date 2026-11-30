@@ -7,11 +7,14 @@ import type {
 import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 
-import { fixturePdf } from "#test/fixtures.ts";
 import { testHost } from "#test/host.ts";
 import {
+  answered,
+  fixtureSource,
   installStyles,
   mountFixture,
+  nextEvent,
+  onRender,
   pause,
   testEngine,
   within,
@@ -34,6 +37,11 @@ export interface LifetimeReport {
     readonly ready: number;
   };
   readonly renderWait: { readonly answer: string };
+  readonly disposal: {
+    readonly loaded: number;
+    readonly ready: readonly number[];
+    readonly closed: readonly number[];
+  };
   readonly popup: {
     readonly shown: boolean;
     readonly linked: number;
@@ -57,60 +65,26 @@ interface ThumbnailReport {
 }
 
 interface ReloadingSource extends DocumentSource {
+  readonly reloaded: Promise<void>;
   change(): void;
 }
 
 function reloadingSource(
   fixture: FixturePdf = "pdf-reader/chrome.pdf",
 ): ReloadingSource {
-  const listeners = new Set<() => void>();
-  const name = fixture.slice(fixture.lastIndexOf("/") + 1);
-  let reads = 0;
+  const source = fixtureSource(fixture);
+  const reloaded = Promise.withResolvers<void>();
   return {
-    key: name,
-    name,
-    read: () =>
-      reads++ === 0
-        ? Promise.resolve(fixturePdf(fixture))
-        : new Promise<never>(() => {}),
-    watch: (onChange) => {
-      listeners.add(onChange);
-      return () => {
-        listeners.delete(onChange);
-      };
+    key: source.key,
+    name: source.name,
+    reloaded: reloaded.promise,
+    read: (signal) => {
+      if (source.reads === 0) return source.read(signal);
+      reloaded.resolve();
+      return new Promise<never>(() => {});
     },
-    change: () => {
-      for (const listener of listeners) listener();
-    },
-  };
-}
-
-interface GatedSource extends DocumentSource {
-  change(): void;
-  release(): void;
-}
-
-function gatedSource(fixture: FixturePdf): GatedSource {
-  const listeners = new Set<() => void>();
-  const name = fixture.slice(fixture.lastIndexOf("/") + 1);
-  const gate = Promise.withResolvers<void>();
-  return {
-    key: name,
-    name,
-    read: async () => {
-      await gate.promise;
-      return fixturePdf(fixture);
-    },
-    watch: (onChange) => {
-      listeners.add(onChange);
-      return () => {
-        listeners.delete(onChange);
-      };
-    },
-    change: () => {
-      for (const listener of listeners) listener();
-    },
-    release: () => gate.resolve(),
+    watch: (onChange) => source.watch!(onChange),
+    change: () => source.change(),
   };
 }
 
@@ -164,26 +138,17 @@ function press(reader: PdfReader, pageIndex: number): void {
   }
 }
 
-function answered<A>(
-  promise: Promise<A>,
-  describe: (value: A) => string,
-): Promise<string> {
-  return Promise.race([
-    promise.then(describe, (error: unknown) =>
-      error instanceof DOMException ? error.name : String(error),
-    ),
-    pause(5000).then(() => "pending"),
-  ]);
-}
-
 async function waitersAt(
   engine: PdfEngine,
   end: WaiterEnd,
 ): Promise<WaiterReport> {
-  const source = gatedSource(
+  const gate = Promise.withResolvers<void>();
+  const reading = Promise.withResolvers<void>();
+  const source = fixtureSource(
     end === "failed"
       ? "excerpt-rendering/corrupt.pdf"
       : "pdf-reader/navigation.pdf",
+    { gate: gate.promise, onRead: () => reading.resolve() },
   );
   const mounted = mountFixture(engine, { source });
   try {
@@ -196,10 +161,10 @@ async function waitersAt(
     );
     const settled = answered(reader.settled(), () => "resolved");
     const navigate = answered(reader.navigate({ pageIndex: 1 }), String);
-    await pause(100);
+    await within("the first read", reading.promise);
     if (end === "disposed") mounted[Symbol.dispose]();
     if (end === "reloaded") source.change();
-    source.release();
+    gate.resolve();
     return {
       ready: await ready,
       rendered: await rendered,
@@ -237,7 +202,7 @@ async function loadAfterReload(
     "the queued navigation",
     reader.navigate({ dest: "chapter-six" }),
   );
-  await pause(300);
+  await within("the reload", source.reloaded);
   return { outcome, lookups, ready };
 }
 
@@ -254,10 +219,38 @@ async function renderWaitAfterReload(
   return { answer: page === null ? "null" : `page ${page.pageIndex}` };
 }
 
+async function disposalAfterReload(
+  engine: PdfEngine,
+): Promise<LifetimeReport["disposal"]> {
+  const source = fixtureSource("pdf-reader/navigation.pdf");
+  let loaded = 0;
+  const disposed: number[] = [];
+  const counted: PdfEngine = {
+    load: async (...args) => {
+      const document = await engine.load(...args);
+      const id = ++loaded;
+      if (id === 1) queueMicrotask(() => source.change());
+      return {
+        ...document,
+        [Symbol.asyncDispose]: () => {
+          disposed.push(id);
+          return document[Symbol.asyncDispose]();
+        },
+      };
+    },
+    [Symbol.dispose]: () => {},
+  };
+  const mounted = mountFixture(counted, { source });
+  await within("ready after the reload", mounted.reader.whenReady());
+  const ready = [...disposed];
+  mounted[Symbol.dispose]();
+  return { loaded, ready, closed: disposed };
+}
+
 async function popupAfterReload(
   engine: PdfEngine,
 ): Promise<LifetimeReport["popup"]> {
-  const source = reloadingSource();
+  const source = fixtureSource("pdf-reader/chrome.pdf");
   const host = testHost("chrome.pdf");
   let links = 0;
   const link = host.link.bind(host);
@@ -279,16 +272,16 @@ async function popupAfterReload(
   reader.command("escape");
   const document = reader.document.get()!;
   const textContent = document.textContent.bind(document);
-  let reloaded = false;
+  const closed = nextEvent(reader, "document", (event) => !event.document);
   document.textContent = (pageIndex) => {
-    reloaded = true;
     queueMicrotask(() => source.change());
-    return pause(100).then(() => textContent(pageIndex));
+    return closed.then(() => textContent(pageIndex));
   };
+  const reopened = nextEvent(reader, "ready");
   const before = links;
   press(reader, 1);
-  await until("the reload", () => reloaded);
-  await pause(500);
+  await within("the reload", reopened);
+  await within("settled after the reload", reader.settled());
   return {
     shown,
     linked: links - before,
@@ -299,7 +292,7 @@ async function popupAfterReload(
 async function menuAfterReload(
   engine: PdfEngine,
 ): Promise<LifetimeReport["menu"]> {
-  const source = reloadingSource();
+  const source = fixtureSource("pdf-reader/chrome.pdf");
   const host = testHost("chrome.pdf");
   const probe: ReaderExtension<null> = {
     id: "probe",
@@ -312,9 +305,11 @@ async function menuAfterReload(
   contextMenu(reader);
   await until("the first menu", () => host.menus.length > 0);
   const before = host.menus.length;
+  const reopened = nextEvent(reader, "ready");
   contextMenu(reader);
   source.change();
-  await pause(500);
+  await within("the reload", reopened);
+  await within("settled after the reload", reader.settled());
   return {
     before,
     after: host.menus.length,
@@ -361,12 +356,9 @@ async function thumbnailStopped(
   await pause(200);
   const page = (await reader.document.get()!.page(0))!;
   const proto = Object.getPrototypeOf(page) as PDFPageProxy;
-  const render = Object.getOwnPropertyDescriptor(proto, "render")!;
   const tasks: Promise<string>[] = [];
   let canvases: HTMLCanvasElement[] = [];
-  proto.render = function (this: PDFPageProxy, ...args) {
-    const task = (render.value as PDFPageProxy["render"]).apply(this, args);
-    task.onContinue = () => {};
+  using _rendering = onRender(proto, (task) => {
     tasks.push(
       Promise.race([
         task.promise.then(
@@ -384,21 +376,15 @@ async function thumbnailStopped(
       ];
       queueMicrotask(() => stop(reader, source));
     }
-    return task;
+  });
+  reader.set({ sidebar: { panel: "thumbnails" } });
+  await until("a thumbnail render", () => tasks.length > 0);
+  const outcomes = await within("the thumbnail tasks", Promise.all(tasks));
+  return {
+    tasks: outcomes,
+    painted: canvases.filter((canvas) => canvas.hasAttribute("data-painted"))
+      .length,
   };
-  try {
-    reader.set({ sidebar: { panel: "thumbnails" } });
-    await until("a thumbnail render", () => tasks.length > 0);
-    const outcomes = await within("the thumbnail tasks", Promise.all(tasks));
-    await pause(300);
-    return {
-      tasks: outcomes,
-      painted: canvases.filter((canvas) => canvas.hasAttribute("data-painted"))
-        .length,
-    };
-  } finally {
-    Object.defineProperty(proto, "render", render);
-  }
 }
 
 export async function run(): Promise<LifetimeReport> {
@@ -413,6 +399,7 @@ export async function run(): Promise<LifetimeReport> {
     },
     load: await loadAfterReload(engine),
     renderWait: await renderWaitAfterReload(engine),
+    disposal: await disposalAfterReload(engine),
     popup: await popupAfterReload(engine),
     menu: await menuAfterReload(engine),
     outline: await outlineAfterReload(engine),

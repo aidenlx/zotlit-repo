@@ -8,6 +8,7 @@ import type {
   ReaderEvents,
   ReaderState,
 } from "#/core/index.ts";
+import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 
@@ -163,6 +164,34 @@ export function pause(milliseconds: number): Promise<void> {
   const { promise, resolve } = Promise.withResolvers<void>();
   setTimeout(resolve, milliseconds);
   return promise;
+}
+
+export function answered<A>(
+  promise: Promise<A>,
+  describe: (value: A) => string = String,
+): Promise<string> {
+  return Promise.race([
+    promise.then(describe, (error: unknown) =>
+      error instanceof DOMException ? error.name : String(error),
+    ),
+    pause(5000).then(() => "pending"),
+  ]);
+}
+
+export function onRender(
+  proto: PDFPageProxy,
+  seen: (task: ReturnType<PDFPageProxy["render"]>) => void,
+): Disposable {
+  const render = Object.getOwnPropertyDescriptor(proto, "render")!;
+  proto.render = function (this: PDFPageProxy, ...args) {
+    const task = (render.value as PDFPageProxy["render"]).apply(this, args);
+    task.onContinue = () => {};
+    seen(task);
+    return task;
+  };
+  return {
+    [Symbol.dispose]: () => Object.defineProperty(proto, "render", render),
+  };
 }
 
 export async function within<A>(

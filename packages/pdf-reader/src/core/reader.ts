@@ -24,7 +24,6 @@ import type {
   ScaleEvent,
   ViewArea,
 } from "#/core/viewer/viewer.ts";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 
@@ -40,11 +39,16 @@ import {
   showIcons,
 } from "#/core/annotations/annotations.ts";
 import { DocumentLifetime } from "#/core/document/lifetime.ts";
+import { renderPage } from "#/core/engine/render.ts";
 import { Emitter } from "#/core/extensions/events.ts";
 import { ExtensionHost } from "#/core/extensions/host.ts";
 import { FindSession } from "#/core/find/find.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
-import { forkIn, readerServices } from "#/core/internal/scheduler.ts";
+import {
+  forkIn,
+  readerServices,
+  reportFailure,
+} from "#/core/internal/scheduler.ts";
 import {
   annotationSubpath,
   builtInItems,
@@ -424,7 +428,12 @@ class Reader<H> {
       this.#popup = { id: annotation.id, view: popup };
       scrollNearest(this.#chrome.scroller, popup.element, "smooth");
     });
-    forkIn(held.scope, this.#reported(flow, "popup"));
+    forkIn(
+      held.scope,
+      reportFailure(flow, (error) =>
+        this.#host.report(error, { phase: "popup" }),
+      ),
+    );
   }
 
   #closePopup(): boolean {
@@ -486,15 +495,10 @@ class Reader<H> {
       }
       this.#showMenu(targets, event, quote);
     });
-    forkIn(held.scope, this.#reported(flow, "menu"));
-  }
-
-  #reported(flow: Effect.Effect<void>, phase: string): Effect.Effect<void> {
-    return flow.pipe(
-      Effect.catchCauseIf(
-        (cause) => !Cause.hasInterruptsOnly(cause),
-        (cause) =>
-          Effect.sync(() => this.#host.report(Cause.squash(cause), { phase })),
+    forkIn(
+      held.scope,
+      reportFailure(flow, (error) =>
+        this.#host.report(error, { phase: "menu" }),
       ),
     );
   }
@@ -591,18 +595,11 @@ class Reader<H> {
       drawn.width = Math.round(viewport.width);
       drawn.height = Math.round(viewport.height);
       const { background, invert } = theme;
-      yield* Effect.callback<void>((resume) => {
-        const task = page.render({
-          canvas: drawn,
-          viewport,
-          invert,
-          ...(background === null ? {} : { background }),
-        });
-        task.promise.then(
-          () => resume(Effect.void),
-          (error: unknown) => resume(Effect.die(error)),
-        );
-        return Effect.sync(() => task.cancel());
+      yield* renderPage(page, {
+        canvas: drawn,
+        viewport,
+        invert,
+        ...(background === null ? {} : { background }),
       });
       canvas.width = drawn.width;
       canvas.height = drawn.height;

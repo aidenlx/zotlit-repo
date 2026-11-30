@@ -15,7 +15,7 @@ import {
 const entry = resolve(import.meta.dirname, "embed.browser-test.ts");
 
 it.skipIf(!testElectron)(
-  "paints a static embed, and stops the paint and its render task when the embed unloads during the render",
+  "paints a static embed, stops the paint and its render task when the embed unloads during the render, and disposes a document that loads just before the embed unloads",
   async () => {
     const report = (await runInElectron({
       entry,
@@ -32,6 +32,11 @@ it.skipIf(!testElectron)(
     expect(report.painted).toEqual({ images: 1, reports: 0 });
     expect(report.unloaded).toEqual({
       steps: ["RenderingCancelledException", "disposed"],
+      images: 0,
+      reports: 0,
+    });
+    expect(report.acquired).toEqual({
+      steps: ["loaded", "disposed"],
       images: 0,
       reports: 0,
     });

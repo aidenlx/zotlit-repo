@@ -10,6 +10,7 @@ import type {
 import { parseSubpath } from "#/core/index.ts";
 import { testHost } from "#test/host.ts";
 import {
+  answered,
   fixtureSource,
   forkItems,
   forkText,
@@ -65,6 +66,8 @@ export interface SubpathReport {
     readonly afterReady: Stalled;
     readonly mount: Stalled;
     readonly nested: Stalled;
+    readonly searchCloseDest: Stalled;
+    readonly searchClosePage: Stalled;
   };
 }
 
@@ -373,13 +376,6 @@ async function superseded(
   };
 }
 
-function answered(promise: Promise<unknown>): Promise<string> {
-  return Promise.race([
-    promise.then(String, String),
-    pause(3000).then(() => "pending"),
-  ]);
-}
-
 async function stalledAfterReady(engine: PdfEngine): Promise<Stalled> {
   using mounted = mountFixture(engine, {
     source: fixtureSource("pdf-reader/navigation.pdf"),
@@ -435,8 +431,39 @@ async function stalledNested(engine: PdfEngine): Promise<Stalled> {
   const outer = reader.navigate("#page=3");
   const page = reader.navigate({ pageIndex: 1 });
   const outcomes = await Promise.all(
-    [outer, nested.promise, page].map(answered),
+    [outer, nested.promise, page].map((promise) => answered(promise)),
   );
+  return { outcomes, pageIndex: reader.state.get().pageIndex };
+}
+
+async function stalledSearchClose(
+  engine: PdfEngine,
+  target: NavigationTarget,
+): Promise<Stalled> {
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/navigation.pdf"),
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  const { proxy } = reader.document.get()!;
+  const getDestination = proxy.getDestination.bind(proxy);
+  const lookup = Promise.withResolvers<void>();
+  proxy.getDestination = async (id) => {
+    await lookup.promise;
+    return getDestination(id);
+  };
+  reader.set({ find: { open: true, query: "fox" } });
+  const nested = Promise.withResolvers<NavigateOutcome>();
+  const off = reader.state.subscribe((next, previous) => {
+    if (!previous.find.open || next.find.open) return;
+    off();
+    nested.resolve(reader.navigate({ pageIndex: 1 }));
+  });
+  const outer = reader.navigate(target);
+  const inner = await within("the nested navigation", nested.promise);
+  lookup.resolve();
+  const outcomes = [await answered(outer), inner];
   return { outcomes, pageIndex: reader.state.get().pageIndex };
 }
 
@@ -467,6 +494,10 @@ export async function run(): Promise<SubpathReport> {
       afterReady: await stalledAfterReady(engine),
       mount: await stalledMount(engine),
       nested: await stalledNested(engine),
+      searchCloseDest: await stalledSearchClose(engine, {
+        dest: "chapter-six",
+      }),
+      searchClosePage: await stalledSearchClose(engine, { pageIndex: 5 }),
     },
   };
 }

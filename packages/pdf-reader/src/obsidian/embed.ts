@@ -1,13 +1,14 @@
 import type { HeadlessDocument, PdfReader, SurfaceKind } from "#/core/index.ts";
 import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
 import type { EmbedContext } from "#/obsidian/private.ts";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import type { TFile } from "obsidian";
 import { Component, Menu, setIcon, setTooltip } from "obsidian";
 
+import { acquireDocument } from "#/core/engine/acquire.ts";
+import { renderPage } from "#/core/engine/render.ts";
 import { parseSubpath } from "#/core/index.ts";
-import { readerServices } from "#/core/internal/scheduler.ts";
+import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
 import { showBelow } from "#/obsidian/host.ts";
 import { keptValues } from "#/obsidian/kept.ts";
 import { vaultSource } from "#/obsidian/source.ts";
@@ -160,44 +161,23 @@ export class PdfEmbed extends Component {
         const canvas = containerEl.doc.createElement("canvas");
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
-        yield* Effect.callback<void>((resume) => {
-          const task = page.render({ canvas, viewport });
-          task.promise.then(
-            () => resume(Effect.void),
-            (error: unknown) => resume(Effect.die(error)),
-          );
-          return Effect.sync(() => task.cancel());
-        });
+        yield* renderPage(page, { canvas, viewport });
         containerEl.createEl("img", {
           attr: { src: canvas.toDataURL(), alt: this.#file.basename },
         });
       });
-    const paint = Effect.uninterruptibleMask((restore) =>
-      restore(
-        Effect.promise((signal) =>
-          engine.load(vaultSource(app, this.#file), {
-            signal,
-            ownerDocument: containerEl.doc,
-          }),
-        ),
-      ).pipe(
-        Effect.flatMap((document) =>
-          restore(draw(document)).pipe(
-            Effect.ensuring(
-              Effect.promise(() => document[Symbol.asyncDispose]()),
-            ),
-          ),
-        ),
-      ),
-    ).pipe(
-      Effect.catchCauseIf(
-        (cause) => !Cause.hasInterruptsOnly(cause),
-        (cause) =>
-          Effect.sync(() => report(Cause.squash(cause), { phase: "static" })),
-      ),
+    const failed = (error: unknown) => report(error, { phase: "static" });
+    const paint = acquireDocument(
+      (signal) =>
+        engine.load(vaultSource(app, this.#file), {
+          signal,
+          ownerDocument: containerEl.doc,
+        }),
+      { disposeFailed: failed },
+    ).pipe(Effect.flatMap(draw), Effect.scoped);
+    await Effect.runPromiseExitWith(readerServices)(
+      reportFailure(paint, failed),
+      { signal: this.#stopped.signal },
     );
-    await Effect.runPromiseExitWith(readerServices)(paint, {
-      signal: this.#stopped.signal,
-    });
   }
 }
