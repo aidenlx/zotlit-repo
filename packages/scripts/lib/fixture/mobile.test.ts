@@ -28,6 +28,11 @@ import {
 
 import { getWorkspaceRoot } from "#package-roots";
 
+vi.mock("node:os", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:os")>()),
+  networkInterfaces: vi.fn(),
+}));
+
 it("lists the device connection options in command help", () => {
   const help = execFileSync(
     process.execPath,
@@ -62,6 +67,7 @@ it("builds, resets and stops the Fixture library, preserving both accounts and k
   try {
     const start = () =>
       serveMobileFixture(layout, bundles, {
+        host: "127.0.0.1",
         writeLine: (line) => lines.push(line),
       });
     let firstRecords;
@@ -373,7 +379,7 @@ it("builds, resets and stops the Fixture library, preserving both accounts and k
   }
 });
 
-it("advertises a LAN address, an emulator address and an external HTTPS origin", async () => {
+it("binds to the LAN by default and advertises a LAN address, an emulator address and an external HTTPS origin", async () => {
   const { root, layout, bundles, lines } = await prepareFixture();
   try {
     const headers = {
@@ -419,33 +425,42 @@ it("advertises a LAN address, an emulator address and an external HTTPS origin",
     let port: number;
     {
       using boundAddress = vi.spyOn(Server.prototype, "address");
-      await using lan = await serveMobileFixture(layout, bundles, {
+      vi.mocked(networkInterfaces).mockReturnValueOnce({
+        en0: [
+          {
+            address: "192.168.1.20",
+            netmask: "255.255.255.0",
+            family: "IPv4",
+            mac: "00:00:00:00:00:00",
+            internal: false,
+            cidr: "192.168.1.20/24",
+          },
+        ],
+      });
+      await withMobileFixtureCommands(yargs(["mobile"]), layout, {
+        resolveBundles: async () => bundles,
         writeLine: (line) => lines.push(line),
-        host: "0.0.0.0",
-      });
-      expect(boundAddress).toHaveReturnedWith({
-        address: "0.0.0.0",
-        family: "IPv4",
-        port: lan.port,
-      });
-      const addresses = Object.values(networkInterfaces()).flatMap(
-        (entries) => entries ?? [],
-      );
-      expect(addresses).toContainEqual(
-        expect.objectContaining({
-          address: new URL(lan.url).hostname,
+      })
+        .exitProcess(false)
+        .strict()
+        .parseAsync();
+      try {
+        const address = new URL(JSON.parse(lines[0] ?? "").address);
+        port = Number(address.port);
+        expect(boundAddress).toHaveReturnedWith({
+          address: "0.0.0.0",
           family: "IPv4",
-          internal: false,
-        }),
-      );
-      await verifyAddress(lan.url);
-      port = lan.port;
-      const response = await fetch(`http://127.0.0.1:${port}/keys/current`, {
-        headers,
-      });
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject(MOBILE_FIXTURE_ACCOUNT);
-      await controlMobileFixture(layout, "stop");
+          port,
+        });
+        await verifyAddress(`http://192.168.1.20:${port}`);
+        const response = await fetch(`http://127.0.0.1:${port}/keys/current`, {
+          headers,
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject(MOBILE_FIXTURE_ACCOUNT);
+      } finally {
+        await controlMobileFixture(layout, "stop");
+      }
     }
 
     lines.length = 0;
@@ -503,6 +518,14 @@ it("advertises a LAN address, an emulator address and an external HTTPS origin",
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("suggests an explicit advertised or loopback address when no LAN address is available", async () => {
+  vi.mocked(networkInterfaces).mockReturnValueOnce({});
+  const layout = getFixtureLayout("unused");
+  await expect(serveMobileFixture(layout, [])).rejects.toThrow(
+    "No LAN address found; pass --advertise with the host's Wi-Fi address or --host 127.0.0.1 for loopback only",
+  );
 });
 
 it.each([

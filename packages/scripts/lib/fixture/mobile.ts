@@ -169,7 +169,7 @@ export async function serveMobileFixture(
   layout: FixtureLayout,
   bundles: readonly FixturePlugin[],
   {
-    host = "127.0.0.1",
+    host = "0.0.0.0",
     port = 0,
     advertise,
     tunnel,
@@ -182,7 +182,7 @@ export async function serveMobileFixture(
     advertise ?? (host === "0.0.0.0" ? lanAddress() : host);
   if (!advertisedOrigin && (!advertisedHost || advertisedHost === "0.0.0.0"))
     throw new Error(
-      "No LAN address found; pass --advertise with the host's Wi-Fi address",
+      "No LAN address found; pass --advertise with the host's Wi-Fi address or --host 127.0.0.1 for loopback only",
     );
   let api = await loadMobileFixture(layout);
   const additionalApis = [

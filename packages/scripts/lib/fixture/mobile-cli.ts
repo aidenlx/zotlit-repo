@@ -26,8 +26,8 @@ export function withMobileFixtureCommands(
       y
         .option("host", {
           type: "string",
-          default: "127.0.0.1",
-          describe: "The bind address; 0.0.0.0 listens on the LAN",
+          default: "0.0.0.0",
+          describe: "The bind address; use 127.0.0.1 for loopback only",
         })
         .option("port", {
           type: "number",
