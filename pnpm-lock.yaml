@@ -376,6 +376,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
+      cross-env:
+        specifier: 'catalog:'
+        version: 10.1.0
       eslint:
         specifier: ^10.8.0
         version: 10.8.0(jiti@2.7.0)(supports-color@10.2.2)
@@ -801,6 +804,9 @@ importers:
       ajv:
         specifier: 'catalog:'
         version: 8.20.0
+      cross-env:
+        specifier: 'catalog:'
+        version: 10.1.0
       electron:
         specifier: 'catalog:'
         version: 43.3.0(supports-color@10.2.2)
@@ -3408,6 +3414,9 @@ importers:
       ajv:
         specifier: 'catalog:'
         version: 8.20.0
+      cross-env:
+        specifier: 'catalog:'
+        version: 10.1.0
       obsidian:
         specifier: 'catalog:'
         version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)

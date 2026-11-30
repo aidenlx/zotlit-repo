@@ -46,7 +46,7 @@
     "lint:unused": "node packages/scripts/scripts/check-unused-code.ts",
     "review": "turbo run //#review:plugin //#review:reader //#review:manifest",
     "review:plugin": "eslint --quiet",
-    "review:reader": "ZOTLIT_REVIEW_PLUGIN=reader eslint --quiet",
+    "review:reader": "cross-env ZOTLIT_REVIEW_PLUGIN=reader eslint --quiet",
     "review:manifest": "node packages/scripts/scripts/check-manifest.ts",
     "review:fix": "eslint --fix",
     "format": "oxfmt --check",
@@ -54,7 +54,7 @@
     "quality": "pnpm lint && pnpm format",
     "quality:fix": "pnpm lint:fix && pnpm format:fix",
     "verify": "node packages/scripts/scripts/verify.ts",
-    "prepare": "effect-tsgo patch --no-typescript --oxlint --tsrs; lefthook install || exit 0"
+    "prepare": "node packages/scripts/scripts/prepare.ts || exit 0"
   },
   "dependencies": {
     "agent-browser": "^0.43.0"
@@ -66,6 +66,7 @@
     "@eslint/json": "^2.0.1",
     "@tailwindcss/node": "catalog:",
     "@types/node": "catalog:",
+    "cross-env": "catalog:",
     "eslint": "^10.8.0",
     "eslint-plugin-obsidianmd": "^0.5.1",
     "knip": "6.42.1",
