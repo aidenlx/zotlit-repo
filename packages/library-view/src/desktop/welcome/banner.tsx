@@ -1,9 +1,11 @@
+import { Effect } from "effect";
 import { Component } from "obsidian";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 
 import type { WelcomeActions, WelcomeBannerHost } from "./actions.ts";
@@ -40,7 +42,6 @@ export class WelcomeBanner extends Component {
   #release: (() => void) | null;
   #root: Root | null = null;
   #stack: DisposableStack | undefined;
-  #decided: PromiseWithResolvers<boolean> | null = null;
 
   constructor(
     deps: WelcomeBannerDeps,
@@ -78,14 +79,21 @@ export class WelcomeBanner extends Component {
       this.#deps.registry.get(this.model.state).connection.status !== "checking"
     );
   }
-  get decided(): Promise<boolean> {
-    if (this.known) return Promise.resolve(this.shown);
-    this.#decided ??= Promise.withResolvers();
-    return this.#decided.promise;
+  get whenDecided(): Effect.Effect<boolean> {
+    return Effect.callback<boolean>((resume) => {
+      let off = () => {};
+      const check = () => {
+        if (!this.known) return;
+        off();
+        resume(Effect.succeed(this.shown));
+      };
+      off = this.#deps.registry.subscribe(this.model.state, check);
+      check();
+      return Effect.sync(() => off());
+    });
   }
-  #decide(): void {
-    this.#decided?.resolve(this.shown);
-    this.#decided = null;
+  get decided(): Promise<boolean> {
+    return answerOf(this.#deps.run(this.whenDecided), false);
   }
 
   subscribeShown(listener: (shown: boolean) => void): () => void {
@@ -136,16 +144,10 @@ export class WelcomeBanner extends Component {
         </WelcomeModelProvider>
       </ViewRegistryProvider>,
     );
-    stack.defer(
-      registry.subscribe(this.model.state, () => {
-        if (this.known) this.#decide();
-      }),
-    );
     this.#stack = stack.move();
   }
 
   override onunload(): void {
-    this.#decide();
     this.#root?.unmount();
     this.#root = null;
     this.#stack?.dispose();

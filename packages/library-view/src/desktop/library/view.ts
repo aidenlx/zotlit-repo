@@ -1,7 +1,7 @@
 import type { WelcomeBannerDeps } from "#desktop/welcome/banner.tsx";
 import type { LibrarySelection } from "#obsidian/library/model.ts";
 import type { Fiber } from "effect";
-import { Option } from "effect";
+import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { Component, Modifier, WorkspaceLeaf } from "obsidian";
 import { debounce, ItemView, Keymap, Scope } from "obsidian";
@@ -15,8 +15,16 @@ import {
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { answerOf, makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
-import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
+import {
+  answerOf,
+  latestSlot,
+  makeViewRunner,
+} from "@zotlit/obsidian-kit/view-runner.ts";
+import type {
+  LatestSlot,
+  ViewRunner,
+} from "@zotlit/obsidian-kit/view-runner.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
@@ -98,7 +106,7 @@ import "./style.css";
 import {
   makeLibraryModel,
   patchSelection,
-  readOnView,
+  waitForRead,
 } from "#obsidian/library/model.ts";
 
 export const LIBRARY_VIEW_TYPE = "zotlit-library";
@@ -108,6 +116,8 @@ export interface LibraryViewDeps extends QueryViewDeps {
   items: ItemActions;
   welcome: Omit<WelcomeBannerDeps, "run">;
 }
+
+type RevealOutcome = "listed" | "not-listed" | "not-found" | "closed";
 
 const OWN_KEYS =
   'a, button, [role="button"], [role="listbox"], [role="combobox"], [role="tree"], [data-library-card]';
@@ -133,7 +143,9 @@ export class LibraryView extends ItemView {
   readonly #storage: LibraryViewStorage;
   readonly #runner: ViewRunner;
   readonly #parts: Component[] = [];
-  #arrival = 0;
+  readonly #arrivals: LatestSlot<ViewServices>;
+  readonly #reveals: LatestSlot<ViewServices>;
+  readonly #moves: LatestSlot<ViewServices>;
   #arrived: Promise<void> = Promise.resolve();
   #shown: LibraryViewQuery | null = null;
   #found: SearchFound = { text: "" };
@@ -188,6 +200,9 @@ export class LibraryView extends ItemView {
     this.#release = this.#hold();
     const runner = makeViewRunner(deps.registry);
     this.#runner = runner;
+    this.#arrivals = latestSlot(runner.run);
+    this.#reveals = latestSlot(runner.run);
+    this.#moves = latestSlot(runner.run);
     const workspace = runner.runSync(Workspace);
     this.scope = new Scope(deps.app.scope);
     this.contentEl.addClass("zt-root", "zt-library-view");
@@ -332,19 +347,23 @@ export class LibraryView extends ItemView {
   }
 
   arrive(): void {
-    const arrival = ++this.#arrival;
-    if (this.welcome.known) {
-      this.#arrived = Promise.resolve();
-      if (!this.welcome.shown) this.search.focus();
-      return;
-    }
+    const { known } = this.welcome;
     const { doc } = this.contentEl;
     const before = doc.activeElement;
-    this.#arrived = this.welcome.decided.then((shown) => {
-      if (shown || arrival !== this.#arrival) return;
-      if (!this.contentEl.isConnected || doc.activeElement !== before) return;
-      this.search.focus();
-    });
+    this.#arrived = answerOf(
+      this.#arrivals.run(
+        Effect.map(this.welcome.whenDecided, (shown) => {
+          if (shown) return;
+          if (
+            !known &&
+            (!this.contentEl.isConnected || doc.activeElement !== before)
+          )
+            return;
+          this.search.focus();
+        }),
+      ),
+      undefined,
+    );
   }
 
   get arrived(): Promise<void> {
@@ -795,20 +814,23 @@ export class LibraryView extends ItemView {
         ? keys[0]!
         : keys[Math.min(Math.max(at + step, 0), keys.length - 1)]!;
     this.#selectRow({ key: next });
-    const row = this.#rowOf(next);
-    if (row) this.#focus(row);
-    else
-      void this.#shownRow(next).then((shown) => {
+    this.#moves.run(
+      Effect.map(this.#shownRow(next), (shown) => {
         if (shown && this.selected.key === next) this.#focus(shown);
-      });
+      }),
+    );
     return true;
   }
 
-  async #shownRow(key: string): Promise<HTMLElement | undefined> {
-    const row = this.#rowOf(key);
-    if (row) return row;
-    await yieldToMain();
-    return this.#rowOf(key);
+  #shownRow(key: string): Effect.Effect<HTMLElement | undefined> {
+    return Effect.suspend(() => {
+      const row = this.#rowOf(key);
+      if (row) return Effect.succeed(row);
+      return Effect.map(
+        Effect.promise(() => yieldToMain()),
+        () => this.#rowOf(key),
+      );
+    });
   }
 
   #focus(row: HTMLElement): void {
@@ -833,46 +855,48 @@ export class LibraryView extends ItemView {
     row.addEventListener("animationend", ended);
   }
 
-  async reveal(
-    indexedKey: string,
-  ): Promise<"listed" | "not-listed" | "not-found" | "closed"> {
-    const node = await this.#itemNode(indexedKey);
-    if (node === "closed" || !this.#release) return "closed";
-    if (!node) return "not-found";
-    if (this.tree.state.facets.length > 0) this.#filter([]);
-    if (this.tree.state.tags.length > 0) this.#tag([]);
-    if (this.search.state.text !== "") this.search.clear();
-    this.#select(node);
-    await this.searched;
-    await this.query.settled;
-    const listed = this.query.state
-      .getState()
-      .results?.rows.some((row) => row.indexedKey === indexedKey);
-    if (!listed) {
-      this.#selectRow({ key: null });
-      return "not-listed";
-    }
-    this.#selectRow({ key: indexedKey });
-    const row = await this.#shownRow(indexedKey);
-    if (row) {
-      this.#focus(row);
-      this.#flash(row);
-    }
-    return "listed";
+  reveal(indexedKey: string): Promise<RevealOutcome> {
+    return answerOf(this.#reveals.run(this.#revealing(indexedKey)), "closed");
   }
 
-  async #itemNode(indexedKey: string): Promise<LibraryNode | null | "closed"> {
+  #revealing(indexedKey: string): Effect.Effect<RevealOutcome> {
+    return Effect.gen({ self: this }, function* () {
+      const node = yield* this.#itemNode(indexedKey);
+      if (!node) return "not-found";
+      if (this.tree.state.facets.length > 0) this.#filter([]);
+      if (this.tree.state.tags.length > 0) this.#tag([]);
+      if (this.search.state.text !== "") this.search.clear();
+      this.#select(node);
+      yield* Effect.promise(() => this.searched);
+      yield* Effect.promise(() => this.query.settled);
+      const listed = this.query.state
+        .getState()
+        .results?.rows.some((row) => row.indexedKey === indexedKey);
+      if (!listed) {
+        this.#selectRow({ key: null });
+        return "not-listed";
+      }
+      this.#selectRow({ key: indexedKey });
+      const row = yield* this.#shownRow(indexedKey);
+      if (row) {
+        this.#focus(row);
+        this.#flash(row);
+      }
+      return "listed";
+    });
+  }
+
+  #itemNode(indexedKey: string): Effect.Effect<LibraryNode | null> {
     const { registry } = this.#deps;
     const atom = itemNodeAtom(indexedKey);
-    const release = registry.mount(atom);
-    try {
-      if (!(await readOnView(this.#runner.run, registry, atom)))
-        return "closed";
-      if (!this.#release) return null;
-      return Option.getOrNull(AsyncResult.value(registry.get(atom)));
-    } finally {
-      release();
-    }
+    return Effect.acquireUseRelease(
+      Effect.sync(() => registry.mount(atom)),
+      () =>
+        Effect.map(waitForRead(registry, atom), () =>
+          Option.getOrNull(AsyncResult.value(registry.get(atom))),
+        ),
+      (release) => Effect.sync(release),
+    );
   }
 
   #select(node: LibraryNode): void {
