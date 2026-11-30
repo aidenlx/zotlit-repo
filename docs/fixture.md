@@ -44,6 +44,73 @@ Print the three main runtime paths at any time:
 pnpm fixture paths
 ```
 
+## Mobile Fixture
+
+The Mobile Fixture uses the same generated library and Fixture Vault pages as the desktop Fixture. The Fixture Web API exports the built Zotero database, with its Items, group Libraries, Collections, Notes, Annotations, Attachment records, Citation Keys, and stable dates. It serves these records in place of zotero.org, with Fixture accounts and keys. Attachment files in Zotero storage stay on desktop.
+
+The tests, the replica benchmark, the workload server, and the online-library journeys use the same fake Zotero Web API. Its behavior tests in `packages/web-library/src/__fixtures__/fake-zotero-api.test.ts` cite the Zotero data server, with reference commit `f1df956a7abf48fd6447ad3814a5249b8376afe7`, and state the differences from the real server.
+
+### Start and connect
+
+From the repository root, run:
+
+```sh
+pnpm fixture mobile
+```
+
+The command builds the Fixture if its database is absent, copies the Fixture Vault to `.scratch/acceptance-fixture/zt-mobile-fixture-vault`, and installs the development builds of ZotLit and the ZotLit Resource Pack in that copy. It starts the Fixture Web API and prints a JSON line with `address`, `key`, and `account`. It also prints the short server address, the absolute phone vault path, and the transfer steps. The primary account is `fixture-reader` (user ID `7700001`), with a fixed Fixture key and access to all four Libraries. Both the account and key stay the same across server restarts.
+
+Keep the command running. The default bind is `0.0.0.0`, with a free port and the first non-loopback IPv4 address in the device URL. Use `--port 8765` for a fixed port and `--advertise` to choose the address in the device URL. If the computer has no LAN address, give an explicit advertised address or select loopback.
+
+| Target                                                    | Command and connection                                                                                                                             |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Real iPhone or Android phone on the same Wi-Fi            | `pnpm fixture mobile`                                                                                                                              |
+| Specific Wi-Fi address                                    | `pnpm fixture mobile --host 0.0.0.0 --port 8765 --advertise 192.168.1.20` (use the computer's Wi-Fi address)                                       |
+| Desktop Obsidian with the Mobile engine, or iOS Simulator | `pnpm fixture mobile --host 127.0.0.1`                                                                                                             |
+| Android emulator                                          | `pnpm fixture mobile` for the LAN address, or `pnpm fixture mobile --advertise 10.0.2.2` for the host's loopback address                           |
+| External HTTPS tunnel                                     | `pnpm fixture mobile --port 8765 --tunnel https://fixture.example.org` (use the HTTPS origin of a tunnel that forwards to `http://127.0.0.1:8765`) |
+
+The tunnel is a separate service that you start. The command accepts an HTTPS origin and prints the local forwarding target. Use either `--advertise` or `--tunnel`. On a phone, open `/itemTypes` at the printed device address to check the connection: expect `[]`.
+
+Copy the complete phone vault, including `.obsidian`, to a fresh destination and open it in Obsidian. Use a separate copy on desktop, a shared folder or device storage on iPhone, `adb push` into an Obsidian vault on Android, or the app's Documents folder in the iOS Simulator. Follow the printed transfer steps and the [Android](../.agents/skills/obsidian-debug/android.md) and [iOS](../.agents/skills/obsidian-debug/ios.md) device guides. Enable community plugins. Each start of `pnpm fixture mobile` replaces the generated phone vault, so keep a separate copy for changes that must persist.
+
+On first start, the development build reads `.obsidian/plugins/zotlit/mobile-fixture-setup.json`, selects **Zotero online library**, sets the device's address override, stores the Fixture key in Obsidian's keychain as the `zotlit-mobile-fixture` secret, selects that secret, and removes the setup file. In **Settings → ZotLit → Zotero**, the first build completes with "Up to date" for `fixture-reader`. Later starts keep your manual device settings. A release build uses zotero.org and leaves the setup file untouched.
+
+The phone checks completed a first build over plain HTTP on the LAN on a Pixel 7a (Android 16, WebView 158), an Android 16 emulator, and an iPhone SE (iOS 18.6), all with Obsidian 1.15.1. This is the evidence for the default LAN bind ([phone results](https://github.com/aidenlx/zotlit-repo/issues/532)). The iOS Simulator target is available in the command; its first build has still to be checked.
+
+### Change the library and sync state
+
+Open `<address>/__fixture/library` in a desktop browser, where `<address>` is the printed server address. Select a user or group Library and the object key. The control page adds, edits, trashes, restores, and deletes Items, adds, edits, and deletes child Notes and Annotations, and adds, edits, and deletes Collections. Each successful library operation increases that library's version once. Select **Sync now** on the phone to see the change. The controls change the served library; the original Fixture database stays intact.
+
+The command uses the same controls:
+
+```sh
+pnpm fixture change <address> <library-type> <library-id> <operation> <key> [fields]
+pnpm fixture api <address> <operation>
+```
+
+For `change`, select `user` or `group` and its ID; `fields` is a JSON object for an add or edit. For `api`, `state` lists accounts and active keys. The other operations are `backoff`, `rate-limit` (429 for one key), `unavailable` (503 for the address), `hold`, `release`, `revoke-key`, and `add-key`. Use `--seconds` for a pause, `--key` to select a key, and `--user-id` for `add-key`. The first three pauses apply to the next matching answer; held answers wait for release. The second fixed account, `fixture-other-reader`, has only its personal library and can show the **Replace data** workflow. Both commands and the control page use the same HTTP control routes under `/__fixture`; the Web API for the phone is read-only.
+
+The [online-library Fixture Vault page](../packages/scripts/lib/fixture/vault-pages/online-library.md) has the exact change commands, fields, pause and key cases, and expected sync results. Use the page for a manual check or a recording with the Fixture's generated library.
+
+### Reset and stop
+
+From a second terminal in the same worktree, run:
+
+```sh
+pnpm fixture mobile reset
+```
+
+Reset reloads both accounts' original libraries and keys, restores the library versions, clears pauses and releases held answers. It keeps the server address and writes a new `.obsidian/plugins/zotlit/mobile-fixture-setup.json` with the reset flag in the generated phone vault. Close Obsidian in the target vault, copy that file to the same path in the target vault, and open the vault again. The development build removes this vault's online library data and account consent, selects the Fixture settings, and starts a first build. Other vaults keep their data.
+
+To end the running server and free its port, run:
+
+```sh
+pnpm fixture mobile stop
+```
+
+Select **Sync now** on the phone to check the connection failure notice. The last good library remains readable. To start a new session, run `pnpm fixture mobile` again.
+
 ## Use the Fixture Vault
 
 The Fixture Vault contains generated Literature Notes, imported-note mirrors, committed test pages, and Profile import examples. Its Literature Notes reference only Items in the generated Zotero data.
@@ -52,15 +119,7 @@ The Fixture Vault contains generated Literature Notes, imported-note mirrors, co
 
 `help-links.md` checks three documentation links in the default `configured` Fixture Vault, with no Zotero data needed: the Welcome banner's **Getting started** tile (opened with **ZotLit: Open welcome view**, because a configured vault hides the banner) opening `/learn`, Settings → ZotLit → **Documentation** → **Browse docs** opening `/docs`, and Settings → ZotLit → Citations → **Native Pandoc workflow** → **Pandoc citation workflow** → **Open guide** opening `/docs/how-to/pandoc-citation-workflow`. Follow the page's steps and expected outcomes.
 
-The **Sync the Fixture with the Mobile engine on desktop** section of `online-library.md` uses `pnpm fixture mobile` to serve the built Fixture's Zotero database and print a JSON line with the address, key and account. The command also writes `zt-mobile-fixture-vault` beside the desktop Fixture Vault with ZotLit and its Resource Pack installed. Follow the page to open the phone vault, check the automatic first build with the Mobile engine on desktop, check the group Libraries, Items, Citation Keys and Annotations, then restart the fake server to check that the account and key stay the same. The page also checks that manual device settings stay after a reload, and that a release build ignores the setup file. Copy the generated vault before you restart the command if you want to keep changes to that copy.
-
-The **Sync the Fixture on phones and simulators** section of `online-library.md` checks the first build on a real iPhone and Android phone with `pnpm fixture mobile`, which binds `0.0.0.0` and prints the first non-loopback IPv4 address by default. It also checks an explicit `--advertise <Wi-Fi IPv4 address>`, an external HTTPS tunnel with `--port <local port> --tunnel <HTTPS origin>`, the iOS Simulator with `--host 127.0.0.1` (loopback only), and the Android emulator with `--advertise 10.0.2.2`. Follow the vault transfer steps and record the real-phone results.
-
-The **Change the served library while it runs** section of `online-library.md` uses the desktop control page at `<address>/__fixture/library` and `pnpm fixture change <address> <library-type> <library-id> <operation> <key> [fields]`. Follow the cases to add, edit, trash, restore and delete Items, add, edit and delete child Notes and Annotations, and change Collections while the phone or Mobile engine on desktop syncs. Each successful operation increases the selected library version once.
-
-The **Pause the Fixture Web API and change keys** section of `online-library.md` uses `<address>/__fixture/library` or `pnpm fixture api <address> <operation>`. Follow the cases to show the Backoff, 429 and 503 pause notices, hold and release answers, revoke and restore a key, and select the fixed second account's key to show **Replace data** on the phone. The `state` operation lists the accounts and their active Fixture keys.
-
-The **Reset and stop the Mobile Fixture** section of `online-library.md` checks `pnpm fixture mobile reset` and `pnpm fixture mobile stop` from a second terminal. Reset restores both accounts, their libraries and keys, clears pauses and held answers, and writes a setup file for a first build on the next start. For a separate phone vault copy, transfer that file before you open the vault again. Stop ends the server, frees the port and lets you check the connection failure notice with the last good data still readable.
+`online-library.md` also contains the Mobile Fixture checks: **Sync the Fixture with the Mobile engine on desktop**, **Sync the Fixture on phones and simulators** (including the manual phone checklist), **Change the served library while it runs**, **Pause the Fixture Web API and change keys**, and **Reset and stop the Mobile Fixture**. Start the [Mobile Fixture](#mobile-fixture), open a copy of the phone vault on the target device, and follow the steps and expected outcomes on the page. The cases check the automatic first build, group Libraries, Items, Citation Keys, Annotations, library changes, pauses, keys, account replacement, reset, stop, and the development-only setup.
 
 `online-library.md` checks the **Library source** group of Settings → ZotLit → Zotero: the source as a setting of this device with **Reload Obsidian**, the API key as a secret of Obsidian's keychain (the link to create a read-only key, the progress of the first build, the account that Zotero accepted, a rejected key with the last good data), **Sync now**, **ZotLit: Sync Zotero online library** and the sync each 5 minutes while Obsidian has the focus, an export of `zotlit:query` with `output` (the receipt, the same CSV bytes as Zotero on this computer, an existing file kept, a missing folder against an invalid field, and the Mobile engine on desktop), the notice of a sync longer than 2 seconds with its progress, its wait for a running task and **Stop sync**, search and the **Search index** row during the first download and after a stop, a sync with no network, **Zotero language** (Automatic with the system language, and `01/02/2020` read again after a change), the missing ZotLit Resource Pack (search shows the install sentence in the item search dialogs, after `[@` and in the Library View, names the plugin to update for a pack that does not fit, opens the **Search component** row for a search component that did not start, and starts again when the pack is installed, with no reload; the web engine that a development setting starts on desktop needs the pack to start), search on desktop (names, years, title words with highlights, CJK title parts, citation and Zotero keys, a slip, one or two letters, a title changed by a sync, a start with no index build), the replica file in Obsidian's user-data folder with its lock while Obsidian runs, **Remove online library data** that keeps the secret in the keychain, the **Online library data** group of **Advanced** (the data of this vault, the folders of vaults that `obsidian.json` no longer lists with their size and date, folders that are not a vault's replica, a vault that `obsidian.json` lists again before **Remove**, an unreadable `obsidian.json`, and the warning of the Mobile engine for each other folder, all in a disposable Obsidian profile that the page names), and a key of another account with **Replace data**. Use the default `configured` Scope Case with ZotLit Resource Pack installed and your own read-only key, or a local fake Zotero API through the device record that the page names.
 

@@ -243,7 +243,7 @@ export async function serveMobileFixture(
     "iPhone: copy the whole vault to a synced folder (for example iCloud Drive/Obsidian), then open it in Obsidian.",
   );
   writeLine(
-    'Android phone or emulator: run adb push "<Phone vault path>" /sdcard/Documents/zt-mobile-fixture-vault, then open that folder as a vault.',
+    'Android phone or emulator: create a vault in Documents through Obsidian, run adb push "<Phone vault path>/." /sdcard/Documents/<that vault>/, then reload Obsidian.',
   );
   writeLine(
     "iOS Simulator: use xcrun simctl get_app_container booted md.obsidian data, copy the vault into its Documents folder, and open it in Obsidian.",

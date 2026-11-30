@@ -44,6 +44,8 @@ Expected: the setup file remains in place. The release build does not set the Fi
 
 Use the development builds of ZotLit and ZotLit Resource Pack. For each case, copy the complete phone vault, including its hidden `.obsidian` folder, to a fresh destination. Open it in Obsidian, enable community plugins, and open **Settings → ZotLit → Zotero**. Keep the Fixture command running.
 
+For device setup, file transfer, and inspection of Obsidian, follow `.agents/skills/obsidian-debug/android.md` or `.agents/skills/obsidian-debug/ios.md` in the repository.
+
 ### Real iPhone and Android phone on Wi-Fi
 
 Connect the computer and both phones to the same Wi-Fi network. Run `pnpm fixture mobile`. By default, the command binds `0.0.0.0` and prints the first non-loopback IPv4 address. To select a different address or a fixed port, replace `192.168.1.20` with the computer's Wi-Fi IPv4 address:
@@ -59,11 +61,13 @@ On each phone, open the printed address with `/itemTypes` appended in its browse
 Expected: the browser shows `[]`. This checks the network path, but only the first build in Obsidian checks the Mobile Worker's fetch.
 
 - iPhone: copy the printed phone vault to a synced folder such as iCloud Drive/Obsidian. Wait for the files to sync, then open the vault on the iPhone. Allow local network access if iOS asks.
-- Android phone: with the phone connected and USB debugging enabled, run `adb push "<Phone vault path>" /sdcard/Documents/zt-mobile-fixture-vault`. Replace the quoted placeholder with the printed path. Open that folder as a vault in Obsidian.
+- Android phone: create a fresh vault in `Documents` through Obsidian to give the app access to the folder. With USB debugging enabled, copy the contents of the printed phone vault into that folder with `adb push` as the Android device guide describes. Reload Obsidian.
 
 Expected on each phone: **Zotero online library** is selected, the first build starts without manual key or address settings, and **Online library** becomes "Up to date" for account `fixture-reader`. Open the Library View and the citation cases in the desktop Mobile engine check above. The same Items and Citation Keys resolve.
 
-Record the following on ticket 532 for each phone, including failures: platform and OS version, Obsidian version, printed address, browser result, first-build result, and any error in **Online library**. If the browser succeeds but the first build fails, repeat with the HTTPS tunnel case below. Use `--host 127.0.0.1` to listen only on loopback.
+Record the following in the results of each phone check, including failures: platform and OS version, Obsidian version, printed address, browser result, first-build result, and any error in **Online library**. If the browser succeeds but the first build fails, repeat with the HTTPS tunnel case below. Use `--host 127.0.0.1` to listen only on loopback.
+
+The initial plain-HTTP checks completed a first build on a Pixel 7a (Android 16, WebView 158), an Android 16 emulator, and an iPhone SE (iOS 18.6), with Obsidian 1.15.1 on each. See the results on ticket 532. The iOS Simulator check remains open because the test Mac had no Xcode.
 
 ### External HTTPS tunnel
 
@@ -73,14 +77,24 @@ Use an existing HTTPS tunnel that forwards to `http://127.0.0.1:8765`. Replace t
 pnpm fixture mobile --port 8765 --tunnel https://fixture.example.org
 ```
 
-Expected: the printed device URL is the HTTPS origin, and the local forwarding target is `http://127.0.0.1:8765`. The setup file carries that same HTTPS origin. Open `/itemTypes` at the printed HTTPS address on the phone; then transfer a fresh phone vault and repeat the first build on each phone. The browser shows `[]`, and the first build completes as in the Wi-Fi case. Record each result on ticket 532. An HTTP origin or a tunnel URL with a path is rejected.
+Expected: the printed device URL is the HTTPS origin, and the local forwarding target is `http://127.0.0.1:8765`. The setup file carries that same HTTPS origin. Open `/itemTypes` at the printed HTTPS address on the phone; then transfer a fresh phone vault and repeat the first build on each phone. The browser shows `[]`, and the first build completes as in the Wi-Fi case. Record each result. An HTTP origin or a tunnel URL with a path is rejected.
 
 ### Simulator and emulator
 
 - iOS Simulator: run `pnpm fixture mobile --host 127.0.0.1`. With Obsidian installed on the booted simulator, run `xcrun simctl get_app_container booted md.obsidian data` on the computer. Copy the printed phone vault into the returned container's Documents folder. Open the vault in Obsidian.
-- Android Emulator: run `pnpm fixture mobile --advertise 10.0.2.2`. The Android emulator uses this address to reach the host's loopback interface. Push the phone vault with the same `adb push` command as for a real Android phone, then open the vault in Obsidian.
+- Android Emulator: run `pnpm fixture mobile` to use the LAN address, or `pnpm fixture mobile --advertise 10.0.2.2` to reach the host's loopback interface. Transfer the phone vault as for a real Android phone.
 
-Expected: the iOS Simulator's printed address uses `127.0.0.1` and the Android emulator's printed address uses `10.0.2.2`. The first build completes on each, with the same account and library as on a real phone.
+Expected: the iOS Simulator's printed address uses `127.0.0.1` and the Android emulator's printed address uses the LAN address or `10.0.2.2`, according to the command. The first build completes on each, with the same account and library as on a real phone.
+
+### Manual phone checklist
+
+Do the following checks on a real iPhone and Android phone. Use the detailed cases on this page for the actions and fields. Record the results for each device separately.
+
+- [ ] Open the generated phone vault on Wi-Fi (or through the HTTPS tunnel). The first build completes without manual configuration; the setup file is removed, the account is `fixture-reader`, and **Search index** is Ready.
+- [ ] Check the four Libraries, the Shared Reading title and the Citation Keys in **Sync the Fixture with the Mobile engine on desktop**. The same Items and Annotations resolve on the phone, including the ambiguous and unresolved Citation Key cases. Open the existing Literature Note for Ten Simple Rules for Better Figures and check that its Item resolves.
+- [ ] Follow **Change the served library while it runs**. After each change, check the library version in the desktop browser and sync the phone. New and edited Items, trash and restore, deletions, child Notes and Annotations, and Collection changes are visible as specified in the table. Record a short video of a change arriving on the phone if the check is for a recording.
+- [ ] Follow **Pause the Fixture Web API and change keys**. Backoff, 429 and 503 show the wait notice; held answers show progress. Release the answers to finish the sync. A revoked key leaves the last good data readable, and a second account offers **Replace data**.
+- [ ] Follow **Reset and stop the Mobile Fixture**. Reset and transfer the new setup file; the next start builds the original library again. Stop the server; the next sync reports a connection failure and the last good data stays readable.
 
 ## Change the served library while it runs
 

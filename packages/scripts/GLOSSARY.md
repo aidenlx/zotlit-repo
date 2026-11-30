@@ -21,6 +21,16 @@ The generated Obsidian vault whose Literature Notes reference only items that
 exist in the Fixture's Zotero data.
 _Avoid_: zt-vault, test vault
 
+**Mobile Fixture**:
+The Fixture Vault for the Mobile host, with its library served by the Fixture
+Web API.
+_Avoid_: phone fixture, mobile test vault
+
+**Fixture Web API**:
+The one fake Zotero Web API that serves the Fixture's library and the data sets
+of tests, benchmarks, and End-to-end Runs.
+_Avoid_: mock Zotero API
+
 **Development Vault**:
 The per-worktree Obsidian vault seeded from the Fixture Vault for manual
 development and Paired Runs.
