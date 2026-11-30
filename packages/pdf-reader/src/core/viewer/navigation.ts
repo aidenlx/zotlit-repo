@@ -20,9 +20,13 @@ import type {
 } from "#/core/types.ts";
 import type { PageRegistry } from "#/core/viewer/pages.ts";
 import type { ReaderViewer } from "#/core/viewer/viewer.ts";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 
 import { SpreadMode } from "@zotlit/pdfjs/viewer";
 
+import { settleIn } from "#/core/internal/scheduler.ts";
 import { readPosition } from "#/core/persist/position.ts";
 import { intended, turned } from "#/core/state/transitions.ts";
 import { clampZoom } from "#/core/state/zoom.ts";
@@ -142,11 +146,16 @@ export class Navigation {
       this.#applyZoom(kept?.zoom ?? atoms.state.get().zoom);
     });
     this.#initialPending = true;
-    return this.#applyInitial(held, { queued, mount: first, stored }).finally(
-      () => {
-        if (lifetime.current === held) this.#initialPending = false;
-      },
+    const initial = this.#applyInitial({ queued, mount: first, stored }).pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (Exit.isSuccess(exit) || !Cause.hasInterruptsOnly(exit.cause)) {
+            this.#initialPending = false;
+          }
+        }),
+      ),
     );
+    return settleIn(held.scope, initial, undefined);
   }
 
   closing(): void {
@@ -184,29 +193,12 @@ export class Navigation {
     return true;
   }
 
-  async destination(
+  destination(
     dest: string | readonly unknown[],
   ): Promise<ResolvedDestination | null> {
-    const { lifetime } = this.#options;
-    const held = lifetime.current;
-    if (!held) return null;
-    const { proxy } = held.headless;
-    const explicit: unknown =
-      typeof dest === "string"
-        ? await proxy.getDestination(dest).catch(() => null)
-        : dest;
-    if (!Array.isArray(explicit)) return null;
-    const [reference] = explicit as readonly unknown[];
-    let pageIndex: number | null = null;
-    if (Number.isInteger(reference)) {
-      pageIndex = reference as number;
-    } else if (typeof reference === "object" && reference !== null) {
-      pageIndex = await proxy
-        .getPageIndex(reference as Parameters<typeof proxy.getPageIndex>[0])
-        .catch(() => null);
-    }
-    if (pageIndex === null || lifetime.current !== held) return null;
-    return { explicit: explicit as readonly unknown[], pageIndex };
+    const held = this.#options.lifetime.current;
+    if (!held) return Promise.resolve(null);
+    return settleIn(held.scope, this.#destination(held, dest), null);
   }
 
   goToDestination(dest: string | readonly unknown[]): void {
@@ -325,41 +317,78 @@ export class Navigation {
     lifetime.check();
   }
 
-  async #applyInitial(
+  #destination(
     held: Held,
-    initial: {
-      readonly queued: Queued | null;
-      readonly mount: Subpath | null;
-      readonly stored: Spot | null;
-    },
-  ): Promise<void> {
+    dest: string | readonly unknown[],
+  ): Effect.Effect<ResolvedDestination | null> {
+    const { proxy } = held.headless;
+    return Effect.gen(function* () {
+      const explicit: unknown =
+        typeof dest === "string"
+          ? yield* Effect.promise(() =>
+              proxy.getDestination(dest).catch(() => null),
+            )
+          : dest;
+      if (!Array.isArray(explicit)) return null;
+      const [reference] = explicit as readonly unknown[];
+      let pageIndex: number | null = null;
+      if (Number.isInteger(reference)) {
+        pageIndex = reference as number;
+      } else if (typeof reference === "object" && reference !== null) {
+        pageIndex = yield* Effect.promise(() =>
+          proxy
+            .getPageIndex(reference as Parameters<typeof proxy.getPageIndex>[0])
+            .catch(() => null),
+        );
+      }
+      if (pageIndex === null) return null;
+      return { explicit: explicit as readonly unknown[], pageIndex };
+    });
+  }
+
+  #applyInitial(initial: {
+    readonly queued: Queued | null;
+    readonly mount: Subpath | null;
+    readonly stored: Spot | null;
+  }): Effect.Effect<void> {
     const { viewer, lifetime } = this.#options;
     const { queued, mount, stored } = initial;
-    if (queued) {
-      queued.resolve(
-        await this.#apply(queued.target, "restore", ++this.#navigation),
-      );
-    } else if (mount) {
-      await this.#applySubpath(mount, "restore", {
-        announce: false,
-        navigation: ++this.#navigation,
-      });
-    } else if (stored) {
-      this.#motion.run("restore", () =>
-        viewer.scrollTo(
-          stored.pageIndex,
-          [null, { name: "XYZ" }, stored.left, stored.top, null],
-          { allowNegativeOffset: true },
-        ),
-      );
-    }
-    while (lifetime.current === held) {
-      const next = lifetime.takeQueued();
-      if (!next) break;
-      next.resolve(
-        await this.#apply(next.target, "restore", ++this.#navigation),
-      );
-    }
+    return Effect.gen({ self: this }, function* () {
+      if (queued) {
+        yield* Effect.promise(() =>
+          this.#apply(queued.target, "restore", ++this.#navigation).then(
+            queued.resolve,
+          ),
+        );
+      } else if (mount) {
+        yield* Effect.promise(() =>
+          this.#applySubpath(mount, "restore", {
+            announce: false,
+            navigation: ++this.#navigation,
+          }),
+        );
+      } else if (stored) {
+        this.#motion.run("restore", () =>
+          viewer.scrollTo(
+            stored.pageIndex,
+            [null, { name: "XYZ" }, stored.left, stored.top, null],
+            { allowNegativeOffset: true },
+          ),
+        );
+      }
+      for (
+        let next = lifetime.takeQueued();
+        next;
+        next = lifetime.takeQueued()
+      ) {
+        const taken = next;
+        yield* Effect.promise(() =>
+          this.#apply(taken.target, "restore", ++this.#navigation).then(
+            taken.resolve,
+          ),
+        );
+      }
+    });
   }
 
   #apply(
@@ -427,24 +456,26 @@ export class Navigation {
     return outcome;
   }
 
-  async #applyDestination(
+  #applyDestination(
     name: string,
     cause: PageChangeCause,
     navigation: number,
   ): Promise<NavigateOutcome> {
     const { viewer, lifetime } = this.#options;
     const held = lifetime.current;
-    if (!held) return "no-document";
-    const resolved = await this.destination(name);
-    if (lifetime.current !== held) return "no-document";
-    if (navigation !== this.#navigation) return "superseded";
-    if (!resolved || !lifetime.inRange(resolved.pageIndex)) {
-      return "unknown-destination";
-    }
-    this.#motion.run(cause, () =>
-      viewer.scrollTo(resolved.pageIndex, resolved.explicit),
-    );
-    return "shown";
+    if (!held) return Promise.resolve("no-document");
+    const apply = Effect.gen({ self: this }, function* () {
+      const resolved = yield* this.#destination(held, name);
+      if (navigation !== this.#navigation) return "superseded";
+      if (!resolved || !lifetime.inRange(resolved.pageIndex)) {
+        return "unknown-destination";
+      }
+      this.#motion.run(cause, () =>
+        viewer.scrollTo(resolved.pageIndex, resolved.explicit),
+      );
+      return "shown";
+    });
+    return settleIn<NavigateOutcome>(held.scope, apply, "no-document");
   }
 
   #setHighlight(target: HighlightTarget, cause: PageChangeCause): void {

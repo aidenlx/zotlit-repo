@@ -352,7 +352,7 @@ class Reader<H> {
       ) {
         return;
       }
-      void this.#openPopupAt(target, clientX, clientY);
+      this.#openPopupAt(target, clientX, clientY);
     };
     document.addEventListener("pointerup", up, { capture: true, signal });
     document.addEventListener("pointercancel", () => press.abort(), {
@@ -376,58 +376,55 @@ class Reader<H> {
     return this.#annotations.at(view, pagePoint(view, clientX, clientY));
   }
 
-  async #openPopupAt(
-    target: Element | null,
-    clientX: number,
-    clientY: number,
-  ): Promise<void> {
+  #openPopupAt(target: Element | null, clientX: number, clientY: number): void {
     const held = this.#lifetime.current;
     const view = this.#pageAt(target);
     if (!held || !view) return;
-    const annotation = await this.#annotationAt(view, clientX, clientY);
-    if (
-      !annotation ||
-      annotation.subtype === "Widget" ||
-      annotation.subtype === "Link" ||
-      this.#lifetime.current !== held ||
-      this.#popup?.id === annotation.id
-    ) {
-      return;
-    }
-    const pageIndex = view.id - 1;
-    const page = this.#pages.page(pageIndex);
-    if (!page) return;
-    const quote = await annotatedText(
-      held.lease.document,
-      pageIndex,
-      annotation,
-    );
-    if (this.#lifetime.current !== held) return;
-    const contents = (annotation.contentsObj?.str ?? "").replaceAll(
-      /\r\n?/g,
-      "\n",
-    );
-    const link = this.#host.link(annotationSubpath(pageIndex, annotation.id));
-    const copyText = quoteText(quote, link, contents);
-    this.#closePopup();
-    const popup = showPopup(page.layer("zpr-annotation-popup"), {
-      host: this.#host,
-      content: {
-        id: annotation.id,
-        contents,
-        title: annotation.titleObj?.str ?? "",
-        date: annotationDate(annotation),
-        copyText,
-      },
-      box: page.toBox([
-        annotation.rect[0] ?? 0,
-        annotation.rect[1] ?? 0,
-        annotation.rect[2] ?? 0,
-        annotation.rect[3] ?? 0,
-      ]),
+    const flow = Effect.gen({ self: this }, function* () {
+      const annotation = yield* Effect.promise(() =>
+        this.#annotationAt(view, clientX, clientY),
+      );
+      if (
+        !annotation ||
+        annotation.subtype === "Widget" ||
+        annotation.subtype === "Link" ||
+        this.#popup?.id === annotation.id
+      ) {
+        return;
+      }
+      const pageIndex = view.id - 1;
+      const page = this.#pages.page(pageIndex);
+      if (!page) return;
+      const quote = yield* Effect.promise(() =>
+        annotatedText(held.lease.document, pageIndex, annotation),
+      );
+      const contents = (annotation.contentsObj?.str ?? "").replaceAll(
+        /\r\n?/g,
+        "\n",
+      );
+      const link = this.#host.link(annotationSubpath(pageIndex, annotation.id));
+      const copyText = quoteText(quote, link, contents);
+      this.#closePopup();
+      const popup = showPopup(page.layer("zpr-annotation-popup"), {
+        host: this.#host,
+        content: {
+          id: annotation.id,
+          contents,
+          title: annotation.titleObj?.str ?? "",
+          date: annotationDate(annotation),
+          copyText,
+        },
+        box: page.toBox([
+          annotation.rect[0] ?? 0,
+          annotation.rect[1] ?? 0,
+          annotation.rect[2] ?? 0,
+          annotation.rect[3] ?? 0,
+        ]),
+      });
+      this.#popup = { id: annotation.id, view: popup };
+      scrollNearest(this.#chrome.scroller, popup.element, "smooth");
     });
-    this.#popup = { id: annotation.id, view: popup };
-    scrollNearest(this.#chrome.scroller, popup.element, "smooth");
+    forkIn(held.scope, this.#reported(flow, "popup"));
   }
 
   #closePopup(): boolean {

@@ -5,6 +5,7 @@ import type {
   ReaderExtension,
 } from "#/core/index.ts";
 import type { PDFPageProxy } from "#/pdfjs.ts";
+import type { FixturePdf } from "#test/fixtures.ts";
 
 import { fixturePdf } from "#test/fixtures.ts";
 import { testHost } from "#test/host.ts";
@@ -17,6 +18,17 @@ import {
 } from "#test/reader.ts";
 
 export interface LifetimeReport {
+  readonly load: {
+    readonly outcome: string;
+    readonly lookups: number;
+    readonly ready: number;
+  };
+  readonly renderWait: { readonly answer: string };
+  readonly popup: {
+    readonly shown: boolean;
+    readonly linked: number;
+    readonly reports: readonly string[];
+  };
   readonly menu: {
     readonly before: number;
     readonly after: number;
@@ -38,15 +50,18 @@ interface ReloadingSource extends DocumentSource {
   change(): void;
 }
 
-function reloadingSource(): ReloadingSource {
+function reloadingSource(
+  fixture: FixturePdf = "pdf-reader/chrome.pdf",
+): ReloadingSource {
   const listeners = new Set<() => void>();
+  const name = fixture.slice(fixture.lastIndexOf("/") + 1);
   let reads = 0;
   return {
-    key: "chrome.pdf",
-    name: "chrome.pdf",
+    key: name,
+    name,
     read: () =>
       reads++ === 0
-        ? Promise.resolve(fixturePdf("pdf-reader/chrome.pdf"))
+        ? Promise.resolve(fixturePdf(fixture))
         : new Promise<never>(() => {}),
     watch: (onChange) => {
       listeners.add(onChange);
@@ -84,6 +99,115 @@ function contextMenu(reader: PdfReader): void {
       button: 2,
     }),
   );
+}
+
+function pdfPoint(
+  reader: PdfReader,
+  pageIndex: number,
+  point: readonly [number, number],
+): [number, number] {
+  const page = reader.pageAt(pageIndex)!;
+  const [x = 0, y = 0] = page.viewport.convertToViewportPoint(
+    point[0],
+    point[1],
+  ) as number[];
+  const box = page.div.getBoundingClientRect();
+  return [box.left + page.div.clientLeft + x, box.top + page.div.clientTop + y];
+}
+
+function press(reader: PdfReader, pageIndex: number): void {
+  const [clientX, clientY] = pdfPoint(reader, pageIndex, [150, 604]);
+  const target = document.elementFromPoint(clientX, clientY)!;
+  for (const type of ["pointerdown", "pointerup"]) {
+    target.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, clientX, clientY, button: 0 }),
+    );
+  }
+}
+
+async function loadAfterReload(
+  engine: PdfEngine,
+): Promise<LifetimeReport["load"]> {
+  const source = reloadingSource("pdf-reader/navigation.pdf");
+  using mounted = mountFixture(engine, { source });
+  const { reader } = mounted;
+  let ready = 0;
+  let lookups = 0;
+  reader.on("ready", () => {
+    ready++;
+  });
+  const off = reader.on("document", ({ document }) => {
+    if (!document) return;
+    off();
+    const { proxy } = document;
+    const getDestination = proxy.getDestination.bind(proxy);
+    proxy.getDestination = (id) => {
+      lookups++;
+      queueMicrotask(() => source.change());
+      return getDestination(id);
+    };
+  });
+  const outcome = await within(
+    "the queued navigation",
+    reader.navigate({ dest: "chapter-six" }),
+  );
+  await pause(300);
+  return { outcome, lookups, ready };
+}
+
+async function renderWaitAfterReload(
+  engine: PdfEngine,
+): Promise<LifetimeReport["renderWait"]> {
+  const source = reloadingSource("pdf-reader/navigation.pdf");
+  using mounted = mountFixture(engine, { source });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  const wait = reader.whenRendered(7);
+  source.change();
+  const page = await within("the render wait", wait);
+  return { answer: page === null ? "null" : `page ${page.pageIndex}` };
+}
+
+async function popupAfterReload(
+  engine: PdfEngine,
+): Promise<LifetimeReport["popup"]> {
+  const source = reloadingSource();
+  const host = testHost("chrome.pdf");
+  let links = 0;
+  const link = host.link.bind(host);
+  host.link = (...args) => {
+    links++;
+    return link(...args);
+  };
+  using mounted = mountFixture(engine, { source, host });
+  const { reader } = mounted;
+  const popup = () =>
+    reader.root.querySelector("[data-zpr-part='annotation-popup']") !== null;
+  await within("ready", reader.whenReady());
+  await reader.navigate({ pageIndex: 1 });
+  await within("page 1", reader.whenRendered(1));
+  await within("settled", reader.settled());
+  press(reader, 1);
+  await until("the popup", popup);
+  const shown = popup();
+  reader.command("escape");
+  const document = reader.document.get()!;
+  const textContent = document.textContent.bind(document);
+  let reloaded = false;
+  document.textContent = (pageIndex) => {
+    reloaded = true;
+    queueMicrotask(() => source.change());
+    return pause(100).then(() => textContent(pageIndex));
+  };
+  const before = links;
+  press(reader, 1);
+  await until("the reload", () => reloaded);
+  await pause(500);
+  return {
+    shown,
+    linked: links - before,
+    reports: host.reports.map((report) => report.phase),
+  };
 }
 
 async function menuAfterReload(
@@ -195,6 +319,9 @@ export async function run(): Promise<LifetimeReport> {
   installStyles();
   using engine = testEngine();
   return {
+    load: await loadAfterReload(engine),
+    renderWait: await renderWaitAfterReload(engine),
+    popup: await popupAfterReload(engine),
     menu: await menuAfterReload(engine),
     outline: await outlineAfterReload(engine),
     thumbnail: {

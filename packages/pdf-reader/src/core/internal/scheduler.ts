@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -37,5 +38,19 @@ export function forkIn<A, E>(
   return Fiber.runIn(
     Effect.runForkWith(readerServices)(effect, options),
     scope,
+  );
+}
+
+export function settleIn<A>(
+  scope: Scope.Scope,
+  effect: Effect.Effect<A>,
+  interrupted: A,
+): Promise<A> {
+  return Effect.runPromiseWith(readerServices)(
+    Fiber.join(forkIn(scope, effect)).pipe(
+      Effect.catchCauseIf(Cause.hasInterruptsOnly, () =>
+        Effect.succeed(interrupted),
+      ),
+    ),
   );
 }

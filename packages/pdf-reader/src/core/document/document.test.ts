@@ -37,7 +37,7 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "stops the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides",
+  "stops the load, a render wait, the annotation popup, the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "lifetime.browser-test.ts"),
@@ -51,6 +51,13 @@ it.skipIf(!testElectron)(
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     });
 
+    expect(report.load).toEqual({
+      outcome: "no-document",
+      lookups: 1,
+      ready: 0,
+    });
+    expect(report.renderWait).toEqual({ answer: "null" });
+    expect(report.popup).toEqual({ shown: true, linked: 0, reports: [] });
     expect(report.menu).toEqual({ before: 1, after: 1, reports: [] });
     expect(report.outline.items).toBeGreaterThan(0);
     expect(report.outline.rows).toBe(0);

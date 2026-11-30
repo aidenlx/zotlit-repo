@@ -301,7 +301,7 @@ export class DocumentLifetime<K> {
             headless,
             lease,
             links: new SelectionLinks(host, lease.document, password),
-            scope: Scope.makeUnsafe(),
+            scope: Scope.forkUnsafe(this.#scope),
             labels: null,
           };
           this.#current = held;
