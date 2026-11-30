@@ -11,7 +11,7 @@ import {
   workloadController,
   workloadMarkdown,
 } from "./workload-cases.ts";
-import { startWorkloadServer } from "./workload-server.ts";
+import { startWorkloadServer, WORKLOAD_CONTROL_PREFIX } from "./workload-server.ts";
 
 const served = (name: string) => {
   const api = new FakeZoteroApi({ userID: 42, username: "reader" });
@@ -243,10 +243,11 @@ describe("the Replica Workload cases", () => {
   });
 
   it("serves a case, advances it once over HTTP with CORS, and refuses a second advance", async () => {
-    await using server = await startWorkloadServer();
+    await using server = await startWorkloadServer({ advertisedHost: "localhost" });
+    expect(new URL(server.url).hostname).toBe("localhost");
     const post = (route: string) =>
       fetch(
-        `${server.url}/__workloads/${route}?case=${encodeURIComponent("small@0.05#1/bulk-tag")}`,
+        `${server.url}${WORKLOAD_CONTROL_PREFIX}/${route}?case=${encodeURIComponent("small@0.05#1/bulk-tag")}`,
         { method: "POST" },
       );
     const serve = await post("serve");
@@ -256,6 +257,17 @@ describe("the Replica Workload cases", () => {
       userID: 42,
       baseUrl: server.url,
     });
+    const items = await fetch(`${server.url}/users/${server.userID}/items?limit=1`, {
+      headers: {
+        Origin: "capacitor://localhost",
+        "Zotero-API-Key": server.apiKey,
+        "Zotero-API-Version": "3",
+      },
+    });
+    expect(items.status).toBe(200);
+    expect(items.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(items.headers.get("Access-Control-Expose-Headers")).toContain("Last-Modified-Version");
+    expect(items.headers.get("Link")).toContain(server.url);
     expect(await (await post("advance")).json()).toMatchObject({
       changedObjects: expect.any(Number),
     });

@@ -243,7 +243,7 @@ try {
     const dir = app.vault.configDir + "/plugins/" + id;
     if (!(await app.vault.adapter.exists(dir))) await app.vault.adapter.mkdir(dir);
     for (const name of ${JSON.stringify(PLUGIN_FILES)}) {
-      const response = await requestUrl({ url: ${JSON.stringify(server.controlUrl)} + "/plugin/" + name });
+      const response = await requestUrl({ url: ${JSON.stringify(server.controlUrl)} + "/__fixture/plugin/" + name });
       await app.vault.adapter.writeBinary(dir + "/" + name, response.arrayBuffer);
     }
     await app.plugins.disablePlugin(id);

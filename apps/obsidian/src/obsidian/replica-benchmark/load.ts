@@ -36,7 +36,9 @@ export async function startBenchmark(
 ): Promise<void> {
   const response = await host.bridge.runPromise(
     Effect.promise(() =>
-      host.requestUrl(new URL("worker/benchmark.mjs", settings.serverUrl).href),
+      host.requestUrl(
+        new URL("__fixture/worker/benchmark.mjs", settings.serverUrl).href,
+      ),
     ),
     { signal: host.signal },
   );

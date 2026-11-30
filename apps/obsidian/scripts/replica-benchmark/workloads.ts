@@ -9,7 +9,10 @@ import type {
   WorkloadSample,
   LibraryCounts,
 } from "@zotlit/web-library/fake-zotero-api/workload-cases";
-import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
+import {
+  startWorkloadServer,
+  WORKLOAD_CONTROL_PREFIX,
+} from "@zotlit/web-library/fake-zotero-api/workload-server";
 
 import type { ManifestCase } from "./server.ts";
 
@@ -65,7 +68,7 @@ export async function serveBenchWorkloads({
     params: Record<string, string>,
     method = "GET",
   ) {
-    const url = new URL(`/__workloads/${route}`, server.url);
+    const url = new URL(`${WORKLOAD_CONTROL_PREFIX}/${route}`, server.url);
     for (const [key, value] of Object.entries(params))
       url.searchParams.set(key, value);
     const response = await fetch(url, { method });

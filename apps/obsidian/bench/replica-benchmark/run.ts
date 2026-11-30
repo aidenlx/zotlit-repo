@@ -17,7 +17,7 @@ async function input(
   requestUrl: typeof request,
 ): Promise<Omit<BenchInput, "execute"> & { build: unknown }> {
   const asset = (name: string) =>
-    requestUrl(new URL(`worker/${name}`, server).href);
+    requestUrl(new URL(`__fixture/worker/${name}`, server).href);
   const [source, floor, wasm, build] = await Promise.all([
     asset("worker-source.js"),
     asset("worker-floor.js"),
@@ -47,10 +47,10 @@ function caseControl(
     return reply.json as T;
   }
   return {
-    manifest: () => get("ctl/manifest"),
+    manifest: () => get("__fixture/ctl/manifest"),
     step: (name, index) =>
-      get(`ctl/step?case=${encodeURIComponent(name)}&index=${index}`),
-    stats: () => get("ctl/stats"),
+      get(`__fixture/ctl/step?case=${encodeURIComponent(name)}&index=${index}`),
+    stats: () => get("__fixture/ctl/stats"),
   };
 }
 

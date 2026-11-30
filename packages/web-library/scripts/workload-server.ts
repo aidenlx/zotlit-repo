@@ -6,7 +6,10 @@ import {
   CHANGE_SET_NAMES,
   PROFILE_NAMES,
 } from "#__fixtures__/workload-profiles.ts";
-import { startWorkloadServer } from "#__fixtures__/workload-server.ts";
+import {
+  startWorkloadServer,
+  WORKLOAD_CONTROL_PREFIX,
+} from "#__fixtures__/workload-server.ts";
 
 function lanAddress(): string | undefined {
   for (const addresses of Object.values(networkInterfaces()))
@@ -17,10 +20,10 @@ function lanAddress(): string | undefined {
 }
 
 const ROUTES = [
-  "GET  /__workloads/cases?scale=&seed=&optIn=1&profiles=a,b  the case manifest",
-  "POST /__workloads/serve?case=<name>    reset the fake Web API to the base state of the case",
-  "POST /__workloads/advance?case=<name>  apply the change set of the case; the next sync downloads it",
-  "GET  /__workloads/state                the served case and the library versions",
+  `GET  ${WORKLOAD_CONTROL_PREFIX}/cases?scale=&seed=&optIn=1&profiles=a,b  the case manifest`,
+  `POST ${WORKLOAD_CONTROL_PREFIX}/serve?case=<name>    reset the fake Web API to the base state of the case`,
+  `POST ${WORKLOAD_CONTROL_PREFIX}/advance?case=<name>  apply the change set of the case; the next sync downloads it`,
+  `GET  ${WORKLOAD_CONTROL_PREFIX}/state                the served case and the library versions`,
 ];
 
 const options = yargs(hideBin(process.argv))

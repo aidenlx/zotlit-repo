@@ -1,6 +1,4 @@
 import { readFile } from "node:fs/promises";
-import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import { createServer } from "node:http";
 import { basename, join } from "node:path";
 
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
@@ -9,6 +7,10 @@ import {
   seedLibrary,
   seedItemKey,
 } from "@zotlit/web-library/fake-zotero-api/seed";
+import {
+  FIXTURE_CONTROL_PREFIX,
+  startFakeZoteroServer,
+} from "@zotlit/web-library/fake-zotero-api/server";
 
 import {
   BENCH_KEY,
@@ -184,23 +186,6 @@ export interface BenchServer {
   close(): Promise<void>;
 }
 
-const cors = (out: ServerResponse) => {
-  out.setHeader("Access-Control-Allow-Origin", "*");
-  out.setHeader(
-    "Access-Control-Allow-Methods",
-    "HEAD, GET, POST, PUT, PATCH, DELETE",
-  );
-  out.setHeader(
-    "Access-Control-Allow-Headers",
-    "Authorization, Content-Type, If-Match, If-None-Match, If-Modified-Since-Version, If-Unmodified-Since-Version, Zotero-API-Key, Zotero-API-Version, Zotero-Schema-Version, Zotero-Write-Token",
-  );
-  out.setHeader(
-    "Access-Control-Expose-Headers",
-    "Backoff, ETag, Last-Modified-Version, Link, Retry-After, Total-Results, Zotero-API-Version, Zotero-Full-Text-Reindexing, Zotero-TTS-Standard-Credits-Remaining, Zotero-TTS-Premium-Credits-Remaining, Zotero-TTS-Dev",
-  );
-  out.setHeader("Access-Control-Max-Age", "86400");
-};
-
 export async function startBenchServer({
   host,
   port,
@@ -218,10 +203,7 @@ export async function startBenchServer({
     stats(): Promise<unknown>;
   };
 }): Promise<BenchServer> {
-  const apiUrl = workload?.url ?? `http://${host}:${port + 1}`;
   let api: FakeZoteroApi | null = null;
-  let requests = 0;
-  let bytes = 0;
   let seeded = 0;
   const reset = (items: number, citekeys = 0) => {
     seeded = items;
@@ -232,58 +214,32 @@ export async function startBenchServer({
         citationKey: `seed${index + 1}`,
       });
     api.addKey(BENCH_KEY, READ_ALL);
-    api.baseUrl = apiUrl;
   };
-  const relay = async (incoming: IncomingMessage, out: ServerResponse) => {
-    cors(out);
-    if (incoming.method === "OPTIONS") return void out.writeHead(204).end();
-    if (!api) return void out.writeHead(503).end("Reset the fake API first");
-    requests++;
-    const headers = new Headers();
-    for (const [name, value] of Object.entries(incoming.headers))
-      if (typeof value === "string") headers.set(name, value);
-      else if (Array.isArray(value)) headers.set(name, value.join(", "));
-    const response = await api.handle(
-      new Request(new URL(incoming.url ?? "/", apiUrl), {
-        method: incoming.method ?? "GET",
-        headers,
-      }),
-    );
-    const body = Buffer.from(await response.arrayBuffer());
-    bytes += body.byteLength;
-    out
-      .writeHead(response.status, Object.fromEntries(response.headers))
-      .end(body);
-  };
-  const control = async (incoming: IncomingMessage, out: ServerResponse) => {
-    cors(out);
-    if (incoming.method === "OPTIONS") return void out.writeHead(204).end();
-    const url = new URL(incoming.url ?? "/", "http://control");
-    const json = (value: unknown) =>
-      void out
-        .writeHead(200, { "Content-Type": "application/json" })
-        .end(JSON.stringify(value));
+  const control = async (url: URL): Promise<Response> => {
+    const apiUrl = workload?.url ?? url.origin;
+    const json = (value: unknown) => Response.json(value);
     const number = (name: string) => Number(url.searchParams.get(name));
-    if (url.pathname === "/ctl/reset") {
+    if (url.pathname === `${FIXTURE_CONTROL_PREFIX}/ctl/reset`) {
       reset(number("items"));
       return json({ apiUrl });
     }
-    if (url.pathname === "/ctl/change") {
-      if (!api) return void out.writeHead(409).end("Reset the fake API first");
+    if (url.pathname === `${FIXTURE_CONTROL_PREFIX}/ctl/change`) {
+      if (!api)
+        return new Response("Reset the fake API first", { status: 409 });
       changeSeededItems(api.user, {
         items: number("items"),
         round: number("round"),
       });
       return json({ ok: true });
     }
-    if (url.pathname === "/ctl/manifest")
+    if (url.pathname === `${FIXTURE_CONTROL_PREFIX}/ctl/manifest`)
       return json({
         cases: cases.map((c) => ({
           name: c.name,
           steps: c.steps,
         })),
       });
-    if (url.pathname === "/ctl/step") {
+    if (url.pathname === `${FIXTURE_CONTROL_PREFIX}/ctl/step`) {
       const found = cases.find((c) => c.name === url.searchParams.get("case"));
       const step = found?.steps[number("index")];
       if (
@@ -299,8 +255,9 @@ export async function startBenchServer({
         return json({ apiUrl });
       }
       if (step?.kind !== "advance")
-        return void out.writeHead(400).end("No reset or advance step there");
-      if (!api) return void out.writeHead(409).end("Reset the fake API first");
+        return new Response("No reset or advance step there", { status: 400 });
+      if (!api)
+        return new Response("Reset the fake API first", { status: 409 });
       const { change } = step as { change: { items: number; round: number } };
       changeSeededItems(api.user, {
         items: Math.min(change.items, seeded),
@@ -308,50 +265,35 @@ export async function startBenchServer({
       });
       return json({ ok: true });
     }
-    if (url.pathname === "/ctl/stats")
-      return json(workload ? await workload.stats() : { requests, bytes });
+    if (url.pathname === `${FIXTURE_CONTROL_PREFIX}/ctl/stats`)
+      return json(
+        workload
+          ? await workload.stats()
+          : { requests: server.requests(), bytes: server.bytes() },
+      );
     if (
-      url.pathname.startsWith("/plugin/") ||
-      url.pathname.startsWith("/worker/")
+      url.pathname.startsWith(`${FIXTURE_CONTROL_PREFIX}/plugin/`) ||
+      url.pathname.startsWith(`${FIXTURE_CONTROL_PREFIX}/worker/`)
     ) {
       const data = await readFile(
         join(pluginDir, basename(url.pathname)),
       ).catch(() => null);
-      return void (data
-        ? out.writeHead(200).end(data)
-        : out.writeHead(404).end());
+      return data
+        ? new Response(new Uint8Array(data))
+        : new Response(null, { status: 404 });
     }
-    out.writeHead(404).end();
+    return new Response(null, { status: 404 });
   };
-  const fail = (out: ServerResponse) => (error: unknown) => {
-    process.stderr.write(
-      `${error instanceof Error ? error.stack : String(error)}\n`,
-    );
-    if (!out.headersSent) out.writeHead(500);
-    out.end(String(error));
-  };
-  const listen = (handler: typeof relay, at: number) =>
-    new Promise<Server>((resolve, reject) => {
-      const server = createServer((i, o) => void handler(i, o).catch(fail(o)));
-      server.once("error", reject);
-      server.listen(at, host, () => resolve(server));
-    });
-  const servers = [await listen(control, port)];
-  if (!workload) servers.push(await listen(relay, port + 1));
+  const server = await startFakeZoteroServer(() => api, {
+    host,
+    port,
+    control,
+  });
   return {
-    controlUrl: `http://${host}:${port}`,
-    apiUrl,
-    requests: () => requests,
-    bytes: () => bytes,
-    close: () =>
-      Promise.all(
-        servers.map(
-          (server) =>
-            new Promise<void>((resolve) => {
-              server.closeAllConnections();
-              server.close(() => resolve());
-            }),
-        ),
-      ).then(() => undefined),
+    controlUrl: server.url,
+    apiUrl: workload?.url ?? server.url,
+    requests: server.requests,
+    bytes: server.bytes,
+    close: () => server.close(),
   };
 }

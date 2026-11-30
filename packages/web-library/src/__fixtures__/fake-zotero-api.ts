@@ -48,7 +48,7 @@ export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
 export const MAX_KEYS_PER_REQUEST = 50;
 
-const CORS_HEADERS = {
+export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Expose-Headers":
     "Backoff, ETag, Last-Modified-Version, Link, Retry-After, Total-Results, Zotero-API-Version",
