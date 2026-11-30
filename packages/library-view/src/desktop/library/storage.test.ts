@@ -7,7 +7,6 @@ import {
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { answerOf, makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -95,6 +94,8 @@ async function openLibrary() {
   return { toolbar, plugin, saveData, storage, registry: host.registry };
 }
 
+const KEEP_FAILED = "The Library View could not keep the document";
+
 const saved = (plugin: PluginStub) =>
   (plugin.data as Record<string, unknown>)["library.document"];
 
@@ -137,16 +138,12 @@ it("writes a toolbar change to the document in plugin data at once", async () =>
 it("reports a failed write and accepts the next change", async () => {
   const { saveData, storage } = await openLibrary();
   saveData.mockRejectedValueOnce(new Error("disk full"));
-  await expect(
-    storage.change((doc) =>
-      withSearch(doc, "the change that could not be saved"),
-    ),
-  ).rejects.toThrow("disk full");
+  storage.set((doc) => withSearch(doc, "the change that could not be saved"));
+  await expect(storage.save()).rejects.toThrow("disk full");
   expect(storage.document().search).toBe("the change that could not be saved");
 
-  await expect(
-    storage.change((doc) => withSearch(doc, "the next change")),
-  ).resolves.toBeUndefined();
+  storage.set((doc) => withSearch(doc, "the next change"));
+  await expect(storage.save()).resolves.toBeUndefined();
   expect(storage.document().search).toBe("the next change");
 });
 
@@ -171,20 +168,13 @@ it("settles a load when the view closes before the saved document is read", asyn
 });
 
 it("logs a failed save with its message, error and category, and keeps the change", async () => {
-  const { registry, saveData, storage } = await openLibrary();
+  const { saveData, storage } = await openLibrary();
   const logs = captureLogRecords();
   cleanup.defer(logs.release);
-  const runner = makeViewRunner(registry);
-  cleanup.defer(() => runner[Symbol.asyncDispose]());
   const failure = new Error("disk full");
   saveData.mockRejectedValueOnce(failure);
-  await answerOf(
-    runner.run(
-      storage.keep("The Library View could not keep the facets", (doc) =>
-        withSearch(doc, "kept in the view"),
-      ),
-    ),
-    undefined,
+  await storage.keep("The Library View could not keep the facets", (doc) =>
+    withSearch(doc, "kept in the view"),
   );
   expect(storage.document().search).toBe("kept in the view");
   expect(
@@ -206,8 +196,10 @@ it("writes the changes of one task to disk once, holding the last of them", asyn
   saveData.mockClear();
   const reading = JSON.stringify(["personal", "Reading"]);
   await Promise.all([
-    storage.change((doc) => withExpanded(doc, [...doc.expanded, reading])),
-    storage.change((doc) => withSearch(doc, "attention")),
+    storage.keep(KEEP_FAILED, (doc) =>
+      withExpanded(doc, [...doc.expanded, reading]),
+    ),
+    storage.keep(KEEP_FAILED, (doc) => withSearch(doc, "attention")),
   ]);
   expect(saveData).toHaveBeenCalledTimes(1);
   expect(saved(plugin)).toMatchObject({
@@ -228,12 +220,14 @@ it("writes once more after a write that runs, holding the last change asked for 
     plugin.data = data;
     written.resolve();
   });
-  const first = storage.change((doc) => withSearch(doc, "attention"));
+  const first = storage.keep(KEEP_FAILED, (doc) =>
+    withSearch(doc, "attention"),
+  );
   await started.promise;
   expect(saveData).toHaveBeenCalledTimes(1);
   const rest = [
-    storage.change((doc) => withSearch(doc, "attention is")),
-    storage.change((doc) => withSearch(doc, "attention is all")),
+    storage.keep(KEEP_FAILED, (doc) => withSearch(doc, "attention is")),
+    storage.keep(KEEP_FAILED, (doc) => withSearch(doc, "attention is all")),
   ];
   disk.resolve();
   await Promise.all([first, ...rest]);
@@ -244,10 +238,10 @@ it("writes once more after a write that runs, holding the last change asked for 
 it("writes the Reading Card's width to disk at once, and drops it on a reset", async () => {
   const { plugin, saveData, storage } = await openLibrary();
   saveData.mockClear();
-  await storage.change((doc) => withCardWidth(doc, 456));
+  await storage.keep(KEEP_FAILED, (doc) => withCardWidth(doc, 456));
   expect(saveData).toHaveBeenCalledTimes(1);
   expect(saved(plugin)).toMatchObject({ cardWidth: 456 });
-  await storage.change((doc) => withCardWidth(doc, undefined));
+  await storage.keep(KEEP_FAILED, (doc) => withCardWidth(doc, undefined));
   expect(saveData).toHaveBeenCalledTimes(2);
   expect(saved(plugin)).not.toHaveProperty("cardWidth");
   expect(storage.document()).not.toHaveProperty("cardWidth");
@@ -265,7 +259,9 @@ it("finishes a write that has started when the view closes", async () => {
     plugin.data = data;
     written.resolve();
   });
-  const saving = storage.change((doc) => withSearch(doc, "attention"));
+  const saving = storage.keep(KEEP_FAILED, (doc) =>
+    withSearch(doc, "attention"),
+  );
   await started.promise;
   expect(saveData).toHaveBeenCalledTimes(1);
   storage.close();
@@ -287,7 +283,7 @@ it("settles a write when the plugin's registry closes under it, as a plugin relo
     plugin.data = data;
     written.resolve();
   });
-  const saving = storage.change((doc) => withSearch(doc, "reload"));
+  const saving = storage.keep(KEEP_FAILED, (doc) => withSearch(doc, "reload"));
   await started.promise;
   expect(saveData).toHaveBeenCalledTimes(1);
   registry.dispose();
@@ -298,7 +294,7 @@ it("settles a write when the plugin's registry closes under it, as a plugin relo
 
 it("settles a write that has not started when the plugin's registry closes", async () => {
   const { storage, registry } = await openLibrary();
-  const saving = storage.change((doc) => withSearch(doc, "closed"));
+  const saving = storage.keep(KEEP_FAILED, (doc) => withSearch(doc, "closed"));
   registry.dispose();
   await expect(saving).resolves.toBeUndefined();
 });

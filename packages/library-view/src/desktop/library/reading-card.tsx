@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Option } from "effect";
+import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { IconName } from "obsidian";
 import { Component, Scope } from "obsidian";
@@ -33,6 +33,7 @@ import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -67,7 +68,7 @@ import type { MenuItem } from "./row-menu.ts";
 import type { TreeModel } from "./tree-model.ts";
 
 import { FILTER_CHIP_LINE_CLASS, TAG_CHIP_CLASS } from "#core/library/chip.ts";
-import { readOnView } from "#obsidian/library/model.ts";
+import { waitForReads } from "#obsidian/library/model.ts";
 
 function readingCardQueryText(): string {
   return serializeQueryFile({
@@ -142,10 +143,14 @@ export class ReadingCard extends Component {
     this.registry.update(this.model.session, patchCard(patch));
   }
 
-  get settled(): Promise<void> {
-    return readOnView(this.#deps.run, this.registry, this.model.loaded).then(
-      (read) => (read ? this.query.settled : undefined),
+  get whenSettled(): Effect.Effect<void> {
+    return Effect.andThen(
+      waitForReads(this.registry, this.model.loaded),
+      Effect.promise(() => this.query.settled),
     );
+  }
+  get settled(): Promise<void> {
+    return answerOf(this.#deps.run(this.whenSettled), undefined);
   }
 
   override onload(): void {

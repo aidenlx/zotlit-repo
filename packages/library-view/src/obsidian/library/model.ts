@@ -31,14 +31,22 @@ export const waitForRead = <A, E>(
     Effect.asVoid,
   );
 
+export const waitForReads = (
+  registry: ViewRegistryHandle,
+  ...atoms: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>[]
+): Effect.Effect<void> =>
+  Effect.forEach(atoms, (atom) => waitForRead(registry, atom), {
+    concurrency: "unbounded",
+    discard: true,
+  });
+
 export function readOnView(
   run: ViewRun,
   registry: ViewRegistryHandle,
   ...atoms: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>[]
 ): Promise<boolean> {
-  const reads = Effect.forEach(atoms, (atom) => waitForRead(registry, atom), {
-    concurrency: "unbounded",
-    discard: true,
-  });
-  return answerOf(run(Effect.as(reads, true)), false);
+  return answerOf(
+    run(Effect.as(waitForReads(registry, ...atoms), true)),
+    false,
+  );
 }

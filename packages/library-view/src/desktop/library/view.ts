@@ -1,8 +1,8 @@
 import type { WelcomeBannerDeps } from "#desktop/welcome/banner.tsx";
 import type { LibrarySelection } from "#obsidian/library/model.ts";
-import type { Fiber } from "effect";
 import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Component, Modifier, WorkspaceLeaf } from "obsidian";
 import { debounce, ItemView, Keymap, Scope } from "obsidian";
 
@@ -185,9 +185,8 @@ export class LibraryView extends ItemView {
   #saving: Promise<void> = Promise.resolve();
   readonly #keep = debounce(
     () => {
-      this.#saving = answerOf(
-        this.#saveDocument("The Library View could not keep the search"),
-        undefined,
+      this.#saving = this.#storage.keep(
+        "The Library View could not keep the search",
       );
     },
     500,
@@ -670,10 +669,10 @@ export class LibraryView extends ItemView {
   }
 
   #saveDocument(
-    failed: string,
+    failureMessage: string,
     change?: (doc: LibraryViewDocument) => LibraryViewDocument,
-  ): Fiber.Fiber<void> {
-    return this.#runner.run(this.#storage.keep(failed, change));
+  ): void {
+    void this.#storage.keep(failureMessage, change);
   }
 
   #expand(change: (doc: LibraryViewDocument) => LibraryViewDocument): void {
@@ -867,7 +866,7 @@ export class LibraryView extends ItemView {
       if (this.tree.state.tags.length > 0) this.#tag([]);
       if (this.search.state.text !== "") this.search.clear();
       this.#select(node);
-      yield* Effect.promise(() => this.searched);
+      yield* this.search.whenSettled;
       yield* Effect.promise(() => this.query.settled);
       const listed = this.query.state
         .getState()
@@ -889,13 +888,13 @@ export class LibraryView extends ItemView {
   #itemNode(indexedKey: string): Effect.Effect<LibraryNode | null> {
     const { registry } = this.#deps;
     const atom = itemNodeAtom(indexedKey);
-    return Effect.acquireUseRelease(
-      Effect.sync(() => registry.mount(atom)),
-      () =>
+    return Effect.scoped(
+      Effect.andThen(
+        AtomRegistry.mount(registry, atom),
         Effect.map(waitForRead(registry, atom), () =>
           Option.getOrNull(AsyncResult.value(registry.get(atom))),
         ),
-      (release) => Effect.sync(release),
+      ),
     );
   }
 
@@ -984,6 +983,7 @@ export class LibraryView extends ItemView {
 
   protected override async onClose(): Promise<void> {
     if (!this.#release) return;
+    this.#runner[Symbol.dispose]();
     this.#cardWidth?.unload();
     this.#cardHeight?.unload();
     this.#treeWidth?.unload();
@@ -1001,7 +1001,6 @@ export class LibraryView extends ItemView {
     this.#storage.close();
     this.#release?.();
     this.#release = null;
-    this.#runner[Symbol.dispose]();
   }
 }
 

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { Effect } from "effect";
 import { Component } from "obsidian";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useSyncExternalStore } from "react";
@@ -8,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { SearchInput } from "@zotlit/obsidian-kit/components/obsidian/search-input.tsx";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
@@ -35,7 +37,7 @@ import {
 import type { TreeModel } from "./tree-model.ts";
 import { TreeModelProvider, useTreeState } from "./tree-model.ts";
 
-import { readOnView } from "#obsidian/library/model.ts";
+import { waitForReads } from "#obsidian/library/model.ts";
 import { TextAction } from "#obsidian/library/text-action.tsx";
 
 export interface LibrarySearchDeps {
@@ -81,13 +83,18 @@ export class LibrarySearch extends Component {
     this.registry.update(this.model.session, patchSearch(patch));
   }
 
+  get whenSettled(): Effect.Effect<void> {
+    return Effect.suspend(() =>
+      this.#active
+        ? Effect.map(waitForReads(this.registry, this.model.loaded), () => {
+            if (this.#active)
+              this.#publish(this.registry.get(this.model.found));
+          })
+        : Effect.void,
+    );
+  }
   get settled(): Promise<void> {
-    return this.#active
-      ? readOnView(this.#run, this.registry, this.model.loaded).then((read) => {
-          if (read && this.#active)
-            this.#publish(this.registry.get(this.model.found));
-        })
-      : Promise.resolve();
+    return answerOf(this.#run(this.whenSettled), undefined);
   }
 
   #publish(found: SearchFound | null): void {

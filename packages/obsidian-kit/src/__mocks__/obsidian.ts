@@ -541,7 +541,6 @@ export class ItemView extends Component {
     return action;
   }
 
-  // Obsidian's View.close order: unload the view, then await onClose.
   async close(): Promise<void> {
     this.unload();
     await this.onClose();

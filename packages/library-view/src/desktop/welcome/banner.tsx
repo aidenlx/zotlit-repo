@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+import { Effect, Option, Stream } from "effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { Component } from "obsidian";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -26,7 +27,7 @@ import type { SetupActions } from "./setup-actions.ts";
 import { holdSetupCommands } from "./setup-actions.ts";
 import { Welcome } from "./Welcome.tsx";
 
-import { readOnView } from "#obsidian/library/model.ts";
+import { waitForReads } from "#obsidian/library/model.ts";
 
 export interface WelcomeBannerDeps {
   registry: ViewRegistryHandle;
@@ -80,17 +81,12 @@ export class WelcomeBanner extends Component {
     );
   }
   get whenDecided(): Effect.Effect<boolean> {
-    return Effect.callback<boolean>((resume) => {
-      let off = () => {};
-      const check = () => {
-        if (!this.known) return;
-        off();
-        resume(Effect.succeed(this.shown));
-      };
-      off = this.#deps.registry.subscribe(this.model.state, check);
-      check();
-      return Effect.sync(() => off());
-    });
+    return AtomRegistry.toStream(this.#deps.registry, this.model.state).pipe(
+      Stream.filter(() => this.known),
+      Stream.map(() => this.shown),
+      Stream.runHead,
+      Effect.map(Option.getOrElse(() => false)),
+    );
   }
   get decided(): Promise<boolean> {
     return answerOf(this.#deps.run(this.whenDecided), false);
@@ -102,9 +98,11 @@ export class WelcomeBanner extends Component {
     });
   }
 
+  get whenSettled(): Effect.Effect<void> {
+    return waitForReads(this.#deps.registry, this.model.loaded);
+  }
   get settled(): Promise<void> {
-    const { registry, run } = this.#deps;
-    return readOnView(run, registry, this.model.loaded).then(() => {});
+    return answerOf(this.#deps.run(this.whenSettled), undefined);
   }
 
   override onload(): void {

@@ -1,23 +1,33 @@
 import type { SetupActions } from "#desktop/welcome/setup-actions.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Layer, Stream } from "effect";
+import type { App } from "obsidian";
+import { Scope } from "obsidian";
 import { expect } from "vitest";
 
+import {
+  resetMockPlatform,
+  setMockPlatform,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
-import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
+import type { QueryViewResult } from "@zotlit/query-views/worker/item-query/query-view.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsState } from "@zotlit/zotero-reads/client/service.ts";
-import { resolveLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import { LibraryTree } from "./library-tree.tsx";
+import type { ReadingCardDeps, ReadingCardHost } from "./reading-card.tsx";
+import { ReadingCard } from "./reading-card.tsx";
 import { LibrarySearch } from "./search-box.tsx";
 
-import { makeLibraryHost } from "#__fixtures__/library.ts";
+import { libraryScopeLayer, makeLibraryHost } from "#__fixtures__/library.ts";
 import { makeWelcomeHost } from "#__fixtures__/welcome.ts";
 import { WelcomeBanner } from "#desktop/welcome/banner.tsx";
+import { waitForRead } from "#obsidian/library/model.ts";
 
 const READY: ZoteroReadsState = {
   state: "ready",
@@ -27,22 +37,16 @@ const READY: ZoteroReadsState = {
   activeReadMode: null,
 };
 
-const SCOPE = resolveLibraryScope(
-  [{ libraryID: 1, type: "user", name: null, groupID: null }],
-  { mode: "all" },
-);
-
 const closesWhileWaiting = Effect.fnUntraced(function* (
-  started: Deferred.Deferred<void>,
+  waiting: Effect.Effect<void>,
   runner: ViewRunner,
-  settled: Promise<void>,
+  settled: Promise<unknown>,
 ) {
   let done = false;
   const settling = settled.then(() => {
     done = true;
   });
-  yield* Deferred.await(started);
-  yield* Effect.yieldNow;
+  yield* waiting;
   expect(done).toBe(false);
   yield* Effect.promise(() => runner[Symbol.asyncDispose]());
   yield* Effect.promise(() => settling);
@@ -59,15 +63,7 @@ it.effect("settles the tree's wait for its reads when the view closes", () =>
       Effect.promise(() =>
         makeLibraryHost({
           services: Layer.mergeAll(
-            Layer.mock(LibraryScope, {
-              changes: Stream.make({
-                current: SCOPE,
-                all: SCOPE,
-                invalid: false,
-                effective: { mode: "all" },
-                libraryRows: null,
-              }),
-            }),
+            libraryScopeLayer(),
             Layer.mock(ZoteroReads, {
               current: Effect.succeed(READY),
               changes: Stream.make(READY),
@@ -89,7 +85,7 @@ it.effect("settles the tree's wait for its reads when the view closes", () =>
     tree.load();
     yield* Effect.addFinalizer(() => Effect.sync(() => tree.unload()));
     tree.refresh();
-    yield* closesWhileWaiting(started, runner, tree.settled);
+    yield* closesWhileWaiting(Deferred.await(started), runner, tree.settled);
   }),
 );
 
@@ -123,8 +119,137 @@ it.effect("settles a search when the view closes", () =>
     );
     search.load();
     yield* Effect.addFinalizer(() => Effect.sync(() => search.unload()));
-    yield* closesWhileWaiting(started, runner, search.open("figures"));
+    yield* closesWhileWaiting(
+      Deferred.await(started),
+      runner,
+      search.open("figures"),
+    );
   }),
+);
+
+const makeCard = (registry: ReadingCardDeps["registry"], run: ViewRun) =>
+  new ReadingCard(
+    stubService<ReadingCardDeps>("ReadingCardDeps", {
+      app: stubService<App>("App", { scope: new Scope() }),
+      registry,
+      run,
+      opener: stubService<ReadingCardDeps["opener"]>("Opener", {}),
+      literatureNotes: stubService<ReadingCardDeps["literatureNotes"]>(
+        "LiteratureNotes",
+        { on: () => () => {} },
+      ),
+    }),
+    stubService<ReadingCardHost>("ReadingCardHost", {
+      row: () => null,
+      onEscape: () => {},
+    }),
+  );
+
+const NO_ROWS_READ = Effect.succeed({
+  kind: "result",
+  result: stubService<QueryViewResult>("QueryViewResult", { rows: [] }),
+} as const);
+
+it.effect(
+  "settles the Reading Card's wait for its item when the view closes",
+  () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const host = yield* Effect.acquireDisposable(
+        Effect.promise(() =>
+          makeLibraryHost({
+            services: Layer.mergeAll(
+              libraryScopeLayer(),
+              Layer.mock(QueryService, {
+                run: () =>
+                  Deferred.succeed(started, undefined).pipe(
+                    Effect.andThen(Effect.never),
+                  ),
+              }),
+            ),
+          }),
+        ),
+      );
+      const runner = makeViewRunner(host.registry);
+      const card = makeCard(host.registry, runner.run);
+      card.show("ABCD2345");
+      yield* closesWhileWaiting(Deferred.await(started), runner, card.settled);
+    }),
+);
+
+it.effect(
+  "settles the Reading Card's wait for its annotations when the view closes",
+  () =>
+    Effect.gen(function* () {
+      setMockPlatform({ isMacOS: true });
+      yield* Effect.addFinalizer(() => Effect.sync(resetMockPlatform));
+      const started = yield* Deferred.make<void>();
+      const host = yield* Effect.acquireDisposable(
+        Effect.promise(() =>
+          makeLibraryHost({
+            services: Layer.mergeAll(
+              libraryScopeLayer(),
+              Layer.mock(QueryService, {
+                run: (request) =>
+                  request.limit === null
+                    ? Deferred.succeed(started, undefined).pipe(
+                        Effect.andThen(Effect.never),
+                      )
+                    : NO_ROWS_READ,
+              }),
+            ),
+          }),
+        ),
+      );
+      const runner = makeViewRunner(host.registry);
+      const card = makeCard(host.registry, runner.run);
+      card.load();
+      yield* Effect.addFinalizer(() => Effect.sync(() => card.unload()));
+      card.showDisclosures({ allFields: false, annotations: true });
+      card.show("ABCD2345");
+      yield* closesWhileWaiting(
+        Effect.andThen(
+          Deferred.await(started),
+          waitForRead(host.registry, card.model.loaded),
+        ),
+        runner,
+        card.settled,
+      );
+    }),
+);
+
+it.effect(
+  "settles the Welcome banner's wait for its decision when the view closes",
+  () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const host = yield* Effect.acquireDisposable(
+        Effect.promise(() =>
+          makeWelcomeHost({
+            count: () => {
+              Deferred.doneUnsafe(started, Effect.void);
+              return new Promise(() => {});
+            },
+          }),
+        ),
+      );
+      const runner = makeViewRunner(host.registry);
+      const banner = new WelcomeBanner(
+        {
+          registry: host.registry,
+          run: runner.run,
+          setupActions: stubService<SetupActions>("SetupActions", {}),
+        },
+        { searchLibrary: () => {} },
+        stubService<HTMLElement>("HTMLElement", {}),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => banner.unload()));
+      yield* closesWhileWaiting(
+        Deferred.await(started),
+        runner,
+        banner.decided,
+      );
+    }),
 );
 
 it.effect(
@@ -153,6 +278,10 @@ it.effect(
         stubService<HTMLElement>("HTMLElement", {}),
       );
       yield* Effect.addFinalizer(() => Effect.sync(() => banner.unload()));
-      yield* closesWhileWaiting(started, runner, banner.settled);
+      yield* closesWhileWaiting(
+        Deferred.await(started),
+        runner,
+        banner.settled,
+      );
     }),
 );

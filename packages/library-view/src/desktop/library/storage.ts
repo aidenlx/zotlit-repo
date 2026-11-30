@@ -12,7 +12,6 @@ import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import type { SettingsPersistenceError } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import type { LibraryViewDocument } from "./document.ts";
 import {
@@ -42,16 +41,12 @@ const updateDocumentCommand = viewRuntime.fn(
   { concurrent: true },
 );
 
-// PluginSettings.flush is uninterruptible, so the save waits on a detached
-// fork of it: a close interrupts the wait, and the write that has started
-// finishes on its own.
+const awaitDetached = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(Effect.forkDetach(effect), (fiber) => Fiber.join(fiber));
+
 const flushDocument = Effect.andThen(
   Effect.yieldNow,
-  PluginSettings.use((settings) =>
-    Effect.flatMap(Effect.forkDetach(settings.flush), (fiber) =>
-      Fiber.join(fiber),
-    ),
-  ),
+  PluginSettings.use((settings) => awaitDetached(settings.flush)),
 );
 
 export class LibraryViewStorage {
@@ -120,41 +115,38 @@ export class LibraryViewStorage {
     this.#registry.set(this.model.document, change(this.document()));
   }
 
-  /** Hands the document to the settings at once; the Effect waits for the write. */
-  write(): Effect.Effect<void, SettingsPersistenceError, ViewServices> {
+  #requestSave(): void {
     this.#registry.set(this.model.save, { document: this.document() });
-    return flushDocument;
   }
 
-  /** Applies the change and saves the document; a failed save logs `failed`. */
+  #flush<E>(flushing: Effect.Effect<void, E, ViewServices>): Promise<void> {
+    if (!this.#runner) return Promise.resolve();
+    return answerOf(this.#runner.run(flushing), undefined);
+  }
+
   keep(
-    failed: string,
+    failureMessage: string,
     change?: (doc: LibraryViewDocument) => LibraryViewDocument,
-  ): Effect.Effect<void, never, ViewServices> {
+  ): Promise<void> {
     if (change) this.set(change);
-    return this.write().pipe(
-      recover(
-        (cause) =>
-          Effect.logWarning(failed).pipe(
-            Effect.annotateLogs({ error: Cause.squash(cause) }),
-            withLogCategory("library-view"),
-          ),
-        Effect.void,
+    this.#requestSave();
+    return this.#flush(
+      flushDocument.pipe(
+        recover(
+          (cause) =>
+            Effect.logWarning(failureMessage).pipe(
+              Effect.annotateLogs({ error: Cause.squash(cause) }),
+              withLogCategory("library-view"),
+            ),
+          Effect.void,
+        ),
       ),
     );
   }
 
-  async save(): Promise<void> {
-    const writing = this.write();
-    if (!this.#runner) return;
-    await answerOf(this.#runner.run(writing), undefined);
-  }
-
-  change(
-    change: (doc: LibraryViewDocument) => LibraryViewDocument,
-  ): Promise<void> {
-    this.set(change);
-    return this.save();
+  save(): Promise<void> {
+    this.#requestSave();
+    return this.#flush(flushDocument);
   }
 
   close(): void {

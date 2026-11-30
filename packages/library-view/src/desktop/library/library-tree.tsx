@@ -1,3 +1,4 @@
+import type { Effect } from "effect";
 import { Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { IconName } from "obsidian";
@@ -12,6 +13,7 @@ import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { libraryLabel } from "@zotlit/plugin-services/core/library-scope/label.ts";
@@ -33,7 +35,7 @@ import type { TreeCollection, TreeLibrary } from "./tree.ts";
 import { CLOSED_PREFIX, findNode, knowsNode, sameLibrary } from "./tree.ts";
 
 import { FILTER_CHIP_CLASS } from "#core/library/chip.ts";
-import { readOnView } from "#obsidian/library/model.ts";
+import { waitForReads } from "#obsidian/library/model.ts";
 import { TextAction } from "#obsidian/library/text-action.tsx";
 
 export interface LibraryTreeDeps {
@@ -85,14 +87,16 @@ export class LibraryTree extends Component {
       : nodeLabel(libraries, node);
   }
 
-  get settled(): Promise<void> {
-    return readOnView(
-      this.#run,
+  get whenSettled(): Effect.Effect<void> {
+    return waitForReads(
       this.registry,
       this.model.loaded,
       this.model.unread,
       this.model.tagList,
-    ).then(() => {});
+    );
+  }
+  get settled(): Promise<void> {
+    return answerOf(this.#run(this.whenSettled), undefined);
   }
 
   #patch(patch: Partial<TreeSession>): void {
