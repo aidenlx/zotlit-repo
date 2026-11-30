@@ -111,7 +111,7 @@ Exit codes:
   0    passed
   1    a step failed
   ${EXIT_USAGE}    usage error
-  ${EXIT_ADMISSION_BLOCKED}   the Memory Gate did not admit the tests; blocked, not a failure
+  ${EXIT_ADMISSION_BLOCKED}   the Memory Gate or the Disk Gate did not admit the tests; blocked, not a failure
   ${EXIT_LEASE_ENDED}   the Lease of a run ended
   ${EXIT_REMOTE_CACHE_AUTH}   ${REMOTE_CACHE_AUTH_HELP}`,
   )

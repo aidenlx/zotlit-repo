@@ -121,6 +121,12 @@ The machine-wide check that admits a heavy run (a test invocation or an
 End-to-end Run) in arrival order while the OS reports that memory can grow. Under memory pressure a run waits only while another admitted run is still running; with none running it starts with a warning. An admitted run counts as running until its process exits.
 _Avoid_: memory lock, memory slot
 
+**Disk Gate**:
+The check that admits an End-to-end Run or a Linux test run only while the
+disk has enough free space for its caches. A run that it refuses is blocked at
+admission, not failed.
+_Avoid_: disk check, space check
+
 ## Landing
 
 **Trunk**:
