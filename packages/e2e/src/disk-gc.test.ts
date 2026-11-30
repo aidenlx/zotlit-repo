@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { DockerListing } from "./disk-gc.ts";
 import {
@@ -7,6 +10,7 @@ import {
   WORKTREE_PATH_LABEL,
   IMAGE_KEEP_AFTER_USE_MS,
   diskGateMessage,
+  listTempFolders,
   parseDockerSize,
   planImages,
   planTempFolders,
@@ -150,13 +154,14 @@ describe("planImages", () => {
 });
 
 describe("planTempFolders", () => {
-  it("removes old folders with the names that the e2e and Fixture tools make", () => {
+  it("removes old folders with the names that host tests leave", () => {
     const now = 10 * TEMP_FOLDER_MAX_AGE_MS;
     const old = now - TEMP_FOLDER_MAX_AGE_MS - 1;
     expect(
       planTempFolders(
         [
           { name: "zotlit-scenario-AbC123", mtimeMs: old },
+          { name: "zotlit-citation-surfaces-x1Y2z3", mtimeMs: old },
           { name: "zotlit-replica-x1Y2z3", mtimeMs: old },
           { name: "zotlit-zotero-Q9q9Q9", mtimeMs: old },
           { name: "zotlit-scenario-new000", mtimeMs: now },
@@ -166,11 +171,26 @@ describe("planTempFolders", () => {
         ],
         now,
       ),
-    ).toEqual([
+    ).toEqual(["zotlit-scenario-AbC123", "zotlit-citation-surfaces-x1Y2z3"]);
+  });
+});
+
+describe("listTempFolders", () => {
+  it("lists the folders with a temp folder name and skips files and other names", () => {
+    const dir = mkdtempSync(join(tmpdir(), "disk-gc-test-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    for (const name of [
       "zotlit-scenario-AbC123",
-      "zotlit-replica-x1Y2z3",
-      "zotlit-zotero-Q9q9Q9",
-    ]);
+      "zotlit-citation-surfaces-x1Y2z3",
+      "zotlit-probe-AbC123",
+    ])
+      mkdirSync(join(dir, name));
+    writeFileSync(join(dir, "zotlit-scenario-file00"), "");
+    expect(
+      listTempFolders(dir)
+        .map((entry) => entry.name)
+        .toSorted(),
+    ).toEqual(["zotlit-citation-surfaces-x1Y2z3", "zotlit-scenario-AbC123"]);
   });
 });
 

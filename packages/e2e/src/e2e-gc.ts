@@ -29,7 +29,7 @@ const HELP = `Usage: pnpm e2e:gc [--dry-run]
 Removes the disk space that e2e runs leave:
 - zotlit-e2e-worktree-* volumes whose labelled worktree no longer exists,
 - zotlit-e2e image tags other than the current one (pnpm e2e --image-tag) that no run used in the last 24 h (a tag without a use record counts from its creation),
-- zotlit-scenario-*, zotlit-replica-* and zotlit-zotero-* folders older than 24 h in the temp folder.
+- zotlit-scenario-XXXXXX and zotlit-citation-surfaces-XXXXXX folders older than 24 h in the temp folder, which host tests leave when their process ends before its clean-up (the Scenario database of @zotlit/db-testing and the citation surface tests of @zotlit/obsidian).
 A volume or image that a container (running or stopped) uses stays. A volume without a worktree label stays and is listed.
 The temp folder step runs first and needs no Docker. When Docker does not answer, the command skips the volume and image steps, prints a warning and exits 0.
 
