@@ -1,6 +1,6 @@
 # Obsidian on Android
 
-The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`mobile/`](mobile/) do the evaluation. For a USB device, start at [A USB device](#a-usb-device).
+The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`mobile/`](mobile/) do the evaluation. For a USB device, start at [A USB device](#a-usb-device). Other sessions use the same phones and emulators. Before you write to a device, install a build or relaunch Obsidian, message the peer sessions with the device, vault and ports you need, and tell them when the device is free. Pass `-s <serial>` to every adb call, `adb forward` included.
 
 ## Tools, installed globally
 
@@ -64,11 +64,11 @@ Read the screen with `adb exec-out screencap -p > .scratch/<task>/screen.png`, t
    ```
 
 2. Evaluate a file or stdin with [`mobile/cdp-eval.mjs`](mobile/cdp-eval.mjs) (`node mobile/cdp-eval.mjs <file|-> [seconds]`). It sends `Runtime.evaluate` with `awaitPromise` to the `http://localhost` page and prints the value or `ERROR <exceptionDetails>`.
-3. A fresh install opens on onboarding, and the WebView is already attachable there. Create a disposable vault by clicking through it in the page: "Create a vault" → "Continue without sync" → set the name input (dispatch an `input` event) → click "App storage" → "Create a vault". Then confirm `app.vault.getName()`.
+3. A fresh install opens on onboarding, and the WebView is already attachable there. Create a disposable vault by clicking through it in the page: "Create a vault" → "Continue without sync" → set the name input (dispatch an `input` event) → click "App storage" → "Create a vault". Then confirm `app.vault.getName()`. With a vault already open, `app.openVaultChooser()` reloads the page to "Manage vaults": attach again, click "Create new vault", and continue as above.
 
 ## Move files and run a plugin build
 
-A USB device on the Mac's Wi-Fi reaches the Mac's LAN address, and the emulator reaches the Mac at `10.0.2.2`. Serve the files with `python3 -m http.server 8765 --bind 127.0.0.1`, fetch them in the page with the global `requestUrl`, and write them with `app.vault.adapter.writeBinary`. For a device, bind the LAN address in place of `127.0.0.1`; the macOS firewall asks once to let the server accept incoming connections, and the owner answers it. A plain `http://` LAN server works: on a Pixel 7a with Android 16, WebView 158 and Obsidian 1.15.1, `fetch` and `requestUrl` from the page both answered it. Install and enable a plugin build as in [ios.md](ios.md) ("Run a plugin build").
+A USB device on the Mac's Wi-Fi reaches the Mac's LAN address. The emulator reaches it too, and reaches the Mac's loopback at `10.0.2.2`. Serve the files with `python3 -m http.server 8765 --bind 127.0.0.1`, fetch them in the page with the global `requestUrl`, and write them with `app.vault.adapter.writeBinary`. For a device, bind the LAN address in place of `127.0.0.1`; the macOS firewall asks once to let the server accept incoming connections, and the owner answers it. Android's `requestUrl` base64-encodes the whole body in Java, so a file of about 20 MB or more, such as a development `main.js`, crashes Obsidian with `OutOfMemoryError` (`adb logcat -d -b crash` shows it). Fetch a large file with the page's `fetch` from a server that sends `Access-Control-Allow-Origin: *`. A plain `http://` LAN server works: on a Pixel 7a with Android 16, WebView 158 and Obsidian 1.15.1, `fetch` and `requestUrl` from the page both answered it. Install and enable a plugin build as in [ios.md](ios.md) ("Run a plugin build").
 
 ## Workers and errors
 

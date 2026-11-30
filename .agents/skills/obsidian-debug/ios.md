@@ -1,6 +1,6 @@
 # Obsidian on a real iPhone
 
-The Mac drives the iPhone's Obsidian WebView through Web Inspector with `pymobiledevice3`. Scripts in [`mobile/`](mobile/) do the evaluation. Any agent with shell access on the Mac can attach; the owner does what only a hand can do (unlock the phone, answer a permission prompt).
+The Mac drives the iPhone's Obsidian WebView through Web Inspector with `pymobiledevice3`. Scripts in [`mobile/`](mobile/) do the evaluation. Any agent with shell access on the Mac can attach; the owner does what only a hand can do (unlock the phone, answer a permission prompt). Other sessions use the same phones and emulators. Before you write to a device, install a build or relaunch Obsidian, message the peer sessions with the device, vault and ports you need, and tell them when the device is free.
 
 Before you design or debug against a platform fact (an API, the vault ID, storage, memory), read [ios-platform.md](ios-platform.md): the iOS WebView differs from the desktop renderer in ways that the desktop tests do not show.
 
@@ -79,7 +79,10 @@ A Worker on the device can `fetch` a LAN `http://` server directly when the serv
 
 ## Run a plugin build
 
+For a fresh vault, run `app.openVaultChooser()`: the page reloads (`ios-eval.py` exits 3), then click "Create new vault", set the name input (dispatch an `input` event), click "Device storage" and "Create a vault". Confirm `app.vault.getName()`.
+
 - Write `main.js`, `styles.css` and `manifest.json` under `.obsidian/plugins/<id>/` in a disposable vault. For a desktop-only plugin, set `isDesktopOnly: false` in that vault's copy of the manifest only.
+- After you write the files into an open vault, run `await app.plugins.loadManifests()`: `enablePluginAndSave` answers `false` for a plugin whose manifest is not loaded.
 - Enable with `await app.plugins.setEnable(true); await app.plugins.enablePluginAndSave(id)`. It answers `false` on a failure and logs "Plugin failure: <id>" to `console.error`; wrap `console.error` during the call and log `error.name + ": " + error.message`, because Safari's stack holds no message.
 
 ## Workers
