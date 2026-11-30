@@ -15,6 +15,9 @@ import { join } from "node:path";
 import { expect } from "vitest";
 
 import { zoteroPrefFixture } from "./__fixtures__.ts";
+import { PREFS_FILENAME } from "./prefs-file.ts";
+
+const prefsOf = (dir: string) => join(dir, PREFS_FILENAME);
 
 const unreadable = (path: string) =>
   PlatformError.systemError({
@@ -78,7 +81,7 @@ for (const kind of ["data", "profile"] as const) {
         let interrupt = () => {};
         const f = yield* zoteroPrefFixture(
           (path) =>
-            path === "/profile/prefs.js"
+            path === prefsOf("/profile")
               ? Effect.succeed("")
               : Queue.offer(started, path).pipe(
                   Effect.andThen(Effect.never),
@@ -104,9 +107,9 @@ for (const kind of ["data", "profile"] as const) {
         } else {
           expect(f.saved()).toEqual({ profileDir: "/new-profile" });
           expect(current.profileDirOverride).toBe("/new-profile");
-          expect(yield* Queue.take(started)).toBe("/new-profile/prefs.js");
+          expect(yield* Queue.take(started)).toBe(prefsOf("/new-profile"));
           yield* f.runtime.disposeEffect;
-          expect(yield* Queue.take(stopped)).toBe("/new-profile/prefs.js");
+          expect(yield* Queue.take(stopped)).toBe(prefsOf("/new-profile"));
         }
       }),
   );
@@ -133,7 +136,7 @@ it.effect("builds with settled preferences before the first read", () =>
       state: "ready",
       resolvedProfileDir: "/profile",
       dataDir: "/research-data",
-      databasePath: "/research-data/zotero.sqlite",
+      databasePath: join("/research-data", "zotero.sqlite"),
       sourceId: expect.any(String),
     });
     expect(snapshot.acceptedSourceIds).toEqual([snapshot.sourceId]);
@@ -150,7 +153,7 @@ it.effect("publishes and persists the data directory Device Override", () =>
     expect(next[0]).toMatchObject({
       dataDirOverride: "/chosen-library",
       dataDir: "/chosen-library",
-      databasePath: "/chosen-library/zotero.sqlite",
+      databasePath: join("/chosen-library", "zotero.sqlite"),
     });
     expect(f.saved()).toEqual({
       profileDir: "/profile",
@@ -165,23 +168,23 @@ it.effect("keeps the latest profile and interrupts reads on scope close", () =>
     const stopped = yield* Queue.unbounded<string>();
     const read = (path: string) =>
       Effect.gen(function* () {
-        if (path === "/profile/prefs.js") return "";
+        if (path === prefsOf("/profile")) return "";
         yield* Queue.offer(started, path);
         yield* Effect.sleep(
-          path === "/slow-profile/prefs.js" ? "2 seconds" : "1 second",
+          path === prefsOf("/slow-profile") ? "2 seconds" : "1 second",
         );
-        return `user_pref("extensions.zotero.baseAttachmentPath", "${path}");`;
+        return `user_pref("extensions.zotero.baseAttachmentPath", ${JSON.stringify(path)});`;
       }).pipe(Effect.ensuring(Queue.offer(stopped, path)));
     const f = yield* zoteroPrefFixture(read);
     yield* Queue.take(stopped);
     yield* f.pref.setProfileDir("/slow-profile");
-    expect(yield* Queue.take(started)).toBe("/slow-profile/prefs.js");
+    expect(yield* Queue.take(started)).toBe(prefsOf("/slow-profile"));
     yield* f.pref.setProfileDir("/new-profile");
-    expect(yield* Queue.take(started)).toBe("/new-profile/prefs.js");
+    expect(yield* Queue.take(started)).toBe(prefsOf("/new-profile"));
     yield* TestClock.adjust("1 second");
     yield* Queue.take(stopped);
     expect(yield* f.pref.get("baseAttachmentPath")).toBe(
-      "/new-profile/prefs.js",
+      prefsOf("/new-profile"),
     );
     yield* TestClock.adjust("1 second");
     yield* Queue.take(stopped);
@@ -189,7 +192,7 @@ it.effect("keeps the latest profile and interrupts reads on scope close", () =>
     yield* f.pref.setProfileDir("/pending-profile");
     yield* Queue.take(started);
     yield* f.runtime.disposeEffect;
-    expect(yield* Queue.take(stopped)).toBe("/pending-profile/prefs.js");
+    expect(yield* Queue.take(stopped)).toBe(prefsOf("/pending-profile"));
     const before = yield* f.pref.current;
     yield* f.pref.setDataDir("/after-close");
     yield* f.pref.setProfileDir("/after-close");
@@ -207,7 +210,7 @@ it.effect(
           return Effect.succeed(
             "[Profile0]\nName=Research\nIsRelative=0\nPath=/research-profile\nDefault=1",
           );
-        if (path === "/research-profile/prefs.js")
+        if (path === prefsOf("/research-profile"))
           return Effect.succeed(
             'user_pref("extensions.zotero.useDataDir", true);\nuser_pref("extensions.zotero.dataDir", "/research-data");\nuser_pref("extensions.zotero.httpServer.port", 45678);',
           );

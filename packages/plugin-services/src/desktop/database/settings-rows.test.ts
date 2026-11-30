@@ -24,6 +24,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { join } from "node:path";
 import type {
   SettingDefinitionItem,
   SettingDefinitionList,
@@ -194,7 +195,9 @@ it.effect(
           ...PROFILES.map((profile) => profile.dir),
           "\0browse",
         ]);
-        expect(row.text()).toContain("/home/ada/.zotero/abc.default/prefs.js");
+        expect(row.text()).toContain(
+          join("/home/ada/.zotero/abc.default", "prefs.js"),
+        );
       });
 
       row.dropdown!.choose(PROFILES[1]!.dir);
