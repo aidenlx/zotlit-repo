@@ -158,6 +158,20 @@ pnpm fixture api <address> add-key --user-id 7700001 --key <key>
 
 Expected: each command prints the control state as JSON. The same responses and notices occur as for the control page. The controls apply to the next matching answer, except **Hold answers**, which stays active until release.
 
+## Reset and stop the Mobile Fixture
+
+1. With the Mobile Fixture running, make a library change and sync the phone vault. In a second terminal, run `pnpm fixture mobile reset`.
+
+Expected: the server stays at the same address. The control page shows the original Fixture library and versions. Both accounts have their original Fixture keys and libraries, and any pauses or held answers are cleared. The command writes a new `.obsidian/plugins/zotlit/mobile-fixture-setup.json` in the generated phone vault.
+
+2. Close Obsidian in the phone vault. If you use a separate copy of the vault, copy the new setup file into the same path in that copy. Open the phone vault again.
+
+Expected: ZotLit selects the Fixture key, starts a first build, and shows the original library without the temporary change. The setup file goes away. On another reload the library is already built. Other vaults' online library data stays in place.
+
+3. Run `pnpm fixture mobile stop` in the second terminal, then select **Sync now** in the phone vault.
+
+Expected: the server command ends and its port is free. **Online library** reports that it cannot connect, and the last good library stays readable.
+
 ## The source is a setting of this device
 
 1. Open **Settings → ZotLit → Zotero**.

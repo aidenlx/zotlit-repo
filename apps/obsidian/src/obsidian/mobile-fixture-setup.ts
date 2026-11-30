@@ -1,14 +1,21 @@
 import * as v from "valibot";
 
 import {
+  CONSENTED_ACCOUNT_KEY,
+  PENDING_REMOVAL_KEY,
+} from "@zotlit/plugin-services/obsidian/library-source/consent.ts";
+import {
   LIBRARY_SOURCE_KEY,
   WEB_API_KEY_SECRET_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import { deleteOriginDirectory } from "@zotlit/plugin-services/obsidian/library-source/stored-replica.ts";
 import type { StartShell } from "@zotlit/plugin-shell/obsidian/entry.ts";
+import { replicaDirectory } from "@zotlit/zotero-reads/client/web-worker.ts";
 
 const setupSchema = v.object({
   address: v.string(),
   key: v.string(),
+  reset: v.optional(v.boolean(), false),
 });
 
 export function withMobileFixtureSetup(start: StartShell): StartShell {
@@ -18,10 +25,15 @@ export function withMobileFixtureSetup(start: StartShell): StartShell {
     const dir = manifest.dir ?? `${configDir}/plugins/${manifest.id}`;
     const marker = `${dir}/mobile-fixture-setup.json`;
     if (await adapter.exists(marker)) {
-      const { address, key } = v.parse(
+      const { address, key, reset } = v.parse(
         setupSchema,
         JSON.parse(await adapter.read(marker)),
       );
+      if (reset) {
+        await deleteOriginDirectory(replicaDirectory(app.appId));
+        app.saveLocalStorage(CONSENTED_ACCOUNT_KEY, null);
+        app.saveLocalStorage(PENDING_REMOVAL_KEY, null);
+      }
       const secret = "zotlit-mobile-fixture";
       app.secretStorage.setSecret(secret, key);
       app.saveLocalStorage(WEB_API_KEY_SECRET_KEY, secret);

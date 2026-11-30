@@ -5,11 +5,20 @@ import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
+import yargs from "yargs";
 
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
+import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
+import {
+  requestApiControl,
+  requestLibraryChange,
+  startFakeZoteroServer,
+} from "@zotlit/web-library/fake-zotero-api/server";
 
 import { getFixtureLayout } from "./layout.ts";
+import { withMobileFixtureCommands } from "./mobile-cli.ts";
 import {
+  controlMobileFixture,
   MOBILE_FIXTURE_ACCOUNT,
   MOBILE_FIXTURE_KEY,
   MOBILE_FIXTURE_SECOND_ACCOUNT,
@@ -48,7 +57,7 @@ async function prepareFixture() {
   return { root, layout, bundles, lines };
 }
 
-it("builds and serves the Fixture library, keeping the account and key across restarts", async () => {
+it("builds, resets and stops the Fixture library, preserving both accounts and keys across restarts", async () => {
   const { root, layout, bundles, lines } = await prepareFixture();
   try {
     const start = () =>
@@ -182,6 +191,134 @@ it("builds and serves the Fixture library, keeping the account and key across re
           ),
         );
       }
+      const commandLines: string[] = [];
+      const cli = (args: string[]) =>
+        withMobileFixtureCommands(yargs(args), layout, {
+          resolveBundles: async () => bundles,
+          writeLine: (line) => commandLines.push(line),
+        })
+          .exitProcess(false)
+          .strict()
+          .parseAsync();
+      const base = `/users/${MOBILE_FIXTURE_ACCOUNT.userID}`;
+      const paths = [
+        "/keys/current",
+        "/__fixture/library-state",
+        ...firstRecords.flatMap(({ library }) => {
+          const prefix = `/${library.type === "user" ? "users" : "groups"}/${library.id}`;
+          return [
+            `${prefix}/items?format=versions&includeTrashed=1`,
+            `${prefix}/collections?format=versions`,
+            `${prefix}/deleted?since=0`,
+          ];
+        }),
+        `${base}/items?includeTrashed=1&limit=100`,
+        "/groups/4200309/items?itemKey=AAAAAAAA",
+      ];
+      const before = await Promise.all(paths.map(get));
+      await requestLibraryChange(server.url, {
+        library: { type: "user", id: MOBILE_FIXTURE_ACCOUNT.userID },
+        operation: "add-item",
+        key: "NEWBOOK1",
+        fields: { itemType: "book", title: "Temporary book" },
+      });
+      await requestLibraryChange(server.url, {
+        library: { type: "user", id: MOBILE_FIXTURE_ACCOUNT.userID },
+        operation: "delete-item",
+        key: "NEWBOOK1",
+        fields: {},
+      });
+      await requestLibraryChange(server.url, {
+        library: { type: "group", id: 4200309 },
+        operation: "edit-item",
+        key: "AAAAAAAA",
+        fields: { title: "Temporary group title" },
+      });
+      expect(await get("/__fixture/library-state")).not.toEqual(before[1]);
+      expect(await get(`${base}/deleted?since=0`)).toMatchObject({
+        items: ["NEWBOOK1"],
+      });
+      const marker = join(plugins, "zotlit", "mobile-fixture-setup.json");
+      await rm(marker);
+      expect((await fetch(`${server.url}/__fixture/mobile-reset`)).status).toBe(
+        404,
+      );
+      expect(
+        (
+          await fetch(`${server.url}/__fixture/mobile-reset`, {
+            method: "POST",
+          })
+        ).status,
+      ).toBe(415);
+      expect(await get("/__fixture/library-state")).not.toEqual(before[1]);
+      const control = (operation: Parameters<typeof requestApiControl>[1]) =>
+        requestApiControl(server.url, operation);
+      const originalState = await control({ operation: "state" });
+      await requestLibraryChange(server.url, {
+        library: { type: "user", id: MOBILE_FIXTURE_SECOND_ACCOUNT.userID },
+        operation: "add-item",
+        key: "OTHER001",
+        fields: { itemType: "book", title: "Temporary second account book" },
+      });
+      await control({ operation: "revoke-key", key: MOBILE_FIXTURE_KEY });
+      await control({
+        operation: "add-key",
+        key: "temporary-key",
+        userID: MOBILE_FIXTURE_SECOND_ACCOUNT.userID,
+      });
+      await control({ operation: "backoff", seconds: 30 });
+      await control({ operation: "unavailable", seconds: 30 });
+      await control({
+        operation: "rate-limit",
+        key: MOBILE_FIXTURE_SECOND_KEY,
+        seconds: 30,
+      });
+      expect(await control({ operation: "hold" })).toMatchObject({
+        held: true,
+        accounts: [
+          { userID: MOBILE_FIXTURE_ACCOUNT.userID, keys: [] },
+          {
+            userID: MOBILE_FIXTURE_SECOND_ACCOUNT.userID,
+            keys: [MOBILE_FIXTURE_SECOND_KEY, "temporary-key"],
+          },
+        ],
+      });
+      const count = server.requests();
+      const held = fetch(`${server.url}/keys/current`, {
+        headers: {
+          "Zotero-API-Key": MOBILE_FIXTURE_SECOND_KEY,
+          "Zotero-API-Version": "3",
+        },
+      });
+      await expect.poll(server.requests).toBe(count + 1);
+      await cli(["mobile", "reset"]);
+      const released = await held;
+      expect(released.status).toBe(200);
+      expect(released.headers.get("Backoff")).toBeNull();
+      expect(await control({ operation: "state" })).toEqual(originalState);
+      expect(await Promise.all(paths.map(get))).toEqual(before);
+      expect(await getOther("/keys/current")).toMatchObject(
+        MOBILE_FIXTURE_SECOND_ACCOUNT,
+      );
+      expect(
+        await getOther(
+          `/users/${MOBILE_FIXTURE_SECOND_ACCOUNT.userID}/items?format=versions&includeTrashed=1`,
+        ),
+      ).toEqual(await get(`${base}/items?format=versions&includeTrashed=1`));
+      expect(JSON.parse(await readFile(marker, "utf8"))).toEqual({
+        address: server.url,
+        key: MOBILE_FIXTURE_KEY,
+        reset: true,
+      });
+      expect(commandLines[0]).toContain("Reset the served library");
+      await cli(["mobile", "stop"]);
+      expect(commandLines[1]).toBe("Stopped the Mobile Fixture server.");
+      await expect(fetch(`${server.url}/keys/current`)).rejects.toThrow();
+      await using rebound = await startFakeZoteroServer(
+        new FakeZoteroApi(MOBILE_FIXTURE_ACCOUNT),
+        { port: Number(new URL(server.url).port) },
+      );
+      expect(rebound.url).toBe(server.url);
     }
     const sqlite = new DatabaseSync(layout.databasePath);
     try {
@@ -261,6 +398,22 @@ it("advertises a LAN address, an emulator address and an external HTTPS origin",
           ),
         ),
       ).toEqual({ address, key: MOBILE_FIXTURE_KEY });
+      await controlMobileFixture(layout, "reset");
+      expect(
+        JSON.parse(
+          await readFile(
+            join(
+              layout.root,
+              "zt-mobile-fixture-vault",
+              ".obsidian",
+              "plugins",
+              "zotlit",
+              "mobile-fixture-setup.json",
+            ),
+            "utf8",
+          ),
+        ),
+      ).toEqual({ address, key: MOBILE_FIXTURE_KEY, reset: true });
     };
 
     let port: number;
@@ -292,6 +445,7 @@ it("advertises a LAN address, an emulator address and an external HTTPS origin",
       });
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject(MOBILE_FIXTURE_ACCOUNT);
+      await controlMobileFixture(layout, "stop");
     }
 
     lines.length = 0;
@@ -307,26 +461,44 @@ it("advertises a LAN address, an emulator address and an external HTTPS origin",
         { headers },
       );
       expect(response.status).toBe(200);
+      await controlMobileFixture(layout, "stop");
     }
 
     lines.length = 0;
-    {
-      await using tunnel = await serveMobileFixture(layout, bundles, {
+    await withMobileFixtureCommands(
+      yargs([
+        "mobile",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--tunnel",
+        "https://fixture.example.test/",
+      ]),
+      layout,
+      {
+        resolveBundles: async () => bundles,
         writeLine: (line) => lines.push(line),
-        tunnel: "https://fixture.example.test/",
-      });
+      },
+    )
+      .exitProcess(false)
+      .strict()
+      .parseAsync();
+    try {
       await verifyAddress("https://fixture.example.test");
       expect(lines).toContain(
-        `Forward the HTTPS tunnel to http://127.0.0.1:${tunnel.port}`,
+        `Forward the HTTPS tunnel to http://127.0.0.1:${port}`,
       );
       const response = await fetch(
-        `http://127.0.0.1:${tunnel.port}/users/${MOBILE_FIXTURE_ACCOUNT.userID}/items?limit=1`,
+        `http://127.0.0.1:${port}/users/${MOBILE_FIXTURE_ACCOUNT.userID}/items?limit=1`,
         { headers },
       );
       expect(response.status).toBe(200);
       expect(response.headers.get("Link")).toContain(
         `<https://fixture.example.test/users/${MOBILE_FIXTURE_ACCOUNT.userID}/items?limit=1&start=1>; rel="next"`,
       );
+    } finally {
+      await controlMobileFixture(layout, "stop");
     }
   } finally {
     await rm(root, { recursive: true, force: true });

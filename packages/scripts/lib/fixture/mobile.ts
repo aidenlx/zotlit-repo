@@ -1,11 +1,14 @@
-import { access, cp, rm, stat, writeFile } from "node:fs/promises";
+import { access, cp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
-import { startFakeZoteroServer } from "@zotlit/web-library/fake-zotero-api/server";
+import {
+  FIXTURE_CONTROL_PREFIX,
+  startFakeZoteroServer,
+} from "@zotlit/web-library/fake-zotero-api/server";
 
 import type { FixturePlugin } from "./build.ts";
 import { buildFixture } from "./build.ts";
@@ -87,9 +90,27 @@ async function prepareMobileVault(
     join(config, "community-plugins.json"),
     JSON.stringify(["zotlit"]),
   );
-  await writeFile(
-    join(plugins, "zotlit", "mobile-fixture-setup.json"),
-    JSON.stringify({ address, key: MOBILE_FIXTURE_KEY }),
+  await writeSetupMarker(layout, address);
+}
+
+function writeSetupMarker(
+  layout: FixtureLayout,
+  address: string,
+  reset = false,
+) {
+  return writeFile(
+    join(
+      mobileFixtureVault(layout),
+      ".obsidian",
+      "plugins",
+      "zotlit",
+      "mobile-fixture-setup.json",
+    ),
+    JSON.stringify({
+      address,
+      key: MOBILE_FIXTURE_KEY,
+      ...(reset && { reset }),
+    }),
   );
 }
 
@@ -125,6 +146,25 @@ function tunnelOrigin(tunnel: string): string {
   return url.origin;
 }
 
+function mobileAddressPath(layout: FixtureLayout): string {
+  return join(layout.root, "mobile-fixture-address.txt");
+}
+
+export async function controlMobileFixture(
+  layout: FixtureLayout,
+  operation: "reset" | "stop",
+) {
+  const address = await readFile(mobileAddressPath(layout), "utf8");
+  const response = await fetch(
+    `${address}${FIXTURE_CONTROL_PREFIX}/mobile-${operation}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    },
+  );
+  if (!response.ok) throw new Error(await response.text());
+}
+
 export async function serveMobileFixture(
   layout: FixtureLayout,
   bundles: readonly FixturePlugin[],
@@ -144,17 +184,46 @@ export async function serveMobileFixture(
     throw new Error(
       "No LAN address found; pass --advertise with the host's Wi-Fi address",
     );
-  const api = await loadMobileFixture(layout);
-  const other = await loadMobileFixture(layout, MOBILE_FIXTURE_SECOND_ACCOUNT);
-  const server = await startFakeZoteroServer(api, {
+  let api = await loadMobileFixture(layout);
+  const additionalApis = [
+    await loadMobileFixture(layout, MOBILE_FIXTURE_SECOND_ACCOUNT),
+  ];
+  const server = await startFakeZoteroServer(() => api, {
     host,
     port,
     advertisedHost,
     advertisedOrigin,
-    additionalApis: [other],
+    additionalApis,
+    control: async (url, incoming, outgoing) => {
+      const reset = url.pathname === `${FIXTURE_CONTROL_PREFIX}/mobile-reset`;
+      const stop = url.pathname === `${FIXTURE_CONTROL_PREFIX}/mobile-stop`;
+      if (incoming.method !== "POST" || (!reset && !stop))
+        return new Response(null, { status: 404 });
+      if (incoming.headers["content-type"] !== "application/json")
+        return new Response("Use application/json", { status: 415 });
+      if (reset) {
+        const next = await loadMobileFixture(layout);
+        const nextOther = await loadMobileFixture(
+          layout,
+          MOBILE_FIXTURE_SECOND_ACCOUNT,
+        );
+        await writeSetupMarker(layout, server.url, true);
+        api = next;
+        additionalApis[0] = nextOther;
+        server.resetApiControls();
+      } else {
+        await rm(mobileAddressPath(layout), { force: true });
+        outgoing.once("finish", () => {
+          void server.close();
+        });
+      }
+      return new Response(null, { status: 204 });
+    },
   });
+  const localAddress = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${server.port}`;
   try {
     await prepareMobileVault(layout, bundles, server.url);
+    await writeFile(mobileAddressPath(layout), localAddress);
   } catch (error) {
     await server.close();
     throw error;
@@ -168,9 +237,7 @@ export async function serveMobileFixture(
   );
   writeLine(`Fixture Web API: ${server.url}`);
   if (advertisedOrigin)
-    writeLine(
-      `Forward the HTTPS tunnel to http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${server.port}`,
-    );
+    writeLine(`Forward the HTTPS tunnel to ${localAddress}`);
   writeLine(`Phone vault: ${mobileFixtureVault(layout)}`);
   writeLine(
     "iPhone: copy the whole vault to a synced folder (for example iCloud Drive/Obsidian), then open it in Obsidian.",

@@ -5,10 +5,14 @@ import type {
   SecretStorage,
   Vault,
 } from "obsidian";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import {
+  CONSENTED_ACCOUNT_KEY,
+  PENDING_REMOVAL_KEY,
+} from "@zotlit/plugin-services/obsidian/library-source/consent.ts";
 import {
   LIBRARY_SOURCE_KEY,
   WEB_API_KEY_SECRET_KEY,
@@ -35,6 +39,7 @@ function fixture(withMarker: boolean) {
     },
   });
   const app = stubService<App>("App", {
+    appId: "0123456789abcdef",
     vault: stubService<Vault>("Vault", { adapter, configDir: ".obsidian" }),
     saveLocalStorage: (name, value) => device.saveLocalStorage(name, value),
     secretStorage: stubService<SecretStorage>("SecretStorage", {
@@ -101,4 +106,63 @@ it("starts a vault without a Fixture marker without changing device settings", a
   expect(started).toBe(true);
   expect(device.keys()).toEqual([]);
   expect(secrets.size).toBe(0);
+});
+
+it("removes only this vault's online library data and consent before starting again", async () => {
+  const { files, secrets, device, plugin } = fixture(true);
+  files.set(marker, JSON.stringify({ address, key, reset: true }));
+  device.saveLocalStorage(CONSENTED_ACCOUNT_KEY, 123);
+  device.saveLocalStorage(PENDING_REMOVAL_KEY, true);
+  const pools = new Set(["0123456789abcdef", "fedcba9876543210"]);
+  vi.stubGlobal("navigator", {
+    storage: {
+      getDirectory: async () => ({
+        getDirectoryHandle: async (name: string) => {
+          expect(name).toBe("zotlit");
+          return {
+            removeEntry: async (
+              id: string,
+              options: { recursive: boolean },
+            ) => {
+              expect(options.recursive).toBe(true);
+              pools.delete(id);
+            },
+          };
+        },
+      }),
+    },
+  });
+  try {
+    await withMobileFixtureSetup(async () => {
+      expect([...pools]).toEqual(["fedcba9876543210"]);
+      expect(device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBeNull();
+      expect(device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBeNull();
+      expect(secrets.get("zotlit-mobile-fixture")).toBe(key);
+      expect(files.has(marker)).toBe(false);
+      return undefined;
+    })(plugin);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("applies a reset marker when the vault has no stored replica yet", async () => {
+  const { files, device, plugin } = fixture(true);
+  files.set(marker, JSON.stringify({ address, key, reset: true }));
+  vi.stubGlobal("navigator", {
+    storage: {
+      getDirectory: async () => {
+        throw new DOMException("No pool", "NotFoundError");
+      },
+    },
+  });
+  try {
+    await withMobileFixtureSetup(async () => {
+      expect(files.has(marker)).toBe(false);
+      expect(device.loadLocalStorage(LIBRARY_SOURCE_KEY)).toBe("web-api");
+      return undefined;
+    })(plugin);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

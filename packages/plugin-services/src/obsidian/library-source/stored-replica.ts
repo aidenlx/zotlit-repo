@@ -51,22 +51,24 @@ const domError = (cause: unknown, ...names: string[]) =>
 
 const absent = (cause: unknown) => domError(cause, "NotFoundError");
 
-export const removeOriginDirectory = Effect.fn(
-  "LibrarySource.removeOriginDirectory",
-)(function* (path: string) {
+export async function deleteOriginDirectory(path: string): Promise<void> {
   const parts = path.split("/").filter(Boolean);
   const name = parts.pop();
   if (!name) return;
-  yield* Effect.tryPromise(async () => {
-    try {
-      let directory = await navigator.storage.getDirectory();
-      for (const part of parts)
-        directory = await directory.getDirectoryHandle(part);
-      await directory.removeEntry(name, { recursive: true });
-    } catch (cause) {
-      if (!absent(cause)) throw cause;
-    }
-  }).pipe(
+  try {
+    let directory = await navigator.storage.getDirectory();
+    for (const part of parts)
+      directory = await directory.getDirectoryHandle(part);
+    await directory.removeEntry(name, { recursive: true });
+  } catch (cause) {
+    if (!absent(cause)) throw cause;
+  }
+}
+
+export const removeOriginDirectory = Effect.fn(
+  "LibrarySource.removeOriginDirectory",
+)(function* (path: string) {
+  yield* Effect.tryPromise(() => deleteOriginDirectory(path)).pipe(
     Effect.catch((error) =>
       warnAndFail({
         message: () => m.settings_online_data_this_remove_failed(),

@@ -48,6 +48,13 @@ export class FixtureApiControls {
     this.#hold = undefined;
   }
 
+  reset(): void {
+    this.#backoff = undefined;
+    this.#unavailable = undefined;
+    this.#rateLimits.clear();
+    this.release();
+  }
+
   take(presented: string | null): { backoff: number | undefined; answer: FakeAnswer | undefined } {
     const backoff = this.#backoff;
     this.#backoff = undefined;

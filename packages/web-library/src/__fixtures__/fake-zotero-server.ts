@@ -22,13 +22,18 @@ export type { LibraryChange } from "./library-changes.ts";
 
 export const FIXTURE_CONTROL_PREFIX = "/__fixture";
 
-type ControlRoute = (url: URL, incoming: IncomingMessage) => Response | Promise<Response>;
+type ControlRoute = (
+  url: URL,
+  incoming: IncomingMessage,
+  outgoing: ServerResponse,
+) => Response | Promise<Response>;
 
 export interface FakeZoteroServer extends AsyncDisposable {
   readonly url: string;
   readonly port: number;
   readonly requests: () => number;
   readonly bytes: () => number;
+  resetApiControls(): void;
   close(): Promise<void>;
 }
 
@@ -126,7 +131,7 @@ export async function startFakeZoteroServer(
         ? new Response(null, { status: 404 })
         : incoming.method === "OPTIONS"
           ? new Response(null, { status: 204 })
-          : await route(url, incoming);
+          : await route(url, incoming, outgoing);
       if (route)
         for (const [name, value] of Object.entries(CORS_HEADERS))
           response.headers.set(name, value);
@@ -183,6 +188,7 @@ export async function startFakeZoteroServer(
     port: address.port,
     requests: () => requests,
     bytes: () => bytes,
+    resetApiControls: () => apiControls.reset(),
     close,
     [Symbol.asyncDispose]: close,
   };
