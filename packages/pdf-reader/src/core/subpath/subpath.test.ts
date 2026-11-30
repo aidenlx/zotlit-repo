@@ -8,7 +8,7 @@ import type { SubpathReport } from "./subpath.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "reads Obsidian's subpath grammar, lands each target with its highlight, and keeps the last navigate before ready",
+  "reads Obsidian's subpath grammar, lands each target with its highlight, keeps the last navigate before ready, and answers superseded to a navigate whose destination lookup a later navigate interrupts",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "subpath.browser-test.ts"),
@@ -223,6 +223,11 @@ it.skipIf(!testElectron)(
     expect(report.superseded.landed.top).toBeGreaterThan(-20);
     expect(report.superseded.later).toEqual(report.superseded.landed);
     expect(report.superseded.findOpen).toBe(false);
+    expect(report.stalled).toEqual({
+      afterReady: { outcomes: ["superseded", "shown"], pageIndex: 1 },
+      mount: { outcomes: ["shown", "true"], pageIndex: 7 },
+      nested: { outcomes: ["shown", "superseded", "shown"], pageIndex: 1 },
+    });
   },
   120_000,
 );

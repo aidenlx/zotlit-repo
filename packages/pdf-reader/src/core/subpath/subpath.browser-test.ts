@@ -61,6 +61,16 @@ export interface SubpathReport {
     readonly later: Spot;
     readonly findOpen: boolean;
   };
+  readonly stalled: {
+    readonly afterReady: Stalled;
+    readonly mount: Stalled;
+    readonly nested: Stalled;
+  };
+}
+
+interface Stalled {
+  readonly outcomes: readonly string[];
+  readonly pageIndex: number;
 }
 
 interface Spot {
@@ -363,6 +373,73 @@ async function superseded(
   };
 }
 
+function answered(promise: Promise<unknown>): Promise<string> {
+  return Promise.race([
+    promise.then(String, String),
+    pause(3000).then(() => "pending"),
+  ]);
+}
+
+async function stalledAfterReady(engine: PdfEngine): Promise<Stalled> {
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/navigation.pdf"),
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  reader.document.get()!.proxy.getDestination = () => new Promise(() => {});
+  const dest = reader.navigate({ dest: "chapter-six" });
+  const page = reader.navigate({ pageIndex: 1 });
+  const outcomes = await Promise.all([answered(dest), answered(page)]);
+  return { outcomes, pageIndex: reader.state.get().pageIndex };
+}
+
+async function stalledMount(engine: PdfEngine): Promise<Stalled> {
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/navigation.pdf"),
+    subpath: "#chapter-three",
+  });
+  const { reader } = mounted;
+  const late = Promise.withResolvers<NavigateOutcome>();
+  const off = reader.on("document", ({ document }) => {
+    if (!document) return;
+    off();
+    const { proxy } = document;
+    const getDestination = proxy.getDestination.bind(proxy);
+    proxy.getDestination = () => {
+      proxy.getDestination = getDestination;
+      queueMicrotask(() => late.resolve(reader.navigate({ pageIndex: 7 })));
+      return new Promise(() => {});
+    };
+  });
+  const outcomes = await Promise.all([
+    answered(late.promise),
+    answered(reader.whenReady().then((document) => document !== null)),
+  ]);
+  return { outcomes, pageIndex: reader.state.get().pageIndex };
+}
+
+async function stalledNested(engine: PdfEngine): Promise<Stalled> {
+  using mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/navigation.pdf"),
+  });
+  const { reader } = mounted;
+  await within("ready", reader.whenReady());
+  await within("settled", reader.settled());
+  reader.document.get()!.proxy.getDestination = () => new Promise(() => {});
+  const nested = Promise.withResolvers<NavigateOutcome>();
+  const off = reader.on("subpath", () => {
+    off();
+    nested.resolve(reader.navigate({ dest: "chapter-six" }));
+  });
+  const outer = reader.navigate("#page=3");
+  const page = reader.navigate({ pageIndex: 1 });
+  const outcomes = await Promise.all(
+    [outer, nested.promise, page].map(answered),
+  );
+  return { outcomes, pageIndex: reader.state.get().pageIndex };
+}
+
 export async function run(): Promise<SubpathReport> {
   installStyles();
   using engine = testEngine();
@@ -386,5 +463,10 @@ export async function run(): Promise<SubpathReport> {
       }),
     },
     superseded: await superseded(engine),
+    stalled: {
+      afterReady: await stalledAfterReady(engine),
+      mount: await stalledMount(engine),
+      nested: await stalledNested(engine),
+    },
   };
 }

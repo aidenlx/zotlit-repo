@@ -41,6 +41,43 @@ export function forkIn<A, E>(
   );
 }
 
+export interface LatestSlot {
+  readonly join: <A>(
+    scope: Scope.Scope,
+    effect: Effect.Effect<A>,
+    answers: { readonly superseded: A; readonly closed: A },
+  ) => Effect.Effect<A>;
+  readonly supersede: () => void;
+  readonly release: () => void;
+}
+
+export function latestSlot(): LatestSlot {
+  let current: (() => void) | null = null;
+  const supersede = () => current?.();
+  return {
+    join: (scope, effect, answers) => {
+      supersede();
+      let superseded = false;
+      let started: Fiber.Fiber<unknown> | null = null;
+      current = () => {
+        superseded = true;
+        started?.interruptUnsafe();
+      };
+      const fiber = forkIn(scope, effect);
+      started = fiber;
+      return Fiber.join(fiber).pipe(
+        Effect.catchCauseIf(Cause.hasInterruptsOnly, () =>
+          Effect.sync(() => (superseded ? answers.superseded : answers.closed)),
+        ),
+      );
+    },
+    supersede,
+    release: () => {
+      current = null;
+    },
+  };
+}
+
 export function settleIn<A>(
   scope: Scope.Scope,
   effect: Effect.Effect<A>,

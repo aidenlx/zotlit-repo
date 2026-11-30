@@ -14,6 +14,7 @@ The PDF reader engine and UI, with an Obsidian adapter. ZotLit Reader bundles th
 - The public surface is plain: `@zotlit/reader-api` and the `PdfReader` members give Promises, callbacks and `Disposable` values, because each plugin bundles its own Effect copy ([ADR 0098](../../docs/adr/0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md)).
 - pdf.js objects (`EventBus`, `PDFViewer`, `RenderTask`, the worker) keep their own control flow. A flow wraps one where it enters: `Effect.tryPromise` with the signal, or `Effect.callback` with `task.cancel()` as the finalizer.
 - Async lifecycle work in `src/core` runs as a fiber in the Scope of the open document (`Held.scope`), started with `forkIn` on `readerServices` (`src/core/internal/scheduler.ts`). A close or reload closes that Scope and interrupts the fiber, so the flow needs no staleness check of its own.
+- A navigation runs in the latest-wins slot of `Navigation` (`latestSlot` in `src/core/internal/scheduler.ts`): a new navigation interrupts the one before, which answers "superseded".
 - The public waiters (`whenReady`, `settled`, a queued navigate and a render wait) live across document Scopes, and the lifetime transitions of `DocumentLifetime` (`src/core/document/lifetime.ts`) complete them.
 - Synchronous state holders are plain classes: `Emitter`, `PageRegistry`, `Motion`, the zoom accumulator and `FindSession`. Reader state lives in `effect/reactivity` atoms.
 
