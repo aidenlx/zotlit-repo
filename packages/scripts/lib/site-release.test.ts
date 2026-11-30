@@ -12,6 +12,7 @@ import {
   pickedFrom,
   pickOnto,
   planPicks,
+  prPicks,
   revertTo,
   syncTo,
   tagMessage,
@@ -44,6 +45,38 @@ describe("pickedFrom", () => {
       ),
     ).toBe(last);
     expect(pickedFrom("fix")).toBeUndefined();
+  });
+});
+
+describe("prPicks", () => {
+  const fix = `04f807253${"a".repeat(31)}`;
+  const other = `04f8${"b".repeat(36)}`;
+  const commits = [`${"c".repeat(40)}`, fix, other];
+
+  it("takes every commit of a record PR, or the one commit a prefix names", () => {
+    expect(prPicks({ pr: 478 }, commits)).toEqual(commits);
+    expect(prPicks({ pr: 478, commit: "04f807253" }, commits)).toEqual([fix]);
+  });
+
+  it("refuses a prefix that names no commit of the PR, or several", () => {
+    expect(() => prPicks({ pr: 478, commit: "deadbeef" }, commits)).toThrow(
+      "deadbeef is not a commit of record PR #478",
+    );
+    expect(() => prPicks({ pr: 478, commit: "04f8" }, commits)).toThrow(
+      "04f8 names several commits of record PR #478",
+    );
+  });
+
+  it("names the record PR of a pick in the tag message", () => {
+    expect(
+      tagMessage({
+        tag: "site-5",
+        mode: "pick",
+        live: "site-4",
+        main: "m",
+        picks: [{ sha: fix, subject: "fix(docs): title", pr: 478 }],
+      }),
+    ).toContain(`Pick: ${fix} fix(docs): title (#478)`);
   });
 });
 

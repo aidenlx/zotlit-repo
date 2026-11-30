@@ -15,6 +15,7 @@ import {
   parseVersionDocument,
   pickOnto,
   planPicks,
+  prPicks,
   PRODUCTION_ORIGIN,
   releaseCli,
   releaseRequest,
@@ -102,7 +103,13 @@ async function plan(
   const liveCommit = await commitOf(git, `refs/tags/${live}`);
   if (request.pick !== undefined) {
     const shas: string[] = [];
-    for (const pr of request.pick) shas.push(...(await prCommits(pr)));
+    const prOf = new Map<string, number>();
+    for (const pick of request.pick) {
+      for (const sha of prPicks(pick, await prCommits(pick.pr))) {
+        shas.push(sha);
+        prOf.set(sha, pick.pr);
+      }
+    }
     const { pending, live: alreadyLive } = await planPicks(git, {
       live: liveCommit,
       main,
@@ -116,7 +123,11 @@ async function plan(
           `${pick.sha.slice(0, 12)} (${pick.subject}) changes nothing on the live site.`,
       ),
     ];
-    return { mode: "pick", commit: result.commit, picks: result.picked, notes };
+    const picks = result.picked.map((pick) => ({
+      ...pick,
+      pr: prOf.get(pick.sha),
+    }));
+    return { mode: "pick", commit: result.commit, picks, notes };
   }
   if (request.revertTo !== undefined) {
     if (siteTagNumber(request.revertTo) === undefined) {
@@ -205,7 +216,7 @@ async function release(request: ReleaseRequest): Promise<void> {
 const epilogue = `A site release is the annotated tag site-<N> of the commit that the production docs site (${PRODUCTION_ORIGIN}) serves. Each release commit descends from the live release, and the deploy job refuses a tag that does not, so a release never drops a live change and an old job never replaces a newer site.
 
 The live release is the tag that ${PRODUCTION_ORIGIN}${VERSION_PATH} names. Modes:
-  --pick <pr...>      the live site plus the commits of these record PRs, which ${MAIN} must hold, cherry-picked in main's order
+  --pick <pr...>      the live site plus the commits of these record PRs, which ${MAIN} must hold, cherry-picked in main's order; <pr>:<commit> picks one commit of a PR, such as 478:04f807253
   --to [commit]       the content of this commit of ${MAIN} (default: its tip); refused when it lacks a commit that is live
   --revert-to <tag>   the content of an earlier site release, on top of the live one
   --bootstrap         the first release, when no release is live; with --to
@@ -214,7 +225,7 @@ The command fetches ${MAIN} and the tags, pushes the new tag, and prints the com
 
 const argv = await releaseCli(hideBin(process.argv), MAIN)
   .usage(
-    "pnpm site:release --pick <pr...> | --to [commit] | --revert-to <site-tag> [--bootstrap] [--dry-run]",
+    "pnpm site:release --pick <pr[:commit]...> | --to [commit] | --revert-to <site-tag> [--bootstrap] [--dry-run]",
   )
   .epilogue(epilogue)
   .wrap(null)

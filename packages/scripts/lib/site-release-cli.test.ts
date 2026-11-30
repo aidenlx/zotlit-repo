@@ -14,10 +14,21 @@ async function parse(args: string[]) {
 
 describe("site:release arguments", () => {
   it.each([
-    [["--pick", "271"], { pick: [271], bootstrap: false, dryRun: false }],
+    [
+      ["--pick", "271"],
+      { pick: [{ pr: 271 }], bootstrap: false, dryRun: false },
+    ],
     [
       ["--pick", "271", "275", "--dry-run"],
-      { pick: [271, 275], bootstrap: false, dryRun: true },
+      { pick: [{ pr: 271 }, { pr: 275 }], bootstrap: false, dryRun: true },
+    ],
+    [
+      ["--pick", "478:04f807253", "271"],
+      {
+        pick: [{ pr: 478, commit: "04f807253" }, { pr: 271 }],
+        bootstrap: false,
+        dryRun: false,
+      },
     ],
     [["--to", "abc123"], { to: "abc123", bootstrap: false, dryRun: false }],
     [["--to"], { to: undefined, bootstrap: false, dryRun: false }],
@@ -44,6 +55,15 @@ describe("site:release arguments", () => {
       `Arguments ${pair} are mutually exclusive`,
     );
   });
+
+  it.each([["478:"], ["478:xyz"], ["pr478"], ["478:04f8"]])(
+    "refuses the pick %j",
+    async (pick) => {
+      await expect(parse(["--pick", pick])).rejects.toThrow(
+        "--pick takes a record PR number",
+      );
+    },
+  );
 
   it("asks for a mode when none is named", async () => {
     await expect(parse(["--dry-run"])).rejects.toThrow("Name a mode");

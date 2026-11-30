@@ -112,6 +112,43 @@ async function commitTree(
 export interface Pick {
   sha: string;
   subject: string;
+  pr?: number;
+}
+
+export interface PickRequest {
+  pr: number;
+  commit?: string;
+}
+
+const PICK_ARG = regex("^(?<pr>[1-9]\\d*)(?::(?<commit>[0-9a-f]{7,40}))?$");
+
+export function parsePick(value: string): PickRequest {
+  const match = PICK_ARG.exec(value);
+  if (!match) {
+    throw new Error(
+      `--pick takes a record PR number, or a PR number and a commit prefix of 7 or more characters such as 478:04f807253, not "${value}".`,
+    );
+  }
+  const { pr, commit } = match.groups;
+  return commit === undefined ? { pr: Number(pr) } : { pr: Number(pr), commit };
+}
+
+export function prPicks(
+  request: PickRequest,
+  commits: readonly string[],
+): string[] {
+  const { pr, commit } = request;
+  if (commit === undefined) return [...commits];
+  const matches = commits.filter((sha) => sha.startsWith(commit));
+  if (matches.length === 0) {
+    throw new Error(`${commit} is not a commit of record PR #${pr}.`);
+  }
+  if (matches.length > 1) {
+    throw new Error(
+      `${commit} names several commits of record PR #${pr}: give a longer prefix.`,
+    );
+  }
+  return matches;
 }
 
 export interface PickPlan {
@@ -254,7 +291,10 @@ export function tagMessage(fields: {
     `Mode: ${fields.mode}`,
     `Live: ${fields.live ?? "none"}`,
     `Main: ${fields.main}`,
-    ...fields.picks.map((pick) => `Pick: ${pick.sha} ${pick.subject}`),
+    ...fields.picks.map(
+      (pick) =>
+        `Pick: ${pick.sha} ${pick.subject}${pick.pr === undefined ? "" : ` (#${pick.pr})`}`,
+    ),
     "",
   ].join("\n");
 }
@@ -412,7 +452,7 @@ export async function deployVersion(
 }
 
 export interface ReleaseRequest {
-  pick?: number[];
+  pick?: PickRequest[];
   to?: string;
   revertTo?: string;
   bootstrap: boolean;
@@ -423,9 +463,10 @@ export function releaseCli(args: readonly string[], main: string) {
   return yargs([...args])
     .scriptName("site:release")
     .option("pick", {
-      type: "number",
+      type: "string",
       array: true,
-      describe: "record PR numbers",
+      describe: "record PR numbers, or <pr>:<commit> for one commit of a PR",
+      coerce: (values: string[]) => values.map(parsePick),
     })
     .option("to", { type: "string", describe: `a commit of ${main}` })
     .option("revert-to", { type: "string", describe: "an earlier site tag" })
@@ -452,7 +493,7 @@ export function releaseCli(args: readonly string[], main: string) {
 }
 
 export function releaseRequest(argv: {
-  pick?: number[];
+  pick?: PickRequest[];
   to?: string;
   revertTo?: string;
   bootstrap?: boolean;

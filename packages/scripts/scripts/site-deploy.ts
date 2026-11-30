@@ -51,6 +51,10 @@ async function summary(tag: string, versionId: string, previewUrl: string) {
     `- Live: ${base} (version ${live.versionId})`,
     `- Verdict: ${verdict.ok ? "deployable" : "refused"}: ${verdict.reason}`,
     `- Version URL: ${previewUrl || "none: enable Version URLs for the Worker (docs/CI_SETUP.md)"}`,
+    ...(await git(["tag", "-l", "--format=%(contents)", tag])).stdout
+      .split("\n")
+      .filter((line) => line.startsWith("Pick: "))
+      .map((line) => `- ${line}`),
   ];
   if (live.tag !== undefined) {
     const stat = (

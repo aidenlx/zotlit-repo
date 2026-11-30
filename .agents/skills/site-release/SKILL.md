@@ -11,7 +11,7 @@ Every change on production lands on `main` first (the `land` skill). A site rele
 
 1. Read the live release: `curl -s https://zotlit.aidenlx.site/version.json` names it as `tag`.
 2. Pick the mode:
-   - **`--pick <record PR>…`**: a fix, a changelog entry, or an SEO change goes live while `main` holds unfinished work. Put several record PRs in one pick, so the maintainer approves once.
+   - **`--pick <record PR>…`**: a fix, a changelog entry, or an SEO change goes live while `main` holds unfinished work. Put several record PRs in one pick, so the maintainer approves once. When only one commit of a record PR should go live, as in a `--no-squash` land, pick it as `<pr>:<commit>`.
    - **`--to`**: `main` as a whole is ready, as after a stable release. This syncs production back to `main`.
    - **`--revert-to site-<K>`**: a live release broke the site. Then land the fix and pick it.
 3. Run the command with `--dry-run`, read the compare link it prints, then run it without `--dry-run`. It pushes the tag.
