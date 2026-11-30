@@ -2,6 +2,8 @@ import { readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+
 import { verifyAnnotationDrag } from "./annotation-drag.ts";
 import { verifyAnnotationInsert } from "./annotation-insert.ts";
 import { prepareRunWindow } from "./background-throttling.ts";
@@ -30,7 +32,11 @@ import { verifyMarkPopupWindow } from "./mark-popup-window.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { clearNotices } from "./obsidian-cli.ts";
 import { verifyReaderAnnotationDrag } from "./reader-annotation-drag.ts";
-import { clearVault, e2eVaultDir } from "./vault-script.ts";
+import {
+  clearVault,
+  e2eVaultDir,
+  installWithoutEnabling,
+} from "./vault-script.ts";
 
 async function detachedEngine(vaultId: string): Promise<string | null> {
   return await obRun(
@@ -534,12 +540,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       cleanup.defer(async () => {
         await runVaultScript(["remove", path, "--purge"]);
       });
+      const pack = await installWithoutEnabling(
+        workspaceRoot,
+        path,
+        RESOURCE_PACK_ID,
+      );
       const opened = await runVaultScript([
         "open",
         path,
         "--vault-case",
         "fresh",
         "--plugins=zotlit",
+        pack,
       ]);
       const id = opened.stdout.trim().split("\n")[0]!.trim();
       await prepareRunWindow(id);
