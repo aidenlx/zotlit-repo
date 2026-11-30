@@ -97,7 +97,7 @@ Its prompt holds the diff command, the commit list, the finding line format, and
 
 Start with the counts: findings per axis, and per severity within each axis. Then present each axis's finding lines under its own `## Standards`, `## Spec`, `## Reuse` (and `## Security`) heading, in the reviewer's order. Keep the findings of each axis apart, because the axes are deliberately separate (see _Why separate axes_).
 
-Give each finding that stays unfixed its outcome ([Finding lines](#finding-lines)). A finding that asks for a guard, retry, lock or check against a failure that is speculative or very unlikely ([Speculative robustness](../../../AGENTS.md#speculative-robustness)) takes the outcome `waived: speculative` and nothing else: no fix, no issue, no question to the person. Findings from GPT models ([`code-review-codex`](../code-review-codex/SKILL.md)) often ask for such guards.
+Give each finding that stays unfixed its outcome ([Finding lines](#finding-lines)). A finding that asks for a guard, retry, lock or check against a failure that is speculative or very unlikely ([Speculative robustness](../../../AGENTS.md#speculative-robustness)) takes the outcome `waived: speculative` and nothing else: no fix, no issue, no question to the person.
 
 The record PR is public. A Security finding that stays unfixed goes to a private place, a draft GitHub security advisory or a local note under `.scratch/notes/`, and the record shows only the count of such findings.
 

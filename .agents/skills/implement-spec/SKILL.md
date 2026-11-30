@@ -29,7 +29,7 @@ Start every subagent with a fresh context window, and brief it through **context
 
 5. When all tickets are done, run the **deep review** once, on the whole spec diff. Each ticket alone: work on a new branch from `origin/main` (step 3); the fixed point is the spec base, and the scope of the comment pass and of each reviewer is the files that the spec's lands changed (`git show --name-only <land>`), with the commit list of those lands. Integration branch: merge `origin/main` in; the fixed point is `origin/main`.
    1. Read `.agents/skills/no-comments/SKILL.md` and run its comment pass on the spec diff.
-   2. Run `code-review` and `code-review-codex` at the same time, one pass each, and steps 1 and 2 of `improve-codebase-architecture` scoped to the diff; pick its candidates yourself (Choices) in place of its question and grilling loop.
+   2. Run `code-review` and a review through `codex` (Code review) at the same time, one pass each, and steps 1 and 2 of `improve-codebase-architecture` scoped to the diff; pick its candidates yourself (Choices) in place of its question and grilling loop.
    3. A new implementer fixes the `Important` findings, the Nits you pick and the chosen candidates in one batch, each at its root (`policies/root-fixes.md`), and reruns the focused checks. Each other finding takes its outcome (`code-review` step 5). The review ends here.
    4. Write the record file with the finding lines of the scans and the deep review, and run the e2e journey of step 4. Run `pnpm land` when the person said to land, otherwise `pnpm land --draft`, and report the record PR URL. Notify peer sessions that build on the integration branch once.
 

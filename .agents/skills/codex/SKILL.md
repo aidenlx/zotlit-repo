@@ -22,7 +22,7 @@ codex exec -c model_reasoning_effort='"high"' --approve-for-me \
 
 Run it in the background: `run_in_background` in Bash, or `.timeout(3000)` on the REPL `$` call; the harness notifies on exit. The log header names the `model`, `provider`, `sandbox` and `session id`: read it once the run starts.
 
-- **Model:** the config's `model` runs by default. Pass `-m <model>` when the user names one; `~/.codex/models_cache.json` lists the models and their effort levels. Raise the effort to `xhigh` for a review or a hard design.
+- **Model and effort:** the config's `model` runs by default. Pass `-m <model>` when the user names one; `~/.codex/models_cache.json` lists the models and their effort levels. Effort: `high` for Sol (`gpt-*-sol`), `medium` for Astra (`gpt-*-astra`). Astra digs low-level, runs load tests and tunes peak performance; the Claude lead (Opus or Fable) sets direction, finds root causes and summarizes Astra's long reports.
 - **Provider:** read the `provider:` line of the log; a `custom` block in `~/.codex/config.toml` can sit unselected. The file holds an API key: print only the lines you need. On DeepSeek (`provider: custom`, `base_url` at `api.deepseek.com`), pass `-m deepseek-flash`; read-only audits ran clean there, and edits and `review` are untried, so probe with a read-only brief first.
 - **Session:** the run keeps its session for a second turn: a fix batch, a changed brief, a handoff. Add `--ephemeral` to a one-shot whose report is the whole product (an audit, a classification, a review).
 - **Approvals:** `--approve-for-me` routes Codex's approval requests through its automatic reviewer in the `workspace-write` sandbox. The `sandbox:` line of the log says whether the sandbox has network access, which web research needs. Use the flag alone, without `-s`: the auto-mode classifier denies `approval_policy="never"` as an unsafe agent.
@@ -56,19 +56,18 @@ codex exec -c model_reasoning_effort='"high"' --approve-for-me \
 
 ## Code review
 
-A review brief through plain `codex exec` (step 2, with `--ephemeral`) is the default review. `codex exec review` runs Codex's own review flow on a briefed scope; [`code-review-codex`](../code-review-codex/SKILL.md) uses it for each axis.
+Run a review as step 2 with the review contract of [BRIEFS.md](BRIEFS.md#review), `--ephemeral`, and no `--add-dir`.
 
+Codex's own review mode, `codex exec review`, reviews a git scope with Codex's built-in instructions and needs no brief.
 ```bash
-codex exec -C <worktree> review -c model_reasoning_effort='"xhigh"' --ephemeral --title "<title>" \
-  -o .scratch/<task>/review.md "Read <absolute path to BRIEF.md> and carry it out exactly." < /dev/null > .scratch/<task>/review-log.txt 2>&1
+codex exec -C <worktree> review -m <model> -c model_reasoning_effort='"medium"' --ephemeral --commit <sha> \
+  -o .scratch/<task>/review-<sha>.md < /dev/null > .scratch/<task>/review-<sha>-log.txt 2>&1
 ```
 
-- **Worktree:** `-C` belongs to `codex exec` and goes before `review`; after it, the run fails with a usage error.
-- **Scope:** a prompt and a scope flag (`--base`, `--uncommitted`, `--commit`) are mutually exclusive, so the review brief names the scope.
-- **Reach:** Codex reports many defects that need an injected fault or two failures at once. The lead gives such a finding its outcome (`code-review` step 5) and fixes the `Important` findings in one batch.
-- **Approvals:** `review` has no `--approve-for-me`; it takes `approvals_reviewer = "auto_review"`, `approval_policy = "on-request"` and `sandbox_mode = "workspace-write"` from `~/.codex/config.toml`. Pass them as `-c` overrides on a machine whose config differs.
-- **Usage errors:** a misplaced or unknown flag exits `2`, writes no report, and leaves the usage message in the log.
+- **Options:** `-C` goes before `review`; after it, the run exits `2` with a usage message and no report. A prompt argument replaces the built-in instructions and cannot go with a scope flag.
+- **Approvals:** `review` has no `--approve-for-me`; it reads the approval and sandbox settings of `~/.codex/config.toml` (`auto_review`, `on-request`, `workspace-write`). Pass `-c` overrides where they differ.
+- **Lands among other commits:** run one `--commit` review for each land, four at a time. Each takes about a minute with Astra at `medium`. A commit review does not see the later commits, so check each finding against the tip.
 
 ## 4. Accept the result
 
-Follow [BRIEFS.md → Accept the result](BRIEFS.md#accept-the-result).
+Follow [BRIEFS.md → Accept the result](BRIEFS.md#accept-the-result). Give each review finding its outcome and severity as `code-review` step 5 says, a `[P1]`–`[P3]` comment by its proof.
