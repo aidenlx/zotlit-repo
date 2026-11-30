@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import type { CdpSession } from "@zotlit/scripts/obsidian-cdp";
 import {
   DEFAULT_CDP_PORT,
   openCdpSession,
@@ -110,19 +111,30 @@ async function checkPaint(root: string): Promise<void> {
   if (!window)
     throw new Error("Obsidian CDP could not find the bootstrap vault");
   using cdp = await openCdpSession(window.webSocketDebuggerUrl);
-  await cdp.send("Runtime.evaluate", {
-    expression: `document.body.insertAdjacentHTML("beforeend", '<div id="run-container-paint" style="position:fixed;inset:0 auto auto 0;width:20px;height:20px;background:rgb(34, 85, 136);z-index:2147483647"></div>')`,
+  await paintCheck(cdp, async () => {
+    const { stdout } = await execFileAsync(process.execPath, [
+      join(root, "packages/scripts/scripts/obsidian-cli.ts"),
+      "--shot",
+      join(e2eResultsDir(), "display.png"),
+      "--selector",
+      "#run-container-paint",
+      "--sample",
+      "10,10",
+      `vault=${HOST_VAULT}`,
+    ]);
+    return stdout;
   });
-  const { stdout } = await execFileAsync(process.execPath, [
-    join(root, "packages/scripts/scripts/obsidian-cli.ts"),
-    "--shot",
-    join(e2eResultsDir(), "display.png"),
-    "--selector",
-    "#run-container-paint",
-    "--sample",
-    "10,10",
-    `vault=${HOST_VAULT}`,
-  ]);
+}
+
+export async function paintCheck(
+  cdp: Pick<CdpSession, "send">,
+  shoot: () => Promise<string>,
+): Promise<void> {
+  await cdp.send("Runtime.evaluate", {
+    expression: `document.body.insertAdjacentHTML("beforeend", '<div id="run-container-paint" style="position:fixed;inset:0 auto auto 0;width:20px;height:20px;background:rgb(34, 85, 136);z-index:2147483647"></div>');new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`,
+    awaitPromise: true,
+  });
+  const stdout = await shoot();
   if (!stdout.includes("rgb(34, 85, 136)")) {
     throw new Error(
       `The window did not paint the expected color: ${stdout.trim()}`,
