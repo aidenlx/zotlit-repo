@@ -8,13 +8,22 @@ import { SingletonHoverPopover } from "@zotlit/obsidian-kit/singleton-hover-popo
 
 import "./style.css";
 
-const WAIT_TIME = 300;
+export const CITATION_POPOVER_WAIT_TIME = 300;
+
+export function citationPopoverPlacement(style: {
+  readonly top: string;
+  readonly bottom: string;
+}): "above" | "below" | undefined {
+  if (style.top !== "") return "below";
+  if (style.bottom !== "") return "above";
+  return undefined;
+}
 
 export class CitationHoverPopover extends SingletonHoverPopover {
   #root: Root | null;
 
   constructor(parent: HoverParent, targetEl: HTMLElement) {
-    super(parent, targetEl, WAIT_TIME);
+    super(parent, targetEl, CITATION_POPOVER_WAIT_TIME);
     this.hoverEl.classList.add("zt-citation-popover");
     this.hoverEl.dataset.citationPopover = "";
     const mount = this.hoverEl.createDiv();
@@ -44,8 +53,8 @@ export class CitationHoverPopover extends SingletonHoverPopover {
   override position(): void {
     super.position();
     const { style, dataset } = this.hoverEl;
-    if (style.top !== "") dataset.citationPopoverPlacement = "below";
-    else if (style.bottom !== "") dataset.citationPopoverPlacement = "above";
+    const placement = citationPopoverPlacement(style);
+    if (placement) dataset.citationPopoverPlacement = placement;
     else delete dataset.citationPopoverPlacement;
   }
 }

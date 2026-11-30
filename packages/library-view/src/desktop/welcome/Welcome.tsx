@@ -1,13 +1,8 @@
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { join } from "node:path/posix";
 import type { IconName } from "obsidian";
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 
-import {
-  readerStatusCopy,
-  readerStatusDetail,
-} from "@zotlit/annotations/obsidian/reader-connection/status.ts";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
@@ -17,13 +12,22 @@ import {
 } from "@zotlit/obsidian-kit/docs-url.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { CONVERTED_DEFAULT_PROFILE_DOCUMENT } from "@zotlit/templates/facade";
 import { useUniqueId } from "@zotlit/ui";
 
 import { useWelcomeActions } from "./actions.ts";
-import { templateMigrationNotice } from "./migration-notice.ts";
 import { useConversion, useWelcomeState } from "./model.ts";
-import { bannerBadge, bannerSections } from "./presentation.ts";
+import type {
+  WelcomeStep,
+  WelcomeStepAction,
+  WelcomeStepState,
+} from "./presentation.ts";
+import {
+  bannerBadge,
+  bannerSections,
+  conversionOfferPresentation,
+  conversionResultPresentation,
+  welcomeSteps,
+} from "./presentation.ts";
 
 import {
   blogUrl,
@@ -37,9 +41,7 @@ import {
 } from "#obsidian/welcome/links.ts";
 import { ZotLitLockup } from "#obsidian/welcome/lockup.tsx";
 
-type StepState = "done" | "checking" | "warn" | "todo";
-
-function markClass(state: StepState, open: boolean): string {
+function markClass(state: WelcomeStepState, open: boolean): string {
   switch (state) {
     case "done":
       return cn("zt:border-green zt:text-green");
@@ -128,16 +130,7 @@ function Dismiss() {
   );
 }
 
-interface Step {
-  id: string;
-  state: StepState;
-  title: string;
-  summary?: ReactNode;
-  body: ReactNode;
-  action?: ReactNode;
-}
-
-const MARK_ICON: Record<Exclude<StepState, "todo">, IconName> = {
+const MARK_ICON: Record<Exclude<WelcomeStepState, "todo">, IconName> = {
   done: "check",
   warn: "circle-alert",
   checking: "loader",
@@ -146,12 +139,13 @@ const MARK_ICON: Record<Exclude<StepState, "todo">, IconName> = {
 function StepRow({
   step,
   number,
-  open,
+  action,
 }: {
-  step: Step;
+  step: WelcomeStep;
   number: number;
-  open: boolean;
+  action?: ReactNode;
 }) {
+  const open = step.open;
   return (
     <li
       data-welcome-step={step.state}
@@ -191,17 +185,40 @@ function StepRow({
           {step.state === "done" ? (
             <span className="zt:sr-only">{m.welcome_step_done()}</span>
           ) : null}
-          {!open && step.summary ? (
+          {!open && (step.path || step.summary) ? (
             <span className="zt:flex zt:min-w-0 zt:items-baseline zt:gap-1.5 zt:overflow-hidden zt:text-xs zt:text-muted-foreground">
-              {step.summary}
+              {step.path ? (
+                <>
+                  <code className="zt:max-w-60 zt:min-w-0 zt:shrink-[1000] zt:truncate zt:font-mono">
+                    {step.path}
+                  </code>
+                  <span aria-hidden="true">·</span>
+                </>
+              ) : null}
+              {step.summary ? (
+                <span
+                  className={
+                    step.id === "connect" ? "zt:shrink-0" : "zt:truncate"
+                  }
+                >
+                  {step.summary}
+                </span>
+              ) : null}
             </span>
           ) : null}
         </div>
-        {step.action ? <div className="zt:shrink-0">{step.action}</div> : null}
+        {action ? <div className="zt:shrink-0">{action}</div> : null}
       </div>
       {open ? (
         <div className="zt:ms-7 zt:text-sm zt:text-pretty zt:text-muted-foreground">
-          {step.body}
+          <p
+            className={cn(
+              "zt:m-0",
+              step.state === "checking" && "zt:motion-safe:animate-pulse",
+            )}
+          >
+            {step.body}
+          </p>
         </div>
       ) : null}
     </li>
@@ -209,136 +226,37 @@ function StepRow({
 }
 
 function Checklist({ connect }: { connect: boolean }) {
-  const connection = useWelcomeState((s) => s.connection);
-  const literatureFolder = useWelcomeState((s) => s.literatureFolder);
-  const folderDone = useWelcomeState((s) => s.literatureFolderExists);
-  const notFound = useWelcomeState((s) => s.notFound);
-  const companionInstalled = useWelcomeState((s) => s.companionInstalled);
-  const readerStatus = useWelcomeState((s) => s.readerStatus);
+  const steps = useWelcomeState((state) => welcomeSteps(state, connect));
   const actions = useWelcomeActions();
-  const connected = connection.status === "connected";
 
-  const steps: Step[] = [];
-  if (connect) {
-    steps.push({
-      id: "connect",
-      state:
-        connection.status === "connected"
-          ? "done"
-          : connection.status === "missing"
-            ? "warn"
-            : "checking",
-      title: m.welcome_step_connect_title(),
-      summary:
-        connection.status === "connected" ? (
-          <>
-            <code className="zt:max-w-60 zt:min-w-0 zt:shrink-[1000] zt:truncate zt:font-mono">
-              {connection.path}
-            </code>
-            <span aria-hidden="true">·</span>
-            <span className="zt:shrink-0">
-              {m.welcome_step_connect_connected({
-                count: connection.itemCount,
-              })}
-            </span>
-          </>
-        ) : undefined,
-      body:
-        connection.status === "checking" ? (
-          <p className="zt:m-0 zt:motion-safe:animate-pulse">
-            {m.welcome_step_connect_checking()}
-          </p>
-        ) : (
-          <p className="zt:m-0">{m.welcome_step_connect_missing()}</p>
-        ),
-      action:
-        connection.status === "connected" ? (
-          <Button icon="settings" onClick={actions.openSettings}>
-            {m.welcome_action_open_settings()}
-          </Button>
-        ) : connection.status === "missing" ? (
-          <Button icon="folder-search" onClick={actions.locateZotero}>
-            {m.welcome_action_locate()}
-          </Button>
-        ) : undefined,
-    });
-  }
-  steps.push({
-    id: "folder",
-    state: folderDone ? "done" : "todo",
-    title: m.welcome_step_folder_title(),
-    summary: <span className="zt:truncate">{literatureFolder}</span>,
-    body: (
-      <p className="zt:m-0">
-        {m.welcome_step_folder_body({ folder: literatureFolder })}
-      </p>
-    ),
-    action: (
-      <Button icon="folder" onClick={actions.pickFolder}>
-        {m.welcome_action_pick_folder()}
+  const stepAction = (action: WelcomeStepAction | undefined) => {
+    if (!action) return undefined;
+    const onClick =
+      action.kind === "open-settings"
+        ? actions.openSettings
+        : action.kind === "locate-zotero"
+          ? actions.locateZotero
+          : action.kind === "pick-folder"
+            ? actions.pickFolder
+            : action.kind === "search-library"
+              ? actions.searchLibrary
+              : () => actions.openExternal(action.url);
+    const icon: IconName =
+      action.kind === "open-settings"
+        ? "settings"
+        : action.kind === "locate-zotero"
+          ? "folder-search"
+          : action.kind === "pick-folder"
+            ? "folder"
+            : action.kind === "search-library"
+              ? "search"
+              : "external-link";
+    return (
+      <Button icon={icon} onClick={onClick}>
+        {action.label}
       </Button>
-    ),
-  });
-  steps.push({
-    id: "library",
-    state: connected ? "done" : "todo",
-    title: m.welcome_step_library_title(),
-    summary: connected ? (
-      <span className="zt:truncate">{m.welcome_step_library_done()}</span>
-    ) : undefined,
-    body: <p className="zt:m-0">{m.welcome_step_library_body()}</p>,
-    action: notFound ? undefined : (
-      <Button icon="search" onClick={actions.searchLibrary}>
-        {m.welcome_action_search()}
-      </Button>
-    ),
-  });
-  steps.push({
-    id: "companion",
-    state: companionInstalled ? "done" : "todo",
-    title: m.welcome_step_companion_title(),
-    summary: (
-      <span className="zt:truncate">
-        {companionInstalled
-          ? m.welcome_step_companion_installed()
-          : m.welcome_step_companion_recommended()}
-      </span>
-    ),
-    body: <p className="zt:m-0">{m.welcome_step_companion_body()}</p>,
-    action: companionInstalled ? undefined : (
-      <Button
-        icon="external-link"
-        onClick={() => actions.openExternal(companionDocsUrl())}
-      >
-        {m.welcome_action_install_companion()}
-      </Button>
-    ),
-  });
-  const readerConnected = readerStatus === "connected";
-  const readerCopy = readerStatusCopy(readerStatus);
-  const readerAction = readerCopy.action;
-  steps.push({
-    id: "reader",
-    state: readerConnected ? "done" : "todo",
-    title: m.welcome_step_reader_title(),
-    summary: (
-      <span className="zt:truncate">
-        {readerConnected
-          ? m.welcome_step_reader_connected()
-          : m.welcome_step_reader_recommended()}
-      </span>
-    ),
-    body: <p className="zt:m-0">{readerStatusDetail(readerStatus)}</p>,
-    action: readerAction ? (
-      <Button
-        icon="external-link"
-        onClick={() => actions.openExternal(readerAction.url)}
-      >
-        {readerAction.label}
-      </Button>
-    ) : undefined,
-  });
-  const next = steps.findIndex((step) => step.state !== "done");
+    );
+  };
 
   return (
     <ol className="zt:m-0 zt:flex zt:list-none zt:flex-col zt:gap-0.5 zt:p-0">
@@ -347,7 +265,7 @@ function Checklist({ connect }: { connect: boolean }) {
           key={step.id}
           step={step}
           number={index + 1}
-          open={index === next}
+          action={stepAction(step.action)}
         />
       ))}
     </ol>
@@ -631,14 +549,14 @@ function ConversionOffer() {
   const run = useConversion();
   const converting = run.waiting;
   const last = AsyncResult.isSuccess(run) && !run.waiting ? run.value : null;
-  const refusal =
-    last && !last.retry && last.result.outcome === "refused"
-      ? templateMigrationNotice(last.result)
-      : null;
+  const presentation = conversionOfferPresentation(
+    templateFolder,
+    last && !last.retry ? last.result : null,
+  );
   return (
     <Callout
       tone="accent"
-      title={m.welcome_template_conversion_title()}
+      title={presentation.title}
       action={
         <Button
           icon="combine"
@@ -646,19 +564,15 @@ function ConversionOffer() {
           disabled={converting}
           onClick={actions.convertLiteratureNoteTemplates}
         >
-          {m.welcome_template_conversion_action()}
+          {presentation.action}
         </Button>
       }
     >
-      <p className="zt:m-0">{m.welcome_template_conversion_lead()}</p>
-      <HowItWorks>
-        {m.welcome_template_conversion_body({
-          path: join(templateFolder, CONVERTED_DEFAULT_PROFILE_DOCUMENT),
-        })}
-      </HowItWorks>
-      {refusal ? (
+      <p className="zt:m-0">{presentation.lead}</p>
+      <HowItWorks>{presentation.detail}</HowItWorks>
+      {presentation.refusal ? (
         <p className="zt:mt-2 zt:mb-0 zt:text-destructive" role="alert">
-          {refusal}
+          {presentation.refusal}
         </p>
       ) : null}
     </Callout>
@@ -670,39 +584,30 @@ function ConversionResult() {
   const result = useWelcomeState((state) => state.templateConversionResult);
   const retrying = useConversion().waiting;
   if (!result) return null;
-  const retained = result.pendingCleanup;
+  const presentation = conversionResultPresentation(result);
   return (
     <Callout
       tone="muted"
-      title={m.welcome_template_conversion_completed_title()}
+      title={presentation.title}
       action={
-        retained.length > 0 ? (
+        presentation.retry ? (
           <Button
             icon="rotate-ccw"
             loading={retrying}
             disabled={retrying}
             onClick={actions.retryTemplateCleanup}
           >
-            {m.welcome_template_cleanup_retry()}
+            {presentation.retry}
           </Button>
         ) : undefined
       }
     >
-      <p className="zt:m-0">
-        {result.document
-          ? m.welcome_template_conversion_completed_body({
-              path: result.document,
-              count: result.trashed,
-            })
-          : m.welcome_template_conversion_completed_files({
-              count: result.trashed,
-            })}
-      </p>
-      {retained.length > 0 ? (
+      <p className="zt:m-0">{presentation.body}</p>
+      {presentation.retained.length > 0 ? (
         <>
           <p className="zt:mt-2 zt:mb-0">{m.welcome_template_cleanup_body()}</p>
           <ul className="zt:my-1 zt:flex zt:list-none zt:flex-col zt:gap-1 zt:p-0">
-            {retained.map((path) => (
+            {presentation.retained.map((path) => (
               <li key={path}>
                 <code className="zt:rounded-sm zt:border zt:border-border zt:bg-muted zt:px-2 zt:py-0.5 zt:font-mono zt:text-xs">
                   {path}

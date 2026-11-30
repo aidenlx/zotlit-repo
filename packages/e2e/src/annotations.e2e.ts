@@ -258,6 +258,93 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         deselect: { fill: motion, ring: motion },
       });
 
+      const cardGrid = await obRun(
+        run.vaultId,
+        async ({ app, page }) => {
+          const view = (
+            app.workspace.getLeavesOfType(
+              "zotero-annotation-view",
+            ) as AnnotationLeaf[]
+          )[0]!.view;
+          const root = view.containerEl;
+          const rows = [
+            ...root.querySelectorAll<HTMLElement>(
+              '[data-annot-view-list] [role="row"]',
+            ),
+          ];
+          const other = rows.find((row) => row.tabIndex < 0)!;
+          const later = other.createEl("button");
+          try {
+            await page.until(
+              "late card control leaves the tab order",
+              () => later.tabIndex < 0,
+            );
+            later.remove();
+            const grid = other.closest<HTMLElement>('[role="grid"]')!;
+            const tabStops = () => rows.filter((row) => row.tabIndex === 0);
+            const controlsConfinedTo = (active: HTMLElement) => {
+              const controls = rows.flatMap((row) =>
+                [...row.querySelectorAll<HTMLElement>("*")].filter(
+                  (el) => el.tabIndex >= 0 && !el.hasAttribute("disabled"),
+                ),
+              );
+              return (
+                controls.length > 0 &&
+                controls.every((el) => active.contains(el))
+              );
+            };
+            page.press(other, "select another Annotation Card");
+            await page.until(
+              "the selected row takes the tab stop",
+              () =>
+                other.getAttribute("aria-selected") === "true" &&
+                tabStops()[0] === other &&
+                controlsConfinedTo(other),
+            );
+            page.press(grid, "clear the Card Selection");
+            await page.until(
+              "the first row takes the tab stop",
+              () =>
+                rows.every(
+                  (row) => row.getAttribute("aria-selected") === "false",
+                ) &&
+                tabStops()[0] === rows[0] &&
+                controlsConfinedTo(rows[0]!),
+            );
+            return {
+              stops: tabStops().length,
+              multiselect: grid.getAttribute("aria-multiselectable"),
+              label: grid.ownerDocument.getElementById(
+                grid.getAttribute("aria-labelledby") ?? "",
+              )?.textContent,
+              explicitLabel: grid.hasAttribute("aria-label"),
+              rowOrder:
+                rows
+                  .map((row) => row.dataset["zoteroAnnotationKey"])
+                  .join(",") ===
+                view.snapshot.annotations?.map((annot) => annot.key).join(","),
+              gridcells: rows.every(
+                (row) =>
+                  row.parentElement === grid &&
+                  row.children.length === 1 &&
+                  row.firstElementChild?.getAttribute("role") === "gridcell",
+              ),
+            };
+          } finally {
+            later.remove();
+          }
+        },
+        undefined,
+      );
+      expect(cardGrid).toEqual({
+        stops: 1,
+        multiselect: "true",
+        label: run.m.annot_view_name(),
+        explicitLabel: false,
+        rowOrder: true,
+        gridcells: true,
+      });
+
       expect(
         await obRun(
           run.vaultId,
@@ -432,6 +519,46 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           what: "the tag popup to list the attachment tags as rows inside the open popup",
         },
       );
+      const selectedTags = await obRun(
+        run.vaultId,
+        async ({ app, page }, { tags, clear }) => {
+          const view = (
+            app.workspace.getLeavesOfType(
+              "zotero-annotation-view",
+            ) as AnnotationLeaf[]
+          )[0]!.view;
+          const option = (label: string) =>
+            [
+              ...view.containerEl.doc.querySelectorAll<HTMLElement>(
+                '.zt-chooser [role="option"]',
+              ),
+            ].find((el) => el.textContent === label);
+          for (const tag of tags) {
+            page.press(
+              await page.until("tag option", () => option(tag)),
+              "select tag",
+            );
+            await page.until("tag enters the filter", () =>
+              view.snapshot.selectedTags.includes(tag),
+            );
+          }
+          const selected = [...view.snapshot.selectedTags];
+          page.press(
+            await page.until("clear action", () => option(clear)),
+            "clear tag filter",
+          );
+          await page.until(
+            "tag filter cleared",
+            () => view.snapshot.selectedTags.length === 0,
+          );
+          return selected;
+        },
+        {
+          tags: attachmentTags.slice(0, 2),
+          clear: run.m.annot_view_filter_tag_clear(),
+        },
+      );
+      expect(selectedTags).toEqual(attachmentTags.slice(0, 2));
       await obRun(
         run.vaultId,
         async ({ app, page }, { tagTriggerLabel, activeTriggerPrefix }) => {
@@ -590,6 +717,141 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { layout },
       );
     }
+  }, 120000);
+
+  it("follows a Literature Note again after a plain note, and follows a key added after open", async () => {
+    const keyedPath = "Annotation follow keyed.md";
+    const plainPath = "Annotation follow plain.md";
+    const deferredPath = "Annotation follow deferred.md";
+    const paths = [keyedPath, plainPath, deferredPath];
+    const layout = await obRun(
+      run.vaultId,
+      async ({ app }) => JSON.stringify(app.workspace.getLayout()),
+      undefined,
+    );
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(
+        run.vaultId,
+        async ({ app }, { layout, paths }) => {
+          await app.workspace.changeLayout(JSON.parse(layout));
+          for (const path of paths) {
+            const file = app.vault.getFileByPath(path)!;
+            if (file) await app.vault.delete(file);
+          }
+        },
+        { layout, paths },
+      );
+    });
+
+    await obRun(
+      run.vaultId,
+      async ({ app }, { keyedPath, plainPath, deferredPath, itemKey }) => {
+        await app.vault.create(
+          keyedPath,
+          `---\nzotero-key: ${itemKey}\n---\nKeyed note.\n`,
+        );
+        await app.vault.create(plainPath, "Plain note.\n");
+        await app.vault.create(deferredPath, "Deferred note.\n");
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(app.vault.getFileByPath(keyedPath)!, {
+          state: { mode: "preview" },
+        });
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        app.commands.executeCommandById("zotlit:open-annot-view");
+        app.commands.executeCommandById("zotlit:annot-view-follow-active-tab");
+      },
+      { keyedPath, plainPath, deferredPath, itemKey: annotationItem.key },
+    );
+    const sidebar = () =>
+      obRunUntil(
+        run.vaultId,
+        async ({ app }) => {
+          const view = (
+            app.workspace.getLeavesOfType(
+              "zotero-annotation-view",
+            ) as AnnotationLeaf[]
+          )[0]?.view;
+          if (!view) return { item: null, cards: [] as string[] };
+          await view.read;
+          return {
+            item: view.snapshot.itemKey,
+            cards: [
+              ...view.contentEl.querySelectorAll<HTMLElement>(
+                ".zt-annot-card[data-zotero-annotation-key]",
+              ),
+            ].map((card) => card.dataset.zoteroAnnotationKey!),
+          };
+        },
+        undefined,
+        {
+          ready: ({ item, cards }) =>
+            item === annotationItem.key &&
+            isDeepStrictEqual(cards.toSorted(), [...annotationKeys].toSorted()),
+          what: "the Annotation View to follow the keyed note",
+          tries: 120,
+        },
+      );
+    expect((await sidebar()).cards.toSorted()).toEqual(
+      [...annotationKeys].toSorted(),
+    );
+
+    const open = (path: string) =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { path }) => {
+          const leaf = app.workspace.getLeavesOfType("markdown")[0]!;
+          await leaf.openFile(app.vault.getFileByPath(path)!, {
+            state: { mode: "preview" },
+          });
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+        },
+        { path },
+      );
+    await open(plainPath);
+    await obRunUntil(
+      run.vaultId,
+      async ({ app }) => {
+        const view = (
+          app.workspace.getLeavesOfType(
+            "zotero-annotation-view",
+          ) as AnnotationLeaf[]
+        )[0]!.view;
+        await view.read;
+        return {
+          item: view.snapshot.itemKey,
+          cards: view.contentEl.querySelectorAll(".zt-annot-card").length,
+        };
+      },
+      undefined,
+      {
+        ready: ({ item, cards }) => item === null && cards === 0,
+        what: "the Annotation View to clear for a plain note",
+        tries: 120,
+      },
+    );
+
+    await open(keyedPath);
+    expect((await sidebar()).cards.toSorted()).toEqual(
+      [...annotationKeys].toSorted(),
+    );
+
+    await open(deferredPath);
+    await obRun(
+      run.vaultId,
+      async ({ app }, { deferredPath, itemKey }) => {
+        await app.fileManager.processFrontMatter(
+          app.vault.getFileByPath(deferredPath)!,
+          (frontmatter) => {
+            frontmatter["zotero-key"] = itemKey;
+          },
+        );
+      },
+      { deferredPath, itemKey: annotationItem.key },
+    );
+    expect((await sidebar()).cards.toSorted()).toEqual(
+      [...annotationKeys].toSorted(),
+    );
   }, 120000);
 
   it("groups the sidebar Annotation View by colour from More options", async () => {

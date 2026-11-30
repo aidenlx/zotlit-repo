@@ -6,6 +6,8 @@ import {
   noEvalCapture,
   noClassAssertion,
   noMarkupAssertion,
+  noMountedViewTest,
+  noMutationObserver,
   noSourceText,
   noInternalMock,
   noTypedArgName,
@@ -572,6 +574,76 @@ tester.run("no-test-output", noTestOutput, {
     {
       code: "console.error(error)",
       errors: [{ messageId: "testOutput" }],
+    },
+  ],
+});
+
+tester.run("no-mutation-observer", noMutationObserver, {
+  valid: [
+    'const sample = "new MutationObserver(changed)"',
+    "new ResizeObserver(() => {})",
+  ],
+  invalid: [
+    {
+      code: "new MutationObserver(() => {})",
+      errors: [{ messageId: "mutationObserver" }],
+    },
+    {
+      code: "new window.MutationObserver(cb)",
+      errors: [{ messageId: "mutationObserver" }],
+    },
+    {
+      code: "new globalThis.MutationObserver(cb)",
+      errors: [{ messageId: "mutationObserver" }],
+    },
+  ],
+});
+
+tester.run("no-mounted-view-test", noMountedViewTest, {
+  valid: [
+    {
+      code: 'import { renderToStaticMarkup } from "react-dom/server";',
+      filename: "apps/docs/src/lib/collections.test.ts",
+    },
+    {
+      code: 'import { createRoot } from "react-dom/client";',
+      filename: "packages/ui/src/button.test.tsx",
+    },
+    {
+      code: 'import { act } from "preact/test-utils";',
+      filename: "packages/obsidian-kit/src/components/chooser.test.tsx",
+    },
+    {
+      code: 'import { describe, expect, it } from "vitest";',
+      filename: "packages/citations/src/desktop/references/model.test.ts",
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { createRoot } from "react-dom/client";',
+      filename: "packages/annotations/src/desktop/annot-view/AnnotView.test.ts",
+      errors: [{ messageId: "mountedView" }],
+    },
+    {
+      code: 'import { act } from "preact/test-utils";',
+      filename: "packages/query-views/src/desktop/query-view/view.test.ts",
+      errors: [{ messageId: "mountedView" }],
+    },
+    {
+      code: 'import { h, render } from "preact";',
+      filename:
+        "packages/template-workbench/src/desktop/view/preview/markdown.test.ts",
+      errors: [{ messageId: "mountedView" }],
+    },
+    {
+      code: 'import { render } from "@testing-library/react";',
+      filename: "packages/library-view/src/desktop/welcome/Welcome.test.ts",
+      errors: [{ messageId: "mountedView" }],
+    },
+    {
+      code: 'const dom = await import("react-dom/client");',
+      filename: "apps/obsidian/src/services/citations/__fixtures__/view.ts",
+      errors: [{ messageId: "mountedView" }],
     },
   ],
 });

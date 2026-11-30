@@ -23,6 +23,7 @@ import type { HeldTags } from "./card-controls.ts";
 import { sameHeldTags } from "./card-controls.ts";
 import type { EditorSurface, HeldDraftActions } from "./editor-sheet.ts";
 import { renderHeldTagsPanel } from "./editor-sheet.ts";
+import { tagEscapeAction, tagLeaveAction } from "./tag-session.ts";
 
 import { tagChipVariants } from "#core/annot-view/tag-chip.ts";
 
@@ -201,17 +202,21 @@ function TagField({
     });
     const scope = new Scope(app.scope);
     scope.register([], "Escape", (event) => {
-      if (composing(event)) return;
+      if (tagEscapeAction(composing(event)) === "stay") return;
       end(false);
       return false;
     });
     const keys = holdScopeWhileFocused(editor, scope, { keymap: app.keymap });
     const leave = (event: FocusEvent) => {
       const { within, onLeave, saving } = latest.current;
-      if ((within ?? editor).contains(event.relatedTarget as Node | null))
-        return;
-      if (onLeave && saving) return;
-      end(true, !onLeave);
+      const action = tagLeaveAction({
+        movedWithin: (within ?? editor).contains(
+          event.relatedTarget as Node | null,
+        ),
+        savesOnLeave: onLeave !== undefined,
+        saving: saving === true,
+      });
+      if (action !== "stay") end(true, action === "close");
     };
     editor.addEventListener("focusout", leave as EventListener);
     endSessionRef.current = (withText = true) => end(withText);

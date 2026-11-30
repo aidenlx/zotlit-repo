@@ -1,12 +1,25 @@
 import type { Inlines } from "#core/pandoc/ast.ts";
 import type { CitationPopoverBlock } from "#obsidian/citation-popover/blocks.ts";
 import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
-import type { HoverVisit } from "#obsidian/citation-popover/visits.ts";
+import type {
+  HoverPopoverFactory,
+  HoverVisit,
+} from "#obsidian/citation-popover/visits.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { BibliographyEntry } from "#obsidian/pandoc/engine.ts";
 import type { RenderedReference } from "#obsidian/references/entries.ts";
-import { Cause, Effect, Exit, Fiber, FiberHandle, Layer, Scope } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  FiberHandle,
+  Layer,
+  Scope,
+  Stream,
+} from "effect";
 import type { ReactNode } from "react";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -96,7 +109,7 @@ interface CitationVisitState {
 
 type PopoverVisit = HoverVisit<CitationVisitState>;
 
-interface PopoverRead {
+export interface PopoverRead {
   blocks: CitationPopoverBlock[];
   note: Inlines | undefined;
   profileFailure: ProfilePresentationFailure | undefined;
@@ -104,6 +117,12 @@ interface PopoverRead {
   indexedKey?: string;
   unavailable?: "database" | "item";
 }
+
+export const CitationPopoverFactory = Context.Reference<
+  HoverPopoverFactory | undefined
+>("zotlit/citation-popover/CitationPopoverFactory", {
+  defaultValue: () => undefined,
+});
 
 export const layerCitationPopover: Layer.Layer<
   CitationPopover,
@@ -132,11 +151,11 @@ export const layerCitationPopover: Layer.Layer<
     const bridge = yield* scopedBridge;
     const layerScope = yield* Effect.scope;
     const context = yield* Effect.context<PopoverServices>();
-    const visits = new HoverVisits<CitationVisitState>(() => ({
-      content: null,
-      lead: null,
-      painted: null,
-    }));
+    const openPopover = yield* CitationPopoverFactory;
+    const visits = new HoverVisits<CitationVisitState>(
+      () => ({ content: null, lead: null, painted: null }),
+      openPopover,
+    );
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         visits.hideAll();
@@ -232,10 +251,8 @@ export const layerCitationPopover: Layer.Layer<
         );
         subscriptions.defer(
           bridge.subscribe(
-            filterTag(metadata.changes, "changed"),
-            ({ file }) => {
-              if (file.path === request.sourcePath) draw();
-            },
+            citationPopoverNoteChanges(metadata, request.sourcePath),
+            draw,
           ),
         );
       }
@@ -273,7 +290,7 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
   const { popover } = visit;
   const reads = yield* ZoteroReads;
   const read = yield* (
-    "work" in request ? readWork(request) : readBlocks(request)
+    "work" in request ? readCitationPopoverWork(request) : readBlocks(request)
   ).pipe(
     recover(
       (cause) =>
@@ -476,8 +493,23 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
   };
 });
 
+export const readCitationPopoverWork = Effect.fn(
+  "CitationPopover.readWork.public",
+)((request: WorkHoverRequest) =>
+  readWork(request).pipe(withLogCategory("citation-popover")),
+);
+
+export function citationPopoverNoteChanges(
+  metadata: MetadataCache["Service"],
+  sourcePath: string,
+) {
+  return filterTag(metadata.changes, "changed").pipe(
+    Stream.filter(({ file }) => file.path === sourcePath),
+  );
+}
+
 const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
-  request: CitationHoverRequest,
+  request: Pick<CitationHoverRequest, "sourcePath" | "works" | "shown">,
 ): Effect.fn.Return<PopoverRead, unknown, PopoverServices> {
   const vault = yield* Vault;
   const metadata = yield* MetadataCache;
@@ -558,6 +590,8 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
     pending,
   };
 });
+
+export { readBlocks as readCitationPopover };
 
 function renderedEntries(
   entries: readonly BibliographyEntry[],

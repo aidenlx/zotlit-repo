@@ -1,6 +1,5 @@
 import { Effect, Layer, Scope, Stream } from "effect";
 import type * as Atom from "effect/reactivity/Atom";
-import { onTestFinished } from "vitest";
 
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
@@ -173,13 +172,4 @@ export function makeAnnotHost<R = never>(
       await resource.close();
     },
   };
-}
-
-export function testAnnotHost<R = never>(
-  unread: Layer.Layer<UnreadViewServices>,
-  options: AnnotHostOptions<R> = {},
-) {
-  const host = makeAnnotHost(unread, options);
-  onTestFinished(() => host[Symbol.asyncDispose]());
-  return host;
 }

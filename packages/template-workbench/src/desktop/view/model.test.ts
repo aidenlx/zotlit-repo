@@ -13,6 +13,7 @@ import { fileProfileAtom } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import { defaultBindingsAtom } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import {
   partialDocumentsAtom,
+  partialNamesAtom,
   templateRevisionAtom,
 } from "@zotlit/notes/obsidian/template/atoms.ts";
 import type { MetadataEvent } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -136,7 +137,7 @@ const itemHost = Effect.fn(function* (
   const host = makeWorkbenchHost({ zoteroReads });
   const model = makeTemplateWorkbenchModel();
   const choose = (id: string) =>
-    host.registry.update(model.view, chooseItem({ id, title: null }));
+    host.registry.update(model.view, chooseItem({ id, title: id }));
   const hold = (): Disposable => ({
     [Symbol.dispose]: holdTemplateWorkbenchModel(host.registry, model),
   });
@@ -168,6 +169,11 @@ it.effect("interrupts the older Item read when a newer choice is made", () =>
     expect(yield* Queue.take(host.started)).toBe(LATER);
     yield* host.interruptedOf(FIRST);
     expect(host.registry.get(host.model.read).status).toBe("loading");
+    expect(host.registry.get(host.model.item)).toEqual({
+      id: LATER,
+      title: LATER,
+    });
+    expect(host.registry.get(host.model.title)).toBe(LATER);
   }),
 );
 
@@ -186,6 +192,60 @@ it.effect("reads the chosen Item once for every surface that shows it", () =>
     expect(yield* Queue.takeAll(host.started)).toEqual([FIRST]);
     expect(host.snapshots).toEqual([FIRST]);
   }),
+);
+
+it.effect("names no Shared Partial while the template folder is loading", () =>
+  Effect.gen(function* () {
+    const getPartialDocuments = vi.fn(() => {
+      throw new Error("the loading service cannot list partials");
+    });
+    const host = makeWorkbenchHost({
+      templates: stubService<WorkbenchHostDeps["templates"]>("Template", {
+        loaded: false,
+        getPartialDocuments,
+        "compile-status-changed": Stream.empty,
+      }),
+    });
+    const release = host.registry.mount(partialNamesAtom);
+    yield* reach(host.registry, partialDocumentsAtom, AsyncResult.isSuccess);
+    expect(host.registry.get(partialNamesAtom)).toEqual([]);
+    expect(getPartialDocuments).not.toHaveBeenCalled();
+    release();
+  }),
+);
+
+it.effect(
+  "keeps authoring state available while the database is degraded",
+  () =>
+    Effect.gen(function* () {
+      const host = makeWorkbenchHost({
+        zoteroReads: stubService<WorkbenchHostDeps["zoteroReads"]>(
+          "ZoteroReads",
+          { state: "degraded" },
+        ),
+      });
+      const model = makeTemplateWorkbenchModel();
+      using _held: Disposable = {
+        [Symbol.dispose]: holdTemplateWorkbenchModel(host.registry, model),
+      };
+      host.registry.update(model.view, (view) =>
+        chooseItem({ id: FIRST, title: "Offline paper" })(
+          setAdvanced(true)(view),
+        ),
+      );
+      yield* reach(
+        host.registry,
+        model.unavailable,
+        (messages) => messages.length === 1,
+      );
+      expect(host.registry.get(model.view)).toMatchObject({
+        advanced: true,
+        item: { id: FIRST, title: "Offline paper" },
+      });
+      expect(host.registry.get(model.unavailable)).toEqual([
+        m.template_workbench_database_unavailable(),
+      ]);
+    }),
 );
 
 it.effect.each(["child", "missing"] as const)(

@@ -12,6 +12,7 @@ import type {
 } from "./presentation.ts";
 import {
   annotViewBody,
+  closesTextEditor,
   attachmentLine,
   followModeIcon,
   followModeMenu,
@@ -648,3 +649,15 @@ describe("the header's menu", () => {
     );
   });
 });
+it.each([
+  { editing: true, started: false, target: "elsewhere", closes: true },
+  { editing: true, started: true, target: "elsewhere", closes: false },
+  { editing: true, started: false, target: "field", closes: false },
+  { editing: true, started: false, target: "background", closes: false },
+  { editing: false, started: false, target: "elsewhere", closes: false },
+] as const)(
+  "closes an editor for a completed press ($editing, $started, $target)",
+  ({ editing, started, target, closes }) => {
+    expect(closesTextEditor(editing, started, target)).toBe(closes);
+  },
+);

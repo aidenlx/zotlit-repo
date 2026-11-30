@@ -86,6 +86,49 @@ export interface KnownProperties {
   readonly vaultNames?: readonly string[];
 }
 
+const PARENT_PROPERTY_LABELS: Partial<Record<string, () => string>> = {
+  "item.indexedKey": m.query_view_property_parent_item,
+  "attachment.indexedKey": m.query_view_property_source_attachment,
+};
+
+export function unusedNoteText(
+  view: Pick<QueryFileView, "from">,
+  entries: ViewProperties,
+): string {
+  const { unused } = entries;
+  const { engine, name } = DATASETS[view.from ?? "annotations"];
+  const known = (property: string) => engine.definition(property) !== undefined;
+  const unshown = unused.order.filter(known);
+  const unsorted = unused.sort.filter(known);
+  const properties = [
+    ...new Set([
+      ...unused.sort.filter((property) => !known(property)),
+      ...(unused.groupBy === null ? [] : [unused.groupBy]),
+      ...unused.order.filter((property) => !known(property)),
+    ]),
+  ];
+  const labels = (list: readonly string[]) =>
+    list
+      .map(
+        (property) =>
+          PARENT_PROPERTY_LABELS[property]?.() ?? entries.entry(property).label,
+      )
+      .join(", ");
+  return [
+    properties.length > 0
+      ? m.query_view_unused({ dataset: name(), properties: labels(properties) })
+      : "",
+    unshown.length > 0
+      ? m.query_view_unshown({ dataset: name(), properties: labels(unshown) })
+      : "",
+    unsorted.length > 0
+      ? m.query_view_unsorted({ dataset: name(), properties: labels(unsorted) })
+      : "",
+  ]
+    .filter((sentence) => sentence !== "")
+    .join(" ");
+}
+
 export function viewProperties(
   file: QueryFile | null,
   view: PropertySettings,

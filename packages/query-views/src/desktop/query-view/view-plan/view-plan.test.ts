@@ -1,4 +1,7 @@
-import type { QueryFile } from "#core/query-view/query-file.ts";
+import type {
+  QueryFile,
+  QueryFileDataset,
+} from "#core/query-view/query-file.ts";
 import type { VaultHost, VaultValue } from "#desktop/query-view/table-notes.ts";
 import type { QueryViewRow } from "#worker/item-query/query-view.ts";
 import { describe, expect, it } from "vitest";
@@ -417,6 +420,69 @@ views:
       - title
       - vault.rating
 `;
+  const GROUPINGS: {
+    dataset: QueryFileDataset;
+    path: string;
+    row: QueryViewRow;
+    fields: string[];
+    headings: string[];
+  }[] = [
+    {
+      dataset: "annotations",
+      path: "colorName",
+      row: {
+        indexedKey: "ANNOTAAA",
+        attachmentIndexedKey: "PDFAAAAA",
+        itemIndexedKey: "ITEMAAAA",
+        values: { color: "#ffd400", colorName: "yellow" },
+      },
+      fields: ["color", "colorName"],
+      headings: ["Yellow"],
+    },
+    {
+      dataset: "annotations",
+      path: "tags[]",
+      row: {
+        indexedKey: "ANNOTAAA",
+        attachmentIndexedKey: "PDFAAAAA",
+        itemIndexedKey: "ITEMAAAA",
+        values: { tags: ["figure", "method"] },
+      },
+      fields: ["tags"],
+      headings: ["figure", "method"],
+    },
+    {
+      dataset: "attachments",
+      path: "item.indexedKey",
+      row: {
+        indexedKey: "PDFAAAAA",
+        itemIndexedKey: "ITEMAAAA",
+        values: { "item.title": "Ten simple rules", title: "PDF" },
+      },
+      fields: ["item.title", "title"],
+      headings: ["Ten simple rules"],
+    },
+    {
+      dataset: "items",
+      path: "itemType",
+      row: {
+        indexedKey: "ITEMAAAA",
+        values: { itemType: "journalArticle" },
+      },
+      fields: ["itemType"],
+      headings: ["Journal Article"],
+    },
+    {
+      dataset: "items",
+      path: "tags[]",
+      row: {
+        indexedKey: "ITEMAAAA",
+        values: { tags: ["read-later"] },
+      },
+      fields: ["tags"],
+      headings: ["read-later"],
+    },
+  ];
 
   it("leaves out a vault sort and asks for every match up to the cap, with the fields it sorts by", () => {
     const { request } = plan(SORTED);
@@ -425,6 +491,55 @@ views:
     expect(request.fields).toContain("title");
     expect(request.fields).not.toContain("vault.rating");
     expect(request.formulas).toEqual({ short: "title.slice(0, 10)" });
+  });
+
+  it("keeps the view's limit without a vault sort", () => {
+    const planned = plan(`views:
+  - type: table
+    name: Items
+    from: items
+    limit: 2
+    sort:
+      - property: title
+        direction: ASC
+`);
+    expect(planned.request.limit).toBe(2);
+  });
+
+  it("leaves out a sort that the dataset cannot use", () => {
+    const planned = plan(`views:
+  - type: table
+    name: Tagged
+    from: items
+    sort:
+      - property: tags
+        direction: ASC
+`);
+    expect(planned.request).not.toHaveProperty("sort");
+  });
+
+  it("requests the visible properties in their order, and none for an empty order", () => {
+    const shown = plan(`views:
+  - type: list
+    name: Sources
+    from: items
+    order:
+      - date.year
+      - title
+`);
+    expect(shown.request.from).toBe("items");
+    expect(shown.request.fields).toEqual(
+      expect.arrayContaining(["date.year", "title"]),
+    );
+    expect(shown.request.fields).not.toContain("color");
+
+    const empty = plan(`views:
+  - type: list
+    name: Sources
+    from: items
+    order: []
+`);
+    expect(empty.request.fields).toEqual([]);
   });
 
   it("sends the Query Context, and the run key tells two contexts apart", () => {
@@ -438,6 +553,44 @@ views:
       planner({ context: () => ({ item: "ITEMAAAA" }) }).plan(file, view).key,
     );
   });
+
+  it("sends the selected Libraries, and the run key tells two selections apart", () => {
+    const personal = {
+      mode: "selected" as const,
+      libraries: [{ type: "personal" as const }],
+    };
+    const group = {
+      mode: "selected" as const,
+      libraries: [{ type: "group" as const, groupID: 4815 }],
+    };
+    const selected = plan(SORTED, 0, { libraries: () => personal });
+    expect(selected.request.libraries).toEqual(personal);
+    expect(selected.key).not.toBe(
+      plan(SORTED, 0, { libraries: () => group }).key,
+    );
+    expect(plan(SORTED).request).not.toHaveProperty("libraries");
+  });
+
+  it.each(GROUPINGS)(
+    "requests and lays out the fields that group $dataset by $path",
+    ({ dataset, path, row, fields, headings }) => {
+      const planned = plan(`views:
+  - type: list
+    name: Grouped
+    from: ${dataset}
+    groupBy:
+      property: ${path}
+      direction: ASC
+    order:
+      - dateAdded
+`);
+
+      expect(planned.request.fields).toEqual(expect.arrayContaining(fields));
+      expect(planned.layout([row]).groups.map(({ label }) => label)).toEqual(
+        headings,
+      );
+    },
+  );
 
   it("lays the rows out sorted by the vault property, and keeps `limit` of them", () => {
     const row = (indexedKey: string, title: string): QueryViewRow => ({
@@ -454,6 +607,17 @@ views:
       "ITEMBBBB",
     ]);
     expect(shown.dropped).toBe(true);
+    const three = plan(SORTED.replace("limit: 2", "limit: 3"));
+    expect(three.key).not.toBe(plan(SORTED).key);
+    expect(
+      three
+        .layout([
+          row("ITEMBBBB", "b"),
+          row("ITEMDDDD", "d"),
+          row("ITEMAAAA", "a"),
+        ])
+        .rows.map(({ annotationKey }) => annotationKey),
+    ).toEqual(["ITEMAAAA", "ITEMBBBB", "ITEMDDDD"]);
   });
 });
 

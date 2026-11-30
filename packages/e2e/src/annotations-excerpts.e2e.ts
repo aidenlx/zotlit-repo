@@ -218,6 +218,105 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(result).toEqual({ subscriptions: 0, reads: 0 });
   });
 
+  it("closes the annotation filter modal while its values read is pending and releases its snapshot", async () => {
+    const lifecycle = JSON.parse(
+      await obRun(
+        run.vaultId,
+        async (
+          { app, zotlit, page },
+          { EFFECT_MODULE_PATH, filterLabel, itemKey },
+        ) => {
+          const { Effect } = require(
+            EFFECT_MODULE_PATH,
+          ) as typeof import("@zotlit/plugin-kernel/effect.ts");
+          await using cleanup = new AsyncDisposableStack();
+          const leaf = cleanup.adopt(
+            app.workspace.getRightLeaf(true)!,
+            (leaf) => leaf.detach(),
+          );
+          await leaf.setViewState({
+            type: "zotero-annotation-view",
+            state: { followMode: "pinned", pinnedItemKey: itemKey },
+          });
+          const view =
+            leaf.view as import("@zotlit/query-views/desktop/annot-view/view.tsx").AnnotationView;
+          await view.read;
+
+          const reads = zotlit.services.zoteroReads;
+          const original = reads.snapshot;
+          const started = Promise.withResolvers<void>();
+          const interrupted = Promise.withResolvers<void>();
+          const released = Promise.withResolvers<void>();
+          Object.defineProperty(reads, "snapshot", {
+            value: Effect.acquireRelease(
+              Effect.succeed({
+                ...reads.reads,
+                CollectionPaths: () =>
+                  Effect.sync(started.resolve).pipe(
+                    Effect.andThen(Effect.never),
+                    Effect.ensuring(
+                      Effect.sync(() => {
+                        interrupted.resolve();
+                      }),
+                    ),
+                  ),
+              }),
+              () =>
+                Effect.sync(() => {
+                  released.resolve();
+                }),
+            ),
+            configurable: true,
+          });
+          cleanup.defer(() => {
+            Object.defineProperty(reads, "snapshot", {
+              value: original,
+              configurable: true,
+            });
+          });
+
+          page.press(
+            view.contentEl.querySelector<HTMLElement>(
+              "[data-annot-view-more-options]",
+            ),
+            "More options",
+          );
+          await page.menuReady();
+          page.press(
+            Array.from(
+              document.querySelectorAll<HTMLElement>(".menu .menu-item"),
+            ).find(
+              (item) =>
+                item.querySelector<HTMLElement>(".menu-item-title")
+                  ?.textContent === filterLabel,
+            ),
+            "Filter",
+          );
+          const modal = await page.until("annotation filter modal", () =>
+            document.querySelector<HTMLElement>(".modal.zt-annot-filter-modal"),
+          );
+          await started.promise;
+          activeDocument.body.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+          );
+          await page.until(
+            "annotation filter modal closes",
+            () => !modal.isConnected,
+          );
+          await interrupted.promise;
+          await released.promise;
+          return JSON.stringify({ interrupted: true, released: true });
+        },
+        {
+          EFFECT_MODULE_PATH,
+          filterLabel: run.m.annot_view_filter(),
+          itemKey: annotationItem.key,
+        },
+      ),
+    ) as { interrupted: boolean; released: boolean };
+    expect(lifecycle).toEqual({ interrupted: true, released: true });
+  });
+
   it("copies an Annotation's citation after the database read, through Electron when the web clipboard refuses", async () => {
     const citation = `[@${annotationItem.citationKey}, {p. ${copiedAnnotation.pageLabel}}]`;
     const copy = (refuse: boolean) =>

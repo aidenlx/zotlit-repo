@@ -12,6 +12,7 @@ export type { MatchFilter } from "./match.tsx";
 export { createWorkbenchEditor, WorkbenchEditorProvider } from "./editor.tsx";
 export type { WorkbenchEditorInstance } from "./editor.tsx";
 export {
+  applyDocumentKindDefaults,
   chooseAnnotation,
   chooseCitation,
   chooseItem,
@@ -110,7 +111,6 @@ export {
 } from "./annotation.tsx";
 export { annotationSamples } from "./annotation-samples.ts";
 
-export { fieldForm } from "./field-insertion.ts";
 export type {
   FieldInsertionContext,
   FieldInsertOptions,

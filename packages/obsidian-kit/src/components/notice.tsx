@@ -96,6 +96,20 @@ export interface NoticeProps
   children?: ReactNode;
 }
 
+export function noticePresentation({
+  tone,
+  variant,
+  announce,
+  icon,
+}: Pick<NoticeProps, "tone" | "variant" | "announce" | "icon">) {
+  const shown = tone ?? "info";
+  const role = announce ?? (shown === "error" ? "alert" : "status");
+  return {
+    role: role === "none" ? undefined : role,
+    glyph: icon ?? (variant === "outline" ? TONE_ICON[shown] : false),
+  };
+}
+
 export function Notice({
   variant,
   tone,
@@ -107,13 +121,11 @@ export function Notice({
   children,
   ...rest
 }: NoticeProps) {
-  const shown = tone ?? "info";
-  const role = announce ?? (shown === "error" ? "alert" : "status");
-  const glyph = icon ?? (variant === "outline" ? TONE_ICON[shown] : false);
+  const { role, glyph } = noticePresentation({ tone, variant, announce, icon });
   return (
     <div
       ref={ref}
-      role={role === "none" ? undefined : role}
+      role={role}
       {...rest}
       className={cn(
         notice({ variant, tone, size, icon: glyph !== false }),

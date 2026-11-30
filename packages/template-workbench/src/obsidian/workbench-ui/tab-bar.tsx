@@ -11,7 +11,14 @@ import { useContainerName, useWorkbenchHost } from "./host.tsx";
 import { setTab as tabTransition } from "./model.ts";
 import { SliceEditorVisibility } from "./slice-editor.tsx";
 import type { WorkbenchTab } from "./tabs.ts";
-import { TABS, tabDocs, tabLabel, tabLede } from "./tabs.ts";
+import {
+  enabledTabs,
+  tabDisabled,
+  TABS,
+  tabDocs,
+  tabLabel,
+  tabLede,
+} from "./tabs.ts";
 import { useRetention } from "./visited.ts";
 
 const tabBarTabBar = cn(
@@ -79,7 +86,7 @@ export function TabBar({
   if (identity.controller !== controller || identity.id !== id)
     setIdentity({ controller, id });
   const isDefault = defaultProfile ?? id === "default";
-  const enabledTabs = tabs.filter((id) => !(isDefault && id === "match"));
+  const activeTabs = enabledTabs(tabs, isDefault);
   useEffect(() => {
     if (isDefault && tab === "match") setView(tabTransition("note"));
   }, [isDefault, tab, setView]);
@@ -87,12 +94,12 @@ export function TabBar({
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const target = keyTarget(
       event.key,
-      enabledTabs.indexOf(tab),
-      enabledTabs.length,
+      activeTabs.indexOf(tab),
+      activeTabs.length,
     );
     if (target === null) return;
     event.preventDefault();
-    const next = enabledTabs[target]!;
+    const next = activeTabs[target]!;
     setTab(next);
     onTabChange?.(next);
     event.currentTarget
@@ -111,8 +118,11 @@ export function TabBar({
     >
       {name.hiddenName}
       {tabs.map((id) => {
-        const tabDisabled = disabled || (isDefault && id === "match");
-        const active = id === tab && !tabDisabled;
+        const disabledTab = tabDisabled(id, {
+          editor: !disabled,
+          defaultProfile: isDefault,
+        });
+        const active = id === tab && !disabledTab;
         return (
           <button
             key={id}
@@ -121,11 +131,11 @@ export function TabBar({
             id={tabId(prefix, id)}
             aria-selected={active}
             aria-controls={panelId(prefix, id)}
-            aria-disabled={tabDisabled || undefined}
-            disabled={tabDisabled}
+            aria-disabled={disabledTab || undefined}
+            disabled={disabledTab}
             tabIndex={active ? 0 : -1}
             onClick={() => {
-              if (tabDisabled) return;
+              if (disabledTab) return;
               setTab(id);
               onTabChange?.(id);
             }}

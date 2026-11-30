@@ -1,0 +1,42 @@
+import { expect, it, vi } from "vitest";
+
+import type { TimerHost } from "./delayed-action.ts";
+import { DelayedAction } from "./delayed-action.ts";
+
+it("replaces a pending action and runs the latest one once after the delay", () => {
+  const callbacks = new Map<number, () => void>();
+  let next = 0;
+  const host: TimerHost = {
+    setTimeout: vi.fn((callback) => {
+      const id = ++next;
+      callbacks.set(id, callback);
+      return id;
+    }),
+    clearTimeout: vi.fn((id) => callbacks.delete(id)),
+  };
+  const action = new DelayedAction(300);
+  const first = vi.fn();
+  const latest = vi.fn();
+
+  action.schedule(host, first);
+  action.schedule(host, latest);
+  expect(host.clearTimeout).toHaveBeenCalledWith(1);
+  expect(callbacks.has(1)).toBe(false);
+  callbacks.get(2)!();
+  callbacks.get(2)?.();
+  expect(first).not.toHaveBeenCalled();
+  expect(latest).toHaveBeenCalledTimes(1);
+});
+
+it("cancels a pending action", () => {
+  const callback = vi.fn();
+  const host: TimerHost = {
+    setTimeout: vi.fn(() => 7),
+    clearTimeout: vi.fn(),
+  };
+  const action = new DelayedAction(300);
+  action.schedule(host, callback);
+  action.cancel();
+  expect(host.clearTimeout).toHaveBeenCalledWith(7);
+  expect(callback).not.toHaveBeenCalled();
+});

@@ -320,35 +320,10 @@ export class ImportProfileModal extends Modal {
     const group = container.createDiv({
       cls: cn("zt:flex zt:flex-col zt:gap-2"),
     });
-    const unpacked = plan
-      .filter(({ verdict }) => verdict === "write")
-      .map(({ name }) => name);
-    if (unpacked.length > 0)
-      group.createEl("p", {
-        cls: NOTE_CLASS,
-        text: m.profile_import_partials({ names: unpacked.join(", ") }),
-      });
-    const refused = plan
-      .filter(({ verdict }) => verdict === "refused")
-      .map(({ name }) => name);
-    if (refused.length > 0)
-      group.createEl("p", {
-        cls: NOTE_CLASS,
-        text: m.profile_import_partials_refused({ names: refused.join(", ") }),
-      });
-    const otherCase = plan
-      .filter(({ verdict }) => verdict === "other-case")
-      .map(({ name }) => name);
-    if (otherCase.length > 0)
-      group.createEl("p", {
-        cls: NOTE_CLASS,
-        text: m.profile_import_partials_other_case({
-          names: otherCase.join(", "),
-        }),
-      });
-    for (const { name } of plan.filter(
-      ({ verdict }) => verdict === "conflict",
-    )) {
+    const { summaries, conflicts } = profileImportPartials(plan);
+    for (const text of summaries)
+      group.createEl("p", { cls: NOTE_CLASS, text });
+    for (const name of conflicts) {
       const row = group.createDiv({
         cls: cn("zt:flex zt:items-center zt:justify-between zt:gap-3"),
       });
@@ -403,6 +378,24 @@ export class ImportProfileModal extends Modal {
     this.#decision.resolve(undefined);
     this.contentEl.empty();
   }
+}
+
+export function profileImportPartials(plan: PreparedProfileImport["partials"]) {
+  const names = (verdict: (typeof plan)[number]["verdict"]) =>
+    plan
+      .filter((partial) => partial.verdict === verdict)
+      .map((partial) => partial.name);
+  const summaries: string[] = [];
+  for (const [verdict, message] of [
+    ["write", m.profile_import_partials],
+    ["refused", m.profile_import_partials_refused],
+    ["other-case", m.profile_import_partials_other_case],
+  ] as const) {
+    const matching = names(verdict);
+    if (matching.length)
+      summaries.push(message({ names: matching.join(", ") }));
+  }
+  return { summaries, conflicts: names("conflict") };
 }
 
 export function profileImportNotice(

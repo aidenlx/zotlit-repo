@@ -305,13 +305,13 @@ function EmptyState({ children }: { children: ReactNode }) {
   );
 }
 
-interface CitedByStatus {
+export interface CitedByStatus {
   key: string;
   message: string;
   warning: boolean;
 }
 
-function citedByStatuses(
+export function citedByStatuses(
   coverage: CitedBySnapshot["coverage"],
   resolution: CitedBySnapshot["resolution"],
 ): readonly CitedByStatus[] {
@@ -623,7 +623,7 @@ function activateNestedWithKeyboard(event: KeyboardEvent<HTMLElement>): void {
   activateWithKeyboard(event);
 }
 
-function filterGroups(
+export function filterGroups(
   groups: readonly CitedByGroup[],
   options: {
     search: string;
@@ -658,7 +658,9 @@ function filterGroups(
   return kept;
 }
 
-function duplicateNoteNames(groups: readonly CitedByGroup[]): Set<string> {
+export function duplicateNoteNames(
+  groups: readonly CitedByGroup[],
+): Set<string> {
   const counts = new Map<string, number>();
   for (const { path } of groups) {
     const name = noteName(path);
@@ -669,7 +671,7 @@ function duplicateNoteNames(groups: readonly CitedByGroup[]): Set<string> {
   );
 }
 
-function sourceLabel(
+export function sourceLabel(
   path: string,
   options: { activePath: string | null; duplicateNames: ReadonlySet<string> },
 ): string {

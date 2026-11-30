@@ -6,7 +6,7 @@ import type {
 import { describe, expect, it } from "vitest";
 
 import type { VaultValue } from "./table-notes.ts";
-import { limitRows, sortByVault } from "./vault-sort.ts";
+import { limitRows, sortByVault, vaultSortOptions } from "./vault-sort.ts";
 
 function item(
   key: string,
@@ -194,5 +194,32 @@ describe("limitRows", () => {
       rows: [row("A")],
       dropped: false,
     });
+  });
+});
+
+describe("vaultSortOptions", () => {
+  it("offers the named vault properties to Items, with their labels and types", () => {
+    const options = vaultSortOptions("items", ["status", "pages"], {
+      labelOf: (path) => `${path} label`,
+      typeOf: (name) => (name === "pages" ? "number" : "text"),
+    });
+    expect(options.map(({ path, label, kind }) => [path, label, kind])).toEqual(
+      [
+        ["vault.status", "vault.status label", "text"],
+        ["vault.pages", "vault.pages label", "number"],
+      ],
+    );
+    expect(options.map(({ path }) => path)).not.toContain(
+      "vault.literatureNote",
+    );
+  });
+
+  it("offers no vault property to another dataset", () => {
+    expect(
+      vaultSortOptions("annotations", ["status"], {
+        labelOf: (path) => path,
+        typeOf: () => "text",
+      }),
+    ).toEqual([]);
   });
 });

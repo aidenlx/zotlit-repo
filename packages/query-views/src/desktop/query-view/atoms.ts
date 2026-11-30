@@ -4,6 +4,8 @@ import type {
   QueryViewResult,
 } from "#worker/item-query/query-view.ts";
 import { Cause, Effect } from "effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
@@ -141,6 +143,12 @@ export const filterValuesAtom = viewRuntime.atom(
     withLogCategory("query-view"),
   ),
 );
+
+const closedFilterValues = Atom.make(AsyncResult.success(NO_FILTER_VALUES));
+
+export function valuesForFilter(open: boolean) {
+  return open ? filterValuesAtom : closedFilterValues;
+}
 
 export const customFieldNamesAtom = viewRuntime.atom(
   Effect.flatMap(QueryService, (query) => query.customFieldNames).pipe(

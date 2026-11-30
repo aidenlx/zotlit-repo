@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TemplateDataLoadResult } from "@zotlit/notes/desktop/template/data.ts";
 
 import {
+  EMPTY_EXPLORER_SESSION,
+  explorerWorkspaceStateChanged,
+  restoreEphemeralExplorer,
+  savedExplorerState,
   setCollapsedSections,
   setFilter,
   setNavigation,
@@ -314,4 +318,248 @@ it("updates permitted snippet actions in open Explorers and stops watching after
   expect(second.state().engines).toEqual(["liquid"]);
   second[Symbol.dispose]();
   await host.whenPermissionSubscribers((count) => count === 0);
+});
+
+it("refreshes open Explorer data after a Zotero change and stops watching after disposal", async () => {
+  read.mockResolvedValue({ kind: "data", data: { title: "Native paper" } });
+  const session = host.openSession();
+  session.setTarget({ id: "PAPER001", title: "Paper" }, "note");
+  await host.whenRead(1);
+  await host.whenZoteroSubscribers((count) => count === 1);
+  host.changeZotero();
+  await host.whenRead(2);
+  expect(read).toHaveBeenLastCalledWith("PAPER001", "note");
+  session[Symbol.dispose]();
+  await host.whenZoteroSubscribers((count) => count === 0);
+});
+
+it("restores matching ephemeral navigation and presentation without making it workspace state", () => {
+  const session = {
+    ...EMPTY_EXPLORER_SESSION,
+    item: { id: "PAPER001", title: "Paper" },
+    collapsedSections: new Set(["record"]),
+  };
+  const restored = restoreEphemeralExplorer(session, {
+    zotlitDataExplorer: {
+      context: JSON.stringify(["PAPER001", "note", null]),
+      navigation: {
+        anchorKey: null,
+        filterQuery: "answer",
+        expanded: ["details"],
+        noteRootExpanded: ["authors"],
+        preFilterExpanded: ["details"],
+        filterCollapsed: [],
+      },
+      presentation: { top: 34, left: 2, field: "details.answer" },
+    },
+  });
+
+  expect(restored.navigation.filterQuery).toBe("answer");
+  expect(restored.navigation.expanded).toEqual(new Set(["details"]));
+  expect(restored.presentation).toEqual({
+    top: 34,
+    left: 2,
+    field: "details.answer",
+  });
+  expect(restored.restore).toEqual({
+    top: 34,
+    left: 2,
+    field: "details.answer",
+    focus: false,
+  });
+  expect(savedExplorerState(restored)).toEqual({
+    itemIndexedKey: "PAPER001",
+    anchorAnnotationKey: null,
+    root: "note",
+    collapsedSections: ["record"],
+  });
+  expect(explorerWorkspaceStateChanged(session, restored)).toBe(false);
+  expect(
+    restoreEphemeralExplorer(session, {
+      zotlitDataExplorer: {
+        context: JSON.stringify(["OTHER", "note", null]),
+        navigation: {},
+      },
+    }),
+  ).toBe(session);
+});
+
+describe("independent Explorer sessions", () => {
+  const item = { id: "PAPER234", title: "Paper" };
+  it("keeps filter, collapse, and closed sections local to each Explorer", async () => {
+    read.mockResolvedValue({
+      kind: "data",
+      data: { title: "Paper", tags: ["methods"] },
+    });
+    using first = host.openSession();
+    using second = host.openSession();
+    first.setTarget(item, "note");
+    second.setTarget(item, "note");
+    await Promise.all([first.ready(), second.ready()]);
+    first.apply(toggleNode("tags"));
+    first.apply(setFilter("methods"));
+    first.apply(toggleNode("tags"));
+    first.apply(setCollapsedSections(new Set(["record"])));
+    expect(first.state().navigation.filterCollapsed.has("tags")).toBe(true);
+    expect(first.state().navigation.filterQuery).toBe("methods");
+    expect(second.state().navigation.filterQuery).toBe("");
+    expect(first.state().collapsedSections.has("record")).toBe(true);
+    expect(second.state().collapsedSections.size).toBe(0);
+    first.apply(setFilter(""));
+    expect(first.state().navigation.expanded.has("tags")).toBe(true);
+  });
+  it("restores note expansion after annotation exploration and resets for a new Item", async () => {
+    read.mockResolvedValue({
+      kind: "data",
+      data: { text: "Evidence" },
+    });
+    using session = host.openSession();
+    session.setTarget(item, "note");
+    await session.ready();
+    session.apply(toggleNode("annotations"));
+    session.setTarget(item, "annotation", "ANNT2345");
+    await session.ready();
+    expect(session.state().navigation.expanded.size).toBe(0);
+    expect(session.state().root).toBe("annotation");
+    session.setTarget(item, "note");
+    await session.ready();
+    expect(session.state().navigation.expanded.has("annotations")).toBe(true);
+    session.setTarget({ id: "PAPER235", title: "Other" }, "note");
+    await session.ready();
+    expect(session.state().navigation.expanded.size).toBe(0);
+  });
+  it("rejects late results after a new Item and after disposal", async () => {
+    let resolveOld!: (result: TemplateDataLoadResult) => void;
+    read.mockImplementation(async (key) =>
+      key === "PAPER234"
+        ? new Promise((resolve) => {
+            resolveOld = resolve;
+          })
+        : { kind: "data", data: { title: "Current" } },
+    );
+    const session = host.openSession();
+    session.setTarget(item, "note");
+    await host.whenRead(1);
+    session.setTarget({ id: "PAPER235", title: "Other" }, "note");
+    await session.ready();
+    resolveOld({ kind: "data", data: { title: "Obsolete" } });
+    await session.ready();
+    expect(session.state().data?.title).toBe("Current");
+    session.setTarget(item, "note");
+    await host.whenRead(3);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(host.cancelled).toEqual(["PAPER234"]);
+    session[Symbol.dispose]();
+    await host.whenCancelled(2);
+    expect(host.cancelled).toEqual(["PAPER234", "PAPER234"]);
+  });
+  it("distinguishes no Item, load failure, valid empty data, and a retry", async () => {
+    using session = host.openSession();
+    expect(session.state().status).toBe("no-item");
+    read.mockRejectedValueOnce(new Error("Disconnected"));
+    session.setTarget(item, "note");
+    expect(session.state().status).toBe("loading");
+    await session.ready();
+    expect(session.state().status).toBe("error");
+    expect(session.state().error).toBe("Disconnected");
+    read.mockResolvedValueOnce({
+      kind: "data",
+      data: {},
+    });
+    session.refresh();
+    await session.ready();
+    expect(session.state().status).toBe("empty");
+    expect(session.state().data).toEqual({});
+  });
+  it("restores an annotation anchor within its Item's group Library", async () => {
+    read.mockResolvedValue({
+      kind: "data",
+      data: { text: "Group annotation" },
+    });
+    using session = host.openSession();
+    session.setTarget(
+      { id: "PAPER234g42", title: "Group paper" },
+      "annotation",
+      "ANNT2345",
+    );
+    await session.ready();
+    expect(read).toHaveBeenLastCalledWith("ANNT2345g42", "annotation");
+    expect(session.state().status).toBe("ready");
+  });
+});
+
+it("discards annotation choices loaded for a superseded Item", async () => {
+  let finish!: (value: TemplateDataLoadResult) => void;
+  read.mockImplementation(async (key) =>
+    key === "PAPER234"
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : {
+          kind: "data",
+          data: {
+            annotations: [{ key: "NEXT2345", text: "Current evidence" }],
+          },
+        },
+  );
+  using session = host.openSession();
+  session.setTarget(
+    { id: "PAPER234", title: "Paper" },
+    "annotation",
+    SAMPLE_ANNOTATIONS[0]!.id,
+  );
+  await host.whenRead(1);
+  session.setTarget(
+    { id: "PAPER235", title: "Next paper" },
+    "annotation",
+    SAMPLE_ANNOTATIONS[0]!.id,
+  );
+  await session.ready();
+  finish({ kind: "data", data: { annotations: [{ key: "OLD23456" }] } });
+  await session.ready();
+  expect(session.state().annotations?.map(({ id }) => id)).toEqual([
+    "NEXT2345",
+  ]);
+});
+
+it("keeps the group Library on both choices and switches from a real Annotation to a sample in one session", async () => {
+  const item = { id: "PAPER234g42", title: "Group paper" };
+  const first = {
+    key: "ANNT2345",
+    type: "highlight",
+    text: "First evidence",
+    tags: [],
+  };
+  const second = {
+    key: "ANNT2346",
+    type: "note",
+    comment: "Check the method",
+    tags: [],
+  };
+  read.mockImplementation(async (key, root) => ({
+    kind: "data",
+    data:
+      root === "note"
+        ? { annotations: [first, second] }
+        : key === "ANNT2346g42"
+          ? second
+          : first,
+  }));
+  using current = host.openSession();
+  using other = host.openSession();
+  for (const session of [current, other])
+    session.setTarget(item, "annotation", first.key);
+  await Promise.all([current.ready(), other.ready()]);
+  expect(current.state().annotations?.map((choice) => choice.id)).toEqual([
+    "ANNT2345g42",
+    "ANNT2346g42",
+  ]);
+  current.setTarget(item, "annotation", "ANNT2346g42");
+  await current.ready();
+  expect(current.state().data?.comment).toBe(second.comment);
+  expect(other.state().annotationId).toBe(first.key);
+  const sample = SAMPLE_ANNOTATIONS[1]!;
+  current.setTarget(item, "annotation", sample.id);
+  await current.ready();
+  expect(current.state().data?.text).toBe(sample.root.text);
 });

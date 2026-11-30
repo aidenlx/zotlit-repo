@@ -97,21 +97,29 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { SidebarFilterModal } from "./filter-modal.tsx";
+import { annotationQueryState } from "./query-state.ts";
 import { saveSidebarAsQueryFile } from "./save-query-file.ts";
 import { addSidebarQueryMenu, sidebarQueryText } from "./sidebar-query.ts";
+import type { StagedLoadState } from "./staged-load.ts";
+import {
+  attachmentQueryAction,
+  bindStagedLoad,
+  publishStagedLoad,
+  settledAttachmentReadAction,
+  stageTimedOut,
+} from "./staged-load.ts";
 
 import { QueryView } from "#desktop/query-view/view.tsx";
-import { sourceText } from "#obsidian/query-view/reader-failure.ts";
 
 export const ANNOT_VIEW_TYPE = "zotero-annotation-view";
 
 const STAGED_LOADING_MS = 150;
 
-interface Staged {
+interface Staged extends StagedLoadState<
+  Partial<AnnotState>,
+  { itemKey: string | null; attachmentKey: string | null }
+> {
   load: object;
-  patch: Partial<AnnotState>;
-  bound: { itemKey: string | null; attachmentKey: string | null } | null;
-  late: boolean;
   timer: { win: Window; id: number } | null;
 }
 
@@ -606,24 +614,9 @@ export class AnnotationView extends ItemView implements HistorySurface {
   }
 
   #syncQueryProblem(): void {
-    const { phase, failure, results } = this.#query.state.getState();
-    const failed = phase === "failed" && failure !== null;
-    const keptResults = results !== null;
-    this.#store.setState({
-      queryProblem: this.#unreadable
-        ? { message: m.annot_view_zotero_unreadable(), detail: "" }
-        : failed && !keptResults
-          ? {
-              message: m.annot_view_query_failed(),
-              detail: sourceText(failure.reader),
-            }
-          : null,
-      filterError:
-        !this.#unreadable &&
-        failed &&
-        keptResults &&
-        failure.filterIssue !== null,
-    });
+    this.#store.setState(
+      annotationQueryState(this.#unreadable, this.#query.state.getState()),
+    );
   }
 
   #resolveTarget(): LoadTarget | null {
@@ -736,7 +729,11 @@ export class AnnotationView extends ItemView implements HistorySurface {
       ...(!sameItem && { itemDisplay: null }),
     });
     this.#reading = read.promise.then((answer) => {
-      if (!answer || this.#loading !== load) return;
+      const action = settledAttachmentReadAction(
+        this.#loading === load,
+        answer !== null,
+      );
+      if (action !== "apply" || !answer) return;
       const { attachments, itemDisplay } = answer;
       this.#store.setState({ attachments, itemDisplay });
       const activeKey = this.#activeAttachment(target, attachments);
@@ -775,18 +772,23 @@ export class AnnotationView extends ItemView implements HistorySurface {
       win,
       id: win.setTimeout(() => {
         staged.timer = null;
-        staged.late = true;
-        if (staged.bound) this.#commitStaged(staged, true);
+        if (stageTimedOut(staged)) this.#commitStaged(staged, true);
       }, STAGED_LOADING_MS),
     };
     let attachments: AnnotViewAttachment[];
     let itemDisplay: ItemSummary | null;
     try {
       const answer = await reading;
-      if (!answer) {
-        if (this.#loading === load) this.#clearState();
+      const action = settledAttachmentReadAction(
+        this.#loading === load,
+        answer !== null,
+      );
+      if (action === "ignore") return;
+      if (action === "clear") {
+        this.#clearState();
         return;
       }
+      if (!answer) return;
       ({ itemDisplay, attachments } = answer);
     } catch (err) {
       if (this.#loading !== load) return;
@@ -802,21 +804,26 @@ export class AnnotationView extends ItemView implements HistorySurface {
       this.#clearState();
       return;
     }
-    if (this.#loading !== load) return;
     const activeKey = this.#activeAttachment(target, attachments);
-    staged.patch = {
+    const next = {
       ...staged.patch,
       itemDisplay,
       attachments,
       selectedAttachmentKey: activeKey,
     };
+    staged.patch = next;
     if (activeKey === null) {
       this.#commitStaged(staged);
       this.#query.clear();
       return;
     }
-    staged.bound = { itemKey: target.itemKey, attachmentKey: activeKey };
-    if (staged.late) this.#commitStaged(staged, true);
+    if (
+      bindStagedLoad(staged, next, {
+        itemKey: target.itemKey,
+        attachmentKey: activeKey,
+      })
+    )
+      this.#commitStaged(staged, true);
     return this.#followAttachment(target, activeKey, {
       attachments,
       memoryChanged: true,
@@ -834,7 +841,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
     if (staged.timer) staged.timer.win.clearTimeout(staged.timer.id);
     staged.timer = null;
     if (this.#staged === staged) this.#staged = null;
-    return staged.patch;
+    return publishStagedLoad(staged);
   }
 
   #commitStaged(staged: Staged, loading = false): void {
@@ -874,15 +881,16 @@ export class AnnotationView extends ItemView implements HistorySurface {
       memoryChanged,
     }: { attachments: readonly AnnotViewAttachment[]; memoryChanged: boolean },
   ): Promise<void> | undefined {
-    const memoryKey = this.#memoryKey;
-    if (activeKey === null || memoryKey === null) {
+    const query = attachmentQueryAction(activeKey, this.#memoryKey);
+    if (query.kind === "clear") {
       this.#query.clear();
       return;
     }
+    const { attachmentKey: followedAttachmentKey, memoryKey } = query;
     this.#loadDisposables?.[Symbol.dispose]();
     const load = new DisposableStack();
     this.#loadDisposables = load;
-    const reading = this.#showAnnotations(activeKey, {
+    const reading = this.#showAnnotations(followedAttachmentKey, {
       restoreFilter: memoryChanged,
     });
 
@@ -893,7 +901,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
         (attachmentKey) => {
           if (placing) {
             placing = false;
-            if (attachmentKey === activeKey) return;
+            if (attachmentKey === followedAttachmentKey) return;
           }
           if (attachmentKey === null) return;
           if (lockedAttachmentKey === null) {

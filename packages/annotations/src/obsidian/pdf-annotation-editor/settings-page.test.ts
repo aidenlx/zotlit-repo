@@ -1,12 +1,8 @@
-// @vitest-environment happy-dom
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import type { App, PluginManifest } from "obsidian";
 import { Events } from "obsidian";
-import { afterEach, vi } from "vitest";
 
-import { renderRow } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import type { ButtonComponent } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -14,16 +10,16 @@ import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting
 import type { ReaderApi } from "@zotlit/reader-api";
 import { answerConnect, READER_API } from "@zotlit/reader-api";
 
-import { readerPageItems, readerStatusRow } from "./settings-page.ts";
+import { readerPageItems } from "./settings-page.ts";
 
-import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { readerHandshake } from "#obsidian/reader-connection/handshake.ts";
 import { layerReaderConnection } from "#obsidian/reader-connection/service.ts";
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+import {
+  readerStatusChanges,
+  readerStatusCopy,
+  readerStatusDetail,
+} from "#obsidian/reader-connection/status.ts";
 
 describe("reader settings", () => {
   it("opens annotation links in the ZotLit reader by default", () => {
@@ -55,7 +51,7 @@ function readerApi(major: number): ReaderApi {
   });
 }
 
-const statusRow = Effect.fnUntraced(function* (options: {
+const statusPresentation = Effect.fnUntraced(function* (options: {
   readonly installed: boolean;
   readonly answer?: (events: Events) => void;
 }) {
@@ -78,21 +74,14 @@ const statusRow = Effect.fnUntraced(function* (options: {
       ),
     ),
   );
-  const { tab, painted } = yield* scopedSettingTab(services);
-  const setting = renderRow(
-    readerStatusRow(
-      stubService<SettingTabContext>("SettingTabContext", { tab }),
+  const status = Option.getOrThrow(
+    yield* Stream.runHead(Stream.unwrap(readerStatusChanges)).pipe(
+      Effect.provideContext(services),
     ),
   );
-  yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-  yield* painted((paints) => expect(paints).toBeGreaterThan(0));
-  const button = setting.components[0] as ButtonComponent;
-  const open = vi.spyOn(window, "open").mockReturnValue(null);
-  button.click();
   return {
-    text: (setting.desc as unknown as DocumentFragment).textContent,
-    label: button.text,
-    opened: open.mock.calls.map(([url]) => url),
+    text: readerStatusDetail(status),
+    action: readerStatusCopy(status).action,
   };
 });
 
@@ -106,20 +95,24 @@ it.effect(
   "asks to install ZotLit Reader when Obsidian lists no such plugin",
   () =>
     Effect.gen(function* () {
-      expect(yield* statusRow({ installed: false })).toEqual({
+      expect(yield* statusPresentation({ installed: false })).toEqual({
         text: `${m.settings_reader_status_install()} ${m.settings_reader_status_fallback()}`,
-        label: m.settings_reader_status_install_action(),
-        opened: ["obsidian://show-plugin?id=zotlit-reader"],
+        action: {
+          label: m.settings_reader_status_install_action(),
+          url: "obsidian://show-plugin?id=zotlit-reader",
+        },
       });
     }),
 );
 
 it.effect("asks to turn on ZotLit Reader when it is installed but off", () =>
   Effect.gen(function* () {
-    expect(yield* statusRow({ installed: true })).toMatchObject({
+    expect(yield* statusPresentation({ installed: true })).toMatchObject({
       text: `${m.settings_reader_status_turn_on()} ${m.settings_reader_status_fallback()}`,
-      label: m.settings_reader_status_turn_on_action(),
-      opened: ["obsidian://show-plugin?id=zotlit-reader"],
+      action: {
+        label: m.settings_reader_status_turn_on_action(),
+        url: "obsidian://show-plugin?id=zotlit-reader",
+      },
     });
   }),
 );
@@ -129,14 +122,16 @@ it.effect(
   () =>
     Effect.gen(function* () {
       expect(
-        yield* statusRow({
+        yield* statusPresentation({
           installed: true,
           answer: answering(READER_API.major - 1),
         }),
       ).toMatchObject({
         text: `${m.settings_reader_status_update({ plugin: "ZotLit Reader" })} ${m.settings_reader_status_fallback()}`,
-        label: m.settings_reader_status_update_action(),
-        opened: ["obsidian://show-plugin?id=zotlit-reader"],
+        action: {
+          label: m.settings_reader_status_update_action(),
+          url: "obsidian://show-plugin?id=zotlit-reader",
+        },
       });
     }),
 );
@@ -146,14 +141,16 @@ it.effect(
   () =>
     Effect.gen(function* () {
       expect(
-        yield* statusRow({
+        yield* statusPresentation({
           installed: true,
           answer: answering(READER_API.major + 1),
         }),
       ).toMatchObject({
         text: `${m.settings_reader_status_update({ plugin: "ZotLit" })} ${m.settings_reader_status_fallback()}`,
-        label: m.settings_reader_status_update_action(),
-        opened: ["obsidian://show-plugin?id=zotlit"],
+        action: {
+          label: m.settings_reader_status_update_action(),
+          url: "obsidian://show-plugin?id=zotlit",
+        },
       });
     }),
 );
@@ -161,13 +158,13 @@ it.effect(
 it.effect("says it is connected, with no action, once the Reader accepts", () =>
   Effect.gen(function* () {
     expect(
-      yield* statusRow({
+      yield* statusPresentation({
         installed: true,
         answer: answering(READER_API.major),
       }),
     ).toMatchObject({
       text: m.settings_reader_status_connected(),
-      opened: [],
+      action: null,
     });
   }),
 );

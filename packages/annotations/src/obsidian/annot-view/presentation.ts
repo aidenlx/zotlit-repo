@@ -424,3 +424,10 @@ function capabilityGroup(
   }
   return rows;
 }
+export function closesTextEditor(
+  editing: boolean,
+  startedInField: boolean,
+  target: "field" | "background" | "elsewhere",
+): boolean {
+  return editing && !startedInField && target === "elsewhere";
+}

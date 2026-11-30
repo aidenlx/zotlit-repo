@@ -271,6 +271,32 @@ interface TagEntryRow extends ChooserItemRow {
 
 type TagRow = TagEntryRow | ChooserActionRow;
 
+export function tagChooserGroups(
+  chips: readonly TagChip[],
+  counting: boolean,
+  clear: () => void,
+): ChooserGroup<TagRow>[] {
+  const tags = chips.map((chip) => ({
+    value: chip.name,
+    label: chip.name,
+    hitCount: chip.hitCount,
+    disabled: !chip.selected && !chip.available,
+  }));
+  if (!counting) return [{ items: tags }];
+  return [
+    { items: tags },
+    {
+      items: [
+        {
+          id: "clear",
+          label: m.annot_view_filter_tag_clear(),
+          action: clear,
+        },
+      ],
+    },
+  ];
+}
+
 function TagChooser({
   chips,
   selectedTags,
@@ -297,27 +323,10 @@ function TagChooser({
       })
     : m.annot_view_filter_tag_trigger();
 
-  const groups = useMemo<ChooserGroup<TagRow>[]>(() => {
-    const tags = chips.map((chip) => ({
-      value: chip.name,
-      label: chip.name,
-      hitCount: chip.hitCount,
-      disabled: !chip.selected && !chip.available,
-    }));
-    if (selectedTags.length === 0) return [{ items: tags }];
-    return [
-      { items: tags },
-      {
-        items: [
-          {
-            id: "clear",
-            label: m.annot_view_filter_tag_clear(),
-            action: () => onChange([]),
-          },
-        ],
-      },
-    ];
-  }, [chips, selectedTags.length, onChange]);
+  const groups = useMemo(
+    () => tagChooserGroups(chips, counting, () => onChange([])),
+    [chips, counting, onChange],
+  );
 
   return (
     <Chooser value={selectedTags} onValueChange={onChange}>

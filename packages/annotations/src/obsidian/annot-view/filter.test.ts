@@ -10,6 +10,7 @@ import {
   isFilterActive,
   sanitizeSavedFilter,
 } from "./filter.ts";
+import { tagChooserGroups } from "./FilterBar.tsx";
 
 function makeAnnot(
   overrides: Partial<AnnotationRecord> = {},
@@ -434,4 +435,26 @@ describe("cappedSelection", () => {
       hiddenCount: 1,
     });
   });
+});
+
+it("keeps the literal tag zt:clear-tags separate from the Clear action", () => {
+  const tag = "zt:clear-tags";
+  let cleared = false;
+  const groups = tagChooserGroups(
+    [{ name: tag, available: true, selected: false, hitCount: 1 }],
+    true,
+    () => {
+      cleared = true;
+    },
+  );
+  expect(groups[0]?.items[0]).toMatchObject({
+    value: tag,
+    label: tag,
+    disabled: false,
+  });
+  expect(groups[0]?.items[0]?.action).toBeUndefined();
+  const action = groups[1]?.items[0];
+  expect(action && "id" in action && action.id).toBe("clear");
+  action?.action?.(() => {});
+  expect(cleared).toBe(true);
 });

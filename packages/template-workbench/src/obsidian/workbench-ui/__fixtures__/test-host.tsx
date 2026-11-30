@@ -7,13 +7,8 @@ import { Scope } from "obsidian";
 import type { App } from "obsidian";
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
-import { vi } from "vitest";
 
-import {
-  Menu,
-  Notice,
-  SuggestModal,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { Menu, Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
@@ -208,37 +203,6 @@ export function shownNotices(): string[] {
   return Notice.instances.map(({ message }) =>
     typeof message === "string" ? message : (message.textContent ?? ""),
   );
-}
-
-interface ChooserRow {
-  id: string;
-  label: string;
-  hint?: string;
-  group: string;
-}
-
-interface Chooser {
-  getSuggestions(query: string): ChooserRow[];
-  renderSuggestion(row: ChooserRow, el: HTMLElement): void;
-  selectSuggestion(row: ChooserRow, event: MouseEvent | KeyboardEvent): void;
-  close(): void;
-}
-
-export function watchChoosers() {
-  const open = vi.spyOn(SuggestModal.prototype, "open");
-  return {
-    get last(): Chooser {
-      const modal = open.mock.contexts.at(-1);
-      if (!modal) throw new Error("No chooser has opened.");
-      return modal as never;
-    },
-    get opened(): number {
-      return open.mock.calls.length;
-    },
-    [Symbol.dispose]() {
-      open.mockRestore();
-    },
-  };
 }
 
 export interface Mounted extends Disposable {

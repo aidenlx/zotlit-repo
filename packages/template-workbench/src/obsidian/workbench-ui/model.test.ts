@@ -8,6 +8,7 @@ import { fakeHost, TEST_RUNTIME } from "./__fixtures__/test-host.tsx";
 import { createWorkbenchEditor } from "./editor.tsx";
 import type { WorkbenchItemData, WorkbenchViewState } from "./model.ts";
 import {
+  applyDocumentKindDefaults,
   chooseAnnotation,
   chooseCitation,
   chooseItem,
@@ -97,6 +98,46 @@ function noteEdit(controller: WorkbenchDocumentController, insert: string) {
 }
 
 describe("the Workbench model", () => {
+  it.each([
+    {
+      kind: "citation",
+      current: ["properties", "filename", true],
+      next: ["citation", "citation", false],
+    },
+    {
+      kind: "partial",
+      current: ["citation", "citation", true],
+      next: ["partial", "annotation", false],
+    },
+    {
+      kind: "profile",
+      current: ["citation", "citation", false],
+      next: ["note", "note", false],
+    },
+    {
+      kind: "profile",
+      current: ["properties", "filename", true],
+      next: ["properties", "filename", true],
+    },
+  ] as const)(
+    "applies $kind document defaults to the editor state",
+    ({ kind, current: [tab, root, advanced], next }) => {
+      const state: WorkbenchViewState = {
+        ...INITIAL_VIEW,
+        tab,
+        root,
+        advanced,
+      };
+      expect(
+        applyDocumentKindDefaults(state, kind, "annotation"),
+      ).toMatchObject({
+        tab: next[0],
+        root: next[1],
+        advanced: next[2],
+      });
+    },
+  );
+
   it("reads the chosen Item back from the model", () => {
     using opened = open();
     const { registry, model } = opened;

@@ -16,10 +16,15 @@ const configFile = regex(
 const directive = regex(
   "^\\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?\\b",
 );
-const rule = regex(
-  "\\bzotlit-tests/(?:no-source-text|no-internal-mock|no-markup-assertion)\\b",
-);
-const fakeRule = regex("\\bzotlit-effect-tests/typed-fake\\b");
+const guardedTestRules = new Set([
+  "zotlit-tests/no-source-text",
+  "zotlit-tests/no-internal-mock",
+  "zotlit-tests/no-markup-assertion",
+  "zotlit-tests/no-mounted-view-test",
+  "zotlit-tests/no-mutation-observer",
+  "zotlit-effect-tests/typed-fake",
+]);
+const ruleMention = regex("\\bzotlit-(?:effect-)?tests/[a-z-]+\\b", "g");
 const testRule = regex("^zotlit-(?:effect-)?tests/");
 const enabledSeverities = new Set<unknown>(["warn", "error", "deny", 1, 2]);
 const environmentDirective = regex(
@@ -39,7 +44,6 @@ export interface EnvironmentDirective {
   environment: string;
 }
 
-const domEnvironment = regex("happy-dom|jsdom");
 const docsComponentTest = regex("^apps/docs/.*\\.test\\.tsx$");
 const domWorkspaces = new Set([
   "apps/obsidian",
@@ -56,7 +60,11 @@ const domWorkspaces = new Set([
   "packages/template-workbench",
   "packages/ui",
 ]);
-const domFix = `Prove UI behaviour with a pure function in a *.test.ts file plus the e2e journey or a browser check (policies/testing-strategy.md). DOM environments run only in ${[...domWorkspaces].join(", ")}.`;
+const domFix = `Prove UI behaviour with pure Node logic plus a running-app e2e journey or browser check (policies/ui-testing.md). Simulated DOM and custom Vitest environments run only in ${[...domWorkspaces].join(", ")}.`;
+
+function isNonNodeEnvironment(environment: string | undefined): boolean {
+  return environment !== undefined && environment !== "node";
+}
 
 function workspaceOf(file: string) {
   return file.split("/").slice(0, 2).join("/");
@@ -76,12 +84,12 @@ export function domTestErrors({
   const errors: string[] = [];
   const exempt = (file: string) => domWorkspaces.has(workspaceOf(file));
   for (const { config, name, environment } of projects)
-    if (environment && domEnvironment.test(environment) && !exempt(config))
+    if (isNonNodeEnvironment(environment) && !exempt(config))
       errors.push(
         `${config}: Vitest project ${name ?? "(default)"} runs in ${environment}. ${domFix}`,
       );
   for (const { file, line, environment } of directives)
-    if (domEnvironment.test(environment) && !exempt(file))
+    if (isNonNodeEnvironment(environment) && !exempt(file))
       errors.push(`${file}:${line}: ${environment} environment. ${domFix}`);
   for (const file of files)
     if (docsComponentTest.test(file))
@@ -164,7 +172,9 @@ export async function checkTestPolicy(
         const rules = comment.value.split("--")[0] ?? "";
         if (
           directive.test(rules) &&
-          (rule.test(rules) || fakeRule.test(rules))
+          [...rules.matchAll(ruleMention)].some(([name]) =>
+            guardedTestRules.has(name),
+          )
         ) {
           const line = source.slice(0, comment.start).split("\n").length;
           errors.push(`${file}:${line}: test-rule disable directive`);

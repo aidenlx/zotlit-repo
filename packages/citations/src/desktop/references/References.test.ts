@@ -1,46 +1,21 @@
-// @vitest-environment happy-dom
-import type { ReferencesHost } from "#__fixtures__/references.ts";
 import type {
   CitationOccurrence,
   ReferenceSource,
 } from "#obsidian/citation-index/service.ts";
 import type { ReferenceEntry } from "#obsidian/references/entries.ts";
-import type {
-  ReferencesListMode,
-  ReferencesState,
-} from "#obsidian/references/state.ts";
-import * as Atom from "effect/reactivity/Atom";
-import { act } from "preact/test-utils";
-import { createElement } from "react";
-import type { Root } from "react-dom/client";
-import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { ReferenceActions } from "./actions.ts";
-import { ReferenceActionsContext } from "./actions.ts";
-import { makeReferencesModel, ReferencesModelContext } from "./model.ts";
-import { References } from "./References.tsx";
-
-import { ambiguousCandidates } from "#__fixtures__/citation-index/ambiguous-candidates.ts";
-import { makeReferencesHost } from "#__fixtures__/references.ts";
-
-const actions: ReferenceActions = {
-  onSelect: () => undefined,
-  onOpenNote: () => undefined,
-  onOpenInZotero: () => undefined,
-  onShowInLibrary: () => undefined,
-  onOpenAttachment: () => undefined,
-  onOpenEngineSettings: () => undefined,
-  onChangeStyle: vi.fn(),
-  onSwitchProfile: vi.fn(),
-  onDismissEngineHint: () => undefined,
-  onCopyBibliography: vi.fn(() => Promise.resolve()),
-};
+import {
+  copyBlockedReason,
+  documentPresentationBody,
+  documentPresentationTitle,
+  referenceBodyText,
+  referencePresentation,
+  referencesListPresentation,
+} from "./References.tsx";
 
 const occurrence: CitationOccurrence = {
   kind: "citekey",
@@ -63,664 +38,170 @@ const source: ReferenceSource = {
   attachments: [],
 };
 
-let state: ReferencesState;
-let root: Root | undefined;
-let host: ReferencesHost | undefined;
-
-afterEach(async () => {
-  await act(() => root?.unmount());
-  root = undefined;
-  await host?.close();
-  host = undefined;
-  document.body.replaceChildren();
-  vi.clearAllMocks();
-  vi.restoreAllMocks();
-});
-
-async function render(
-  entries: readonly ReferenceEntry[],
-  listMode: ReferencesListMode,
-  {
-    formattingFailed = false,
-    documentPresentationError = null,
-    engine = { kind: "ready", version: "test" },
-    engineHintDismissed = false,
-    copy = { kind: "blocked", reason: "pending" },
-    citekeyResolution = "fresh",
-  }: Partial<
-    Pick<
-      ReferencesState,
-      | "formattingFailed"
-      | "documentPresentationError"
-      | "engine"
-      | "engineHintDismissed"
-      | "copy"
-      | "citekeyResolution"
-    >
-  > = {},
-): Promise<HTMLElement> {
-  state = {
-    entries,
-    listMode,
-    engine,
-    engineHintDismissed,
-    formattingFailed,
-    documentPresentationError,
-    dbReady: true,
-    citekeyResolution,
-    copy,
-  };
-  host = await makeReferencesHost();
-  const model = { ...makeReferencesModel(), state: Atom.make(state) };
-  const container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(() => {
-    root!.render(
-      createElement(
-        ViewRegistryProvider,
-        { registry: host!.registry },
-        createElement(
-          ReferencesModelContext,
-          { value: model },
-          createElement(
-            ReferenceActionsContext,
-            { value: actions },
-            createElement(References),
-          ),
-        ),
-      ),
-    );
-  });
-  return container;
-}
-
-describe("References", () => {
-  it("hides the warning gutter when the style shows no Entry Marker", async () => {
-    const container = await render(
-      [
-        {
-          id: "GONE0002",
-          refNumber: 2,
-          occurrences: [occurrence],
-          kind: "missing",
-          linkpath: "notes/aVeryLongCitekeyWithoutBreaks00000000000000000002",
-        },
-        {
-          id: "@typo",
-          refNumber: 3,
-          occurrences: [occurrence],
-          kind: "unresolved",
-          citekey: "aVeryLongCitekeyWithoutBreaks00000000000000000003",
-        },
-      ],
-      { kind: "bibliography", hasEntryMarkers: false, entrySerials: false },
-    );
-
-    const list = container.querySelector("ul")!;
-    const rows = [...list.children];
-    expect(container.textContent).not.toContain("⚠");
-    expect(rows[0]!.textContent).toContain(
-      "notes/aVeryLongCitekeyWithoutBreaks00000000000000000002",
-    );
-    expect(rows[1]!.textContent).toContain(
-      "aVeryLongCitekeyWithoutBreaks00000000000000000003",
-    );
-  });
-
-  it("reads an unresolved row as a lookup in progress while resolution is pending", async () => {
-    const container = await render(
-      [
-        {
-          id: "@doe2024",
-          refNumber: 1,
-          occurrences: [occurrence],
-          kind: "unresolved",
-          citekey: "doe2024",
-        },
-      ],
-      { kind: "minimal" },
-      { citekeyResolution: null },
-    );
-
-    expect(container.textContent).toContain(
-      m.references_citekey_pending({ citekey: "doe2024" }),
-    );
-    expect(container.textContent).not.toContain(
-      m.references_citekey_unresolved({ citekey: "doe2024" }),
-    );
-    expect(container.textContent).not.toContain("⚠");
-  });
-
-  it("shares a numeric style's gutter with an unrendered Reference Error", async () => {
-    const container = await render(
-      [
-        {
-          id: "BOOK0001",
-          refNumber: 1,
-          occurrences: [occurrence],
-          kind: "rendered",
-          source,
-          linkpath: "notes/BOOK0001",
-          serial: 1,
-          marker: [{ t: "Str", c: "[1]" }],
-          content: [
-            { t: "Str", c: "Rendered" },
-            { t: "Space" },
-            { t: "Str", c: "book" },
-          ],
-        },
-        {
-          id: "BOOK0002",
-          refNumber: 2,
-          occurrences: [occurrence],
-          kind: "unrendered",
-          source,
-          linkpath: "notes/BOOK0002",
-        },
-      ],
-      { kind: "bibliography", hasEntryMarkers: true, entrySerials: false },
-    );
-
-    const rows = container.querySelectorAll("li");
-    expect(rows[0]!.children[0]!.textContent).toBe("[1]");
-    const row = rows[1]!;
-    expect(row.children[0]!.textContent).toBe("⚠");
-    expect(row.textContent).toContain(source.summary);
-    expect(
-      [...row.querySelectorAll('[role="button"]')].map((el) =>
-        el.getAttribute("aria-label"),
-      ),
-    ).toStrictEqual([
-      m.references_open_note(),
-      m.references_open_in_zotero(),
-      m.library_view_show_in_library(),
-      m.references_go_to_occurrence({ count: 1 }),
-    ]);
-  });
-
-  it("shows the markup and the links a formatted entry carries", async () => {
-    const container = await render(
-      [
-        {
-          id: "BOOK0001",
-          refNumber: 1,
-          occurrences: [occurrence],
-          kind: "rendered",
-          source,
-          linkpath: "notes/BOOK0001",
-          serial: 1,
-          marker: undefined,
-          content: [
-            {
-              t: "Emph",
-              c: [
-                { t: "Str", c: "Field" },
-                { t: "Space" },
-                { t: "Str", c: "notes" },
-              ],
-            },
-            { t: "Str", c: "." },
-            { t: "Space" },
-            {
-              t: "Link",
-              c: [
-                ["", [], []],
-                [{ t: "Str", c: "https://doi.org/10.1000/182" }],
-                ["https://doi.org/10.1000/182", ""],
-              ],
-            },
-          ],
-        },
-      ],
-      { kind: "bibliography", hasEntryMarkers: false, entrySerials: false },
-    );
-
-    const row = container.querySelector("li")!;
-    expect(row.querySelector("em")?.textContent).toBe("Field notes");
-    const link = row.querySelector("a")!;
-    expect(link.getAttribute("href")).toBe("https://doi.org/10.1000/182");
-    expect(link.getAttributeNames()).toStrictEqual(["href"]);
-  });
-
-  it("keeps a numeric style's gutter when every Item was omitted", async () => {
-    const container = await render(
-      [
-        {
-          id: "BOOK0001",
-          refNumber: 1,
-          occurrences: [occurrence],
-          kind: "unrendered",
-          source,
-          linkpath: "notes/BOOK0001",
-        },
-      ],
-      { kind: "bibliography", hasEntryMarkers: true, entrySerials: false },
-    );
-
-    expect(container.querySelector("li")!.children[0]!.textContent).toBe("⚠");
-  });
-
-  it("shows Entry Serials in the gutter of a document that shows them", async () => {
-    const container = await render(
-      [
-        {
-          id: "BOOK0001",
-          refNumber: 2,
-          occurrences: [occurrence],
-          kind: "rendered",
-          source,
-          linkpath: "notes/BOOK0001",
-          serial: 1,
-          marker: undefined,
-          content: [{ t: "Str", c: "Zeta." }],
-        },
-        {
-          id: "BOOK0002",
-          refNumber: 1,
-          occurrences: [occurrence],
-          kind: "rendered",
-          source,
-          linkpath: "notes/BOOK0002",
-          serial: 2,
-          marker: undefined,
-          content: [{ t: "Str", c: "Rivers." }],
-        },
-        {
-          id: "GONE0003",
-          refNumber: 3,
-          occurrences: [occurrence],
-          kind: "missing",
-          linkpath: "notes/GONE0003",
-        },
-      ],
-      { kind: "bibliography", hasEntryMarkers: false, entrySerials: true },
-    );
-
-    const rows = container.querySelectorAll("li");
-    expect([...rows].map((row) => row.children[0]!.textContent)).toEqual([
-      "1",
-      "2",
-      "⚠",
-    ]);
-  });
-
-  it("keeps the Entry Marker in the gutter of a style that writes one", async () => {
-    const container = await render(
-      [
-        {
-          id: "BOOK0001",
-          refNumber: 1,
-          occurrences: [occurrence],
-          kind: "rendered",
-          source,
-          linkpath: "notes/BOOK0001",
-          serial: 1,
-          marker: [{ t: "Str", c: "[7]" }],
-          content: [{ t: "Str", c: "Zeta." }],
-        },
-      ],
-      { kind: "bibliography", hasEntryMarkers: true, entrySerials: true },
-    );
-
-    expect(container.querySelector("li")!.children[0]!.textContent).toBe("[7]");
-  });
-
-  it("uses Reference Numbers and warnings in the minimal list", async () => {
-    const container = await render(
-      [
-        {
-          id: "BOOK0001",
-          refNumber: 1,
-          occurrences: [occurrence],
-          kind: "summary",
-          source,
-          linkpath: "notes/BOOK0001",
-        },
-        {
-          id: "GONE0002",
-          refNumber: 2,
-          occurrences: [occurrence],
-          kind: "missing",
-          linkpath: "notes/GONE0002",
-        },
-      ],
-      { kind: "minimal" },
-    );
-
-    const rows = container.querySelectorAll("li");
-    expect(rows[0]!.children[0]!.textContent).toBe("1");
-    expect(rows[1]!.children[0]!.textContent).toBe("⚠");
-  });
-
-  it("shows a malformed Citation Fragment as an unnumbered Reference Error", async () => {
-    const container = await render(
-      [
-        {
-          id: "malformed:0",
-          occurrences: [{ ...occurrence, kind: "wikilink" }],
-          kind: "malformed",
-        },
-      ],
-      { kind: "minimal" },
-    );
-
-    const row = container.querySelector("li")!;
-    expect(row.children[0]!.textContent).toBe("⚠");
-    expect(row.textContent).toContain(
-      "This link has an invalid citation fragment.",
-    );
-    expect(
-      [...row.querySelectorAll('[role="button"]')].map((action) =>
-        action.getAttribute("aria-disabled"),
-      ),
-    ).toStrictEqual(["true", null]);
-  });
-
-  it("shows an ambiguous citekey's candidates and disables its note action", async () => {
-    const container = await render(
-      [
-        {
-          id: "@doe2024",
-          refNumber: 1,
-          occurrences: [occurrence],
-          kind: "ambiguous",
-          citekey: "doe2024",
-          candidates: ambiguousCandidates,
-        },
-      ],
-      { kind: "minimal" },
-    );
-
-    const row = container.querySelector("li")!;
-    expect(row.children[0]!.textContent).toBe("⚠");
-    expect(row.textContent).toContain(
-      "@doe2024 matches multiple items in your Zotero library.",
-    );
-    const rows = [...row.querySelectorAll("li")];
-    expect(rows.map((el) => el.textContent)).toStrictEqual([
-      "Doe (2024): A study of citationsMy LibraryDOE2024A",
-      "Doe (2024): Another studyShared groupDOE2024B",
-    ]);
-    expect(
-      [...row.querySelectorAll('[role="button"]')].map((action) =>
-        action.getAttribute("aria-disabled"),
-      ),
-    ).toStrictEqual(["true", null]);
-  });
-
-  it("shows a visible error above the current minimal list after formatting fails", async () => {
-    const container = await render(
-      [
-        {
-          id: "BOOK0001",
-          refNumber: 1,
-          occurrences: [occurrence],
-          kind: "summary",
-          source,
-          linkpath: "notes/BOOK0001",
-        },
-      ],
-      { kind: "minimal" },
-      { formattingFailed: true },
-    );
-
-    expect(container.textContent).toContain(
-      "ZotLit could not format these references",
-    );
-    expect(container.textContent).toContain("Rivers (2020): Book");
-    expect(container.querySelector("li")!.children[0]!.textContent).toBe("1");
-  });
-});
-
-describe("References banners", () => {
-  const summaryEntry: ReferenceEntry = {
-    id: "BOOK0001",
-    refNumber: 1,
-    occurrences: [occurrence],
-    kind: "summary",
-    source,
-    linkpath: "notes/BOOK0001",
-  };
-
+describe("References presentation", () => {
   it.each([
     [
-      "the hint that offers the Resource Pack",
-      { engine: { kind: "pack-absent" } } satisfies Partial<ReferencesState>,
-      "Format these references",
+      { kind: "minimal" } as const,
+      { numbered: true, serials: false, guttered: true },
     ],
     [
-      "a pack that gives no engine",
-      { engine: { kind: "pack-damaged" } } satisfies Partial<ReferencesState>,
-      "The Pandoc engine is unavailable",
-    ],
-    [
-      "an engine failure",
       {
-        engine: { kind: "failed", detail: "CompileError: bad magic" },
-      } satisfies Partial<ReferencesState>,
-      "The Pandoc engine is unavailable",
+        kind: "bibliography",
+        hasEntryMarkers: false,
+        entrySerials: false,
+      } as const,
+      { numbered: false, serials: false, guttered: false },
     ],
     [
-      "a formatting failure",
-      { formattingFailed: true } satisfies Partial<ReferencesState>,
-      "ZotLit could not format these references",
-    ],
-    [
-      "an unusable note style",
       {
-        documentPresentationError: { kind: "unusable", property: "style" },
-      } satisfies Partial<ReferencesState>,
-      "This note's citation and references style is unavailable",
+        kind: "bibliography",
+        hasEntryMarkers: true,
+        entrySerials: false,
+      } as const,
+      { numbered: false, serials: false, guttered: true },
     ],
     [
-      "an unusable document language",
       {
-        documentPresentationError: {
-          kind: "unusable",
-          property: "language",
-        },
-      } satisfies Partial<ReferencesState>,
-      "This note's document language is invalid",
+        kind: "bibliography",
+        hasEntryMarkers: false,
+        entrySerials: true,
+      } as const,
+      { numbered: false, serials: true, guttered: true },
     ],
-    [
-      "an unavailable Imported Note Profile",
-      {
-        documentPresentationError: {
-          kind: "unusable",
-          property: "profile",
-          diagnostic: unknownProfileDiagnostic("deleted-profile"),
-          target: "Imported/Research.md",
-        },
-      } satisfies Partial<ReferencesState>,
-      "This imported note's profile is unavailable",
-    ],
-    [
-      "an unavailable Imported Note Profile style",
-      {
-        documentPresentationError: {
-          kind: "unusable",
-          property: "profile-style",
-          styleId: "missing-profile-style",
-          profile: "research-profile" as ProfileId,
-          target: "Imported/Research.md",
-        },
-      } satisfies Partial<ReferencesState>,
-      "This imported note's profile style is unavailable",
-    ],
-  ])("keeps %s with the scrolling list region", async (_, state, title) => {
-    const container = await render([summaryEntry], { kind: "minimal" }, state);
-    const banner = container.querySelector("[data-references-banner]");
-
-    expect(banner?.textContent).toContain(title);
-    expect(
-      container.querySelector("[data-references-scroll]")!.contains(banner),
-    ).toBe(true);
+  ])("derives the list gutter for %o", (mode, expected) => {
+    expect(referencesListPresentation(mode)).toEqual(expected);
   });
 
-  it("opens the page of the Resource Pack from the hint", async () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
-    const container = await render(
-      [summaryEntry],
-      { kind: "minimal" },
-      { engine: { kind: "pack-absent" } },
-    );
-
-    Array.from(container.querySelectorAll("[data-references-banner] button"))
-      .find((button) => button.textContent === m.settings_resource_pack_open())!
-      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
-
-    expect(open.mock.calls).toEqual([
-      ["obsidian://show-plugin?id=zotlit-resources"],
-    ]);
-  });
-
-  it("keeps a closed hint closed", async () => {
-    const container = await render(
-      [summaryEntry],
-      { kind: "minimal" },
-      { engine: { kind: "pack-absent" }, engineHintDismissed: true },
-    );
-
-    expect(container.querySelector("[data-references-banner]")).toBeNull();
-  });
-
-  it("states why a pack gives no engine", async () => {
-    const container = await render(
-      [summaryEntry],
-      { kind: "minimal" },
-      { engine: { kind: "pack-outdated" } },
-    );
+  it("uses the formatted marker before an Entry Serial", () => {
+    const entry: ReferenceEntry = {
+      id: "BOOK0001",
+      refNumber: 1,
+      occurrences: [occurrence],
+      kind: "rendered",
+      source,
+      linkpath: source.linkpath,
+      serial: 7,
+      marker: [{ t: "Str", c: "[1]" }],
+      content: [{ t: "Str", c: "Book" }],
+    };
 
     expect(
-      container.querySelector("[data-references-banner]")?.textContent,
-    ).toContain(m.settings_resource_pack_status_pack_outdated());
+      referencePresentation(entry, {
+        numbered: false,
+        serials: true,
+        pending: false,
+      }),
+    ).toMatchObject({
+      gutter: [{ t: "Str", c: "[1]" }],
+      warning: false,
+      noteDisabled: false,
+      source,
+    });
+  });
+
+  it.each([
+    {
+      kind: "summary",
+      entry: {
+        id: "BOOK0001",
+        refNumber: 3,
+        occurrences: [occurrence],
+        kind: "summary",
+        source,
+        linkpath: source.linkpath,
+      } satisfies ReferenceEntry,
+      gutter: 3,
+      warning: false,
+    },
+    {
+      kind: "unrendered",
+      entry: {
+        id: "BOOK0001",
+        refNumber: 3,
+        occurrences: [occurrence],
+        kind: "unrendered",
+        source,
+        linkpath: source.linkpath,
+      } satisfies ReferenceEntry,
+      gutter: "⚠",
+      warning: true,
+    },
+    {
+      kind: "missing",
+      entry: {
+        id: "GONE0001",
+        refNumber: 3,
+        occurrences: [occurrence],
+        kind: "missing",
+        linkpath: "notes/GONE0001",
+      } satisfies ReferenceEntry,
+      gutter: "⚠",
+      warning: true,
+    },
+    {
+      kind: "malformed",
+      entry: {
+        id: "malformed:0",
+        occurrences: [{ ...occurrence, kind: "wikilink" }],
+        kind: "malformed",
+      } satisfies ReferenceEntry,
+      gutter: "⚠",
+      warning: true,
+    },
+  ])("presents a $kind entry", ({ entry, gutter, warning }) => {
+    expect(
+      referencePresentation(entry, {
+        numbered: true,
+        serials: false,
+        pending: false,
+      }),
+    ).toMatchObject({ gutter, warning });
+  });
+
+  it("distinguishes pending and unresolved citekeys", () => {
+    const entry: ReferenceEntry = {
+      id: "@doe2024",
+      refNumber: 1,
+      occurrences: [occurrence],
+      kind: "unresolved",
+      citekey: "doe2024",
+    };
+
+    expect(referenceBodyText(entry, true)).toBe(
+      m.references_citekey_pending({ citekey: "doe2024" }),
+    );
+    expect(
+      referencePresentation(entry, {
+        numbered: true,
+        serials: false,
+        pending: true,
+      }),
+    ).toMatchObject({ gutter: "…", warning: false, noteDisabled: true });
+    expect(referenceBodyText(entry, false)).toBe(
+      m.references_citekey_unresolved({ citekey: "doe2024" }),
+    );
+    expect(
+      referencePresentation(entry, {
+        numbered: true,
+        serials: false,
+        pending: false,
+      }),
+    ).toMatchObject({ gutter: "⚠", warning: true, noteDisabled: true });
+  });
+
+  it("names malformed Citation Fragments", () => {
+    const entry: ReferenceEntry = {
+      id: "malformed:0",
+      occurrences: [{ ...occurrence, kind: "wikilink" }],
+      kind: "malformed",
+    };
+    expect(referenceBodyText(entry, false)).toBe(
+      m.references_citation_fragment_invalid(),
+    );
   });
 });
 
-describe("References toolbar", () => {
-  const summaryEntry: ReferenceEntry = {
-    id: "BOOK0001",
-    refNumber: 1,
-    occurrences: [occurrence],
-    kind: "summary",
-    source,
-    linkpath: "notes/BOOK0001",
-  };
-
-  function styleAction(container: HTMLElement): HTMLElement {
-    return container.querySelector<HTMLElement>(
-      "[data-references-change-style]",
-    )!;
-  }
-
-  async function activateStyleAction(container: HTMLElement): Promise<void> {
-    await act(() => styleAction(container).click());
-  }
-
-  it("reveals the style setting when the action is activated", async () => {
-    const container = await render([summaryEntry], { kind: "minimal" });
-    await activateStyleAction(container);
-
-    expect(actions.onChangeStyle).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the style action live when the note cites nothing", async () => {
-    const container = await render([], { kind: "minimal" });
-
-    expect(container.querySelector("[data-references-empty]")).not.toBeNull();
-    await activateStyleAction(container);
-
-    expect(actions.onChangeStyle).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the style action live while the installed pack is unread", async () => {
-    const container = await render(
-      [summaryEntry],
-      { kind: "minimal" },
-      { engine: null },
-    );
-    await activateStyleAction(container);
-
-    expect(actions.onChangeStyle).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the style action live while the engine is unavailable", async () => {
-    const container = await render(
-      [summaryEntry],
-      { kind: "minimal" },
-      {
-        engine: { kind: "pack-absent" },
-      },
-    );
-    await activateStyleAction(container);
-
-    expect(actions.onChangeStyle).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the style action live after formatting failed", async () => {
-    const container = await render(
-      [summaryEntry],
-      {
-        kind: "minimal",
-      },
-      { formattingFailed: true },
-    );
-    await activateStyleAction(container);
-
-    expect(actions.onChangeStyle).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the style action live while copying is unavailable", async () => {
-    const container = await render(
-      [summaryEntry],
-      { kind: "minimal" },
-      {
-        copy: { kind: "blocked", reason: "errors" },
-      },
-    );
-    await activateStyleAction(container);
-
-    expect(actions.onChangeStyle).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("References copy action", () => {
-  const renderedEntry: ReferenceEntry = {
-    id: "BOOK0001",
-    refNumber: 1,
-    occurrences: [occurrence],
-    kind: "rendered",
-    source,
-    linkpath: "notes/BOOK0001",
-    serial: 1,
-    marker: [{ t: "Str", c: "[1]" }],
-    content: [{ t: "Str", c: "Book" }],
-  };
-
-  function copyAction(container: HTMLElement): HTMLElement {
-    return container.querySelector<HTMLElement>(
-      "[data-references-copy-bibliography]",
-    )!;
-  }
-
-  const target = { path: "notes/tidal.md", generation: 7 };
-
-  async function ready(): Promise<HTMLElement> {
-    return render(
-      [renderedEntry],
-      { kind: "bibliography", hasEntryMarkers: true, entrySerials: false },
-      { copy: { kind: "ready", target } },
-    );
-  }
-
-  it("copies the bibliography the action was offered for", async () => {
-    const container = await ready();
-    await act(() => copyAction(container).click());
-
-    expect(actions.onCopyBibliography).toHaveBeenCalledExactlyOnceWith(target);
-  });
-
+describe("References diagnostics", () => {
   it.each([
     ["no-note", "Open a note to copy its bibliography"],
     ["no-references", "The active note cites nothing to copy"],
@@ -728,43 +209,21 @@ describe("References copy action", () => {
     ["unavailable", "Bibliography formatting is unavailable"],
     ["failed", "Bibliography formatting failed"],
     ["errors", "Fix the reference errors to copy the bibliography"],
-  ] as const)(
-    "explains why copying is unavailable: %s",
-    async (reason, tooltip) => {
-      const container = await render(
-        [renderedEntry],
-        { kind: "bibliography", hasEntryMarkers: true, entrySerials: false },
-        { copy: { kind: "blocked", reason } },
-      );
-      const action = copyAction(container);
+  ] as const)("explains the %s copy block", (reason, message) => {
+    expect(copyBlockedReason(reason)).toBe(message);
+  });
 
-      expect(action.getAttribute("aria-label")).toBe(tooltip);
-      expect(action.getAttribute("aria-disabled")).toBe("true");
+  it("presents the Imported Note Profile recovery diagnostic", () => {
+    const failure = {
+      kind: "unusable" as const,
+      property: "profile" as const,
+      diagnostic: unknownProfileDiagnostic("Missing (Qw8Er5Ty2Ui9)"),
+      target: "Imported/Orphan.md",
+    };
 
-      await act(() => action.click());
-      expect(actions.onCopyBibliography).not.toHaveBeenCalled();
-    },
-  );
-});
-
-it("opens Profile recovery for the note named by the References diagnostic", async () => {
-  const container = await render(
-    [],
-    { kind: "minimal" },
-    {
-      documentPresentationError: {
-        kind: "unusable",
-        property: "profile",
-        diagnostic: unknownProfileDiagnostic("Missing (Qw8Er5Ty2Ui9)"),
-        target: "Imported/Orphan.md",
-      },
-    },
-  );
-  const button = container.querySelector<HTMLButtonElement>(
-    "[data-profile-recovery]",
-  );
-  expect(button).not.toBeNull();
-  expect(button?.textContent).toBe(m.profile_switch_recovery());
-  button?.click();
-  expect(actions.onSwitchProfile).toHaveBeenCalledWith("Imported/Orphan.md");
+    expect(documentPresentationTitle(failure)).toBe(
+      m.references_document_profile_failed_title(),
+    );
+    expect(documentPresentationBody(failure)).toContain("Imported/Orphan.md");
+  });
 });

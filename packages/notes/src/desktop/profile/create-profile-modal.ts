@@ -33,6 +33,11 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { previewPanel } from "./preview-panel.ts";
 
+import {
+  profileDraftStatus,
+  profileInheritance,
+} from "#obsidian/profile/draft-presentation.ts";
+
 export interface ProfileCreationData {
   note: NoteTemplateContext;
   filename: object;
@@ -225,32 +230,20 @@ export class CreateProfileModal extends Modal {
         );
         if (revision !== this.#revision || this.#closed) return;
         draft = prepared;
-        const fields = {
-          folder: m.settings_profile_folder_name(),
-          citationStyle: m.settings_profile_citation_style_name(),
-          look: m.settings_profile_look_name(),
-        };
-        inheritance.set(
-          prepared.inherited.length
-            ? m.settings_profile_inheritance({
-                values: prepared.inherited.map((key) => fields[key]).join(", "),
-              })
-            : "",
-        );
+        inheritance.set(profileInheritance(prepared.inherited));
         if (note) {
           preview = note;
           panel.set(note);
         }
-        const problem =
-          prepared.constraint?.message ??
-          (!preview ? m.settings_profile_preview_unavailable() : undefined);
-        reason.set(
-          problem ?? "",
-          prepared.constraint?.kind === "invalid-name" && nameEdited
-            ? "error"
-            : "muted",
-        );
-        button.setDisabled(!!problem || this.#saving);
+        const status = profileDraftStatus(prepared.constraint, {
+          nameEdited,
+          saving: this.#saving,
+          previewProblem: preview
+            ? undefined
+            : m.settings_profile_preview_unavailable(),
+        });
+        reason.set(status.message, status.tone);
+        button.setDisabled(status.disabled);
       } catch (error) {
         if (revision !== this.#revision || this.#closed) return;
         Effect.runSyncWith(logServices)(

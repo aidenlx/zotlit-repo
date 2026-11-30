@@ -210,3 +210,16 @@ export function grouping(
 ): Grouping | undefined {
   return datasetSpec(dataset).group.find((entry) => entry.path === path);
 }
+
+export function usesAffectRows(dataset: QueryFileDataset | undefined): boolean {
+  return dataset === "items";
+}
+
+export type QueryViewRevision = "query-data" | "database" | "library-scope";
+
+export function revisionAffectsRows(
+  revision: QueryViewRevision,
+  dataset: QueryFileDataset | undefined,
+): boolean {
+  return revision === "query-data" ? usesAffectRows(dataset) : true;
+}

@@ -396,6 +396,22 @@ describe("saving an edit", () => {
     expect(failed).toEqual([false]);
   });
 
+  it("keeps the queued change on screen and marks it unsaved when its write fails", async () => {
+    const first = Promise.withResolvers<void>();
+    let writes = 0;
+    const { document, failed } = open(FILE, {
+      save: () =>
+        writes++ === 0 ? first.promise : Promise.reject(new Error("disk full")),
+    });
+    document.editView({ limit: 5 });
+    document.editView({ limit: 6 });
+    const flushed = document.flush();
+    first.resolve();
+    await flushed;
+    expect(document.view?.limit).toBe(6);
+    expect(failed).toEqual([true]);
+  });
+
   it("shows a change but saves nothing where the host cannot save", async () => {
     const { document, saved } = open(FILE, { canSave: () => false });
     expect(document.canSave).toBe(false);

@@ -19,17 +19,27 @@ export function pageLocator(pageLabel: string): string {
     : pageLabel;
 }
 
-export function pageName(pageLabel: string): string {
+function pageName(pageLabel: string): string {
   return isPageNumber(pageLabel)
     ? m.annot_view_page_name({ page: pageLabel })
     : pageLabel;
 }
 
-export function openPageName(pageLabel: string | null): string {
+function openPageName(pageLabel: string | null): string {
   if (pageLabel === null) return m.annot_view_open_page();
   return isPageNumber(pageLabel)
     ? m.annot_view_open_page_number({ page: pageLabel })
     : m.annot_view_open_page_label({ label: pageLabel });
+}
+
+export function pageChipPresentation(
+  page: string | null,
+  backlink: string | undefined,
+) {
+  if (backlink)
+    return { kind: "link", href: backlink, name: openPageName(page) } as const;
+  if (page) return { kind: "image", name: pageName(page) } as const;
+  return { kind: "unlabelled" } as const;
 }
 
 export function excerptImageAlt(

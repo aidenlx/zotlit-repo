@@ -34,12 +34,11 @@ import type {
 import type { ChooserScope } from "#obsidian/workbench-ui/suggester.ts";
 import { EditorView } from "@codemirror/view";
 import { useAtomValue } from "@effect/atom-react";
-import { Cause, Effect, Schema, Semaphore, Stream } from "effect";
+import { Cause, Effect, Schema, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type {
-  App,
   TFile,
   HoverParent,
   HoverPopover,
@@ -59,10 +58,8 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
 import { bibliographyRevisionAtom } from "@zotlit/citations/obsidian/pandoc/atoms.ts";
-import type { UpdateResult } from "@zotlit/notes/desktop/note-feature/operations.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { updateNoteToast } from "@zotlit/notes/desktop/note-feature/update-single.ts";
-import { plainNoteError } from "@zotlit/notes/obsidian/note-feature/errors.ts";
 import {
   defaultProfilePathAtom,
   profilesAtom,
@@ -76,7 +73,6 @@ import {
   templateRevisionAtom,
 } from "@zotlit/notes/obsidian/template/atoms.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
-import type { PartialUnpackOutcome } from "@zotlit/notes/obsidian/template/service.ts";
 import type { ArrivingProblem } from "@zotlit/notes/obsidian/template/workbench-recovery.ts";
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
@@ -86,7 +82,6 @@ import { communityUrl, docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
 import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
 import { Notifier, withOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
-import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import {
@@ -116,16 +111,28 @@ import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import type { ItemSearchDeps } from "@zotlit/plugin-services/obsidian/item-lookup/search-modal.ts";
-import { itemKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/parse.ts";
 import type { TemplateLanguage } from "@zotlit/templates/facade";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
+import { arrivalResolved } from "./arrival.ts";
+import { builtInSource, installedStyles, materializeDefault } from "./atoms.ts";
 import {
-  builtInSource,
-  installedStyles,
-  materializeDefault,
-  profileOfFile,
-} from "./atoms.ts";
+  bindDefaultController,
+  customizeDefault as runDefaultCustomization,
+  defaultCustomizationPresentation,
+  defaultDraftEditPolicy,
+} from "./default-customization.ts";
+import {
+  refreshCitationStyles,
+  restoreDefaultDocument,
+  unpackBundledPartials as unpackDocumentPartials,
+} from "./document-actions.ts";
+import type { OriginatingNoteUpdateOutcome } from "./feedback.ts";
+import {
+  OriginatingNoteUpdateError,
+  originatingNoteUpdateNotice,
+  unpackedPartialNotices,
+} from "./feedback.ts";
 import type { FieldsPanelModel } from "./fields-panel.tsx";
 import {
   FieldsMoreOptions,
@@ -135,23 +142,32 @@ import {
 } from "./fields-panel.tsx";
 import { ViewItemRow } from "./item-row.tsx";
 import { openWorkbenchLayout, setLeafState } from "./layout.ts";
+import { WorkbenchLifecycle } from "./lifecycle.ts";
 import type { TemplateWorkbenchModel } from "./model.ts";
 import {
   holdTemplateWorkbenchModel,
   makePartialPreviews,
   makeTemplateWorkbenchModel,
-  readEphemeralWorkbench,
   readSavedWorkbench,
   savedWorkbench,
   setPresentation,
 } from "./model.ts";
 import { openTemplateWorkbench } from "./open.ts";
+import { originatingNoteActions } from "./origin-actions.ts";
+import { updateOriginatingNote } from "./origin-update.ts";
 import { createSharedPartialEffect } from "./partial-command.ts";
 import {
   PreviewPanel,
   WorkbenchMarkdown,
   previewTarget,
 } from "./preview-panel.tsx";
+import { restoredPresentation } from "./restore-presentation.ts";
+import {
+  restoreWorkbenchItemBeforeBase,
+  restoredWorkbenchView,
+  restoredStateChanged,
+} from "./restore-state.ts";
+import { WorkbenchSourceExchange } from "./source-exchange.ts";
 
 import {
   externalEdit,
@@ -166,7 +182,10 @@ import {
   renderIdentity,
 } from "#core/render/index.ts";
 import { makeExportTemplateDataCommand } from "#desktop/data-explorer/atoms.ts";
-import { exportTarget } from "#desktop/data-explorer/export-file.ts";
+import {
+  exportTarget,
+  exportTargetLabel,
+} from "#desktop/data-explorer/export-file.ts";
 import { templateWorkbenchAction } from "#desktop/editor/actions.ts";
 import {
   previewResult,
@@ -184,8 +203,10 @@ import {
 } from "#obsidian/editor/item-choice.ts";
 import { ViewMatchPane } from "#obsidian/editor/match-pane.tsx";
 import {
+  isDefaultProfileDocument,
   templateDocumentKind,
   templatePartialName,
+  templateWorkbenchTitle,
 } from "#obsidian/view/document-kind.ts";
 import { fieldsActionHost } from "#obsidian/view/fields-popover.tsx";
 import { createMatchData } from "#obsidian/view/match-data.ts";
@@ -194,6 +215,7 @@ import {
   writePartialChoice,
 } from "#obsidian/view/partial-choice-memory.ts";
 import {
+  applyDocumentKindDefaults,
   chooseAnnotation,
   chooseCitation,
   chooseItem,
@@ -230,7 +252,6 @@ import {
   usePartialBoxes,
   TabBar,
   TabPanel,
-  TABS,
   tabsFor,
   WorkbenchEditorProvider,
   WorkbenchHostProvider,
@@ -250,75 +271,13 @@ import {
 
 export const TEMPLATE_WORKBENCH_VIEW_TYPE = "zotlit-template-workbench";
 
+export { OriginatingNoteUpdateError } from "./feedback.ts";
+export type { OriginatingNoteUpdateOutcome } from "./feedback.ts";
+
 class StaleSourceRead extends Schema.TaggedError<
   StaleSourceRead,
   { readonly brand: unique symbol }
 >()("StaleSourceRead", {}) {}
-export type OriginatingNoteUpdateOutcome =
-  | { outcome: "no-target" }
-  | { outcome: "unavailable" | "save-failed" | "not-ready"; name: string }
-  | { outcome: "updated" | "refused"; name: string; result: UpdateResult };
-
-export class OriginatingNoteUpdateError extends Schema.TaggedError<
-  OriginatingNoteUpdateError,
-  { readonly brand: unique symbol }
->()("OriginatingNoteUpdateError", {
-  note: Schema.String,
-  cause: Schema.Defect(),
-}) {}
-
-export function unpackedPartialNotices(
-  result: Pick<
-    PartialUnpackOutcome,
-    "written" | "kept" | "otherCase" | "refused"
-  >,
-): string[] {
-  const { written, kept, otherCase, refused } = result;
-  return [
-    ...(written.length > 0
-      ? [m.notice_partials_unpacked({ names: written.join(", ") })]
-      : []),
-    ...(kept.length > 0
-      ? [m.notice_partials_kept({ names: kept.join(", ") })]
-      : []),
-    ...(otherCase.length > 0
-      ? [m.notice_partials_other_case({ names: otherCase.join(", ") })]
-      : []),
-    ...(refused.length > 0
-      ? [m.notice_partials_refused({ names: refused.join(", ") })]
-      : []),
-  ];
-}
-
-export function originatingNoteUpdateNotice(
-  app: App,
-  result: OriginatingNoteUpdateOutcome,
-): NoticeMessage | null {
-  const feedback = updateNoteToast("full", { app });
-  switch (result.outcome) {
-    case "no-target":
-      return null;
-    case "unavailable":
-      return m.template_workbench_update_unavailable({ name: result.name });
-    case "save-failed":
-      return m.template_workbench_update_save_failed();
-    case "not-ready":
-      return m.template_workbench_update_not_ready();
-    case "refused":
-    case "updated": {
-      if (result.result.bodyUpdated && !result.result.diagnostic)
-        return m.template_workbench_updated_note({ name: result.name });
-      const message = feedback.success(result.result);
-      return !result.result.diagnostic && typeof message === "string"
-        ? m.template_workbench_note_update_result({
-            name: result.name,
-            result: message,
-          })
-        : message;
-    }
-  }
-}
-
 export interface TemplateWorkbenchDeps {
   registry: ViewRegistryHandle;
   render?: WorkbenchHost["render"];
@@ -391,7 +350,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   );
   #unsubscribe: (() => void) | null = null;
   #closed = false;
-  readonly #closing = Promise.withResolvers<void>();
+  readonly #lifecycle = new WorkbenchLifecycle();
   #loads = 0;
   #partialChoiceFile: string | null = null;
   get #defaultDraft(): boolean {
@@ -401,26 +360,15 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     this.registry.set(this.model.defaultDraft, value);
   }
   #bindingDraft = false;
-  #receivingSource = false;
-  #sourceRevision = 0;
+  readonly #sourceExchange = new WorkbenchSourceExchange<TFile>();
   readonly #reads: LatestSlot<ViewServices>;
-  #initialRead: object | null = null;
-  #pendingSource: string | null = null;
-  #clearing = false;
-  readonly #origins: LatestSlot<ViewServices>;
-  readonly #saveLock = Semaphore.makeUnsafe(1);
-  readonly #noteUpdates: InFlightSlot<
-    OriginatingNoteUpdateOutcome,
-    OriginatingNoteUpdateError
-  >;
+  readonly #originActions: ReturnType<typeof originatingNoteActions>;
   readonly #customizing: InFlightSlot<void, never>;
   readonly #styles: InFlightSlot<void, never>;
 
   #saveFile(clear?: boolean): Effect.Effect<void, Cause.UnknownError> {
     const write = () => super.save(clear);
-    return this.#saveLock.withPermit(
-      Effect.uninterruptible(Effect.tryPromise(() => write())),
-    );
+    return this.#lifecycle.save(write);
   }
   override save(clear?: boolean): Promise<void> {
     return answerOf(this.#runner.run(this.#saveFile(clear)), undefined);
@@ -436,41 +384,19 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     this.#runner.run(flow);
   }
   setOriginatingNote(file: TFile | null) {
-    return this.#origins.join(
-      Effect.gen({ self: this }, function* () {
-        const indexedKey =
-          file &&
-          itemKeyFromFrontmatter(
-            yield* MetadataCache.use((metadata) => metadata.fileCache(file)),
-          );
-        const resolved = file ? yield* profileOfFile(file) : null;
-        this.registry.set(
-          this.model.origin,
-          file && indexedKey && resolved?.ok
-            ? {
-                file,
-                indexedKey,
-                template: this.file,
-                profile: resolved.profile.selector,
-              }
-            : null,
-        );
-        return file && (!indexedKey || !resolved?.ok) ? file.basename : null;
-      }),
-      null,
-    );
+    return this.#originActions.bind(file);
   }
   updateOriginatingNote(): Effect.Effect<
     OriginatingNoteUpdateOutcome,
     OriginatingNoteUpdateError
   > {
-    return this.#noteUpdates.join;
+    return this.#originActions.updates.join;
   }
   #act(operation: string, action: Effect.Effect<void, unknown, ViewServices>) {
     this.#start(Effect.ignore(templateWorkbenchAction(operation, action)));
   }
   startNoteUpdate(): void {
-    this.#noteUpdates.start();
+    this.#originActions.updates.start();
   }
   startCustomize(): void {
     this.#customizing.start();
@@ -510,88 +436,19 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     OriginatingNoteUpdateError,
     ViewServices
   > {
-    return Effect.gen({ self: this }, function* () {
-      const origin = this.registry.get(this.model.origin);
-      if (!origin) return { outcome: "no-target" } as const;
-      const name = origin.file.basename;
-      const vault = yield* Vault;
-      const available = Effect.gen({ self: this }, function* () {
-        return (
-          this.registry.get(this.model.origin) === origin &&
-          this.file === origin.template &&
-          (yield* vault.getFileByPath(origin.file.path)) === origin.file
-        );
-      });
-      if (!(yield* available)) return { outcome: "unavailable", name } as const;
-      const saved = Effect.gen({ self: this }, function* () {
-        const file = this.file;
-        return (
-          file !== null && (yield* vault.read(file)) === this.getViewData()
-        );
-      }).pipe(
-        Effect.catch((error) =>
-          Effect.logError("Failed to read the saved template").pipe(
-            Effect.annotateLogs({ error }),
-            Effect.as(false),
-          ),
-        ),
-      );
-      const written = yield* this.#saveFile().pipe(
-        Effect.as(true),
-        Effect.catch((error) =>
-          Effect.logError("Failed to save template before note update").pipe(
-            Effect.annotateLogs({ error }),
-            Effect.as(false),
-          ),
-        ),
-      );
-      if (!written || !(yield* saved))
-        return { outcome: "save-failed", name } as const;
-      const revision = this.#sourceRevision;
-      const settled = yield* (yield* Template).waitUntilSettled(10_000);
-      if (settled !== "settled") return { outcome: "not-ready", name } as const;
-      if (!(yield* saved)) return { outcome: "save-failed", name } as const;
-      const refusal = Effect.gen({ self: this }, function* () {
-        if (!(yield* available))
-          return { outcome: "unavailable", name } as const;
-        return this.#sourceRevision !== revision
-          ? ({ outcome: "not-ready", name } as const)
-          : null;
-      });
-      const before = yield* refusal;
-      if (before) return before;
-      return yield* (yield* NoteFeature)
-        .updateNote(origin.file, {
-          indexedKey: origin.indexedKey,
-          scope: "full",
-          profile: origin.profile,
-          beforeWrite: () => {
-            if (this.#runner.runSync(refusal))
-              throw new Error("The originating note moved on");
-          },
-        })
-        .pipe(
-          Effect.map((result): OriginatingNoteUpdateOutcome =>
-            result.diagnostic?.code === "literature-note-key-changed"
-              ? { outcome: "unavailable", name }
-              : {
-                  outcome: result.diagnostic ? "refused" : "updated",
-                  name,
-                  result,
-                },
-          ),
-          Effect.catch((error) =>
-            Effect.filterOrFail(
-              refusal,
-              (refused) => refused !== null,
-              () =>
-                new OriginatingNoteUpdateError({
-                  note: name,
-                  cause: plainNoteError(error),
-                }),
-            ),
-          ),
-        );
+    return updateOriginatingNote<ViewServices>({
+      origin: () => this.registry.get(this.model.origin),
+      template: () => this.file,
+      source: () => this.getViewData(),
+      revision: () => this.#sourceExchange.revision,
+      save: this.#saveFile(),
+      getFileByPath: (path) => Vault.use((vault) => vault.getFileByPath(path)),
+      read: (file) => Vault.use((vault) => vault.read(file)),
+      waitUntilSettled: (timeout) =>
+        Template.use((templates) => templates.waitUntilSettled(timeout)),
+      updateNote: (file, options) =>
+        NoteFeature.use((notes) => notes.updateNote(file, options)),
+      runSync: (effect) => this.#runner.runSync(effect),
     }).pipe(withLogCategory("template-workbench"));
   }
 
@@ -604,13 +461,14 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     this.model = makeTemplateWorkbenchModel();
     this.#release = holdTemplateWorkbenchModel(deps.registry, this.model);
     this.#runner = makeViewRunner(deps.registry);
-    this.#origins = latestSlot(this.#runner.run);
     this.#reads = latestSlot(this.#runner.run);
-    this.#noteUpdates = inFlightSlot(
-      this.#runner.run,
-      Effect.suspend(() => this.#noteUpdate()),
-      () => this.registry.set(this.model.updating, this.#noteUpdates.running()),
-    );
+    this.#originActions = originatingNoteActions({
+      run: this.#runner.run,
+      registry: deps.registry,
+      model: this.model,
+      template: () => this.file,
+      update: Effect.suspend(() => this.#noteUpdate()),
+    });
     this.#customizing = inFlightSlot(
       this.#runner.run,
       Effect.suspend(() => this.#customize()),
@@ -704,25 +562,19 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
         (event) => {
           if (event._tag !== "quick-preview") return;
           const { file, source } = event;
-          if (
-            this.#closed ||
-            this.#defaultDraft ||
-            this.#bindingDraft ||
-            file !== this.file
-          )
-            return;
-          if (this.#initialRead !== null) {
-            this.#pendingSource = source;
-            return;
-          }
-          if (source === this.#controller.source) return;
-          this.#receivingSource = true;
-          try {
-            this.#controller.applyExternalSource(source);
-            this.dirty = true;
-          } finally {
-            this.#receivingSource = false;
-          }
+          const arrival = this.#sourceExchange.receive({
+            enabled:
+              !this.#closed && !this.#defaultDraft && !this.#bindingDraft,
+            file,
+            currentFile: this.file,
+            source,
+            currentSource: this.#controller.source,
+          });
+          if (arrival === "apply")
+            this.#sourceExchange.receiveSource(() => {
+              this.#controller.applyExternalSource(source);
+              this.dirty = true;
+            });
         },
       ),
     );
@@ -1082,17 +934,11 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     return TEMPLATE_WORKBENCH_VIEW_TYPE;
   }
   override getDisplayText(): string {
-    if (this.documentKind === "citation")
-      return m.template_workbench_title_citation();
-    const name = templatePartialName(
-      this.file?.path ?? "",
-      this.#templateFolder,
+    return templateWorkbenchTitle(
+      this.documentKind,
+      this.profileLabel,
+      templatePartialName(this.file?.path ?? "", this.#templateFolder),
     );
-    if (name !== null) return m.template_workbench_title_partial({ name });
-    const label = this.profileLabel;
-    return label === null
-      ? m.template_workbench_name()
-      : m.template_workbench_title_profile({ label });
   }
   get profileLabel(): string | null {
     return (
@@ -1112,24 +958,23 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
       return;
     }
     const file = this.file;
-    if (clear && file && !this.#clearing) {
-      source =
-        this.#pendingSource ??
+    if (clear && file && !this.#sourceExchange.clearing) {
+      source = this.#sourceExchange.resetSource(
+        input,
         this.#runner
           .runSync(
             Workspace.use((workspace) => workspace.loadedTextView(file, this)),
           )
-          ?.getViewData() ??
-        source;
-      this.#pendingSource = null;
+          ?.getViewData() ?? null,
+      );
     }
     if (clear) {
       this.#host[Symbol.dispose]();
       this.#unsubscribe?.();
       this.#loads++;
-      this.#sourceRevision++;
+      this.#sourceExchange.changed();
       this.#controller = new WorkbenchDocumentController(source, {
-        readOnly: this.#defaultDraft,
+        readOnly: defaultDraftEditPolicy(this.#defaultDraft).readOnly,
         kind: templateDocumentKind(this.file, this.#templateFolder),
         context: () => this.partialContext,
       });
@@ -1155,7 +1000,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
       this.#mount();
     } else this.#controller.applyExternalSource(source);
     this.data = this.#controller.source;
-    if (clear && this.file && !this.#clearing) {
+    if (clear && this.file && !this.#sourceExchange.clearing) {
       if (this.data !== this.lastSavedData) this.dirty = true;
       this.#runner.runSync(
         Workspace.use((workspace) =>
@@ -1174,15 +1019,16 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     const loadBase = (receiver: this, reset: boolean) =>
       super.loadFileInternal.call(receiver, file, reset);
     return Effect.suspend(() => {
-      const initial = {};
+      const initial = this.#sourceExchange.beginRead(clear);
       let reset = clear;
-      if (clear) this.#initialRead = initial;
       let stopped = false;
       const read = (): Effect.Effect<void, Cause.UnknownError> =>
         Effect.suspend(() => {
           if (file !== this.file) return Effect.void;
-          const revision = this.#sourceRevision;
-          const baseline = this.lastSavedData;
+          const attempt = this.#sourceExchange.attempt(
+            file,
+            this.lastSavedData,
+          );
           const receiver = new Proxy(this, {
             get(target, property) {
               const value = Reflect.get(target, property, target);
@@ -1191,10 +1037,11 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
             set: (target, property, value) => {
               if (
                 property === "lastSavedData" &&
-                (stopped ||
-                  file !== this.file ||
-                  revision !== this.#sourceRevision ||
-                  baseline !== this.lastSavedData)
+                this.#sourceExchange.isStale(attempt, {
+                  stopped,
+                  file: this.file,
+                  baseline: this.lastSavedData,
+                })
               )
                 throw new StaleSourceRead();
               return Reflect.set(target, property, value, target);
@@ -1215,11 +1062,12 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
                   Effect.annotateLogs({
                     path: file.path,
                     fileChanged: file !== this.file,
-                    sourceChanged: revision !== this.#sourceRevision,
-                    baselineChanged: baseline !== this.lastSavedData,
+                    sourceChanged:
+                      attempt.revision !== this.#sourceExchange.revision,
+                    baselineChanged: attempt.baseline !== this.lastSavedData,
                   }),
                 );
-                if (revision !== this.#sourceRevision) reset = false;
+                reset = this.#sourceExchange.retryReset(attempt, reset);
                 yield* read();
               }),
             ),
@@ -1233,10 +1081,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
         ),
         Effect.ensuring(
           Effect.sync(() => {
-            if (this.#initialRead === initial) {
-              this.#initialRead = null;
-              this.#pendingSource = null;
-            }
+            this.#sourceExchange.finishRead(initial);
           }),
         ),
         withLogCategory("template-workbench"),
@@ -1246,12 +1091,9 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   override clear(): void {
     if (this.#defaultDraft || this.#bindingDraft) return;
     this.#reads.interrupt();
-    this.#clearing = true;
-    try {
+    this.#sourceExchange.clear(() => {
       this.setViewData("", true);
-    } finally {
-      this.#clearing = false;
-    }
+    });
   }
 
   override getState(): Record<string, unknown> {
@@ -1291,49 +1133,11 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     };
   }
   override setEphemeralState(input: unknown): void {
-    const state = readEphemeralWorkbench(input);
-    if (!state || state.context !== this.#presentationContext()) return;
-    const selection = state.selection as WorkbenchInsertTarget | null;
-    let restoredSelection: WorkbenchInsertTarget | null = null;
-    if (selection && this.controller.hasSlice(selection.slice)) {
-      const slice = this.controller.sliceRange(selection.slice);
-      const clamp = (position: number) =>
-        Math.max(slice.from, Math.min(slice.to, position));
-      const anchor = clamp(selection.range.anchor ?? selection.range.from);
-      const head = clamp(selection.range.head ?? selection.range.to);
-      restoredSelection = {
-        slice: selection.slice,
-        range: {
-          from: Math.min(anchor, head),
-          to: Math.max(anchor, head),
-          ...(anchor > head ? { anchor, head } : {}),
-        },
-      };
-    }
-    const selected =
-      state.selected !== null &&
-      state.selected < (this.controller.managedEntries?.length ?? 0)
-        ? state.selected
-        : null;
-    this.setPresentation({
-      selection: restoredSelection,
-      selected,
-      reveal: restoredSelection
-        ? {
-            ...restoredSelection.range,
-            slice: restoredSelection.slice,
-            focus: state.focus,
-            scrollIntoView: false,
-          }
-        : null,
-      fieldFocus:
-        state.field === null
-          ? null
-          : { field: state.field, focus: state.focus, scrollIntoView: false },
-      scroll: state.scroll,
-      restoreVersion: this.#view.presentation.restoreVersion + 1,
-      restoring: true,
+    const next = restoredPresentation(input, this.controller, {
+      context: this.#presentationContext(),
+      version: this.#view.presentation.restoreVersion,
     });
+    if (next) this.setPresentation(next);
   }
   restoreScroll(): void {
     const { scroll, restoring } = this.#view.presentation;
@@ -1358,14 +1162,15 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     state: unknown,
     result: ViewStateResult,
   ): Promise<void> {
-    const previous = JSON.stringify(this.getState());
+    const previous = this.getState();
     try {
       await answerOf(
         this.#runner.run(this.#restoreState(state, result)),
         undefined,
       );
     } finally {
-      if (previous !== JSON.stringify(this.getState())) result.history = true;
+      if (restoredStateChanged(previous, this.getState()))
+        result.history = true;
     }
   }
   #restoreState(state: unknown, result: ViewStateResult) {
@@ -1374,17 +1179,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     return Effect.gen({ self: this }, function* () {
       const value = readSavedWorkbench(state);
       if (value) {
-        const { itemIndexedKey, annotationId } = value;
-        if (itemIndexedKey !== undefined)
-          this.#update(
-            chooseItem(
-              itemIndexedKey === null
-                ? null
-                : this.#view.item?.id === itemIndexedKey
-                  ? this.#view.item
-                  : { id: itemIndexedKey, title: null },
-            ),
-          );
+        const { annotationId } = value;
         if (annotationId !== undefined)
           this.registry.update(
             this.workbench.choices,
@@ -1398,7 +1193,14 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
         state.defaultDraft === true;
       if (builtin) {
         this.allowNoFile = true;
-        yield* restoreBase({ ...state, file: null });
+        yield* restoreWorkbenchItemBeforeBase(
+          {
+            current: this.#view.item,
+            indexedKey: value?.itemIndexedKey,
+            apply: (item) => this.#update(chooseItem(item)),
+          },
+          restoreBase({ ...state, file: null }),
+        );
         this.#defaultDraft = true;
         this.setViewData(yield* builtInSource, true);
       } else {
@@ -1412,7 +1214,14 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
           this.#defaultDraft = false;
           this.allowNoFile = false;
         }
-        yield* restoreBase(state);
+        yield* restoreWorkbenchItemBeforeBase(
+          {
+            current: this.#view.item,
+            indexedKey: value?.itemIndexedKey,
+            apply: (item) => this.#update(chooseItem(item)),
+          },
+          restoreBase(state),
+        );
       }
       if (!value) return;
       const { fields } = value.panels;
@@ -1447,52 +1256,41 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
           change.setRoot(value.partialContext);
         }
       } else {
-        if (value.tab !== null)
-          change.setTab(
-            value.tab === "match" && this.isDefaultProfile ? "note" : value.tab,
-          );
-        if (value.root !== null && value.root !== "citation")
-          change.setRoot(value.root);
-        else if (value.tab !== null)
-          change.setRoot(
-            this.#view.tab === "annotation"
-              ? "annotation"
-              : this.#view.tab === "name"
-                ? "filename"
-                : "note",
-          );
-        if (value.advanced !== null) change.setAdvanced(value.advanced);
+        this.registry.update(this.model.view, (current) =>
+          restoredWorkbenchView(current, value, {
+            kind: this.documentKind,
+            defaultProfile: this.isDefaultProfile,
+          }),
+        );
       }
     });
   }
 
   #applyKindDefaults(): boolean {
-    const { change } = this;
     const kind = this.documentKind;
     if (kind === "profile") {
-      if (!TABS.includes(this.#view.tab)) {
-        change.setTab("note");
-        change.setRoot("note");
-      }
+      this.registry.update(this.model.view, (state) =>
+        applyDocumentKindDefaults(state, kind),
+      );
       return false;
     }
-    change.setTab(kind);
-    change.setAdvanced(false);
-    if (kind === "citation") {
-      change.setRoot("citation");
-      return true;
-    }
+    let context: TemplateRoot = "citation";
     const path = this.file?.path ?? null;
-    if (path !== this.#partialChoiceFile) {
+    if (kind === "partial" && path !== this.#partialChoiceFile) {
       this.#partialChoiceFile = path;
       const held = readPartialChoice(this.app, path);
       this.registry.update(
         this.workbench.choices,
         choosePartialProfile(held.profile),
       );
-      change.setRoot(held.context);
-    } else if (!isPartialContext(this.#view.root))
-      change.setRoot(DEFAULT_PARTIAL_CONTEXT);
+      context = held.context;
+    } else if (kind === "partial")
+      context = isPartialContext(this.#view.root)
+        ? this.#view.root
+        : DEFAULT_PARTIAL_CONTEXT;
+    this.registry.update(this.model.view, (state) =>
+      applyDocumentKindDefaults(state, kind, context),
+    );
     return true;
   }
 
@@ -1591,28 +1389,28 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   }
   protected override async onClose(): Promise<void> {
     this.#closed = true;
-    try {
-      await super.onClose();
-    } finally {
-      this.#root?.unmount();
-      this.#root = null;
-      this.#sizeObserver?.disconnect();
-      this.#sizeObserver = null;
-      this.#cleanup.dispose();
-      const stopped = this.#runner[Symbol.asyncDispose]();
-      this.#editor[Symbol.dispose]();
-      this.#host[Symbol.dispose]();
-      this.#unsubscribe?.();
-      this.#unsubscribe = null;
-      this.#release?.();
-      this.#release = null;
-      this.#closing.resolve();
-      await stopped;
-    }
+    await this.#lifecycle.close(
+      () => super.onClose(),
+      () => {
+        this.#root?.unmount();
+        this.#root = null;
+        this.#sizeObserver?.disconnect();
+        this.#sizeObserver = null;
+        this.#cleanup.dispose();
+        const stopped = this.#runner[Symbol.asyncDispose]();
+        this.#editor[Symbol.dispose]();
+        this.#host[Symbol.dispose]();
+        this.#unsubscribe?.();
+        this.#unsubscribe = null;
+        this.#release?.();
+        this.#release = null;
+        return stopped;
+      },
+    );
   }
 
   get closing(): Promise<void> {
-    return this.#closing.promise;
+    return this.#lifecycle.closing;
   }
 
   templateDataTarget(): TemplateDataExportTarget | null {
@@ -1636,10 +1434,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   }
 
   templateDataExportLabel(): string {
-    return this.#view.root === "annotation" &&
-      this.templateDataTarget()?.root === "note"
-      ? m.template_data_explorer_export_selected_paper()
-      : m.template_data_explorer_menu_export_json();
+    return exportTargetLabel(this.#view.root, this.templateDataTarget());
   }
 
   togglePreview(): void {
@@ -2065,13 +1860,11 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     });
   }
   get isDefaultProfile(): boolean {
-    return (
-      this.#defaultDraft ||
-      Boolean(
-        this.file &&
-        this.file.path === this.registry.get(defaultProfilePathAtom),
-      )
-    );
+    return isDefaultProfileDocument({
+      draft: this.#defaultDraft,
+      filePath: this.file?.path ?? null,
+      defaultPath: this.registry.get(defaultProfilePathAtom),
+    });
   }
   get isDefaultDraft(): boolean {
     return this.#defaultDraft;
@@ -2107,17 +1900,19 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   #unpackBundledPartials() {
     return templateWorkbenchAction(
       "unpack-partials",
-      Effect.gen({ self: this }, function* () {
-        const bundled = this.#controller.document?.manifest.partials ?? [];
-        if (this.#controller.readOnly || !bundled.length) return;
-        const template = yield* Template;
-        const result = yield* template.unpackPartials(
-          yield* template.planPartialUnpack(bundled),
-        );
-        this.#controller.dropBundledPartials(result.dropped);
-        const notifier = yield* Notifier;
-        for (const message of unpackedPartialNotices(result))
-          yield* notifier.show(message);
+      unpackDocumentPartials({
+        readOnly: this.#controller.readOnly,
+        bundled: this.#controller.document?.manifest.partials ?? [],
+        plan: (bundled) =>
+          Template.use((template) => template.planPartialUnpack(bundled)),
+        unpack: (plan) =>
+          Template.use((template) => template.unpackPartials(plan)),
+        dropped: (result) => result.dropped,
+        drop: (names) => {
+          this.#controller.dropBundledPartials(names);
+        },
+        notices: unpackedPartialNotices,
+        notify: (message) => Notifier.use((notifier) => notifier.show(message)),
       }),
     );
   }
@@ -2127,29 +1922,31 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   #restoreDefault() {
     return templateWorkbenchAction(
       "restore-default",
-      Effect.gen({ self: this }, function* () {
-        const path = this.registry.get(defaultProfilePathAtom);
-        const confirmed = yield* awaitConfirm(
+      restoreDefaultDocument({
+        confirm: awaitConfirm(
           {
             title: m.settings_profile_document_restore_title(),
-            content: m.settings_profile_document_restore_desc({ path }),
+            content: m.settings_profile_document_restore_desc({
+              path: this.registry.get(defaultProfilePathAtom),
+            }),
             action: m.settings_profile_document_restore_action(),
             destructive: true,
           },
           this.app,
-        );
-        if (!confirmed) return;
-        yield* this.#saveFile();
-        this.allowNoFile = true;
-        this.#defaultDraft = true;
-        yield* setLeafState(this.leaf, {
+        ),
+        save: this.#saveFile(),
+        beginDraft: () => {
+          this.allowNoFile = true;
+          this.#defaultDraft = true;
+        },
+        openDraft: setLeafState(this.leaf, {
           type: TEMPLATE_WORKBENCH_VIEW_TYPE,
           state: { file: null, defaultDraft: true },
           active: true,
-        });
-        const profile = yield* Profile;
-        yield* profile.restoreDefault;
-        this.setViewData(yield* profile.getSource("default"), true);
+        }),
+        restore: Profile.use((profile) => profile.restoreDefault),
+        source: Profile.use((profile) => profile.getSource("default")),
+        applySource: (source) => this.setViewData(source, true),
       }),
     );
   }
@@ -2159,38 +1956,51 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   }
   #customize(): Effect.Effect<void, never, ViewServices> {
     const path = this.registry.get(defaultProfilePathAtom);
-    if (!this.#defaultDraft) return Effect.void;
-    const controller = this.#controller;
-    this.registry.set(this.model.customization, "pending");
-    return Effect.gen({ self: this }, function* () {
-      yield* Effect.logDebug("Opening Default Profile for customization");
-      const { file } = yield* materializeDefault;
-      if (!this.#defaultDraft || this.#controller !== controller) return;
-      this.#bindingDraft = true;
-      yield* Effect.ensuring(
-        Effect.gen({ self: this }, function* () {
-          yield* setLeafState(this.leaf, {
-            type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-            state: { ...this.getState(), defaultDraft: false, file: file.path },
-            active: true,
-          });
-          const peer = yield* Workspace.use((workspace) =>
-            workspace.loadedTextView(file, this),
-          );
-          const source = peer?.getViewData() ?? this.data;
-          this.#bindingDraft = false;
-          this.#defaultDraft = false;
-          controller.setReadOnly(false);
-          if (source !== controller.source) this.setViewData(source, true);
-          this.allowNoFile = false;
-          this.data = this.#controller.source;
-        }),
-        Effect.sync(() => {
-          this.#bindingDraft = false;
-        }),
-      );
-      this.#mount();
-      yield* openWorkbenchLayout(this);
+    return runDefaultCustomization({
+      current: () => ({
+        draft: this.#defaultDraft,
+        controller: this.#controller,
+      }),
+      status: () => this.registry.get(this.model.customization),
+      setStatus: (status) =>
+        this.registry.set(this.model.customization, status),
+      materialize: Effect.logDebug(
+        "Opening Default Profile for customization",
+      ).pipe(Effect.andThen(materializeDefault)),
+      bind: (file, controller) => {
+        this.#bindingDraft = true;
+        return Effect.ensuring(
+          Effect.gen({ self: this }, function* () {
+            yield* setLeafState(this.leaf, {
+              type: TEMPLATE_WORKBENCH_VIEW_TYPE,
+              state: {
+                ...this.getState(),
+                defaultDraft: false,
+                file: file.path,
+              },
+              active: true,
+            });
+            const peer = yield* Workspace.use((workspace) =>
+              workspace.loadedTextView(file, this),
+            );
+            const source = peer?.getViewData() ?? this.data;
+            this.#bindingDraft = false;
+            this.#defaultDraft = false;
+            bindDefaultController(controller, source, (openedSource) => {
+              this.setViewData(openedSource, true);
+              return this.#controller;
+            });
+            this.allowNoFile = false;
+            this.data = this.#controller.source;
+          }),
+          Effect.sync(() => {
+            this.#bindingDraft = false;
+          }),
+        );
+      },
+      finish: Effect.sync(() => this.#mount()).pipe(
+        Effect.andThen(openWorkbenchLayout(this)),
+      ),
     }).pipe(
       recover(
         (cause) =>
@@ -2215,29 +2025,20 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     );
   }
   #refreshStyles(): Effect.Effect<void, never, ViewServices> {
-    return Effect.gen({ self: this }, function* () {
-      const list = yield* installedStyles;
-      this.registry.set(this.model.styles, { list, unavailable: false });
-    }).pipe(
-      recover(
-        (cause) =>
-          Effect.logWarning(
-            "Failed to read Template Workbench citation styles",
-          ).pipe(
-            Effect.annotateLogs({ error: Cause.squash(cause) }),
-            Effect.andThen(
-              Effect.sync(() =>
-                this.registry.update(this.model.styles, (styles) => ({
-                  ...styles,
-                  unavailable: true,
-                })),
-              ),
-            ),
-          ),
-        Effect.void,
-      ),
-      withLogCategory("template-workbench"),
-    );
+    return refreshCitationStyles({
+      read: installedStyles,
+      available: (list) =>
+        this.registry.set(this.model.styles, { list, unavailable: false }),
+      unavailable: () =>
+        this.registry.update(this.model.styles, (styles) => ({
+          ...styles,
+          unavailable: true,
+        })),
+      report: (cause) =>
+        Effect.logWarning(
+          "Failed to read Template Workbench citation styles",
+        ).pipe(Effect.annotateLogs({ error: Cause.squash(cause) })),
+    }).pipe(withLogCategory("template-workbench"));
   }
   refreshStyles(): Effect.Effect<void> {
     return this.#styles.join;
@@ -2397,17 +2198,20 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
             },
           });
         }
-        this.#sourceRevision++;
+        this.#sourceExchange.changed();
         this.data = this.#controller.source;
-        if (this.file && !this.#receivingSource)
+        if (this.file && !this.#sourceExchange.receiving)
           this.#runner.runSync(
             Workspace.use((workspace) =>
               workspace.trigger("quick-preview", this.file, this.data),
             ),
           );
-        if (transaction.annotation(externalEdit) !== true) {
-          if (!this.#defaultDraft) this.requestSave();
-        }
+        if (
+          defaultDraftEditPolicy(this.#defaultDraft).requestSave(
+            transaction.annotation(externalEdit) === true,
+          )
+        )
+          this.requestSave();
       },
     );
   }
@@ -2504,16 +2308,25 @@ function EditorContent({
       : m.workbench_name_language_liquid();
   const { presentation } = useAtomValue(view.model.view);
   const customization = useAtomValue(view.model.customization);
+  const customizationView = defaultCustomizationPresentation(customization);
   const { selected, reveal, fieldFocus } = presentation;
   const setSelected = (selected: number | null) =>
     view.setPresentation({ selected });
   const setReveal = (reveal: WorkbenchViewState["presentation"]["reveal"]) =>
     view.setPresentation({ reveal });
   const previewStatus = useAtomValue(view.model.read).status;
-  useEffect(
-    () => view.restoreScroll(),
-    [view, presentation.restoreVersion, previewStatus, reveal],
-  );
+  useEffect(() => {
+    if (!presentation.restoring) return;
+    const win = view.contentEl.win;
+    const frame = win.requestAnimationFrame(() => view.restoreScroll());
+    return () => win.cancelAnimationFrame(frame);
+  }, [
+    view,
+    presentation.restoreVersion,
+    presentation.restoring,
+    previewStatus,
+    reveal,
+  ]);
   useEffect(() => {
     if (!insertRequest) return;
     const position = entryPosition(insertRequest.slice);
@@ -2612,61 +2425,26 @@ function EditorContent({
     arrivalSelection.current = arrival;
     selectProblem(match.id);
   }, [arrival, detected, diagnoses, selectProblem]);
-  const arrivalShown = (shown: ArrivingProblem): boolean => {
-    if (
-      attempt <= arrivalAttempt ||
-      busy ||
-      staleReason !== null ||
-      !result ||
-      documentProblems.length > 0
-    )
-      return false;
-    const { report, part } = shown.diagnostic;
-    const annotationCheck =
-      kind === "profile" &&
-      (part === "annotation" || report?.context.root === "annotation");
-    const output = annotationCheck
-      ? result.annotation
-      : kind === "profile"
-        ? result.creationBody
-        : kind === "citation"
-          ? result.citation
-          : result.partial;
-    if (output === null) return false;
-    if (
-      result.diagnostics.some((diagnostic) =>
-        annotationCheck
-          ? diagnostic.part === "annotation"
-          : diagnostic.part !== "annotation",
-      )
-    )
-      return false;
-    const context = view.reportContext(
-      kind === "profile"
-        ? "note"
-        : kind === "citation"
-          ? "citation"
-          : view.partialContext,
-    );
-    return !(
-      (report?.context.document !== undefined &&
-        report.context.document !== context.document) ||
-      (report?.context.selection !== undefined &&
-        report.context.selection !== context.selection) ||
-      (report?.context.root !== undefined &&
-        report.context.root !== context.root &&
-        !(
-          report.context.root === "annotation" && result.annotation !== null
-        )) ||
-      (report?.context.selection === undefined &&
-        report?.identity.snapshotRevision &&
-        report.identity.snapshotRevision !== result.snapshotRevision) ||
-      (report?.identity.annotationId !== undefined &&
-        report.identity.annotationId !== result.annotationId) ||
-      (annotationCheck && result.annotation === null)
-    );
-  };
-  if (arrival !== null && arrivalShown(arrival)) setArrival(null);
+  if (
+    arrival &&
+    arrivalResolved(arrival.diagnostic, {
+      fresh:
+        attempt > arrivalAttempt &&
+        !busy &&
+        staleReason === null &&
+        documentProblems.length === 0,
+      kind,
+      result,
+      context: view.reportContext(
+        kind === "profile"
+          ? "note"
+          : kind === "citation"
+            ? "citation"
+            : view.partialContext,
+      ),
+    })
+  )
+    setArrival(null);
   const state = view.change;
   const repair = repairCommands({
     registry: view.registry,
@@ -2756,16 +2534,18 @@ function EditorContent({
           {m.template_workbench_default_inspect()}
           <button
             className={templateWorkbenchButton}
-            disabled={customization === "pending"}
+            disabled={customizationView.disabled}
             onClick={() => view.startCustomize()}
           >
-            {customization === "pending"
-              ? m.template_workbench_default_creating()
-              : customization === "failed"
-                ? m.settings_citation_engine_retry()
-                : m.template_workbench_customize()}
+            {
+              {
+                customize: m.template_workbench_customize(),
+                creating: m.template_workbench_default_creating(),
+                retry: m.settings_citation_engine_retry(),
+              }[customizationView.action]
+            }
           </button>
-          {customization === "failed" && (
+          {customizationView.alert && (
             <span role="alert">
               {m.notice_profile_document_customize_failed()}
             </span>

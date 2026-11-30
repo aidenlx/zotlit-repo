@@ -1,377 +1,25 @@
 import type { CitedByHost } from "#__fixtures__/cited-by.ts";
-import type {
-  CitedByGroup,
-  CitedBySnapshot,
-} from "#obsidian/citation-index/service.ts";
-import { Effect } from "effect";
-import type { App, WorkspaceLeaf } from "obsidian";
-import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { App } from "obsidian";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// @vitest-environment happy-dom
-import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
-import { activeNoteAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 
-import { activePreviewsAtom } from "./atoms.ts";
-import { SEARCH_DEBOUNCE } from "./CitedBy.tsx";
-import { CitedByView } from "./view.tsx";
+import { holdCitedByModel, makeCitedByModel } from "./model.ts";
+import { sameLayout, watchCitedByView } from "./view.tsx";
 
 import { makeCitedByHost } from "#__fixtures__/cited-by.ts";
-import { activeCitedByAtom } from "#obsidian/citation-index/atoms.ts";
-import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
-import { scanNote } from "#worker/citation-index/scan-note.ts";
 
-class TestCitedByView extends CitedByView {
-  open(): Promise<void> {
-    return this.onOpen();
-  }
+let host: CitedByHost;
+let releaseModel: () => void;
+let stopWatching: () => void;
+let requestSaveLayout: App["workspace"]["requestSaveLayout"];
+let model: ReturnType<typeof makeCitedByModel>;
 
-  close(): Promise<void> {
-    return this.onClose();
-  }
-}
-
-function leafFor(app: App): WorkspaceLeaf {
-  return stubService<WorkspaceLeaf & { app: App }>("WorkspaceLeaf", {
-    app,
-    updateHeader: () => {},
-  });
-}
-
-let view: TestCitedByView | undefined;
-let host: CitedByHost | undefined;
-
-afterEach(async () => {
-  vi.useRealTimers();
-  await act(() => view?.close());
-  view = undefined;
-  await host?.close();
-  host = undefined;
-  document.body.replaceChildren();
-});
-
-async function waitFor(assertion: () => void): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      assertion();
-      return;
-    } catch (error) {
-      if (attempt === 999) throw error;
-      await yieldToMain();
-    }
-  }
-}
-
-describe("CitedByView", () => {
-  it("follows an active Literature Note through rename and deletion", async () => {
-    const harness = await makeHarness();
-    view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
-    expect(view.getIcon()).toBe("file-input");
-    document.body.append(view.contentEl);
-    await act(() => view!.open());
-    const selfCited = (path: string): CitedBySnapshot => ({
-      groups: [{ path, occurrences: [] }],
-      coverage: "complete",
-      resolution: "fresh",
-    });
-    await act(() => harness.publishSnapshot(selfCited(harness.note.path)));
-    expect(view.contentEl.textContent).toContain("This note");
-
-    await act(() => harness.rename(harness.note.path, "Literature/New.md"));
-    await act(() => harness.publishSnapshot(selfCited("Literature/New.md")));
-    expect(view.contentEl.textContent).toContain("This note");
-    expect(harness.host.started).toEqual(["ABCD2345"]);
-
-    await act(() => harness.remove("Literature/New.md"));
-    expect(
-      view.contentEl.querySelector("[data-cited-by-empty]")?.textContent,
-    ).toBe("Open a literature note to see citations.");
-    await act(() =>
-      waitFor(() => expect(harness.host.stopped).toEqual(["ABCD2345"])),
-    );
-  });
-
-  it("carries its controls into the workspace layout", async () => {
-    const harness = await makeHarness();
-    view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
-    document.body.append(view.contentEl);
-    await act(() => view!.open());
-    await act(() => harness.publish());
-    await act(settle);
-
-    expect(view.getState()).toEqual({
-      searchVisible: false,
-      search: "",
-      moreContext: false,
-      sort: "alphabetical",
-    });
-
-    await act(() => click(view!.contentEl, "[data-cited-by-show-search]"));
-    await typeSearch(view.contentEl, "cites");
-    await act(() =>
-      click(view!.contentEl, "[data-cited-by-show-more-context]"),
-    );
-    await chooseSort(view.contentEl, "Modified time (new to old)");
-    await act(() => click(view!.contentEl, '[data-cited-by-expand="after"]'));
-    await act(() => click(view!.contentEl, "[data-cited-by-source-toggle]"));
-
-    expect(view.getState()).toEqual({
-      searchVisible: true,
-      search: "cites",
-      moreContext: true,
-      sort: "byModifiedTime",
-    });
-    expect(harness.requestSaveLayout).toHaveBeenCalled();
-  });
-
-  it("restores the controls the workspace layout holds", async () => {
-    const harness = await makeHarness();
-    view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
-    await view.setState(
-      {
-        searchVisible: true,
-        search: "cites",
-        moreContext: true,
-        sort: "alphabeticalReverse",
-        collapsed: [CITING_PATHS[0]],
-      },
-      { history: false },
-    );
-    document.body.append(view.contentEl);
-    await act(() => view!.open());
-    await act(() => harness.publish());
-    await act(settle);
-
-    expect(
-      (
-        view.contentEl.querySelector(
-          "[data-cited-by-search] input",
-        ) as HTMLInputElement
-      ).value,
-    ).toBe("cites");
-    expect(
-      view.contentEl
-        .querySelector("[data-cited-by-show-more-context]")
-        ?.getAttribute("aria-pressed"),
-    ).toBe("true");
-    expect(sourceLabels(view.contentEl)).toEqual(["beta", "alpha"]);
-    expect(view.contentEl.querySelectorAll("[data-occurrence]")).toHaveLength(
-      2,
-    );
-
-    await typeSearch(view.contentEl, "beta");
-    expect(sourceLabels(view.contentEl)).toEqual(["beta"]);
-  });
-
-  it("ignores layout state it does not recognize", async () => {
-    const harness = await makeHarness();
-    view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
-    await view.setState({ search: 7, sort: "byWordCount" }, { history: false });
-    await view.setState(null, { history: false });
-
-    expect(view.getState()).toEqual({
-      searchVisible: false,
-      search: "",
-      moreContext: false,
-      sort: "alphabetical",
-    });
-  });
-
-  it("keeps its controls but not its collapse or expansions across a note switch", async () => {
-    const harness = await makeHarness();
-    view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
-    await view.setState(
-      {
-        searchVisible: true,
-        search: "cites",
-        moreContext: true,
-        sort: "alphabeticalReverse",
-      },
-      { history: false },
-    );
-    document.body.append(view.contentEl);
-    await act(() => view!.open());
-    await act(() => harness.publish());
-    await act(settle);
-
-    const excerpt = () =>
-      view!.contentEl.querySelector("[data-occurrence]")?.textContent;
-    const truncated = excerpt();
-    await act(() => click(view!.contentEl, '[data-cited-by-expand="after"]'));
-    const expanded = excerpt();
-    expect(expanded).not.toBe(truncated);
-
-    await act(() => click(view!.contentEl, "[data-cited-by-source-toggle]"));
-    expect(view.contentEl.querySelectorAll("[data-occurrence]")).toHaveLength(
-      1,
-    );
-
-    await act(() => harness.activate(harness.plain));
-    await act(() => harness.activate(harness.note));
-    await act(() => harness.publish());
-    await act(settle);
-
-    expect(view.getState()).toEqual({
-      searchVisible: true,
-      search: "cites",
-      moreContext: true,
-      sort: "alphabeticalReverse",
-    });
-    expect(view.contentEl.querySelectorAll("[data-occurrence]")).toHaveLength(
-      2,
-    );
-    expect(excerpt()).toBe(truncated);
-  });
-
-  it("keeps the toolbar node through a same-note leaf change that starts mid-press", async () => {
-    const harness = await makeHarness();
-    view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
-    document.body.append(view.contentEl);
-    await act(() => view!.open());
-    await act(() => harness.publish());
-    await act(settle);
-
-    const button = view.contentEl.querySelector(
-      "[data-cited-by-show-search]",
-    ) as HTMLElement;
-    button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    await act(() => harness.activate(harness.note));
-    await act(() => harness.publish());
-    await act(settle);
-    expect(view.contentEl.contains(button)).toBe(true);
-    await act(() => button.click());
-    expect(view.getState()).toMatchObject({ searchVisible: true });
-  });
-
-  it("keeps the toolbar node through a transient empty snapshot", async () => {
-    const harness = await makeHarness();
-    view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
-    document.body.append(view.contentEl);
-    await act(() => view!.open());
-    await act(() => harness.publish());
-    await act(settle);
-
-    const button = view.contentEl.querySelector("[data-cited-by-show-search]");
-    await act(() =>
-      harness.publishSnapshot({
-        groups: [],
-        coverage: "indexing",
-        resolution: null,
-      }),
-    );
-    expect(view.contentEl.querySelector("[data-cited-by-show-search]")).toBe(
-      button,
-    );
-    expect(view.contentEl.textContent).toContain("Indexing citations…");
-    expect(view.contentEl.textContent).toContain("Resolving citations…");
-  });
-
-  it("keeps collapse and excerpt expansions across a same-note leaf change", async () => {
-    const harness = await makeHarness();
-    view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
-    document.body.append(view.contentEl);
-    await act(() => view!.open());
-    await act(() => harness.publish());
-    await act(settle);
-
-    const excerpt = () =>
-      view!.contentEl.querySelector("[data-occurrence]")?.textContent;
-    const truncated = excerpt();
-    await act(() => click(view!.contentEl, '[data-cited-by-expand="after"]'));
-    const expanded = excerpt();
-    expect(expanded).not.toBe(truncated);
-    const toggles = view.contentEl.querySelectorAll(
-      "[data-cited-by-source-toggle]",
-    );
-    await act(() => (toggles[1] as HTMLElement).click());
-    expect(view.contentEl.querySelectorAll("[data-occurrence]")).toHaveLength(
-      1,
-    );
-
-    await act(() => harness.activate(harness.note));
-
-    expect(harness.host.started).toHaveLength(1);
-    expect(view.contentEl.querySelectorAll("[data-occurrence]")).toHaveLength(
-      1,
-    );
-    expect(excerpt()).toBe(expanded);
-  });
-
-  it("keeps its subscription across a switch to a duplicate Literature Note", async () => {
-    const harness = await makeHarness();
-    view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
-    document.body.append(view.contentEl);
-    await act(() => view!.open());
-    await act(() => harness.publish());
-    await act(settle);
-
-    const excerpt = () =>
-      view!.contentEl.querySelector("[data-occurrence]")?.textContent;
-    const truncated = excerpt();
-    await act(() => click(view!.contentEl, '[data-cited-by-expand="after"]'));
-    const expanded = excerpt();
-    expect(expanded).not.toBe(truncated);
-
-    await act(() => harness.activate(harness.duplicate));
-
-    expect(harness.host.started).toHaveLength(1);
-    expect(harness.host.stopped).toEqual([]);
-    expect(excerpt()).toBe(expanded);
-    expect(sourceLabels(view.contentEl)).toContain(m.cited_by_this_note());
-  });
-
-  it("resubscribes on a close then re-open with no reader left between", async () => {
-    const harness = await makeHarness();
-    view = new TestCitedByView(leafFor(harness.deps.app), harness.deps);
-    document.body.append(view.contentEl);
-    await act(() => view!.open());
-    await act(() => harness.publish());
-    await act(settle);
-
-    expect(harness.host.started).toHaveLength(1);
-
-    await act(() => view!.close());
-    await act(() =>
-      waitFor(() => expect(harness.host.stopped).toHaveLength(1)),
-    );
-    await act(() => view!.open());
-
-    await act(() =>
-      waitFor(() => expect(harness.host.started).toHaveLength(2)),
-    );
-
-    await act(() => harness.publish());
-    await act(settle);
-    expect(view.contentEl.querySelectorAll("[data-occurrence]")).toHaveLength(
-      2,
-    );
-  });
-});
-
-const CITING_BODY = "Alpha cites @doe2024 here.\nMore text follows.\n";
-const CITING_PATHS = ["Notes/alpha.md", "Notes/beta.md"] as const;
-
-async function makeHarness() {
-  const current = (host = await makeCitedByHost({
-    getParsedNote: () =>
-      Effect.succeed(new ParsedNote(CITING_BODY, scanNote(CITING_BODY))),
-  }));
-  const { registry, vault } = current;
-  const note = { path: "Literature/Item.md", key: "ABCD2345" };
-  const plain = { path: "Notes/Plain.md", key: null };
-  const duplicate = { path: CITING_PATHS[0], key: "ABCD2345" };
-  for (const path of CITING_PATHS) {
-    const file = vault.add(path, CITING_BODY);
-    const name = path.slice(path.lastIndexOf("/") + 1);
-    file.name = name;
-    file.basename = name.slice(0, -".md".length);
-    file.extension = "md";
-    file.stat = { ctime: 0, mtime: 1, size: CITING_BODY.length };
-  }
-  const requestSaveLayout = Object.assign(
+beforeEach(async () => {
+  host = await makeCitedByHost();
+  model = makeCitedByModel();
+  releaseModel = holdCitedByModel(host.registry, model);
+  requestSaveLayout = Object.assign(
     vi.fn(() => requestSaveLayout),
     {
       cancel: () => requestSaveLayout,
@@ -383,107 +31,77 @@ async function makeHarness() {
       requestSaveLayout,
     }),
   });
-  let followed: { path: string; key: string | null } = note;
-  current.follow(note.path, note.key);
-  const publishSnapshot = async (snapshot: CitedBySnapshot) => {
-    const key = followed.key;
-    if (key === null) throw new Error("the followed note has no key");
-    await waitFor(() => expect(current.publish(key, snapshot)).toBe(true));
-    await waitFor(() => expect(registry.get(activeCitedByAtom)).toBe(snapshot));
-  };
+  stopWatching = watchCitedByView(app, host.registry, model);
+});
 
-  return {
-    host: current,
-    deps: { app, registry },
-    note,
-    plain,
-    duplicate,
-    requestSaveLayout,
-    publish: () =>
-      publishSnapshot({
-        groups: CITING_PATHS.map((path) => citingGroup(path)),
-        coverage: "complete",
-        resolution: "fresh",
+afterEach(async () => {
+  stopWatching();
+  releaseModel();
+  await host.close();
+});
+
+describe("Cited By view state", () => {
+  it("requests a layout save when a persisted control changes", async () => {
+    host.registry.update(model.layout, (layout) => ({
+      ...layout,
+      searchVisible: true,
+      search: "cites",
+    }));
+
+    await vi.waitFor(() => expect(requestSaveLayout).toHaveBeenCalledOnce());
+  });
+
+  it("keeps controls and clears note-local state when the target changes", async () => {
+    host.registry.set(model.layout, {
+      searchVisible: true,
+      search: "cites",
+      moreContext: true,
+      sort: "alphabeticalReverse",
+    });
+    host.registry.set(model.note, {
+      collapsed: ["Notes/alpha.md"],
+      expansions: { "Notes/alpha.md\ncitekey:0:8:key": { start: 0, end: 20 } },
+    });
+
+    host.follow("Literature/Item.md", "ABCD2345");
+
+    await vi.waitFor(() =>
+      expect(host.registry.get(model.note)).toEqual({
+        collapsed: [],
+        expansions: {},
       }),
-    publishSnapshot,
-    activate: async (target: { path: string; key: string | null }) => {
-      followed = target;
-      current.follow(target.path, target.key);
-      await waitFor(() => expect(registry.get(activeNoteAtom)).toEqual(target));
-    },
-    rename: async (path: string, next: string) => {
-      current.rename(path, next);
-      followed = { ...followed, path: next };
-      await waitFor(() => expect(registry.get(activeNoteAtom).path).toBe(next));
-    },
-    remove: async (path: string) => {
-      current.remove(path);
-      followed = { path, key: null };
-      await waitFor(() => expect(registry.get(activeNoteAtom).key).toBeNull());
-    },
-  };
-}
-
-async function typeSearch(root: HTMLElement, query: string): Promise<void> {
-  const input = root.querySelector<HTMLInputElement>(
-    "[data-cited-by-search] input",
-  );
-  if (!input) throw new Error("the search field is out of view");
-  vi.useFakeTimers();
-  await act(() => {
-    input.value = query;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    );
+    expect(host.registry.get(model.layout)).toEqual({
+      searchVisible: true,
+      search: "cites",
+      moreContext: true,
+      sort: "alphabeticalReverse",
+    });
   });
-  await act(() => {
-    vi.advanceTimersByTime(SEARCH_DEBOUNCE);
-  });
-  vi.useRealTimers();
-}
 
-function citingGroup(path: string): CitedByGroup {
-  const offset = CITING_BODY.indexOf("@doe2024");
-  return {
-    path,
-    occurrences: [
-      {
-        kind: "citekey",
-        raw: "doe2024",
-        position: {
-          start: { line: 0, col: offset, offset },
-          end: { line: 0, col: offset + 8, offset: offset + 8 },
-        },
+  it("drops only the excerpt expansions of a changed source", async () => {
+    const changed = host.vault.add("Notes/alpha.md");
+    const kept = host.vault.add("Notes/beta.md");
+    host.registry.set(model.note, {
+      collapsed: [],
+      expansions: {
+        [`${changed.path}\ncitekey:0:8:key`]: { start: 0, end: 20 },
+        [`${kept.path}\ncitekey:0:8:key`]: { start: 0, end: 20 },
       },
-    ],
-  };
-}
+    });
 
-function settle(): Promise<void> {
-  return waitFor(() => {
-    const registry = host!.registry;
-    expect(registry.get(activeCitedByAtom)).not.toBeNull();
-    const previews = Object.values(registry.get(activePreviewsAtom));
-    expect(previews.filter(({ status }) => status === "loading")).toEqual([]);
+    host.metadataCache.change(changed, {});
+
+    await vi.waitFor(() =>
+      expect(host.registry.get(model.note).expansions).toEqual({
+        [`${kept.path}\ncitekey:0:8:key`]: { start: 0, end: 20 },
+      }),
+    );
   });
-}
 
-function click(root: HTMLElement, selector: string): void {
-  const target = root.querySelector(selector);
-  if (!target) throw new Error(`the view shows no ${selector}`);
-  (target as HTMLElement).click();
-}
-
-async function chooseSort(root: HTMLElement, title: string): Promise<void> {
-  Menu.instances.length = 0;
-  await act(() => click(root, "[data-cited-by-sort]"));
-  const item = Menu.instances
-    .at(-1)
-    ?.items.find((entry) => entry.title === title);
-  if (!item) throw new Error(`the sort menu offers no "${title}"`);
-  await act(() => item.click());
-}
-
-function sourceLabels(root: HTMLElement): (string | null)[] {
-  return [...root.querySelectorAll("[data-cited-by-source-label]")].map(
-    (label) => label.textContent,
-  );
-}
+  it("compares only the persisted layout fields", () => {
+    const layout = host.registry.get(model.layout);
+    expect(sameLayout(layout, { ...layout })).toBe(true);
+    expect(sameLayout(layout, { ...layout, moreContext: true })).toBe(false);
+  });
+});

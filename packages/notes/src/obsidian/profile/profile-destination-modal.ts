@@ -12,6 +12,7 @@ import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { isUserStop } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { profileDraftStatus } from "./draft-presentation.ts";
 import type {
   LiteratureNoteProfile,
   PreparedProfileCreation,
@@ -105,12 +106,12 @@ export class ProfileDestinationModal extends Modal {
         });
         if (this.#closed || revision !== this.#revision) return;
         draft = prepared;
-        const constraint = prepared.constraint;
-        reason.set(
-          constraint?.message ?? "",
-          constraint && nameEdited ? "error" : "muted",
-        );
-        create.setDisabled(!!constraint || this.#saving);
+        const status = profileDraftStatus(prepared.constraint, {
+          nameEdited,
+          saving: this.#saving,
+        });
+        reason.set(status.message, status.tone);
+        create.setDisabled(status.disabled);
       } catch (error) {
         if (this.#closed || revision !== this.#revision) return;
         reason.set(

@@ -14,7 +14,6 @@ import type { LibraryRead } from "#obsidian/query-view/reader-failure.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 import type {
   QueryViewOutcome,
-  QueryViewRequest,
   QueryViewRow,
 } from "#worker/item-query/query-view.ts";
 import { Effect } from "effect";
@@ -38,7 +37,6 @@ import { useAnnotStore } from "@zotlit/annotations/obsidian/annot-view/store.ts"
 import type { AnnotState } from "@zotlit/annotations/obsidian/annot-view/store.ts";
 import type { HistorySurface } from "@zotlit/annotations/obsidian/annotation-repository/actions.ts";
 import type { HistoryDirection } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import { nameDictionary } from "@zotlit/item-query";
 import type { NameDictionary, QueryContext } from "@zotlit/item-query";
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import {
@@ -74,7 +72,9 @@ import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.t
 
 import { makeRunQueryCommand } from "./atoms.ts";
 import { CardsLayout } from "./cards-layout.tsx";
-import { datasetSpec, grouping } from "./datasets.ts";
+import type { QueryViewRevision } from "./datasets.ts";
+import { datasetSpec, grouping, revisionAffectsRows } from "./datasets.ts";
+import { DelayedAction } from "./delayed-action.ts";
 import { FilterButton } from "./filter-popover.tsx";
 import { GroupEditor } from "./group-control.tsx";
 import { annotationsLayoutOptions, layoutOf } from "./layouts.ts";
@@ -95,7 +95,12 @@ import type {
   QueryViewFailure,
   ResultSnapshot,
 } from "./results.ts";
-import { NO_RESULTS } from "./results.ts";
+import {
+  failedSnapshot,
+  formulaIssuesFrom,
+  NO_RESULTS,
+  resultCause,
+} from "./results.ts";
 import type { LayoutRows } from "./rows.ts";
 import { layoutRows } from "./rows.ts";
 import { SearchButton, SearchRow, useSearchBar } from "./search-control.tsx";
@@ -105,10 +110,12 @@ import { TableLayout } from "./table-layout.tsx";
 import type { LiteratureNotes, VaultHost } from "./table-notes.ts";
 import type { ResultTable } from "./table.ts";
 import { resultTable } from "./table.ts";
+import { queryToolbarControls } from "./toolbar.ts";
 import { useVaultPropertyNames, vaultText } from "./vault-cell.tsx";
 import { viewSortOptions } from "./vault-sort.ts";
 import { ViewMenu } from "./view-menu.tsx";
 import {
+  unusedNoteText,
   usedGroupBy,
   useViewProperties,
   viewProperties,
@@ -247,7 +254,7 @@ export function problemText(problem: QueryFileProblem): string {
   }
 }
 
-function layoutProblems(view: QueryFileView): string[] {
+export function layoutProblems(view: QueryFileView): string[] {
   const problems: string[] = [];
   const group = usedGroupBy(view)?.property;
   if (group !== undefined && grouping(view.from, group) === undefined)
@@ -266,6 +273,14 @@ function layoutProblems(view: QueryFileView): string[] {
   return problems;
 }
 
+export function canRunQueryView(
+  state: Pick<QueryViewState, "file" | "view" | "problems">,
+): boolean {
+  return (
+    state.file !== null && state.view !== null && state.problems.length === 0
+  );
+}
+
 export const RERUN_DELAY_MS = 300;
 
 interface ViewRun {
@@ -280,36 +295,6 @@ const FORMULA_READ_FAULTS: ReadonlySet<string> = new Set([
   "reads-faulted-formula",
   "unknown-formula",
 ]);
-
-function formulaIssues(
-  outcome: QueryViewOutcome,
-  formulas: QueryViewRequest["formulas"],
-  library: LibraryRead,
-): NameDictionary<FormulaIssue> {
-  const faults = Object.entries(
-    (outcome.kind === "result"
-      ? outcome.result.formulaDiagnostics
-      : outcome.kind === "failed"
-        ? outcome.formulaDiagnostics
-        : undefined) ?? {},
-  );
-  return nameDictionary(
-    faults.map(([name, diagnostic]): [string, FormulaIssue] => {
-      const message = sourceText(readerSource(diagnostic, library));
-      const { location } = diagnostic;
-      const text = formulas?.[name];
-      return [
-        name,
-        location?.argument === "formulas" &&
-        location.path === name &&
-        location.span &&
-        text !== undefined
-          ? { message, place: { text, span: location.span } }
-          : { message },
-      ];
-    }),
-  );
-}
 
 export class QueryView extends Component implements HistorySurface {
   readonly model = makeQueryViewModel();
@@ -345,7 +330,7 @@ export class QueryView extends Component implements HistorySurface {
   readonly #records = new DrawLatch(
     () => (this.state.getState().results ?? NO_RESULTS).records,
   );
-  #rerunTimer: { id: number; win: Window } | null = null;
+  readonly #listRerun = new DelayedAction(RERUN_DELAY_MS);
   #listChanges = 0;
   #el: HTMLElement | null = null;
   constructor(deps: QueryViewDeps, host: QueryViewHost) {
@@ -461,19 +446,21 @@ export class QueryView extends Component implements HistorySurface {
     this.#subscriptions = subscriptions;
     this.#releaseCommand ??= this.registry.mount(this.#runCommand);
     subscriptions.defer(this.registry.mount(queryRevisionAtom));
+    const onRevision = (revision: QueryViewRevision) => () => {
+      if (revisionAffectsRows(revision, this.state.getState().view?.from))
+        rerun();
+    };
     subscriptions.defer(
-      this.registry.subscribe(queryRevisionAtom, () => {
-        if (this.state.getState().view?.from === "items") rerun();
-      }),
+      this.registry.subscribe(queryRevisionAtom, onRevision("query-data")),
     );
     subscriptions.defer(this.registry.mount(zoteroStateAtom));
-    for (const atom of [
-      zoteroRevisionAtom,
-      zoteroQueryUnavailableRevisionAtom,
-      libraryAvailabilityRevisionAtom,
-    ]) {
+    for (const [atom, revision] of [
+      [zoteroRevisionAtom, "database"],
+      [zoteroQueryUnavailableRevisionAtom, "database"],
+      [libraryAvailabilityRevisionAtom, "library-scope"],
+    ] as const) {
       subscriptions.defer(this.registry.mount(atom));
-      subscriptions.defer(this.registry.subscribe(atom, rerun));
+      subscriptions.defer(this.registry.subscribe(atom, onRevision(revision)));
     }
     const replan = () => {
       this.#planner.notesChanged();
@@ -487,18 +474,11 @@ export class QueryView extends Component implements HistorySurface {
 
   #listChanged(): void {
     this.#listChanges += 1;
-    this.#cancelRerun();
-    const win = this.#win();
-    const id = win.setTimeout(() => {
-      this.#rerunTimer = null;
-      this.#refresh(true);
-    }, RERUN_DELAY_MS);
-    this.#rerunTimer = { id, win };
+    this.#listRerun.schedule(this.#win(), () => this.#refresh(true));
   }
 
   #cancelRerun(): void {
-    this.#rerunTimer?.win.clearTimeout(this.#rerunTimer.id);
-    this.#rerunTimer = null;
+    this.#listRerun.cancel();
   }
 
   #win(): Window {
@@ -759,7 +739,7 @@ export class QueryView extends Component implements HistorySurface {
     this.#finishRun = null;
     this.registry.set(this.#runCommand, Atom.Reset);
     const { file, view, problems } = this.state.getState();
-    if (!file || !view || problems.length > 0) {
+    if (!file || !view || !canRunQueryView({ file, view, problems })) {
       this.#runRequest = null;
       void this.#show(null);
       this.state.setState({
@@ -823,19 +803,18 @@ export class QueryView extends Component implements HistorySurface {
         this.#fail(
           run,
           outcome.diagnostic,
-          formulaIssues(outcome, plan.request.formulas, this.#library()),
+          formulaIssuesFrom(outcome, plan.request.formulas, this.#library()),
         );
         return;
       case "result": {
         const result = outcome.result;
         const named = (result.rows ?? []).map((row) => row.indexedKey);
         const rerun = key === this.#shownRequest;
-        const cause =
-          fromList || (rerun && listChanges !== this.#listChanges)
-            ? "list-change"
-            : rerun
-              ? "rerun"
-              : "new-request";
+        const cause = resultCause({
+          fromList,
+          sameRequest: rerun,
+          listChangedWhileRunning: listChanges !== this.#listChanges,
+        });
         if (this.#layout.keepsBack(named, cause)) return;
         const rank = this.#host.rank?.() ?? null;
         const rows = ranked(result.rows ?? [], rank);
@@ -865,7 +844,7 @@ export class QueryView extends Component implements HistorySurface {
                 ]),
               ).values(),
             ],
-            formulaIssues: formulaIssues(
+            formulaIssues: formulaIssuesFrom(
               outcome,
               plan.request.formulas,
               this.#library(),
@@ -904,10 +883,8 @@ export class QueryView extends Component implements HistorySurface {
         ? diagnostic.location.span
         : undefined;
     const at = plan.fault?.at ?? (span ? plan.locate(span) : null);
-    this.state.setState((state) => ({
-      phase: "failed",
-      results: kept ? state.results : null,
-      failure: {
+    this.state.setState((state) =>
+      failedSnapshot(state.results, kept, {
         diagnostic,
         reader,
         filterIssue: at && {
@@ -915,8 +892,8 @@ export class QueryView extends Component implements HistorySurface {
           message: sourceText(reader),
         },
         formulaIssues: issues,
-      },
-    }));
+      }),
+    );
   }
 
   #library(): LibraryRead {
@@ -1042,44 +1019,11 @@ function DiagnosticText({ reader }: { reader: QueryViewFailure["reader"] }) {
   );
 }
 
-const PARENTS: Partial<Record<string, () => string>> = {
-  "item.indexedKey": m.query_view_property_parent_item,
-  "attachment.indexedKey": m.query_view_property_source_attachment,
-};
-
 function UnusedNote({ view }: { view: QueryView }) {
   const current = useQueryViewState(view, (s) => s.view);
   const entries = useViewProperties(view);
   if (!current || !entries) return null;
-  const { unused } = entries;
-  const { engine, name } = datasetSpec(current.from);
-  const known = (property: string) => engine.definition(property) !== undefined;
-  const unshown = unused.order.filter(known);
-  const unsorted = unused.sort.filter(known);
-  const properties = [
-    ...new Set([
-      ...unused.sort.filter((property) => !known(property)),
-      ...(unused.groupBy === null ? [] : [unused.groupBy]),
-      ...unused.order.filter((property) => !known(property)),
-    ]),
-  ];
-  const labels = (list: readonly string[]) =>
-    list
-      .map((property) => PARENTS[property]?.() ?? entries.entry(property).label)
-      .join(", ");
-  const text = [
-    properties.length > 0
-      ? m.query_view_unused({ dataset: name(), properties: labels(properties) })
-      : "",
-    unshown.length > 0
-      ? m.query_view_unshown({ dataset: name(), properties: labels(unshown) })
-      : "",
-    unsorted.length > 0
-      ? m.query_view_unsorted({ dataset: name(), properties: labels(unsorted) })
-      : "",
-  ]
-    .filter((sentence) => sentence !== "")
-    .join(" ");
+  const text = unusedNoteText(current, entries);
   if (text === "") return null;
   return (
     <p
@@ -1114,7 +1058,9 @@ function Warnings({ view }: { view: QueryView }) {
   );
 }
 
-function bodyShows(s: QueryViewState): "rows" | "empty" | "problem" {
+export function bodyShows(
+  s: Pick<QueryViewState, "results" | "phase" | "problems">,
+): "rows" | "empty" | "problem" {
   const count = s.results?.count ?? 0;
   if (s.phase === "ready") return count > 0 ? "rows" : "empty";
   if (s.problems.length > 0 || (s.phase === "failed" && count === 0))
@@ -1332,6 +1278,12 @@ function QueryViewBody({ view }: { view: QueryView }) {
   const search = useSearchBar();
   const shows = useQueryViewState(view, bodyShows);
   const toolbarName = useUniqueId();
+  const controls = queryToolbarControls(view.can, {
+    openFile: view.openFile !== undefined,
+    saveAs: view.saveAs !== undefined,
+  });
+  const has = (control: Parameters<typeof controls.includes>[0]) =>
+    controls.includes(control);
   return (
     <div className="zt:flex zt:h-full zt:min-h-0 zt:grow zt:flex-col zt:in-[.print]:h-auto zt:not-in-[.print]:in-[.zt-query-note]:max-h-[var(--zt-query-note-max-height,500px)]">
       {!view.hostsToolbar && (
@@ -1343,15 +1295,15 @@ function QueryViewBody({ view }: { view: QueryView }) {
           <span id={toolbarName} className="zt:sr-only">
             {m.query_view_toolbar_label()}
           </span>
-          <ViewMenu view={view} />
+          {has("view") && <ViewMenu view={view} />}
           <ResultsMenu view={view} />
           <SortButton view={view} />
-          {view.can.group && <GroupButton view={view} />}
-          {view.can.filter && <FilterButton view={view} />}
-          {view.can.properties && <PropertiesMenu view={view} />}
-          {view.can.search && <SearchButton bar={search} />}
-          <OpenFileButton view={view} />
-          <SaveAsButton view={view} />
+          {has("group") && <GroupButton view={view} />}
+          {has("filter") && <FilterButton view={view} />}
+          {has("properties") && <PropertiesMenu view={view} />}
+          {has("search") && <SearchButton bar={search} />}
+          {has("open-file") && <OpenFileButton view={view} />}
+          {has("save-as") && <SaveAsButton view={view} />}
         </div>
       )}
       {view.can.search && <SearchRow view={view} bar={search} />}

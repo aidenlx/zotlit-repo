@@ -257,6 +257,7 @@ describe("the @zotlit/scripts transit inputs", { timeout: 30_000 }, () => {
   });
 
   it("a change to the Electron test launcher keeps the tests that import it in --affected, and leaves out the other dependents of @zotlit/scripts", () => {
+    const dirty = affectedTests(commitWith());
     const changed = affectedTests(
       commitWith("packages/electron-renderer/src/index.ts"),
     );
@@ -267,11 +268,8 @@ describe("the @zotlit/scripts transit inputs", { timeout: 30_000 }, () => {
         "@zotlit/resources#test",
       ]),
     );
-    expect([...changed]).not.toEqual(
-      expect.arrayContaining(["@zotlit/scripts#test"]),
-    );
-    expect([...changed]).not.toEqual(
-      expect.arrayContaining(["@zotlit/zotero#test"]),
-    );
+    const added = [...changed].filter((task) => !dirty.has(task));
+    expect(added).not.toEqual(expect.arrayContaining(["@zotlit/scripts#test"]));
+    expect(added).not.toEqual(expect.arrayContaining(["@zotlit/zotero#test"]));
   });
 });

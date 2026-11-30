@@ -12,6 +12,8 @@ import type {
   HeldDraftAction,
   HeldTags,
 } from "./card-controls.ts";
+import type { CaretPoint, CommentEntry } from "./comment-entry.ts";
+import { commentClickEdits } from "./comment-entry.ts";
 import type { FieldEditor, FieldEditorWording } from "./field-editor.ts";
 import { createFieldEditor } from "./field-editor.ts";
 
@@ -116,16 +118,8 @@ export interface EditorSheetProps {
   caretAt?: CaretPoint;
 }
 
-export interface CaretPoint {
-  x: number;
-  y: number;
-}
-
-export interface CommentEntry {
-  disabled: boolean;
-  blocked: boolean;
-  onPress: (at?: CaretPoint) => void;
-}
+export type { CaretPoint, CommentEntry } from "./comment-entry.ts";
+export { commentCaretPoint } from "./comment-entry.ts";
 
 export interface SheetCommit {
   label: string;
@@ -235,12 +229,15 @@ export function clickEdits(
   const field = event.currentTarget as Node | null;
   if (!target || !field) return false;
   const element = target.instanceOf(Element) ? target : target.parentElement;
-  if (element?.closest("a")) return false;
   const selection = field.doc.getSelection();
-  if (!selection || selection.isCollapsed) return true;
-  return !(
-    field.contains(selection.anchorNode) || field.contains(selection.focusNode)
-  );
+  return commentClickEdits({
+    onLink: element?.closest("a") !== null,
+    selectionWithin:
+      !!selection &&
+      !selection.isCollapsed &&
+      (field.contains(selection.anchorNode) ||
+        field.contains(selection.focusNode)),
+  });
 }
 
 export interface HeldDraftActions {

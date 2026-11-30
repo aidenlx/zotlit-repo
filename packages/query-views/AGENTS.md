@@ -18,7 +18,7 @@ Each layer is one folder of `src/` and one runtime zone ([ADR 0117](../../docs/a
 - `core/` — host-free: the Query View's plans, Query File blocks and the Annotation Suggester's trigger rules, the CLI contract shapes.
 - `obsidian/` — loads on Obsidian Mobile: the Query View's block writes, card focus, reorder and the private Obsidian embed hooks.
 - `desktop/` — Node and Electron: `QueryService` and the CLI, which read the Zotero database through `@zotlit/zotero-reads` and the Template Workbench CLI envelope; the Query Job runner of the desktop Worker root with the Node meter (`desktop/item-query/job.ts`); the Query View, the Annotation View, the Annotation Suggester and the note button, which open attachments and create notes through the desktop layers of `@zotlit/annotations` and `@zotlit/notes`.
-- `__fixtures__/` — test support, one folder or file per unit. `view-atoms.ts` holds this package's view services; `@zotlit/library-view`'s tests read it and `__fixtures__/query-view/host.ts` too.
+- `__fixtures__/` — test support, one folder or file per unit. `view-atoms.ts` holds this package's view services; `@zotlit/library-view`'s tests read it.
 
 Each unit registers itself: `QueryService` adds itself to `ViewServiceRegistry` (`desktop/item-query/service.ts`), and `worker/item-query/worker-protocol.ts` adds the Item Query requests to the ZoteroReads Worker contract.
 

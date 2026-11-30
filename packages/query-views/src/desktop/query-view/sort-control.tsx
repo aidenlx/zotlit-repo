@@ -35,6 +35,23 @@ export interface SortEditorProps {
   onChange: (next: QueryFileSort[]) => void;
 }
 
+export function sortEditorPresentation(value: readonly QueryFileSort[]): {
+  readonly empty: boolean;
+  readonly propertyPlaceholder: string;
+} {
+  return {
+    empty: value.length === 0,
+    propertyPlaceholder: m.query_view_property_placeholder(),
+  };
+}
+
+export function firstSort(
+  property: string,
+  direction: QueryFileDirection,
+): QueryFileSort[] {
+  return [{ property, direction }];
+}
+
 export function unlistedOption(
   path: string,
   labelOf: (path: string) => string = (named) => named,
@@ -131,9 +148,11 @@ export function NotUsed() {
 
 function EmptySortRow({
   options,
+  placeholder,
   onChange,
 }: {
   options: readonly PropertyOption[];
+  placeholder: string;
   onChange: (sort: QueryFileSort) => void;
 }) {
   const [direction, setDirection] = useState<QueryFileDirection>("ASC");
@@ -149,7 +168,7 @@ function EmptySortRow({
               aria-label={m.query_view_sort_by()}
               data-sort-property=""
               className="zt:min-w-0 zt:flex-1"
-              placeholder={m.query_view_property_placeholder()}
+              placeholder={placeholder}
               value=""
               options={options.map(propertySelectOption)}
               onChange={(property) => onChange({ property, direction })}
@@ -188,6 +207,7 @@ export function SortEditor({
   labelOf,
   onChange,
 }: SortEditorProps) {
+  const presentation = sortEditorPresentation(value);
   const reorder = useReorder(value.length, (from, to) =>
     onChange(moved(value, from, to)),
   );
@@ -200,13 +220,16 @@ export function SortEditor({
     <>
       <PopoverSection data-sort-editor="">
         <PopoverHeader>{m.query_view_sort_by()}</PopoverHeader>
-        {value.length === 0 && (
+        {presentation.empty && (
           <EmptySortRow
             options={options}
-            onChange={(sort) => onChange([sort])}
+            placeholder={presentation.propertyPlaceholder}
+            onChange={(sort) =>
+              onChange(firstSort(sort.property, sort.direction))
+            }
           />
         )}
-        {value.length > 0 && (
+        {!presentation.empty && (
           <div className={sortRowsClass}>
             {value.map((sort, index) => {
               const option = optionOf(options, sort.property, labelOf);

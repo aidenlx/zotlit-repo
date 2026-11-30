@@ -51,6 +51,45 @@ function reordered(
   return next;
 }
 
+export interface TypedPropertyAction {
+  readonly id: "add-property" | "add-vault-property";
+  readonly label: string;
+  readonly path: string;
+}
+
+export function typedPropertyActions(options: {
+  readonly query: string;
+  readonly listed: ReadonlySet<string>;
+  readonly vaults: boolean;
+}): TypedPropertyAction[] {
+  const { query, listed, vaults } = options;
+  const actions: TypedPropertyAction[] = [];
+  const typedVault = vaultName(query);
+  if (
+    query !== "" &&
+    !listed.has(query) &&
+    (typedVault === null || isVaultPropertyName(typedVault))
+  )
+    actions.push({
+      id: "add-property",
+      label: m.query_view_properties_add({ name: query }),
+      path: query,
+    });
+  const vault = vaultProperty(query);
+  if (
+    vaults &&
+    typedVault === null &&
+    isVaultPropertyName(query) &&
+    !listed.has(vault)
+  )
+    actions.push({
+      id: "add-vault-property",
+      label: m.query_view_properties_add_vault({ name: query }),
+      path: vault,
+    });
+  return actions;
+}
+
 export function PropertiesMenu({ view }: { view: QueryView }) {
   const current = useQueryViewState(view, (s) => s.view);
   const { literatureNotes } = view.tableDeps;
@@ -174,28 +213,14 @@ function PropertyList({
       ...(pages && { next: () => openPage(entry.path) }),
     }));
     const actions: ChooserActionRow[] = [];
-    const typedVault = vaultName(query);
-    if (
-      query !== "" &&
-      !byPath.has(query) &&
-      (typedVault === null || isVaultPropertyName(typedVault))
-    )
+    for (const action of typedPropertyActions({
+      query,
+      listed: new Set(byPath.keys()),
+      vaults,
+    }))
       actions.push({
-        id: "add-property",
-        label: m.query_view_properties_add({ name: query }),
-        action: () => setOrder([...order, query]),
-      });
-    const vault = vaultProperty(query);
-    if (
-      vaults &&
-      typedVault === null &&
-      isVaultPropertyName(query) &&
-      !byPath.has(vault)
-    )
-      actions.push({
-        id: "add-vault-property",
-        label: m.query_view_properties_add_vault({ name: query }),
-        action: () => setOrder([...order, vault]),
+        ...action,
+        action: () => setOrder([...order, action.path]),
       });
     if (pages)
       actions.push({

@@ -23,6 +23,7 @@ import type {
 } from "./editor-sheet.ts";
 import {
   clickEdits,
+  commentCaretPoint,
   commentViewClass,
   renderEditorSheet,
   renderConflictPanel,
@@ -32,6 +33,18 @@ import {
 type DivProps = Omit<HTMLAttributes<HTMLDivElement>, "children">;
 
 export type { CommentEntry } from "./editor-sheet.ts";
+
+export function commentPresentation(html: string | null): {
+  empty: boolean;
+  label: string;
+  placeholder: string;
+} {
+  return {
+    empty: html === null,
+    label: m.annot_view_card_comment_label(),
+    placeholder: m.annot_view_card_comment_placeholder(),
+  };
+}
 
 export function controlEntry(
   control: CardControl,
@@ -61,10 +74,11 @@ export function CommentView({
     if (!ref.current || html === null) return;
     return render(ref.current, html);
   }, [render, html]);
-  const empty = html === null;
+  const presentation = commentPresentation(html);
+  const { empty } = presentation;
   const label = (
     <span key="label" id={labelId} hidden>
-      {m.annot_view_card_comment_label()}
+      {presentation.label}
     </span>
   );
   if (!entry) {
@@ -90,7 +104,7 @@ export function CommentView({
         role="textbox"
         aria-multiline
         aria-labelledby={labelId}
-        aria-placeholder={m.annot_view_card_comment_placeholder()}
+        aria-placeholder={presentation.placeholder}
         aria-readonly={blocked || undefined}
         aria-disabled={disabled || undefined}
         tabIndex={0}
@@ -104,7 +118,7 @@ export function CommentView({
         onClick={(e) => {
           if (disabled || !clickEdits(e)) return;
           claimClick(e);
-          onPress(e.detail > 0 ? { x: e.clientX, y: e.clientY } : undefined);
+          onPress(commentCaretPoint(e));
         }}
         onFocus={(e) => {
           if (editable && e.currentTarget.matches(":focus-visible")) onPress();
@@ -116,7 +130,7 @@ export function CommentView({
           if (!disabled) onPress();
         }}
       >
-        {empty ? m.annot_view_card_comment_placeholder() : null}
+        {empty ? presentation.placeholder : null}
       </div>
     </>
   );

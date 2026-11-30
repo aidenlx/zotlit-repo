@@ -4,6 +4,7 @@ import type {
   AnnotationRecord,
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
+import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 
 import {
   excerptFingerprint,
@@ -37,6 +38,19 @@ export interface ExcerptImageOwnership {
   identity: string;
   image: ExcerptImage;
   url: string;
+}
+
+export function publishExcerptImageRequest(
+  request: Promise<ExcerptRequest | null>,
+  publish: (request: ExcerptRequest | null) => void,
+): () => void {
+  let current = true;
+  void request.then((resolved) => {
+    if (current) publish(resolved);
+  });
+  return () => {
+    current = false;
+  };
 }
 
 export function excerptImageOwnership(options: {

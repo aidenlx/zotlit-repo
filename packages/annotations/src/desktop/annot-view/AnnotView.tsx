@@ -31,7 +31,7 @@ import { useUniqueId } from "@zotlit/ui";
 import { AnnotActionsContext } from "./actions.tsx";
 import { Annotation, FIELD_SHEET_SELECTOR } from "./Annotation.tsx";
 
-import { cardPlace, moveOrigin } from "#core/annot-view/card-selection.ts";
+import { cardPlace, cardTabStop } from "#core/annot-view/card-selection.ts";
 import {
   filterAnnotations,
   isFilterActive,
@@ -47,6 +47,7 @@ import {
 } from "#obsidian/annot-view/model.ts";
 import {
   annotViewBody,
+  closesTextEditor,
   headerShape,
 } from "#obsidian/annot-view/presentation.ts";
 import { groupedCards, visibleOrder } from "#obsidian/annot-view/state.ts";
@@ -141,15 +142,22 @@ export function AnnotView() {
         pressInField.current = inFieldSheet(e.target);
       }}
       onClickCapture={(e) => {
-        if (!editingText || pressInField.current || inFieldSheet(e.target))
-          return;
         const target = e.target as Node;
-        if (
+        const background =
           target.instanceOf(Element) &&
-          target.matches('[data-annot-view-list], [role="grid"]')
+          target.matches('[data-annot-view-list], [role="grid"]');
+        if (
+          closesTextEditor(
+            editingText,
+            pressInField.current,
+            inFieldSheet(target)
+              ? "field"
+              : background
+                ? "background"
+                : "elsewhere",
+          )
         )
-          return;
-        actions.onCloseEditors();
+          actions.onCloseEditors();
       }}
     >
       <AnnotHeader />
@@ -383,10 +391,9 @@ export function AnnotList({
     () => (annotations ? filterAnnotations(annotations, filter) : []),
     [annotations, filter],
   );
-  const tabStop = useAnnotStore((s) => {
-    const visible = visibleOrder(s);
-    return moveOrigin(s.cardSelection, visible) ?? visible[0] ?? null;
-  });
+  const tabStop = useAnnotStore((s) =>
+    cardTabStop(s.cardSelection, visibleOrder(s)),
+  );
   const tabOrder = useRef<Disposable | null>(null);
   const mountGrid = useCallback((grid: HTMLDivElement | null) => {
     gridRef.current = grid;

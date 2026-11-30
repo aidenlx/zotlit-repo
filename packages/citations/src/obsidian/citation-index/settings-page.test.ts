@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { Context, Effect } from "effect";
 import { describe, expect, it } from "vitest";
 

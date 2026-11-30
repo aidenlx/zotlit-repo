@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { ColumnMenuInput } from "./column-menu.ts";
-import { columnMenuEntries } from "./column-menu.ts";
+import {
+  columnHeaderGestures,
+  columnMenuEdit,
+  columnMenuEntries,
+} from "./column-menu.ts";
+
+import { parseQueryFile } from "#core/query-view/query-file.ts";
 
 const ALL = {
   properties: true,
@@ -111,5 +117,85 @@ describe("columnMenuEntries", () => {
       ["move-left", "move-right"],
       ["sort-asc", "sort-desc"],
     ]);
+  });
+});
+
+describe("a Table column header gesture", () => {
+  it("sorts on a desktop click and opens its menu on a right click, but opens the menu on a mobile tap", () => {
+    expect(columnHeaderGestures(false)).toEqual({
+      click: "sort",
+      contextMenu: "menu",
+    });
+    expect(columnHeaderGestures(true)).toEqual({
+      click: "menu",
+      contextMenu: null,
+    });
+  });
+});
+
+describe("a column menu edit", () => {
+  const file = parseQueryFile(`views:
+  - type: table
+    name: Reading list
+    from: items
+    order:
+      - title
+      - itemType
+      - date
+    sort:
+      - property: date
+        direction: DESC
+      - property: title
+        direction: ASC
+    columnSize:
+      date: 160
+`);
+  const view = file.views[0]!;
+  const edit = (
+    action: Parameters<typeof columnMenuEdit>[0]["action"],
+    path: string,
+    grouping: string | null = null,
+  ) => columnMenuEdit({ action, file, view, path, grouping, rtl: false });
+
+  it("puts the chosen sort first, keeps its other sorts, and clears only the chosen sort", () => {
+    expect(edit("sort-desc", "title")?.sort).toEqual([
+      { property: "title", direction: "DESC" },
+      { property: "date", direction: "DESC" },
+    ]);
+    expect(edit("clear-sort", "date")?.sort).toEqual([
+      { property: "title", direction: "ASC" },
+    ]);
+  });
+
+  it("hides a column and groups by a property once", () => {
+    expect(edit("hide", "date")?.order).toEqual(["title", "itemType"]);
+    expect(edit("group", "title")).toBeNull();
+    expect(edit("group", "itemType", "itemType")).toEqual({
+      groupBy: { property: "itemType", direction: "ASC" },
+      groupOrder: undefined,
+    });
+    expect(
+      columnMenuEdit({
+        action: "group",
+        file,
+        view: {
+          ...view,
+          groupBy: { property: "itemType", direction: "ASC" },
+        },
+        path: "itemType",
+        grouping: "itemType",
+        rtl: false,
+      }),
+    ).toBeNull();
+  });
+
+  it("moves a column one place and resets only a width the view keeps", () => {
+    expect(edit("move-left", "date")?.order).toEqual([
+      "title",
+      "date",
+      "itemType",
+    ]);
+    expect(edit("reset-width", "title")).toBeNull();
+    expect(edit("reset-width", "date")?.columnSize).toBeUndefined();
   });
 });

@@ -18,6 +18,7 @@ import { useUniqueId } from "@zotlit/ui";
 import { composing } from "@zotlit/ui";
 
 import { useQueryViewState } from "./model.ts";
+import { resultCountText } from "./results.ts";
 import { toCSV, toHTML, toTSV } from "./table.ts";
 import type { QueryView } from "./view.tsx";
 
@@ -55,19 +56,17 @@ export function exportResults(view: QueryView): void {
 function CountText({ view }: { view: QueryView }) {
   const phase = useQueryViewState(view, (s) => s.phase);
   const results = useQueryViewState(view, (s) => s.results);
-  if (phase === "loading")
-    return <span data-query-count="">{m.query_view_loading()}</span>;
-  if (!results) return null;
-  const { count, matched, truncated } = results;
+  const text = resultCountText(phase, results);
+  if (text === null) return null;
+  if (!results) return <span data-query-count="">{text}</span>;
+  const { count, matched } = results;
   return (
     <span
       className="zt:tabular-nums"
       data-query-count={count}
       data-query-matched={matched}
     >
-      {truncated
-        ? m.query_view_results_limited({ count: matched, shown: count })
-        : m.query_view_results({ count })}
+      {text}
     </span>
   );
 }

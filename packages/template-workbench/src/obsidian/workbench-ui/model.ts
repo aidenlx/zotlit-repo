@@ -1,5 +1,6 @@
 import type { WorkbenchDocumentAtoms } from "#core/document/atoms.ts";
 import type { WorkbenchDocumentController } from "#core/document/controller.ts";
+import type { WorkbenchDocumentKind } from "#core/document/controller.ts";
 import type { WorkbenchItemChoice } from "#core/editor/selection-data.ts";
 import type { RenderRequest } from "#core/render/request.ts";
 import type { TemplateRenderResult } from "#core/render/result.ts";
@@ -60,6 +61,7 @@ import type {
 import { makeRenderSchedulerAtoms } from "./scheduler-atoms.ts";
 import type { SliceReveal } from "./slice-editor.tsx";
 import type { WorkbenchTab } from "./tabs.ts";
+import { TABS } from "./tabs.ts";
 
 import { workbenchDocumentAtoms } from "#core/document/atoms.ts";
 
@@ -176,6 +178,23 @@ export const choosePartialProfile = (partialProfile: string | null) =>
   patch<WorkbenchChoices>({ partialProfile });
 export const setPreview = (settings: Partial<WorkbenchPreviewSettings>) =>
   patchAt<WorkbenchChoices, "preview">("preview", settings);
+
+export function applyDocumentKindDefaults(
+  state: WorkbenchViewState,
+  kind: WorkbenchDocumentKind,
+  partialContext: TemplateRoot = "note",
+): WorkbenchViewState {
+  if (kind === "profile")
+    return TABS.includes(state.tab)
+      ? state
+      : { ...state, tab: "note", root: "note" };
+  return {
+    ...state,
+    tab: kind,
+    root: kind === "citation" ? "citation" : partialContext,
+    advanced: false,
+  };
+}
 
 function sameFields<A extends object>(a: A | null, b: A | null): boolean {
   if (a === b) return true;

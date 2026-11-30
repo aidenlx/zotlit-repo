@@ -3,8 +3,13 @@ import { Component, Scope } from "obsidian";
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 import { itemKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/parse.ts";
 
-import type { QueryViewDeps, QueryViewHost } from "./view.tsx";
+import {
+  noteShownAction,
+  noteWaitingAction,
+  settleNoteWaiting,
+} from "./note-host-state.ts";
 import "./note-host.css";
+import type { QueryViewDeps, QueryViewHost } from "./view.tsx";
 import { QueryView } from "./view.tsx";
 
 import { keepPlaces } from "#obsidian/query-view/keep-places.ts";
@@ -70,17 +75,13 @@ export class NoteQueryHost extends Component {
     this.register(() => reserving.delete(this));
     this.register(
       this.#query.state.subscribe((state) => {
-        const settled =
-          state.phase === "ready" ||
-          state.phase === "failed" ||
-          state.problems.length > 0;
-        if (!settled) return;
+        const action = noteWaitingAction(state);
+        if (action === null) return;
         const done = () => {
           delete this.#el.dataset.queryWaiting;
           reserving.delete(this);
         };
-        if (state.phase === "ready") void this.#query.drawn().then(done);
-        else done();
+        settleNoteWaiting(action, () => this.#query.drawn(), done);
       }),
     );
     const resize = observeResize(this.#el, [this.#el], () => this.#drew());
@@ -112,8 +113,12 @@ export class NoteQueryHost extends Component {
   }
 
   async shown(): Promise<void> {
-    if (this.#el.closest(".print")) this.#start.resolve();
-    else if (this.#query.state.getState().phase === "waiting") return;
+    const action = noteShownAction(
+      this.#el.closest(".print") !== null,
+      this.#query.state.getState().phase,
+    );
+    if (action === "wait") return;
+    if (action === "start-and-show") this.#start.resolve();
     await this.#query.shownIn(this.#el);
   }
 

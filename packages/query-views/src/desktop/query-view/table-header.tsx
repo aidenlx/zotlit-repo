@@ -1,7 +1,6 @@
 import type {
   ColumnSizes,
   QueryFileDataset,
-  QueryFileDirection,
 } from "#core/query-view/query-file.ts";
 import { Menu, Platform } from "obsidian";
 import type { CSSProperties, DragEvent, MouseEvent, PointerEvent } from "react";
@@ -14,7 +13,11 @@ import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { ColumnMenuAction } from "./column-menu.ts";
-import { columnMenuEntries } from "./column-menu.ts";
+import {
+  columnHeaderGestures,
+  columnMenuEdit,
+  columnMenuEntries,
+} from "./column-menu.ts";
 import type { ColumnPropertyHandle } from "./column-property-popover.tsx";
 import { ColumnPropertyPopover } from "./column-property-popover.tsx";
 import { useQueryViewState } from "./model.ts";
@@ -107,14 +110,6 @@ function followDrag(
   source.addEventListener("dragend", end, { signal });
   win.addEventListener("dragend", end, options);
 }
-
-const SORT_DIRECTION = {
-  "sort-asc": "ASC",
-  "sort-desc": "DESC",
-  "clear-sort": null,
-} as const satisfies Partial<
-  Record<ColumnMenuAction, QueryFileDirection | null>
->;
 
 const ENTRY: Record<ColumnMenuAction, { title: () => string; icon: string }> = {
   hide: { title: m.query_view_table_hide_column, icon: "lucide-eye-off" },
@@ -370,17 +365,6 @@ export function TableHeader({
     });
   };
 
-  const stepColumn = (path: string, step: -1 | 1) => {
-    const { file, view: shown } = view.state.getState();
-    if (!shown) return;
-    const current = viewProperties(file, shown);
-    const order = current.visible.map((entry) => entry.path);
-    const from = order.indexOf(path);
-    const to = from + step;
-    if (from < 0 || to < 0 || to >= order.length) return;
-    view.document.editView({ order: current.orderOf(moved(order, from, to)) });
-  };
-
   const columnMenu = (event: MouseEvent<HTMLElement>, path: string) => {
     event.preventDefault();
     const th = event.currentTarget;
@@ -411,40 +395,22 @@ export function TableHeader({
       const { file, view: now } = view.state.getState();
       if (!now) return;
       switch (action) {
-        case "hide":
-          view.document.editView({
-            order: viewProperties(file, now).withShown(path, false),
-          });
-          return;
-        case "group":
-          if (grouping !== null && now.groupBy?.property !== grouping)
-            view.document.editView({
-              groupBy: { property: grouping, direction: "ASC" },
-              groupOrder: undefined,
-            });
-          return;
-        case "move-left":
-          stepColumn(path, rtl ? 1 : -1);
-          return;
-        case "move-right":
-          stepColumn(path, rtl ? -1 : 1);
-          return;
-        case "reset-width":
-          resetColumn(path);
-          return;
-        case "sort-asc":
-        case "sort-desc":
-        case "clear-sort":
-          view.document.editView({
-            sort: headerSort(now.sort ?? [], path, SORT_DIRECTION[action]),
-          });
-          return;
         case "edit-property":
         case "edit-formula":
           editor.current?.open(th, path);
           return;
-        default:
-          action satisfies never;
+        default: {
+          const edit = columnMenuEdit({
+            action,
+            file,
+            view: now,
+            path,
+            grouping,
+            rtl,
+          });
+          if (edit) view.document.editView(edit);
+          return;
+        }
       }
     };
 
@@ -490,6 +456,7 @@ export function TableHeader({
         )}
       </th>
       {columns.map((property, at) => {
+        const gestures = columnHeaderGestures(Platform.isMobile);
         const width = sizes?.[property.path];
         const icon = propertyIcon(dataset, property, (name) =>
           literatureNotes.propertyType(name),
@@ -533,18 +500,16 @@ export function TableHeader({
             onDragStart={
               editable ? (event) => moveColumn(event, property.path) : undefined
             }
-            {...(editable &&
-              (Platform.isMobile
-                ? {
-                    onClick: (event: MouseEvent<HTMLElement>) =>
-                      columnMenu(event, property.path),
-                  }
-                : {
-                    onClick: (event: MouseEvent<HTMLElement>) =>
-                      toggleSort(event, property.path),
-                    onContextMenu: (event: MouseEvent<HTMLElement>) =>
-                      columnMenu(event, property.path),
-                  }))}
+            {...(editable && {
+              onClick: (event: MouseEvent<HTMLElement>) =>
+                gestures.click === "menu"
+                  ? columnMenu(event, property.path)
+                  : toggleSort(event, property.path),
+              ...(gestures.contextMenu === "menu" && {
+                onContextMenu: (event: MouseEvent<HTMLElement>) =>
+                  columnMenu(event, property.path),
+              }),
+            })}
           >
             {property.issue === null ? (
               <span className={label}>

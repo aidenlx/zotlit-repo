@@ -30,8 +30,6 @@ import { librarySettings } from "#core/library/settings.ts";
 import { releaseSettings } from "#core/release/settings.ts";
 import { welcomeSettings } from "#core/welcome/settings.ts";
 
-export type { SettingsFixture } from "@zotlit/plugin-services/__fixtures__/settings.ts";
-
 export const defaults = Object.freeze({
   ...logSettings.defaults,
   ...citationSettings.defaults,

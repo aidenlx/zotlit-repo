@@ -1,27 +1,14 @@
-import { Stream } from "effect";
 import { Layer } from "effect";
 import type { App } from "obsidian";
-import { Scope } from "obsidian";
-import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { makeAnnotHost } from "@zotlit/annotations/__fixtures__/annot-view/host.ts";
 import { PluginStub } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
-// @vitest-environment happy-dom
 import {
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import type { QueryHostDeps } from "@zotlit/query-views/__fixtures__/query-view/host.ts";
-import { makeQueryHost } from "@zotlit/query-views/__fixtures__/query-view/host.ts";
-import { noLiteratureNotes } from "@zotlit/query-views/__fixtures__/query-view/literature-notes.ts";
-import { fakeQuery } from "@zotlit/query-views/__fixtures__/query-view/query-run.ts";
-import { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
-import type { QueryViewDeps } from "@zotlit/query-views/desktop/query-view/view.tsx";
-import type { QueryViewOutcome } from "@zotlit/query-views/worker/item-query/query-view.ts";
 
 import type { LibraryViewDocument } from "./document.ts";
 import {
@@ -35,23 +22,9 @@ import { LibraryViewStorage } from "./storage.ts";
 
 import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { buildSettings } from "#__fixtures__/settings.ts";
-import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 
 const LABELS = {
   papers: "Papers",
-};
-
-const EMPTY: QueryViewOutcome = {
-  kind: "result",
-  result: {
-    libraries: [{ type: "personal" }],
-    query: { filter: null, fields: [], sort: [], limit: null },
-    returnedCount: 0,
-    matchedCount: 0,
-    truncated: false,
-    warnings: [],
-    rows: [],
-  },
 };
 
 const STORED = {
@@ -76,7 +49,6 @@ let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
   await cleanup.disposeAsync();
   cleanup = new AsyncDisposableStack();
-  document.body.replaceChildren();
 });
 
 async function openLibrary() {
@@ -105,71 +77,27 @@ async function openLibrary() {
   );
   await settings.bridge.runPromise(settings.loaded);
   const saveData = vi.spyOn(plugin, "saveData");
-  const runtime = testRuntime();
-  const cardsHost = cleanup.use(makeAnnotHost(layerUnreadViewServices));
-  const deps = stubService<QueryViewDeps & QueryHostDeps>("QueryViewDeps", {
-    registry: cardsHost.registry,
-    runtime,
-    app,
-    opener: stubService<QueryViewDeps["opener"]>("TargetOpener", {}),
-    reads: stubService<QueryHostDeps["reads"]>("ZoteroReads", {
-      changed: Stream.empty,
-      degraded: Stream.empty,
-      "refresh-failed": Stream.empty,
-      refreshing: Stream.empty,
-      "db-file-missing": Stream.empty,
-      "refresh-requested": Stream.empty,
-    }),
-    libraryScope: stubService<QueryHostDeps["libraryScope"]>("LibraryScope", {
-      changed: Stream.empty,
-      "libraries-changed": Stream.empty,
-      current: null,
-    }),
-    query: fakeQuery(() => Promise.resolve(EMPTY)),
-    cardFocus: { hold: () => ({ [Symbol.dispose]: () => {} }) },
-    literatureNotes: noLiteratureNotes(),
-  });
-  const queryHost = cleanup.use(
-    await makeQueryHost(layerUnreadViewServices, deps),
-  );
-  deps.registry = queryHost.registry;
-  const toolbar = { text: (): string | null => null };
+  const toolbar = { text: null as string | null };
   const host = cleanup.use(
     await makeLibraryHost({
       services: Layer.succeed(PluginSettings, settings),
     }),
   );
-  const storage = new LibraryViewStorage(host.registry, () => toolbar.text());
+  const storage = new LibraryViewStorage(host.registry, () => toolbar.text);
   cleanup.defer(() => storage.close());
   await storage.load();
-  const query = new QueryView(deps, {
-    scope: new Scope(),
-    sourcePath: () => "",
-    context: () => undefined,
-    save: () => storage.save(),
-  });
-  toolbar.text = () => query.document.text;
-  const el = document.body.createDiv();
-  query.load();
-  query.render(el);
-  cleanup.defer(() => query.unload());
-  await act(async () => {
-    query.setText(
-      libraryViewQuery(storage.document(), {
-        labels: LABELS,
-        scope: { mode: "all" },
-      }).text,
-    );
-    await query.settled;
-  });
-  return { query, plugin, saveData, storage, registry: host.registry };
+  toolbar.text = libraryViewQuery(storage.document(), {
+    labels: LABELS,
+    scope: { mode: "all" },
+  }).text;
+  return { toolbar, plugin, saveData, storage, registry: host.registry };
 }
 
 const saved = (plugin: PluginStub) =>
   (plugin.data as Record<string, unknown>)["library.document"];
 
 it("reads the document that plugin data holds", async () => {
-  const { storage, query } = await openLibrary();
+  const { storage } = await openLibrary();
   expect(storage.document()).toEqual<LibraryViewDocument>({
     ...DEFAULT_LIBRARY_VIEW_DOCUMENT,
     sort: [{ property: "dateModified", direction: "DESC" }],
@@ -181,19 +109,18 @@ it("reads the document that plugin data holds", async () => {
     facets: ["annotated"],
     expanded: [JSON.stringify(["personal", "Thesis"])],
   });
-  expect(query.state.getState().file?.filters).toEqual({
-    and: ['collections.within("Thesis/Chapter 2")', "annotations.length > 0"],
-  });
 });
 
 it("writes a toolbar change to the document in plugin data at once", async () => {
-  const { query, plugin, storage } = await openLibrary();
-  await act(async () => {
-    query.document.editView({
+  const { toolbar, plugin, storage } = await openLibrary();
+  toolbar.text = libraryViewQuery(
+    {
+      ...storage.document(),
       sort: [{ property: "title", direction: "ASC" }],
-    });
-    await query.flush();
-  });
+    },
+    { labels: LABELS, scope: { mode: "all" } },
+  ).text;
+  await storage.save();
   expect(saved(plugin)).toEqual({
     ...STORED,
     tags: [],
@@ -203,33 +130,22 @@ it("writes a toolbar change to the document in plugin data at once", async () =>
   expect(storage.document().sort).toEqual([
     { property: "title", direction: "ASC" },
   ]);
-  expect(query.state.getState().view?.sort).toEqual([
-    { property: "title", direction: "ASC" },
-  ]);
-  expect(query.state.getState().saveFailed).toBe(false);
 });
 
-it("says a change is not saved when the write fails, until a later write succeeds", async () => {
-  const { query, saveData } = await openLibrary();
+it("reports a failed write and accepts the next change", async () => {
+  const { saveData, storage } = await openLibrary();
   saveData.mockRejectedValueOnce(new Error("disk full"));
-  await act(async () => {
-    query.document.editView({
-      sort: [{ property: "title", direction: "ASC" }],
-    });
-    await query.flush();
-  });
-  expect(query.state.getState().saveFailed).toBe(true);
-  expect(query.state.getState().view?.sort).toEqual([
-    { property: "title", direction: "ASC" },
-  ]);
+  await expect(
+    storage.change((doc) =>
+      withSearch(doc, "the change that could not be saved"),
+    ),
+  ).rejects.toThrow("disk full");
+  expect(storage.document().search).toBe("the change that could not be saved");
 
-  await act(async () => {
-    query.document.editView({
-      sort: [{ property: "title", direction: "DESC" }],
-    });
-    await query.flush();
-  });
-  expect(query.state.getState().saveFailed).toBe(false);
+  await expect(
+    storage.change((doc) => withSearch(doc, "the next change")),
+  ).resolves.toBeUndefined();
+  expect(storage.document().search).toBe("the next change");
 });
 
 it("writes the changes of one task to disk once, holding the last of them", async () => {

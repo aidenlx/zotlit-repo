@@ -24,7 +24,7 @@ export function toCopiedBibliography(
 ): CopiedBibliography {
   return {
     html: entries.map(richEntry).join("\n"),
-    text: entries.map(plainEntry).join("\n\n"),
+    text: copiedBibliographyText(entries),
   };
 }
 
@@ -132,6 +132,12 @@ function portable(nodes: Inlines): DocumentFragment {
 
   walk(nodes);
   return fragment;
+}
+
+export function copiedBibliographyText(
+  entries: readonly CopiedBibliographyEntry[],
+): string {
+  return entries.map(plainEntry).join("\n\n");
 }
 
 function plainEntry({ marker, content }: CopiedBibliographyEntry): string {

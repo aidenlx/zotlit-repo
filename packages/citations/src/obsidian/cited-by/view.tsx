@@ -80,31 +80,7 @@ export class CitedByView extends ItemView {
       </ViewRegistryProvider>,
     );
 
-    let saved = registry.get(this.#model.layout);
-    this.register(
-      registry.subscribe(this.#model.layout, (layout) => {
-        if (sameLayout(layout, saved)) return;
-        saved = layout;
-        app.workspace.requestSaveLayout();
-      }),
-    );
-    this.register(
-      registry.subscribe(activeKeyAtom, () =>
-        registry.set(this.#model.note, EMPTY_CITED_BY_NOTE_STATE),
-      ),
-    );
-    let revisions = registry.get(revisionsAtom);
-    this.register(
-      registry.subscribe(revisionsAtom, (next) => {
-        const changed = Object.keys(next).filter(
-          (path) => next[path] !== revisions[path],
-        );
-        revisions = next;
-        if (changed.length > 0) {
-          registry.update(this.#model.note, dropExpansions(changed));
-        }
-      }),
-    );
+    this.register(watchCitedByView(app, registry, this.#model));
   }
 
   protected override async onClose(): Promise<void> {
@@ -115,8 +91,42 @@ export class CitedByView extends ItemView {
   }
 }
 
+export function watchCitedByView(
+  app: App,
+  registry: ViewRegistryHandle,
+  model: ReturnType<typeof makeCitedByModel>,
+): () => void {
+  const stack = new DisposableStack();
+  let saved = registry.get(model.layout);
+  stack.defer(
+    registry.subscribe(model.layout, (layout) => {
+      if (sameLayout(layout, saved)) return;
+      saved = layout;
+      app.workspace.requestSaveLayout();
+    }),
+  );
+  stack.defer(
+    registry.subscribe(activeKeyAtom, () =>
+      registry.set(model.note, EMPTY_CITED_BY_NOTE_STATE),
+    ),
+  );
+  let revisions = registry.get(revisionsAtom);
+  stack.defer(
+    registry.subscribe(revisionsAtom, (next) => {
+      const changed = Object.keys(next).filter(
+        (path) => next[path] !== revisions[path],
+      );
+      revisions = next;
+      if (changed.length > 0) {
+        registry.update(model.note, dropExpansions(changed));
+      }
+    }),
+  );
+  return () => stack.dispose();
+}
+
 const LAYOUT_KEYS = ["searchVisible", "search", "moreContext", "sort"] as const;
 
-function sameLayout(a: CitedByLayout, b: CitedByLayout): boolean {
+export function sameLayout(a: CitedByLayout, b: CitedByLayout): boolean {
   return LAYOUT_KEYS.every((key) => a[key] === b[key]);
 }

@@ -88,6 +88,28 @@ export function valueOf(type: VaultPropertyType, draft: VaultDraft): unknown {
   return text;
 }
 
+export type VaultWriteDecision =
+  | { readonly changed: false }
+  | { readonly changed: true; readonly value: unknown };
+
+export function vaultWriteDecision(options: {
+  readonly type: VaultPropertyType;
+  readonly current: unknown;
+  readonly commit: boolean;
+  readonly draft: VaultDraft;
+}): VaultWriteDecision {
+  const { type, current, commit, draft } = options;
+  if (!commit) return { changed: false };
+  const value = valueOf(type, draft);
+  if (
+    value === undefined ||
+    JSON.stringify(value) ===
+      JSON.stringify(valueOf(type, draftOf(type, current)))
+  )
+    return { changed: false };
+  return { changed: true, value };
+}
+
 function withPending(draft: VaultDraft): VaultDraft {
   const text = draft.text.trim();
   if (text === "") return draft;
@@ -120,7 +142,7 @@ function withChip(draft: VaultDraft): VaultDraft {
   };
 }
 
-function withoutItem(draft: VaultDraft, at: number): VaultDraft {
+export function removeDraftItem(draft: VaultDraft, at: number): VaultDraft {
   const { chip, ...rest } = draft;
   const items = draft.items.filter((_, i) => i !== at);
   if (!chip || chip.at === at) return { ...rest, items };
@@ -133,6 +155,10 @@ function withoutItem(draft: VaultDraft, at: number): VaultDraft {
 
 function withoutChip({ chip: _chip, ...rest }: VaultDraft): VaultDraft {
   return rest;
+}
+
+export function finishChipEdit(draft: VaultDraft, keep: boolean): VaultDraft {
+  return keep ? withChip(draft) : withoutChip(draft);
 }
 
 export interface ChipMenu {
@@ -293,6 +319,24 @@ export function suggestionsFor(
     .map(({ value }) => value);
 }
 
+export function valueSuggestions(options: {
+  readonly values: readonly string[];
+  readonly query: string;
+  readonly taken?: readonly string[];
+  readonly tags?: boolean;
+  readonly canClearHighlight: boolean;
+}): string[] {
+  const {
+    values,
+    query,
+    taken = [],
+    tags = false,
+    canClearHighlight,
+  } = options;
+  if (query.trim() === "" && !canClearHighlight) return [];
+  return suggestionsFor(values, query, { taken, tags });
+}
+
 interface ValueSuggestSource {
   readonly tags: boolean;
   values(): readonly string[];
@@ -336,10 +380,12 @@ class ValueSuggest extends AbstractInputSuggest<string> {
 
   protected override getSuggestions(query: string): string[] {
     this.#query = query.trim();
-    if (this.#query === "" && !canClearSuggestHighlight(this)) return [];
-    return suggestionsFor(this.#source.values(), query, {
+    return valueSuggestions({
+      values: this.#source.values(),
+      query,
       taken: this.#source.taken(),
       tags: this.#source.tags,
+      canClearHighlight: canClearSuggestHighlight(this),
     });
   }
 
@@ -599,7 +645,7 @@ function ListEditor({
   const focusNow = (at: number) =>
     (at < 0 ? field.current : pills.current[at])?.focus();
   const remove = (at: number, toField = false) => {
-    const rest = withoutItem(latest.current, at);
+    const rest = removeDraftItem(latest.current, at);
     const next = withChip(rest);
     let before = toField ? -1 : at - 1;
     const emptied = next.items.length < rest.items.length;
@@ -618,7 +664,7 @@ function ListEditor({
     const at = latest.current.chip?.at;
     if (at === undefined) return;
     chipEnded.current = true;
-    const next = keep ? withChip(latest.current) : withoutChip(latest.current);
+    const next = finishChipEdit(latest.current, keep);
     focusNow(next.items.length === latest.current.items.length ? at : at - 1);
     onDraft(next);
   };

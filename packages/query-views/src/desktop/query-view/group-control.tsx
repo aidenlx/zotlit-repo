@@ -47,7 +47,34 @@ export interface GroupEditorProps {
   onChange: (next: GroupSetting) => void;
 }
 
-const NONE = "";
+export function groupEditorPresentation(value: GroupSetting): {
+  readonly property: string;
+  readonly propertyPlaceholder: string;
+  readonly canRemove: boolean;
+} {
+  return {
+    property: value.groupBy?.property ?? "",
+    propertyPlaceholder: m.query_view_property_placeholder(),
+    canRemove: value.groupBy !== undefined,
+  };
+}
+
+export function groupPropertyOptions(
+  value: GroupSetting,
+  options: readonly PropertyOption[],
+  labelOf?: (path: string) => string,
+): PropertyOption[] {
+  const listed = options.some(
+    (entry) => entry.path === value.groupBy?.property,
+  );
+  return [
+    ...(!listed && value.groupBy
+      ? [unlistedOption(value.groupBy.property, labelOf)]
+      : []),
+    ...options,
+  ];
+}
+
 const MANUAL = "MANUAL";
 
 export function GroupEditor({
@@ -61,6 +88,7 @@ export function GroupEditor({
   const { groupBy, groupOrder } = value;
   const manual = groupOrder !== undefined;
   const option = options.find((entry) => entry.path === groupBy?.property);
+  const presentation = groupEditorPresentation(value);
   return (
     <>
       <PopoverSection data-group-editor="">
@@ -73,18 +101,11 @@ export function GroupEditor({
                   aria-label={m.query_view_group_by()}
                   data-group-property=""
                   className="zt:min-w-0 zt:flex-1"
-                  placeholder={m.query_view_property_placeholder()}
-                  value={groupBy?.property ?? NONE}
-                  options={[
-                    ...(!option && groupBy
-                      ? [
-                          propertySelectOption(
-                            unlistedOption(groupBy.property, labelOf),
-                          ),
-                        ]
-                      : []),
-                    ...options.map(propertySelectOption),
-                  ]}
+                  placeholder={presentation.propertyPlaceholder}
+                  value={presentation.property}
+                  options={groupPropertyOptions(value, options, labelOf).map(
+                    propertySelectOption,
+                  )}
                   onChange={(property) =>
                     onChange({
                       groupBy: {
@@ -138,7 +159,7 @@ export function GroupEditor({
             <RemoveButton
               label={m.query_view_group_remove()}
               data-group-remove=""
-              disabled={!groupBy}
+              disabled={!presentation.canRemove}
               onClick={() => onChange({})}
             />
           </div>

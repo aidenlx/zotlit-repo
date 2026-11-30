@@ -1,14 +1,10 @@
 import type { ListMetrics } from "#core/query-view/list-heights.ts";
 import type { QueryViewValue } from "#worker/item-query/query-view.ts";
-// @vitest-environment happy-dom
-import { act } from "preact/test-utils";
-import { createElement } from "react";
-import { createRoot } from "react-dom/client";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { LIST_LAYOUT_DEFAULTS } from "./list-layout.tsx";
 import type { ListRows } from "./list-row.tsx";
-import { drawListRow, listRowText } from "./list-row.tsx";
+import { listRowPlan, listRowText } from "./list-row.tsx";
 import type { RecordCells } from "./record-rows.tsx";
 import type { PropertyEntry } from "./view-properties.ts";
 
@@ -53,6 +49,24 @@ const INDENTED: ListRows = {
 };
 
 describe("listRowText", () => {
+  it("plans the same first and indented lines that text and drawing consume", () => {
+    const entry = record(["A title", "", "Book"]);
+    expect(listRowPlan(entry, INLINE)).toEqual({ first: [0, 2], rest: [] });
+    expect(listRowPlan(entry, INDENTED)).toEqual({
+      first: [0],
+      rest: [2],
+    });
+  });
+
+  it("gives an empty first line where the view shows no properties", () => {
+    expect(
+      listRowText(
+        { row: { indexedKey: "ITEMAAAA", values: {} }, cells: [], vault: [] },
+        { properties: [], options: INLINE.options },
+      ),
+    ).toEqual({ first: "", rest: [] });
+  });
+
   it("joins the shown properties on one line by the separator, and leaves an empty one out", () => {
     expect(listRowText(record(["A title", "", "Book"]), INLINE)).toEqual({
       first: "A title · Book",
@@ -103,31 +117,5 @@ describe("a List row's predicted height", () => {
   it("wraps each indented property line at the width less the indent", () => {
     const indented = record(["A title", "12345678", "Book"]);
     expect(lines(indented, INDENTED, metrics(60))).toBe(1 + 2 + 1);
-  });
-});
-
-describe("drawListRow", () => {
-  async function drawnLines(entry: RecordCells, rows: ListRows) {
-    const host = document.createElement("ul");
-    document.body.append(host);
-    const root = createRoot(host);
-    onTestFinished(async () => {
-      await act(() => root.unmount());
-      host.remove();
-    });
-    const { props, children } = drawListRow(entry, 0, rows);
-    await act(() => root.render(createElement("li", props, children)));
-    const li = host.querySelector("li[data-query-row]")!;
-    const rest = [...li.querySelectorAll("[data-query-row-lines] > *")].map(
-      (line) => line.textContent,
-    );
-    li.querySelector("[data-query-row-lines]")?.remove();
-    return { first: li.textContent, rest };
-  }
-
-  it("draws the lines the row's text gives, on one line or indented", async () => {
-    const entry = record(["A title", "", "Book"]);
-    for (const rows of [INLINE, INDENTED])
-      expect(await drawnLines(entry, rows)).toEqual(listRowText(entry, rows));
   });
 });

@@ -6,7 +6,8 @@ import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { DrawnEntry } from "./items-window.tsx";
 import type { ListLayoutOptions } from "./list-layout.tsx";
 import type { GroupEntry, RecordCells } from "./record-rows.tsx";
-import { RecordCell, holdsError } from "./record-rows.tsx";
+import { RecordCell } from "./record-rows.tsx";
+import { holdsError } from "./value-text.ts";
 import type { PropertyEntry } from "./view-properties.ts";
 
 import { sameMetrics, useRowHeights } from "#core/query-view/list-heights.ts";
@@ -25,9 +26,9 @@ function shownCells({ cells, vault }: RecordCells): number[] {
   );
 }
 
-function rowLines(
+export function listRowPlan(
   record: RecordCells,
-  indentProperties: boolean,
+  { options: { indentProperties } }: ListRows,
 ): { first: number[]; rest: number[] } {
   const cells = shownCells(record);
   return indentProperties
@@ -37,9 +38,11 @@ function rowLines(
 
 export function listRowText(
   record: RecordCells,
-  { properties, options: { indentProperties, separator } }: ListRows,
+  rows: ListRows,
 ): RowText | null {
-  const { first, rest } = rowLines(record, indentProperties);
+  const { properties, options } = rows;
+  const { separator } = options;
+  const { first, rest } = listRowPlan(record, rows);
   for (const cell of [...first, ...rest])
     if (
       record.vault[cell] ||
@@ -53,9 +56,11 @@ export function listRowText(
 export function drawListRow(
   record: RecordCells,
   at: number,
-  { properties, options: { markers, indentProperties, separator } }: ListRows,
+  rows: ListRows,
 ): DrawnEntry {
-  const { first, rest } = rowLines(record, indentProperties);
+  const { properties, options } = rows;
+  const { markers, indentProperties, separator } = options;
+  const { first, rest } = listRowPlan(record, rows);
   const cell = (place: number) => (
     <RecordCell
       key={properties[place]!.path}

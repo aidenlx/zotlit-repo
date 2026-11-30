@@ -1,5 +1,4 @@
 import { Context, Effect, Layer, Stream } from "effect";
-import * as Atom from "effect/reactivity/Atom";
 import type { App, TAbstractFile, TFile } from "obsidian";
 import { onTestFinished } from "vitest";
 
@@ -24,12 +23,8 @@ import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service
 import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import type { SearchOptions } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
-import { chooseItem, setPreview } from "#obsidian/workbench-ui/index.tsx";
 import type {
   WorkbenchHost,
-  WorkbenchItemChoice,
-  WorkbenchPreviewSettings,
 } from "#obsidian/workbench-ui/index.tsx";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
@@ -55,7 +50,7 @@ import type { ExplorerViewDeps } from "#desktop/data-explorer/view.tsx";
 import type { PreviewRenderDeps } from "#desktop/view/preview/render.ts";
 
 import type { WorkbenchActionServices } from "#desktop/editor/actions.ts";
-import type { TemplateWorkbenchDeps, TemplateWorkbenchView } from "#desktop/view/view.tsx";
+import type { TemplateWorkbenchDeps } from "#desktop/view/view.tsx";
 type TemplateFixture = TemplateOperations & {
   readonly "compile-status-changed": Stream.Stream<void>;
 };
@@ -475,33 +470,4 @@ export function makeWorkbenchHost<Unread = never>(
       bridge: deps.bridge,
     } satisfies TemplateWorkbenchDeps,
   };
-}
-
-export const viewState = (view: TemplateWorkbenchView) =>
-  view.registry.get(view.model.view);
-
-export const setViewItem = (
-  view: TemplateWorkbenchView,
-  item: WorkbenchItemChoice | null,
-) => view.registry.update(view.model.view, chooseItem(item));
-
-export const renderState = (view: TemplateWorkbenchView) =>
-  view.registry.get(view.workbench.scheduler.state);
-
-export const runRender = (view: TemplateWorkbenchView) =>
-  view.registry.set(view.workbench.scheduler.run, undefined);
-
-export function chooseSample(
-  view: TemplateWorkbenchView,
-  snapshot: ItemSnapshot,
-  settings: Partial<WorkbenchPreviewSettings> = {},
-) {
-  if (snapshot.provenance.kind !== "sample")
-    throw new Error("A Sample Item has sample provenance.");
-  const id = `sample:${snapshot.provenance.id}`;
-  Atom.batch(() => {
-    view.registry.update(view.workbench.choices, setPreview(settings));
-    if (view.registry.get(view.model.view).item?.id !== id)
-      setViewItem(view, { id, title: snapshot.item.title });
-  });
 }

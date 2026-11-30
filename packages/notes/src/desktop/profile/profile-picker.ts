@@ -56,6 +56,28 @@ const PROFILE_BADGE_CLASS = cn(
 
 const PROFILE_NOTE_CLASS = cn("zt:text-xs zt:leading-tight");
 
+export function profilePickerChoices(
+  options: ProfilePickerOptions & { previews: readonly ProfilePreview[] },
+): LiteratureNoteProfileChoice[] {
+  const choices = options.previews.map((preview) =>
+    profilePreviewChoice(preview, { styles: options.styles }),
+  );
+  for (const choice of choices) {
+    choice.candidate = options.candidates?.includes(choice.id)
+      ? (options.matchContext ?? "item")
+      : undefined;
+    choice.preselected = options.candidates?.length
+      ? choice.candidate !== undefined
+      : choice.id === (options.preselected ?? DEFAULT_PROFILE);
+    choice.current = choice.id === options.current;
+    choice.source = choice.preselected ? options.source : undefined;
+    choice.reason = choice.preselected ? options.reason : undefined;
+    choice.problem = choice.preselected ? options.problem : undefined;
+  }
+  choices.sort((a, b) => Number(b.preselected) - Number(a.preselected));
+  return choices;
+}
+
 export function openLiteratureNoteProfile(
   app: App,
   options: ProfilePickerOptions & { previews: readonly ProfilePreview[] },
@@ -64,7 +86,6 @@ export function openLiteratureNoteProfile(
   const modal = new LiteratureNoteProfileModal(app, {
     ...options,
     resolve,
-    preselected: options.preselected ?? DEFAULT_PROFILE,
   });
   modal.open();
   return modal;
@@ -81,26 +102,10 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
     options: ProfilePickerOptions & {
       previews: readonly ProfilePreview[];
       resolve: (pick: ProfilePick | undefined) => void;
-      preselected: ProfileSelector;
     },
   ) {
     super(app);
-    this.#choices = options.previews.map((preview) =>
-      profilePreviewChoice(preview, { styles: options.styles }),
-    );
-    for (const choice of this.#choices) {
-      choice.candidate = options.candidates?.includes(choice.id)
-        ? (options.matchContext ?? "item")
-        : undefined;
-      choice.preselected = options.candidates?.length
-        ? choice.candidate !== undefined
-        : choice.id === options.preselected;
-      choice.current = choice.id === options.current;
-      choice.source = choice.preselected ? options.source : undefined;
-      choice.reason = choice.preselected ? options.reason : undefined;
-      choice.problem = choice.preselected ? options.problem : undefined;
-    }
-    this.#choices.sort((a, b) => Number(b.preselected) - Number(a.preselected));
+    this.#choices = profilePickerChoices(options);
     if (
       options.problem &&
       !this.#choices.some(({ preselected }) => preselected)
@@ -203,6 +208,27 @@ export function profilePreviewChoice(
   };
 }
 
+export function profileChoiceBadges(
+  choice: LiteratureNoteProfileChoice,
+): string[] {
+  const badges: string[] = [];
+  if (choice.preselected) {
+    if (choice.candidate === "batch")
+      badges.push(m.modal_profile_match_batch_candidate());
+    else if (choice.candidate === "item")
+      badges.push(m.modal_profile_match_candidate());
+    else
+      badges.push(
+        choice.current
+          ? m.modal_profile_current()
+          : m.modal_profile_preselected(),
+      );
+  }
+  if (choice.source === "headless") badges.push(m.modal_profile_source_link());
+  if (choice.source === "match" && choice.reason) badges.push(choice.reason);
+  return badges;
+}
+
 export function renderProfileChoice(
   choice: LiteratureNoteProfileChoice,
   el: HTMLElement,
@@ -212,27 +238,8 @@ export function renderProfileChoice(
     text: choice.label,
     cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-x-2 zt:gap-y-1"),
   });
-  if (choice.preselected)
-    label.createSpan({
-      text: choice.candidate
-        ? choice.candidate === "batch"
-          ? m.modal_profile_match_batch_candidate()
-          : m.modal_profile_match_candidate()
-        : choice.current
-          ? m.modal_profile_current()
-          : m.modal_profile_preselected(),
-      cls: PROFILE_BADGE_CLASS,
-    });
-  if (choice.source === "headless")
-    label.createSpan({
-      text: m.modal_profile_source_link(),
-      cls: PROFILE_BADGE_CLASS,
-    });
-  if (choice.source === "match" && choice.reason)
-    label.createSpan({
-      text: choice.reason,
-      cls: PROFILE_BADGE_CLASS,
-    });
+  for (const text of profileChoiceBadges(choice))
+    label.createSpan({ text, cls: PROFILE_BADGE_CLASS });
   if (choice.problem)
     el.createDiv({
       text: choice.problem,

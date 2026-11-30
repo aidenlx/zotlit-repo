@@ -16,6 +16,7 @@ import {
   viewTargetOpener,
 } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
@@ -185,6 +186,71 @@ it.effect(
       expect(Queue.sizeUnsafe(started)).toBe(0);
       expect(Queue.sizeUnsafe(cancelled)).toBe(0);
     }),
+);
+
+it.effect.each([
+  {
+    name: "the first build",
+    initial: { _tag: "Building", done: 3, total: 7 } as const,
+  },
+  {
+    name: "a background update",
+    initial: { _tag: "Ready", updating: true } as const,
+  },
+])("reruns a Library search with no keystroke when $name ends", ({ initial }) =>
+  Effect.gen(function* () {
+    const states = yield* Queue.unbounded<SearchState>();
+    const calls = yield* SubscriptionRef.make(0);
+    let hits: SearchHit[] = [];
+    const host = yield* Effect.acquireDisposable(
+      Effect.promise(() =>
+        makeLibraryHost({
+          services: Layer.mock(ItemLookup, {
+            openSession: Effect.succeed({
+              search: () =>
+                SubscriptionRef.update(calls, (n) => n + 1).pipe(
+                  Effect.as(hits),
+                ),
+            }),
+            stateChanges: Stream.concat(
+              Stream.make(initial),
+              Stream.fromQueue(states),
+            ),
+          }),
+        }),
+      ),
+    );
+    const model = makeSearchModel();
+    const release = host.registry.mount(model.loaded);
+    yield* Effect.addFinalizer(() => Effect.sync(release));
+    host.registry.update(
+      model.session,
+      patchSearch({
+        text: "figures",
+        request: { node: { kind: "recent" }, scope: { mode: "all" } },
+      }),
+    );
+    yield* reach(calls, 1);
+    yield* Effect.promise(() =>
+      waitForRead(host.registry, model.loaded, new Set()),
+    );
+    expect(host.registry.get(model.found)?.keys).toEqual([]);
+
+    hits = [
+      stubService<SearchHit>("SearchHit", {
+        item: stubService<SearchHit["item"]>("Item", {
+          indexedKey: "AAAAAAAA",
+        }),
+      }),
+    ];
+    const before = yield* SubscriptionRef.get(calls);
+    yield* Queue.offer(states, { _tag: "Ready", updating: false });
+    yield* reach(calls, before + 1);
+    yield* Effect.promise(() =>
+      waitForRead(host.registry, model.loaded, new Set()),
+    );
+    expect(host.registry.get(model.found)?.keys).toEqual(["AAAAAAAA"]);
+  }),
 );
 
 it.effect(

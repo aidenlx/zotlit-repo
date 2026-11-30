@@ -134,15 +134,6 @@ export function stubbedReads(): Pick<
   };
 }
 
-export function withState<S extends TestReads>(
-  service: S,
-  state: import("#client/service.ts").ZoteroReadsState["state"],
-): S {
-  return Object.assign(service, {
-    current: Effect.map(service.current, (current) => ({ ...current, state })),
-  });
-}
-
 export interface RecordedCall {
   readonly operation: string;
   readonly payload: Readonly<Record<string, unknown>>;

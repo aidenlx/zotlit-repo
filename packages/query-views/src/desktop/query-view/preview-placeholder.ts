@@ -46,6 +46,54 @@ function viewSummary(file: QueryFile, view: QueryFileView): string {
   return parts.join(" · ");
 }
 
+export interface PreviewPlaceholderModel {
+  readonly name: string;
+  readonly description: string;
+  readonly views: readonly {
+    name: string;
+    icon: string;
+    summary: string;
+  }[];
+  readonly problems: readonly string[];
+}
+
+export function previewPlaceholderModel({
+  name,
+  file = null,
+  viewName = null,
+}: {
+  name: string | null;
+  file?: QueryFile | null;
+  viewName?: string | null;
+}): PreviewPlaceholderModel {
+  const views =
+    file === null
+      ? []
+      : viewName === null
+        ? file.views
+        : file.views.filter((view) => view.name === viewName);
+  const problems =
+    file === null
+      ? []
+      : [
+          ...file.problems.map(problemText),
+          ...views.flatMap((view) => view.problems.map(problemText)),
+          ...(viewName !== null && views.length === 0
+            ? [m.query_view_placeholder_no_view({ name: viewName })]
+            : []),
+        ];
+  return {
+    name: name ?? m.query_view_placeholder(),
+    description: m.query_view_placeholder_desc(),
+    views: views.map((view) => ({
+      name: view.name,
+      icon: layoutOf(view)?.icon ?? "list",
+      summary: viewSummary(file!, view),
+    })),
+    problems,
+  };
+}
+
 export function renderPreviewPlaceholder(
   el: HTMLElement,
   {
@@ -58,6 +106,7 @@ export function renderPreviewPlaceholder(
     viewName?: string | null;
   },
 ): void {
+  const placeholder = previewPlaceholderModel({ name, file, viewName });
   el.empty();
   const box = el.createDiv({
     cls: cn(
@@ -74,36 +123,26 @@ export function renderPreviewPlaceholder(
   );
   header.createSpan({
     cls: cn("zt:font-medium zt:text-foreground"),
-    text: name ?? m.query_view_placeholder(),
+    text: placeholder.name,
   });
-  header.createSpan({ text: m.query_view_placeholder_desc() });
+  header.createSpan({ text: placeholder.description });
   if (file === null) return;
 
-  const views =
-    viewName === null
-      ? file.views
-      : file.views.filter((view) => view.name === viewName);
   const list = box.createDiv({ cls: cn("zt:flex zt:flex-col zt:gap-1") });
-  for (const view of views) {
+  for (const view of placeholder.views) {
     const row = list.createDiv({
       cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-x-2"),
       attr: { "data-query-placeholder-view": view.name },
     });
     setIcon(
       row.createSpan({ cls: cn("zt:flex zt:shrink-0 zt:text-faint") }),
-      layoutOf(view)?.icon ?? "list",
+      view.icon,
     );
     row.createSpan({ cls: cn("zt:text-foreground"), text: view.name });
-    row.createSpan({ text: viewSummary(file, view) });
+    row.createSpan({ text: view.summary });
   }
 
-  const problems = [
-    ...file.problems.map(problemText),
-    ...views.flatMap((view) => view.problems.map(problemText)),
-  ];
-  if (viewName !== null && views.length === 0)
-    problems.push(m.query_view_placeholder_no_view({ name: viewName }));
-  for (const problem of problems) {
+  for (const problem of placeholder.problems) {
     const row = box.createDiv({
       cls: cn("zt:flex zt:items-start zt:gap-2 zt:text-destructive"),
       attr: { "data-query-placeholder-problem": "" },

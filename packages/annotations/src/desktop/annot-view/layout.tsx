@@ -90,6 +90,7 @@ import {
   observeRead,
 } from "#obsidian/annot-view/model.ts";
 import {
+  annotationInsertSnapshot,
   capabilityOf,
   editorOpen,
   noFieldDrafts,
@@ -241,16 +242,8 @@ export class AnnotationsLayout extends Component {
       execute: annotationInsert,
       run,
       notify: (message) => void new BaseNotice(message),
-      snapshot: (annotation) => {
-        const state = this.store.getState();
-        const held = state.sources.get(annotation.parentKey);
-        return {
-          source: state.annotations?.includes(annotation)
-            ? (held?.source ?? null)
-            : null,
-          sourceScope: held?.scope ?? null,
-        };
-      },
+      snapshot: (annotation) =>
+        annotationInsertSnapshot(this.store.getState(), annotation),
     };
     const insert = createInsertHandler(insertDeps);
     const drag = createDragInsertHandler(insertDeps);

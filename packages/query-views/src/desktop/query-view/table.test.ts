@@ -33,6 +33,10 @@ const ROWS: QueryViewRow[] = [
 ];
 
 describe("resultTable", () => {
+  it("has no header or body where the view shows no properties", () => {
+    expect(resultTable(ROWS, [])).toEqual({ header: [], body: [] });
+  });
+
   it("has one column for each visible property, in the view's order", () => {
     const table = resultTable(ROWS, columns(["item.title", "comment"]));
     expect(table).toEqual({

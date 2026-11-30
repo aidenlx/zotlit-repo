@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { DATASETS } from "./datasets.ts";
-import { fieldLabel, viewProperties } from "./view-properties.ts";
+import {
+  fieldLabel,
+  isVaultPropertyName,
+  unusedNoteText,
+  viewProperties,
+} from "./view-properties.ts";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
 import { LITERATURE_NOTE } from "#core/query-view/query-file.ts";
@@ -38,6 +43,19 @@ describe("viewProperties labels", () => {
     expect(entryOf("formula.year")?.label).toBe("Year of source");
     expect(entryOf("date")?.label).toBe("Date");
     expect(entryOf("formula.pages")?.label).toBe("formula.pages");
+  });
+});
+
+describe("isVaultPropertyName", () => {
+  it.each(["", "tags", "zotero-key", "aliases", "zotlit-profile"])(
+    "refuses the reserved or system key %s",
+    (name) => {
+      expect(isVaultPropertyName(name)).toBe(false);
+    },
+  );
+
+  it("accepts a researcher-defined property name", () => {
+    expect(isVaultPropertyName("reading-status")).toBe(true);
   });
 });
 
@@ -114,6 +132,33 @@ describe("viewProperties entries", () => {
       'custom["Reading status"]',
     ]);
     expect(properties.unused.order).toEqual(["comment"]);
+  });
+});
+
+describe("unusedNoteText", () => {
+  it("names properties the dataset cannot use, show or sort", () => {
+    const view = {
+      from: "items" as const,
+      order: ["tags"],
+      sort: [
+        { property: "tags", direction: "ASC" as const },
+        { property: "pageIndex", direction: "ASC" as const },
+      ],
+      groupBy: { property: "item.indexedKey", direction: "ASC" as const },
+    };
+    expect(unusedNoteText(view, viewProperties(null, view))).toBe(
+      "Items have none of these properties, so this view does not use them: Page, Parent item. Views of Items cannot show these properties: Tag. Views of Items cannot sort by these properties: Tag.",
+    );
+  });
+
+  it("returns no note when the dataset can use every setting", () => {
+    const view = {
+      from: "annotations" as const,
+      order: ["tags"],
+      sort: [{ property: "pageIndex", direction: "ASC" as const }],
+      groupBy: { property: "item.indexedKey", direction: "ASC" as const },
+    };
+    expect(unusedNoteText(view, viewProperties(null, view))).toBe("");
   });
 });
 

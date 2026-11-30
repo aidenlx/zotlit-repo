@@ -257,7 +257,7 @@ export const noMarkupAssertion: Rule = {
     },
     messages: {
       markup:
-        "Assert what the element does or says (text, role, state, data attribute), not its classes; find it by role or data attribute, or by a class that Obsidian or CodeMirror owns. Read a documented theme hook from themeHook (@zotlit/plugin-kernel/theme-hooks.ts) in place of its string. Markup belongs in an *.e2e.ts test (policies/testing-strategy.md).",
+        "Assert what the element does or says (text, role, state, data attribute), not its classes; find it by role or data attribute, or by a class that Obsidian or CodeMirror owns. Read a documented theme hook from themeHook (@zotlit/plugin-kernel/theme-hooks.ts) in place of its string. Markup belongs in an *.e2e.ts test (policies/ui-testing.md).",
     },
     schema: [],
   },
@@ -1115,12 +1115,85 @@ export const noTestOutput: Rule = {
   },
 };
 
+export const noMutationObserver: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects constructing MutationObserver in test files and test fixtures.",
+    },
+    messages: {
+      mutationObserver:
+        "Await a model or store completion signal in Node or obRunUntil in *.e2e.ts instead of MutationObserver; happy-dom weakly retains observer callbacks and drops wakeups on GC (policies/ui-testing.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      NewExpression(node) {
+        const { callee } = node;
+        const isObserver =
+          (callee.type === "Identifier" &&
+            callee.name === "MutationObserver") ||
+          (callee.type === "MemberExpression" &&
+            staticName(callee) === "MutationObserver");
+        if (isObserver) context.report({ node, messageId: "mutationObserver" });
+      },
+    };
+  },
+};
+
+const mountedUiPackage =
+  /^(?:react-dom(?:\/.*)?|preact(?:\/.*)?|@testing-library\/.+)$/;
+const primitiveWorkspace = /(?:^|[\\/])packages[\\/](?:ui|obsidian-kit)[\\/]/;
+
+function importsMountingApi(source: string): boolean {
+  return source !== "react-dom/server" && mountedUiPackage.test(source);
+}
+
+export const noMountedViewTest: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects mounting React or Preact components in test files and test fixtures outside packages/ui and packages/obsidian-kit.",
+    },
+    messages: {
+      mountedView:
+        "Keep feature views out of simulated DOM: test presentation decisions and store/atom transitions in Node, and prove UI wiring and host behavior in @zotlit/e2e. Mounted component tests belong only in packages/ui and packages/obsidian-kit (policies/ui-testing.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    if (primitiveWorkspace.test(context.filename)) return {};
+    return {
+      ImportDeclaration(node) {
+        if (
+          typeof node.source.value === "string" &&
+          importsMountingApi(node.source.value)
+        )
+          context.report({ node, messageId: "mountedView" });
+      },
+      ImportExpression(node) {
+        if (
+          node.source.type === "Literal" &&
+          typeof node.source.value === "string" &&
+          importsMountingApi(node.source.value)
+        )
+          context.report({ node, messageId: "mountedView" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-tests" },
   rules: {
     "no-eval-capture": noEvalCapture,
     "no-class-assertion": noClassAssertion,
     "no-markup-assertion": noMarkupAssertion,
+    "no-mounted-view-test": noMountedViewTest,
+    "no-mutation-observer": noMutationObserver,
     "no-source-text": noSourceText,
     "no-internal-mock": noInternalMock,
     "no-typed-arg-name": noTypedArgName,

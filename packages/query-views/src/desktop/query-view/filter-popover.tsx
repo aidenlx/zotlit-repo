@@ -6,7 +6,6 @@ import type {
 import { useAtomValue } from "@effect/atom-react";
 import { Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Atom from "effect/reactivity/Atom";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -43,7 +42,7 @@ import {
 import { matchPredicate } from "@zotlit/template-workbench/obsidian/workbench-ui/match.look.ts";
 import type { MatchTree } from "@zotlit/templates/facade";
 
-import { filterValuesAtom } from "./atoms.ts";
+import { valuesForFilter } from "./atoms.ts";
 import {
   expressionVocabulary,
   useFilterExpressions,
@@ -66,7 +65,6 @@ import {
 export type { FilterValues };
 
 const NO_VALUES: FilterValues = { tags: [], collections: [], libraries: [] };
-const noValuesAtom = Atom.make(AsyncResult.success(NO_VALUES));
 
 export type FilterIssue = ConditionIssue | null;
 
@@ -97,6 +95,17 @@ export function vaultFilterFields(
       label: properties?.entry(property).label ?? fieldLabel(property),
     };
   });
+}
+
+export function filterFieldLabel(
+  field: Pick<FilterField, "kind" | "path" | "label">,
+  properties: ViewProperties | null,
+): string | undefined {
+  return (
+    field.label ??
+    properties?.entry(field.path).displayName ??
+    (isDatasetFieldKind(field.kind) ? fieldLabel(field.path) : undefined)
+  );
 }
 
 function samePath(a: readonly number[], b: readonly number[]): boolean {
@@ -206,10 +215,7 @@ export function FilterEditor({
       values,
       issue: (_, path) => faultsOf.issueAt(section, path)?.message ?? null,
       fault: faultsOf[section],
-      label: (field) =>
-        field.label ??
-        properties?.entry(field.path).displayName ??
-        (isDatasetFieldKind(field.kind) ? fieldLabel(field.path) : undefined),
+      label: (field) => filterFieldLabel(field, properties),
       icon: (field) => (
         <Icon
           name={propertyIcon(
@@ -349,7 +355,7 @@ export function FilterButton({ view }: { view: QueryView }) {
     [names, literatureNotes, properties, vaultVersion],
   );
   const [open, setOpen] = useState(false);
-  const read = useAtomValue(open ? filterValuesAtom : noValuesAtom);
+  const read = useAtomValue(valuesForFilter(open));
   const values = Option.getOrElse(AsyncResult.value(read), () => NO_VALUES);
   const expressions = useFilterExpressions(view, properties, {
     reading: open,

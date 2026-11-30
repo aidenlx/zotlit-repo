@@ -3,6 +3,11 @@ import type { ReactNode } from "react";
 
 import { CitationHoverPopover } from "./popover.ts";
 
+export type HoverPopoverFactory = (
+  parent: HoverParent,
+  target: HTMLElement,
+) => CitationHoverPopover;
+
 export interface HoverVisit<T> {
   readonly popover: CitationHoverPopover;
   readonly subscriptions: DisposableStack;
@@ -25,9 +30,15 @@ interface Visit<T> {
 export class HoverVisits<T> {
   readonly #visits = new Map<HoverParent, Visit<T>>();
   readonly #fresh;
+  readonly #openPopover;
 
-  constructor(fresh: () => T) {
+  constructor(
+    fresh: () => T,
+    openPopover: HoverPopoverFactory = (parent, target) =>
+      new CitationHoverPopover(parent, target),
+  ) {
     this.#fresh = fresh;
+    this.#openPopover = openPopover;
   }
 
   open(hoverParent: HoverParent, targetEl: HTMLElement): HoverVisit<T> {
@@ -37,7 +48,7 @@ export class HoverVisits<T> {
       visit = undefined;
     }
     if (!visit) {
-      const popover = new CitationHoverPopover(hoverParent, targetEl);
+      const popover = this.#openPopover(hoverParent, targetEl);
       const opened: Visit<T> = {
         popover,
         window: targetEl.win,

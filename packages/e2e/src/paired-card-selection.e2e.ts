@@ -341,6 +341,57 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             },
             undefined,
           );
+          expect(
+            await obRun(
+              vaultId!,
+              async ({ app, page }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
+                const card = app.workspace
+                  .getLeavesOfType("zotero-annotation-view")[0]
+                  ?.view?.containerEl.querySelector<HTMLElement>(
+                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                  );
+                const field = card?.querySelector<HTMLElement>(
+                  ".zt-annot-comment-field",
+                );
+                if (!card || !field) return "missing comment field";
+                const walker = field.doc.createTreeWalker(
+                  field,
+                  NodeFilter.SHOW_TEXT,
+                );
+                let text = walker.nextNode();
+                while (text && !text.textContent?.trim())
+                  text = walker.nextNode();
+                if (!text) return "missing comment text";
+                const selection = field.doc.getSelection()!;
+                const range = field.doc.createRange();
+                range.selectNodeContents(text);
+                selection.removeAllRanges();
+                selection.addRange(range);
+                page.press(field, "selected comment text");
+                await new Promise<void>((resolve) =>
+                  field.win.requestAnimationFrame(() => resolve()),
+                );
+                const selected = !card.querySelector(".cm-content");
+
+                selection.removeAllRanges();
+                const link = field.createEl("a", {
+                  text: "comment source",
+                  href: "#comment-source",
+                });
+                link.addEventListener("click", (event) =>
+                  event.preventDefault(),
+                );
+                page.press(link, "comment link");
+                await new Promise<void>((resolve) =>
+                  field.win.requestAnimationFrame(() => resolve()),
+                );
+                const linked = !card.querySelector(".cm-content");
+                link.remove();
+                return { selected, linked };
+              },
+              { cardKey },
+            ),
+          ).toEqual({ selected: true, linked: true });
           await obRun(
             vaultId!,
             async (
@@ -602,6 +653,97 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               undefined,
             ),
           ).toBe("pressed");
+          await expect
+            .poll(editors, poll)
+            .toEqual({ comment: false, tags: false });
+
+          expect(
+            await obRun(
+              vaultId!,
+              async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
+                const target = app.workspace
+                  .getLeavesOfType("zotero-annotation-view")[0]
+                  ?.view?.containerEl.querySelector(
+                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                  )
+                  ?.querySelector<HTMLElement>(".zt-annot-comment-field");
+                target?.focus();
+                return target?.dispatchEvent(
+                  new KeyboardEvent("keydown", {
+                    key: "Enter",
+                    bubbles: true,
+                    cancelable: true,
+                  }),
+                );
+              },
+              { cardKey },
+            ),
+          ).toBe(false);
+          await expect
+            .poll(editors, poll)
+            .toEqual({ comment: true, tags: false });
+
+          expect(
+            await obRun(
+              vaultId!,
+              async ({ app }, { cardKey }: { cardKey: "Q8ZR4TDH" }) => {
+                const card = app.workspace
+                  .getLeavesOfType("zotero-annotation-view")[0]
+                  ?.view?.containerEl.querySelector<HTMLElement>(
+                    `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
+                  );
+                const field = card?.querySelector<HTMLElement>(".cm-content");
+                const release = card?.querySelector<HTMLElement>(
+                  ".zt-annot-page-chip",
+                );
+                if (!field || !release) return "missing target";
+                const zoom = (
+                  require("electron") as {
+                    webFrame: { getZoomFactor(): number };
+                  }
+                ).webFrame.getZoomFactor();
+                const point = (target: HTMLElement) => {
+                  const rect = target.getBoundingClientRect();
+                  return {
+                    x: Math.round((rect.left + rect.width / 2) * zoom),
+                    y: Math.round((rect.top + rect.height / 2) * zoom),
+                  };
+                };
+                const from = point(field);
+                const to = point(release);
+                const contents = (
+                  require("@electron/remote") as {
+                    getCurrentWebContents(): {
+                      sendInputEvent(event: object): void;
+                    };
+                  }
+                ).getCurrentWebContents();
+                contents.sendInputEvent({
+                  type: "mouseDown",
+                  ...from,
+                  button: "left",
+                  clickCount: 1,
+                });
+                contents.sendInputEvent({ type: "mouseMove", ...to });
+                contents.sendInputEvent({
+                  type: "mouseUp",
+                  ...to,
+                  button: "left",
+                  clickCount: 1,
+                });
+                await new Promise<void>((resolve) =>
+                  field.win.requestAnimationFrame(() => resolve()),
+                );
+                return "dragged";
+              },
+              { cardKey },
+            ),
+          ).toBe("dragged");
+          await expect
+            .poll(editors, poll)
+            .toEqual({ comment: true, tags: false });
+
+          await clickCard(markKey);
           await expect
             .poll(editors, poll)
             .toEqual({ comment: false, tags: false });
@@ -2227,6 +2369,49 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 },
                 undefined,
               );
+            await clickCard(first);
+            await expect.poll(shown, poll).toMatchObject({ cards: [first] });
+
+            expect(
+              await obRun(
+                vaultId!,
+                async ({ app }, { second }: { second: string }) => {
+                  const view = app.workspace.getLeavesOfType(
+                    "zotero-annotation-view",
+                  )[0]?.view;
+                  const selector = `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(second)}] .zt-annot-comment`;
+                  const target =
+                    view?.containerEl.querySelector<HTMLElement>(selector);
+                  const selection = target?.doc.getSelection();
+                  if (!target || !selection) return null;
+                  const range = target.doc.createRange();
+                  range.selectNodeContents(target);
+                  selection.removeAllRanges();
+                  selection.addRange(range);
+                  target.dispatchEvent(
+                    new MouseEvent("click", { bubbles: true, detail: 1 }),
+                  );
+                  await new Promise<void>((resolve) =>
+                    target.win.requestAnimationFrame(() => resolve()),
+                  );
+                  return {
+                    comment: selection.toString(),
+                    sameNode:
+                      view?.containerEl.querySelector<HTMLElement>(selector) ===
+                      target,
+                    editor: !!view?.containerEl.querySelector(
+                      ".zt-annot-card .cm-content",
+                    ),
+                  };
+                },
+                { second },
+              ),
+            ).toEqual({
+              comment: drafts[1]!.comment,
+              sameNode: true,
+              editor: false,
+            });
+            await expect.poll(shown, poll).toMatchObject({ cards: [second] });
             await clickCard(first);
             await expect.poll(shown, poll).toMatchObject({ cards: [first] });
 

@@ -1,8 +1,5 @@
 // @vitest-environment happy-dom
 import type { Attr, Inline, Inlines } from "#core/pandoc/ast.ts";
-import { act } from "preact/test-utils";
-import { createElement } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const logRecords: { level: string; message: string; fields: unknown }[] = [];
@@ -23,11 +20,7 @@ import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-captur
 import type { LogRecord } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type { InlineContentProps } from "./inline-content.tsx";
-import {
-  InlineContent,
-  noteContent,
-  renderInlineContent,
-} from "./inline-content.tsx";
+import { noteContent, renderInlineContent } from "./inline-content.tsx";
 
 const NO_ATTR: Attr = ["", [], []];
 
@@ -46,9 +39,7 @@ function span(classes: readonly string[], content: Inlines): Inline {
 function attached(props: InlineContentProps): HTMLElement {
   const container = document.createElement("div");
   document.body.append(container);
-  void act(() => {
-    createRoot(container).render(createElement(InlineContent, props));
-  });
+  renderInlineContent(container, props);
   return container;
 }
 

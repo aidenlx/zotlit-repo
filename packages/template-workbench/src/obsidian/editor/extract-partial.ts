@@ -1,7 +1,11 @@
 import type { SuggestionSource } from "#core/language/index.ts";
 import type { WorkbenchRunner } from "#obsidian/workbench-ui/index.tsx";
 import { isolateHistory } from "@codemirror/commands";
-import type { Extension } from "@codemirror/state";
+import type {
+  EditorState,
+  Extension,
+  TransactionSpec,
+} from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { Effect } from "effect";
 import { Menu } from "obsidian";
@@ -101,7 +105,10 @@ async function pasteOverSelection(view: EditorView): Promise<void> {
 export type ExtractOutcome = "extracted" | "dismissed" | "stale";
 
 export const extractSelection = (
-  view: EditorView,
+  view: {
+    readonly state: EditorState;
+    dispatch(change: TransactionSpec): void;
+  },
   extract: ExtractPartial,
 ): Effect.Effect<ExtractOutcome> =>
   Effect.suspend(() => {

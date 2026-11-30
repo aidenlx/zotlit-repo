@@ -293,6 +293,38 @@ export interface SavedExplorer {
   readonly collapsedSections: ReadonlySet<string>;
 }
 
+export function savedExplorerState(
+  state: Pick<
+    ExplorerState,
+    "item" | "annotationId" | "root" | "collapsedSections"
+  >,
+): Record<string, unknown> {
+  return {
+    itemIndexedKey: state.item?.id ?? null,
+    anchorAnnotationKey: state.annotationId,
+    root: state.root,
+    collapsedSections: [...state.collapsedSections],
+  };
+}
+
+export function explorerWorkspaceStateChanged(
+  previous: Pick<
+    ExplorerState,
+    "item" | "annotationId" | "root" | "collapsedSections"
+  >,
+  next: Pick<
+    ExplorerState,
+    "item" | "annotationId" | "root" | "collapsedSections"
+  >,
+): boolean {
+  return (
+    next.item?.id !== previous.item?.id ||
+    next.root !== previous.root ||
+    next.annotationId !== previous.annotationId ||
+    next.collapsedSections !== previous.collapsedSections
+  );
+}
+
 export function readSavedExplorer(state: unknown): SavedExplorer | null {
   if (!state || typeof state !== "object") return null;
   const value = state as Record<string, unknown>;
@@ -349,6 +381,26 @@ export function readEphemeralExplorer(
       left: Math.max(0, decodeNumber(presentation.left) ?? 0),
       field: decodeString(presentation.field),
     },
+  };
+}
+
+export function restoreEphemeralExplorer(
+  session: ExplorerSession,
+  input: unknown,
+  focus = false,
+): ExplorerSession {
+  const saved = readEphemeralExplorer(input);
+  const context = JSON.stringify([
+    session.item?.id ?? null,
+    session.root,
+    session.annotationId,
+  ]);
+  if (!saved || saved.context !== context) return session;
+  return {
+    ...session,
+    navigation: saved.navigation,
+    presentation: saved.presentation,
+    restore: { ...saved.presentation, focus },
   };
 }
 

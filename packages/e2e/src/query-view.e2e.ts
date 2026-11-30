@@ -1594,9 +1594,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   }, 240000);
 
   it.each(["preview", "source"] as const)(
-    "exports a note to PDF from %s whose Query Block holds no view, with the embed's rows and the block's problem",
+    "exports a note to PDF from %s with rows, empty and invalid Query File embeds and Query Blocks",
     async (mode) => {
       const notePath = `query-files/Export no view ${mode}.md`;
+      const emptyPath = `query-files/Export empty ${mode}.zotquery`;
+      const invalidPath = `query-files/Export invalid ${mode}.zotquery`;
       const pdfPath = join(
         workspaceRoot,
         ".scratch",
@@ -1614,12 +1616,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await rm(pdfPath, { force: true });
         await obRun(
           run.vaultId,
-          async ({ app }, { layout, notePath }) => {
+          async ({ app }, { layout, paths }) => {
             await app.workspace.changeLayout(JSON.parse(layout));
-            const file = app.vault.getFileByPath(notePath)!;
-            if (file) await app.vault.delete(file);
+            for (const path of paths) {
+              const file = app.vault.getFileByPath(path)!;
+              if (file) await app.vault.delete(file);
+            }
           },
-          { layout, notePath },
+          { layout, paths: [notePath, emptyPath, invalidPath] },
         );
       });
       const note = [
@@ -1627,9 +1631,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         "zotero-key: SAKIMA22",
         "---",
         "![[Lab annotations.zotquery#This item]]",
+        `![[${emptyPath}]]`,
+        `![[${invalidPath}]]`,
         "",
         "```zotquery",
         "views: []",
+        "```",
+        "",
+        "```zotquery",
+        "views:",
+        "  - type: annotations",
+        "    from: annotations",
         "```",
         "",
       ].join("\n");
@@ -1637,7 +1649,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       const printed = JSON.parse(
         await obRun(
           run.vaultId,
-          async ({ app }, { notePath, note, pdfPath, mode }) => {
+          async (
+            { app },
+            { notePath, note, pdfPath, mode, emptyPath, invalidPath },
+          ) => {
+            await app.vault.create(emptyPath, "views: []\n");
+            await app.vault.create(
+              invalidPath,
+              "views:\n  - type: annotations\n    from: annotations\n",
+            );
             const file = await app.vault.create(notePath, note);
             const leaf = app.workspace.getLeaf("tab");
             await leaf.openFile(file, { state: { mode } });
@@ -1708,7 +1728,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ]);
             return JSON.stringify({ outcome, views });
           },
-          { notePath, note, pdfPath, mode },
+          { notePath, note, pdfPath, mode, emptyPath, invalidPath },
           { timeoutMs: 60000 },
         ),
       ) as {
@@ -1719,9 +1739,24 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect(printed.views).toEqual([
         { host: "embed", cards: expect.any(Number), problem: null },
         {
+          host: "embed",
+          cards: 0,
+          problem: expect.stringContaining(run.m.query_view_problem_no_views()),
+        },
+        {
+          host: "embed",
+          cards: 0,
+          problem: expect.any(String),
+        },
+        {
           host: "block",
           cards: 0,
           problem: expect.stringContaining(run.m.query_view_problem_no_views()),
+        },
+        {
+          host: "block",
+          cards: 0,
+          problem: expect.any(String),
         },
       ]);
       expect(printed.views[0]!.cards).toBeGreaterThan(1);
@@ -3762,7 +3797,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   }, 180000);
 
-  it("saves a limit typed into a Query Block when its note closes or shows another file before the save delay ends", async () => {
+  it("saves a limit typed into a Query Block when its note leaves before the save delay, and preserves a block whose source moved", async () => {
     const notePath = "literatures/SAKIMA22.md";
     const layout = await obRun(
       run.vaultId,
@@ -3804,8 +3839,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ["live", "close"],
       ["live", "switch"],
       ["reading", "close"],
+      ["reading", "move"],
     ] as const;
-    const outcomes: { mode: string; leave: string; saved: boolean }[] = [];
+    const outcomes: { mode: string; leave: string; preserved: boolean }[] = [];
     for (const [index, [mode, leave]] of cases.entries()) {
       const limit = String(3 + index);
       await obRun(
@@ -3866,7 +3902,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             "value",
           )!.set!.call(input, limit);
           input.dispatchEvent(new Event("input", { bubbles: true }));
-          if (closeOnLeave) {
+          if (closeOnLeave === "move") {
+            const file = app.vault.getFileByPath(notePath)!;
+            await app.vault.modify(
+              file,
+              `Inserted above.\n${await app.vault.read(file)}`,
+            );
+            leaf!.detach();
+          } else if (closeOnLeave === "close") {
             leaf!.detach();
           } else {
             await leaf!.openFile(
@@ -3875,19 +3918,170 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           }
           delete pageHelpers.scratch.zotlitE2EBlockLeaf;
         },
-        { block, limit, closeOnLeave: leave === "close", notePath },
+        { block, limit, closeOnLeave: leave, notePath },
       );
-      const expected = original.replace(
-        "    limit: 100\n```",
-        `    limit: ${limit}\n\`\`\``,
-      );
+      const expected =
+        leave === "move"
+          ? `Inserted above.\n${original}`
+          : original.replace(
+              "    limit: 100\n```",
+              `    limit: ${limit}\n\`\`\``,
+            );
       await waitFor(async () => (await read()) === expected);
-      outcomes.push({ mode, leave, saved: (await read()) === expected });
+      outcomes.push({ mode, leave, preserved: (await read()) === expected });
     }
     expect(outcomes).toEqual(
-      cases.map(([mode, leave]) => ({ mode, leave, saved: true })),
+      cases.map(([mode, leave]) => ({ mode, leave, preserved: true })),
     );
   }, 180000);
+
+  it("isolates focus, keys and drags inside a Query File embed and Query Block", async () => {
+    const notePath = "query-files/Query note interaction.md";
+    const layout = await obRun(
+      run.vaultId,
+      async ({ app }) => JSON.stringify(app.workspace.getLayout()),
+      undefined,
+    );
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(
+        run.vaultId,
+        async ({ app }, { layout, notePath }) => {
+          await app.workspace.changeLayout(JSON.parse(layout));
+          const file = app.vault.getFileByPath(notePath)!;
+          if (file) await app.vault.delete(file);
+        },
+        { layout, notePath },
+      );
+    });
+    await obRun(
+      run.vaultId,
+      async ({ app }, { notePath, text }) => {
+        const file = await app.vault.create(notePath, text);
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(file, { state: { mode: "source", source: false } });
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+      },
+      {
+        notePath,
+        text: `---\nzotero-key: ${annotationItem.key}\n---\n![[Lab annotations.zotquery#This item]]\n\n\`\`\`zotquery\nviews:\n  - type: annotations\n    name: This item\n    from: annotations\n    filters: item == this.item\n\`\`\`\n`,
+      },
+    );
+    const embed = await revealQueryView(run.vaultId, notePath, {
+      embed: "Lab annotations.zotquery#This item",
+    });
+    const block = await revealQueryView(run.vaultId, notePath, { block: 0 });
+    const result = JSON.parse(
+      await obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }, { embed, block, notePath }) => {
+          const leaf = app.workspace
+            .getLeavesOfType("markdown")
+            .find(
+              (candidate) =>
+                (candidate.view as import("obsidian").FileView).file?.path ===
+                notePath,
+            )!;
+          const editor =
+            leaf.view.containerEl.querySelector<HTMLElement>(".cm-content")!;
+          const keymap = app.keymap;
+          // oxlint-disable-next-line typescript/unbound-method -- the original method is restored after the focused host probe
+          const push = keymap.pushScope;
+          // oxlint-disable-next-line typescript/unbound-method -- the original method is restored after the focused host probe
+          const pop = keymap.popScope;
+          let pushes = 0;
+          let pops = 0;
+          keymap.pushScope = function (scope) {
+            pushes++;
+            return Reflect.apply(push, this, [scope]);
+          };
+          keymap.popScope = function (scope) {
+            pops++;
+            return Reflect.apply(pop, this, [scope]);
+          };
+          try {
+            const views = [
+              await pageHelpers.revealQueryView(embed),
+              await pageHelpers.revealQueryView(block),
+            ];
+            const checked = [];
+            for (const el of views) {
+              await el.zotlitQueryView!.settled;
+              const control = el.querySelector<HTMLButtonElement>("button")!;
+              const field = el.createEl("input", { type: "text" });
+              let dragged = 0;
+              el.parentElement!.addEventListener("dragstart", () => dragged++);
+              el.createEl("a", { attr: { draggable: "true" } }).dispatchEvent(
+                new DragEvent("dragstart", { bubbles: true }),
+              );
+              editor.focus();
+              const before = { pushes, pops };
+              control.focus();
+              const focused = el.ownerDocument.activeElement === control;
+              editor.focus();
+              const afterControl = { pushes, pops };
+              field.focus();
+              const afterField = { pushes, pops };
+              editor.focus();
+              checked.push({
+                interactive: el.classList.contains("interactive-child"),
+                dragged,
+                focused,
+                pushed: afterControl.pushes === before.pushes + 1,
+                popped: afterControl.pops === before.pops + 1,
+                textFieldStayedOff:
+                  afterField.pushes === afterControl.pushes &&
+                  afterField.pops === afterControl.pops,
+              });
+            }
+            editor.focus();
+            views.at(-1)!.querySelector<HTMLButtonElement>("button")!.focus();
+            const beforeModal = pops;
+            const modalContainer = activeDocument.body.createDiv({
+              cls: "modal-container",
+            });
+            const modal = modalContainer.createEl("input");
+            modal.focus();
+            const modalReleased = pops === beforeModal + 1;
+            modalContainer.remove();
+            editor.focus();
+            views.at(-1)!.querySelector<HTMLButtonElement>("button")!.focus();
+            const beforeUnload = pops;
+            leaf.detach();
+            const unloadReleased = await pageHelpers
+              .until(
+                "Query note scope leaves on unload",
+                () => pops > beforeUnload,
+                1000,
+              )
+              .then(() => true)
+              .catch(() => false);
+            return JSON.stringify({
+              checked,
+              modalReleased,
+              unloadReleased,
+            });
+          } finally {
+            keymap.pushScope = push;
+            keymap.popScope = pop;
+          }
+        },
+        { embed, block, notePath },
+      ),
+    );
+    expect(result).toEqual({
+      checked: ["embed", "block"].map(() => ({
+        interactive: true,
+        dragged: 0,
+        focused: true,
+        pushed: true,
+        popped: true,
+        textFieldStayedOff: true,
+      })),
+      modalReleased: true,
+      unloadReleased: true,
+    });
+  }, 120000);
 
   it("adds, renames and sets a default view of a Query File from the view menu, and the file keeps them", async () => {
     const path = "query-files/Reading annotations.zotquery";
@@ -5175,10 +5369,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { place },
       );
-    const press = async (key: "ArrowDown" | "ArrowUp" | "Delete") =>
+    const press = async (
+      key: "ArrowDown" | "ArrowUp" | "Delete" | "Escape" | "a" | "c",
+      modifier: "" | "Shift" | "Ctrl" = "",
+    ) =>
       (await obRun(
         run.vaultId,
-        async ({ app }, { entryKey }) => {
+        async ({ app }, { entryKey, modifier }) => {
           const view = app.workspace.getMostRecentLeaf()!.view;
           const el = (view as import("obsidian").ItemView).contentEl;
           const active = el.ownerDocument.activeElement;
@@ -5189,6 +5386,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const event = new KeyboardEvent("keydown", {
             key: entryKey,
             code: entryKey,
+            ctrlKey: modifier === "Ctrl",
+            shiftKey: modifier === "Shift",
             bubbles: true,
             cancelable: true,
           });
@@ -5202,13 +5401,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ): boolean;
               }
             ).handleKey(event, {
-              modifiers: "",
+              modifiers: modifier,
               key: entryKey,
-              vkey: entryKey,
+              vkey:
+                entryKey.length === 1
+                  ? `Key${entryKey.toUpperCase()}`
+                  : entryKey,
             }) === false,
           );
         },
-        { entryKey: key },
+        { entryKey: key, modifier },
       )) === "true";
     const on = (place: string, key: string): Selection => ({
       focus: place,
@@ -5222,6 +5424,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "views:\n  - type: annotations\n    name: Colours\n    from: annotations\n    limit: 100\n    groupBy:\n      property: colorName\n      direction: ASC\n",
       (shown) => shown.headings.length > 2 && shown.cards.length > 3,
     );
+    await clickAt(colours.cards[0]!.place);
+    expect(await press("a", "Ctrl")).toBe(true);
+    expect((await selection()).selected).toEqual([
+      ...new Set(colours.cards.map((card) => card.key)),
+    ]);
+    expect(await press("Escape")).toBe(true);
+    expect((await selection()).selected).toEqual([]);
     const [first, second, third] = colours.headings;
     const inGroup = (shown: Shown, group: string) =>
       shown.cards.filter((card) => card.place.startsWith(`${group}\n`));
@@ -5326,6 +5535,49 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(await selection()).toEqual(on(at!.place, at!.key));
     expect(await press("ArrowUp")).toBe(true);
     expect(await selection()).toEqual(on(before!.place, before!.key));
+
+    await clickAt(before!.place);
+    expect(await press("ArrowDown", "Shift")).toBe(true);
+    expect(await press("ArrowDown", "Shift")).toBe(true);
+    const range = [...new Set([before!.key, at!.key, after!.key])];
+    expect((await selection()).selected).toEqual(range);
+    expect((await selection()).active).toBe(after!.place);
+    const copyExpected = await obRun(
+      run.vaultId,
+      ({ app }, { keys }) => {
+        const view = app.workspace.getMostRecentLeaf()!
+          .view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
+        const annotations =
+          view.query.layout.store.getState().annotations ?? [];
+        const plain = (html: string) =>
+          new DOMParser().parseFromString(html, "text/html").body.textContent;
+        const text = keys
+          .flatMap((key) => {
+            const record = annotations.find((row) => row.key === key);
+            return record?.text || record?.comment
+              ? [record.text || plain(record.comment!)]
+              : [];
+          })
+          .join("\n\n");
+        (require("electron") as typeof import("electron")).clipboard.writeText(
+          "before copying the selected cards",
+        );
+        return text;
+      },
+      { keys: range },
+    );
+    expect(copyExpected).not.toBe("");
+    expect(await press("c", "Ctrl")).toBe(true);
+    await obRunUntil(
+      run.vaultId,
+      () =>
+        (require("electron") as typeof import("electron")).clipboard.readText(),
+      undefined,
+      {
+        what: "the selected Annotation text in the clipboard",
+        ready: (value) => value === copyExpected,
+      },
+    );
 
     await clickAt(tags.cards[0]!.place);
     const walk = [tags.cards[0]!.place];

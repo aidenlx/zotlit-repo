@@ -2,14 +2,11 @@ import type { CardPlace } from "#core/annot-view/card-selection.ts";
 import type { AnnotationLock } from "#core/annotation-repository/lock.ts";
 import type {
   CardControl,
-  CardControls,
-  HeldDraft,
   VerbBlocks,
 } from "#obsidian/annot-view/card-controls.ts";
 import type {
   CaretPoint,
   CommentEntry,
-  EditorSurface,
   EditorSheet,
   HeldDraftActions,
   TextDraftActions,
@@ -19,7 +16,6 @@ import type { EditingCapability } from "#obsidian/annotation-repository/capabili
 import type {
   AnnotationRecord,
   TextField,
-  WriteConflict,
 } from "#obsidian/annotation-repository/service.ts";
 import type { PaneType } from "obsidian";
 import { Keymap } from "obsidian";
@@ -42,14 +38,25 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { AnnotActions } from "./actions.tsx";
 import { AnnotActionsContext } from "./actions.tsx";
-import { excerptImageTarget } from "./excerpt-image-state.ts";
+import type {
+  CardOffer,
+  FieldDraftPanelState,
+} from "./annotation-card-state.ts";
+import {
+  cardOffer,
+  fieldDraftPanelState,
+  fieldSurface,
+} from "./annotation-card-state.ts";
+import {
+  excerptImageTarget,
+  publishExcerptImageRequest,
+} from "./excerpt-image-state.ts";
 import {
   ExcerptPicture,
   ExcerptText,
   excerptImageAlt,
-  openPageName,
+  pageChipPresentation,
   pageLocator,
-  pageName,
 } from "./excerpt-parts.tsx";
 
 import { CardDisplayContext } from "#core/annot-view/card-display.ts";
@@ -62,7 +69,6 @@ import {
   conflictBlock,
   fieldEditorControls,
   heldTagDraft,
-  heldTextDraft,
   hasQuotedText,
   pressControl,
   shownText,
@@ -110,11 +116,6 @@ interface AnnotationCardProps extends AnnotationProps {
   tabStop: boolean;
 }
 
-interface CardOffer extends Omit<CardControls, "comment" | "text"> {
-  comment: CardControl | null;
-  text: CardControl | null;
-}
-
 function useCardControls(annot: AnnotationRecord, alone: boolean): CardOffer {
   const capability = useAnnotStore((s) => capabilityOf(s, annot.parentKey));
   const mutation = useMutation(annot.key);
@@ -127,7 +128,7 @@ function useCardControls(annot: AnnotationRecord, alone: boolean): CardOffer {
       hasTags,
       type,
     });
-    return alone ? controls : { ...controls, comment: null, text: null };
+    return cardOffer(controls, alone);
   }, [annot, capability, mutation, hasTags, type, alone]);
 }
 
@@ -518,10 +519,6 @@ function CommentSlot({
   );
 }
 
-type FieldDraftPanelState =
-  | { kind: "conflict"; conflict: WriteConflict; text: string }
-  | { kind: "held"; held: HeldDraft };
-
 function useFieldDraftPanel(
   annot: AnnotationRecord,
   field: TextField,
@@ -530,23 +527,17 @@ function useFieldDraftPanel(
   const capability = useAnnotStore((state) =>
     capabilityOf(state, annot.parentKey),
   );
-  return useMemo(() => {
-    if (draft?.state.kind === "conflict") {
-      return {
-        kind: "conflict",
-        conflict: {
-          write: field,
-          attempted: draft.text,
-          fresh: draft.state.fresh,
-        },
-        text: draft.text,
-      };
-    }
-    const now = Temporal.Now.instant();
-    const blocks = blocksNow(annot, capability, now);
-    const held = heldTextDraft(field, draft, { block: blocks[field], now });
-    return held && { kind: "held", held };
-  }, [annot, field, capability, draft]);
+  return useMemo(
+    () =>
+      fieldDraftPanelState({
+        annotation: annot,
+        field,
+        draft,
+        capability,
+        now: Temporal.Now.instant(),
+      }),
+    [annot, field, capability, draft],
+  );
 }
 
 function FieldDraftPanel({
@@ -562,7 +553,7 @@ function FieldDraftPanel({
 }) {
   const actions = useContext(AnnotActionsContext);
   const blocks = useVerbBlocks(annot);
-  const surface = FIELD_SURFACE[field];
+  const surface = fieldSurface(field);
   if (panel.kind === "conflict") {
     return (
       <ConflictPanelSlot
@@ -588,11 +579,6 @@ function FieldDraftPanel({
     />
   );
 }
-
-const FIELD_SURFACE: Record<TextField, EditorSurface> = {
-  comment: "card",
-  text: "excerpt",
-};
 
 function useShownText(annot: AnnotationRecord, field: TextField): string {
   return useAnnotStore((state) =>
@@ -786,15 +772,14 @@ function ExcerptImage({ annot, collapsed }: AnnotationProps) {
   const next = excerptImageTarget(target, input);
   if (next !== target) setTarget(next);
   const demand = useMemo(() => actions.openExcerptImage(), [actions]);
-  useEffect(() => {
-    let current = true;
-    void actions.excerptImageRequest(target).then((request) => {
-      if (current) demand.demand(request);
-    });
-    return () => {
-      current = false;
-    };
-  }, [actions, demand, target]);
+  useEffect(
+    () =>
+      publishExcerptImageRequest(
+        actions.excerptImageRequest(target),
+        (request) => demand.demand(request),
+      ),
+    [actions, demand, target],
+  );
   useEffect(() => () => demand.release(), [demand]);
   return (
     <ExcerptPicture
@@ -843,11 +828,12 @@ function PageChip({
       {shown && <span className="zt:truncate">{pageLocator(shown)}</span>}
     </>
   );
-  if (backlink) {
+  const presentation = pageChipPresentation(shown, backlink);
+  if (presentation.kind === "link") {
     return (
       <a
         className={chip}
-        href={backlink}
+        href={presentation.href}
         draggable
         onDragStart={onDragStart}
         onClick={(e) => {
@@ -855,7 +841,7 @@ function PageChip({
           e.stopPropagation();
           onOpen(Keymap.isModEvent(e.nativeEvent));
         }}
-        {...tooltipAttrs(openPageName(shown))}
+        {...tooltipAttrs(presentation.name)}
       >
         {marks}
       </a>
@@ -866,7 +852,10 @@ function PageChip({
       className={chip}
       draggable
       onDragStart={onDragStart}
-      {...(shown && { role: "img", ...tooltipAttrs(pageName(shown)) })}
+      {...(presentation.kind === "image" && {
+        role: "img",
+        ...tooltipAttrs(presentation.name),
+      })}
     >
       {marks}
     </span>

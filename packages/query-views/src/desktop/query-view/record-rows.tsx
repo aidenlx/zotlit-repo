@@ -8,7 +8,6 @@ import {
   useAnnotStore,
   useToggleGroupCollapsed,
 } from "@zotlit/annotations/obsidian/annot-view/store.ts";
-import { errorCell, valueText } from "@zotlit/item-query";
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
@@ -16,7 +15,8 @@ import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { useQueryViewState } from "./model.ts";
 import { NO_RESULTS } from "./results.ts";
 import type { LiteratureNotes, VaultHost, VaultValue } from "./table-notes.ts";
-import { cellText } from "./value-text.ts";
+import type { CellContentModel } from "./value-text.ts";
+import { cellContentModel, cellText } from "./value-text.ts";
 import { VaultCellContent, useVaultVersion, vaultText } from "./vault-cell.tsx";
 import type { PropertyEntry } from "./view-properties.ts";
 import { useViewProperties } from "./view-properties.ts";
@@ -189,13 +189,6 @@ export function RecordCell({
   );
 }
 
-export function holdsError(value: QueryViewValue | undefined): boolean {
-  return (
-    errorCell(value) !== null ||
-    (Array.isArray(value) && value.some((entry) => holdsError(entry)))
-  );
-}
-
 export function CellContent({
   value,
   text,
@@ -203,28 +196,28 @@ export function CellContent({
   value: QueryViewValue | undefined;
   text: string;
 }) {
-  const error = errorCell(value);
-  if (error !== null)
+  return <CellContentPart model={cellContentModel(value, text)} />;
+}
+
+function CellContentPart({ model }: { model: CellContentModel }) {
+  if (model.kind === "error")
     return (
       <span
         role="img"
         className="zt:inline-flex zt:items-center zt:align-middle zt:text-(--text-error)"
-        data-query-error={error.code}
-        {...tooltipAttrs(error.message)}
+        data-query-error={model.code}
+        {...tooltipAttrs(model.message)}
       >
         <Icon name="alert-triangle" size="xs" />
       </span>
     );
-  if (!Array.isArray(value) || !holdsError(value)) return text;
-  const shown = value.filter(
-    (entry: QueryViewValue) => valueText(entry) !== "",
-  );
+  if (model.kind === "text") return model.text;
   return (
     <>
-      {shown.map((entry: QueryViewValue, at) => (
+      {model.entries.map((entry, at) => (
         <Fragment key={at}>
           {at > 0 && ", "}
-          <CellContent value={entry} text={valueText(entry)} />
+          <CellContentPart model={entry} />
         </Fragment>
       ))}
     </>

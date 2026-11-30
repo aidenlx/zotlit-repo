@@ -4,6 +4,7 @@ import type {
   AnnotationRecord,
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
+import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -13,6 +14,7 @@ import type {
 import {
   excerptImageOwnership,
   excerptImageTarget,
+  publishExcerptImageRequest,
 } from "./excerpt-image-state.ts";
 
 import { PNG_FORMAT } from "#core/excerpt-image/format.ts";
@@ -74,6 +76,26 @@ function display(
 const create = (one: ExcerptImage): string => `blob:${one.bytes[0]}`;
 
 describe("Annotation Card image lifecycle", () => {
+  it("publishes only the request that is still current when it resolves", async () => {
+    const first = Promise.withResolvers<null>();
+    const second = Promise.withResolvers<null>();
+    const published: (ExcerptRequest | null)[] = [];
+
+    const supersede = publishExcerptImageRequest(first.promise, (request) =>
+      published.push(request),
+    );
+    supersede();
+    publishExcerptImageRequest(second.promise, (request) =>
+      published.push(request),
+    );
+
+    second.resolve(null);
+    first.resolve(null);
+    await Promise.all([first.promise, second.promise]);
+
+    expect(published).toEqual([null]);
+  });
+
   it("retains the demand a published list states again for the same pixels", () => {
     const first = stated(null);
 

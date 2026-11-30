@@ -2,6 +2,7 @@ import type { AnnotationExample } from "#core/render/index.ts";
 import type { WorkbenchItemChoice } from "#obsidian/workbench-ui/index.tsx";
 import type {
   ChooserScope,
+  WorkbenchSuggesterOption,
   WorkbenchSuggesterRequest,
 } from "#obsidian/workbench-ui/suggester.ts";
 import { useAtomValue } from "@effect/atom-react";
@@ -64,6 +65,40 @@ export function useRecentItems(): readonly WorkbenchItemChoice[] {
   return AsyncResult.isSuccess(result) ? result.value : NO_RECENT;
 }
 
+export const openWorkbenchSearch = Effect.fnUntraced(function* (
+  lookup: ItemLookup["Service"],
+) {
+  const session = yield* openRerunSession(lookup);
+  const found = new Map<string, WorkbenchItemChoice>();
+  let notice: SearchGuidance | null = null;
+  const items = Effect.fnUntraced(function* (query: string) {
+    const hits = yield* session.search(query, { limit: DEFAULT_LIMIT });
+    notice = hits.length ? null : searchGuidance(yield* lookup.state);
+    if (notice) {
+      const guidance: WorkbenchSuggesterOption = {
+        id: SEARCH_NOTICE,
+        label: notice.text,
+        ...(notice.action && { hint: notice.action.label }),
+        icon: "info",
+        inert: notice.action === null,
+      };
+      return [guidance];
+    }
+    return itemChoices(hits).map((choice) => {
+      found.set(choice.id, choice);
+      return { id: choice.id, label: choice.title ?? choice.id };
+    });
+  });
+  const pick = (id: string): Effect.Effect<WorkbenchItemChoice | null> => {
+    if (id !== SEARCH_NOTICE) return Effect.succeed(found.get(id) ?? null);
+    const action = notice?.action;
+    return action
+      ? lookup.open(action.target).pipe(Effect.as(null))
+      : Effect.succeed(null);
+  };
+  return { items, refresh: session.reruns, pick };
+});
+
 export const workbenchItemChoice = (
   scope: ChooserScope,
   deps: ItemSearchDeps,
@@ -77,9 +112,7 @@ export const workbenchItemChoice = (
       selected && !choices.some(({ id }) => id === selected.id)
         ? [selected]
         : [];
-    const found = new Map<string, WorkbenchItemChoice>();
-    const shown: { notice: SearchGuidance | null } = { notice: null };
-    const session = yield* openRerunSession(lookup);
+    const search = yield* openWorkbenchSearch(lookup);
     const request: WorkbenchSuggesterRequest = {
       window: scope.window,
       title: m.workbench_choose_item(),
@@ -115,55 +148,18 @@ export const workbenchItemChoice = (
           })),
         },
       ],
-      search: {
-        run: scope.run,
-        items: (query) =>
-          session.search(query, { limit: DEFAULT_LIMIT }).pipe(
-            Effect.flatMap((hits) =>
-              Effect.map(
-                hits.length > 0
-                  ? Effect.succeed(null)
-                  : Effect.map(lookup.state, (state) => searchGuidance(state)),
-                (guidance) => {
-                  shown.notice = guidance;
-                  return guidance === null
-                    ? itemChoices(hits).map((choice) => {
-                        found.set(choice.id, choice);
-                        return {
-                          id: choice.id,
-                          label: choice.title ?? choice.id,
-                        };
-                      })
-                    : [
-                        {
-                          id: SEARCH_NOTICE,
-                          label: guidance.text,
-                          ...(guidance.action && {
-                            hint: guidance.action.label,
-                          }),
-                          icon: "info",
-                          inert: guidance.action === null,
-                        },
-                      ];
-                },
-              ),
-            ),
-          ),
-        refresh: session.reruns,
-      },
+      search: { run: scope.run, items: search.items, refresh: search.refresh },
     };
     const id = yield* chooseWorkbenchOption(scope.app, request);
     if (id === "search-zotero") return yield* workbenchItemSearch(deps);
-    if (id === SEARCH_NOTICE) {
-      const action = shown.notice?.action ?? null;
-      if (action !== null) yield* lookup.open(action.target);
-      return null;
+    if (id === null) return null;
+    if (id !== SEARCH_NOTICE) {
+      const preset = [...retained, ...choices].find(
+        (choice) => choice.id === id,
+      );
+      if (preset) return preset;
     }
-    return (
-      [...retained, ...choices].find((item) => item.id === id) ??
-      (id ? found.get(id) : null) ??
-      null
-    );
+    return yield* search.pick(id);
   }).pipe(Effect.scoped);
 
 export const workbenchItemSearch = (

@@ -47,63 +47,65 @@ function renderReferencesStyleRow(
   ctx: SettingTabContext,
 ): () => void {
   let dropdown: DropdownComponent | undefined;
-  let styles: readonly InstalledCslStyle[] = [];
-  let stylesLoaded = false;
-
-  const selectedValue = (current: Readonly<Settings>): string =>
-    current["note.default-profile"].bindings["citation.references-style"] ??
-    STYLE_DEFAULT;
-
-  const repopulate = (settings: Readonly<Settings>): void => {
-    if (!dropdown) return;
-    const current = selectedValue(settings);
-    setting.setDesc(
-      referencesStyleDescription(
-        stylesLoaded &&
-          current !== STYLE_DEFAULT &&
-          !styles.some((style) => style.id === current),
-      ),
-    );
-    dropdown.selectEl.replaceChildren();
-    for (const { value, label } of referencesStyleOptions(styles, current)) {
-      dropdown.addOption(value, label);
-    }
-    dropdown.setValue(current);
-  };
-
   let refresh: ExtraButtonComponent | undefined;
   setting.addExtraButton((button) => {
     refresh = button
       .setIcon("refresh-cw")
       .setTooltip(m.settings_citation_references_style_refresh());
   });
-
-  setting.addDropdown((d) => {
-    dropdown = d;
-    d.onChange((value) => {
-      void ctx.tab.run(
-        PluginSettings.use((settings) =>
-          updateDefaultLiteratureNoteProfileBindings(settings, {
-            "citation.references-style": value === STYLE_DEFAULT ? null : value,
-          }),
-        ),
-        m.settings_failed_save(),
-      );
-    });
-    repopulate(ctx.tab.sync(currentSettings));
+  setting.addDropdown((control) => {
+    dropdown = control;
   });
+  const row = referencesStyleRow(ctx.tab, (presentation) => {
+    setting.setDesc(presentation.description);
+    if (!dropdown) return;
+    dropdown.selectEl.replaceChildren();
+    for (const { value, label } of presentation.options)
+      dropdown.addOption(value, label);
+    dropdown.setValue(presentation.selected);
+  });
+  dropdown?.onChange(row.select);
+  refresh?.onClick(row.refresh);
+  return row.close;
+}
 
-  return ctx.tab.mount(
+export function referencesStyleRow(
+  tab: SettingTabContext["tab"],
+  present: (state: {
+    selected: string;
+    options: ReturnType<typeof referencesStyleOptions>;
+    description: string;
+  }) => void,
+) {
+  let styles: readonly InstalledCslStyle[] = [];
+  let stylesLoaded = false;
+  const valueOf = (settings: Readonly<Settings>) =>
+    settings["note.default-profile"].bindings["citation.references-style"] ??
+    STYLE_DEFAULT;
+  let selected = valueOf(tab.sync(currentSettings));
+  const publish = (value: string) => {
+    selected = value;
+    present({
+      selected,
+      options: referencesStyleOptions(styles, selected),
+      description: referencesStyleDescription(
+        stylesLoaded &&
+          selected !== STYLE_DEFAULT &&
+          !styles.some((style) => style.id === selected),
+      ),
+    });
+  };
+  publish(selected);
+  const reloads = tab.sync(Queue.unbounded<void>());
+  const close = tab.mount(
     Effect.gen(function* () {
       const settings = yield* PluginSettings;
       const pref = yield* ZoteroPref;
-      const reloads = yield* Queue.unbounded<void>();
-      refresh?.onClick(() => Queue.offerUnsafe(reloads, undefined));
 
       yield* Effect.forkScoped(
         paintEach(settings.changes, (current) => {
-          if (dropdown && dropdown.getValue() !== selectedValue(current))
-            repopulate(current);
+          const value = valueOf(current);
+          if (selected !== value) publish(value);
         }),
       );
       yield* Stream.merge(
@@ -128,24 +130,37 @@ function renderReferencesStyleRow(
           Effect.map(settings.current, (current) => {
             styles = installed;
             stylesLoaded = true;
-            repopulate(current);
+            publish(valueOf(current));
           }),
         ),
       );
     }),
   );
+  return {
+    close,
+    refresh: () => {
+      Queue.offerUnsafe(reloads, undefined);
+    },
+    select: (value: string) => {
+      selected = value;
+      void tab.run(
+        PluginSettings.use((settings) =>
+          updateDefaultLiteratureNoteProfileBindings(settings, {
+            "citation.references-style": value === STYLE_DEFAULT ? null : value,
+          }),
+        ),
+        m.settings_failed_save(),
+      );
+    },
+  };
 }
 
 const installedStyles = Effect.flatMap(zoteroDataDir, (dataDir) =>
   listInstalledStyles(dataDir),
 );
 
-export function referencesStyleDescription(missing: boolean): DocumentFragment {
-  const desc = createFragment();
-  desc.append(
-    missing
-      ? m.settings_citation_references_style_warning()
-      : m.settings_citation_references_style_desc(),
-  );
-  return desc;
+export function referencesStyleDescription(missing: boolean): string {
+  return missing
+    ? m.settings_citation_references_style_warning()
+    : m.settings_citation_references_style_desc();
 }

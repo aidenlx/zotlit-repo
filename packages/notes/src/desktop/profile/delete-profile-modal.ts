@@ -16,6 +16,37 @@ export interface ProfileDeletionConsent {
   move: boolean;
 }
 
+export function profileMoveOption(
+  plan: ProfileDeletionPlan,
+  target: ProfileDeletionPlan["targets"][number] | undefined,
+) {
+  const moving = new Set(
+    target?.files
+      .filter(({ file, path }) => path !== file.path)
+      .map(({ file }) => file),
+  );
+  const folders = [
+    ...new Set(
+      (
+        [
+          [plan.literatureNotes, "note.literature-folder"],
+          [plan.importedNotes, "note.import-folder"],
+        ] as const
+      )
+        .filter(([notes]) => notes.some((note) => moving.has(note)))
+        .map(([, key]) => normalizeFolderPath(target!.profile.bindings[key])),
+    ),
+  ];
+  return {
+    visible: folders.length > 0,
+    caption: m.settings_profile_delete_move_files({
+      folder: folders
+        .map((folder) => (folder === "/" ? folder : `${folder}/`))
+        .join(", "),
+    }),
+  };
+}
+
 export function openProfileDeletion(
   app: App,
   options: { plan: ProfileDeletionPlan; styles?: readonly InstalledCslStyle[] },
@@ -109,33 +140,9 @@ export function openProfileDeletion(
         row.content.empty();
         renderProfileChoice(row.choice, row.content);
       }
-      const moving = new Set(
-        target?.files
-          .filter(({ file, path }) => path !== file.path)
-          .map(({ file }) => file),
-      );
-      const folders = [
-        ...new Set(
-          (
-            [
-              [plan.literatureNotes, "note.literature-folder"],
-              [plan.importedNotes, "note.import-folder"],
-            ] as const
-          )
-            .filter(([notes]) => notes.some((note) => moving.has(note)))
-            .map(([, key]) =>
-              normalizeFolderPath(target!.profile.bindings[key]),
-            ),
-        ),
-      ];
-      moveLabel.hidden = folders.length === 0;
-      caption.setText(
-        m.settings_profile_delete_move_files({
-          folder: folders
-            .map((folder) => (folder === "/" ? folder : `${folder}/`))
-            .join(", "),
-        }),
-      );
+      const option = profileMoveOption(plan, target);
+      moveLabel.hidden = !option.visible;
+      caption.setText(option.caption);
       checkbox.checked = false;
       move = false;
     };

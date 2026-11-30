@@ -1,5 +1,6 @@
 import type { DefaultLiteratureNoteProfile } from "#obsidian/profile/settings.ts";
-// @vitest-environment happy-dom
+
+import "@zotlit/citations/__fixtures__/dom-parser.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import {
@@ -14,15 +15,9 @@ import {
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, describe, expect, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import { STYLE_DEFAULT } from "@zotlit/citations/core/pandoc/citation-style.ts";
-import {
-  DropdownComponent,
-  ExtraButtonComponent,
-  renderRow,
-} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   failureOf,
@@ -31,7 +26,6 @@ import {
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import {
   PluginSettings,
   RESET_SETTING,
@@ -39,7 +33,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 import {
-  referencesStyleDefinition,
+  referencesStyleRow,
   referencesStyleDescription,
 } from "./references-style-row.ts";
 
@@ -93,11 +87,6 @@ const CHICAGO = {
   id: "http://www.zotero.org/styles/chicago-author-date",
   title: "Chicago",
 };
-
-beforeAll(() => {
-  globalThis.createEl = ((tag: string) =>
-    document.createElement(tag)) as typeof createEl;
-});
 
 const withStyle = (style: string | null): Settings => ({
   ...defaults,
@@ -219,27 +208,21 @@ describe("References style row", () => {
       run: (effect, label) =>
         scoped.run(effect.pipe(Effect.ensuring(Effect.sync(notify))), label),
     });
-    const ctx = stubService<SettingTabContext>("SettingTabContext", { tab });
-    const setting = renderRow(referencesStyleDefinition(ctx));
-    yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-    const dropdown = setting.components.find(
-      (control) => control instanceof DropdownComponent,
-    );
-    const refresh = setting.components.find(
-      (control) => control instanceof ExtraButtonComponent,
-    );
-    if (!dropdown || !refresh) throw new Error("Expected the style controls");
-    const paint = vi.spyOn(dropdown.selectEl, "replaceChildren");
-    const setValue = dropdown.setValue.bind(dropdown);
-    vi.spyOn(dropdown, "setValue").mockImplementation((value) => {
-      setValue(value);
+    let selection = "";
+    let titles: string[] = [];
+    let updates = 0;
+    const row = referencesStyleRow(tab, (state) => {
+      selection = state.selected;
+      titles = state.options.slice(1).map((option) => option.label);
+      updates++;
       notify();
-      return dropdown;
     });
+    yield* Effect.addFinalizer(() => Effect.sync(row.close));
     return {
       eventually,
-      dropdown,
-      refresh,
+      select: row.select,
+      selection: () => selection,
+      refresh: row.refresh,
       runs,
       reads,
       moveDataFolder: (dir: string) =>
@@ -249,8 +232,8 @@ describe("References style row", () => {
           dataDir: dir,
         })),
       store: (next: Settings) => SubscriptionRef.set(stored, next),
-      paints: () => paint.mock.calls.length,
-      titles: () => dropdown.options.slice(1).map(({ label }) => label),
+      updates: () => updates,
+      titles: () => titles,
     };
   });
 
@@ -264,7 +247,7 @@ describe("References style row", () => {
       yield* row.eventually(() =>
         expect(row.titles()).toEqual(["APA", "Nature"]),
       );
-      expect(row.dropdown.getValue()).toBe(NATURE.id);
+      expect(row.selection()).toBe(NATURE.id);
     }),
   );
 
@@ -276,7 +259,7 @@ describe("References style row", () => {
       yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
 
       yield* install(dir, NATURE);
-      row.refresh.click();
+      row.refresh();
 
       yield* row.eventually(() =>
         expect(row.titles()).toEqual(["APA", "Nature"]),
@@ -292,10 +275,10 @@ describe("References style row", () => {
       yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
 
       row.reads.denied.add(join(dir, "styles"));
-      const painted = row.paints();
-      row.refresh.click();
+      const before = row.updates();
+      row.refresh();
 
-      yield* row.eventually(() => expect(row.paints()).toBe(painted + 1));
+      yield* row.eventually(() => expect(row.updates()).toBe(before + 1));
       expect(row.titles()).toEqual(["APA"]);
     }),
   );
@@ -343,7 +326,7 @@ describe("References style row", () => {
 
       yield* row.store(withStyle(APA.id));
 
-      yield* row.eventually(() => expect(row.dropdown.getValue()).toBe(APA.id));
+      yield* row.eventually(() => expect(row.selection()).toBe(APA.id));
     }),
   );
 
@@ -357,8 +340,8 @@ describe("References style row", () => {
       const row = yield* setup(dir, { write });
       yield* row.eventually(() => expect(row.titles()).toEqual(["APA"]));
 
-      row.dropdown.choose(APA.id);
-      row.dropdown.choose(STYLE_DEFAULT);
+      row.select(APA.id);
+      row.select(STYLE_DEFAULT);
 
       yield* row.eventually(() =>
         expect(
@@ -383,7 +366,7 @@ describe("References style row", () => {
       );
       const row = yield* setup(dir, { write });
 
-      row.dropdown.choose(STYLE_DEFAULT);
+      row.select(STYLE_DEFAULT);
 
       yield* row.eventually(() => expect(row.runs).toHaveLength(1));
       expect(
@@ -399,10 +382,10 @@ describe("References style row", () => {
 
 describe("referencesStyleDescription", () => {
   it("names the recovery step only when Zotero lacks the selection", () => {
-    expect(referencesStyleDescription(false).textContent).toBe(
+    expect(referencesStyleDescription(false)).toBe(
       m.settings_citation_references_style_desc(),
     );
-    expect(referencesStyleDescription(true).textContent).toBe(
+    expect(referencesStyleDescription(true)).toBe(
       m.settings_citation_references_style_warning(),
     );
   });

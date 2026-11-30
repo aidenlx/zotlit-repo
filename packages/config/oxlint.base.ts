@@ -298,6 +298,8 @@ export default defineConfig({
       files: ["**/*.test.{ts,tsx,mts,mjs,js}"],
       jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
       rules: {
+        "zotlit-tests/no-mounted-view-test": "error",
+        "zotlit-tests/no-mutation-observer": "error",
         "zotlit-tests/no-source-text": "error",
         "zotlit-tests/no-internal-mock": "error",
         "zotlit-tests/no-test-output": "error",
@@ -306,7 +308,11 @@ export default defineConfig({
     {
       files: ["**/__fixtures__/**", "**/__fixtures__.ts"],
       jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
-      rules: { "zotlit-tests/no-internal-mock": "error" },
+      rules: {
+        "zotlit-tests/no-internal-mock": "error",
+        "zotlit-tests/no-mounted-view-test": "error",
+        "zotlit-tests/no-mutation-observer": "error",
+      },
     },
     {
       files: ["**/*.{test,spec}.{ts,tsx}", "**/*.e2e.ts"],

@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import { chooserLayout } from "@zotlit/obsidian-kit/components/chooser-logic.ts";
 import type { ChooserMatcher } from "@zotlit/obsidian-kit/components/chooser-logic.ts";
 
-import { listedProperties, propertyRow } from "./properties-menu.tsx";
+import {
+  listedProperties,
+  propertyRow,
+  typedPropertyActions,
+} from "./properties-menu.tsx";
 import { viewProperties } from "./view-properties.ts";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
@@ -105,5 +109,55 @@ describe("listedProperties", () => {
     expect(paths(listedProperties(after, "", before))).not.toContain(
       "formula.year",
     );
+  });
+});
+
+describe("typedPropertyActions", () => {
+  it("offers a typed field and its vault property, with the path each writes", () => {
+    expect(
+      typedPropertyActions({
+        query: "progress",
+        listed: new Set(["title"]),
+        vaults: true,
+      }),
+    ).toEqual([
+      {
+        id: "add-property",
+        label: 'Add "progress" property',
+        path: "progress",
+      },
+      {
+        id: "add-vault-property",
+        label: 'Add "progress" vault property',
+        path: "vault.progress",
+      },
+    ]);
+  });
+
+  it("leaves out an existing, reserved, empty or unavailable vault property", () => {
+    expect(
+      typedPropertyActions({
+        query: "progress",
+        listed: new Set(["progress", "vault.progress"]),
+        vaults: true,
+      }),
+    ).toEqual([]);
+    expect(
+      typedPropertyActions({
+        query: "zotero-key",
+        listed: new Set(),
+        vaults: true,
+      }).map(({ id }) => id),
+    ).toEqual(["add-property"]);
+    expect(
+      typedPropertyActions({ query: "", listed: new Set(), vaults: true }),
+    ).toEqual([]);
+    expect(
+      typedPropertyActions({
+        query: "progress",
+        listed: new Set(),
+        vaults: false,
+      }).map(({ id }) => id),
+    ).toEqual(["add-property"]);
   });
 });

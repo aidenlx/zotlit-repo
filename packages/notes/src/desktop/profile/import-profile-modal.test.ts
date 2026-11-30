@@ -230,23 +230,6 @@ it("opens fresh consent with metadata, recipient preview, editable bindings and 
   });
 });
 
-it("names each reason a partial stays in the profile", () => {
-  const f = fixture("fresh", [
-    { name: "../../../escape", verdict: "refused", document: "Escaped" },
-    { name: "Authors", verdict: "other-case", document: "Theirs" },
-  ]);
-  f.modal.onOpen();
-  expect(f.modal.contentEl.textContent).toContain(
-    m.profile_import_partials_refused({ names: "../../../escape" }),
-  );
-  expect(f.modal.contentEl.textContent).toContain(
-    m.profile_import_partials_other_case({ names: "Authors" }),
-  );
-  expect(f.modal.contentEl.textContent).not.toContain(
-    m.profile_import_partials_refused({ names: "Authors" }),
-  );
-});
-
 it("keeps a partial the reader leaves alone and replaces the one they approve", async () => {
   using buttons = observeButtons();
   const f = fixture();

@@ -41,7 +41,7 @@ import {
   listItems,
   openChipMenu,
   openListMenu,
-  valueOf,
+  vaultWriteDecision,
 } from "./vault-editors.tsx";
 
 import {
@@ -67,6 +67,34 @@ export function vaultState(value: VaultValue): VaultCellState {
 
 export function vaultText(value: VaultValue): string {
   return value.note ? valueText(value.value as ProjectionJson) : "";
+}
+
+export type VaultActivation = "none" | "edit" | "write-true";
+
+export function vaultActivation(options: {
+  readonly type: VaultPropertyType;
+  readonly hasNote: boolean;
+  readonly editable: boolean;
+  readonly editing: boolean;
+}): VaultActivation {
+  const { type, hasNote, editable, editing } = options;
+  if (!editable || editing) return "none";
+  if (type !== "checkbox") return "edit";
+  return hasNote ? "none" : "write-true";
+}
+
+export function vaultCheckboxModel(current: unknown): {
+  readonly checked: boolean;
+  readonly indeterminate: boolean;
+  readonly ariaChecked: boolean | "mixed";
+  readonly next: boolean;
+} {
+  return {
+    checked: current === true,
+    indeterminate: current == null,
+    ariaChecked: current == null ? "mixed" : current === true,
+    next: current !== true,
+  };
 }
 
 export function onVaultChange(
@@ -398,21 +426,26 @@ export function VaultEditCell(props: VaultCellProps) {
     ended.current = true;
     after.current = how;
     setDraft(null);
-    const next = valueOf(type, edited);
-    if (!commit || next === undefined) return;
-    if (
-      JSON.stringify(next) ===
-      JSON.stringify(valueOf(type, draftOf(type, current)))
-    )
-      return;
-    write(next);
+    const decision = vaultWriteDecision({
+      type,
+      current,
+      commit,
+      draft: edited,
+    });
+    if (decision.changed) write(decision.value);
   };
   const checkbox = type === "checkbox";
+  const checkboxModel = vaultCheckboxModel(current);
   const target = editable && !editing && !(checkbox && value.note);
   const activate = () => {
-    if (!editable || editing) return;
-    if (!checkbox) begin();
-    else if (!value.note) write(true);
+    const action = vaultActivation({
+      type,
+      hasNote: value.note !== null,
+      editable,
+      editing,
+    });
+    if (action === "edit") begin();
+    else if (action === "write-true") write(true);
   };
   return (
     <>
@@ -484,11 +517,13 @@ export function VaultEditCell(props: VaultCellProps) {
                 data-query-vault-checkbox=""
                 type="checkbox"
                 aria-labelledby={labelId}
-                checked={current === true}
-                data-indeterminate={current == null ? "true" : undefined}
-                aria-checked={current == null ? "mixed" : current === true}
+                checked={checkboxModel.checked}
+                data-indeterminate={
+                  checkboxModel.indeterminate ? "true" : undefined
+                }
+                aria-checked={checkboxModel.ariaChecked}
                 disabled={!editable}
-                onChange={() => write(current !== true)}
+                onChange={() => write(checkboxModel.next)}
               />
             }
           />

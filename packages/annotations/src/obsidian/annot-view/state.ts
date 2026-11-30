@@ -46,6 +46,19 @@ export interface HeldSource {
   scope: string | null;
 }
 
+export function annotationInsertSnapshot(
+  state: Pick<AnnotState, "sources" | "annotations">,
+  annotation: AnnotationRecord,
+) {
+  const held = state.sources.get(annotation.parentKey);
+  return {
+    source: state.annotations?.includes(annotation)
+      ? (held?.source ?? null)
+      : null,
+    sourceScope: held?.scope ?? null,
+  };
+}
+
 export interface AnnotState {
   attachments: AnnotViewAttachment[] | null;
   selectedAttachmentKey: string | null;

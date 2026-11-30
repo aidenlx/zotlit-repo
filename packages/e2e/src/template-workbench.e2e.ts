@@ -210,6 +210,46 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { what: "the Books Profile's Properties tab with the target Item" },
       ),
     );
+    const folded = await obRun(
+      run.vaultId,
+      async ({ page }, { path, note, properties }) => {
+        const view = page.workbench({ path })!;
+        const tab = (label: string) =>
+          [
+            ...view.contentEl.querySelectorAll<HTMLElement>('[role="tab"]'),
+          ].find((el) => el.textContent.trim() === label)!;
+        const heading = () =>
+          page
+            .previewPanel(view)
+            ?.querySelector<HTMLElement>(".metadata-properties-heading");
+        page.press(tab(note), "Note tab");
+        await page.until(
+          "Note preview properties",
+          () => heading()?.getAttribute("aria-expanded") === "true",
+        );
+        page.press(heading(), "Fold preview properties");
+        await page.until(
+          "preview properties fold",
+          () => heading()?.getAttribute("aria-expanded") === "false",
+        );
+        page.press(tab(properties), "Properties tab");
+        await page.until(
+          "Properties tab expands preview properties",
+          () => heading()?.getAttribute("aria-expanded") === "true",
+        );
+        page.press(heading(), "Fold preview properties again");
+        return await page.until(
+          "manual fold on Properties tab",
+          () => heading()?.getAttribute("aria-expanded") === "false",
+        );
+      },
+      {
+        path: `templates/${booksProfile.document}`,
+        note: run.m.workbench_tab_note(),
+        properties: run.m.workbench_tab_properties(),
+      },
+    );
+    expect(folded).toBe(true);
     const rowsShown = async () =>
       obRunUntil(
         run.vaultId,
@@ -289,6 +329,187 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { rows: [second, title, ...rest], rules: 0, status: null },
     ]);
     expect(await rowsShown()).toEqual([second, title, ...rest]);
+  });
+
+  it("keeps visited CodeMirror editors and their history through file tabs, Source, and a pop-out move", async () => {
+    const path = `templates/${booksProfile.document}`;
+    const documentPath = join(e2eVaultPath, path);
+    const original = await readFile(documentPath, "utf-8");
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(
+        run.vaultId,
+        ({ app }) =>
+          app.workspace.detachLeavesOfType("zotlit-template-workbench"),
+        undefined,
+      );
+      await writeFile(documentPath, original);
+    });
+    await obRun(
+      run.vaultId,
+      async ({ app }, { path }) => {
+        app.workspace.detachLeavesOfType("zotlit-template-workbench");
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.setViewState({
+          type: "zotlit-template-workbench",
+          state: { file: path },
+          active: true,
+        });
+        await app.workspace.revealLeaf(leaf);
+      },
+      { path },
+    );
+
+    const kept = JSON.parse(
+      await obRun(
+        run.vaultId,
+        async ({ app, page }, { path, labels }) => {
+          const view = page.workbench({ path })!;
+          const el = view.contentEl;
+          const tab = (label: string) =>
+            Array.from(el.querySelectorAll<HTMLElement>("[role=tab]")).find(
+              (candidate) => candidate.textContent.trim() === label,
+            ) ?? null;
+          const openTab = async (label: string) => {
+            const button = await page.until(`${label} tab`, () => tab(label));
+            if (button.getAttribute("aria-selected") !== "true")
+              page.press(button, label);
+            await page.until(
+              `${label} selected`,
+              () => button.getAttribute("aria-selected") === "true",
+            );
+          };
+          const editor = (selector: string) =>
+            el.querySelector<CodeMirrorElement>(selector)?.cmTile?.root.view ??
+            null;
+          const visibleEditor = () =>
+            Array.from(el.querySelectorAll<CodeMirrorElement>(".cm-content"))
+              .filter((content) => content.checkVisibility())
+              .map((content) => content.cmTile?.root.view)
+              .find((candidate) => candidate !== undefined) ?? null;
+
+          await page.until("the Note editor", () => visibleEditor());
+          const note = visibleEditor()!;
+          const sourceBefore = view.getViewData();
+          note.dispatch({
+            changes: {
+              from: note.state.doc.length,
+              insert: "\nCodeMirror retention marker",
+            },
+            userEvent: "input.type",
+          });
+          await page.until("the Note edit", () =>
+            view.getViewData().includes("CodeMirror retention marker"),
+          );
+
+          await openTab(labels.annotation);
+          const annotation = await page.until("the Annotation editor", () =>
+            visibleEditor(),
+          );
+          await openTab(labels.name);
+          const name = await page.until("the Name and folder editor", () =>
+            editor('[data-part="filename-editor"] .cm-content'),
+          );
+          await openTab(labels.properties);
+          const propertyRow = Array.from(
+            el.querySelectorAll<HTMLElement>('[data-part="row-toggle"]'),
+          ).find((row) => row.checkVisibility())!;
+          page.press(propertyRow, "the first Property row");
+          const property = await page.until(
+            "a Property expression editor",
+            () => editor('[data-part="expression"] .cm-content'),
+          );
+          await openTab(labels.note);
+
+          const sourceAction = view.containerEl.querySelector<HTMLElement>(
+            `.view-action[aria-label="${labels.source}"]`,
+          )!;
+          page.press(sourceAction, labels.source);
+          const source = await page.until("the Source editor", () =>
+            editor('[data-workbench-mode="source"] .cm-content'),
+          );
+          page.press(sourceAction, labels.source);
+          await page.until(
+            "the Note editor after Source",
+            () => tab(labels.note)?.getAttribute("aria-selected") === "true",
+          );
+          await openTab(labels.name);
+          const sameName =
+            editor('[data-part="filename-editor"] .cm-content') === name;
+          await openTab(labels.properties);
+          const sameProperty =
+            editor('[data-part="expression"] .cm-content') === property;
+          await openTab(labels.note);
+
+          const sameEditors = {
+            note: visibleEditor() === note,
+            annotation:
+              editor(
+                '[role="tabpanel"][data-state="annotation"] .cm-content',
+              ) === annotation || el.contains(annotation.contentDOM),
+            name: sameName,
+            property: sameProperty,
+            source:
+              editor('[data-workbench-mode="source"] .cm-content') === source,
+          };
+          view.controller.undo();
+          await page.until(
+            "the Note edit undone",
+            () => view.getViewData() === sourceBefore,
+          );
+
+          app.workspace.moveLeafToPopout(view.leaf);
+          const movedDocument = await page.until(
+            "the Workbench in a pop-out window",
+            () => (view.contentEl.doc === document ? null : view.contentEl.doc),
+            10000,
+          );
+          await page.until(
+            "the editors rooted in the pop-out",
+            () =>
+              [note, annotation, name, property, source].every(
+                (candidate) => candidate.root === movedDocument,
+              ),
+            10000,
+          );
+          return JSON.stringify({
+            sameEditors,
+            editorCount: el.querySelectorAll(".cm-editor").length,
+            history: view.getViewData() === sourceBefore,
+            moved: [note, annotation, name, property, source].every(
+              (candidate) => candidate.root === movedDocument,
+            ),
+          });
+        },
+        {
+          path,
+          labels: {
+            note: run.m.workbench_tab_note(),
+            annotation: run.m.workbench_tab_annotation(),
+            name: run.m.workbench_tab_name_and_folder(),
+            properties: run.m.workbench_tab_properties(),
+            source: run.m.workbench_advanced(),
+          },
+        },
+      ),
+    ) as {
+      sameEditors: Record<string, boolean>;
+      editorCount: number;
+      history: boolean;
+      moved: boolean;
+    };
+    expect(kept).toEqual({
+      sameEditors: {
+        note: true,
+        annotation: true,
+        name: true,
+        property: true,
+        source: true,
+      },
+      editorCount: 5,
+      history: true,
+      moved: true,
+    });
   });
 
   it("names one Item in every surface after each choice from the item row", async () => {

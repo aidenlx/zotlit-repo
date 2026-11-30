@@ -193,6 +193,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       problems: null,
       unresolved: null,
     });
+    const edited = await obRun(run.vaultId, async ({ app }) => {
+      const view = app.workspace.getMostRecentLeaf()!.view as QueryFileView;
+      view.query.document.addView("Saved edit");
+      await view.query.flush();
+      return app.vault.cachedRead(view.file!);
+    });
+    expect(edited).toContain("name: Saved edit");
     await obRun(run.vaultId, async ({ app }) => {
       const leaf = app.workspace.getLeaf("tab");
       await leaf.openFile(

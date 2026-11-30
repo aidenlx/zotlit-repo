@@ -1,7 +1,15 @@
-import type { QueryFileSort } from "#core/query-view/query-file.ts";
+import type {
+  QueryFile,
+  QueryFileDirection,
+  QueryFileSort,
+  QueryFileView,
+} from "#core/query-view/query-file.ts";
 
 import type { PropertyKind } from "./view-properties.ts";
+import { viewProperties } from "./view-properties.ts";
 import type { QueryViewCapabilities } from "./view.tsx";
+
+import { headerSort, withColumnWidth } from "#core/query-view/table-columns.ts";
 
 export type ColumnMenuAction =
   | "hide"
@@ -36,6 +44,77 @@ export interface ColumnMenuInput {
   readonly sort: readonly QueryFileSort[];
   readonly groupBy: QueryFileSort | undefined;
   readonly grouping: string | null;
+}
+
+export function columnHeaderGestures(mobile: boolean): {
+  click: "menu" | "sort";
+  contextMenu: "menu" | null;
+} {
+  return mobile
+    ? { click: "menu", contextMenu: null }
+    : { click: "sort", contextMenu: "menu" };
+}
+
+const SORT_DIRECTION = {
+  "sort-asc": "ASC",
+  "sort-desc": "DESC",
+  "clear-sort": null,
+} as const satisfies Partial<
+  Record<ColumnMenuAction, QueryFileDirection | null>
+>;
+
+export function columnMenuEdit({
+  action,
+  file,
+  view,
+  path,
+  grouping,
+  rtl,
+}: {
+  readonly action: ColumnMenuAction;
+  readonly file: QueryFile | null;
+  readonly view: QueryFileView;
+  readonly path: string;
+  readonly grouping: string | null;
+  readonly rtl: boolean;
+}): Partial<QueryFileView> | null {
+  switch (action) {
+    case "hide":
+      return { order: viewProperties(file, view).withShown(path, false) };
+    case "group":
+      return grouping !== null && view.groupBy?.property !== grouping
+        ? {
+            groupBy: { property: grouping, direction: "ASC" },
+            groupOrder: undefined,
+          }
+        : null;
+    case "move-left":
+    case "move-right": {
+      const properties = viewProperties(file, view);
+      const order = properties.visible.map((entry) => entry.path);
+      const from = order.indexOf(path);
+      const step = (action === "move-left") !== rtl ? -1 : 1;
+      const to = from + step;
+      if (from < 0 || to < 0 || to >= order.length) return null;
+      const moved = order.toSpliced(from, 1).toSpliced(to, 0, path);
+      return { order: properties.orderOf(moved) };
+    }
+    case "reset-width":
+      return view.columnSize?.[path] === undefined
+        ? null
+        : { columnSize: withColumnWidth(view.columnSize, path, null) };
+    case "sort-asc":
+    case "sort-desc":
+    case "clear-sort":
+      return {
+        sort: headerSort(view.sort ?? [], path, SORT_DIRECTION[action]),
+      };
+    case "edit-property":
+    case "edit-formula":
+      return null;
+    default:
+      return action satisfies never;
+  }
 }
 
 export function columnMenuEntries(input: ColumnMenuInput): ColumnMenuEntry[][] {

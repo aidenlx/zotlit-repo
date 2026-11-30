@@ -21,6 +21,11 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import {
+  previewSheet,
+  previewMarkdownContext,
+  previewMarkdownSource,
+} from "./presentation.ts";
 import type { PreviewRenderResult } from "./render.ts";
 
 import { PropertyList } from "#obsidian/workbench-ui/index.tsx";
@@ -59,88 +64,26 @@ export function PreviewMarkdown({
   useEffect(() => {
     const element = container.current;
     if (!element || showMarkdown) return;
-    element.dataset["zotlitPreviewPending"] = "";
-    const pusher = element.createDiv({ cls: "markdown-preview-pusher" });
-    const target = element.createDiv();
-    target.dataset["zotlitDraft"] = "";
-    const footer = element.createDiv({ cls: "mod-footer mod-ui" });
-    const lifecycle = new Component();
-    let disposed = false;
-    lifecycle.load();
-    const sourcePath =
-      (surface === "annotation"
-        ? (result?.annotationSourcePath ?? result?.sourcePath)
-        : result?.sourcePath) ?? "";
-    void (async () => {
-      await MarkdownRenderer.render(
-        app,
-        markdown,
-        target,
-        sourcePath,
-        lifecycle,
-      );
-      if (disposed) return;
-      let citations =
-        surface === "annotation"
-          ? (result?.annotationCitations ?? [])
-          : (result?.citations ?? []);
-      if (
-        result &&
-        surface !== "annotation" &&
-        markdown !== result.creationBody
-      ) {
-        const offset = result.creationBody?.indexOf(markdown) ?? -1;
-        citations =
-          offset < 0
-            ? []
-            : citations.filter(
-                ({ start }) =>
-                  start >= offset && start < offset + markdown.length,
-              );
-      }
-      presentCitations(target, citations);
-      setRenderedEmpty(
-        visibleText(target) === "" &&
-          target.querySelector("img, svg, video, audio, iframe, input") ===
-            null,
-      );
-      delete element.dataset["zotlitPreviewPending"];
-      onRendered?.();
-    })().catch((error: unknown) => {
-      Effect.runSyncWith(logServices)(
-        Effect.logWarning("Draft Markdown rendering failed").pipe(
-          Effect.annotateLogs({ error }),
-          withLogCategory("views", "template-workbench", "preview"),
-        ),
-      );
-      if (!disposed) {
-        target.textContent = markdown;
-        setRenderedEmpty(false);
-        delete element.dataset["zotlitPreviewPending"];
+    return renderPreviewMarkdown(
+      element,
+      { app, markdown, ...previewMarkdownContext(surface, markdown, result) },
+      (empty) => {
+        setRenderedEmpty(empty);
         onRendered?.();
-      }
-    });
-    return () => {
-      disposed = true;
-      lifecycle.unload();
-      pusher.remove();
-      target.remove();
-      footer.remove();
-    };
+      },
+    );
   }, [app, markdown, surface, result, showMarkdown, onRendered]);
-  const present = properties.filter(({ missing }) => !missing);
-  const blank = markdown.trim() === "";
+  const { present, blank, empty } = previewSheet(markdown, properties);
   if (showMarkdown) {
-    const frontmatter = frontmatterBlock ? `---\n${frontmatterBlock}---\n` : "";
-    if (blank && !frontmatter) return <EmptyNote />;
+    const source = previewMarkdownSource(markdown, frontmatterBlock);
+    if (source === null) return <EmptyNote />;
     return (
       <pre className="zt:overflow-x-auto zt:font-mono zt:text-sm zt:[overflow-wrap:anywhere] zt:whitespace-pre-wrap zt:select-text">
-        {frontmatter}
-        {markdown}
+        {source}
       </pre>
     );
   }
-  if (blank && present.length === 0) return <EmptyNote />;
+  if (empty) return <EmptyNote />;
   return (
     <div
       className={cn(
@@ -206,6 +149,55 @@ export function PreviewMarkdown({
     </div>
   );
 }
+export function renderPreviewMarkdown(
+  element: HTMLElement,
+  {
+    app,
+    markdown,
+    sourcePath,
+    citations,
+  }: ReturnType<typeof previewMarkdownContext> & { app: App; markdown: string },
+  onRendered: (empty: boolean) => void,
+) {
+  element.dataset["zotlitPreviewPending"] = "";
+  const pusher = element.createDiv({ cls: "markdown-preview-pusher" });
+  const target = element.createDiv();
+  target.dataset["zotlitDraft"] = "";
+  const footer = element.createDiv({ cls: "mod-footer mod-ui" });
+  const lifecycle = new Component();
+  let disposed = false;
+  lifecycle.load();
+  void (async () => {
+    await MarkdownRenderer.render(app, markdown, target, sourcePath, lifecycle);
+    if (disposed) return;
+    presentCitations(target, citations);
+    const empty =
+      visibleText(target) === "" &&
+      target.querySelector("img, svg, video, audio, iframe, input") === null;
+    delete element.dataset["zotlitPreviewPending"];
+    onRendered(empty);
+  })().catch((error: unknown) => {
+    Effect.runSyncWith(logServices)(
+      Effect.logWarning("Draft Markdown rendering failed").pipe(
+        Effect.annotateLogs({ error }),
+        withLogCategory("views", "template-workbench", "preview"),
+      ),
+    );
+    if (!disposed) {
+      target.textContent = markdown;
+      delete element.dataset["zotlitPreviewPending"];
+      onRendered(false);
+    }
+  });
+  return () => {
+    disposed = true;
+    lifecycle.unload();
+    pusher.remove();
+    target.remove();
+    footer.remove();
+  };
+}
+
 function EmptyNote() {
   return <PaneMessage size="compact">{m.workbench_result_empty()}</PaneMessage>;
 }

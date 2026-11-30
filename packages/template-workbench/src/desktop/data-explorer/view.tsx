@@ -51,11 +51,13 @@ import {
   annotationIndexedKey,
   annotationKeyOfNode,
   ExplorerModelContext,
+  explorerWorkspaceStateChanged,
   holdExplorerModel,
   makeExplorerModel,
-  readEphemeralExplorer,
   readSavedExplorer,
   refresh,
+  restoreEphemeralExplorer,
+  savedExplorerState,
   setTarget,
   toggleSections,
 } from "./model.ts";
@@ -204,13 +206,7 @@ export class TemplateDataExplorerView extends ItemView {
     this.#actions?.addExportMenuItem(menu);
   }
   override getState(): Record<string, unknown> {
-    const { item, annotationId, root, collapsedSections } = this.#state();
-    return {
-      itemIndexedKey: item?.id ?? null,
-      anchorAnnotationKey: annotationId,
-      root,
-      collapsedSections: [...collapsedSections],
-    };
+    return savedExplorerState(this.#state());
   }
   #allSectionsCollapsed(): boolean {
     if (!this.#host) return false;
@@ -291,16 +287,8 @@ export class TemplateDataExplorerView extends ItemView {
     };
   }
   override setEphemeralState(input: unknown): void {
-    const saved = readEphemeralExplorer(input);
-    if (!saved || saved.context !== this.#presentationContext()) return;
-    const { navigation, presentation } = saved;
     const focus = (input as Record<string, unknown>).focus === true;
-    this.#update((session) => ({
-      ...session,
-      navigation,
-      presentation,
-      restore: { ...presentation, focus },
-    }));
+    this.#update((session) => restoreEphemeralExplorer(session, input, focus));
   }
   protected override async onOpen(): Promise<void> {
     using cleanup = new DisposableStack();
@@ -351,12 +339,7 @@ export class TemplateDataExplorerView extends ItemView {
             ? m.workbench_choose_annotation()
             : m.workbench_choose_item(),
         );
-        if (
-          state.item?.id !== saved.item?.id ||
-          state.root !== saved.root ||
-          state.annotationId !== saved.annotationId ||
-          state.collapsedSections !== saved.collapsedSections
-        )
+        if (explorerWorkspaceStateChanged(saved, state))
           this.#runner.runSync(
             Workspace.use((workspace) => workspace.requestSaveLayout),
           );

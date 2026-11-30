@@ -2,7 +2,6 @@ import { Cause, Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import { TemplateMigration } from "@zotlit/notes/desktop/template/migration.ts";
-import type { LiteratureNoteTemplateMigrationResult } from "@zotlit/notes/desktop/template/migration.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
 import { requireDialog } from "@zotlit/obsidian-desktop/require.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -114,11 +113,6 @@ export const makeConversionCommand = () =>
     ),
     0,
   );
-
-export interface ConversionRun {
-  readonly retry: boolean;
-  readonly result: LiteratureNoteTemplateMigrationResult;
-}
 
 export const setFolderCommand = viewRuntime.fn((path: string) =>
   PluginSettings.use((settings) =>

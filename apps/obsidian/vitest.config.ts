@@ -14,9 +14,6 @@ import { ACCEPTED_BINARIES } from "./scripts/accepted-binaries.ts";
 const packageRoot = import.meta.dirname;
 
 const HAPPY_DOM_NATIVE_RESPONSE_FILES = [
-  "src/services/citations/citation-locale.integration.test.ts",
-  "src/services/citations/citation-presentation.integration.test.ts",
-  "src/services/citations/document-language.integration.test.ts",
   "src/services/citations/document-citation-set.integration.test.ts",
 ];
 

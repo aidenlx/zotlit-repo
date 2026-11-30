@@ -2531,6 +2531,34 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         (shown) => shown.prompt !== null,
       ),
     ).toEqual({ prompt: "pack-absent", text: guidanceText, rows: [] });
+    expect(
+      await obRun(
+        run.vaultId,
+        async ({ app, page }) => {
+          const el =
+            app.workspace.getLeavesOfType("zotlit-library")[0]!.view
+              .containerEl;
+          const native = window.open;
+          const opened: string[] = [];
+          window.open = (url) => {
+            opened.push(String(url));
+            return null;
+          };
+          try {
+            page.press(
+              el.querySelector<HTMLElement>(
+                '[data-library-empty-action="open-pack"]',
+              ),
+              "Open the Resource Pack from the Library search guidance",
+            );
+          } finally {
+            window.open = native;
+          }
+          return opened;
+        },
+        undefined,
+      ),
+    ).toEqual([`obsidian://show-plugin?id=${RESOURCE_PACK_ID}`]);
 
     await obRun(
       run.vaultId,

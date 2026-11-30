@@ -1,13 +1,7 @@
-// @vitest-environment happy-dom
 import { Effect, Layer, Stream } from "effect";
-import type { EventRef, Workspace, WorkspaceLeaf } from "obsidian";
-import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
-
-import { ReferencesView } from "./view.tsx";
+import { holdReferencesModel, makeReferencesModel } from "./model.ts";
 
 import {
   annotationRows,
@@ -15,21 +9,11 @@ import {
 } from "#__fixtures__/citation-index/annotations.ts";
 import {
   createCitationIndexHarness,
-  harnessApp,
   KEY_A,
 } from "#__fixtures__/citation-index/test-harness.ts";
 import { makeReferencesHost } from "#__fixtures__/references.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
-
-class TestReferencesView extends ReferencesView {
-  open() {
-    return this.onOpen();
-  }
-  close() {
-    return this.onClose();
-  }
-}
 
 it("refreshes an Annotation Citation's parent in References after a database change", async () => {
   await using harness = await createCitationIndexHarness(
@@ -54,48 +38,31 @@ it("refreshes an Annotation Citation's parent in References after a database cha
       Effect.succeed({ kind: "unavailable", reason: "engine-absent" }),
   });
   harness.workspace.open(draft);
-  const app = harnessApp(
-    harness.host,
-    stubService<Workspace>("Workspace", {
-      getActiveFile: () => draft,
-      on: () => stubService<EventRef>("EventRef", {}),
-    }),
-  );
-  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
-    updateHeader: vi.fn(),
-  });
-  Object.defineProperty(leaf, "app", { value: app });
-  const view = new TestReferencesView(leaf, {
-    app,
-    registry: host.registry,
-    openSettings: () => {},
-    openStyleSettings: () => {},
-    writeClipboard: writeClipboardRichText,
-  });
+  const model = makeReferencesModel();
+  const release = holdReferencesModel(host.registry, model);
   try {
-    document.body.append(view.contentEl);
-    await act(() => view.open());
     expect(
       (await index.bridge.runPromise(index.getDocumentCitationSet(draft)))
         .citations,
     ).toMatchObject([{ indexedKey: KEY_A }]);
-    await expect.poll(() => view.contentEl.textContent).toContain("doe2024");
-    await act(() =>
-      db.replaceRows(
-        `${annotationRows}\nupdate itemAnnotations set parentItemID = 20 where itemID = 11;`,
-      ),
+    await expect
+      .poll(() => host.registry.get(model.state).entries)
+      .toMatchObject([{ source: { citekey: "doe2024" } }]);
+    await db.replaceRows(
+      `${annotationRows}\nupdate itemAnnotations set parentItemID = 20 where itemID = 11;`,
     );
     expect(
       (await index.bridge.runPromise(index.getDocumentCitationSet(draft)))
         .citations,
     ).toMatchObject([{ indexedKey: "NCKEY234" }]);
     await expect
-      .poll(() => view.contentEl.textContent)
-      .toContain("Study without a citation key");
-    expect(view.contentEl.textContent).not.toContain("doe2024");
+      .poll(() => host.registry.get(model.state).entries)
+      .toMatchObject([{ source: { summary: "Study without a citation key" } }]);
+    expect(host.registry.get(model.state).entries).not.toMatchObject([
+      { source: { citekey: "doe2024" } },
+    ]);
   } finally {
-    await act(() => view.close());
-    view.contentEl.remove();
+    release();
     await host.close();
   }
 });

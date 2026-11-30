@@ -4,18 +4,6 @@ import type { CslItemData } from "@zotlit/db";
 import type { SeededWork } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-export const clipboardWrites: { html: string; text: string }[] = [];
-export const clipboardListeners = new Set<() => void>();
-
-export function collectClipboardWrite(content: {
-  html: string;
-  text: string;
-}): Promise<"rich"> {
-  clipboardWrites.push(content);
-  for (const listener of clipboardListeners) listener();
-  return Promise.resolve("rich");
-}
-
 export const exportRun = {
   referencesStyleId: null as string | null,
   destination: "",
@@ -60,7 +48,6 @@ export const answerZotero: typeof globalThis.fetch = (input) => {
 };
 
 export function resetCitationSurfaceMocks(): void {
-  clipboardWrites.length = 0;
   exportRun.referencesStyleId = null;
   exportRun.destination = "";
   exportRun.override = undefined;

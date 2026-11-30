@@ -5,6 +5,7 @@ import {
   classifyTemplateFolderFile,
   inTemplateFolder,
 } from "@zotlit/notes/core/template/defaults.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 
 export function templateDocumentKind(
   file: TFile | null,
@@ -23,4 +24,29 @@ export function templatePartialName(
   if (!inTemplateFolder(path, folder)) return null;
   const classified = classifyTemplateFolderFile(path);
   return classified?.kind === "partial" ? classified.name : null;
+}
+
+export function templateWorkbenchTitle(
+  kind: WorkbenchDocumentKind,
+  profileLabel: string | null,
+  partialName: string | null,
+): string {
+  if (kind === "citation") return m.template_workbench_title_citation();
+  if (kind === "partial" && partialName !== null)
+    return m.template_workbench_title_partial({ name: partialName });
+  return profileLabel === null
+    ? m.template_workbench_name()
+    : m.template_workbench_title_profile({ label: profileLabel });
+}
+
+export function isDefaultProfileDocument({
+  draft,
+  filePath,
+  defaultPath,
+}: {
+  readonly draft: boolean;
+  readonly filePath: string | null;
+  readonly defaultPath: string;
+}): boolean {
+  return draft || filePath === defaultPath;
 }
