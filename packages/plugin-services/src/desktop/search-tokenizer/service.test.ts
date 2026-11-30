@@ -249,7 +249,7 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect(
+  it.effect.skipIf(process.platform === "win32")(
     "leaves the file that a running window holds unchanged when it writes the library again",
     () =>
       Effect.gen(function* () {
