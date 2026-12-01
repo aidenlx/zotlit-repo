@@ -181,5 +181,7 @@ describe("sentenceCase", () => {
     expect(sentenceCase("DOI")).toBe("DOI");
     expect(sentenceCase("URL")).toBe("URL");
     expect(sentenceCase("# of Pages")).toBe("# of pages");
+    expect(sentenceCase("Date Last  Modified")).toBe("Date last  modified");
+    expect(sentenceCase("Loc. In Archive")).toBe("Loc. in archive");
   });
 });

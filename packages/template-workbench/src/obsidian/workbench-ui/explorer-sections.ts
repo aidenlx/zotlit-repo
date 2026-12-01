@@ -1,4 +1,5 @@
 import type { DisplayNode } from "#core/data-tree/index.ts";
+import { regex } from "arkregex";
 import type { IconName } from "obsidian";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -194,8 +195,9 @@ export function schemaLocale(locale: string): FieldLabelLocale {
 }
 
 export function sentenceCase(label: string): string {
-  return label.replaceAll(/(?<=\S\s+)\p{Lu}(?=\p{Ll})/gu, (initial) =>
-    initial.toLowerCase(),
+  return label.replaceAll(
+    regex("(\\S\\s+)(\\p{Lu})(?=\\p{Ll})", "gu"),
+    (_, lead: string, initial: string) => lead + initial.toLowerCase(),
   );
 }
 
