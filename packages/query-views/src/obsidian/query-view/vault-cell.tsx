@@ -69,6 +69,15 @@ export function vaultText(value: VaultValue): string {
   return value.note ? valueText(value.value as ProjectionJson) : "";
 }
 
+export function vaultEditable(options: {
+  readonly managed: boolean;
+  readonly hasNote: boolean;
+  readonly canCreate: boolean;
+}): boolean {
+  const { managed, hasNote, canCreate } = options;
+  return !managed && (hasNote || canCreate);
+}
+
 export type VaultActivation = "none" | "edit" | "write-true";
 
 export function vaultActivation(options: {
@@ -370,7 +379,11 @@ export function VaultEditCell(props: VaultCellProps) {
     if (!el || how === "leave") return;
     (how === "stay" ? el : (neighbour(el, how) ?? el)).focus();
   }, [editing]);
-  const editable = !managed;
+  const editable = vaultEditable({
+    managed,
+    hasNote: value.note,
+    canCreate: notes.canCreate,
+  });
   const run = useQueryTask();
   const write = (next: unknown) =>
     void run(

@@ -4,6 +4,7 @@ import {
   onVaultChange,
   vaultActivation,
   vaultCheckboxModel,
+  vaultEditable,
   vaultState,
   vaultText,
 } from "./vault-cell.tsx";
@@ -84,6 +85,23 @@ describe("vaultActivation", () => {
         editing: true,
       }),
     ).toBe("none");
+  });
+});
+
+describe("vaultEditable", () => {
+  it("offers no edit for an Item with no note while the host cannot create one", () => {
+    expect(
+      vaultEditable({ managed: false, hasNote: false, canCreate: false }),
+    ).toBe(false);
+    expect(
+      vaultEditable({ managed: false, hasNote: false, canCreate: true }),
+    ).toBe(true);
+    expect(
+      vaultEditable({ managed: false, hasNote: true, canCreate: false }),
+    ).toBe(true);
+    expect(
+      vaultEditable({ managed: true, hasNote: true, canCreate: true }),
+    ).toBe(false);
   });
 });
 

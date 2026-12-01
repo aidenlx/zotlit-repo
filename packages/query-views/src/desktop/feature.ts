@@ -1,4 +1,3 @@
-import type { QueryViewDeps } from "#obsidian/query-view/view.tsx";
 import { Effect, FiberSet, FileSystem, Layer, Option, Scope } from "effect";
 import { isAbsolute } from "node:path";
 
@@ -9,21 +8,16 @@ import { AnnotationViewReveal } from "@zotlit/annotations/obsidian/annot-view/vi
 import { addAnnotationHistoryActions } from "@zotlit/annotations/obsidian/annotation-repository/actions.ts";
 import type { HistorySurface } from "@zotlit/annotations/obsidian/annotation-repository/actions.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import {
-  PdfTargetReader,
-  TargetOpener,
-} from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { PdfTargetReader } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { PdfAnnotationEditor } from "@zotlit/annotations/obsidian/pdf-annotation-editor/service.ts";
 import { ZotlitPdfReader } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { interactiveCreation } from "@zotlit/notes/desktop/profile/dialogs.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { ANNOTATION_SUGGESTER_ENABLED } from "@zotlit/plugin-kernel/constants.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -37,7 +31,6 @@ import {
   registration,
   serviceGroup,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
-import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { workbenchActionsOf } from "@zotlit/template-workbench/desktop/feature.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -66,43 +59,11 @@ import {
   layerQueryService,
   QueryService,
 } from "#obsidian/item-query/service.ts";
-import { registerQueryBlock } from "#obsidian/query-view/block.ts";
-import { QueryCardFocus } from "#obsidian/query-view/card-focus.ts";
 import { QueryFileView } from "#obsidian/query-view/file-view.ts";
-import { whenNear } from "#obsidian/query-view/note-host.ts";
 import {
   LiteratureNoteNavigation,
   NoteReplacedKeys,
 } from "#obsidian/query-view/note-ports.ts";
-import {
-  queryFileFileMenu,
-  queryFileFolderMenu,
-  registerQueryFileView,
-} from "#obsidian/query-view/register.ts";
-import { literatureNotes } from "#obsidian/query-view/table-notes.ts";
-
-function queryViewDeps(
-  ctx: FeatureContext,
-): QueryViewDeps & { readonly cardFocus: QueryCardFocus } {
-  const { app, runtime, read } = ctx;
-  const registry = read(ViewRegistry);
-  return {
-    registry,
-    runtime,
-    app,
-    cardFocus: new QueryCardFocus(app),
-    nearScreen: whenNear,
-    literatureNotes: literatureNotes({
-      registry,
-      app,
-      navigation: read(LiteratureNoteNavigation),
-      bridge: ctx.bridge,
-      vault: read(Vault),
-      metadata: read(MetadataCache),
-    }),
-    opener: read(TargetOpener),
-  };
-}
 
 export const queryViews = extendFeature(obsidianQueryViews, {
   services: [
@@ -202,7 +163,6 @@ export const queryViews = extendFeature(obsidianQueryViews, {
     return {
       query: bindQuery(bridge, read(QueryService)),
       annotationInsertRunner,
-      queryViewDeps: queryViewDeps(ctx),
     };
   },
   onload: (ctx) => {
@@ -244,8 +204,6 @@ export const queryViews = extendFeature(obsidianQueryViews, {
       settings,
       explorer: workbenchActionsOf(ctx),
     });
-    registerQueryFileView(plugin, deps);
-    registerQueryBlock(plugin, deps);
     const pdfAnnotationEditor = read(PdfAnnotationEditor);
     const pdfNoteFileMenu = registerPdfNote(plugin, {
       app,
@@ -268,12 +226,6 @@ export const queryViews = extendFeature(obsidianQueryViews, {
         );
       },
     });
-    return {
-      fileMenu: {
-        "pdf-note": pdfNoteFileMenu,
-        "query-file": queryFileFileMenu(app),
-      },
-      folderMenu: { "query-file": queryFileFolderMenu(app) },
-    };
+    return { fileMenu: { "pdf-note": pdfNoteFileMenu } };
   },
 });

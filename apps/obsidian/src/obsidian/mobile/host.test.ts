@@ -28,7 +28,9 @@ import type {
   ShellPluginInstance,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { runFeatureHooks } from "@zotlit/plugin-shell/obsidian/runtime.ts";
+import { QUERY_FILE_EXTENSION } from "@zotlit/query-views/core/query-view/query-file.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
+import { QUERY_FILE_VIEW_TYPE } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 
 import { mobileHostBase } from "./__fixtures__/host-base.ts";
 import { mobileFeatures } from "./features.ts";
@@ -129,9 +131,24 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   const bridge = effectBridge(runtime);
   const handles = new Map<unknown, unknown>();
   const commands: string[] = [];
+  const views: string[] = [];
+  const extensions: string[] = [];
+  const blocks: string[] = [];
+  const embeds: string[] = [];
   const app = stubService<App>("App", {
+    embedRegistry: stubService<NonNullable<App["embedRegistry"]>>(
+      "EmbedRegistry",
+      {
+        registerExtension: (extension) => {
+          embeds.push(extension);
+        },
+        unregisterExtension: () => {},
+        isExtensionRegistered: () => false,
+      },
+    ),
     workspace: Object.assign(new Events(), {
       onLayoutReady: (callback: () => void) => callback(),
+      iterateAllLeaves: () => {},
       layoutReady: true,
     }) as unknown as App["workspace"],
   });
@@ -145,6 +162,16 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
     register: () => {},
     registerDomEvent: () => {},
     registerInterval: (id) => id,
+    registerView: (type) => {
+      views.push(type);
+    },
+    registerExtensions: (list) => {
+      extensions.push(...list);
+    },
+    registerMarkdownCodeBlockProcessor: (language) => {
+      blocks.push(language);
+      return stubService("MarkdownPostProcessor", {});
+    },
   });
   const context: FeatureContext = {
     plugin,
@@ -161,4 +188,9 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   const menus = runFeatureHooks(mobileHost, context);
   expect(commands.length).toBeGreaterThan(0);
   expect(menus.fileMenu).toHaveLength(mobileHost.fileMenu.length);
+  expect(menus.folderMenu).toHaveLength(mobileHost.folderMenu.length);
+  expect(blocks).toEqual([QUERY_FILE_EXTENSION]);
+  expect(views).toEqual([QUERY_FILE_VIEW_TYPE]);
+  expect(extensions).toEqual([QUERY_FILE_EXTENSION]);
+  expect(embeds).toEqual([QUERY_FILE_EXTENSION]);
 });

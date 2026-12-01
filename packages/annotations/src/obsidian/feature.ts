@@ -33,6 +33,10 @@ import {
   layerAnnotationRepository,
 } from "./annotation-repository/service.ts";
 import {
+  ExcerptDisplays,
+  layerExcerptDisplays,
+} from "./excerpt-image/display.ts";
+import {
   ExcerptReaders,
   layerExcerptReaders,
 } from "./excerpt-image/reader-borrow.ts";
@@ -78,6 +82,14 @@ export const annotations = defineFeature({
       "ExcerptReaders",
       { provides: [ExcerptReaders] },
       layerExcerptReaders,
+    ),
+    serviceGroup(
+      "ExcerptDisplays",
+      {
+        provides: [ExcerptDisplays],
+        requires: [ExcerptImageService, QueryClients],
+      },
+      layerExcerptDisplays,
     ),
     serviceGroup(
       "AnnotationRepository",

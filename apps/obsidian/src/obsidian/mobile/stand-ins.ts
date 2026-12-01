@@ -17,6 +17,11 @@ import {
   Release,
 } from "@zotlit/library-view/obsidian/release/service.ts";
 import {
+  fileFreeResolvers,
+  inertCitationAnswer,
+  renderAnnotationCitationWith,
+} from "@zotlit/notes/obsidian/note-feature/annotation-citation.ts";
+import {
   layerProfile,
   Profile,
 } from "@zotlit/notes/obsidian/profile/service.ts";
@@ -43,6 +48,12 @@ import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/t
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { serviceGroup } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
+import {
+  LiteratureNoteNavigation,
+  NoteReplacedKeys,
+} from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { sha256Hex } from "@zotlit/zotero-reads/worker/snapshot/sha256.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -164,17 +175,56 @@ export const mobileStandIns = [
   ),
   serviceGroup(
     "AnnotationNoteActions",
-    { provides: [AnnotationNoteActions] },
-    Layer.succeed(
+    { provides: [AnnotationNoteActions], requires: [Template, ZoteroReads] },
+    Layer.effect(
       AnnotationNoteActions,
-      AnnotationNoteActions.of({
-        citation: Effect.fn("AnnotationNoteActions.citation")(() =>
-          Effect.fail(new Cause.UnknownError(null, DESKTOP_ONLY)),
-        ),
-        insert: Effect.fn("AnnotationNoteActions.insert")(() =>
-          Effect.succeed({ kind: "unavailable" } as const),
+      Effect.map(Effect.context<Template | ZoteroReads>(), (context) =>
+        AnnotationNoteActions.of({
+          citation: Effect.fn("AnnotationNoteActions.citation")((key) =>
+            inertCitationAnswer(
+              renderAnnotationCitationWith(key, fileFreeResolvers),
+            ).pipe(Effect.provideContext(context)),
+          ),
+          insert: Effect.fn("AnnotationNoteActions.insert")(() =>
+            Effect.succeed({ kind: "unavailable" } as const),
+          ),
+        }),
+      ),
+    ),
+  ),
+  serviceGroup(
+    "LiteratureNoteNavigation",
+    { provides: [LiteratureNoteNavigation] },
+    Layer.effect(
+      LiteratureNoteNavigation,
+      Effect.map(Workspace, (workspace) =>
+        LiteratureNoteNavigation.of({
+          open: Effect.fn("LiteratureNoteNavigation.open")((note, newLeaf) =>
+            workspace.openLinkText(note.path, "", { newLeaf }),
+          ),
+          create: Option.none(),
+        }),
+      ),
+    ),
+  ),
+  serviceGroup(
+    "NoteReplacedKeys",
+    { provides: [NoteReplacedKeys] },
+    Layer.succeed(
+      NoteReplacedKeys,
+      NoteReplacedKeys.of({
+        replacedKeys: Effect.fn("NoteReplacedKeys.replacedKeys")(() =>
+          Effect.succeed(new Set<string>()),
         ),
       }),
+    ),
+  ),
+  serviceGroup(
+    "AnnotationViewLink",
+    { provides: [AnnotationViewLink] },
+    Layer.succeed(
+      AnnotationViewLink,
+      AnnotationViewLink.of({ showItem: Option.none() }),
     ),
   ),
   serviceGroup(

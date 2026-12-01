@@ -15,6 +15,7 @@ const packageRoot = import.meta.dirname;
 
 const HAPPY_DOM_NATIVE_RESPONSE_FILES = [
   "src/services/citations/document-citation-set.integration.test.ts",
+  "src/obsidian/mobile/host.query-block.test.ts",
 ];
 
 export default defineConfig({

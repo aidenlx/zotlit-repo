@@ -13,14 +13,21 @@ import {
   noticeContentOf,
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
+import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
+import {
+  LiteratureNoteNavigation,
+  NoteReplacedKeys,
+} from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
@@ -199,4 +206,45 @@ it.effect(
         ),
       ).toEqual([]);
     }),
+);
+
+it.effect(
+  "opens an Item's existing Literature Note and offers no note creation",
+  () => {
+    const workspace = new MemoryWorkspace();
+    return Effect.gen(function* () {
+      const navigation = yield* LiteratureNoteNavigation;
+      expect(Option.isNone(navigation.create)).toBe(true);
+      yield* navigation.open(
+        { path: "Papers/Lovelace 2020.md", basename: "Lovelace 2020" },
+        "tab",
+      );
+      expect(workspace.opened).toMatchObject([
+        { linktext: "Papers/Lovelace 2020.md", sourcePath: "", newLeaf: "tab" },
+      ]);
+    }).pipe(
+      Effect.provide(
+        layerOf<LiteratureNoteNavigation, never>(LiteratureNoteNavigation).pipe(
+          Layer.provide(layerWorkspaceFrom(workspace)),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect("reports no key of a note as replaced by the Note Feature", () =>
+  Effect.gen(function* () {
+    const keys = yield* (yield* NoteReplacedKeys).replacedKeys(
+      stubService<TFile>("TFile", { path: "Note.md" }),
+    );
+    expect([...keys]).toEqual([]);
+  }).pipe(Effect.provide(layerOf<NoteReplacedKeys, never>(NoteReplacedKeys))),
+);
+
+it.effect("offers no link to the Annotation View", () =>
+  Effect.gen(function* () {
+    expect(Option.isNone((yield* AnnotationViewLink).showItem)).toBe(true);
+  }).pipe(
+    Effect.provide(layerOf<AnnotationViewLink, never>(AnnotationViewLink)),
+  ),
 );

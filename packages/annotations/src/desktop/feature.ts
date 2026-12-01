@@ -4,7 +4,6 @@ import { Effect, FileSystem, Layer } from "effect";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -39,10 +38,7 @@ import {
   TargetOpener,
 } from "#obsidian/attachment-open/open-target.ts";
 import { openTargetCommand } from "#obsidian/attachment-open/view-opener.ts";
-import {
-  ExcerptDisplays,
-  layerExcerptDisplays,
-} from "#obsidian/excerpt-image/display.ts";
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptReaders } from "#obsidian/excerpt-image/reader-borrow.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";
@@ -107,14 +103,6 @@ export const annotations = extendFeature(obsidianAnnotations, {
         ],
       },
       layerExcerptPreparation,
-    ),
-    serviceGroup(
-      "ExcerptDisplays",
-      {
-        provides: [ExcerptDisplays],
-        requires: [ExcerptImageService, QueryClients],
-      },
-      layerExcerptDisplays,
     ),
   ],
   registrations: [

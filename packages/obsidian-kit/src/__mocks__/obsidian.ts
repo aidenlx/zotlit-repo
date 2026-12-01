@@ -249,6 +249,14 @@ export class Component {
     return child;
   }
 
+  removeChild<T extends Component>(child: T): T {
+    const at = this.#children.indexOf(child);
+    if (at === -1) return child;
+    this.#children.splice(at, 1);
+    child.unload();
+    return child;
+  }
+
   onload(): void {}
   onunload(): void {}
 }

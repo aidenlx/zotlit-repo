@@ -2,12 +2,15 @@ import { expect, it } from "@effect/vitest";
 import type { Context } from "effect";
 import { Effect, Layer, Stream } from "effect";
 
+import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
+import type { AnnotationInsertRequest } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import {
   compileProfileMatch,
   selectProfilesByMatch,
 } from "@zotlit/notes/obsidian/profile-selection/index.ts";
 import type { LiteratureNoteProfile } from "@zotlit/notes/obsidian/profile/service.ts";
+import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
@@ -161,4 +164,53 @@ it("selects the Profile whose Profile Match holds for an item of the online libr
     { outcome: "matched", profile: recent, reason: { profile: "Recent" } },
     { outcome: "matched", profile: books, reason: { profile: "Books" } },
   ]);
+});
+
+it("renders the citation of an annotation of the online library through the Citation Template on the Mobile host, and inserts nothing", async () => {
+  await using stack = new AsyncDisposableStack();
+  const scenario = stack.use(openScenarioApi());
+  const reads = stack.use(
+    webApiReadsService({
+      api: scenario.api,
+      key: scenario.key,
+      fetch: fakeApiFetch(scenario.api),
+    }),
+  );
+  const group = mobileCapabilities.services.find(({ provides }) =>
+    provides.includes(AnnotationNoteActions),
+  );
+  if (!group)
+    throw new Error("The Mobile host composes no Annotation note actions");
+  const runtime = buildRuntime(
+    Layer.fresh(group.layer as Layer.Layer<AnnotationNoteActions>).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(ZoteroReads, reads),
+          Layer.mock(Template, {
+            renderCitation: (refs, variant) =>
+              Effect.succeed(
+                `${refs.map(({ citationKey }) => `@${citationKey}`).join("; ")} (${variant})`,
+              ),
+          }),
+        ),
+      ),
+    ),
+    stack,
+  );
+  await runtime.context();
+  const actions = runtime.runSync(AnnotationNoteActions);
+
+  await expect(
+    runtime.runPromise(actions.citation("ANN2HGHT")),
+  ).resolves.toEqual({ kind: "citation", text: "@lovelace2020 (main)" });
+  await expect(
+    runtime.runPromise(actions.citation("NONE2345")),
+  ).resolves.toEqual({ kind: "not-in-database" });
+  await expect(
+    runtime.runPromise(
+      actions.insert(
+        stubService<AnnotationInsertRequest>("AnnotationInsertRequest", {}),
+      ),
+    ),
+  ).resolves.toEqual({ kind: "unavailable" });
 });

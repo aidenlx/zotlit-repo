@@ -4,7 +4,7 @@ The notes in Obsidian: Literature Notes and their creation, update and switch of
 
 The package imports `@zotlit/annotations` and `@zotlit/citations` for the ports they declare, and fills them:
 
-- `AnnotationNoteActions` of `@zotlit/annotations`: `desktop/note-feature/view-actions.ts`.
+- `AnnotationNoteActions` of `@zotlit/annotations`: `desktop/note-feature/view-actions.ts`. Its citation render, `obsidian/note-feature/annotation-citation.ts`, takes the annotation resolvers as a parameter, so the Mobile host's stand-in renders a citation with `fileFreeResolvers`.
 - `CitationTemplate` and `CitekeyNoteActions` of `@zotlit/citations`: `desktop/note-feature/citation-template.ts` and `citekey-actions.ts`.
 - `ProfileStyles` of `@zotlit/citations`: `obsidian/profile/profile-styles.ts`.
 
