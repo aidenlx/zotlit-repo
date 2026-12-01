@@ -32,6 +32,9 @@ const TEST_SUPPORT_SOURCES = ["**/*.browser-test.ts"];
 const DEVELOPMENT_ONLY_SOURCES = [
   "apps/obsidian/src/obsidian/replica-benchmark/**",
 ];
+const CLIPBOARD_HTML_SOURCES = [
+  "packages/citations/src/obsidian/references/copied-bibliography.ts",
+];
 
 const PLUGIN_SOURCES = [
   `${plugin.app}/src`,
@@ -123,6 +126,11 @@ export default [
         { minAppVersion: pkg.obsidian.minAppVersion },
       ],
     },
+  },
+
+  {
+    files: CLIPBOARD_HTML_SOURCES,
+    rules: { "obsidianmd/no-static-styles-assignment": "off" },
   },
 
   globalIgnores(SCANNER_IGNORES),

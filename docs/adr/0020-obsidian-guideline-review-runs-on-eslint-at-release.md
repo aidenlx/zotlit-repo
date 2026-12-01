@@ -82,6 +82,8 @@ Read the selected app's minimum version from its package metadata for the unsupp
 
 The review checks the code that ships. It skips test support (`*.browser-test.ts`) and the development-only replica benchmark, which `__DEV__` gates and the bundle gate (`developmentOnly` in `packages/scripts/lib/shell/plugins.ts`) keeps out of `main.js`.
 
+The copied bibliography keeps an inline `font-variant` because clipboard HTML carries no stylesheet. The review turns `obsidianmd/no-static-styles-assignment` off for that file, as `packages/citations/oxlint.config.ts` does.
+
 Validate the minimum Electron version separately. It belongs
 to the package's Obsidian settings and is injected at build
 time. The emitted plugin manifest follows Obsidian's schema.
