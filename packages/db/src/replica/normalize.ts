@@ -124,13 +124,18 @@ export type SearchRow = [
   key: string,
   title: string,
   shortTitle: string,
-  creators: SearchCreator[],
   publicationTitle: string | null,
   court: string | null,
   date: string | null,
   citationKey: string,
-  language: string | null,
   modified: string,
+];
+export type SearchCreatorRow = [
+  key: string,
+  firstName: string,
+  lastName: string,
+  fieldMode: number,
+  language: string | null,
 ];
 
 export interface ReplicaBatch {
@@ -148,6 +153,7 @@ export interface ReplicaBatch {
   readonly users: UserRow[];
   readonly groupItems: GroupItemRow[];
   readonly search: SearchRow[];
+  readonly searchCreators: SearchCreatorRow[];
   readonly problems: ReplicaProblem[];
 }
 
@@ -210,6 +216,7 @@ export function normalize(
     users: [],
     groupItems: [],
     search: [],
+    searchCreators: [],
     problems: [],
   };
   const dates = new Map<string, string>();
@@ -284,14 +291,15 @@ export function normalize(
         data.key,
         named("title") ?? "",
         named("shortTitle") ?? "",
-        creators,
         named("publicationTitle"),
         named("court"),
         named("date"),
         named("citationKey") ?? "",
-        named("language"),
         modified,
       ]);
+      const language = named("language");
+      for (const name of creators)
+        batch.searchCreators.push([data.key, ...name, language]);
     }
     if (options.isGroup) {
       const userID = (role: "createdByUser" | "lastModifiedByUser") => {

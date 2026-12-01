@@ -24,6 +24,7 @@ import {
 } from "@zotlit/db";
 import publicGroup from "@zotlit/db/replica/web-api-public-group.json" with { type: "json" };
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import { WAVE_SIZE } from "@zotlit/db/replica";
 import { collectQuery, consumeQuery, ITEMS } from "@zotlit/item-query";
 import {
   crossOriginFetch,
@@ -35,6 +36,7 @@ import {
 } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
   changeSeededItems,
+  seedCollectionTree,
   seedItemKey,
   seedLibrary,
 } from "@zotlit/web-library/fake-zotero-api/seed";
@@ -98,6 +100,7 @@ function library(items: number, rich: boolean) {
     baseUrl: FAKE_API_URL,
   });
   seedLibrary(api.user, { items });
+  seedCollectionTree(api.user, { width: WAVE_SIZE });
   if (!rich) {
     api.user.putCollection({
       key: SCOPE_COLLECTION,

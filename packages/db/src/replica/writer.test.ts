@@ -956,6 +956,77 @@ describe("applying records", () => {
     ]);
   });
 
+  it("keeps the memberships that a newer version of an item in several collections keeps, and removes the others", () => {
+    const { db, sqlite } = openReplica();
+    const collections = [
+      "SHELF2A1",
+      "SHELF2B2",
+      "SHELF2C3",
+      "SHELF2D4",
+      "SHELF2E5",
+    ];
+    const shelf = (key: string): WebApiCollection => ({
+      key,
+      version: 1,
+      library: { type: "user", id: 1, name: "reader" },
+      data: {
+        key,
+        version: 1,
+        name: key,
+        parentCollection: false,
+        relations: {},
+      },
+    });
+    const filed = (
+      key: string,
+      version: number,
+      shelves: string[],
+    ): WebApiItem => ({
+      key,
+      version,
+      library: { type: "user", id: 1, name: "reader" },
+      data: {
+        key,
+        version,
+        itemType: "book",
+        title: key,
+        collections: shelves,
+      },
+    });
+    writeRecords(db, {
+      libraryID: 1,
+      collections: collections.map(shelf),
+      items: [
+        filed("FILED2AA", 1, ["SHELF2A1", "SHELF2B2", "SHELF2C3"]),
+        filed("FILED2BB", 1, ["SHELF2A1", "SHELF2B2", "SHELF2C3", "SHELF2D4"]),
+        filed("FILED2CC", 1, ["SHELF2B2", "SHELF2D4", "SHELF2E5"]),
+      ],
+    });
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        filed("FILED2AA", 2, ["SHELF2B2", "SHELF2C3", "SHELF2E5"]),
+        filed("FILED2BB", 2, ["SHELF2A1", "SHELF2B2", "SHELF2C3", "SHELF2D4"]),
+        filed("FILED2CC", 2, []),
+      ],
+    });
+    expect(
+      sqlite
+        .prepare(`select c.key as shelf, i.key as item, ci.orderIndex from collectionItems ci
+          join collections c using (collectionID) join items i using (itemID) order by 1, 3`)
+        .all(),
+    ).toEqual([
+      { shelf: "SHELF2A1", item: "FILED2BB", orderIndex: 1 },
+      { shelf: "SHELF2B2", item: "FILED2AA", orderIndex: 0 },
+      { shelf: "SHELF2B2", item: "FILED2BB", orderIndex: 1 },
+      { shelf: "SHELF2C3", item: "FILED2AA", orderIndex: 0 },
+      { shelf: "SHELF2C3", item: "FILED2BB", orderIndex: 1 },
+      { shelf: "SHELF2D4", item: "FILED2BB", orderIndex: 0 },
+      { shelf: "SHELF2E5", item: "FILED2AA", orderIndex: 0 },
+    ]);
+    expect(replicaViolations(db)).toEqual([]);
+  });
+
   it("replaces the rows of an item when a newer version arrives", () => {
     const { sqlite, db } = openReplica();
     applyScenario(db);
@@ -1419,6 +1490,46 @@ describe("applying records", () => {
         sql`select count(*) as n from collections c join collections p on p.collectionID = c.parentCollectionID where p.key = 'PARENT01'`,
       ),
     ).toEqual({ n: 450 });
+    expect(replicaViolations(db)).toEqual([]);
+  });
+
+  it("gives each collection of a three-level tree its parent when each wave lists children before their parents, as a parent-first order does", () => {
+    const roots = [
+      userCollection("ROOT0001", 1, false),
+      userCollection("ROOT0002", 1, false),
+    ];
+    const middles = [
+      userCollection("MIDL0001", 1, "ROOT0001"),
+      userCollection("MIDL0002", 1, "ROOT0002"),
+      userCollection("MIDL0003", 1, "ROOT0001"),
+    ];
+    const leaves = [
+      userCollection("LEAF0001", 1, "MIDL0001"),
+      userCollection("LEAF0002", 1, "MIDL0002"),
+      userCollection("LEAF0003", 1, "MIDL0003"),
+      userCollection("LEAF0004", 1, "MIDL0001"),
+    ];
+    const tree = (db: ReturnType<typeof openReplica>["db"]) =>
+      db.all(
+        sql`select c.key, p.key as parent from collections c left join collections p on p.collectionID = c.parentCollectionID
+          where c.libraryID = 1 order by c.key`,
+      );
+    const { db } = openReplica();
+    const writer = new ReplicaWriter(db, "delta");
+    const report = emptyReport();
+    for (const collections of [leaves, middles, roots])
+      drain(writer.wave(db, { libraryID: 1, collections }, { report }));
+    drain(writer.closePass(db, 1, { report }));
+    drain(writer.finish(db));
+    const parentFirst = openReplica();
+    writeRecords(parentFirst.db, {
+      libraryID: 1,
+      collections: [...roots, ...middles, ...leaves],
+    });
+    expect(report.pending).toEqual([]);
+    expect(pendingRows(db)).toEqual([]);
+    expect(tree(db)).toEqual(tree(parentFirst.db));
+    expect(tree(db)).toContainEqual({ key: "LEAF0004", parent: "MIDL0001" });
     expect(replicaViolations(db)).toEqual([]);
   });
 

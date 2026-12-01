@@ -1,7 +1,7 @@
 import { it } from "@effect/vitest";
 import { regex } from "arkregex";
 import { Context, Effect, Layer } from "effect";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
@@ -21,6 +21,7 @@ import {
   getNotesByKey,
 } from "@zotlit/db";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import { WAVE_SIZE } from "@zotlit/db/replica";
 import { openParityPair, PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import {
   ANNOTATIONS,
@@ -34,6 +35,7 @@ import {
   newApiKey,
   READ_ALL_ACCESS,
 } from "@zotlit/web-library/fake-zotero-api/scenario";
+import { seedCollectionTree } from "@zotlit/web-library/fake-zotero-api/seed";
 import type { WebApiItem } from "@zotlit/zotero-types/web-api";
 
 import {
@@ -111,6 +113,87 @@ function recordStatements() {
   };
 }
 
+const LIST_NAME = regex("const (?<name>\\w+) = list\\(", "gu");
+
+const REPLICA_SOURCES = new URL("../../../db/src/replica/", import.meta.url);
+
+function skipQuoted(text: string, at: number): number {
+  const quote = text[at]!;
+  let i = at + 1;
+  while (text[i] !== quote) i += text[i] === "\\" ? 2 : 1;
+  return i + 1;
+}
+
+function readTemplate(
+  text: string,
+  at: number,
+): { parts: string[]; values: string[]; end: number } {
+  const parts = [""];
+  const values: string[] = [];
+  let i = at;
+  while (text[i] !== "`") {
+    if (text[i] === "$" && text[i + 1] === "{") {
+      let depth = 1;
+      i += 2;
+      const start = i;
+      while (depth > 0) {
+        const c = text[i]!;
+        if (c === "`") i = readTemplate(text, i + 1).end;
+        else if (c === '"' || c === "'") i = skipQuoted(text, i);
+        else {
+          if (c === "{") depth++;
+          if (c === "}") depth--;
+          i++;
+        }
+      }
+      values.push(text.slice(start, i - 1).trim());
+      parts.push("");
+    } else {
+      const step = text[i] === "\\" ? 2 : 1;
+      parts[parts.length - 1] += text.slice(i, i + step);
+      i += step;
+    }
+  }
+  return { parts, values, end: i + 1 };
+}
+
+function jsonStatements() {
+  return readdirSync(REPLICA_SOURCES)
+    .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+    .flatMap((name) => {
+      const text = readFileSync(new URL(name, REPLICA_SOURCES), "utf8");
+      const lists = new Set(
+        [...text.matchAll(LIST_NAME)].flatMap(
+          (match) => match.groups?.name ?? [],
+        ),
+      );
+      const found: ReturnType<typeof readTemplate>[] = [];
+      for (
+        let at = text.indexOf("sql`");
+        at >= 0;
+        at = text.indexOf("sql`", at + 1)
+      )
+        found.push(readTemplate(text, at + 4));
+      return found
+        .filter(
+          ({ parts, values }) =>
+            parts.join("").includes("json_each(") ||
+            values.some((value) => value.includes("list(") || lists.has(value)),
+        )
+        .map(({ parts }) => parts);
+    });
+}
+
+function ranWith(source: string, parts: readonly string[]) {
+  let at = 0;
+  for (const part of parts) {
+    const found = source.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return true;
+}
+
 const CHILD_TABLES = new Set([
   "itemAnnotations",
   "itemAttachments",
@@ -171,8 +254,8 @@ const INDEX_USE = regex("USING (?:COVERING )?INDEX (?<index>\\w+)", "u");
 const named = (detail: string) => INDEX_USE.exec(detail)?.groups.index;
 
 describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
-  it.effect(
-    "names each index of the file in the plan of a writer or reader statement, opens at most one sorter in a statement of the first sync, reads each JSON batch in the outer loop, seeks the version manifest and the read times, and keeps no TEMP table after a sync",
+  it.live(
+    "names each index of the file in the plan of a writer or reader statement, opens at most one sorter in a statement of the first sync, runs and reads each JSON batch in the outer loop, seeks the version manifest and the read times, and keeps no TEMP table after a sync",
     () =>
       Effect.gen(function* () {
         using recorder = recordStatements();
@@ -182,13 +265,75 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
           baseUrl: FAKE_API_URL,
         });
         api.loadLibraries(pair.records);
+        seedCollectionTree(api.user, { width: WAVE_SIZE });
+        api.user.putItem({ key: "FUTR2TYP", itemType: "hologram" });
+        api.user.putItem({
+          key: "WAIT2PNT",
+          itemType: "note",
+          parentItem: "ABSENT01",
+          note: "<p>Waits for its parent</p>",
+        });
+        api.user.putCollection({
+          key: "CYCL2ONE",
+          name: "Cycle one",
+          parentCollection: "CYCL2TWO",
+          relations: {},
+        });
+        api.user.putCollection({
+          key: "CYCL2TWO",
+          name: "Cycle two",
+          parentCollection: "CYCL2ONE",
+          relations: {},
+        });
+        api.user.putCollection({
+          key: "WAIT2COL",
+          name: "Waits for its parent",
+          parentCollection: "ABSENT02",
+          relations: {},
+        });
+        const group = pair.records.find((record) => record.group !== null)!;
+        api.groups.get(group.group!.id)!.putItem(
+          { key: "MEMB2ADD", itemType: "book", title: "Added by a member" },
+          {
+            createdByUser: {
+              id: 1000001,
+              username: "member",
+              name: "Group Member",
+              links: {},
+            },
+          },
+        );
+        const user = pair.records.find((record) => record.group === null)!;
+        const children = new Set(
+          user.items
+            .filter((item) => item.data.parentItem)
+            .map((item) => item.key),
+        );
+        const [, , , rewritten, dropped] = user.items.filter(
+          (item) => !item.data.parentItem,
+        );
+        const served = fakeApiFetch(api);
+        let changedDuringSync = false;
+        const fetch: typeof served = (url, init) => {
+          const keys =
+            new URL(String(url)).searchParams.get("itemKey")?.split(",") ?? [];
+          if (!changedDuringSync && keys.some((key) => children.has(key))) {
+            changedDuringSync = true;
+            api.user.updateItem(rewritten!.key, {
+              title: "Changed during sync",
+            });
+            api.user.deleteItem(dropped!.key);
+            api.user.deleteCollection(user.collections[1]!.key);
+          }
+          return served(url, init);
+        };
         const key = newApiKey();
         api.addKey(key, READ_ALL_ACCESS);
         const context = yield* Layer.build(
           Layer.provideMerge(
             layerFullTextItemSearch({ slipTerms: 8 }),
             nodeWebApiSource(
-              { api, key, fetch: fakeApiFetch(api) },
+              { api, key, fetch },
               {
                 directory: mkdtempSync(join(root, "replica-")),
                 searchTokenizer: { library: LIBRARY!, version: 1 },
@@ -206,8 +351,9 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             .all();
         expect(temps()).toEqual([]);
 
+        expect(changedDuringSync).toBe(true);
+
         recorder.phase("later sync");
-        const user = pair.records.find((record) => record.group === null)!;
         const [parent, edited, removed] = user.items.filter(
           (item) => !item.data.parentItem,
         );
@@ -295,6 +441,22 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             }),
         );
         expect(inner.map(({ statement }) => statement.source)).toEqual([]);
+        const synced = plans.filter(
+          ({ statement }) => statement.phase !== "readers",
+        );
+        const texts = jsonStatements().map((parts) => parts.join("${…}"));
+        expect(
+          texts.filter((text, at) => texts.indexOf(text) !== at),
+          "each JSON statement of the replica has a text of its own",
+        ).toEqual([]);
+        const unreached = jsonStatements().filter(
+          (parts) =>
+            !synced.some(({ statement }) => ranWith(statement.source, parts)),
+        );
+        expect(
+          unreached.map((parts) => parts.join("${…}")),
+          "each JSON statement of the replica runs in a sync of the fixture",
+        ).toEqual([]);
         const manifestPages = plans.filter(({ statement }) =>
           statement.source.includes("order by r.rank, r.key"),
         );
@@ -313,6 +475,19 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             ),
           );
         }
+        const fetchedMarks = plans.filter(({ statement }) =>
+          statement.source.includes("set fetched = version"),
+        );
+        expect(fetchedMarks.length).toBeGreaterThanOrEqual(1);
+        for (const { statement, plan } of fetchedMarks)
+          expect(
+            plan.map((row) => row.detail),
+            statement.source,
+          ).toContainEqual(
+            expect.stringMatching(
+              /^SEARCH (?:temp\.)?replicaVersionManifest USING INDEX replicaVersionManifestKey \(libraryType=\? AND remoteID=\? AND objectType=\? AND key=\?\)/u,
+            ),
+          );
         const readTimes = plans.filter(
           ({ statement }) =>
             statement.phase === "later sync" &&

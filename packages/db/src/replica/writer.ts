@@ -73,6 +73,12 @@ export const hasTable = (db: ZoteroDatabase, name: string) =>
 
 export const ACTIVITY = zoteroActivity(sql.raw("i"));
 
+const forgetSkipped = (libraryID: number, named: SQL) =>
+  sql`delete from replicaSkipped where libraryID = ${libraryID} and key in ${named} returning key`;
+
+const restoreCollections = (named: SQL) =>
+  sql`delete from deletedCollections where collectionID in ${named}`;
+
 export function parentsOf(
   db: ZoteroDatabase,
   childIDs: readonly number[],
@@ -180,6 +186,7 @@ function without(batch: ReplicaBatch, keys: ReadonlySet<string>): ReplicaBatch {
     trash: batch.trash.filter((key) => !keys.has(key)),
     groupItems: keep(batch.groupItems),
     search: keep(batch.search),
+    searchCreators: keep(batch.searchCreators),
   };
 }
 
@@ -304,9 +311,7 @@ export class ReplicaWriter {
       yield;
     }
     if (this.#facts.skipped > 0) {
-      this.#facts.skipped -= db.all(
-        sql`delete from replicaSkipped where libraryID = ${libraryID} and key in ${named} returning key`,
-      ).length;
+      this.#facts.skipped -= db.all(forgetSkipped(libraryID, named)).length;
       yield;
     }
   }
@@ -432,9 +437,7 @@ export class ReplicaWriter {
       ...stored.values(),
     );
     if (existing.length) {
-      db.run(
-        sql`delete from deletedCollections where collectionID in ${list(existing)}`,
-      );
+      db.run(restoreCollections(list(existing)));
       yield;
     }
     const rows = batch.collections.map(([key, , , parentKey]) => [
@@ -498,7 +501,8 @@ export class ReplicaWriter {
       db.run(sql`update collections set parentCollectionID = (
           select p.collectionID from collections as p where p.libraryID = ${libraryID} and p.key = j.value ->> 1)
         from json_each(${json(resolved.map((row) => [row.key, row.parentKey]))}) as j
-        where collections.libraryID = ${libraryID} and collections.key = j.value ->> 0`);
+        where collections.collectionID = (select c.collectionID from collections as c
+          where c.libraryID = ${libraryID} and c.key = j.value ->> 0)`);
       yield;
       unreport(report, "collection", new Set(resolved.map((row) => row.key)));
     }
@@ -721,25 +725,43 @@ export class ReplicaWriter {
       yield;
     }
     if (search && batch.search.length) {
-      const text = json(batch.search.map((row) => [...row, id(row[0])]));
-      const creators = sql`coalesce((select group_concat(zot_name(c.value ->> 0, c.value ->> 1, c.value ->> 2, j.value ->> 8), '; ' order by c.key)
-        from json_each(j.value -> 3) as c), '')`;
-      const venue = sql`concat_ws('; ', nullif(j.value ->> 4, ''), nullif(j.value ->> 5, ''))`;
+      const names = new Map<string, string[]>();
+      if (batch.searchCreators.length) {
+        for (const { item, name } of db.all<{
+          item: string;
+          name: string | null;
+        }>(sql`select value ->> 0 as item, zot_name(value ->> 1, value ->> 2, value ->> 3, value ->> 4) as name
+            from json_each(${json(batch.searchCreators)}) order by key`)) {
+          if (name === null) continue;
+          const listed = names.get(item);
+          if (listed) listed.push(name);
+          else names.set(item, [name]);
+        }
+        yield;
+      }
+      const text = json(
+        batch.search.map((row) => [
+          ...row,
+          id(row[0]),
+          names.get(row[0])?.join("; ") ?? "",
+        ]),
+      );
+      const venue = sql`concat_ws('; ', nullif(j.value ->> 3, ''), nullif(j.value ->> 4, ''))`;
       if (delta) {
         db.run(sql`insert into itemIndex (rowid, title, shortTitle, creators, venue, year)
-          select j.value ->> 10, j.value ->> 1, j.value ->> 2, ${creators}, ${venue}, zot_year(j.value ->> 6)
+          select j.value ->> 8, j.value ->> 1, j.value ->> 2, j.value ->> 9, ${venue}, zot_year(j.value ->> 5)
           from json_each(${text}) as j`);
         yield;
         db.run(sql`insert into itemIndexItems (itemID, libraryID, key, citationKey, modified, activity)
-          select j.value ->> 10, ${libraryID}, j.value ->> 0, zot_fold(j.value ->> 7), j.value ->> 9, null
+          select j.value ->> 8, ${libraryID}, j.value ->> 0, zot_fold(j.value ->> 6), j.value ->> 7, null
           from json_each(${text}) as j`);
         yield;
         if (delta)
           for (const row of batch.search) this.#affected.add(id(row[0]));
       } else {
         db.run(sql`insert or replace into replicaBuildSearch (itemID, libraryID, key, title, shortTitle, creators, venue, year, citationKey, modified)
-          select j.value ->> 10, ${libraryID}, j.value ->> 0, j.value ->> 1, j.value ->> 2, ${creators}, ${venue},
-            zot_year(j.value ->> 6), zot_fold(j.value ->> 7), j.value ->> 9
+          select j.value ->> 8, ${libraryID}, j.value ->> 0, j.value ->> 1, j.value ->> 2, j.value ->> 9, ${venue},
+            zot_year(j.value ->> 5), zot_fold(j.value ->> 6), j.value ->> 7
           from json_each(${text}) as j`);
         yield;
       }
@@ -754,7 +776,7 @@ export class ReplicaWriter {
     }
     if (this.#facts.skipped > 0) {
       this.#facts.skipped -= db.all(
-        sql`delete from replicaSkipped where libraryID = ${libraryID} and key in ${list(batch.items.map((row) => row[0]))} returning key`,
+        forgetSkipped(libraryID, list(batch.items.map((row) => row[0]))),
       ).length;
       yield;
     }
@@ -817,9 +839,9 @@ export class ReplicaWriter {
       if (members === null) {
         db.run(sql`delete from collectionItems where itemID in ${doomed}`);
       } else {
-        db.run(sql`delete from collectionItems where itemID in ${doomed} and not exists (
-          select 1 from json_each(${json(members)}) as j cross join collections as c on c.libraryID = ${libraryID} and c.key = j.value ->> 1
-          where j.value ->> 0 = collectionItems.itemID and c.collectionID = collectionItems.collectionID)`);
+        db.run(sql`delete from collectionItems where itemID in ${doomed} and (collectionID, itemID) not in (
+          select c.collectionID, j.value ->> 0 from json_each(${json(members)}) as j
+          cross join collections as c on c.libraryID = ${libraryID} and c.key = j.value ->> 1)`);
       }
       yield;
       if (search) {
@@ -828,17 +850,13 @@ export class ReplicaWriter {
         db.run(sql`delete from itemIndexItems where itemID in ${doomed}`);
         yield;
       }
-      if (staged) {
-        db.run(sql`delete from replicaBuildSearch where itemID in ${doomed}`);
-        yield;
-      }
     } else {
       db.run(sql`delete from replicaBuildMembers where itemID in ${doomed}`);
       yield;
-      if (search) {
-        db.run(sql`delete from replicaBuildSearch where itemID in ${doomed}`);
-        yield;
-      }
+    }
+    if (delta ? staged : search) {
+      db.run(sql`delete from replicaBuildSearch where itemID in ${doomed}`);
+      yield;
     }
     if (removing) {
       db.run(sql`delete from items where itemID in ${doomed}`);
@@ -915,9 +933,7 @@ export class ReplicaWriter {
             sql`delete from replicaBuildMembers where collectionID in ${gone}`,
           );
         yield;
-        db.run(
-          sql`delete from deletedCollections where collectionID in ${gone}`,
-        );
+        db.run(restoreCollections(gone));
         yield;
         db.run(sql`delete from collections where collectionID in ${gone}`);
         yield;

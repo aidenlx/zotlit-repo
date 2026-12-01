@@ -49,6 +49,34 @@ export function seedLibrary(
     });
 }
 
+export function seedCollectionTree(
+  library: FakeLibrary,
+  { width }: { readonly width: number },
+): void {
+  const root = seedKey("4", 0);
+  library.putCollection({
+    key: root,
+    name: "Seed tree",
+    parentCollection: false,
+    relations: {},
+  });
+  for (let index = 0; index < width; index++) {
+    const branch = seedKey("3", index);
+    library.putCollection({
+      key: branch,
+      name: `Seed branch ${index + 1}`,
+      parentCollection: root,
+      relations: {},
+    });
+    library.putCollection({
+      key: seedKey("2", index),
+      name: `Seed leaf ${index + 1}`,
+      parentCollection: branch,
+      relations: {},
+    });
+  }
+}
+
 export function changeSeededItems(
   library: FakeLibrary,
   { items, round }: { readonly items: number; readonly round: number },

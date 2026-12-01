@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { localLibraryID } from "./libraries.ts";
 import type { ReplicaObjectType } from "./normalize.ts";
 import type { RemoteLibrary } from "./sync-store.ts";
-import { json, list } from "./writer.ts";
+import { json } from "./writer.ts";
 
 const scope = (library: RemoteLibrary) =>
   sql`libraryType = ${library.type} and remoteID = ${library.id}`;
@@ -44,7 +44,8 @@ export function markFetched(
 ) {
   db.run(
     sql`update temp.replicaVersionManifest set fetched = version
-      where ${scope(library)} and objectType = ${objectType} and key in ${list(keys)}`,
+      where (libraryType, remoteID, objectType, key) in (
+        select ${library.type}, ${library.id}, ${objectType}, value from json_each(${json(keys)}))`,
   );
 }
 
