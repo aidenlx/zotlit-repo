@@ -34,6 +34,7 @@ export interface SqliteWasmConnection {
   database(): Database;
   statementFailure(error: unknown): unknown;
   statement(sql: string): PreparedStatement;
+  release(sql: string, statement: PreparedStatement): void;
 }
 
 export interface SqliteWasmSessionOptions<TRelations extends AnyRelations> {
@@ -105,7 +106,7 @@ export class SqliteWasmSession<
           if (params.length > 0) statement.bind(params as BindableValue[]);
           return read(statement);
         } finally {
-          statement.resetNoThrow(true);
+          connection.release(query.sql, statement);
         }
       } catch (error) {
         throw connection.statementFailure(error);

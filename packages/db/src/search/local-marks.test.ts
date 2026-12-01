@@ -53,6 +53,8 @@ describe("compareChangeMarks", () => {
 
     expect(plan).toHaveLength(2);
     expect(plan[0]).toMatch(/^SCAN m VIRTUAL TABLE/);
-    expect(plan[1]).toMatch(/^SEARCH i USING .*\(libraryID=\?/);
+    expect(plan[1]).toMatch(
+      /^SEARCH i USING (?:COVERING )?INDEX sqlite_autoindex_items_1 \(libraryID=\?/,
+    );
   });
 });

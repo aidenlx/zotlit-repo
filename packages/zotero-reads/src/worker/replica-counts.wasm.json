@@ -1,6 +1,6 @@
 {
   "seed 1000 / first sync": {
-    "compiled": 173,
+    "compiled": 175,
     "statements": 900,
     "misses": 0,
     "writes": 623,
@@ -16,7 +16,7 @@
     "deferred": 400
   },
   "seed 1000 / later sync": {
-    "compiled": 29,
+    "compiled": 30,
     "statements": 145,
     "misses": 0,
     "writes": 39,
@@ -211,7 +211,7 @@
     "filesOpenAtOnce": 1
   },
   "seed 1000 / later sync of every item": {
-    "compiled": 0,
+    "compiled": 1,
     "statements": 301,
     "misses": 0,
     "writes": 560,
@@ -241,7 +241,7 @@
     "filesOpenAtOnce": 3
   },
   "seed 1000 / language rebuild": {
-    "compiled": 173,
+    "compiled": 175,
     "statements": 899,
     "misses": 0,
     "writes": 638,
@@ -257,7 +257,7 @@
     "swapStatements": 0
   },
   "seed 2000 / first sync": {
-    "compiled": 173,
+    "compiled": 175,
     "statements": 975,
     "misses": 0,
     "writes": 1079,
@@ -408,7 +408,7 @@
     "filesOpenAtOnce": 1
   },
   "long notes and CJK 1000 / first sync": {
-    "compiled": 171,
+    "compiled": 173,
     "statements": 909,
     "misses": 569,
     "writes": 3115,
@@ -424,7 +424,7 @@
     "deferred": 400
   },
   "long notes and CJK 1000 / later sync": {
-    "compiled": 29,
+    "compiled": 30,
     "statements": 145,
     "misses": 18,
     "writes": 39,
@@ -514,7 +514,7 @@
     "filesOpenAtOnce": 1
   },
   "long notes and CJK 1000 / later sync of every item": {
-    "compiled": 0,
+    "compiled": 1,
     "statements": 301,
     "misses": 0,
     "writes": 525,

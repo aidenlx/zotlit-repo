@@ -83,6 +83,7 @@ type InitModule = (module: {
 
 const DATABASE_HEADER = new TextEncoder().encode("SQLite format 3\0");
 const PAGE_UNIT = 512;
+const SCHEMA_CHANGE = /^\s*(?:create|drop|alter)\s|^\s*pragma\s+[\w.]+\s*=/i;
 const FILE_NAME = /^\/?(?!\.{1,2}$)[\w.-]+$/;
 
 const API_CONFIG = { disable: { vfs: { opfs: true, "opfs-wl": true } } };
@@ -326,6 +327,7 @@ class Connection implements SqliteWasmConnection {
   readonly #readOnly: boolean;
   #current: Database | undefined;
   readonly #statements = new Map<string, PreparedStatement>();
+  readonly #schemaChangesRunOnce = new Set<string>();
 
   constructor(options: {
     sqlite3: Sqlite3Static;
@@ -344,13 +346,21 @@ class Connection implements SqliteWasmConnection {
     const held = this.#statements.get(sql);
     if (held) return held;
     const prepared = this.database().prepare(sql);
-    this.#statements.set(sql, prepared);
+    if (!SCHEMA_CHANGE.test(sql) || this.#schemaChangesRunOnce.has(sql))
+      this.#statements.set(sql, prepared);
+    else this.#schemaChangesRunOnce.add(sql);
     return prepared;
+  }
+
+  release(sql: string, statement: PreparedStatement): void {
+    if (this.#statements.get(sql) === statement) statement.resetNoThrow(true);
+    else statement.finalize();
   }
 
   #finalizeStatements(): void {
     for (const statement of this.#statements.values()) statement.finalize();
     this.#statements.clear();
+    this.#schemaChangesRunOnce.clear();
   }
 
   statementFailure(error: unknown): unknown {
@@ -407,7 +417,7 @@ class Connection implements SqliteWasmConnection {
       try {
         while (statement.step());
       } finally {
-        statement.resetNoThrow(true);
+        this.release(sql, statement);
       }
     } catch (error) {
       throw this.statementFailure(error);

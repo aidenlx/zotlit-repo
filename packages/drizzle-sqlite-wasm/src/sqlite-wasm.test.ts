@@ -458,6 +458,19 @@ describe("statements", () => {
     expect(openStatements(database)).toBe(base + 11);
   });
 
+  it("finalizes a schema change after its first run and holds it from its second run", () => {
+    using database = openNotes();
+    const base = openStatements(database);
+    const create = sql.raw("create table if not exists other (id integer)");
+    database.db.run(create);
+    expect(openStatements(database)).toBe(base);
+    database.db.run(create);
+    database.db.run(create);
+    expect(openStatements(database)).toBe(base + 1);
+    database.db.run(sql.raw("pragma main.user_version = 7"));
+    expect(openStatements(database)).toBe(base + 1);
+  });
+
   it("finalizes the statements of the connection when the database closes", () => {
     const database = openNotes();
     database.db.select().from(note).all();

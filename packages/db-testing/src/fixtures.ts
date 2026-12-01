@@ -80,7 +80,8 @@ const FIXTURE_DDL = `
     key text not null,
     version integer not null default 0,
     clientVersion integer not null default 0,
-    synced integer not null default 0
+    synced integer not null default 0,
+    unique (libraryID, key)
   );
   create table deletedItems (
     itemID integer primary key,
