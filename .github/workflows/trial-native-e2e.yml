@@ -1,0 +1,98 @@
+name: Trial of the native e2e jobs
+
+on:
+  push:
+    branches: [trial/native-window-size]
+
+permissions:
+  contents: read
+
+jobs:
+  tokenizer:
+    name: Tokenizer Build
+    uses: ./.github/workflows/tokenizer-build.yml
+    with:
+      ref: ${{ github.sha }}
+    permissions:
+      contents: read
+
+  native:
+    needs: [tokenizer]
+    if: ${{ needs.tokenizer.outputs.stored == 'true' }}
+    name: e2e (desktop, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Install the pinned Obsidian
+        run: |
+          binary=$(packages/e2e/native/install-obsidian.sh "$RUNNER_TEMP/obsidian")
+          echo "ZOTLIT_E2E_NATIVE_OBSIDIAN=$binary" >> "$GITHUB_ENV"
+
+      - name: Set the display to 1920 x 1080
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: packages/e2e/native/set-display.ps1 -Width 1920 -Height 1080
+
+      - name: Set the display to 1920 x 1080 and hide the Dock
+        if: runner.os == 'macOS'
+        run: |
+          brew install displayplacer
+          id=$(displayplacer list | awk '/Persistent screen id:/ { print $4; exit }')
+          displayplacer "id:$id res:1920x1080"
+          defaults write com.apple.dock autohide -bool true
+          killall Dock
+          osascript -e 'tell application "Finder" to get bounds of window of desktop'
+
+      - name: Run the desktop journeys
+        id: e2e
+        timeout-minutes: 100
+        env:
+          ZOTLIT_E2E_REQUIRED: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-e2e/evidence"
+          export ZOTLIT_E2E_RESULTS="$RUNNER_TEMP/nightly-e2e/evidence"
+          {
+            prerequisites=$(pnpm exec turbo run e2e --filter=@zotlit/e2e --dry-run=json |
+              node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => console.log(JSON.parse(s).tasks.filter((t) => t.command !== "<NONEXISTENT>" && t.taskId !== "@zotlit/e2e#e2e").map((t) => t.taskId).join(" ")))') &&
+            read -ra tasks <<<"$prerequisites" &&
+            pnpm exec turbo run "${tasks[@]}" &&
+            pnpm --filter @zotlit/e2e exec vitest run --project=desktop
+          } 2>&1 | tee "$RUNNER_TEMP/nightly-e2e/console.log"
+
+      - name: Capture the screen
+        if: failure() && steps.e2e.outcome == 'failure'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if ($IsMacOS) {
+            screencapture -x "$env:RUNNER_TEMP/nightly-e2e/os-screen.png"
+          } else {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $image = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $image.Size)
+            $image.Save("$env:RUNNER_TEMP\nightly-e2e\os-screen.png")
+          }
+
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled() && steps.e2e.outcome != 'skipped'"
+        with:
+          name: e2e-evidence-${{ runner.os }}
+          path: ${{ runner.temp }}/nightly-e2e

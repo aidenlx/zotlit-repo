@@ -2576,7 +2576,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRun(
       run.vaultId,
       async ({ require }) => {
-        require("@electron/remote").getCurrentWindow().setSize(1600, 640);
+        require("@electron/remote")
+          .getCurrentWindow()
+          .setContentSize(1600, 640);
       },
       undefined,
     );
@@ -2876,7 +2878,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRun(
       run.vaultId,
       async ({ require }) => {
-        require("@electron/remote").getCurrentWindow().setSize(900, 640);
+        require("@electron/remote").getCurrentWindow().setContentSize(900, 640);
       },
       undefined,
     );
@@ -3881,7 +3883,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       run.vaultId,
       async ({ app, page, require }) => {
         const { until } = page;
-        require("@electron/remote").getCurrentWindow().setSize(740, 1000);
+        require("@electron/remote")
+          .getCurrentWindow()
+          .setContentSize(740, 1000);
         const el = (
           app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
             view: LibraryView;
@@ -3891,7 +3895,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until(
           "the narrow pane",
           () =>
-            activeWindow.outerWidth === 740 &&
+            activeWindow.innerWidth === 740 &&
             Math.round(card!.getBoundingClientRect().width) ===
               Math.round(
                 el
@@ -4239,7 +4243,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRun(
       run.vaultId,
       async ({ require }) => {
-        require("@electron/remote").getCurrentWindow().setSize(1600, 1000);
+        require("@electron/remote")
+          .getCurrentWindow()
+          .setContentSize(1600, 1000);
       },
       undefined,
     );

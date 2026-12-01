@@ -4808,7 +4808,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app, zotlit, require }, { keys }) => {
         return JSON.stringify({
           layout: app.workspace.getLayout(),
-          size: require("@electron/remote").getCurrentWindow().getSize(),
+          size: require("@electron/remote").getCurrentWindow().getContentSize(),
           folder: zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["note.default-profile"].bindings["note.literature-folder"],
@@ -4859,7 +4859,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await bridge.runPromise(settings.flush);
           require("@electron/remote")
             .getCurrentWindow()
-            .setSize(...saved.size);
+            .setContentSize(...saved.size);
           await app.workspace.changeLayout(saved.layout);
         },
         { snapshot: snapshot },
@@ -4988,7 +4988,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await obRun(
           run.vaultId,
           async ({ require }, { width }) => {
-            require("@electron/remote").getCurrentWindow().setSize(width, 900);
+            require("@electron/remote")
+              .getCurrentWindow()
+              .setContentSize(width, 900);
           },
           { width: width },
         );
@@ -5007,7 +5009,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             )[0]?.view;
             await until(
               `the window at ${width}px`,
-              () => activeWindow.outerWidth === width,
+              () => activeWindow.innerWidth === width,
               5000,
             );
             await view!.welcome.decided;
