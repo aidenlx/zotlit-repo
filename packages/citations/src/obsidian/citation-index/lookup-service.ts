@@ -22,7 +22,10 @@ import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import {
+  ZoteroReads,
+  readsUnavailable,
+} from "@zotlit/zotero-reads/client/service.ts";
 import { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type { CitationLookupRequest } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type { ReadTooLarge } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -149,7 +152,8 @@ export const layerCitationLookup = Layer.effect(
         const annotationKeys = [...new Set(request.annotationKeys ?? [])];
         while (true) {
           if ((yield* current).stopped) return yield* Effect.interrupt;
-          if ((yield* reads.current).state === "degraded") {
+          const readsNow = yield* reads.current;
+          if (readsUnavailable(readsNow)) {
             yield* setStatus("failed");
             return yield* DbUnavailable.make({
               message: "ZoteroReads is unavailable",
@@ -191,7 +195,8 @@ export const layerCitationLookup = Layer.effect(
         if (citekeys.length === 0 && annotationKeys.length === 0) return [];
         while (true) {
           if ((yield* current).stopped) return yield* Effect.interrupt;
-          if ((yield* reads.current).state === "degraded")
+          const readsNow = yield* reads.current;
+          if (readsUnavailable(readsNow))
             return yield* DbUnavailable.make({
               message: "ZoteroReads is unavailable",
             });
@@ -359,7 +364,7 @@ export const layerCitationLookup = Layer.effect(
       recover(
         Effect.gen(function* () {
           if (event._tag === "changed") yield* revalidate();
-          else if (event._tag === "degraded") {
+          else if (event._tag === "degraded" && !event.served) {
             yield* invalidate();
             yield* setStatus("failed");
             yield* Effect.logWarning("ZoteroReads unavailable").pipe(

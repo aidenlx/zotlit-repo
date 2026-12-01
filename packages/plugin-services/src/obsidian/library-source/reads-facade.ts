@@ -57,7 +57,12 @@ function replayed(before: ChangeEvent, event: ChangeEvent): ChangeEvent {
     case "changed":
       return { _tag: "state", state: "ready", error: null };
     case "degraded":
-      return { _tag: "state", state: "degraded", error: event.error };
+      return {
+        _tag: "state",
+        state: "degraded",
+        error: event.error,
+        ...(event.served && { served: true }),
+      };
     default:
       return before;
   }

@@ -127,6 +127,23 @@ describe("libraryTagNames", () => {
         expect(libraryTagNamesResult).toEqual(["visible"]);
       }),
   );
+  it.effect(
+    "returns the tag names while a degraded source serves a client",
+    () =>
+      Effect.gen(function* () {
+        const snapshot = snapshotOf(
+          () => Effect.succeed([{ libraryID: 7, groupID: 42 }]),
+          () => Effect.succeed(["history"]),
+        );
+
+        const libraryTagNamesResult = yield* libraryTagNames(
+          readsOf({ ...degraded, served: true }, snapshot.api),
+          GROUP_KEY,
+        );
+        expect(libraryTagNamesResult).toEqual(["history"]);
+      }),
+  );
+
   it.effect("returns no tags while the database is degraded", () =>
     Effect.gen(function* () {
       const snapshot = snapshotOf(() => Effect.succeed([]));

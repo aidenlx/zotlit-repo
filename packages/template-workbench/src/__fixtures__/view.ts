@@ -59,6 +59,7 @@ type TemplateFixture = TemplateOperations & {
 };
 type ZoteroReadsFixture = {
   state: ZoteroReadsState["state"];
+  served?: boolean;
   reads: ZoteroReads["Service"]["reads"];
   acquireRead(): Promise<ZoteroReadLease>;
   changed: Stream.Stream<void>;
@@ -89,6 +90,7 @@ export type WorkbenchHostDeps = Omit<
     zoteroReads: Pick<
       ZoteroReadsFixture,
       | "state"
+      | "served"
       | "reads"
       | "changed"
       | "degraded"
@@ -269,6 +271,7 @@ export function makeWorkbenchHost<Unread = never>(
   });
   const dbState = () => ({
     state: deps.zoteroReads.state,
+    ...("served" in deps.zoteroReads && { served: deps.zoteroReads.served }),
     error: null,
     moved: false,
     dbFileMissing: false,

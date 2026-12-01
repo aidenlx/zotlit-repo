@@ -248,11 +248,13 @@ function servicesFor(setup: Setup = {}) {
       current: Effect.succeed(
         stubService<ZoteroReadsState>("ZoteroReadsState", {
           state: setup.state ?? "ready",
+          served: false,
         }),
       ),
       changes: Stream.make(
         stubService<ZoteroReadsState>("ZoteroReadsState", {
           state: setup.state ?? "ready",
+          served: false,
         }),
       ),
       reads: readsApi,

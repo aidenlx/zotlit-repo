@@ -90,6 +90,7 @@ interface EditorOptions {
   works?: readonly SeededWork[];
   planCreations?: NoteFeature["Service"]["planCreations"];
   readsState?: ZoteroReadsState["state"];
+  readsServed?: boolean;
 }
 
 const openEditor = Effect.fnUntraced(function* ({
@@ -99,6 +100,7 @@ const openEditor = Effect.fnUntraced(function* ({
   planCreations = () =>
     cannotFail("No note is planned", "planCreations was called"),
   readsState = "ready",
+  readsServed = false,
 }: EditorOptions = {}) {
   const host = createNoteHost(
     Object.fromEntries(
@@ -157,6 +159,7 @@ const openEditor = Effect.fnUntraced(function* ({
             snapshot,
             current: Effect.succeed({
               state: readsState,
+              ...(readsServed && { served: true }),
               error: null,
               moved: false,
               dbFileMissing: false,
@@ -396,6 +399,26 @@ describe("CitekeyEditor navigation", () => {
         expect(events).toEqual([
           { _tag: "db-unavailable", citekey: "nobody2024" },
           { _tag: "item-unavailable", reason: "database" },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "answers from the database while a degraded source still serves a client",
+    () =>
+      Effect.gen(function* () {
+        const { editor, events, received } = yield* openEditor({
+          readsState: "degraded",
+          readsServed: true,
+        });
+
+        yield* editor.openCitekey("nobody2024", false);
+        yield* editor.openIndexedKey("GONE2345", false);
+        yield* received(2);
+
+        expect(events).toEqual([
+          { _tag: "citekey-not-found", citekey: "nobody2024" },
+          { _tag: "item-unavailable", reason: "item" },
         ]);
       }),
   );

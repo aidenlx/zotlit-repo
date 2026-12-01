@@ -243,6 +243,28 @@ it.effect("marks observed answers failed when shared reads degrade", () =>
 );
 
 it.effect(
+  "keeps observed answers fresh when shared reads degrade with a served client",
+  () =>
+    Effect.promise(async () => {
+      await using h = await createCitationIndexHarness({});
+      const changed = changeSignal();
+      using view = h.lookup.bridge.runSync(h.lookup.observe(changed.notify));
+      view.set({ citekeys: ["doe2024"] });
+      await changed.until(() => view.current?.status === "fresh");
+      const watching = h.lookup.bridge.runPromise(
+        h.lookup.changes.pipe(
+          Stream.map(({ status }) => status),
+          Stream.takeUntil((status, index) => index > 0 && status === "fresh"),
+          Stream.runCollect,
+        ),
+      );
+      h.db.degrade({ served: true });
+      h.db.notifyChanged();
+      expect(await watching).toEqual(["fresh", "revalidating", "fresh"]);
+    }),
+);
+
+it.effect(
   "ends a cancelled call and unloads active calls and signal subscriptions",
   () =>
     Effect.promise(async () => {

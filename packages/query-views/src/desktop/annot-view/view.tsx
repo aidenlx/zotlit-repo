@@ -93,6 +93,10 @@ import {
   zoteroRevisionAtom,
   zoteroStateAtom,
 } from "@zotlit/zotero-reads/client/atoms.ts";
+import {
+  readsReadable,
+  readsUnavailable,
+} from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
@@ -605,10 +609,10 @@ export class AnnotationView extends ItemView implements HistorySurface {
       this.#followMode === "active-tab" ? this.#activePdfSession() : null,
     );
     this.#layout.bindReader(this.#followedSession());
-    if (this.#deps.registry.get(zoteroStateAtom).state !== "ready") {
+    const reads = this.#deps.registry.get(zoteroStateAtom);
+    if (!readsReadable(reads)) {
       this.#clearState();
-      this.#unreadable =
-        this.#deps.registry.get(zoteroStateAtom).state === "degraded";
+      this.#unreadable = readsUnavailable(reads);
       this.#syncQueryProblem();
       return;
     }

@@ -19,6 +19,7 @@ import {
 import type { MetadataEvent } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
 import {
@@ -218,6 +219,29 @@ it.effect("names no Shared Partial while the template folder is loading", () =>
     expect(getPartialDocuments).not.toHaveBeenCalled();
     release();
   }),
+);
+
+it.effect(
+  "reports no database problem while a degraded source still serves a client",
+  () =>
+    Effect.gen(function* () {
+      const host = makeWorkbenchHost({
+        zoteroReads: stubService<WorkbenchHostDeps["zoteroReads"]>(
+          "ZoteroReads",
+          { state: "degraded", served: true },
+        ),
+      });
+      const model = makeTemplateWorkbenchModel();
+      using _held: Disposable = {
+        [Symbol.dispose]: holdTemplateWorkbenchModel(host.registry, model),
+      };
+      yield* reach(
+        host.registry,
+        zoteroStateAtom,
+        (reads) => reads.state === "degraded",
+      );
+      expect(host.registry.get(model.unavailable)).toEqual([]);
+    }),
 );
 
 it.effect(

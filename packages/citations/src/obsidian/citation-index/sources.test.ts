@@ -283,6 +283,29 @@ describe("readReferenceSources", () => {
         expect(itemReads).toEqual([]);
       }),
   );
+
+  it.effect(
+    "reads the cited Items while a degraded source still serves a client",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() => readsOver(seedWorksSql([CITED])));
+
+        const { sources, database } = yield* readSources(
+          {
+            current: Effect.map(ready.current, (current) => ({
+              ...current,
+              state: "degraded" as const,
+              served: true,
+            })),
+            snapshot: ready.snapshot,
+          },
+          [citation(KEY, null)],
+        );
+
+        expect(sources.get(KEY)).toMatchObject({ itemKey: KEY });
+        expect(database).toBe("ready");
+      }),
+  );
 });
 
 describe("toZoteroOpenableAttachments", () => {

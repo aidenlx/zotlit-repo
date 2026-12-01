@@ -14,7 +14,11 @@ import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import {
+  ZoteroReads,
+  readsReadable,
+  readsUnavailable,
+} from "@zotlit/zotero-reads/client/service.ts";
 import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type {
   CitationLookupAnswer,
@@ -271,10 +275,10 @@ export const layerCitekeyEditor: Layer.Layer<
             return;
           }
           if (resolved.kind === "missing") {
-            const branch =
-              (yield* reads.current).state === "ready"
-                ? "citekey-not-found"
-                : "db-unavailable";
+            const readsNow = yield* reads.current;
+            const branch = readsReadable(readsNow)
+              ? "citekey-not-found"
+              : "db-unavailable";
             yield* Effect.logDebug("Citekey open blocked").pipe(
               Effect.annotateLogs({ citekey, branch }),
             );
@@ -298,7 +302,8 @@ export const layerCitekeyEditor: Layer.Layer<
       openIndexedKey: Effect.fn("CitekeyEditor.openIndexedKey")(
         function* (indexedKey, pane) {
           yield* notes.whenIndexed;
-          if ((yield* reads.current).state === "degraded") {
+          const readsNow = yield* reads.current;
+          if (readsUnavailable(readsNow)) {
             yield* report({ _tag: "item-unavailable", reason: "database" });
             return;
           }

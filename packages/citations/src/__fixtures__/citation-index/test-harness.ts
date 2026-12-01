@@ -305,6 +305,7 @@ export class MockVault implements VaultSource {
 
 export class DatabaseStub implements AsyncDisposable {
   state: "loading" | "ready" | "degraded" = "ready";
+  served = false;
   readonly citekeys = new CitekeysStub(defaultCitekeys());
   itemReads = 0;
   lookupRequests = 0;
@@ -326,11 +327,16 @@ export class DatabaseStub implements AsyncDisposable {
     moved: false,
     dbFileMissing: false,
     activeReadMode: null,
+    ...(this.served && { served: true }),
   }));
   readonly events = Stream.merge(
     this.changed.pipe(Stream.map(() => ({ _tag: "changed" as const }))),
     this.degraded.pipe(
-      Stream.map((error) => ({ _tag: "degraded" as const, error })),
+      Stream.map((error) => ({
+        _tag: "degraded" as const,
+        error,
+        ...(this.served && { served: true }),
+      })),
     ),
   );
   readonly #ready = Promise.withResolvers<void>();
@@ -447,7 +453,10 @@ export class DatabaseStub implements AsyncDisposable {
 
   #synced() {
     return Effect.gen({ self: this }, function* () {
-              if (this.state === "degraded" || this.citekeys.error)
+              if (
+                (this.state === "degraded" && !this.served) ||
+                this.citekeys.error
+              )
                 return yield* DbUnavailable.make({
                   message:
                     this.citekeys.error instanceof Error
@@ -524,8 +533,9 @@ export class DatabaseStub implements AsyncDisposable {
     this.notifyChanged();
   }
 
-  degrade(): void {
+  degrade({ served = false }: { served?: boolean } = {}): void {
     this.state = "degraded";
+    this.served = served;
     const error = DbUnavailable.make({ message: "Database unavailable" });
     this.#degraded.emit(error);
   }

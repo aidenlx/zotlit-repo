@@ -5,6 +5,7 @@ import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { readsUnavailable } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
@@ -14,7 +15,8 @@ export const libraryTagNames = (
   annotationKey: string,
 ): Effect.Effect<readonly string[]> =>
   Effect.gen(function* () {
-    if ((yield* reads.current).state === "degraded") return [];
+    const readsNow = yield* reads.current;
+    if (readsUnavailable(readsNow)) return [];
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const snapshot = yield* reads.snapshot;

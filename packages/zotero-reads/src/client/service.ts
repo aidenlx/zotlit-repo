@@ -55,7 +55,18 @@ export interface ZoteroReadsState {
   readonly moved: boolean;
   readonly dbFileMissing: boolean;
   readonly activeReadMode: EffectiveReadMode | null;
+  readonly served?: boolean | undefined;
 }
+
+export const readsUnavailable = (
+  reads: Pick<ZoteroReadsState, "state" | "served">,
+): boolean => reads.state === "degraded" && reads.served !== true;
+
+export const readsReadable = (
+  reads: Pick<ZoteroReadsState, "state" | "served">,
+): boolean =>
+  reads.state === "ready" ||
+  (reads.state === "degraded" && reads.served === true);
 
 export type ZoteroReadsEvent =
   | Exclude<ChangeEvent, { readonly _tag: "state" }>
@@ -129,6 +140,10 @@ export function layerZoteroReads<R>(
               activeReadMode: event.readMode ?? null,
               dbFileMissing:
                 event.state === "ready" ? false : before.dbFileMissing,
+              served:
+                event.state === "degraded" && event.served === true
+                  ? true
+                  : undefined,
             }));
             break;
           case "changed":
@@ -152,6 +167,7 @@ export function layerZoteroReads<R>(
               state: "degraded" as const,
               error: event.error,
               activeReadMode: null,
+              served: event.served === true ? true : undefined,
             }));
             break;
           case "refresh-failed":

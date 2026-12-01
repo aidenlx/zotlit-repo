@@ -5,7 +5,10 @@ import type { ItemRef } from "@zotlit/db";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { protocolSourceMatches } from "@zotlit/protocol";
 import { readDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
-import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import {
+  ZoteroReads,
+  readsReadable,
+} from "@zotlit/zotero-reads/client/service.ts";
 
 import { LinkOutcome, refuse } from "./outcome.ts";
 
@@ -72,7 +75,7 @@ export const databaseReady = Effect.fn("protocol.databaseReady")(function* (
   const settled = yield* Stream.runHead(
     Stream.filter(zoteroReads.changes, (state) => state.state !== "loading"),
   );
-  if (Option.isSome(settled) && settled.value.state === "ready") return true;
+  if (Option.isSome(settled) && readsReadable(settled.value)) return true;
   yield* Effect.logWarning("Protocol handler: database not ready").pipe(
     Effect.annotateLogs({ action }),
     withLogCategory("protocol"),

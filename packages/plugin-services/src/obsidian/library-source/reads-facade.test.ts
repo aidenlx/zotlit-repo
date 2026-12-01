@@ -146,6 +146,32 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "starts a late subscriber with the served flag of a degraded Worker",
+  () =>
+    Effect.gen(function* () {
+      const facade = yield* makeReadsFacade();
+      const broken = DbUnavailable.make({ message: "check failed" });
+      yield* facade.attach(
+        fakeWorker([
+          { _tag: "state", state: "ready", error: null },
+          { _tag: "degraded", error: broken, served: true },
+        ]),
+        DbUnavailable.make({ message: "stopped" }),
+        Effect.void,
+      );
+      const head = yield* Stream.runHead(facade.client.Changes());
+      expect(head).toMatchObject({
+        value: {
+          _tag: "state",
+          state: "degraded",
+          error: broken,
+          served: true,
+        },
+      });
+    }).pipe(Effect.scoped),
+);
+
 it.effect("tells the service when the change stream of the Worker fails", () =>
   Effect.gen(function* () {
     const facade = yield* makeReadsFacade();

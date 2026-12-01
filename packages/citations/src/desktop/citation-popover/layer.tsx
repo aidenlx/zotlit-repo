@@ -41,7 +41,10 @@ import {
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import {
+  ZoteroReads,
+  readsUnavailable,
+} from "@zotlit/zotero-reads/client/service.ts";
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
 import { createCitationPopoverActions } from "./actions.ts";
@@ -408,8 +411,8 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
     profileFailure: undefined,
     pending: false,
   };
-  if ((yield* reads.current).state === "degraded")
-    return { ...empty, unavailable: "database" };
+  const readsNow = yield* reads.current;
+  if (readsUnavailable(readsNow)) return { ...empty, unavailable: "database" };
   if (work.kind === "citekey" && (yield* lookup.current).status === "pending") {
     return {
       ...empty,

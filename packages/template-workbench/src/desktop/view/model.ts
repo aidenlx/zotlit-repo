@@ -38,6 +38,7 @@ import {
   zoteroRevisionAtom,
   zoteroStateAtom,
 } from "@zotlit/zotero-reads/client/atoms.ts";
+import { readsUnavailable } from "@zotlit/zotero-reads/client/service.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
 import { readChosenItem } from "./atoms.ts";
@@ -155,7 +156,7 @@ export function makeTemplateWorkbenchModel() {
     }),
   );
   const unavailable = Atom.make((get): readonly string[] => [
-    ...(get(zoteroStateAtom).state === "degraded"
+    ...(readsUnavailable(get(zoteroStateAtom))
       ? [m.template_workbench_database_unavailable()]
       : []),
     ...(get(styles).unavailable

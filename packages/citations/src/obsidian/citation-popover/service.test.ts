@@ -55,7 +55,14 @@ function reads(works: readonly SeededWork[] = []) {
   client.$client.exec(seedWorksSql(works));
   const service = inProcessReadsService(sharedClientOpener(client));
   let state: "ready" | "degraded" = "ready";
+  let served = false;
   const stub = {
+    get served() {
+      return served;
+    },
+    set served(next: boolean) {
+      served = next;
+    },
     get state() {
       return state;
     },
@@ -68,6 +75,7 @@ function reads(works: readonly SeededWork[] = []) {
       moved: false,
       dbFileMissing: false,
       activeReadMode: null,
+      served,
     })),
     get ready() {
       return service.ready;
@@ -356,6 +364,22 @@ describe("source-less Citation Popover reads", () => {
     expect(
       await run.readWork(workRequest({ kind: "item", indexedKey: "GONE0001" })),
     ).toMatchObject({ unavailable: "item" });
+  });
+
+  it("reads an Item while a degraded source still serves a client", async () => {
+    const current = sourceLessFixture({
+      works: [{ itemID: 1, key: "ABCD2345", title: "Alpha kernels" }],
+    });
+    await using run = current.fixture;
+    current.db.state = "degraded";
+    current.db.served = true;
+
+    const result = await run.readWork(
+      workRequest({ kind: "item", indexedKey: "ABCD2345" }),
+    );
+
+    expect(result).not.toHaveProperty("unavailable");
+    expect(result.indexedKey).toBe("ABCD2345");
   });
 
   it("keeps a readable Item when bibliography formatting fails", async () => {

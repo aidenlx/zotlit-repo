@@ -7,6 +7,7 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { itemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import type { ZoteroOpenableAttachment } from "@zotlit/plugin-services/core/attachment-resolver/zotero-openable.ts";
+import { readsUnavailable } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { Citation } from "./query.ts";
@@ -66,7 +67,8 @@ export const readReferenceSources = Effect.fn("readReferenceSources")(
   ): Effect.fn.Return<ReferenceSourceJoin> {
     const sources = new Map<string, ReferenceSource>();
     const presentKeys = new Set<string>();
-    if ((yield* db.current).state === "degraded")
+    const readsNow = yield* db.current;
+    if (readsUnavailable(readsNow))
       return { sources, presentKeys, database: "unreadable" };
     if (citations.length === 0)
       return { sources, presentKeys, database: "ready" };
