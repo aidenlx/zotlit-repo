@@ -62,6 +62,7 @@ export async function runInElectron(options: {
   const chunk = result.output.find((part) => part.type === "chunk");
   if (!chunk) throw new Error("Missing entry bundle");
   const script = resolve(folder, "main.cjs");
+  const offScreen = options.minimized && process.platform !== "win32";
   const minimize = options.minimized
     ? `
     window.show();
@@ -81,7 +82,7 @@ app.dock?.hide();
 app.setPath("userData", ${JSON.stringify(resolve(folder, "profile"))});
 app.whenReady().then(async () => {
   const window = new BrowserWindow({
-    show: false${options.minimized ? ",\n    x: -10000,\n    y: -10000" : ""}
+    show: false${offScreen ? ",\n    x: -10000,\n    y: -10000" : ""}
   });
   try {
     await window.loadFile(${JSON.stringify(resolve(folder, "index.html"))});
