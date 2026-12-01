@@ -19,6 +19,7 @@ import {
 import { describeReplicaCounts } from "#__fixtures__/replica-counts.ts";
 
 const WINDOWS = process.platform === "win32";
+const CC_COMPILE_TIMEOUT_MS = 60_000;
 const root = mkdtempSync(join(tmpdir(), "zotlit-replica-counts-"));
 const extension = join(
   root,
@@ -41,7 +42,7 @@ beforeAll(() => {
     "-o",
     extension,
   ]);
-});
+}, CC_COMPILE_TIMEOUT_MS);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describeReplicaCounts("native", {
