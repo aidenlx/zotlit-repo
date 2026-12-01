@@ -32,7 +32,7 @@ export interface ProfileStamp {
 
 export function parseProfileStamp(value: unknown): ProfileStamp | undefined {
   if (value === undefined) return undefined;
-  // oxlint-disable-next-line no-base-to-string
+  // oxlint-disable-next-line no-base-to-string -- a YAML list of one stamp reads as that stamp, as before, and other values match no profile
   const stamp = String(value);
   const parenthesised = STAMPED_ID.exec(stamp)?.groups.id as
     | ProfileId

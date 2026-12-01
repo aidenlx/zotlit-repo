@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-// oxlint-disable-next-line no-restricted-imports
-import schema from "../zotero-schema/schema.json" with { type: "json" };
+import schema from "@zotlit/zotero-types/schema.json" with { type: "json" };
 
 const ZOTERO_VERSION = "10.0.9";
 

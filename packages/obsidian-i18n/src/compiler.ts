@@ -1,4 +1,4 @@
-// oxlint-disable-next-line typescript/triple-slash-reference
+// oxlint-disable-next-line typescript/triple-slash-reference -- the inlang plugins ship no types, and the reference carries their ambient modules to each consumer of this source
 /// <reference path="./inlang-plugins.d.ts" />
 
 import mFunctionMatcherPlugin from "@inlang/plugin-m-function-matcher";

@@ -4780,7 +4780,7 @@ function makeApp(files: Record<string, string> = {}) {
     vault,
     fileManager: Object.assign(new MemoryFileManager(), {
       links,
-      // oxlint-disable-next-line max-params
+      // oxlint-disable-next-line max-params -- the fake keeps the signature of Obsidian's FileManager.generateMarkdownLink
       generateMarkdownLink(
         file: TFile,
         sourcePath: string,

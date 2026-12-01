@@ -640,7 +640,7 @@ export class TemplateFacade {
   }
 
   #createBridgeTag() {
-    // oxlint-disable-next-line typescript/no-this-alias
+    // oxlint-disable-next-line typescript/no-this-alias -- the Liquid tag class reads the facade's private members, and its own this is the tag
     const self = this;
 
     return class BridgeTag extends Tag {

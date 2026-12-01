@@ -234,7 +234,7 @@ export function compileFrontmatterFields(
 }
 
 function compileExpr(expr: string): FrontmatterEvaluator {
-  // oxlint-disable-next-line no-implied-eval
+  // oxlint-disable-next-line no-implied-eval -- frontmatter expressions are JavaScript that the user writes in the template, and compiling them is the feature
   return new Function(
     "zt",
     "basename",

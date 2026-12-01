@@ -1,4 +1,4 @@
-// oxlint-disable max-params
+// oxlint-disable max-params -- the wrappers keep the parameter lists of Obsidian's register APIs
 
 import type { KeymapEventListener, Modifier, Scope } from "obsidian";
 

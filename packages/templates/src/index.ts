@@ -114,7 +114,7 @@ export class TemplateEngine extends Eta {
       if (index !== -1) searchFrom = index + node.val.length;
 
       try {
-        // oxlint-disable-next-line no-implied-eval
+        // oxlint-disable-next-line no-implied-eval -- the syntax check compiles the user's template expression and never runs it
         new Function(`return (${node.val}\n);`);
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;

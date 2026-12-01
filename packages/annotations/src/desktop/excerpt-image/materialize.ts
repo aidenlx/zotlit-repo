@@ -334,7 +334,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
     const takeBack = (exit: Exit.Exit<unknown, unknown>) =>
       Effect.gen(function* () {
         if (!created || !Exit.isFailure(exit)) return;
-        // oxlint-disable-next-line zotlit-services/interrupt-predicate
+        // oxlint-disable-next-line zotlit-services/interrupt-predicate -- an interrupted publish rolls back its file even when the cause also holds a failure
         if (!Cause.hasInterrupts(exit.cause) && (yield* valid)) return;
         yield* removeIgnoringAbsent(destination).pipe(
           cleanupFailed("Excerpt rollback cleanup failed"),

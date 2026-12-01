@@ -10,10 +10,11 @@ declare global {
   namespace _ZoteroTypes {
     namespace Reader {
       interface InternalReader<T extends keyof ViewTypeMap> {
-        _updateState(
+        _updateState: (
+          this: InternalReader<T>,
           state: Partial<InternalReader<T>["_state"]>,
           init?: boolean,
-        ): void;
+        ) => void;
       }
     }
 

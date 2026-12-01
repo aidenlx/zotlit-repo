@@ -60,7 +60,6 @@ export function registerAnnotSelectNotify(send: Send): Disposable {
       const libraryID = Zotero.Items.get(attachmentID)?.libraryID;
       if (typeof libraryID !== "number") return;
 
-      // oxlint-disable-next-line typescript/unbound-method
       const original = internal._updateState;
       internal._updateState = function (this: InternalReader, ...args) {
         const ret = original.call(this, ...args);

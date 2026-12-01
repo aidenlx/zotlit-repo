@@ -7,6 +7,6 @@ export function coerceOutput(value: unknown): string {
       .toPlainDate()
       .toString();
   }
-  // oxlint-disable-next-line no-base-to-string
+  // oxlint-disable-next-line no-base-to-string -- template output prints any value with String, as the template engines do
   return String(value);
 }
