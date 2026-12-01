@@ -3,20 +3,14 @@ import { Effect, FileSystem, Layer } from "effect";
 import { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
-import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
-import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
-import { registerCitationSuggest } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
 import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 import { profileRevision } from "@zotlit/obsidian-desktop/profile-revision.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
-import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import {
   extendFeature,
@@ -32,7 +26,6 @@ import {
   addNoteFeatureActions,
   noteFeatureFileMenu,
 } from "./note-feature/actions.ts";
-import { citationTemplateOf } from "./note-feature/citation-template.ts";
 import type { NoteCitationServices } from "./note-feature/citations-handle.ts";
 import { bindNoteCitations } from "./note-feature/citations-handle.ts";
 import { layerCitekeyNoteActions } from "./note-feature/citekey-actions.ts";
@@ -270,19 +263,9 @@ export const notes = extendFeature(obsidianNotes, {
     };
   },
   onload: (ctx) => {
-    const { plugin, app, bridge, read } = ctx;
+    const { plugin } = ctx;
     const deps = noteActionDeps(ctx);
     addNoteFeatureActions(plugin, deps);
-    registerCitationSuggest(plugin, {
-      app,
-      lookup: bindItemLookup(bridge, read(ItemLookup)),
-      citationTemplate: citationTemplateOf(noteFeatureHandle(ctx)),
-      settings: read(PluginSettings),
-      bridge,
-      citationLookup: read(CitationLookup),
-      citationIndex: read(CitationIndex),
-      useLedger: read(UseLedger),
-    });
     return { fileMenu: { "note-feature": noteFeatureFileMenu(deps) } };
   },
 });

@@ -63,7 +63,7 @@ export function renderSuggestion(
   el.empty();
   if (isChildItemFields(hit.item.fields)) return;
 
-  el.classList.add("zt-citations", "mod-complex", FLAIR_ROW_CLASS);
+  el.classList.add("zt-citations", "mod-complex");
 
   const contentEl = el.createDiv({
     cls: cx("suggestion-content zt:min-w-0 zt:gap-0.5"),

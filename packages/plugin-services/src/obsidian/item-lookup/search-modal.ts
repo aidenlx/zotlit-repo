@@ -12,7 +12,10 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { CurrentAnswer, takeEnter } from "./current-answer.ts";
 import { renderSearchGuidance, searchGuidance } from "./guidance.ts";
 import type { ItemLookupHandle, SearchSession } from "./handle.ts";
-import { renderSuggestion as renderSearchHit } from "./render-hit.ts";
+import {
+  FLAIR_ROW_CLASS,
+  renderSuggestion as renderSearchHit,
+} from "./render-hit.ts";
 import type { SearchHit, SearchOptions } from "./service.ts";
 import { DEFAULT_LIMIT } from "./service.ts";
 
@@ -116,6 +119,7 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
 
   override renderSuggestion(hit: SearchHit, el: HTMLElement): void {
     renderSearchHit(this.#search.settings, this.#search.bridge, hit, el);
+    el.classList.add(FLAIR_ROW_CLASS);
     el.setAttribute("data-indexed-key", hit.item.indexedKey);
   }
 }

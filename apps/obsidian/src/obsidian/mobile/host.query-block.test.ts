@@ -150,6 +150,7 @@ it("renders the rows of a Query Block in a note from the online library on the M
     app,
     manifest,
     addCommand: (command) => command,
+    registerEditorSuggest: () => {},
     registerEvent: () => {},
     register: () => {},
     registerDomEvent: () => {},

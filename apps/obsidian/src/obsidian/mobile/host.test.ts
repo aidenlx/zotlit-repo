@@ -135,6 +135,7 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   const extensions: string[] = [];
   const blocks: string[] = [];
   const embeds: string[] = [];
+  const editorSuggests: unknown[] = [];
   const app = stubService<App>("App", {
     embedRegistry: stubService<NonNullable<App["embedRegistry"]>>(
       "EmbedRegistry",
@@ -157,6 +158,9 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
     addCommand: (command) => {
       commands.push(command.id);
       return command;
+    },
+    registerEditorSuggest: (suggest) => {
+      editorSuggests.push(suggest);
     },
     registerEvent: () => {},
     register: () => {},
@@ -187,6 +191,8 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
     handles.set(feature, feature.handles(context));
   const menus = runFeatureHooks(mobileHost, context);
   expect(commands.length).toBeGreaterThan(0);
+  expect(commands).toContain("insert-citation");
+  expect(editorSuggests).toHaveLength(1);
   expect(menus.fileMenu).toHaveLength(mobileHost.fileMenu.length);
   expect(menus.folderMenu).toHaveLength(mobileHost.folderMenu.length);
   expect(blocks).toEqual([QUERY_FILE_EXTENSION]);
