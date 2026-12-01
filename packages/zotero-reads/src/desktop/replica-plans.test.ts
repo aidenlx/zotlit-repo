@@ -496,6 +496,67 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             ),
           );
         }
+        const staged = [
+          [
+            "select a.parentItemID, a.lastRead * 1000 from itemAttachments a not indexed",
+            ["SCAN a"],
+          ],
+          [
+            "from itemNotes indexed by itemNotes_parentItemID",
+            [
+              expect.stringMatching(
+                /^(SCAN|SEARCH) itemNotes USING COVERING INDEX itemNotes_parentItemID/u,
+              ),
+              "USE TEMP B-TREE FOR ORDER BY",
+              "SCAN r",
+              "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)",
+            ],
+          ],
+          [
+            "from itemAnnotations indexed by itemAnnotations_parentItemID",
+            [
+              "SCAN itemAnnotations USING COVERING INDEX itemAnnotations_parentItemID",
+              "USE TEMP B-TREE FOR ORDER BY",
+              "SCAN r",
+              "SEARCH n USING INTEGER PRIMARY KEY (rowid=?)",
+            ],
+          ],
+          [
+            "from replicaBuildHolders group by attachmentID",
+            [
+              "SCAN replicaBuildHolders",
+              "USE TEMP B-TREE FOR GROUP BY",
+              "SCAN y",
+              "SEARCH a USING INTEGER PRIMARY KEY (rowid=?)",
+            ],
+          ],
+          [
+            "from replicaBuildActivity group by parentItemID",
+            [
+              "SCAN replicaBuildActivity",
+              "USE TEMP B-TREE FOR GROUP BY",
+              "SCAN x",
+              "SEARCH itemIndexItems USING INTEGER PRIMARY KEY (rowid=?)",
+            ],
+          ],
+        ] as const;
+        for (const [text, steps] of staged) {
+          const found = plans.filter(
+            ({ statement }) =>
+              statement.phase === "first sync" &&
+              statement.source.includes(text),
+          );
+          expect(found, text).toHaveLength(1);
+          const details = found[0]!.plan
+            .map((row) => row.detail)
+            .filter(
+              (detail) =>
+                !/^(CORRELATED SCALAR SUBQUERY|CO-ROUTINE|MATERIALIZE|SEARCH d )/u.test(
+                  detail,
+                ),
+            );
+          expect(details, text).toEqual(steps);
+        }
         const fetchedMarks = plans.filter(({ statement }) =>
           statement.source.includes("set fetched = version"),
         );

@@ -79,6 +79,7 @@ export {
   absentKeys,
   appendVersionPage,
   clearVersionManifest,
+  holdsKeys,
   markFetched,
   resetVersionManifest,
   versionManifest,

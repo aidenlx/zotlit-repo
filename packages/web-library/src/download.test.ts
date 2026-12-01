@@ -3009,6 +3009,26 @@ describe("a first sync that stops and resumes", () => {
         fresh.close();
       }
     });
+  const recordedReplica = (ran: string[]) => () => {
+    const replica = openNodeReplica();
+    const prepare = replica.sqlite.prepare.bind(replica.sqlite);
+    replica.sqlite.prepare = (source: string) => {
+      const statement = prepare(source);
+      for (const method of ["all", "get", "run", "iterate"] as const) {
+        const call = statement[method].bind(statement) as (
+          ...args: unknown[]
+        ) => never;
+        statement[method] = ((...args: unknown[]) => {
+          ran.push(source);
+          return call(...args);
+        }) as never;
+      }
+      return statement;
+    };
+    return replica;
+  };
+  const absentChecks = (ran: readonly string[]) =>
+    ran.filter((source) => source.includes("as local where not exists")).length;
   const leftovers = (db: ReplicaClient["db"]) =>
     db.get(
       sql`select
@@ -3159,6 +3179,90 @@ describe("a first sync that stops and resumes", () => {
         }
       }),
     120_000,
+  );
+
+  it.effect(
+    "checks for keys absent from the server only in a pass that starts with rows of its library",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const first: string[] = [];
+          const fresh = yield* syncHarness({
+            openReplica: recordedReplica(first),
+          });
+          bulkLibrary(fresh);
+          yield* fresh.download();
+          fresh.apply();
+          expect(absentChecks(first)).toBe(0);
+          expect(isBuilding(fresh.replica.db)).toBe(false);
+
+          const resumed: string[] = [];
+          const harness = yield* syncHarness({
+            openReplica: recordedReplica(resumed),
+          });
+          bulkLibrary(harness);
+          const stopped = yield* Effect.exit(
+            downloadTo(harness.replica.db, {
+              apiKey: Redacted.make(harness.key),
+              fetch: (url, init) => globalThis.fetch(url, init),
+              baseUrl: harness.server.url,
+              onProgress: (event) => {
+                if (event.phase === "items" && event.done >= 200)
+                  throw new Error("the app stops");
+              },
+            }),
+          );
+          expect(Exit.isFailure(stopped)).toBe(true);
+          expect(absentChecks(resumed)).toBe(0);
+          yield* harness.download();
+          harness.apply();
+          expect(absentChecks(resumed)).toBeGreaterThan(0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "removes the keys that the server deleted while a build pass ran, when the pass starts again with rows of its library",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          bulkLibrary(harness);
+          const { db } = harness.replica;
+          const written = () =>
+            db
+              .all<{ key: string }>(
+                sql`select key from items where libraryID = 1 and key like 'STOP%'`,
+              )
+              .map((row) => row.key)
+              .filter((key) => Number(key.slice(4)) % 3 !== 0);
+          let removed: string | undefined;
+          harness.api.inject({
+            match: (request) => isItemBatch(request) && written().length > 0,
+            before: (api) => {
+              removed = written()[0]!;
+              api.user.deleteItem(removed);
+            },
+          });
+          harness.api.clearRequests();
+          yield* driven(harness.download());
+          harness.apply();
+          expect(removed).toBeDefined();
+          expect(
+            harness.api.requests.filter(
+              (request) => request.path === `${USER}/settings`,
+            ),
+          ).toHaveLength(2);
+          expect(
+            db.all(
+              sql`select key from items where key = ${removed!}
+                union all select key from replicaPending where key = ${removed!}
+                union all select key from replicaSkipped where key = ${removed!}`,
+            ),
+          ).toEqual([]);
+          expect(data(readerView(db))).toEqual(yield* freshView(harness));
+        }),
+      ),
   );
 
   it.effect(

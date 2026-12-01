@@ -12,6 +12,8 @@ export const SYNC_TABLES = [
 export const BUILD_TABLES = [
   "replicaBuildSearch",
   "replicaBuildMembers",
+  "replicaBuildActivity",
+  "replicaBuildHolders",
 ] as const;
 
 export const SYNC_DDL: readonly string[] = [

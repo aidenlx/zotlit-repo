@@ -167,43 +167,61 @@ const indexedItemsByIdsQuery = defineKeyedQuery<number>()(
   { keyOf: (row) => row.itemID },
 );
 
-const activityBranches = (item: SQL | AnySQLiteTable) => ({
-  added: sql<number | null>`unixepoch(${item}."dateAdded") * 1000`,
-  read: sql`select a.lastRead * 1000 as activity from itemAttachments a
-    where a.parentItemID = ${item}."itemID" and a.linkMode in (0, 1, 2, 3)
+const CHILD_ACTIVITY = {
+  read: {
+    parent: sql`a.parentItemID`,
+    value: sql`a.lastRead * 1000`,
+    from: sql`itemAttachments a
+    where a.linkMode in (0, 1, 2, 3)
       and not exists (select 1 from deletedItems d where d.itemID = a.itemID)`,
-  note: sql`select unixepoch(n.dateModified) * 1000 as activity from itemNotes r join items n on n.itemID = r.itemID
-    where r.parentItemID = ${item}."itemID"
-      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)`,
-  annotation: sql`select unixepoch(n.dateModified) * 1000 as activity from itemAttachments a
+  },
+  note: {
+    parent: sql`r.parentItemID`,
+    value: sql`unixepoch(n.dateModified) * 1000`,
+    from: sql`itemNotes r join items n on n.itemID = r.itemID
+    where not exists (select 1 from deletedItems d where d.itemID = n.itemID)`,
+  },
+  annotation: {
+    parent: sql`a.parentItemID`,
+    value: sql`unixepoch(n.dateModified) * 1000`,
+    from: sql`itemAttachments a
     join itemAnnotations r on r.parentItemID = a.itemID join items n on n.itemID = r.itemID
-    where a.parentItemID = ${item}."itemID"
-      and not exists (select 1 from deletedItems d where d.itemID = a.itemID)
+    where not exists (select 1 from deletedItems d where d.itemID = a.itemID)
       and not exists (select 1 from deletedItems d where d.itemID = n.itemID)`,
-});
+  },
+} as const;
 
-export const zoteroActivity = (item: SQL | AnySQLiteTable) => {
-  const { added, read, note, annotation } = activityBranches(item);
-  return sql<number | null>`(select max(activity) from (
-  select ${added} as activity
-  union all
-  ${read}
-  union all
-  ${note}
-  union all
-  ${annotation}
+type ChildActivity = (typeof CHILD_ACTIVITY)[keyof typeof CHILD_ACTIVITY];
+
+const ofItem = (
+  { parent, value, from }: ChildActivity,
+  item: SQL | AnySQLiteTable,
+) =>
+  sql`select ${value} as activity from ${from} and ${parent} = ${item}."itemID"`;
+
+export const zoteroActivity = (item: SQL | AnySQLiteTable) =>
+  sql<number | null>`(select max(activity) from (
+  select unixepoch(${item}."dateAdded") * 1000 as activity
+  ${sql.join(
+    Object.values(CHILD_ACTIVITY).map(
+      (branch) => sql`union all ${ofItem(branch, item)}`,
+    ),
+    sql`\n  `,
+  )}
 ))`.mapWith(Number);
-};
 
 export const activitySignals = (item: SQL | AnySQLiteTable) => {
-  const { added, read, note, annotation } = activityBranches(item);
-  const newest = (branch: SQL) =>
-    sql<number | null>`(select max(activity) from (${branch}))`.mapWith(Number);
+  const newest = (branch: ChildActivity) =>
+    sql<
+      number | null
+    >`(select max(activity) from (${ofItem(branch, item)}))`.mapWith(Number);
   return {
-    added: added.mapWith(Number),
-    read: newest(read),
-    note: newest(note),
-    annotation: newest(annotation),
+    added: sql<number | null>`unixepoch(${item}."dateAdded") * 1000`.mapWith(
+      Number,
+    ),
+    read: newest(CHILD_ACTIVITY.read),
+    note: newest(CHILD_ACTIVITY.note),
+    annotation: newest(CHILD_ACTIVITY.annotation),
   };
 };
 

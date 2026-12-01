@@ -10,7 +10,12 @@ import type {
   WebApiItem,
 } from "@zotlit/zotero-types/web-api";
 
-import { CLOSED_KEY, closeBuild, SEARCH_RANGE } from "./close.ts";
+import {
+  ACTIVITY_COMMITS,
+  CLOSED_KEY,
+  closeBuild,
+  SEARCH_RANGE,
+} from "./close.ts";
 import type { ReplicaAccount } from "./create.ts";
 import { writeReplicaAccount } from "./create.ts";
 import { libraryIDOf, localLibraryID } from "./libraries.ts";
@@ -599,7 +604,7 @@ export function* closeSteps(
     db.get<{ n: number }>(sql`select count(*) as n from items`)!.n,
   );
   const ranges = Math.floor(items / SEARCH_RANGE) + 1;
-  const progress = { applied: 0, total: ranges + 2 };
+  const progress = { applied: 0, total: ranges + 2 + ACTIVITY_COMMITS };
   yield { ...progress };
   const removed: AppliedLibrary[] = [];
   const doomed =

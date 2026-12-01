@@ -15,7 +15,10 @@ import {
   SEARCH_RANGE,
   waves,
 } from "@zotlit/db/replica";
-import { replicaDigest } from "@zotlit/db/replica/invariants";
+import {
+  activityApartFromZotero,
+  replicaDigest,
+} from "@zotlit/db/replica/invariants";
 import { createReplicaSearchTables } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import type { WebApiItem } from "@zotlit/zotero-types/web-api";
@@ -27,6 +30,20 @@ const root = mkdtempSync(join(tmpdir(), "zotlit-replica-close-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 function builtWaves(count: number) {
+  return builtFrom(
+    Array.from({ length: count }, (_, n): WebApiItem => {
+      const key = `RANGE${String(n).padStart(3, "0")}`;
+      return {
+        key,
+        version: 1,
+        library: { type: "user", id: 7, name: "user" },
+        data: { key, version: 1, itemType: "book", title: `Ranged book ${n}` },
+      } as unknown as WebApiItem;
+    }),
+  );
+}
+
+function builtFrom(items: readonly WebApiItem[]) {
   const handle = nodeReplicaDriver(mkdtempSync(join(root, "file-")), {
     searchTokenizer: { library: LIBRARY!, version: 1 },
   }).open("replica.sqlite");
@@ -35,15 +52,6 @@ function builtWaves(count: number) {
   createReplicaSearchTables(db, 1);
   const writer = new ReplicaWriter(db, "build", {
     now: Temporal.Instant.from("2026-11-30T00:00:00Z"),
-  });
-  const items = Array.from({ length: count }, (_, n): WebApiItem => {
-    const key = `RANGE${String(n).padStart(3, "0")}`;
-    return {
-      key,
-      version: 1,
-      library: { type: "user", id: 7, name: "user" },
-      data: { key, version: 1, itemType: "book", title: `Ranged book ${n}` },
-    } as unknown as WebApiItem;
   });
   const report = emptyReport();
   for (const wave of waves(items))
@@ -97,6 +105,225 @@ describe.skipIf(LIBRARY === null)("the close of a first sync", () => {
     });
     whole.close();
     stopped.close();
+  });
+
+  it("writes the key rows of each range before the indexes of the key rows exist, and makes the indexes after the last range", () => {
+    const built = builtWaves(SEARCH_RANGE + 300);
+    const indexes = () =>
+      built.db
+        .all<{ name: string }>(
+          "select name from sqlite_schema where type = 'index' and tbl_name = 'itemIndexItems' and sql is not null order by name",
+        )
+        .map((row) => row.name);
+    const copying = () =>
+      built.db.get(
+        "select 1 from sqlite_schema where name = 'replicaBuildSearch'",
+      ) !== undefined &&
+      built.db.get(
+        "select 1 from replicaSyncMeta where key = 'searchCursor'",
+      ) !== undefined;
+    const atRanges: string[][] = [];
+    for (const commit of closeBuild(built.db))
+      if (commit && copying()) atRanges.push(indexes());
+    expect(atRanges).toEqual(Array.from({ length: 7 }, () => []));
+    expect(indexes()).toEqual([
+      "itemIndexActivity",
+      "itemIndexCitationKeys",
+      "itemIndexItemKeys",
+      "itemIndexModified",
+    ]);
+    built.close();
+  });
+});
+
+const ADDED = "2024-03-01T00:00:00Z";
+const UNREADABLE = "0000-01-01T00:00:00+01:00";
+const epoch = (iso: string) => Temporal.Instant.from(iso).epochMilliseconds;
+
+function record(key: string, data: Record<string, unknown>): WebApiItem {
+  return {
+    key,
+    version: 1,
+    library: { type: "user", id: 7, name: "user" },
+    data: {
+      key,
+      version: 1,
+      tags: [],
+      relations: {},
+      dateAdded: ADDED,
+      dateModified: ADDED,
+      ...data,
+    },
+  } as unknown as WebApiItem;
+}
+
+const book = (key: string) => record(key, { itemType: "book", title: key });
+
+interface Change {
+  readonly modified: string;
+  readonly deleted?: boolean;
+}
+
+const note = (key: string, parentItem: string, { modified, deleted }: Change) =>
+  record(key, {
+    itemType: "note",
+    parentItem,
+    note: `<p>${key}</p>`,
+    dateModified: modified,
+    ...(deleted && { deleted: true }),
+  });
+
+const pdf = (
+  key: string,
+  parentItem: string,
+  { read, deleted = false }: { read?: string; deleted?: boolean } = {},
+) =>
+  record(key, {
+    itemType: "attachment",
+    parentItem,
+    linkMode: "imported_file",
+    filename: `${key}.pdf`,
+    contentType: "application/pdf",
+    note: "",
+    ...(read && { lastRead: epoch(read) / 1000 }),
+    ...(deleted && { deleted: true }),
+  });
+
+const highlight = (
+  key: string,
+  parentItem: string,
+  { modified, deleted }: Change,
+) =>
+  record(key, {
+    itemType: "annotation",
+    parentItem,
+    annotationType: "highlight",
+    annotationText: key,
+    annotationComment: "",
+    annotationColor: "#ffd400",
+    annotationPageLabel: "1",
+    annotationSortIndex: "00000|000000|00000",
+    annotationPosition: '{"pageIndex":0,"rects":[[1,2,3,4]]}',
+    dateModified: modified,
+    ...(deleted && { deleted: true }),
+  });
+
+const activityLibrary = () => [
+  book("ACT1BARE"),
+  book("ACT2NOTE"),
+  book("ACT3READ"),
+  book("ACT4LINK"),
+  book("ACT5ANNO"),
+  book("ACT6PAST"),
+  book("ACT9BADN"),
+  book("ACT9BADA"),
+  record("ACT9BADP", {
+    itemType: "book",
+    title: "ACT9BADP",
+    dateAdded: UNREADABLE,
+  }),
+  note("ACT2OLDN", "ACT2NOTE", { modified: "2024-02-01T00:00:00Z" }),
+  note("ACT2NEWN", "ACT2NOTE", { modified: "2024-04-01T00:00:00Z" }),
+  note("ACT2GONE", "ACT2NOTE", {
+    modified: "2024-06-01T00:00:00Z",
+    deleted: true,
+  }),
+  note("ACT6OLDN", "ACT6PAST", { modified: "2024-01-15T00:00:00Z" }),
+  note("ACT9NOTE", "ACT9BADN", { modified: UNREADABLE }),
+  note("ACT9PNOT", "ACT9BADP", { modified: "2024-05-20T00:00:00Z" }),
+  pdf("ACT9PDFA", "ACT9BADA"),
+  record("ACT7SOLO", {
+    itemType: "note",
+    note: "<p>A note with no parent</p>",
+    dateModified: "2024-11-01T00:00:00Z",
+  }),
+  pdf("ACT3PDFR", "ACT3READ", { read: "2024-05-01T00:00:00Z" }),
+  pdf("ACT3TRSH", "ACT3READ", {
+    read: "2024-07-01T00:00:00Z",
+    deleted: true,
+  }),
+  record("ACT4URLR", {
+    itemType: "attachment",
+    parentItem: "ACT4LINK",
+    linkMode: "linked_url",
+    url: "https://example.org/act4",
+    title: "Linked page",
+    contentType: "text/html",
+    note: "",
+    lastRead: epoch("2024-05-15T00:00:00Z") / 1000,
+  }),
+  pdf("ACT5PDFA", "ACT5ANNO"),
+  record("ACT8FILE", {
+    itemType: "attachment",
+    linkMode: "imported_file",
+    filename: "ACT8FILE.pdf",
+    contentType: "application/pdf",
+    note: "",
+  }),
+  highlight("ACT3TANN", "ACT3TRSH", { modified: "2024-08-01T00:00:00Z" }),
+  highlight("ACT5HIGH", "ACT5PDFA", { modified: "2024-09-01T00:00:00Z" }),
+  highlight("ACT5GONE", "ACT5PDFA", {
+    modified: "2024-10-01T00:00:00Z",
+    deleted: true,
+  }),
+  highlight("ACT8HIGH", "ACT8FILE", { modified: "2024-12-01T00:00:00Z" }),
+  highlight("ACT9HIGH", "ACT9PDFA", { modified: UNREADABLE }),
+];
+
+const activityRows = (db: ZoteroDatabase) =>
+  db.all(
+    "select i.key, k.activity from itemIndexItems as k join items as i on i.itemID = k.itemID order by i.key",
+  );
+
+describe.skipIf(LIBRARY === null)("the activity of a first sync", () => {
+  it("gives each search row the activity of the Zotero client: the newest of the date added and the children outside the trash", () => {
+    const built = builtFrom(activityLibrary());
+    const { db } = built;
+    drain(closeBuild(db));
+    expect(activityApartFromZotero(db)).toEqual([]);
+    expect(activityRows(db)).toEqual([
+      { key: "ACT1BARE", activity: epoch(ADDED) },
+      { key: "ACT2NOTE", activity: epoch("2024-04-01T00:00:00Z") },
+      { key: "ACT3READ", activity: epoch("2024-05-01T00:00:00Z") },
+      { key: "ACT4LINK", activity: epoch("2024-05-15T00:00:00Z") },
+      { key: "ACT5ANNO", activity: epoch("2024-09-01T00:00:00Z") },
+      { key: "ACT6PAST", activity: epoch(ADDED) },
+      { key: "ACT9BADA", activity: epoch(ADDED) },
+      { key: "ACT9BADN", activity: epoch(ADDED) },
+      { key: "ACT9BADP", activity: epoch("2024-05-20T00:00:00Z") },
+    ]);
+    built.close();
+  });
+
+  it("gives the same activity when the close stops after any of its commits and continues", () => {
+    const whole = builtFrom(activityLibrary());
+    drain(closeBuild(whole.db));
+    const counted = builtFrom(activityLibrary());
+    const commits = [...closeBuild(counted.db)].filter(Boolean).length;
+    counted.close();
+    const stops: { stop: number; differs: unknown[]; rows: unknown }[] = [];
+    for (let stop = 1; stop <= commits; stop++) {
+      const stopped = builtFrom(activityLibrary());
+      const close = closeBuild(stopped.db);
+      for (let seen = 0; seen < stop;) if (close.next().value === true) seen++;
+      close.return(undefined);
+      drain(closeBuild(stopped.db));
+      stops.push({
+        stop,
+        differs: activityApartFromZotero(stopped.db),
+        rows: activityRows(stopped.db),
+      });
+      stopped.close();
+    }
+    expect(commits).toBeGreaterThanOrEqual(7);
+    expect(stops).toEqual(
+      stops.map(({ stop }) => ({
+        stop,
+        differs: [],
+        rows: activityRows(whole.db),
+      })),
+    );
+    whole.close();
   });
 });
 

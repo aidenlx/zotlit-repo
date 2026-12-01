@@ -110,6 +110,18 @@ export function versionManifest(
   };
 }
 
+export function holdsKeys(db: ZoteroDatabase, libraryID: number): boolean {
+  return (
+    db.get(
+      sql`select 1 from items where libraryID = ${libraryID}
+        union all select 1 from collections where libraryID = ${libraryID}
+        union all select 1 from replicaPending where libraryID = ${libraryID}
+        union all select 1 from replicaSkipped where libraryID = ${libraryID}
+        limit 1`,
+    ) !== undefined
+  );
+}
+
 export function absentKeys(
   db: ZoteroDatabase,
   library: RemoteLibrary,
@@ -142,7 +154,16 @@ export function clearVersionManifest(
     )
   )
     return;
-  db.run(sql`delete from temp.replicaVersionManifest where ${scope(library)}`);
-  if (!db.get("select 1 from temp.replicaVersionManifest limit 1"))
-    db.run("drop table temp.replicaVersionManifest");
+  const other = db.get(
+    sql`select 1 from temp.replicaVersionManifest where libraryType < ${library.type}
+      union all select 1 from temp.replicaVersionManifest where libraryType = ${library.type} and remoteID < ${library.id}
+      union all select 1 from temp.replicaVersionManifest where libraryType = ${library.type} and remoteID > ${library.id}
+      union all select 1 from temp.replicaVersionManifest where libraryType > ${library.type}
+      limit 1`,
+  );
+  if (other === undefined) db.run("drop table temp.replicaVersionManifest");
+  else
+    db.run(
+      sql`delete from temp.replicaVersionManifest where ${scope(library)}`,
+    );
 }

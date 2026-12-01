@@ -9,6 +9,7 @@ import {
   clearInbox,
   clearVersionManifest,
   comparesInFull,
+  holdsKeys,
   markFetched,
   sameLibrary,
   committedLibraries,
@@ -581,13 +582,16 @@ const compareInFull = Effect.fnUntraced(function* (
 });
 
 const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
-  const { stage, client, library, group } = run;
+  const { stage, client, library, group, build } = run;
   run.inbox.records = 0;
-  if (run.build === null)
+  if (build === null)
     yield* storage(stage, (db) => {
       clearInbox(db, library);
       clearVersionManifest(db, library, { ifPresent: true });
     });
+  const keysBefore =
+    build !== null &&
+    (yield* storage(stage, (db) => holdsKeys(db, build.libraryID)));
   run.onLibraryCount?.({ library, count: "pending" });
   const since =
     run.mode === "incremental"
@@ -672,8 +676,8 @@ const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
   let fetched: number;
   if (run.mode !== "incremental") {
     fetched = yield* compareInFull(run, anchor);
-    if (run.build) yield* removeAbsent(run, run.build);
-    else yield* absent();
+    if (build === null) yield* absent();
+    else if (keysBefore) yield* removeAbsent(run, build);
   } else {
     const window = { since, anchor };
     const collectionVersions = yield* fetchVersions(run, "collection", window);
@@ -713,7 +717,6 @@ const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
         );
     }
   }
-  const { build } = run;
   if (build)
     yield* storage(stage, (db) =>
       drain(

@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 
 import { djb2a } from "@zotlit/protocol";
 
+import { zoteroActivity } from "#queries/index-items.ts";
 import type { RemoteLibrary } from "#replica/sync-store.ts";
 import { unlisted } from "#replica/sync-store.ts";
 import { BUILD_TABLES } from "#replica/sync-tables.ts";
@@ -177,6 +178,17 @@ export function replicaViolations(
       })),
     ...orphans(db),
   ];
+}
+
+export function activityApartFromZotero(
+  db: ZoteroDatabase,
+): { key: string; activity: number | null; zotero: number | null }[] {
+  const zotero = zoteroActivity(sql.raw("i"));
+  return db.all(
+    sql`select i.key, k.activity, ${zotero} as zotero
+      from itemIndexItems as k join items as i on i.itemID = k.itemID
+      where k.activity is not ${zotero}`,
+  );
 }
 
 export function replicaDigest(db: ZoteroDatabase): Record<string, number> {
