@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Effect, Result, Schema, SchemaIssue } from "effect";
 import { stringify as stringifyYaml } from "yaml";
 
 import { isFilterTree } from "@zotlit/filter-expression";
@@ -25,110 +25,126 @@ const [MANAGED_OPEN_TAG, MANAGED_CLOSE_TAG] = MANAGED_BLOCK_TAG_NAMES;
 const OPEN_MANAGED = `{% ${MANAGED_OPEN_TAG} %}`;
 const CLOSE_MANAGED = `{% ${MANAGED_CLOSE_TAG} %}`;
 
-const nonEmptyString = v.pipe(v.string(), v.trim(), v.nonEmpty());
-const nonEmptyTemplateSource = v.pipe(
-  v.string(),
-  v.check((source) => source.trim().length > 0, "Empty template source"),
+const nonEmptyString = Schema.Trim.check(Schema.isNonEmpty());
+const nonEmptyTemplateSource = Schema.String.check(
+  Schema.makeFilter(
+    (source: string) => source.trim().length > 0 || "Empty template source",
+  ),
 );
+const templateLanguageSchema = Schema.Literals(["liquid", "eta"]);
 
-const partialSchema = v.strictObject({
+const partialSchema = Schema.Struct({
   name: nonEmptyString,
-  language: v.picklist(["liquid", "eta"]),
-  source: v.string(),
+  language: templateLanguageSchema,
+  source: Schema.String,
 });
 
-const partialsSchema = v.pipe(
-  v.array(partialSchema),
-  v.checkItems(
-    (partial, index, partials) =>
-      partials.findIndex(({ name }) => name === partial.name) === index,
-    "Duplicate partial name",
-  ),
-  v.readonly(),
+const partialsSchema = Schema.Array(partialSchema).check(
+  Schema.makeFilter((partials) => {
+    const index = partials.findIndex(
+      (partial, index) =>
+        partials.findIndex(({ name }) => name === partial.name) !== index,
+    );
+    return index === -1
+      ? undefined
+      : { path: [index], issue: "Duplicate partial name" };
+  }),
 );
 
 const managedFrontmatterEntryBase = {
-  key: v.optional(nonEmptyString),
-  merge: v.optional(frontmatterMergeStrategySchema, "replace"),
+  key: Schema.optionalKey(nonEmptyString),
+  merge: frontmatterMergeStrategySchema.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("replace" as const)),
+  ),
 };
 
-const managedFrontmatterEntrySchema = v.pipe(
-  v.union([
-    v.strictObject({
-      ...managedFrontmatterEntryBase,
-      key: nonEmptyString,
-      expr: v.string(),
-    }),
-    v.strictObject({ ...managedFrontmatterEntryBase, value: v.unknown() }),
-    v.strictObject({ ...managedFrontmatterEntryBase, js: v.string() }),
-  ]),
-  v.check(
-    ({ key }) => key === undefined || !RESERVED_FRONTMATTER_KEYS.has(key),
-    ({ input }) => `Managed Frontmatter key '${input.key}' is reserved`,
+const managedFrontmatterEntrySchema = Schema.Union([
+  Schema.Struct({
+    ...managedFrontmatterEntryBase,
+    key: nonEmptyString,
+    expr: Schema.String,
+  }),
+  Schema.Struct({ ...managedFrontmatterEntryBase, value: Schema.Unknown }),
+  Schema.Struct({ ...managedFrontmatterEntryBase, js: Schema.String }),
+]).check(
+  Schema.makeFilter(
+    ({ key }) =>
+      key === undefined ||
+      !RESERVED_FRONTMATTER_KEYS.has(key) ||
+      `Managed Frontmatter key '${key}' is reserved`,
   ),
 );
 
-const managedFrontmatterSchema = v.pipe(
-  v.array(managedFrontmatterEntrySchema),
-  v.checkItems(
-    (entry, index, entries) =>
-      entry.key === undefined ||
-      entries.findIndex(({ key }) => key === entry.key) === index,
-    ({ input }) => `Duplicate Managed Frontmatter key '${input.key}'`,
-  ),
-  v.readonly(),
+const managedFrontmatterSchema = Schema.Array(
+  managedFrontmatterEntrySchema,
+).check(
+  Schema.makeFilter((entries) => {
+    const index = entries.findIndex(
+      (entry, index) =>
+        entry.key !== undefined &&
+        entries.findIndex(({ key }) => key === entry.key) !== index,
+    );
+    return index === -1
+      ? undefined
+      : {
+          path: [index],
+          issue: `Duplicate Managed Frontmatter key '${entries[index]?.key}'`,
+        };
+  }),
 );
 
 const profileBindingEntries = {
-  folder: v.optional(v.string()),
-  citationStyle: v.optional(v.nullable(nonEmptyString)),
-  importFolder: v.optional(v.string()),
-  importColoredHighlights: v.optional(v.boolean()),
-  importAnnotationsAsTemplate: v.optional(v.boolean()),
+  folder: Schema.optionalKey(Schema.String),
+  citationStyle: Schema.optionalKey(Schema.NullOr(nonEmptyString)),
+  importFolder: Schema.optionalKey(Schema.String),
+  importColoredHighlights: Schema.optionalKey(Schema.Boolean),
+  importAnnotationsAsTemplate: Schema.optionalKey(Schema.Boolean),
 };
 
 export type MatchTree = FilterTree;
 
-const matchTreeSchema = v.custom<MatchTree>(
-  isFilterTree,
-  "A match is a Filter Expression or one and, or, or not group of matches",
-);
+const matchTreeSchema = Schema.declare(isFilterTree, {
+  message:
+    "A match is a Filter Expression or one and, or, or not group of matches",
+});
 
-const manifestSchema = v.pipe(
-  v.strictObject({
-    id: nonEmptyString,
-    name: nonEmptyString,
-    version: nonEmptyString,
-    author: v.optional(nonEmptyString),
-    description: v.optional(nonEmptyString),
-    contract: v.pipe(v.number(), v.integer(), v.minValue(1)),
-    minAppVersion: v.optional(nonEmptyString),
-    sampleItemType: v.optional(nonEmptyString),
-    filename: nonEmptyTemplateSource,
-    match: v.optional(matchTreeSchema),
-    ...profileBindingEntries,
-    language: v.optional(v.picklist(["liquid", "eta"]), "liquid"),
-    partials: v.optional(partialsSchema),
-    frontmatter: v.optional(managedFrontmatterSchema),
-  }),
-  v.check(
+const manifestSchema = Schema.Struct({
+  id: nonEmptyString,
+  name: nonEmptyString,
+  version: nonEmptyString,
+  author: Schema.optionalKey(nonEmptyString),
+  description: Schema.optionalKey(nonEmptyString),
+  contract: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  minAppVersion: Schema.optionalKey(nonEmptyString),
+  sampleItemType: Schema.optionalKey(nonEmptyString),
+  filename: nonEmptyTemplateSource,
+  match: Schema.optionalKey(matchTreeSchema),
+  ...profileBindingEntries,
+  language: templateLanguageSchema.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("liquid" as const)),
+  ),
+  partials: Schema.optionalKey(partialsSchema),
+  frontmatter: Schema.optionalKey(managedFrontmatterSchema),
+}).check(
+  Schema.makeFilter(
     (manifest) =>
       manifest.id !== "default" ||
-      Object.keys(profileBindingEntries).every((key) => !(key in manifest)),
-    "Default Profile bindings belong in settings",
+      Object.keys(profileBindingEntries).every((key) => !(key in manifest)) ||
+      "Default Profile bindings belong in settings",
   ),
-  v.forward(
-    v.check(
-      (manifest) => manifest.id !== "default" || !("match" in manifest),
-      "Default Profile carries no match",
-    ),
-    ["match"],
+  Schema.makeFilter((manifest) =>
+    manifest.id !== "default" || !("match" in manifest)
+      ? undefined
+      : { path: ["match"], issue: "Default Profile carries no match" },
   ),
 );
 
-export type ManagedFrontmatterEntry = v.InferOutput<
-  typeof managedFrontmatterEntrySchema
->;
+const decodeManifest = Schema.decodeUnknownResult(manifestSchema, {
+  onExcessProperty: "error",
+});
+const formatManifestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
+
+export type ManagedFrontmatterEntry = typeof managedFrontmatterEntrySchema.Type;
 
 export interface LiteratureNoteTemplatePartial {
   readonly name: string;
@@ -405,9 +421,9 @@ export function parseLiteratureNoteTemplate(
   );
 
   try {
-    const result = v.safeParse(manifestSchema, rawManifest);
-    if (!result.success) {
-      const issue = result.issues[0];
+    const result = decodeManifest(rawManifest);
+    if (Result.isFailure(result)) {
+      const issue = formatManifestIssues(result.failure.issue).issues[0]!;
       const frontmatter = frontmatterIssueContext(rawManifest, issue);
       throw new LiteratureNoteTemplateError(
         "invalid-manifest",
@@ -429,7 +445,8 @@ export function parseLiteratureNoteTemplate(
       );
     }
 
-    const reserved = result.output.partials?.findIndex(
+    const manifest = result.success;
+    const reserved = manifest.partials?.findIndex(
       ({ name }) => name === "annotation",
     );
     if (reserved !== undefined && reserved !== -1) {
@@ -448,10 +465,10 @@ export function parseLiteratureNoteTemplate(
     const body = source.slice(bodyStart, annotationSection.headerStart);
 
     return {
-      manifest: result.output,
+      manifest,
       body,
       bodyStart,
-      managedBlock: findManagedBlock(body, result.output.language, bodyStart),
+      managedBlock: findManagedBlock(body, manifest.language, bodyStart),
       annotationSection,
     };
   } catch (error) {
@@ -467,10 +484,25 @@ export function parseLiteratureNoteTemplate(
   }
 }
 
+type ManifestIssuePath = readonly (
+  | PropertyKey
+  | { readonly key: PropertyKey }
+)[];
+
+function issuePathKeys(path: ManifestIssuePath | undefined): PropertyKey[] {
+  return (path ?? []).map((segment) =>
+    typeof segment === "object" ? segment.key : segment,
+  );
+}
+
 function manifestNodePath(issue: {
-  path?: readonly { key: unknown }[];
+  path?: ManifestIssuePath;
 }): readonly (string | number)[] | undefined {
-  const path = issue.path?.map(({ key }) => key) ?? [];
+  const keys = issuePathKeys(issue.path);
+  const path =
+    keys[0] === "frontmatter" && typeof keys[1] === "number"
+      ? keys.slice(0, 2)
+      : keys;
   return path.length > 0 &&
     path.every((key) => typeof key === "string" || typeof key === "number")
     ? path
@@ -479,15 +511,14 @@ function manifestNodePath(issue: {
 
 function frontmatterIssueContext(
   rawManifest: unknown,
-  issue: { path?: readonly { key: unknown }[] },
+  issue: { path?: ManifestIssuePath },
 ): { entry?: string } | null {
-  const frontmatterPath = issue.path?.findIndex(
-    ({ key }) => key === "frontmatter",
-  );
-  if (frontmatterPath === undefined || frontmatterPath === -1) return null;
-  const index = issue.path
-    ?.slice(frontmatterPath + 1)
-    .find(({ key }) => typeof key === "number")?.key;
+  const path = issuePathKeys(issue.path);
+  const frontmatterPath = path.indexOf("frontmatter");
+  if (frontmatterPath === -1) return null;
+  const index = path
+    .slice(frontmatterPath + 1)
+    .find((key) => typeof key === "number");
   if (typeof index !== "number") return {};
 
   const entries = readOwn(rawManifest, "frontmatter");

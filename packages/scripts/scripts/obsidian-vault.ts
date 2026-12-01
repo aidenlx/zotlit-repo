@@ -3,9 +3,9 @@
 import type { DesktopSlot } from "#desktop-slot";
 import type { VaultEntry } from "#obsidian-vault-registry";
 import type { VaultPlugin } from "#vault-plugins";
+import { Schema } from "effect";
 import { access, cp, mkdir, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import * as v from "valibot";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
@@ -712,14 +712,13 @@ const upgraderFieldsOption = {
 async function readUpgraderFields(
   path: string | undefined,
   vaultCase: string | undefined,
-): Promise<FrontmatterField[] | undefined> {
+): Promise<readonly FrontmatterField[] | undefined> {
   if (path === undefined) return undefined;
   if (vaultCase !== "upgrader") {
     throw new Error("--upgrader-fields needs --vault-case upgrader");
   }
   const json: unknown = JSON.parse(await readFile(resolve(path), "utf-8"));
-  return v.parse(
-    v.array(frontmatterFieldSchema),
+  return Schema.decodeUnknownSync(Schema.Array(frontmatterFieldSchema))(
     Array.isArray(json)
       ? json
       : (json as Record<string, unknown>)["note.frontmatter-fields"],

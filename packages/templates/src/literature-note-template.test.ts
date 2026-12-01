@@ -1412,6 +1412,61 @@ describe("where a Profile document is repaired", () => {
     expect(failure.manifestPath).toEqual(["partials", 1, "name"]);
   });
 
+  it.each([
+    {
+      name: "a repeated partial name",
+      from: "filename: note",
+      to: "filename: note\npartials:\n  - {name: cite, language: liquid, source: a}\n  - {name: cite, language: eta, source: b}",
+      message: "Duplicate partial name",
+      path: ["partials", 1],
+    },
+    {
+      name: "an unknown partial field",
+      from: "filename: note",
+      to: "filename: note\npartials:\n  - {name: cite, language: liquid, source: a, lang: eta}",
+      message: "",
+      path: ["partials", 0, "lang"],
+    },
+    {
+      name: "a blank filename template",
+      from: "filename: note",
+      to: "filename: '  '",
+      message: "Empty template source",
+      path: ["filename"],
+    },
+    {
+      name: "a contract below 1",
+      from: "contract: 2",
+      to: "contract: 0",
+      message: "",
+      path: ["contract"],
+    },
+    {
+      name: "a fractional contract",
+      from: "contract: 2",
+      to: "contract: 1.5",
+      message: "",
+      path: ["contract"],
+    },
+    {
+      name: "a blank id",
+      from: "id: invalid",
+      to: "id: '  '",
+      message: "",
+      path: ["id"],
+    },
+  ])("refuses $name at its manifest node", ({ from, to, message, path }) => {
+    const source = blockDocument(
+      "Body\n--- zotlit:annotation ---\nA\n",
+      "invalid",
+    ).replace(from, to);
+    const failure = parseFailure(source);
+
+    expect(failure.code).toBe("invalid-manifest");
+    expect(failure.message).toContain(message);
+    expect(failure.manifestPath).toEqual(path);
+  });
+
   it.each(["\n", "\r\n"])(
     "points at the unclosed Managed Block across %j line breaks",
     (eol) => {

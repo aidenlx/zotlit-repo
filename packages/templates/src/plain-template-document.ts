@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Effect, Result, Schema, SchemaIssue } from "effect";
 
 import type { TemplateLanguage } from "./constants.ts";
 import {
@@ -6,9 +6,15 @@ import {
   splitDocumentFrontmatter,
 } from "./document-frontmatter.ts";
 
-const manifestSchema = v.strictObject({
-  language: v.optional(v.picklist(["liquid", "eta"]), "liquid"),
+const manifestSchema = Schema.Struct({
+  language: Schema.Literals(["liquid", "eta"]).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("liquid" as const)),
+  ),
 });
+const decodeManifest = Schema.decodeUnknownResult(manifestSchema, {
+  onExcessProperty: "error",
+});
+const formatManifestIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
 export interface PlainTemplateDocumentManifest {
   readonly language: TemplateLanguage;
@@ -77,8 +83,7 @@ export function parsePlainTemplateDocument(
   }
 
   const { manifestSource, manifestStart, bodyStart } = split;
-  const result = v.safeParse(
-    manifestSchema,
+  const result = decodeManifest(
     parseManifestYaml(
       manifestSource,
       manifestStart,
@@ -94,8 +99,8 @@ export function parsePlainTemplateDocument(
         ),
     ) ?? {},
   );
-  if (!result.success) {
-    const issue = result.issues[0];
+  if (Result.isFailure(result)) {
+    const issue = formatManifestIssues(result.failure.issue).issues[0]!;
     throw new PlainTemplateDocumentError(
       "invalid-manifest",
       `Invalid template document manifest: ${issue.message}`,
@@ -108,7 +113,7 @@ export function parsePlainTemplateDocument(
   }
 
   return {
-    manifest: result.output,
+    manifest: result.success,
     source: source.slice(bodyStart),
     sourceStart: bodyStart,
   };
