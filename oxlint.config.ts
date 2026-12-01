@@ -9,6 +9,7 @@ import baseConfig, {
 
 export default defineConfig({
   extends: [baseConfig],
+  options: { reportUnusedDisableDirectives: "deny" },
   ignorePatterns: [
     "**/dist/**",
     "**/dist-dev/**",

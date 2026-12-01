@@ -205,7 +205,6 @@ export function seededMark(
           },
           body: JSON.stringify({ version: current.version, ...seed }),
         });
-        // oxlint-disable-next-line vitest/no-conditional-expect -- only a Reader that rewrote the seed in the live Zotero needs the restoring PATCH; the unconditional check below proves the seed is back either way.
         expect(restored.status).toBe(204);
         await settled();
       }

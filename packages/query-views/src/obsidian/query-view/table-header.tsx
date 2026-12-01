@@ -66,9 +66,7 @@ function startDrag(event: DragEvent<HTMLElement>): void {
 }
 
 interface DragHandlers {
-  // oxlint-disable-next-line obsidianmd/no-global-this -- type position: React's event type shadows the DOM name
   over: (event: globalThis.DragEvent) => boolean;
-  // oxlint-disable-next-line obsidianmd/no-global-this -- type position: React's event type shadows the DOM name
   drop: (event: globalThis.DragEvent) => boolean;
   done: (dropped: boolean) => void;
 }
@@ -90,7 +88,6 @@ function followDrag(
     },
     { once: true },
   );
-  // oxlint-disable-next-line obsidianmd/no-global-this -- type position: React's event type shadows the DOM name
   const over = (event: globalThis.DragEvent) => {
     if (!handlers.over(event)) return;
     event.preventDefault();
@@ -149,7 +146,6 @@ const ENTRY: Record<ColumnMenuAction, { title: () => string; icon: string }> = {
 };
 
 function swallowClick(win: Window): void {
-  // oxlint-disable-next-line obsidianmd/no-global-this -- type position: React's event type shadows the DOM name
   const swallow = (click: globalThis.MouseEvent) => {
     click.preventDefault();
     click.stopPropagation();

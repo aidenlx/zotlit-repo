@@ -26,7 +26,6 @@ export type ViewServices =
   | Notifier
   | Vault
   | Workspace
-  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- empty until the host merges its services in
   | ViewServiceRegistry[keyof ViewServiceRegistry];
 
 const servicesLayer: Atom.Atom<Layer.Layer<ViewServices>> = Atom.keepAlive(

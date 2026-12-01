@@ -23,7 +23,6 @@ export type SettingTabEnv =
   | Workspace
   | FileManager
   | FileSystem.FileSystem
-  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- empty until the owners merge their services in
   | SettingTabServiceRegistry[keyof SettingTabServiceRegistry];
 
 export interface SettingTabShape {

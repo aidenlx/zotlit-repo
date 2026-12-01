@@ -2,7 +2,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import type { Profiler } from "node:inspector";
 import { join } from "node:path";
 
-// oxlint-disable-next-line no-restricted-imports -- share the host benchmark's fixture without importing its Vitest suite.
 import { syntheticNote } from "@zotlit/citations/__fixtures__/citation-index/scan-pipeline-note.ts";
 import type { ScanTimings } from "@zotlit/citations/core/citation-parse/scan-timings.ts";
 

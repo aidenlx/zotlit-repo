@@ -121,19 +121,15 @@ function itemTypeNodes(rows: readonly ItemTypeRow[]): Record<string, TypeNode> {
 
 function renderDoc(doc: Doc): ReactNode {
   return doc.map((paragraph, index) => (
-    // oxlint-disable-next-line no-array-index-key -- paragraphs have no stable id
     <p key={index}>
       {paragraph.map((node, nodeIndex) => {
         switch (node.kind) {
           case "text":
-            // oxlint-disable-next-line no-array-index-key -- runs have no stable id
             return <span key={nodeIndex}>{node.value}</span>;
           case "code":
-            // oxlint-disable-next-line no-array-index-key -- runs have no stable id
             return <code key={nodeIndex}>{node.value}</code>;
           case "link":
             return (
-              // oxlint-disable-next-line no-array-index-key -- runs have no stable id
               <Link key={nodeIndex} href={node.href}>
                 {node.code ? <code>{node.text}</code> : node.text}
               </Link>

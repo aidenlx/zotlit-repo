@@ -312,7 +312,7 @@ export const cases: readonly ContainerCase[] = [
     run: async () => {
       class Plugin {}
       const module: { exports: unknown } = { exports: {} };
-      // oxlint-disable-next-line typescript/no-implied-eval, no-new-func -- the case proves that the pack text runs as the CommonJS module Obsidian loads
+      // oxlint-disable-next-line typescript/no-implied-eval -- the case proves that the pack text runs as the CommonJS module Obsidian loads
       new Function("require", "module", "exports", text(await fixturePack()))(
         (id: string) => (id === "obsidian" ? { Plugin } : undefined),
         module,

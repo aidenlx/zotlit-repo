@@ -33,7 +33,6 @@ export interface CliVariantsSchema<TVariants extends Variants> {
   readonly kindOf: (params: CliData) => keyof TVariants;
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any -- any variant set.
 type CliSchema = CliParamsSchema | CliVariantsSchema<any>;
 
 export type CliOutput<TSchema extends CliSchema> =
@@ -135,10 +134,7 @@ export function cliMapEffect<TFrom extends Schema.Top, TTo>(
   return (self: TFrom) =>
     self.pipe(
       Schema.decodeTo(
-        Schema.declare(
-          // oxlint-disable-next-line no-unused-vars -- The step's own output: nothing is left to check.
-          (_value: unknown): _value is TTo => true,
-        ),
+        Schema.declare((_value: unknown): _value is TTo => true),
         {
           decode: SchemaGetter.transformEffect((value, options) =>
             f(value, options),

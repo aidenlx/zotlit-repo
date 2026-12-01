@@ -51,7 +51,6 @@ export function createItemDrag(deps: ItemDragDeps) {
   return Object.assign(drag, { cancel: () => active?.() });
 }
 
-// oxlint-disable-next-line obsidianmd/no-global-this -- type position: React's event type shadows the DOM name
 export function refuseItemDrop(event: globalThis.DragEvent): void {
   if (!event.dataTransfer?.types.includes(ITEM_DRAG_TYPE)) return;
   event.preventDefault();

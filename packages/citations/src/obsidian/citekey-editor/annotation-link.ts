@@ -228,7 +228,6 @@ class AnnotationCitationWidget extends WidgetType {
     ]);
     const follow = (event: MouseEvent, pane: NavigationPane): void => {
       event.preventDefault();
-      // oxlint-disable-next-line no-restricted-globals -- File Link Capture patches this global, which every link Obsidian follows reaches.
       window.open(this.#url, typeof pane === "string" ? pane : undefined);
     };
     element.addEventListener("click", (event) => {

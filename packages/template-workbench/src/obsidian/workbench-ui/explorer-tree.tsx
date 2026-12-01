@@ -573,10 +573,7 @@ function ScalarValue({ node }: { node: ValueNode }) {
     case "opaque":
       return (
         <span data-part="opaque" className="zt:break-words zt:text-cyan">
-          {
-            // oxlint-disable-next-line no-base-to-string -- opaque carries its own toString (Temporal/Date).
-            String(node.value)
-          }
+          {String(node.value)}
         </span>
       );
     default:

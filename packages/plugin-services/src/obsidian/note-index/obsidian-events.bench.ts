@@ -61,7 +61,6 @@ it.live("measures metadata event dispatch", () =>
         ),
       );
     });
-    // oxlint-disable-next-line effecttsgo/global-console -- report the benchmark's measured medians.
     console.table(cases.map(({ type, medianMs }) => ({ type, medianMs })));
   }).pipe(Effect.scoped),
 );

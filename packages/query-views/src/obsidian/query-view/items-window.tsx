@@ -101,16 +101,13 @@ export function ItemsWindow({
   draw: (index: number) => DrawnEntry;
   drew?: () => void;
 }) {
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs after each draw on purpose
   useLayoutEffect(() => drew?.());
   const [head, setHead] = useState<HTMLElement | null>(null);
-  const [header, setHeader] = useState(0);
+  const [measuredHeader, setMeasuredHeader] = useState(0);
+  const header = head ? measuredHeader : 0;
   useLayoutEffect(() => {
-    if (!head) {
-      setHeader(0);
-      return;
-    }
-    const read = () => setHeader(head.offsetHeight);
+    if (!head) return;
+    const read = () => setMeasuredHeader(head.offsetHeight);
     read();
     const observing = observeResize(head, [head], read);
     return () => observing[Symbol.dispose]();
