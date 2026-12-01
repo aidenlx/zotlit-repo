@@ -32,7 +32,7 @@ Run commands from the repository root.
 
 Prove behavior below the UI in the package that owns it. Keep UI views humble: test presentation decisions and view-atom transitions in Node, and prove view wiring and host behavior in `@zotlit/e2e` ([UI testing](policies/ui-testing.md)). The record PR's CI runs its suite and its consumers. Run a test that touches the file system, a child process, Electron or a display on Linux with `pnpm test:linux` before the land. Give each spec one journey for its user workflow, extending an existing one when it covers that workflow.
 
-The nightly workflows run the full End-to-end Run and the Nightly Test Run on `main`: the tests of every package, the `tsc` type check, the Obsidian guideline review and the Publish shell check. When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
+The nightly workflows run the full End-to-end Run and the Nightly Test Run on `main`: the tests of every package on Linux and of the shipped code on macOS and Windows, the `tsc` type check, the Obsidian guideline review and the Publish shell check. When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
 
 ## Truth-first
 

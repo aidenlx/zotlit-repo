@@ -29,8 +29,10 @@ import {
   GATE_SHARD_FLAG,
   GATE_SHARD_TAG,
   isLastShard,
+  linuxOnlyWorkspaces,
   parseGateShard,
   shardTestArgs,
+  SHIPPED_APPS,
 } from "#gate-shards";
 import { checkGenerated } from "#generated-artifacts";
 import { getWorkspaceRoot } from "#package-roots";
@@ -45,13 +47,14 @@ const {
   local,
   pr,
   shard,
+  shipped,
   tests,
   all,
   base: baseRef,
 } = await yargs(hideBin(process.argv))
   .scriptName("pnpm verify")
   .usage(
-    "$0 [--local | --pr [--shard <index>/<total>] | --tests | --release] [--all | --base <ref>]",
+    "$0 [--local | --pr [--shard <index>/<total>] [--shipped] | --tests | --release] [--all | --base <ref>]",
   )
   .version(false)
   .option("local", {
@@ -73,6 +76,10 @@ const {
         );
       return parsed;
     },
+  })
+  .option("shipped", {
+    type: "boolean",
+    describe: `With --pr: only the tests of the shipped code, ${SHIPPED_APPS.join(", ")} and the workspace packages in their dependencies, as the Nightly Test Run does on macOS and Windows`,
   })
   .option("tests", {
     type: "boolean",
@@ -98,6 +105,7 @@ const {
   .conflicts("release", ["tests", "base", "all"])
   .conflicts("all", "base")
   .implies("shard", "pr")
+  .implies("shipped", "pr")
   .strict()
   .demandCommand(0, 0)
   .epilogue(
@@ -105,7 +113,7 @@ const {
 
 The full output is also written to ${VERIFY_LOG}. A passing task prints nothing; a failed task prints its whole log.
 
-A package's test task joins a shard before the last through the task tag ${GATE_SHARD_TAG}<index> in its turbo.json. The last shard runs every other test task, the root test tasks and Bundle. With --pr, a failed test task leaves the other tasks of its shard running (${CI_CONTINUE}), so one CI run reports every failed package; a local run stops at the first failure.
+A package's test task joins a shard before the last through the task tag ${GATE_SHARD_TAG}<index> in its turbo.json. The last shard runs every other test task, the root test tasks and Bundle. With --shipped, each shard leaves out the test tasks of the other workspaces and the root, and the last shard leaves out Bundle. With --pr, a failed test task leaves the other tasks of its shard running (${CI_CONTINUE}), so one CI run reports every failed package; a local run stops at the first failure.
 
 Exit codes:
   0    passed
@@ -259,10 +267,11 @@ async function ciSteps(): Promise<void> {
             "pnpm",
           ]
         : ["pnpm"];
-    await gated`${run} exec turbo run ${shardTestArgs(shard ?? { index: 1, total: 1 })} ${scope} ${pr ? [CI_CONTINUE] : []} --concurrency=${ci ? 1 : 2}`;
+    const excluded = shipped ? await linuxOnlyWorkspaces(root) : [];
+    await gated`${run} exec turbo run ${shardTestArgs(shard ?? { index: 1, total: 1 }, { excluded })} ${scope} ${pr ? [CI_CONTINUE] : []} --concurrency=${ci ? 1 : 2}`;
   });
 
-  if (last) {
+  if (last && !shipped) {
     await gateStep("Bundle", () => sh`pnpm check:bundle`);
   }
 }

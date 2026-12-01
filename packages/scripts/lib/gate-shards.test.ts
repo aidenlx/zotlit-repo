@@ -5,7 +5,11 @@ import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-import { parseGateShard, shardTestArgs } from "./gate-shards.ts";
+import {
+  linuxOnlyWorkspaces,
+  parseGateShard,
+  shardTestArgs,
+} from "./gate-shards.ts";
 import { RECORD_PR_WORKFLOW } from "./land.ts";
 import { getWorkspaceRoot } from "./package-roots.ts";
 
@@ -56,6 +60,56 @@ describe("the shards of the record PR", () => {
         ),
       ]);
 
+      expect(shards.flat().toSorted()).toEqual(all.toSorted());
+      expect(shards.filter((tests) => tests.length === 0)).toEqual([]);
+    },
+  );
+});
+
+describe("the shipped code", () => {
+  it(
+    "runs each of its test tasks in one of three shards, leaves no shard empty, and leaves the other workspaces to Linux",
+    { timeout: 30_000 },
+    async () => {
+      const linuxOnly = await linuxOnlyWorkspaces(root);
+      const indexes = [1, 2, 3];
+      const [all, ...shards] = await Promise.all([
+        scheduledTests([
+          "test",
+          "test:eval-runtime",
+          ...linuxOnly.map((name) => `--filter=!${name}`),
+        ]),
+        ...indexes.map((index) =>
+          scheduledTests(
+            shardTestArgs(
+              { index, total: indexes.length },
+              { excluded: linuxOnly },
+            ),
+          ),
+        ),
+      ]);
+
+      expect(linuxOnly).toEqual(
+        expect.arrayContaining([
+          "//",
+          "@zotlit/docs",
+          "@zotlit/e2e",
+          "@zotlit/resources",
+          "@zotlit/scripts",
+        ]),
+      );
+      expect(linuxOnly).not.toContain("@zotlit/obsidian");
+      expect(all).toEqual(
+        expect.arrayContaining([
+          "@zotlit/obsidian#test",
+          "@zotlit/reader#test",
+          "@zotlit/resource-pack#test",
+          "@zotlit/zotero#test",
+        ]),
+      );
+      expect(
+        all.filter((id) => linuxOnly.some((name) => id.startsWith(`${name}#`))),
+      ).toEqual([]);
       expect(shards.flat().toSorted()).toEqual(all.toSorted());
       expect(shards.filter((tests) => tests.length === 0)).toEqual([]);
     },

@@ -37,7 +37,7 @@ jobs:
   test:
     needs: [tokenizer, tokenizer-store]
     if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
-    name: Tests of every package on ${{ matrix.system }}, shard ${{ matrix.shard }}
+    name: Tests of ${{ matrix.scope }} on ${{ matrix.system }}, shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
       matrix:
@@ -46,10 +46,15 @@ jobs:
         include:
           - system: Linux
             runner: ubuntu-latest
+            scope: every package
           - system: macOS
             runner: macos-26
+            scope: the shipped code
+            verify: --shipped
           - system: Windows
             runner: windows-2025
+            scope: the shipped code
+            verify: --shipped
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     defaults:
@@ -113,9 +118,10 @@ jobs:
         env:
           TURBO_FORCE: "true"
           SHARD: ${{ matrix.shard }}/3
+          VERIFY_FLAGS: ${{ matrix.verify }}
         run: |
           mkdir -p "$RUNNER_TEMP/nightly-tests"
-          pnpm verify --pr --all --shard="$SHARD" 2>&1 | tee "$RUNNER_TEMP/nightly-tests/console.log"
+          pnpm verify --pr --all --shard="$SHARD" $VERIFY_FLAGS 2>&1 | tee "$RUNNER_TEMP/nightly-tests/console.log"
 
       - name: Report failures
         if: failure() && steps.verify.outcome == 'failure'
