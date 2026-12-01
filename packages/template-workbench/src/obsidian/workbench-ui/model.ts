@@ -448,9 +448,12 @@ export function makeWorkbenchModel<R extends TemplateRenderResult>({
           ctx.set(panels, hideFields(true)(ctx.get(panels)));
         else if (fields === "popover") ctx.set(fieldsPanel, "closed");
         else if (canPin && ctx.get(panels).fields.pinned) {
-          ctx.set(fieldsFocus, true);
           ctx.set(panels, hideFields(false)(ctx.get(panels)));
-        } else ctx.set(fieldsPanel, "open");
+          ctx.set(fieldsFocus, true);
+        } else {
+          ctx.set(fieldsFocus, true);
+          ctx.set(fieldsPanel, "open");
+        }
       },
     ),
     fieldsPin: Atom.writable(
@@ -462,12 +465,13 @@ export function makeWorkbenchModel<R extends TemplateRenderResult>({
         if (!ctx.get(placement).canPin) return;
         if (ctx.get(panels).fields.pinned) {
           ctx.set(panels, pinFields(false)(ctx.get(panels)));
+          ctx.set(fieldsFocus, true);
           ctx.set(fieldsPanel, "open");
           return;
         }
-        ctx.set(fieldsFocus, true);
         ctx.set(fieldsPanel, "to-editor");
         ctx.set(panels, pinFields(true)(ctx.get(panels)));
+        ctx.set(fieldsFocus, true);
       },
     ),
     fieldsFocus,
@@ -585,6 +589,33 @@ export function pressFieldsAction(
   registry.set(model.fieldsAction, undefined);
 }
 
+export type FieldsFocusHolder = "free" | "pin" | "other";
+export type FieldsFocusMove = "search" | "pin" | null;
+
+export type FieldsFocusAsk =
+  | { readonly moment: "open"; readonly search: boolean }
+  | { readonly moment: "search"; readonly holder: FieldsFocusHolder };
+
+export function fieldsFocusMove(
+  pending: boolean,
+  ask: FieldsFocusAsk,
+): FieldsFocusMove {
+  if (!pending) return null;
+  if (ask.moment === "open") return ask.search ? "search" : "pin";
+  return ask.holder === "other" ? null : "search";
+}
+
+export function moveFieldsFocus(
+  registry: AtomRegistry.AtomRegistry,
+  model: Pick<WorkbenchModel, "fieldsFocus">,
+  ask: FieldsFocusAsk,
+): FieldsFocusMove {
+  const pending = registry.get(model.fieldsFocus);
+  const move = fieldsFocusMove(pending, ask);
+  if (pending && move !== "pin") registry.set(model.fieldsFocus, false);
+  return move;
+}
+
 export function pressFieldsPin(
   registry: AtomRegistry.AtomRegistry,
   model: Pick<WorkbenchModel, "fieldsPin">,
@@ -615,6 +646,7 @@ export function holdWorkbenchModel<R extends TemplateRenderResult>(
     registry.subscribe(
       model.placement,
       ({ fields }) => {
+        if (fields === "closed") registry.set(model.fieldsFocus, false);
         if (fields !== "docked" || registry.get(model.fieldsPanel) !== "open")
           return;
         registry.set(model.fieldsFocus, true);

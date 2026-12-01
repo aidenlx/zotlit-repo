@@ -93,9 +93,17 @@ export async function pressSettingRowAction(
   return await obRun(
     vaultId,
     async ({ page }, { rowName, actionLabel }) => {
-      const buttons = Array.from(
-        page.settingRow(rowName)?.querySelectorAll("button") ?? [],
+      const buttonsOf = () =>
+        Array.from(page.settingRow(rowName)?.querySelectorAll("button") ?? []);
+      const action = await page.until(
+        `the action of the row ${rowName}, shown`,
+        () =>
+          buttonsOf().find(
+            (el) => el.textContent === actionLabel && el.checkVisibility(),
+          ) ?? null,
+        10_000,
       );
+      const buttons = buttonsOf();
       const native = window.open;
       const opened: string[] = [];
       window.open = (url) => {
@@ -103,10 +111,7 @@ export async function pressSettingRowAction(
         return null;
       };
       try {
-        page.press(
-          buttons.find((el) => el.textContent === actionLabel),
-          `the action of the row ${rowName}`,
-        );
+        page.press(action, `the action of the row ${rowName}`);
       } finally {
         window.open = native;
       }

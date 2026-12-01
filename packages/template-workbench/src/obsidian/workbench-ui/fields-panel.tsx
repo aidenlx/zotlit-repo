@@ -19,7 +19,8 @@ import { composing } from "@zotlit/ui";
 
 import { useWorkbenchEditor, useWorkbenchModel } from "./editor.tsx";
 import { useWorkbenchHost } from "./host.tsx";
-import { pressFieldsPin } from "./model.ts";
+import type { FieldsFocusHolder } from "./model.ts";
+import { moveFieldsFocus, pressFieldsPin } from "./model.ts";
 import type { FieldsPlacement } from "./panel-layout.ts";
 
 const fieldsPanelPanel = cn(
@@ -64,9 +65,19 @@ export interface FieldsPanelRows {
   readonly escape: RefObject<() => boolean>;
   readonly panel: RefObject<HTMLElement | null>;
   readonly actions: HTMLElement | null;
+  readonly takeSearchFocus: () => boolean;
 }
 
 const FieldsPanelRowsContext = createContext<FieldsPanelRows | null>(null);
+
+function focusHolder(panel: HTMLElement): FieldsFocusHolder {
+  const doc = panel.ownerDocument;
+  const active = doc.activeElement;
+  if (active === null || active === doc.body) return "free";
+  return panel.contains(active) && active.matches("[data-part=pin]")
+    ? "pin"
+    : "other";
+}
 
 export function useFieldsPanelRows(): FieldsPanelRows | null {
   return useContext(FieldsPanelRowsContext);
@@ -124,8 +135,18 @@ function FieldsPanelBody({
   const panel = useRef<HTMLDivElement>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const rows = useMemo<FieldsPanelRows>(
-    () => ({ escape, panel, actions }),
-    [escape, actions],
+    () => ({
+      escape,
+      panel,
+      actions,
+      takeSearchFocus: () =>
+        panel.current !== null &&
+        moveFieldsFocus(registry, model, {
+          moment: "search",
+          holder: focusHolder(panel.current),
+        }) === "search",
+    }),
+    [escape, actions, registry, model],
   );
   const closeLabel = m.workbench_fields_close();
   const closeTooltip = tooltipAttrs(closeLabel);
@@ -136,13 +157,18 @@ function FieldsPanelBody({
       : m.workbench_fields_pin();
   const pinTooltip = tooltipAttrs(pinLabel);
   useLayoutEffect(() => {
-    if (placement === "docked") {
-      if (!registry.get(model.fieldsFocus)) return;
-      registry.set(model.fieldsFocus, false);
-    }
-    (
+    const search =
       panel.current?.querySelector<HTMLElement>("[data-part=body] input") ??
-      panel.current?.querySelector<HTMLElement>("[data-part=pin]")
+      null;
+    const move = moveFieldsFocus(registry, model, {
+      moment: "open",
+      search: search !== null,
+    });
+    (move === "search"
+      ? search
+      : move === "pin"
+        ? panel.current?.querySelector<HTMLElement>("[data-part=pin]")
+        : null
     )?.focus({ preventScroll: true });
   }, [placement, registry, model]);
   return (

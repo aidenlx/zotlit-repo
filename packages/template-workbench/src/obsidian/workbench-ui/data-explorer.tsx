@@ -265,6 +265,10 @@ export function DataExplorer({
   };
   const openKey = rows.open?.node.key ?? null;
   const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (panelRows?.takeSearchFocus())
+      searchInput.current?.focus({ preventScroll: true });
+  }, [panelRows]);
   const shownBefore = useRef(false);
   useLayoutEffect(() => {
     const shown = openKey !== null;

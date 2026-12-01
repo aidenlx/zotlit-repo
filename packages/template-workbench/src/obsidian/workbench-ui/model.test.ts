@@ -12,6 +12,8 @@ import {
   chooseAnnotation,
   chooseCitation,
   chooseItem,
+  fieldsFocusMove,
+  moveFieldsFocus,
   choosePartialProfile,
   INITIAL_VIEW,
   setAdvanced,
@@ -314,6 +316,114 @@ describe("the side panels", () => {
     expect(registry.get(model.fieldsPanel)).toBe("closed");
     registry.set(viewSize, { width: 1200, height: 800 });
     expect(registry.get(model.placement).fields).toBe("closed");
+  });
+});
+
+describe("the focus of the Fields Panel", () => {
+  it.each([
+    {
+      pending: false,
+      moment: "open",
+      search: true,
+      holder: "free",
+      move: null,
+    },
+    {
+      pending: true,
+      moment: "open",
+      search: true,
+      holder: "other",
+      move: "search",
+    },
+    {
+      pending: true,
+      moment: "open",
+      search: false,
+      holder: "other",
+      move: "pin",
+    },
+    {
+      pending: true,
+      moment: "search",
+      search: true,
+      holder: "pin",
+      move: "search",
+    },
+    {
+      pending: true,
+      moment: "search",
+      search: true,
+      holder: "free",
+      move: "search",
+    },
+    {
+      pending: true,
+      moment: "search",
+      search: true,
+      holder: "other",
+      move: null,
+    },
+    {
+      pending: false,
+      moment: "search",
+      search: true,
+      holder: "pin",
+      move: null,
+    },
+  ] as const)(
+    "moves to $move when the panel's search is asked for at $moment, with the focus $holder",
+    ({ pending, moment, search, holder, move }) => {
+      expect(fieldsFocusMove(pending, { moment, search, holder })).toBe(move);
+    },
+  );
+
+  it("asks for the search when the Fields action opens the popover, and forgets it when the popover closes", () => {
+    const viewSize = Atom.make<ViewSize | null>({ width: 1200, height: 800 });
+    using opened = open({ viewSize });
+    const { registry, model } = opened;
+    registry.set(model.fieldsAction, undefined);
+    expect(registry.get(model.fieldsFocus)).toBe(true);
+    registry.set(model.fieldsAction, undefined);
+    expect(registry.get(model.fieldsFocus)).toBe(false);
+  });
+
+  it("waits on the pin while the Item loads, and gives the focus to the search when it comes", () => {
+    const viewSize = Atom.make<ViewSize | null>({ width: 1200, height: 800 });
+    using opened = open({ viewSize });
+    const { registry, model } = opened;
+    registry.set(model.fieldsAction, undefined);
+    expect(
+      moveFieldsFocus(registry, model, { moment: "open", search: false }),
+    ).toBe("pin");
+    expect(registry.get(model.fieldsFocus)).toBe(true);
+    expect(
+      moveFieldsFocus(registry, model, { moment: "search", holder: "pin" }),
+    ).toBe("search");
+    expect(registry.get(model.fieldsFocus)).toBe(false);
+  });
+
+  it("keeps the search request when the pin docks the open popover", () => {
+    const viewSize = Atom.make<ViewSize | null>({ width: 1200, height: 800 });
+    using opened = open({ viewSize });
+    const { registry, model } = opened;
+    registry.set(model.fieldsAction, undefined);
+    registry.set(model.fieldsPin, undefined);
+    expect(registry.get(model.placement).fields).toBe("docked");
+    expect(registry.get(model.fieldsFocus)).toBe(true);
+  });
+
+  it("leaves the focus where the researcher moved it while the Item loaded", () => {
+    const viewSize = Atom.make<ViewSize | null>({ width: 1200, height: 800 });
+    using opened = open({ viewSize });
+    const { registry, model } = opened;
+    registry.set(model.fieldsAction, undefined);
+    moveFieldsFocus(registry, model, { moment: "open", search: false });
+    expect(
+      moveFieldsFocus(registry, model, { moment: "search", holder: "other" }),
+    ).toBe(null);
+    expect(
+      moveFieldsFocus(registry, model, { moment: "search", holder: "pin" }),
+    ).toBe(null);
   });
 });
 

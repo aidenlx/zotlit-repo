@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { reachable } from "./e2e-run-fixture.ts";
+import { annotationItem, booksProfile, reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { obRun } from "./obsidian-cli.ts";
 import type { CodeMirrorElement } from "./page-notes-types.ts";
@@ -128,5 +128,55 @@ Annotation.`;
       engine: "eta",
       refused: true,
     });
+  });
+
+  it("gives the search of the Fields popover the focus when the fields come after the Item is chosen", async () => {
+    const shown = await obRun(
+      run.vaultId,
+      async ({ app, page }, { path, item, label }) => {
+        await using cleanup = new AsyncDisposableStack();
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (l) =>
+          l.detach(),
+        );
+        await leaf.setViewState({
+          type: "zotlit-template-workbench",
+          state: { file: path },
+          active: true,
+        });
+        await app.workspace.revealLeaf(leaf);
+        const view =
+          leaf.view as import("@zotlit/template-workbench/desktop/view/view.tsx").TemplateWorkbenchView;
+        const doc = view.contentEl.doc;
+        const action = await page.until("the Fields action", () =>
+          view.containerEl.querySelector<HTMLElement>(
+            `.view-action[aria-label="${label}"]`,
+          ),
+        );
+        page.press(action, "the Fields action");
+        const popover = await page.until("the Fields popover", () =>
+          page.fieldsPopover(view),
+        );
+        const search = () =>
+          popover.querySelector<HTMLInputElement>('input[type="search"]');
+        const pin = popover.querySelector<HTMLElement>("[data-part=pin]");
+        const before = {
+          search: search() !== null,
+          pin: doc.activeElement === pin,
+        };
+        view.setItem(item);
+        await page.until(
+          "focus in the popover's search field",
+          () => search() !== null && doc.activeElement === search(),
+          10000,
+        );
+        return before;
+      },
+      {
+        path: `templates/${booksProfile.document}`,
+        item: { id: annotationItem.key, title: annotationItem.title },
+        label: run.m.workbench_view_fields(),
+      },
+    );
+    expect(shown).toEqual({ search: false, pin: true });
   });
 });
