@@ -1,7 +1,8 @@
+import type { AnnotationOccurrence } from "#worker/citation-index/scan-note.ts";
 import { Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { deleteDB, openDB } from "idb";
 import "fake-indexeddb/auto";
+import { deleteDB, openDB } from "idb";
 import { expect, it } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -10,6 +11,7 @@ import {
   createCitationIndexHarness,
   makeFile,
 } from "#__fixtures__/citation-index/test-harness.ts";
+import { citationDigest } from "#worker/citation-index/citation-anchors.ts";
 import {
   openCitekeyStore,
   SCANNER_REVISION,
@@ -81,16 +83,29 @@ it("reads all Annotation Occurrence forms in document order", async () => {
   ).toEqual([]);
 });
 
-it("restores schema v2 Annotation Occurrences with link text without a read", async () => {
+it("restores schema v3 Annotation Occurrences with link text without a read", async () => {
   const appId = SecureRandom.uuidV4Unsafe();
   const name = `${appId}-zotlit-citation-index`;
   const body =
     "[label](zotero://open/library/items/ABCD2345?annotation=EFGH6789)";
-  const stored = await openDB(name, 2, {
+  const stored = await openDB(name, 3, {
     upgrade(db) {
       db.createObjectStore("scans", { keyPath: "path" });
     },
   });
+  const annotations: AnnotationOccurrence[] = [
+    {
+      indexedKey: "EFGH6789",
+      attachmentKey: "ABCD2345",
+      pageLabel: null,
+      form: "labelled",
+      text: "label",
+      position: {
+        start: { line: 0, col: 0, offset: 0 },
+        end: { line: 0, col: 65, offset: 65 },
+      },
+    },
+  ];
   await stored.put("scans", {
     path: "draft.md",
     ...makeFile("draft.md", body).stat,
@@ -99,19 +114,13 @@ it("restores schema v2 Annotation Occurrences with link text without a read", as
     wikilinks: [],
     malformedWikilinks: [],
     malformedAnnotationCitations: [],
-    annotations: [
-      {
-        indexedKey: "EFGH6789",
-        attachmentKey: "ABCD2345",
-        pageLabel: null,
-        form: "labelled",
-        text: "label",
-        position: {
-          start: { line: 0, col: 0, offset: 0 },
-          end: { line: 0, col: 65, offset: 65 },
-        },
-      },
-    ],
+    annotations,
+    citations: [],
+    citationDigest: citationDigest(body, {
+      citations: [],
+      wikilinks: [],
+      annotations,
+    }),
   });
   stored.close();
   try {

@@ -279,3 +279,9 @@ const LOCATOR_LABEL_SHORT: Readonly<Record<CitationLocatorLabel, string>> = {
   verse: "v.",
   volume: "vol.",
 };
+
+const JOINS_RUN = /^[ \t]*;[ \t]*$/u;
+
+export function joinsRun(separator: string): boolean {
+  return JOINS_RUN.test(separator);
+}

@@ -377,7 +377,6 @@ it.effect("decodes the stored records of each citation form", () =>
         "[label](zotero://open/library/items/ABCD2345?annotation=EFGH6789)",
         "[](zotero://open/library/items/ABCD2345)",
       ].join("\n"),
-      { indexOnly: true },
     );
     const record: CitekeyRecord = {
       path: "draft.md",

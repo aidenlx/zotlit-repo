@@ -412,10 +412,7 @@ const MARKDOWN_ESCAPE_OR_REFERENCE = regex(
   "gi",
 );
 
-export function scanNote(
-  text: string,
-  { indexOnly = false }: { indexOnly?: boolean } = {},
-): NoteScanRecord {
+export function scanNote(text: string): NoteScanRecord {
   const record: NoteScanRecord = {
     ranges: [],
     links: [],
@@ -442,7 +439,7 @@ export function scanNote(
       if (
         ["FencedCode", "CodeBlock", "InlineCode", "Frontmatter"].includes(name)
       ) {
-        if (!indexOnly && name === "FencedCode") {
+        if (name === "FencedCode") {
           const line = location(starts, from).line;
           const lineStart = starts[line]!;
           record.ranges.push({
@@ -468,7 +465,7 @@ export function scanNote(
     const close = commentText.indexOf("%%", from + 2);
     const to = close < 0 ? text.length : close + 2;
     comments.push({ from, to });
-    if (!indexOnly) record.ranges.push({ kind: "comment", from, to });
+    record.ranges.push({ kind: "comment", from, to });
     mask(body, from, to);
     from = commentText.indexOf("%%", to);
   }
@@ -521,13 +518,12 @@ export function scanNote(
         let target = raw.slice(embedded ? 3 : 2, -2).split("|")[0]!;
         if (target.endsWith("\\")) target = target.slice(0, -1);
         target = target.replaceAll("\u00a0", " ").trim();
-        if (!indexOnly)
-          record.links.push({
-            kind: "wikilink",
-            embedded,
-            target,
-            position: position(from, to),
-          });
+        record.links.push({
+          kind: "wikilink",
+          embedded,
+          target,
+          position: position(from, to),
+        });
         if (raw.startsWith("[[") && !raw.includes("|")) {
           const link = target;
           const hash = link.indexOf("#");
@@ -574,7 +570,6 @@ export function scanNote(
               escaped ?? decodeHTMLStrict(match),
           );
         if (
-          !indexOnly &&
           name !== "Autolink" &&
           destination &&
           (!destination.includes(":") ||
@@ -618,22 +613,20 @@ export function scanNote(
     },
   });
   const visible = maskedText(text, body);
-  if (!indexOnly)
-    for (let at = 0; at < visible.length; at++) {
-      if (visible[at] === "\\") at++;
-      else if (visible[at] === "$")
-        record.ranges.push({ kind: "text-dollar", from: at, to: at + 1 });
-    }
+  for (let at = 0; at < visible.length; at++) {
+    if (visible[at] === "\\") at++;
+    else if (visible[at] === "$")
+      record.ranges.push({ kind: "text-dollar", from: at, to: at + 1 });
+  }
   for (const citation of scanPandocCitations(visible)) {
-    if (!indexOnly)
-      record.citations.push({
-        ...citation,
-        keys: citation.items.map(({ citationKey, start, end }) => ({
-          citekey: citationKey,
-          start,
-          end,
-        })),
-      });
+    record.citations.push({
+      ...citation,
+      keys: citation.items.map(({ citationKey, start, end }) => ({
+        citekey: citationKey,
+        start,
+        end,
+      })),
+    });
     for (const item of citation.items)
       record.citekeys.push({
         kind: "citekey",

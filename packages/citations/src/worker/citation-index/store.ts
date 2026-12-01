@@ -22,21 +22,31 @@ export interface CitekeyRecord extends FileScan {
   path: string;
 }
 
+export interface StoredRecord
+  extends CitekeyRecord, Pick<NoteScanRecord, "citations"> {
+  citationDigest: string;
+}
+
+export interface CitationDocumentRecord
+  extends CitekeyRecord, Pick<NoteScanRecord, "citations"> {
+  anchors: string;
+}
+
 export interface CitekeyStore extends Disposable {
-  load(): Promise<CitekeyRecord[]>;
-  get(path: string): Promise<CitekeyRecord | undefined>;
-  getMany(paths: readonly string[]): Promise<CitekeyRecord[]>;
-  put(record: CitekeyRecord): Promise<void>;
+  load(): Promise<StoredRecord[]>;
+  get(path: string): Promise<StoredRecord | undefined>;
+  getMany(paths: readonly string[]): Promise<StoredRecord[]>;
+  put(record: StoredRecord): Promise<void>;
   drop(path: string): Promise<void>;
   clear(): Promise<void>;
 }
 
 const SCANS = "scans";
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 interface CitationIndexSchema extends DBSchema {
-  scans: { key: string; value: CitekeyRecord };
+  scans: { key: string; value: StoredRecord };
 }
 
 export async function openCitekeyStore(appId: string): Promise<CitekeyStore> {

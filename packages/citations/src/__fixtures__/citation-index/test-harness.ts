@@ -59,7 +59,8 @@ import type { SettingsFixture } from "#__fixtures__/settings.ts";
 import { citationIndexFixture, citationLookupFixture } from "#__fixtures__/citation-index.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationIndex } from "#obsidian/citation-index/service.ts";
-import type { CitekeyRecord, CitekeyStore } from "#obsidian/citation-index/service.ts";
+import type { CitekeyStore } from "#obsidian/citation-index/service.ts";
+import type { StoredRecord } from "#worker/citation-index/store.ts";
 
 export const KEY_A = "ABCD2345";
 export const KEY_B = "ZZZ99999g7";
@@ -642,19 +643,19 @@ function defaultCitekeys(): LibraryCitekey[] {
 }
 
 export class MemoryStore implements CitekeyStore {
-  readonly records = new Map<string, CitekeyRecord>();
+  readonly records = new Map<string, StoredRecord>();
   readonly writes: string[] = [];
   readonly writeSignal = changeSignal();
 
-  load(): Promise<CitekeyRecord[]> {
+  load(): Promise<StoredRecord[]> {
     return Promise.resolve([...this.records.values()]);
   }
 
-  get(path: string): Promise<CitekeyRecord | undefined> {
+  get(path: string): Promise<StoredRecord | undefined> {
     return Promise.resolve(structuredClone(this.records.get(path)));
   }
 
-  getMany(paths: readonly string[]): Promise<CitekeyRecord[]> {
+  getMany(paths: readonly string[]): Promise<StoredRecord[]> {
     return Promise.resolve(
       paths.flatMap((path) => {
         const record = this.records.get(path);
@@ -663,7 +664,7 @@ export class MemoryStore implements CitekeyStore {
     );
   }
 
-  put(record: CitekeyRecord): Promise<void> {
+  put(record: StoredRecord): Promise<void> {
     this.writes.push(record.path);
     this.writeSignal.notify();
     this.records.set(record.path, structuredClone(record));

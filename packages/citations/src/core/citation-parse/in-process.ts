@@ -78,7 +78,6 @@ export const makeLocalParseClient = Effect.fnUntraced(function* (
         path: request.path,
         generation: request.generation,
         text: request.text,
-        indexOnly: true,
       })
       .pipe(
         Effect.mapBoth({
@@ -103,6 +102,8 @@ export const makeLocalParseClient = Effect.fnUntraced(function* (
       store.restore.pipe(Effect.mapError((error) => failed(error))),
     records: (_appId, paths) =>
       store.records(paths).pipe(Effect.mapError((error) => failed(error))),
+    document: (_appId, path) =>
+      store.document(path).pipe(Effect.mapError((error) => failed(error))),
     move: (_appId, oldPath, path) =>
       store.move(oldPath, path).pipe(Effect.mapError((error) => failed(error))),
     drop: (_appId, path) =>

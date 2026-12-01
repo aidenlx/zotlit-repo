@@ -36,6 +36,16 @@ export const IndexAnswerSchema = Schema.Struct({
   size: Schema.Finite,
   scannerRevision: Schema.Int,
   changed: Schema.Boolean,
+  citationsChanged: Schema.Boolean,
+  shifts: Schema.optionalKey(
+    Schema.Struct({
+      from: Schema.String,
+      to: Schema.String,
+      runs: Schema.Array(
+        Schema.Struct({ from: Schema.Finite, delta: Schema.Finite }),
+      ),
+    }),
+  ),
   empty: Schema.Boolean,
   citekeys: KeyChange,
   wikilinks: KeyChange,
@@ -76,6 +86,15 @@ const RestoredPathSchema = Schema.Struct({
 export const RecordsReply = Schema.fromJsonString(
   Schema.mutable(Schema.Array(CitekeyRecordSchema)),
 );
+export const DocumentReply = Schema.fromJsonString(
+  Schema.NullOr(
+    Schema.Struct({
+      ...CitekeyRecordSchema.fields,
+      citations: arrayOf<NoteScanRecord["citations"][number]>(),
+      anchors: Schema.String,
+    }),
+  ),
+);
 export const RestoreReply = Schema.fromJsonString(
   Schema.mutable(Schema.Array(RestoredPathSchema)),
 );
@@ -89,7 +108,6 @@ export const CitationParseRpc = RpcGroup.make(
       path: Schema.String,
       generation: Schema.Int,
       text: Schema.String,
-      indexOnly: Schema.optionalKey(Schema.Literal(true)),
     },
     success: Schema.String,
     error: ParseError,
@@ -114,6 +132,11 @@ export const CitationParseRpc = RpcGroup.make(
   }),
   Rpc.make("Records", {
     payload: { ...store, paths: Keys },
+    success: Schema.String,
+    error: storeError,
+  }),
+  Rpc.make("Document", {
+    payload: { ...store, path: Schema.String },
     success: Schema.String,
     error: storeError,
   }),

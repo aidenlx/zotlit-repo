@@ -750,6 +750,7 @@ async function recoveringClient(connect: () => PromiseParseConnection) {
           index: unsupported,
           restore: unsupported,
           records: unsupported,
+          document: unsupported,
           move: unsupported,
           drop: unsupported,
           clear: unsupported,

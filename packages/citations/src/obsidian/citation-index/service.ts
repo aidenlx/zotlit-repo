@@ -50,6 +50,7 @@ import { CitationParse } from "#obsidian/citation-parse/service.ts";
 export type { CitationLookupObservation } from "./lookup-service.ts";
 
 import type { ParseError } from "#core/citation-parse/client.ts";
+import type { CitationShifts } from "#worker/citation-index/citation-anchors.ts";
 import type {
   IndexedKeys,
   KeyKind,
@@ -57,13 +58,13 @@ import type {
 import type { IndexAnswer } from "#worker/citation-index/index-store.ts";
 import type { AnnotationOccurrence } from "#worker/citation-index/scan-note.ts";
 import type { FileScan } from "#worker/citation-index/store.ts";
+import type { CitationDocumentRecord } from "#worker/citation-index/store.ts";
 
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
 import { describeJoinedCandidates } from "./ambiguity.ts";
 import type { CitationOutcome } from "./outcome.ts";
 import { citationOutcome } from "./outcome.ts";
-import type { ParsedNote } from "./parsed-note.ts";
 import { annotationCitations, readParsedNote } from "./parsed-note.ts";
 import type { Citation, ResolvedNote } from "./query.ts";
 import { groupCitations } from "./query.ts";
@@ -78,6 +79,7 @@ import {
   observeScanTimings,
   scanMeasurementClock,
 } from "#core/citation-parse/scan-timings.ts";
+import { recordAnchorDigest } from "#worker/citation-index/citation-anchors.ts";
 import { KEY_KINDS, KeyDigest } from "#worker/citation-index/index-keys.ts";
 import { SCANNER_REVISION } from "#worker/citation-index/store.ts";
 
@@ -229,7 +231,11 @@ export interface CitationIndexState {
   readonly syntaxes: CitationSyntaxes;
 }
 export type CitationIndexEvent =
-  | { readonly type: "changed"; readonly path: string }
+  | {
+      readonly type: "changed";
+      readonly path: string;
+      readonly shifts?: CitationShifts;
+    }
   | { readonly type: "membership-changed" | "cited-by-invalidated" };
 
 export class CitationIndex extends Context.Service<
@@ -363,12 +369,15 @@ function makeCitationIndex() {
     const emit = Effect.fnUntraced(function* (
       type: CitationIndexEvent["type"] | "backfilled",
       path?: string,
+      shifts?: CitationShifts,
     ) {
       if (type !== "changed") yield* publishState();
       if (type === "backfilled") return;
       PubSub.publishUnsafe(
         bus,
-        type === "changed" ? { type, path: path! } : { type },
+        type === "changed"
+          ? { type, path: path!, ...(shifts ? { shifts } : {}) }
+          : { type },
       );
     });
     const recordsOf = Effect.fnUntraced(function* (
@@ -405,13 +414,11 @@ function makeCitationIndex() {
       file: TFile,
       {
         include,
-        parsed,
       }: {
         include?: CitationLookupRequest;
-        parsed?: ParsedNote;
       } = {},
     ) {
-      const scan = parsed?.record ?? (yield* storedScan(file));
+      const scan = yield* storedScan(file);
       return yield* composeDocument(file, scan, {
         include,
         syntaxes: syntaxes(),
@@ -566,24 +573,49 @@ function makeCitationIndex() {
         Effect.provideService(CitationParse, parser),
       );
 
-    const getParsedDocument = Effect.fn("CitationIndex.getParsedDocument")(
+    const getCitationDocument = Effect.fn("CitationIndex.getCitationDocument")(
       function* (file: TFile) {
+        const unchangedSince = (mtime: number, size: number) =>
+          file.stat.mtime === mtime && file.stat.size === size;
         for (;;) {
-          const generation = generations.get(file.path);
           const { mtime, size } = file.stat;
-          const facts = yield* parsedNote(file);
-          const set = yield* getDocumentCitationSet(file, {
-            parsed: facts,
-          });
-          if (
-            generation === generations.get(file.path) &&
-            mtime === file.stat.mtime &&
-            size === file.stat.size
-          )
-            return { facts, set };
+          const entry = yield* coverFile(file);
+          if (!unchangedSince(mtime, size)) continue;
+          if (entry?.mtime === mtime && entry.size === size) {
+            yield* Fiber.awaitAll([...storeOps]);
+            const record = yield* parser.document(appId, file.path);
+            const source = yield* vault.cachedRead(file);
+            if (!unchangedSince(mtime, size)) continue;
+            if (record?.mtime === mtime && record.size === size)
+              return yield* citationDocument(file, source, record);
+          }
+          const { source, record } = yield* parsedNote(file);
+          if (unchangedSince(mtime, size))
+            return yield* citationDocument(file, source, {
+              ...record,
+              anchors: recordAnchorDigest(record),
+            });
         }
       },
     );
+
+    const citationDocument = Effect.fnUntraced(function* (
+      file: TFile,
+      source: string,
+      record: CitationRecord &
+        Pick<CitationDocumentRecord, "citations" | "anchors">,
+    ) {
+      const set = yield* composeDocument(file, record, {
+        syntaxes: syntaxes(),
+        coverage: getCoverage(),
+      });
+      return {
+        source,
+        citations: record.citations,
+        anchors: record.anchors,
+        set,
+      };
+    });
 
     const citedItems = Effect.fn("CitationIndex.citedItems")(function* (
       file: TFile,
@@ -1184,7 +1216,8 @@ function makeCitationIndex() {
                 error: answer.error,
               });
             yield* setFailed(pending.path, false);
-            if (answer.changed) yield* emit("changed", pending.path);
+            if (answer.changed)
+              yield* emit("changed", pending.path, answer.shifts);
             measurement?.finish();
             return entry;
           }).pipe(
@@ -1795,7 +1828,7 @@ function makeCitationIndex() {
       getDocumentCitationSet,
       citedItems,
       getParsedNote: Effect.fn("CitationIndex.getParsedNote")(parsedNote),
-      getParsedDocument,
+      getCitationDocument,
       whenIndexed,
       whenRestored: Deferred.await(restored).pipe(
         Effect.withSpan("CitationIndex.whenRestored"),

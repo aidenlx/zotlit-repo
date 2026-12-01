@@ -13,7 +13,7 @@ import { openCitekeyStore } from "#worker/citation-index/store.ts";
 
 const scanIndex = (request: IndexRequest) =>
   Effect.try({
-    try: () => scanNote(request.text, { indexOnly: true }),
+    try: () => scanNote(request.text),
     catch: (error) => ParseError.make({ message: String(error) }),
   });
 
@@ -35,13 +35,13 @@ export const layerParseHandlers = (
         return made;
       });
       return CitationParseRpc.of({
-        Parse: ({ path, generation, text, indexOnly }) =>
+        Parse: ({ path, generation, text }) =>
           Effect.try({
             try: () =>
               JSON.stringify({
                 path,
                 generation,
-                record: scanNote(text, { indexOnly: indexOnly === true }),
+                record: scanNote(text),
               }),
             catch: (error) => ParseError.make({ message: String(error) }),
           }),
@@ -55,6 +55,12 @@ export const layerParseHandlers = (
           Effect.flatMap(storeOf(appId), (store) =>
             Effect.map(store.records(paths), (records) =>
               JSON.stringify(records),
+            ),
+          ),
+        Document: ({ appId, path }) =>
+          Effect.flatMap(storeOf(appId), (store) =>
+            Effect.map(store.document(path), (document) =>
+              JSON.stringify(document),
             ),
           ),
         Move: ({ appId, oldPath, path }) =>

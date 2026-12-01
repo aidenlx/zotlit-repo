@@ -98,7 +98,7 @@ export function firstText(
 
 export interface CitationTextFixtureDeps {
   host: HostSources;
-  citationIndex: Pick<CitationIndex["Service"], "getParsedDocument" | "events">;
+  citationIndex: Pick<CitationIndex["Service"], "getCitationDocument" | "events">;
   citationLookup: Pick<CitationLookup["Service"], "current" | "changes">;
   noteIndex: Pick<NoteIndex["Service"], "whenIndexed" | "changes">;
   profile: ProfileStyleReader;

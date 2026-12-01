@@ -1,10 +1,24 @@
 import type { ParseError } from "#worker/citation-parse/rpc.ts";
 import { Effect, Semaphore } from "effect";
 
+import type { CitationShifts } from "./citation-anchors.ts";
+import {
+  anchorDigest,
+  citationAnchors,
+  recordAnchorDigest,
+  citationDigest,
+  NO_CITATIONS,
+  shiftRuns,
+} from "./citation-anchors.ts";
 import type { IndexedKeys, KeyChange } from "./index-keys.ts";
 import { indexedKeys, KEY_KINDS, keyChange, keyDigest } from "./index-keys.ts";
 import type { NoteScanRecord } from "./scan-note.ts";
-import type { CitekeyRecord, CitekeyStore } from "./store.ts";
+import type {
+  CitationDocumentRecord,
+  CitekeyRecord,
+  CitekeyStore,
+  StoredRecord,
+} from "./store.ts";
 import { SCANNER_REVISION } from "./store.ts";
 
 import { CitationStoreFailed } from "#worker/citation-parse/rpc.ts";
@@ -25,6 +39,8 @@ export interface IndexAnswer {
   readonly size: number;
   readonly scannerRevision: number;
   readonly changed: boolean;
+  readonly citationsChanged: boolean;
+  readonly shifts?: CitationShifts;
   readonly empty: boolean;
   readonly citekeys: KeyChange;
   readonly wikilinks: KeyChange;
@@ -51,6 +67,7 @@ export type ScannedFields = Pick<
   | "malformedWikilinks"
   | "annotations"
   | "malformedAnnotationCitations"
+  | "citations"
 >;
 
 export function scanContentEqual(
@@ -132,7 +149,7 @@ export const makeIndexStore = Effect.fnUntraced(function* (
 
   const commit = (request: IndexRequest, scanned: ScannedFields) =>
     Effect.gen(function* () {
-      const next: CitekeyRecord = {
+      const next: StoredRecord = {
         path: request.path,
         mtime: request.mtime,
         size: request.size,
@@ -142,12 +159,26 @@ export const makeIndexStore = Effect.fnUntraced(function* (
         malformedWikilinks: scanned.malformedWikilinks,
         annotations: scanned.annotations,
         malformedAnnotationCitations: scanned.malformedAnnotationCitations,
+        citations: scanned.citations,
+        citationDigest: citationDigest(request.text, scanned),
       };
       const read = yield* Effect.result(
         call((store) => store.get(request.path)),
       );
       const previous = read._tag === "Success" ? read.success : undefined;
-      const same = scanContentEqual(previous, next);
+      const citationsChanged =
+        (previous?.citationDigest ?? NO_CITATIONS) !== next.citationDigest;
+      const same = scanContentEqual(previous, next) && !citationsChanged;
+      const before = previous && citationAnchors(previous);
+      const after = citationAnchors(next);
+      const shifts: CitationShifts | undefined =
+        same || citationsChanged || !before
+          ? undefined
+          : {
+              from: anchorDigest(before),
+              to: anchorDigest(after),
+              runs: shiftRuns(before, after),
+            };
       const unchanged =
         same &&
         previous?.mtime === next.mtime &&
@@ -156,8 +187,8 @@ export const makeIndexStore = Effect.fnUntraced(function* (
       const written = unchanged
         ? undefined
         : yield* Effect.result(call((store) => store.put(next)));
-      const before = indexedKeys(previous);
-      const after = indexedKeys(next);
+      const keysBefore = indexedKeys(previous);
+      const keysAfter = indexedKeys(next);
       const failure =
         read._tag === "Failure"
           ? read.failure
@@ -165,7 +196,10 @@ export const makeIndexStore = Effect.fnUntraced(function* (
             ? written.failure
             : undefined;
       const changes = Object.fromEntries(
-        KEY_KINDS.map((kind) => [kind, keyChange(before[kind], after[kind])]),
+        KEY_KINDS.map((kind) => [
+          kind,
+          keyChange(keysBefore[kind], keysAfter[kind]),
+        ]),
       ) as Record<keyof IndexedKeys, KeyChange>;
       return {
         path: request.path,
@@ -174,10 +208,12 @@ export const makeIndexStore = Effect.fnUntraced(function* (
         size: request.size,
         scannerRevision: SCANNER_REVISION,
         changed: !same,
+        citationsChanged,
+        ...(shifts ? { shifts } : {}),
         empty: scanContentEqual(undefined, next),
         ...changes,
-        digest: keyDigest(after),
-        ...(request.fullKeys ? { keys: after } : {}),
+        digest: keyDigest(keysAfter),
+        ...(request.fullKeys ? { keys: keysAfter } : {}),
         persisted: failure === undefined,
         ...(failure ? { error: failure.message } : {}),
       } satisfies IndexAnswer;
@@ -200,7 +236,30 @@ export const makeIndexStore = Effect.fnUntraced(function* (
       ),
     ),
     records: (paths: readonly string[]) =>
-      shared(call((store) => store.getMany(paths))),
+      shared(
+        Effect.map(
+          call((store) => store.getMany(paths)),
+          (records): CitekeyRecord[] =>
+            records.map(
+              ({ citations: _citations, citationDigest: _digest, ...record }) =>
+                record,
+            ),
+        ),
+      ),
+    document: (path: string) =>
+      shared(
+        Effect.map(
+          call((store) => store.get(path)),
+          (record): CitationDocumentRecord | null => {
+            if (!record) return null;
+            const { citationDigest: _digest, ...document } = record;
+            return {
+              ...document,
+              anchors: recordAnchorDigest(record),
+            };
+          },
+        ),
+      ),
     move: (oldPath: string, path: string) =>
       pathLock(oldPath)(
         pathLock(path)(

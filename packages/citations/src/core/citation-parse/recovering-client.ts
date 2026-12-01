@@ -128,6 +128,8 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
     restore: (appId) => run((connection) => connection.restore(appId)),
     records: (appId, paths) =>
       run((connection) => connection.records(appId, paths)),
+    document: (appId, path) =>
+      run((connection) => connection.document(appId, path)),
     move: (appId, oldPath, path) =>
       run((connection) => connection.move(appId, oldPath, path)),
     drop: (appId, path) => run((connection) => connection.drop(appId, path)),

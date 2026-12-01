@@ -22,7 +22,11 @@ import {
 } from "./scan-timings.ts";
 import { makeParseWorkerClient } from "./worker-client.ts";
 
-import { RecordsReply, RestoreReply } from "#worker/citation-parse/rpc.ts";
+import {
+  DocumentReply,
+  RecordsReply,
+  RestoreReply,
+} from "#worker/citation-parse/rpc.ts";
 
 class EarlyMessageWorker extends EventTarget {
   declare onerror: Worker["onerror"];
@@ -196,6 +200,7 @@ export const connectParseWorker = Effect.fnUntraced(function* (
     ParseFailed.make({ message: String(error) });
   const decodeRestore = Schema.decodeEffect(RestoreReply);
   const decodeRecords = Schema.decodeEffect(RecordsReply);
+  const decodeDocument = Schema.decodeEffect(DocumentReply);
   return {
     died: Deferred.await(death),
     parse: (request, isCurrent) =>
@@ -239,6 +244,17 @@ export const connectParseWorker = Effect.fnUntraced(function* (
           Effect.mapError((error) => failed(error)),
           Effect.flatMap((json) =>
             decodeRecords(json).pipe(Effect.mapError((error) => failed(error))),
+          ),
+        ),
+      ),
+    document: (appId, path) =>
+      guard(
+        client.Document({ appId, path }).pipe(
+          Effect.mapError((error) => failed(error)),
+          Effect.flatMap((json) =>
+            decodeDocument(json).pipe(
+              Effect.mapError((error) => failed(error)),
+            ),
           ),
         ),
       ),

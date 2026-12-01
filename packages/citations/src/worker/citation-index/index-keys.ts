@@ -88,10 +88,18 @@ export function keyDigest(keys: IndexedKeys): string {
   return digest.value;
 }
 
+export function textDigest(text: string): string {
+  const [low, high] = textHash(text);
+  return high.toString(16).padStart(8, "0") + low.toString(16).padStart(8, "0");
+}
+
 function keyHash(kind: KeyKind, key: string): readonly [number, number] {
+  return textHash(`${kind}\x00${key}`);
+}
+
+function textHash(text: string): readonly [number, number] {
   let low = 0x811c9dc5;
   let high = 0x01000193;
-  const text = `${kind}\x00${key}`;
   for (let index = 0; index < text.length; index++) {
     const code = text.charCodeAt(index);
     low = Math.imul(low ^ code, 0x01000193);

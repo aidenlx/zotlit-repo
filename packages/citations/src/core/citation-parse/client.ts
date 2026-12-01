@@ -4,7 +4,10 @@ import type {
   RestoredPath,
 } from "#worker/citation-index/index-store.ts";
 import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
-import type { CitekeyRecord } from "#worker/citation-index/store.ts";
+import type {
+  CitationDocumentRecord,
+  CitekeyRecord,
+} from "#worker/citation-index/store.ts";
 import type { Effect, Stream } from "effect";
 import { Schema } from "effect";
 
@@ -36,7 +39,6 @@ export interface ParseRequest {
   path: string;
   generation: number;
   text: string;
-  indexOnly?: true;
 }
 
 export interface ParseReply {
@@ -63,6 +65,10 @@ export interface IndexClient {
     appId: string,
     paths: readonly string[],
   ): Effect.Effect<CitekeyRecord[], ParseError>;
+  document(
+    appId: string,
+    path: string,
+  ): Effect.Effect<CitationDocumentRecord | null, ParseError>;
   move(
     appId: string,
     oldPath: string,

@@ -13,6 +13,7 @@ import type {
   RenderedCitation,
 } from "#obsidian/pandoc/engine.ts";
 import type { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
+import type { IndexAnswer } from "#worker/citation-index/index-store.ts";
 import { it } from "@effect/vitest";
 import { Cause, Context, Exit } from "effect";
 import { Effect, Stream } from "effect";
@@ -77,9 +78,7 @@ import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
 import { bibliographyRenderFixture } from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 // @vitest-environment happy-dom
-import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
 
@@ -96,7 +95,6 @@ interface Harness {
   rendersInvalidated: () => void;
   resolutionChanged: () => void;
   citekeyResolutionChanged: () => void;
-  metadataChanged: (path: string) => void;
   deleteNote: () => void;
   queryClient: QueryClients["Service"] & AsyncDisposable;
   readonly itemReads: number;
@@ -257,21 +255,12 @@ async function makeHarness({
       },
       host,
       citationIndex: {
-        getParsedDocument: () =>
+        getCitationDocument: () =>
           Effect.tryPromise({
             try: async () => ({
-              facts: new ParsedNote(
-                body,
-                (
-                  await Effect.runPromise(
-                    inProcessParseClient.parse({
-                      path: NOTE.path,
-                      generation: 0,
-                      text: body,
-                    }),
-                  )
-                ).record,
-              ),
+              source: body,
+              citations: scanNote(body).citations,
+              anchors: "",
               set: {
                 ...set,
                 ...(await reads.runtime.runPromise(
@@ -379,7 +368,6 @@ async function makeHarness({
     rendersInvalidated: () => fire("render:invalidated"),
     resolutionChanged: () => fire("notes:changed"),
     citekeyResolutionChanged: () => fire("lookup:changed"),
-    metadataChanged: (path) => fire("metadata:changed", { path }),
     deleteNote: () => {
       present = false;
       fire("metadata:deleted", NOTE);
@@ -578,7 +566,7 @@ describe("CitationText", () => {
               ? await h.service.bridge.runPromise(h.service.read(NOTE.path))
               : null;
           h.failNextItemRead();
-          if (kind === "replacement") h.metadataChanged(NOTE.path);
+          if (kind === "replacement") h.indexChanged(NOTE.path);
 
           expect(
             await h.service.bridge.runPromise(h.service.read(NOTE.path)),
@@ -692,7 +680,7 @@ describe("CitationText", () => {
             queryClient.bridge.runSync(
               queryClient.invalidate(["bibliography-render"]),
             );
-            h.metadataChanged(NOTE.path);
+            h.indexChanged(NOTE.path);
           }
 
           expect(
@@ -1226,7 +1214,7 @@ describe("CitationText staleness", () => {
           [FIELD_ZOTERO_NOTE_KEY]: "NOTE1234",
           [FIELD_LITERATURE_NOTE_PROFILE]: "Missing one",
         };
-        const { service, metadataChanged, dispose } = await makeHarness({
+        const { service, indexChanged, dispose } = await makeHarness({
           body: "Blah [@alpha].",
           frontmatter,
         });
@@ -1244,7 +1232,7 @@ describe("CitationText staleness", () => {
         );
 
         frontmatter[FIELD_LITERATURE_NOTE_PROFILE] = "Missing two";
-        metadataChanged(NOTE.path);
+        indexChanged(NOTE.path);
         expect(
           service.bridge.runSync(service.peek(NOTE.path))?.value
             .presentationFailure?.diagnostic.stamp,
@@ -1374,17 +1362,16 @@ describe("CitationText staleness", () => {
         let finishFresh:
           | ((value: readonly RenderedCitation[]) => void)
           | undefined;
-        const { progress, service, metadataChanged, dispose } =
-          await makeHarness({
-            body: "Blah [@alpha].",
-            formatCitations: () => {
-              generation += 1;
-              if (generation === 1) return Promise.resolve([rendered("stale")]);
-              return new Promise((resolve) => {
-                finishFresh = resolve;
-              });
-            },
-          });
+        const { progress, service, indexChanged, dispose } = await makeHarness({
+          body: "Blah [@alpha].",
+          formatCitations: () => {
+            generation += 1;
+            if (generation === 1) return Promise.resolve([rendered("stale")]);
+            return new Promise((resolve) => {
+              finishFresh = resolve;
+            });
+          },
+        });
         await readText(service);
         const changed: string[] = [];
         subscribe(
@@ -1396,7 +1383,7 @@ describe("CitationText staleness", () => {
           record(changed),
         );
 
-        metadataChanged(NOTE.path);
+        indexChanged(NOTE.path);
 
         expect(changed).toEqual([NOTE.path]);
         expect(
@@ -1436,19 +1423,14 @@ describe("CitationText staleness", () => {
         let finishFirst:
           | ((value: readonly RenderedCitation[]) => void)
           | undefined;
-        const {
-          progress,
-          service,
-          citationRequests,
-          metadataChanged,
-          dispose,
-        } = await makeHarness({
-          body: "Blah [@alpha].",
-          formatCitations: () =>
-            new Promise((resolve) => {
-              finishFirst = resolve;
-            }),
-        });
+        const { progress, service, citationRequests, indexChanged, dispose } =
+          await makeHarness({
+            body: "Blah [@alpha].",
+            formatCitations: () =>
+              new Promise((resolve) => {
+                finishFirst = resolve;
+              }),
+          });
         service.bridge.runSync(service.peek(NOTE.path));
         await progress.until(() => finishFirst !== undefined);
         const changed: string[] = [];
@@ -1461,7 +1443,7 @@ describe("CitationText staleness", () => {
           (path) => changed.push(path),
         );
 
-        metadataChanged(NOTE.path);
+        indexChanged(NOTE.path);
 
         expect(service.bridge.runSync(service.peek(NOTE.path))).toBeNull();
         expect(changed).toEqual([NOTE.path]);
@@ -1472,7 +1454,7 @@ describe("CitationText staleness", () => {
 
   it.effect("keeps a document held when another file changed", () =>
     Effect.promise(async () => {
-      const { service, metadataChanged, dispose } = await makeHarness({
+      const { service, indexChanged, dispose } = await makeHarness({
         body: "Blah [@alpha].",
       });
       await readText(service);
@@ -1494,7 +1476,7 @@ describe("CitationText staleness", () => {
         () => events.push("invalidated"),
       );
 
-      metadataChanged("somewhere/else.md");
+      indexChanged("somewhere/else.md");
 
       expect(service.bridge.runSync(service.peek(NOTE.path))).not.toBeNull();
       expect(events).toEqual([]);
@@ -2155,3 +2137,264 @@ it.effect(
       expect(items).toEqual([{ startup: "ready", stopped: true }]);
     }),
 );
+
+describe("CitationText over the stored citation record", () => {
+  interface Requests {
+    parse: number;
+    index: number;
+    document: number;
+    records: number;
+  }
+
+  const noteStyle = (sources: readonly string[]) => {
+    const seen = new Set<string>();
+    return sources.map((source) => {
+      const keys = scanNote(source).citekeys.map(({ raw }) => raw);
+      const repeated = keys.every((key) => seen.has(key));
+      for (const key of keys) seen.add(key);
+      return rendered(repeated ? "Ibid." : `Full ${source}`);
+    });
+  };
+
+  const numericStyle = (sources: readonly string[]) => {
+    const numbers = new Map<string, number>();
+    return sources.map((source) =>
+      rendered(
+        scanNote(source)
+          .citekeys.map(({ raw }) => {
+            if (!numbers.has(raw)) numbers.set(raw, numbers.size + 1);
+            return `[${numbers.get(raw)}]`;
+          })
+          .join(""),
+      ),
+    );
+  };
+
+  async function openNote(
+    body: string,
+    {
+      style = noteStyle,
+      answer = (indexed) => indexed,
+    }: {
+      style?: (sources: readonly string[]) => RenderedCitation[];
+      answer?: (indexed: IndexAnswer) => IndexAnswer;
+    } = {},
+  ) {
+    const requests: Requests = { parse: 0, index: 0, document: 0, records: 0 };
+    const renders: (readonly string[])[] = [];
+    const h = await createCitationIndexHarness(
+      { "draft.md": body },
+      {
+        zoteroRows: annotationRows,
+        wrapClient: (client) => ({
+          ...client,
+          parse: (request, isCurrent) => {
+            requests.parse += 1;
+            return client.parse(request, isCurrent);
+          },
+          index: (appId, request) => {
+            requests.index += 1;
+            return Effect.map(client.index(appId, request), (indexed) =>
+              answer(indexed),
+            );
+          },
+          document: (appId, path) => {
+            requests.document += 1;
+            return client.document(appId, path);
+          },
+          records: (appId, paths) => {
+            requests.records += 1;
+            return client.records(appId, paths);
+          },
+        }),
+      },
+    );
+    h.workspace.layoutReady();
+    await h.index.bridge.runPromise(h.index.whenIndexed);
+    const service = citationTextFixture({
+      host: h.host,
+      citationIndex: h.index,
+      citationLookup: h.lookup,
+      noteIndex: h.noteIndex,
+      profile: profileReader(),
+      queryClient: h.queryClient,
+      openDocuments: new OpenDocumentsStub(),
+      bibliographyRender: {
+        state: Effect.succeed({
+          vaultPresentation: { styleId: null, locale: null },
+          missingStyle: null,
+        }),
+        readCitations: (sources) =>
+          Effect.sync(() => {
+            renders.push(sources);
+            return style(sources);
+          }),
+        readBibliography: () =>
+          Effect.succeed({ entries: [], hasEntryMarkers: false }),
+        events: Stream.empty,
+      } satisfies CitationTextDeps["bibliographyRender"],
+    });
+    const read = () => service.bridge.runPromise(service.read(h.draft.path));
+    const counted = () => ({
+      ...requests,
+      renders: renders.length,
+      lookups: h.db.lookupRequests,
+    });
+    const before = counted();
+    const opened = await read();
+    return {
+      h,
+      service,
+      opened,
+      read,
+      restart: () => Object.assign(before, counted()),
+      spent: () => {
+        const now = counted();
+        return Object.fromEntries(
+          Object.entries(now).map(([name, count]) => [
+            name,
+            count - before[name as keyof typeof before],
+          ]),
+        );
+      },
+      edit: async (next: string) => {
+        const changed = Promise.withResolvers<void>();
+        const off = subscribe(
+          service.runtime,
+          service.events.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "changed" && event.path === h.draft.path,
+            ),
+          ),
+          () => changed.resolve(),
+        );
+        Object.assign(before, counted());
+        h.metadataCache.change(h.draft, next);
+        await changed.promise;
+        off();
+        return read();
+      },
+      [Symbol.asyncDispose]: async () => {
+        await service[Symbol.asyncDispose]();
+        await h[Symbol.asyncDispose]();
+      },
+    };
+  }
+
+  async function freshRender(
+    body: string,
+    style: (sources: readonly string[]) => RenderedCitation[],
+  ) {
+    await using fresh = await openNote(body, { style });
+    return fresh.opened?.formatted;
+  }
+
+  const REPEATED = "Intro [@doe2024] and later [@doe2024] with [@roe2025].";
+
+  it.effect.each([
+    { name: "a note style", style: noteStyle },
+    { name: "a numeric style", style: numericStyle },
+  ])(
+    "keeps the text of each citation after text typed above it in $name, with no render",
+    ({ style }) =>
+      Effect.promise(async () => {
+        await using note = await openNote(REPEATED, { style });
+        const typed = `A new first sentence. ${REPEATED}`;
+        const shown = await note.edit(typed);
+        expect(note.spent()).toMatchObject({
+          parse: 0,
+          index: 1,
+          document: 0,
+          records: 0,
+          renders: 0,
+          lookups: 0,
+        });
+        expect(shown?.formatted).toEqual(await freshRender(typed, style));
+      }),
+  );
+
+  it.effect(
+    "renders the whole note again when a shift does not fit the held text",
+    () =>
+      Effect.promise(async () => {
+        await using note = await openNote(REPEATED, {
+          answer: (indexed) =>
+            indexed.shifts
+              ? { ...indexed, shifts: { ...indexed.shifts, from: "lost" } }
+              : indexed,
+        });
+        const typed = `Typed. ${REPEATED}`;
+        const shown = await note.edit(typed);
+        expect(note.spent()).toMatchObject({ document: 1, renders: 1 });
+        expect(shown?.formatted).toEqual(await freshRender(typed, noteStyle));
+      }),
+  );
+
+  it.effect("renders a changed citation after one parse", () =>
+    Effect.promise(async () => {
+      await using note = await openNote(REPEATED);
+      const cited = `${REPEATED} And [@roe2025].`;
+      const shown = await note.edit(cited);
+      expect(note.spent()).toMatchObject({
+        parse: 0,
+        index: 1,
+        document: 1,
+        renders: 1,
+      });
+      expect(shown?.formatted).toEqual(await freshRender(cited, noteStyle));
+    }),
+  );
+
+  it.effect("reads an opened note from the stored record with no parse", () =>
+    Effect.promise(async () => {
+      await using note = await openNote(REPEATED);
+      expect(note.spent()).toMatchObject({
+        parse: 0,
+        index: 0,
+        document: 1,
+        renders: 1,
+      });
+    }),
+  );
+
+  it.effect("renders the note again when its frontmatter changed", () =>
+    Effect.promise(async () => {
+      await using note = await openNote(REPEATED);
+      const changed = Promise.withResolvers<void>();
+      const off = subscribe(
+        note.service.runtime,
+        note.service.events.pipe(
+          Stream.filter((event) => event.type === "changed"),
+        ),
+        () => changed.resolve(),
+      );
+      note.restart();
+      note.h.metadataCache.setFrontmatter(note.h.draft, { tags: ["draft"] });
+      await changed.promise;
+      off();
+      await note.read();
+      expect(note.spent()).toMatchObject({ parse: 0, document: 1, renders: 1 });
+    }),
+  );
+
+  it.effect.each([200, 20_000])(
+    "answers a plain key in a note of %i lines with no read, Records or lookup",
+    (lines) =>
+      Effect.promise(async () => {
+        const body = Array.from({ length: lines }, (_, line) =>
+          line % 100 === 0 ? `Line ${line} cites [@doe2024].` : `Line ${line}.`,
+        ).join("\n");
+        await using note = await openNote(body);
+        await note.edit(`x${body}`);
+        expect(note.spent()).toMatchObject({
+          parse: 0,
+          index: 1,
+          document: 0,
+          records: 0,
+          renders: 0,
+          lookups: 0,
+        });
+      }),
+  );
+});

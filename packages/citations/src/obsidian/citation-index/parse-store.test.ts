@@ -125,3 +125,49 @@ it("restores the index after a restart from the same database without an Index r
     await deleteDB(`${appId}-zotlit-citation-index`);
   }
 });
+
+it("discards schema v2 once, then scans each note once", async () => {
+  const appId = SecureRandom.uuidV4Unsafe();
+  const name = `${appId}-zotlit-citation-index`;
+  const body = "[@doe2024]";
+  const legacy = await openDB(name, 2, {
+    upgrade(db) {
+      db.createObjectStore("scans", { keyPath: "path" });
+    },
+  });
+  await legacy.put("scans", {
+    path: "draft.md",
+    ...makeFile("draft.md", body).stat,
+    scannerRevision: 1,
+    citekeys: [],
+    wikilinks: [],
+    malformedWikilinks: [],
+    annotations: [],
+    malformedAnnotationCitations: [],
+  });
+  legacy.close();
+  const options = { notes: false, openStore: () => openCitekeyStore(appId) };
+  try {
+    {
+      await using harness = await createCitationIndexHarness(
+        { "draft.md": body },
+        options,
+      );
+      harness.workspace.layoutReady();
+      await harness.index.bridge.runPromise(harness.index.whenIndexed);
+      expect(harness.vault.reads).toEqual(["draft.md"]);
+      expect(
+        harness.index.bridge.runSync(harness.index.citationKeys()),
+      ).toEqual(["doe2024"]);
+    }
+    await using restored = await createCitationIndexHarness(
+      { "draft.md": body },
+      options,
+    );
+    restored.workspace.layoutReady();
+    await restored.index.bridge.runPromise(restored.index.whenIndexed);
+    expect(restored.vault.reads).toEqual([]);
+  } finally {
+    await deleteDB(name);
+  }
+});

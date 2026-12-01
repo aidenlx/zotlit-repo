@@ -2256,14 +2256,14 @@ describe("CitationIndex one-shot reads", () => {
 });
 
 describe("CitationIndex parsed notes", () => {
-  it.effect("keeps the VaultError of a parsed-document read", () =>
+  it.effect("keeps the VaultError of a citation-document read", () =>
     Effect.gen(function* () {
       const { runtime, draft, vault } = yield* Effect.promise(() =>
         makeHarness({ "draft.md": "See @doe2024." }),
       );
       vault.fail(draft.path);
       const index = runtime.runSync(CitationIndex);
-      const failure = yield* Effect.flip(index.getParsedDocument(draft));
+      const failure = yield* Effect.flip(index.getCitationDocument(draft));
       expect(failure).toMatchObject({
         _tag: "VaultError",
         operation: "cachedRead",
@@ -2272,7 +2272,41 @@ describe("CitationIndex parsed notes", () => {
     }),
   );
 
-  it.effect("keeps the parser failure of a parsed-document read", () =>
+  it.effect(
+    "reads a citation document without a parse when the note changes during its scan",
+    () =>
+      Effect.gen(function* () {
+        let parses = 0;
+        let changed = false;
+        const harness = yield* Effect.promise(() =>
+          makeHarness(
+            { "draft.md": "See @doe2024." },
+            {
+              wrapClient: (client) => ({
+                ...client,
+                parse: (...args) => {
+                  parses += 1;
+                  return client.parse(...args);
+                },
+                index: (...args) => {
+                  if (!changed) {
+                    changed = true;
+                    harness.vault.write(harness.draft, "See @roe2025.");
+                  }
+                  return client.index(...args);
+                },
+              }),
+            },
+          ),
+        );
+        const index = harness.runtime.runSync(CitationIndex);
+        const document = yield* index.getCitationDocument(harness.draft);
+        expect(document.source).toBe("See @roe2025.");
+        expect(parses).toBe(0);
+      }),
+  );
+
+  it.effect("keeps the parser failure of a citation-document read", () =>
     Effect.gen(function* () {
       const refused = ParseFailed.make({
         message: "The scanner rejected this note",
@@ -2286,7 +2320,7 @@ describe("CitationIndex parsed notes", () => {
         ),
       );
       const index = runtime.runSync(CitationIndex);
-      const error = yield* Effect.flip(index.getParsedDocument(draft));
+      const error = yield* Effect.flip(index.getCitationDocument(draft));
       expect(error).toBe(refused);
     }),
   );

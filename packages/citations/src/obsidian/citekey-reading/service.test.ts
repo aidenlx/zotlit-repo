@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import type { Citation } from "#obsidian/citation-index/service.ts";
+import type {
+  Citation,
+  CitationIndexEvent,
+} from "#obsidian/citation-index/service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
@@ -20,6 +23,7 @@ import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-work
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
@@ -52,13 +56,12 @@ import { renderFailure } from "#__fixtures__/pandoc/render-cache.ts";
 import { profileReader } from "#__fixtures__/profiles.ts";
 import { settingsFeed } from "#__fixtures__/settings.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
-import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import { readReferenceSources } from "#obsidian/citation-index/sources.ts";
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
 import { CitekeyEditor } from "#obsidian/citekey-editor/service.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 interface ReadingFakes {
   workspace: MemoryWorkspace;
@@ -180,6 +183,7 @@ const makeHarness = Effect.fnUntraced(function* ({
   );
   const vault = new MemoryVault();
   const metadata = new MemoryMetadataCache();
+  const indexEvents = testEvent<CitationIndexEvent>();
   for (const path of ["note.md", "other.md"]) {
     vault.add(path, body);
     metadata.setCache(path, { frontmatter });
@@ -199,8 +203,6 @@ const makeHarness = Effect.fnUntraced(function* ({
   const queryClient = yield* Effect.acquireDisposable(
     Effect.sync(() => queryClientsFixture()),
   );
-  const context = yield* Effect.context<never>();
-  const runPromise = Effect.runPromiseWith(context);
   const fixture = yield* Effect.acquireDisposable(
     Effect.sync(() =>
       citationTextFixture({
@@ -209,21 +211,12 @@ const makeHarness = Effect.fnUntraced(function* ({
         profile: profileReader(defaults, metadata),
         host: { vault, metadataCache: metadata },
         citationIndex: {
-          getParsedDocument: () =>
+          getCitationDocument: () =>
             Effect.tryPromise({
               try: async () => ({
-                facts: new ParsedNote(
-                  body,
-                  (
-                    await runPromise(
-                      inProcessParseClient.parse({
-                        path: "note.md",
-                        generation: 0,
-                        text: body,
-                      }),
-                    )
-                  ).record,
-                ),
+                source: body,
+                citations: scanNote(body).citations,
+                anchors: "",
                 set: {
                   occurrences,
                   citations: cited,
@@ -243,7 +236,7 @@ const makeHarness = Effect.fnUntraced(function* ({
               }),
               catch: vaultError("cachedRead", "note.md"),
             }),
-          events: Stream.empty,
+          events: indexEvents.stream,
         },
         noteIndex: {
           changes: Stream.empty,
@@ -361,6 +354,7 @@ const makeHarness = Effect.fnUntraced(function* ({
       metadata.change(vault.getFileByPath(path)!, {
         frontmatter: nextFrontmatter,
       });
+      indexEvents.emit({ type: "changed", path });
     },
     rebuildResolution: (keys: readonly string[]) => {
       ambiguous = keys;
