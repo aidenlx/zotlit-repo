@@ -15,7 +15,7 @@ import { expect } from "vitest";
 import {
   openTargetCommand,
   viewTargetOpener,
-} from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
+} from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";

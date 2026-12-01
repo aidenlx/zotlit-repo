@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 
-import { TargetOpener } from "@zotlit/annotations/desktop/attachment-open/open-target.ts";
 import { literatureNoteAttachmentsOf } from "@zotlit/annotations/desktop/feature.ts";
+import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { noteFeatureHandle } from "@zotlit/notes/desktop/feature.ts";
 import { interactiveCreation } from "@zotlit/notes/desktop/profile/dialogs.ts";
 import { TemplateMigrationPrompt } from "@zotlit/notes/desktop/template/migration.ts";

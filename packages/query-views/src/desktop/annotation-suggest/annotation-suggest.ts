@@ -8,11 +8,11 @@ import type {
 } from "obsidian";
 import { Component, EditorSuggest } from "obsidian";
 
+import type { CommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import {
   appendExcerptText,
   pageLocator,
-} from "@zotlit/annotations/desktop/annot-view/excerpt-parts.tsx";
-import type { CommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
+} from "@zotlit/annotations/obsidian/annot-view/excerpt-parts.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";

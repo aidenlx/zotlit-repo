@@ -1,9 +1,5 @@
 import { Effect, FiberSet, FileSystem, Layer, Scope } from "effect";
 
-import {
-  PdfTargetReader,
-  TargetOpener,
-} from "@zotlit/annotations/desktop/attachment-open/open-target.ts";
 import { createCommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import type { InsertRunner } from "@zotlit/annotations/obsidian/annot-view/insert-run.ts";
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
@@ -11,6 +7,10 @@ import { AnnotationViewReveal } from "@zotlit/annotations/obsidian/annot-view/vi
 import { addAnnotationHistoryActions } from "@zotlit/annotations/obsidian/annotation-repository/actions.ts";
 import type { HistorySurface } from "@zotlit/annotations/obsidian/annotation-repository/actions.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import {
+  PdfTargetReader,
+  TargetOpener,
+} from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { PdfAnnotationEditor } from "@zotlit/annotations/obsidian/pdf-annotation-editor/service.ts";
 import { ZotlitPdfReader } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";

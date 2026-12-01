@@ -7,7 +7,7 @@ import { unimplementedPlatformTabServices } from "@zotlit/plugin-services/__fixt
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
 import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
-import { ExcerptDisplays } from "#desktop/excerpt-image/display.ts";
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
 export const unimplementedTabServices = Layer.mergeAll(

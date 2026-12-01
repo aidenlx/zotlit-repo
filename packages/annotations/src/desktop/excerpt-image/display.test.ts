@@ -4,6 +4,10 @@ import type {
   AnnotationRecord,
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
+import type {
+  ExcerptDisplayDemand,
+  ExcerptImageDisplay,
+} from "#obsidian/excerpt-image/display.ts";
 import type { ExcerptRendererDiagnosticSnapshot } from "#obsidian/excerpt-image/renderer.ts";
 import type {
   ExcerptEntry,
@@ -18,8 +22,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { HeadlessDocument } from "@zotlit/pdf-reader";
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 
-import type { ExcerptDisplayDemand, ExcerptImageDisplay } from "./display.ts";
-import { EXCERPT_DISPLAY } from "./display.ts";
 import { excerptKey } from "./key.ts";
 
 import { settledDisplay } from "#__fixtures__/excerpt-image/display-state.ts";
@@ -35,6 +37,7 @@ import {
   layerReaderLoading,
 } from "#__fixtures__/pdf-engine.ts";
 import { PNG_FORMAT, WEBP_FORMAT } from "#core/excerpt-image/format.ts";
+import { EXCERPT_DISPLAY } from "#obsidian/excerpt-image/display.ts";
 import {
   excerptAnnotationRecord,
   excerptFingerprint,

@@ -323,7 +323,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(lifecycle).toEqual({ interrupted: true, released: true });
   });
 
-  it("copies an Annotation's citation after the database read, through Electron when the web clipboard refuses", async () => {
+  it("copies an Annotation's citation after the database read, and shows the copy-failed notice when the web clipboard refuses", async () => {
     const citation = `[@${annotationItem.citationKey}, {p. ${copiedAnnotation.pageLabel}}]`;
     const copy = (refuse: boolean) =>
       obRun(
@@ -337,6 +337,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             refuse,
             menuItemLabel,
             citation,
+            copyFailed,
           },
         ) => {
           const { press, until, stands } = page;
@@ -387,6 +388,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             2500,
           );
           press(item, "Copy citation");
+          if (refuse) {
+            await until(
+              "copy-failed notice",
+              () =>
+                Array.from(
+                  activeDocument.querySelectorAll<HTMLElement>(".notice"),
+                ).some((e) => e.textContent.trim() === copyFailed),
+              5000,
+            );
+            return clipboard.readText();
+          }
           let text = "";
           await until(
             "citation on the clipboard",
@@ -402,10 +414,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           refuse,
           menuItemLabel: run.m.annot_view_menu_copy_citation(),
           citation,
+          copyFailed: run.m.annot_view_copy_failed(),
         },
       );
     expect(await copy(false)).toBe(citation);
-    expect(await copy(true)).toBe(citation);
+    expect(await copy(true)).toBe("");
   });
 
   it.each([

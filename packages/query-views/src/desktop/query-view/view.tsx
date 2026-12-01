@@ -25,18 +25,18 @@ import { useLayoutEffect, useMemo } from "react";
 
 import { CardDisplayContext } from "@zotlit/annotations/core/annot-view/card-display.ts";
 import type { CardDisplay } from "@zotlit/annotations/core/annot-view/card-display.ts";
-import { AnnotList } from "@zotlit/annotations/desktop/annot-view/AnnotView.tsx";
-import { AnnotationsLayout } from "@zotlit/annotations/desktop/annot-view/layout.tsx";
+import { AnnotList } from "@zotlit/annotations/obsidian/annot-view/AnnotView.tsx";
+import { AnnotationsLayout } from "@zotlit/annotations/obsidian/annot-view/layout.tsx";
 import type {
   AnnotationsLayoutDeps,
   AnnotationsLayoutHost,
-} from "@zotlit/annotations/desktop/annot-view/layout.tsx";
-import type { TargetOpenGesture } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
-import { viewTargetOpener } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
+} from "@zotlit/annotations/obsidian/annot-view/layout.tsx";
 import { useAnnotStore } from "@zotlit/annotations/obsidian/annot-view/store.ts";
 import type { AnnotState } from "@zotlit/annotations/obsidian/annot-view/store.ts";
 import type { HistorySurface } from "@zotlit/annotations/obsidian/annotation-repository/actions.ts";
 import type { HistoryDirection } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
+import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import type { NameDictionary, QueryContext } from "@zotlit/item-query";
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import {

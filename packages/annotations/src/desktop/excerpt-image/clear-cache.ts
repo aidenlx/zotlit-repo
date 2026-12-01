@@ -10,8 +10,7 @@ import type {
   SettingTabContext,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
-import { ExcerptDisplays } from "./display.ts";
-
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
 export const clearExcerptCache = Effect.fn("SettingTab.clearExcerptCache")(

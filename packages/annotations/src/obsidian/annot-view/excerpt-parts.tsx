@@ -1,6 +1,6 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
-import type { ExcerptDisplayDemand } from "#desktop/excerpt-image/display.ts";
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
+import type { ExcerptDisplayDemand } from "#obsidian/excerpt-image/display.ts";
 import { sanitizeHTMLToDom } from "obsidian";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 

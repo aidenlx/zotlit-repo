@@ -19,11 +19,11 @@ The Geometry Edit and ink specs ([#1200](https://github.com/aidenlx/zotlit/issue
 
 The sidebar's undo and redo commands use the history of the Attachment its cards show. Edits from the cards and PDF view share that history. The repository decides whether a step applies and writes it, and the sidebar reports the outcome.
 
-Ignore a second history key while a History Step is pending. The first undo must still finish and create its redo step. [History tests](../../../../packages/annotations/src/desktop/annot-view/atoms.test.ts)
+Ignore a second history key while a History Step is pending. The first undo must still finish and create its redo step. [History tests](../../../../packages/annotations/src/obsidian/annot-view/atoms.test.ts)
 
-The History Step and its stack update belong to the plugin lifetime. Closing a card view leaves the step running. [History command](../../../../packages/annotations/src/desktop/annot-view/atoms.ts)
+The History Step and its stack update belong to the plugin lifetime. Closing a card view leaves the step running. [History command](../../../../packages/annotations/src/obsidian/annot-view/atoms.ts)
 
-Card undo and redo use the Attachment of the focused or selected card, with the sole Attachment as a fallback. On success the layout brings the changed card into view. When the step removed the Annotation, the PDF reader can land on its page. The repository reports a failed or blocked step through the same channels as other edits. An unloaded layout suppresses its own notice and scrolling even if the repository finishes the step. [Layout history](../../../../packages/annotations/src/desktop/annot-view/layout.tsx)
+Card undo and redo use the Attachment of the focused or selected card, with the sole Attachment as a fallback. On success the layout brings the changed card into view. When the step removed the Annotation, the PDF reader can land on its page. The repository reports a failed or blocked step through the same channels as other edits. An unloaded layout suppresses its own notice and scrolling even if the repository finishes the step. [Layout history](../../../../packages/annotations/src/obsidian/annot-view/layout.tsx)
 
 An Annotation View delete asks once before erasing. A PDF reader can erase a single selected mark immediately, and asks once for a group. A group confirmation names the count. A later undo creates a record under a new key, so it cannot restore references to the erased key. [Delete confirmation](../../../../packages/annotations/src/obsidian/annot-view/card-verbs.ts)
 

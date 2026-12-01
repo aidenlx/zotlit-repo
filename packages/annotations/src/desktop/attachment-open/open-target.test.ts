@@ -1,3 +1,4 @@
+import type { OpenTarget } from "#obsidian/attachment-open/open-target.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -5,8 +6,6 @@ import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
-
-import type { OpenTarget } from "./open-target.ts";
 
 import {
   DATA_DIR,

@@ -1,11 +1,18 @@
 import { expect, it } from "@effect/vitest";
 import type { Context } from "effect";
 import { Effect, Layer, Option, Stream } from "effect";
+// @vitest-environment happy-dom
 import type { TFile } from "obsidian";
+import { vi } from "vitest";
 
+import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 import type { Item } from "@zotlit/db";
-import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import {
+  noticeContentOf,
+  testNotifier,
+} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
@@ -13,15 +20,18 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
+import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import { mobileStandIns } from "./stand-ins.ts";
 
-const layerOf = <I>(
+const layerOf = <I, R = Notifier>(
   tag: Context.Key<I, unknown>,
-): Layer.Layer<I, never, Notifier> => {
+): Layer.Layer<I, never, R> => {
   const group = mobileStandIns.find(({ provides }) => provides.includes(tag));
   if (!group) throw new Error(`No stand-in provides ${tag.key}`);
-  return group.layer as Layer.Layer<I, never, Notifier>;
+  return group.layer as Layer.Layer<I, never, R>;
 };
 
 it("names each stand-in group once", () => {
@@ -110,4 +120,83 @@ it.effect(
       ),
     );
   },
+);
+
+const libraryOf = (identity: Effect.Effect<SourceIdentity, DbUnavailable>) =>
+  Layer.succeed(
+    LibrarySource,
+    stubService<LibrarySource["Service"]>("LibrarySource", {
+      reads: stubService<LibrarySource["Service"]["reads"]>("ZoteroReads", {
+        SourceIdentity: (() =>
+          identity) as unknown as LibrarySource["Service"]["reads"]["SourceIdentity"],
+      }),
+    }),
+  );
+
+const ANNOTATION: OpenTarget = {
+  kind: "annotation",
+  attachmentKey: "LINKURL2",
+  annotationKey: "FDRFQ7C2",
+  pageIndex: 1,
+  pageLabel: "2",
+};
+
+const openOnMobile = (
+  target: OpenTarget,
+  identity: Effect.Effect<SourceIdentity, DbUnavailable>,
+) => {
+  const notifier = testNotifier();
+  return Effect.gen(function* () {
+    yield* (yield* TargetOpener).open(target, false);
+    return notifier.notices.map(({ messages }) => messages[0]);
+  }).pipe(
+    Effect.provide(
+      layerOf<TargetOpener, Notifier | LibrarySource>(TargetOpener).pipe(
+        Layer.provide([notifier.layer, libraryOf(identity)]),
+      ),
+    ),
+  );
+};
+
+it.effect(
+  "offers an item of the personal library on the zotero.org page of the synced account",
+  () =>
+    Effect.gen(function* () {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      const [notice] = yield* openOnMobile(
+        ANNOTATION,
+        Effect.succeed({
+          kind: "web-api",
+          id: "web-api:7654321",
+          userID: 7654321,
+          username: "Sandbox Reader",
+        }),
+      );
+      const content = noticeContentOf(notice);
+      expect(content.title).toBe(m.notice_open_mobile_unsupported());
+      content.actions?.[0]?.run();
+      expect(open).toHaveBeenCalledWith(
+        "https://www.zotero.org/sandbox_reader/items/LINKURL2",
+      );
+      open.mockRestore();
+    }),
+);
+
+it.effect(
+  "tells the user that Mobile cannot open the attachment when the account is unknown",
+  () =>
+    Effect.gen(function* () {
+      expect(
+        yield* openOnMobile(
+          { kind: "attachment", attachmentKey: "LINKURL2" },
+          Effect.fail(new DbUnavailable({ message: "closed" })),
+        ),
+      ).toEqual([m.notice_open_mobile_unsupported()]);
+      expect(
+        yield* openOnMobile(
+          { kind: "attachment", attachmentKey: "not a key" },
+          Effect.die("unread"),
+        ),
+      ).toEqual([]);
+    }),
 );

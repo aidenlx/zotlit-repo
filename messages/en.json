@@ -1459,6 +1459,8 @@
   "notice_needs_local_zotero": "This needs Zotero on this computer as the library source. Select it in Settings → Zotero → Library source.",
   "notice_library_view_desktop_only": "The Zotero library is available only in the Obsidian desktop app.",
   "notice_note_creation_desktop_only": "Creating a literature note is available only in the Obsidian desktop app.",
+  "notice_open_mobile_unsupported": "Opening an attachment is not available in the Obsidian mobile app yet.",
+  "notice_open_mobile_web_action": "Open on zotero.org",
   "notice_protocol_invalid": "Invalid ZotLit protocol link.",
   "notice_protocol_update_obsidian": "Update ZotLit in Obsidian to use this version of ZotLit Companion, the Zotero add-on.",
   "notice_protocol_update_zotero": "Update ZotLit Companion, the Zotero add-on, to use this version of ZotLit.",

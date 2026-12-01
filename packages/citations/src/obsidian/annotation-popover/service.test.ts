@@ -9,15 +9,15 @@ import { setup } from "@zotlit/annotations/__fixtures__/annotation-repository.ts
 import { ExcerptDisplayFixture } from "@zotlit/annotations/__fixtures__/excerpt-image/display.ts";
 import { NodeExcerptImageFixture as ExcerptImageService } from "@zotlit/annotations/__fixtures__/excerpt-image/node-service.ts";
 import { redPng } from "@zotlit/annotations/__fixtures__/excerpt-image/png.ts";
-import {
-  EXCERPT_DISPLAY,
-  ExcerptDisplays,
-} from "@zotlit/annotations/desktop/excerpt-image/display.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type {
   AnnotationRecord,
   AnnotationSource,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import {
+  EXCERPT_DISPLAY,
+  ExcerptDisplays,
+} from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { savedExcerptRequestOver } from "@zotlit/annotations/obsidian/excerpt-image/request.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";

@@ -12,19 +12,17 @@ import { ItemView, Scope } from "obsidian";
 
 import type { ReaderSession } from "@zotlit/annotations/core/reader-session/session.ts";
 import { ReaderSessionHost } from "@zotlit/annotations/core/reader-session/session.ts";
-import type { AnnotActions } from "@zotlit/annotations/desktop/annot-view/actions.tsx";
-import { AnnotView } from "@zotlit/annotations/desktop/annot-view/AnnotView.tsx";
+import type { AnnotActions } from "@zotlit/annotations/obsidian/annot-view/actions.tsx";
+import { AnnotView } from "@zotlit/annotations/obsidian/annot-view/AnnotView.tsx";
 import {
   makeTargetRead,
   readerResolutionAtom,
   resultValue,
   enableLiveUpdatesCommand,
-} from "@zotlit/annotations/desktop/annot-view/atoms.ts";
-import type { AnnotationsLayout } from "@zotlit/annotations/desktop/annot-view/layout.tsx";
-import { buildPaneMenu } from "@zotlit/annotations/desktop/annot-view/pane-menu.ts";
-import { viewTargetOpener } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
+} from "@zotlit/annotations/obsidian/annot-view/atoms.ts";
 import { sanitizeSavedFilter } from "@zotlit/annotations/obsidian/annot-view/filter.ts";
 import type { SavedFilter } from "@zotlit/annotations/obsidian/annot-view/filter.ts";
+import type { AnnotationsLayout } from "@zotlit/annotations/obsidian/annot-view/layout.tsx";
 import {
   holdAnnotViewModel,
   observeRead,
@@ -36,6 +34,7 @@ import {
 } from "@zotlit/annotations/obsidian/annot-view/model.ts";
 import type { AnnotViewModel } from "@zotlit/annotations/obsidian/annot-view/model.ts";
 import type { AnnotStore } from "@zotlit/annotations/obsidian/annot-view/model.ts";
+import { buildPaneMenu } from "@zotlit/annotations/obsidian/annot-view/pane-menu.ts";
 import { resolveLoadTarget } from "@zotlit/annotations/obsidian/annot-view/resolve-target.ts";
 import type {
   ActiveLeafTarget,
@@ -65,6 +64,7 @@ import type {
   AnnotationSource,
   HistoryDirection,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { pdfSessionsAtom } from "@zotlit/annotations/obsidian/pdf-annotation-editor/atoms.ts";
 import type { AnnotViewAttachment } from "@zotlit/db";
 import { registerMigratingWindowEvent } from "@zotlit/obsidian-kit/disposables.ts";

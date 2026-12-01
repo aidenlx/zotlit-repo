@@ -6,7 +6,7 @@ import type { MouseEvent } from "react";
 import {
   openAttachments,
   zoteroAttachmentReader,
-} from "@zotlit/annotations/desktop/attachment-open/open-attachments.ts";
+} from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
 import type { MenuAnchor } from "@zotlit/obsidian-kit/menu.ts";
 import type { WorkspaceEventHost } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";

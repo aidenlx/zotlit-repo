@@ -15,10 +15,10 @@ import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
-import { ExcerptDisplays } from "./display.ts";
 import { layerExcerptRevalidation } from "./revalidation.ts";
 
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 
 const SERVER_ID = "XmplSrv00Id1";
 const source: AnnotationSource = {

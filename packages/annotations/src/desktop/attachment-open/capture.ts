@@ -1,3 +1,4 @@
+import type { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 import { Effect } from "effect";
 import { around } from "monkey-around";
 import type { PaneType } from "obsidian";
@@ -7,8 +8,6 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-
-import type { TargetOpener } from "./open-target.ts";
 
 export const EXTERNAL_TARGET = "_external";
 

@@ -1,4 +1,5 @@
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
+import type { AttachmentReader } from "#obsidian/attachment-open/open-attachments.ts";
 import type { Scope } from "effect";
 import { Effect, Result } from "effect";
 import type { App, ObsidianProtocolData, PaneType } from "obsidian";
@@ -22,12 +23,16 @@ import {
 } from "@zotlit/protocol";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { openGesture, pdfPickerReader } from "./actions.ts";
-import type { AttachmentReader } from "./open-attachments.ts";
-import { openAttachments, withFixedPane } from "./open-attachments.ts";
-import { TargetOpener } from "./open-target.ts";
-
 import { toObsidianOpenable } from "#core/attachment-open/openable.ts";
+import {
+  openGesture,
+  pdfPickerReader,
+} from "#obsidian/attachment-open/actions.ts";
+import {
+  openAttachments,
+  withFixedPane,
+} from "#obsidian/attachment-open/open-attachments.ts";
+import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 
 export interface AttachmentLinkPorts {
   readonly app: App;

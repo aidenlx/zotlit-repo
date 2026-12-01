@@ -1,8 +1,8 @@
 import { Context, Effect, FileSystem, Layer, Stream } from "effect";
 
-import { ExcerptDisplays } from "@zotlit/annotations/desktop/excerpt-image/display.ts";
 import { CapabilityNotices } from "@zotlit/annotations/obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";

@@ -19,11 +19,14 @@ const pluginApp = stubService<App>("App", {
   workspace: new Events() as unknown as App["workspace"],
 });
 
-export const mobileHostBase = (features: typeof mobileFeatures) =>
+export const mobileHostBase = (
+  features: typeof mobileFeatures,
+  notifier = testNotifier(),
+) =>
   Layer.mergeAll(
     layerHost(),
     layerTestObsidianEnv(),
-    testNotifier().layer,
+    notifier.layer,
     testPluginHost({
       onViewCreated: () => Effect.succeed(false),
       registerObsidianProtocolHandler: () => {},

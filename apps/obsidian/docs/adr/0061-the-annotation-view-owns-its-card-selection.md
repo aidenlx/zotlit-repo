@@ -37,7 +37,7 @@ Accepted 2026-10-15 by [#1497](https://github.com/aidenlx/zotlit/issues/1497). T
 
 Each grid row contains one cell. Keep Tab access on the current row and its controls. When a filter hides the anchor, move the Tab stop to a surviving selected row, or to the first remaining row when the filter hides the whole selection. Range selection collects Annotation keys once even when a card has multiple Card Places. At the list boundary, let an unhandled arrow key scroll. [Grid tests](../../../../packages/annotations/src/desktop/annot-view/AnnotView.test.ts) · [Layout tests](../../../../packages/annotations/src/desktop/annot-view/layout.test.ts)
 
-Expose the card grid as one column of rows in list order even when it draws multiple visual tracks. Give the grid a hidden accessible name so Obsidian does not show a tooltip across the list. A group toggle takes its name from the heading's text. [Annotation View grid](../../../../packages/annotations/src/desktop/annot-view/AnnotView.tsx)
+Expose the card grid as one column of rows in list order even when it draws multiple visual tracks. Give the grid a hidden accessible name so Obsidian does not show a tooltip across the list. A group toggle takes its name from the heading's text. [Annotation View grid](../../../../packages/annotations/src/obsidian/annot-view/AnnotView.tsx)
 
 ## Keyboard ownership and reader synchronization
 
@@ -45,11 +45,11 @@ The host supplies the Obsidian Scope for the cards and decides which parts of it
 
 Apply the bound reader's latest selection after the card editor closes. Apply available keys and retry the reader's current selection when a missing key loads. Ignore the immediate echo of a selection the layout just sent so it keeps the Card Selection anchor and focus. Loading alone does not prune cards. When a filter, group change, or list update hides selected cards, prune them and share the reduced selection through the bound ZotLit PDF Reader, except while the reader has a selection waiting. Showing a pruned card again does not restore its selection.
 
-A plain click, a modifier click that adds a card, and an arrow move land quietly on the selected mark. Removing a card or extending a range repaints the marks. A group key can contain arbitrary characters, so locate a Card Place by comparing its identity instead of interpolating it into a CSS selector. [Layout selection](../../../../packages/annotations/src/desktop/annot-view/layout.tsx)
+A plain click, a modifier click that adds a card, and an arrow move land quietly on the selected mark. Removing a card or extending a range repaints the marks. A group key can contain arbitrary characters, so locate a Card Place by comparing its identity instead of interpolating it into a CSS selector. [Layout selection](../../../../packages/annotations/src/obsidian/annot-view/layout.tsx)
 
-An action on a card inside a multi-selection uses the group. An action on a card outside it first selects that card alone. Copy Selected Cards as plain text. [Card actions](../../../../packages/annotations/src/desktop/annot-view/actions.tsx)
+An action on a card inside a multi-selection uses the group. An action on a card outside it first selects that card alone. Copy Selected Cards as plain text. [Card actions](../../../../packages/annotations/src/obsidian/annot-view/actions.tsx)
 
-Focus a clicked row without scrolling it so card history shortcuts have a target. Shift-click extends Card Selection without selecting page text. Leave Shift-click and the context menu to text fields. A press inside a control belongs to that control, including menu actions and tag filter toggles. [Card gestures](../../../../packages/annotations/src/desktop/annot-view/Annotation.tsx)
+Focus a clicked row without scrolling it so card history shortcuts have a target. Shift-click extends Card Selection without selecting page text. Leave Shift-click and the context menu to text fields. A press inside a control belongs to that control, including menu actions and tag filter toggles. [Card gestures](../../../../packages/annotations/src/obsidian/annot-view/Annotation.tsx)
 
 The Annotation View and the PDF reader share plain-text copy. Preserve the order of the cards and leave the clipboard alone when there is no text. [Copy action](../../../../packages/annotations/src/obsidian/annot-view/card-verbs.ts)
 

@@ -18,7 +18,7 @@ The annotation repository reads an Attachment's Annotations from one Annotation 
 - Consumers learn of a switch through the repository's own change event and re-read; nothing patches a list in place.
 - The Zotero DB partition may be older than the Zotero Local API partition it replaces; the result's source and capture time are what a surface shows, not a merged "best of both".
 
-The Annotations Layout reads the repository's list per Attachment. Cards use that list's Annotation Source and records, which are also the source and records the PDF overlay uses. Capability changes propagate per Attachment without switching the layout's other lists. [Layout](../../../../packages/annotations/src/desktop/annot-view/layout.tsx)
+The Annotations Layout reads the repository's list per Attachment. Cards use that list's Annotation Source and records, which are also the source and records the PDF overlay uses. Capability changes propagate per Attachment without switching the layout's other lists. [Layout](../../../../packages/annotations/src/obsidian/annot-view/layout.tsx)
 
 Store each visible Attachment's Annotation Source with the data directory used for the read. A card uses its own Attachment's entry when resolving an Excerpt Image. [Card state](../../../../packages/annotations/src/obsidian/annot-view/state.ts)
 

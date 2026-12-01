@@ -18,10 +18,10 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import type { TargetOpenGesture } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
-import { zoteroUri } from "@zotlit/annotations/desktop/attachment-open/open-target.ts";
-import type { OpenTarget } from "@zotlit/annotations/desktop/attachment-open/open-target.ts";
 import { useAnnotStore } from "@zotlit/annotations/obsidian/annot-view/store.ts";
+import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
+import { zoteroUri } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { isPageNumber } from "@zotlit/db";
 import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";

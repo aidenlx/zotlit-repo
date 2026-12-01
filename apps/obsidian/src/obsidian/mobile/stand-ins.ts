@@ -3,6 +3,7 @@ import { systemError } from "effect/PlatformError";
 
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { AnnotationViewReveal } from "@zotlit/annotations/obsidian/annot-view/view-reveal.ts";
+import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import { AnnotationPopover } from "@zotlit/citations/obsidian/annotation-popover/service.ts";
 import { CitationPopover } from "@zotlit/citations/obsidian/citation-popover/service.ts";
@@ -10,6 +11,7 @@ import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/no
 import { vaultPresentation } from "@zotlit/citations/obsidian/pandoc/document-presentation.ts";
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
+import { itemWebUrl } from "@zotlit/db";
 import {
   layerRelease,
   Release,
@@ -43,6 +45,7 @@ import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.t
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { serviceGroup } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { sha256Hex } from "@zotlit/zotero-reads/worker/snapshot/sha256.ts";
+import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 const held = <A>(value: A): Stream.Stream<A> =>
   Stream.concat(Stream.succeed(value), Stream.never);
@@ -183,6 +186,52 @@ export const mobileStandIns = [
       AnnotationViewReveal.of({
         cardShown: () => false,
         revealAnnotation: () => {},
+      }),
+    ),
+  ),
+  serviceGroup(
+    "TargetOpener",
+    { provides: [TargetOpener], requires: [LibrarySource] },
+    Layer.effect(
+      TargetOpener,
+      Effect.gen(function* () {
+        const notifier = yield* Notifier;
+        const source = yield* LibrarySource;
+        const username = source.reads.SourceIdentity({}).pipe(
+          Effect.map((identity) =>
+            identity.kind === "web-api" ? identity.username : null,
+          ),
+          Effect.orElseSucceed(() => null),
+        );
+        return TargetOpener.of({
+          open: Effect.fn("TargetOpener.open")(function* (target) {
+            const attachment = parseIndexedKey(target.attachmentKey);
+            if (attachment === null) return { kind: "unknown" } as const;
+            const url = itemWebUrl(
+              attachment.key,
+              attachment.groupID,
+              attachment.groupID === null ? yield* username : null,
+            );
+            const title = m.notice_open_mobile_unsupported();
+            yield* notifier.show(
+              url === null
+                ? title
+                : {
+                    title,
+                    actions: [
+                      {
+                        label: m.notice_open_mobile_web_action(),
+                        run: () => {
+                          window.open(url);
+                        },
+                      },
+                    ],
+                  },
+            );
+            return { kind: "failed" } as const;
+          }),
+          follow: Effect.fn("TargetOpener.follow")(() => Effect.succeed(null)),
+        });
       }),
     ),
   ),

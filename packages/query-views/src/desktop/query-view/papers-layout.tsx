@@ -3,8 +3,8 @@ import type { QueryViewValue } from "#worker/item-query/query-view.ts";
 import type { CSSProperties, ReactNode } from "react";
 import { Fragment, useMemo, useSyncExternalStore } from "react";
 
-import type { TargetOpenGesture } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
-import type { OpenTarget } from "@zotlit/annotations/desktop/attachment-open/open-target.ts";
+import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
+import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { resolveVenue } from "@zotlit/db";
 import {
   FirstLine,

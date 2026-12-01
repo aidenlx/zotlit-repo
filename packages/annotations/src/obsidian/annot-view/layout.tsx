@@ -5,7 +5,6 @@ import type {
   SelectionChange,
 } from "#core/annot-view/card-selection.ts";
 import type { ReaderSession } from "#core/reader-session/session.ts";
-import type { TargetOpener } from "#desktop/attachment-open/open-target.ts";
 import type { CardControls } from "#obsidian/annot-view/card-controls.ts";
 import type { InsertDeps } from "#obsidian/annot-view/drag-insert.ts";
 import type { AnnotStore } from "#obsidian/annot-view/model.ts";
@@ -21,6 +20,7 @@ import type {
   AnnotationSource,
   HistoryDirection,
 } from "#obsidian/annotation-repository/service.ts";
+import type { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/service.ts";
 import { Effect } from "effect";
 import type { App, Scope } from "obsidian";

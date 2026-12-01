@@ -1,6 +1,5 @@
 import { Effect, Layer } from "effect";
 
-import { ExcerptDisplays } from "@zotlit/annotations/desktop/excerpt-image/display.ts";
 import { createCommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type {
@@ -8,6 +7,7 @@ import type {
   AnnotationList,
   DatabaseRowsError,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { savedExcerptRequestOver } from "@zotlit/annotations/obsidian/excerpt-image/request.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { scopedBridge, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";

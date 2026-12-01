@@ -1134,6 +1134,8 @@
   "notice_needs_local_zotero": "此操作需要将“此电脑上的 Zotero”设为文库来源。请在“设置 → Zotero → 文库来源”中选择。",
   "notice_library_view_desktop_only": "Zotero 文库仅在 Obsidian 桌面端可用。",
   "notice_note_creation_desktop_only": "创建文献笔记仅在 Obsidian 桌面端可用。",
+  "notice_open_mobile_unsupported": "Obsidian 移动端暂不支持打开附件。",
+  "notice_open_mobile_web_action": "在 zotero.org 上打开",
   "notice_protocol_invalid": "ZotLit 协议链接无效。",
   "notice_protocol_update_obsidian": "更新 Obsidian 中的 ZotLit，以使用此版本的 ZotLit Companion（Zotero 扩展）。",
   "notice_protocol_update_zotero": "更新 ZotLit Companion（Zotero 扩展），以使用此版本的 ZotLit。",

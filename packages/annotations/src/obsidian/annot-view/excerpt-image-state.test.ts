@@ -1,10 +1,10 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
-import type { ExcerptImageDisplay } from "#desktop/excerpt-image/display.ts";
 import type {
   AnnotationRecord,
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
+import type { ExcerptImageDisplay } from "#obsidian/excerpt-image/display.ts";
 import { describe, expect, it } from "vitest";
 
 import type {

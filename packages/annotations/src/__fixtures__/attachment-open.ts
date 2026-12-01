@@ -18,8 +18,10 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 
 import { defaults } from "./settings.ts";
 
-import { layerTargetOpener, TargetOpener } from "#desktop/attachment-open/open-target.ts";
-import type { NativeOpener, ReaderOutcome } from "#desktop/attachment-open/open-target.ts";
+import { layerTargetOpener } from "#desktop/attachment-open/open-target.ts";
+import type { NativeOpener } from "#desktop/attachment-open/open-target.ts";
+import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
+import type { ReaderOutcome } from "#obsidian/attachment-open/open-target.ts";
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
 
 export const VAULT = resolve("/fixture/vault");

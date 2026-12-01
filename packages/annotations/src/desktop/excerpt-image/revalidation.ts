@@ -4,9 +4,8 @@ import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { ExcerptDisplays } from "./display.ts";
-
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { savedExcerptRequestFor } from "#obsidian/excerpt-image/request.ts";
 
 export const layerExcerptRevalidation: Layer.Layer<

@@ -15,7 +15,7 @@ import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cac
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
-import { ExcerptDisplays } from "@zotlit/annotations/desktop/excerpt-image/display.ts";
+import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";

@@ -154,6 +154,7 @@ export {
   type ItemExtra,
 } from "./lib/zt-extra.ts";
 export { isPageNumber } from "./lib/zt-page-label.ts";
+export { itemWebUrl } from "./lib/zt-uri.ts";
 export {
   annotationHasCacheImage,
   annotationTypeToName,

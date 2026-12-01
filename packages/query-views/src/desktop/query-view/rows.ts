@@ -5,7 +5,7 @@ import type {
 } from "#core/query-view/query-file.ts";
 import type { QueryViewRow } from "#worker/item-query/query-view.ts";
 
-import type { LayoutRow } from "@zotlit/annotations/desktop/annot-view/layout.tsx";
+import type { LayoutRow } from "@zotlit/annotations/obsidian/annot-view/layout.tsx";
 import { compareStrings } from "@zotlit/item-query";
 
 import { datasetSpec, grouping } from "./datasets.ts";

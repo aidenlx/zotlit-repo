@@ -1,12 +1,14 @@
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
+import type {
+  ReaderOutcome,
+  TargetReader,
+} from "#obsidian/attachment-open/open-target.ts";
 import { Effect } from "effect";
 import type { PaneType, TFile } from "obsidian";
 
 import { ATTACHMENT_ANCHOR_KEY } from "@zotlit/db";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-
-import type { ReaderOutcome, TargetReader } from "./open-target.ts";
 
 export function obsidianAttachmentReader<E>({
   open,

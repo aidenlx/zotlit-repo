@@ -26,9 +26,9 @@ Save the workspace when a user gesture changes Follow Mode. On restore, keep a s
 
 Pinning from a PDF releases the Attachment lock and preserves the active choice for the Item. Prefer the bound Attachment, then the stored choice, then the first available Attachment. A mode change clears Card Selection before the new reader publishes its own. Revealing an Annotation acts on the current list. An explicit pin from the Reading Card is a Follow Mode gesture.
 
-The pane menu reuses the header menu's groups. It adds the Query View controls and puts the less frequent Refresh data action in the pane menu. Refresh remains a user gesture when the source stops answering. [Pane menu](../../../../packages/annotations/src/desktop/annot-view/pane-menu.ts)
+The pane menu reuses the header menu's groups. It adds the Query View controls and puts the less frequent Refresh data action in the pane menu. Refresh remains a user gesture when the source stops answering. [Pane menu](../../../../packages/annotations/src/obsidian/annot-view/pane-menu.ts)
 
-Pinning the current Item releases the bound PDF lock. Unpinning returns to the prior Follow Mode. The user can enable Live updates so reader updates reach the view. [Follow Mode actions](../../../../packages/annotations/src/desktop/annot-view/actions.tsx)
+Pinning the current Item releases the bound PDF lock. Unpinning returns to the prior Follow Mode. The user can enable Live updates so reader updates reach the view. [Follow Mode actions](../../../../packages/annotations/src/obsidian/annot-view/actions.tsx)
 
 Pin an Item with its remembered Attachment choice. A standalone Attachment can show without an Item, so in that state offer the Item picker instead of pinning the current view. Keep the current pin when its Item cannot resolve, and give that state its own message. The header menu reports Pinned as the current mode and offers pin or unpin actions separately. An existing ZotLit PDF Reader already identifies its locked Attachment. For a lock held by the Zotero Reader, show the Attachment and who holds the choice. Offer a picker when more than one Attachment can be chosen. [View presentation](../../../../packages/annotations/src/obsidian/annot-view/presentation.ts)
 

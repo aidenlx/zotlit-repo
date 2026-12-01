@@ -1,16 +1,23 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Context, Effect, Layer } from "effect";
 // @vitest-environment happy-dom
 import type { App, PluginManifest } from "obsidian";
 import { Events } from "obsidian";
+import { vi } from "vitest";
 
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
+import {
+  noticeContentOf,
+  testNotifier,
+} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   featureServices,
   pluginRegistrations,
@@ -50,7 +57,48 @@ it.effect(
       expect(context.mapUnsafe.has(AnnotationRepository.key)).toBe(true);
       expect(context.mapUnsafe.has(CitationIndex.key)).toBe(true);
       expect(context.mapUnsafe.has(Template.key)).toBe(true);
+      expect(context.mapUnsafe.has(TargetOpener.key)).toBe(true);
     }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "answers Open with a notice that offers the item on zotero.org in the browser",
+  () => {
+    const notifier = testNotifier();
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    return Effect.gen(function* () {
+      const context = yield* Layer.build(
+        featureServices(
+          mobileFeatures,
+          mobileHostBase(mobileFeatures, notifier),
+        ),
+      );
+      const opener = Context.get(context, TargetOpener);
+      yield* opener.open(
+        {
+          kind: "annotation",
+          attachmentKey: "LINKURL2g7",
+          annotationKey: "FDRFQ7C2g7",
+          pageIndex: 1,
+          pageLabel: "2",
+        },
+        false,
+      );
+      expect(open).not.toHaveBeenCalled();
+      const notice = noticeContentOf(notifier.notices[0]?.messages[0]);
+      expect(notice.title).toBe(m.notice_open_mobile_unsupported());
+      expect(notice.actions?.map(({ label }) => label)).toEqual([
+        m.notice_open_mobile_web_action(),
+      ]);
+      notice.actions?.[0]?.run();
+      expect(open).toHaveBeenCalledWith(
+        "https://www.zotero.org/groups/7/items/LINKURL2",
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.ensuring(Effect.sync(() => open.mockRestore())),
+    );
+  },
 );
 
 it.effect(

@@ -5,7 +5,7 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 
 import { fakeReaderEngine } from "#__fixtures__/pdf-engine.ts";
-import { ExcerptDisplays, layerExcerptDisplays } from "#desktop/excerpt-image/display.ts";
+import { ExcerptDisplays, layerExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { excerptKey } from "#desktop/excerpt-image/key.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";

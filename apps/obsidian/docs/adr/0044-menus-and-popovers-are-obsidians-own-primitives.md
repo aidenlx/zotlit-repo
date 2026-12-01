@@ -45,15 +45,15 @@ For Property reordering, drop after the target when moving down and before it wh
 
 The toolbar and sidebar use the same Match editor for Query View filters. Draw the toolbar version at the menu layer. Use browser suggestions for value fields because Obsidian's suggestions draw below that layer. Apply the Query View's field and button styles without changing Template Workbench's Match theme. Start with populated filter sections open so active conditions are visible. Keep folded editors mounted.
 
-The Annotation Card menu sets up its own entries before it calls extension listeners. Its colour submenu raises a separate event. Both events carry the full set of Annotations the action will affect. [Card actions tests](../../../../packages/annotations/src/desktop/annot-view/actions.test.ts)
+The Annotation Card menu sets up its own entries before it calls extension listeners. Its colour submenu raises a separate event. Both events carry the full set of Annotations the action will affect. [Card actions tests](../../../../packages/annotations/src/obsidian/annot-view/actions.test.ts)
 
-Keep header menu decisions in the presentation function and build the resulting groups as native Obsidian entries at the event that opened the menu. Use `setIsLabel` for reports so users can read them while the arrow keys skip them. The pane menu adds the header entries without a section because Obsidian separates those entries from its own sections. [Header menu](../../../../packages/annotations/src/desktop/annot-view/menus.ts) · [Pane menu](../../../../packages/annotations/src/desktop/annot-view/pane-menu.ts)
+Keep header menu decisions in the presentation function and build the resulting groups as native Obsidian entries at the event that opened the menu. Use `setIsLabel` for reports so users can read them while the arrow keys skip them. The pane menu adds the header entries without a section because Obsidian separates those entries from its own sections. [Header menu](../../../../packages/annotations/src/obsidian/annot-view/menus.ts) · [Pane menu](../../../../packages/annotations/src/obsidian/annot-view/pane-menu.ts)
 
-The Annotation View header reports its state inside a single press target for the header menu. Use a hidden label referenced by `aria-labelledby` so Obsidian does not put the sentence in a tooltip. The pane's More options button is inside a wrapper that appears in the side dock, where Obsidian hides the view header. The wrapper controls visibility because Obsidian's icon button sets its own display. [Annotation View header](../../../../packages/annotations/src/desktop/annot-view/AnnotView.tsx)
+The Annotation View header reports its state inside a single press target for the header menu. Use a hidden label referenced by `aria-labelledby` so Obsidian does not put the sentence in a tooltip. The pane's More options button is inside a wrapper that appears in the side dock, where Obsidian hides the view header. The wrapper controls visibility because Obsidian's icon button sets its own display. [Annotation View header](../../../../packages/annotations/src/obsidian/annot-view/AnnotView.tsx)
 
 Read the current view state when building a native menu. Anchor menus opened by a control to that control and place a card's right-click menu at the pointer. Both entry points use the same selection and menu contents. The group menu exposes actions that apply to every Selected Card and marks a swatch only when they share that colour. A blocked colour submenu stays closed. Delete and Edit quoted text stay pressable when the capability blocks them so the press can show a reason. While a write disables a verb, the menu dims that verb. Copy remains available when any selected record has text to copy.
 
-Write the clipboard through the platform API first. If an awaited read causes the platform to refuse the write, the desktop host falls back to Electron's clipboard. [Card menus](../../../../packages/annotations/src/desktop/annot-view/actions.tsx)
+Write the clipboard through the platform API first. If an awaited read causes the platform to refuse the write, the desktop host falls back to Electron's clipboard. [Card menus](../../../../packages/annotations/src/obsidian/annot-view/actions.tsx)
 
 ## Annotation field editor Scope and menu
 
@@ -127,7 +127,7 @@ The empty string identifies the unnamed section, and the danger section holds
 irreversible actions. Add the feature's own entries, register the section
 order, and then raise the workspace event before showing the Menu. Listeners
 add to that same Menu synchronously so entries appear in their named sections.
-An entry's click handler can run asynchronous work. [Menu extension events](../../../../packages/obsidian-kit/src/menu-events.ts) · [Annotation View example](../../../../packages/annotations/src/desktop/annot-view/actions.tsx)
+An entry's click handler can run asynchronous work. [Menu extension events](../../../../packages/obsidian-kit/src/menu-events.ts) · [Annotation View example](../../../../packages/annotations/src/obsidian/annot-view/actions.tsx)
 
 ## Obsidian keymap fixture
 

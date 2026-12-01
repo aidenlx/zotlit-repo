@@ -16,9 +16,9 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { AnnotList } from "@zotlit/annotations/desktop/annot-view/AnnotView.tsx";
-import type { TargetOpenGesture } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
-import { viewTargetOpener } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
+import { AnnotList } from "@zotlit/annotations/obsidian/annot-view/AnnotView.tsx";
+import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
+import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";

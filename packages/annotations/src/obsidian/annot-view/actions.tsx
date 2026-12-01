@@ -1,9 +1,4 @@
 import type { CardClick, CardPlace } from "#core/annot-view/card-selection.ts";
-import type { TargetOpener } from "#desktop/attachment-open/open-target.ts";
-import type {
-  ExcerptDisplayDemand,
-  ExcerptImageDisplay,
-} from "#desktop/excerpt-image/display.ts";
 import type {
   CardBlock,
   CardControl,
@@ -15,14 +10,17 @@ import type {
   AnnotationRecord,
   TextField,
 } from "#obsidian/annotation-repository/service.ts";
+import type { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
+import type {
+  ExcerptDisplayDemand,
+  ExcerptImageDisplay,
+} from "#obsidian/excerpt-image/display.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/service.ts";
-import { Effect } from "effect";
 import type { App, PaneType } from "obsidian";
 import { Menu } from "obsidian";
 import type { DragEvent, KeyboardEvent, MouseEvent } from "react";
 import { createContext } from "react";
 
-import { requireElectron } from "@zotlit/obsidian-desktop/require.ts";
 import { confirm } from "@zotlit/obsidian-kit/confirm.ts";
 import {
   menuEvent,
@@ -35,10 +33,6 @@ import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as toast from "@zotlit/obsidian-kit/toast.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
 import { observeExit } from "@zotlit/plugin-kernel/fiber-exit.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { addCopyIndexedKeyMenuItem } from "@zotlit/plugin-services/obsidian/indexed-key/menu.ts";
@@ -57,7 +51,6 @@ import {
 import type { ExcerptImageTarget } from "./excerpt-image-state.ts";
 import { buildHeaderMenu } from "./menus.ts";
 
-import { viewTargetOpener } from "#desktop/attachment-open/view-opener.ts";
 import { chooseAttachment } from "#obsidian/annot-view/attachment-suggester.ts";
 import {
   groupControl,
@@ -74,6 +67,7 @@ import {
   headerMenu,
 } from "#obsidian/annot-view/presentation.ts";
 import { groupFailureMessages } from "#obsidian/annotation-repository/write.ts";
+import { viewTargetOpener } from "#obsidian/attachment-open/view-opener.ts";
 import {
   annotationColorMenu,
   buildColorMenu,
@@ -207,7 +201,7 @@ function copyCitation(read: CitationRead): void {
     new BaseNotice(m.annot_view_copy_citation_no_key());
     return;
   }
-  void toast.promise(writeClipboard(citation.text), {
+  void toast.promise(navigator.clipboard.writeText(citation.text), {
     success: m.annot_view_copied_citation(),
     error: m.annot_view_copy_failed(),
   });
@@ -685,21 +679,3 @@ export const NOOP_ACTIONS: AnnotActions = {
 };
 
 export const AnnotActionsContext = createContext<AnnotActions>(NOOP_ACTIONS);
-
-async function writeClipboard(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch (error) {
-    Effect.runSyncWith(logServices)(
-      Effect.logDebug(
-        "The clipboard refused the write; Electron writes it",
-      ).pipe(
-        Effect.annotateLogs({
-          error,
-        }),
-        withLogCategory("views", "annot-view"),
-      ),
-    );
-    requireElectron().clipboard.writeText(text);
-  }
-}

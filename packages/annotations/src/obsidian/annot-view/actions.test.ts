@@ -12,7 +12,7 @@ import type { MouseEvent } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // @vitest-environment happy-dom
-import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { Menu, Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import * as confirmation from "@zotlit/obsidian-kit/confirm.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -543,6 +543,28 @@ describe("copying a card's citation", () => {
 
     await written.promise;
     expect(write.mock.calls).toEqual([["[@b]"], ["[@a]"]]);
+    await f.close();
+  });
+
+  it("reports a citation that the web clipboard refuses as a failed copy", async () => {
+    Notice.instances.length = 0;
+    using write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(
+        new DOMException("Document is not focused.", "NotAllowedError"),
+      );
+    const f = citing();
+
+    f.copy(QUOTED);
+    await vi.waitFor(() => expect(f.answers.size).toBe(1));
+    f.answers.get(QUOTED.key)!.resolve({ kind: "citation", text: "[@a]" });
+
+    await vi.waitFor(() =>
+      expect(Notice.instances.map(({ message }) => message)).toContain(
+        m.annot_view_copy_failed(),
+      ),
+    );
+    expect(write).toHaveBeenCalledExactlyOnceWith("[@a]");
     await f.close();
   });
 

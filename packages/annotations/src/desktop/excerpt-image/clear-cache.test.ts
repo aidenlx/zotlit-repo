@@ -7,8 +7,8 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { clearExcerptCache, reportClearExcerptCache } from "./clear-cache.ts";
-import { ExcerptDisplays } from "./display.ts";
 
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
 type Mode = "cancel" | "clear" | "failure";

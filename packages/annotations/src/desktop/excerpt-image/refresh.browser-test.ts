@@ -1,14 +1,16 @@
 import type { GatedRender } from "#__fixtures__/excerpt-image/render-gate.ts";
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
+import type {
+  ExcerptDisplayDemand,
+  ExcerptImageDisplay,
+} from "#obsidian/excerpt-image/display.ts";
 import type { ExcerptEntry } from "#obsidian/excerpt-image/service.ts";
 import type { ExcerptStore } from "#obsidian/excerpt-image/store.ts";
 import { Effect } from "effect";
 
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 
-import type { ExcerptDisplayDemand, ExcerptImageDisplay } from "./display.ts";
-import { EXCERPT_DISPLAY } from "./display.ts";
 import { excerptKey } from "./key.ts";
 
 import { check } from "#__fixtures__/excerpt-image/check.ts";
@@ -20,6 +22,7 @@ import { ExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerp
 import { fakeReaderEngine } from "#__fixtures__/pdf-engine.ts";
 import { EXCERPT_JOB_LIMIT } from "#core/excerpt-image/pdf-queue.ts";
 import { excerptAnnotationRecord } from "#obsidian/excerpt-image/contract.ts";
+import { EXCERPT_DISPLAY } from "#obsidian/excerpt-image/display.ts";
 import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";
 
 export interface RefreshReport {

@@ -20,7 +20,7 @@ Accepted on 2026-09-26 with [#1233](https://github.com/aidenlx/zotlit/issues/123
 
 The sidebar header reports the Editing Capability of the displayed Attachment and updates when either the Attachment or its probe changes. Use the session-level capability while no Attachment is displayed.
 
-Place the Lock Reason beside the page chip where readers can see it before attempting an edit. Use the reason as the lock mark's tooltip and accessible name. [Card lock mark](../../../../packages/annotations/src/desktop/annot-view/Annotation.tsx)
+Place the Lock Reason beside the page chip where readers can see it before attempting an edit. Use the reason as the lock mark's tooltip and accessible name. [Card lock mark](../../../../packages/annotations/src/obsidian/annot-view/Annotation.tsx)
 
 Apply the Attachment's Editing Capability before checking individual Lock Reasons so the user can see and resolve an authorization requirement first. Each verb then uses its own lock rule. A Geometry Edit shares the color gate. Use the first applicable block for a group. Another user's Annotation can still permit Delete, so a different selected record can supply the reason that blocks a group delete. [Lock controls](../../../../packages/annotations/src/obsidian/annot-view/card-controls.ts)
 

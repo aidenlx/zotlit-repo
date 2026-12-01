@@ -30,7 +30,6 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { ExcerptImageTarget } from "./excerpt-image-state.ts";
 
-import { ExcerptDisplays } from "#desktop/excerpt-image/display.ts";
 import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
 import {
   annotationChangeAtom,
@@ -38,6 +37,7 @@ import {
 } from "#obsidian/annotation-repository/atoms.ts";
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { savedExcerptRequestFor } from "#obsidian/excerpt-image/request.ts";
 
 export const resultValue = <A, E>(

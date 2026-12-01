@@ -16,24 +16,13 @@ import {
 import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/advanced.ts";
 
-import { addAttachmentOpenActions } from "./attachment-open/actions.ts";
 import {
   openWithSystem,
   registerFileLinkCapture,
 } from "./attachment-open/capture.ts";
 import { attachmentLink } from "./attachment-open/link.ts";
-import { attachmentOpenFileMenu } from "./attachment-open/menu.ts";
-import {
-  layerTargetOpener,
-  PdfTargetReader,
-  TargetOpener,
-} from "./attachment-open/open-target.ts";
-import { openTargetCommand } from "./attachment-open/view-opener.ts";
+import { layerTargetOpener } from "./attachment-open/open-target.ts";
 import { excerptCacheClearItem } from "./excerpt-image/clear-cache.ts";
-import {
-  ExcerptDisplays,
-  layerExcerptDisplays,
-} from "./excerpt-image/display.ts";
 import { layerExcerptImages } from "./excerpt-image/layer.ts";
 import {
   ExcerptPreparation,
@@ -42,7 +31,18 @@ import {
 import { layerAnnotationImageCli } from "./excerpt-image/register-cli.ts";
 import { layerExcerptRevalidation } from "./excerpt-image/revalidation.ts";
 
+import { addAttachmentOpenActions } from "#obsidian/attachment-open/actions.ts";
 import { bindLiteratureNoteAttachments } from "#obsidian/attachment-open/handle.ts";
+import { attachmentOpenFileMenu } from "#obsidian/attachment-open/menu.ts";
+import {
+  PdfTargetReader,
+  TargetOpener,
+} from "#obsidian/attachment-open/open-target.ts";
+import { openTargetCommand } from "#obsidian/attachment-open/view-opener.ts";
+import {
+  ExcerptDisplays,
+  layerExcerptDisplays,
+} from "#obsidian/excerpt-image/display.ts";
 import { ExcerptReaders } from "#obsidian/excerpt-image/reader-borrow.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";

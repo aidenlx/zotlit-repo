@@ -8,7 +8,7 @@ import { Modal } from "obsidian";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
-import { resultValue } from "@zotlit/annotations/desktop/annot-view/atoms.ts";
+import { resultValue } from "@zotlit/annotations/obsidian/annot-view/atoms.ts";
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
 import {
   viewRuntime,

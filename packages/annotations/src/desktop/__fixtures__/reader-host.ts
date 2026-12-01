@@ -29,7 +29,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { annotations } from "#desktop/feature.ts";
 
-import { PdfTargetReader } from "#desktop/attachment-open/open-target.ts";
+import { PdfTargetReader } from "#obsidian/attachment-open/open-target.ts";
 import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
 import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 

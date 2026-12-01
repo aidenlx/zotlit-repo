@@ -1,4 +1,5 @@
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
+import type { ReaderOutcome } from "#obsidian/attachment-open/open-target.ts";
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { TFile } from "obsidian";
@@ -7,7 +8,6 @@ import { vi } from "vitest";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 
 import { obsidianAttachmentReader } from "./obsidian-reader.ts";
-import type { ReaderOutcome } from "./open-target.ts";
 
 const ATTACHMENT: ObsidianOpenableAttachment = {
   indexedKey: "ATCH2345",

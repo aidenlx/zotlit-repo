@@ -2,15 +2,15 @@ import type { Scope } from "effect";
 import { Effect, Exit } from "effect";
 import type { Editor, MarkdownFileInfo, PaneType } from "obsidian";
 
-import type { AttachmentOpenDeps } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
-import { pdfPickerReader } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
+import { captureInsertion } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
+import type { AttachmentOpenDeps } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
+import { pdfPickerReader } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
+import { literatureNoteAttachments } from "@zotlit/annotations/obsidian/attachment-open/literature-note.ts";
 import {
   openAttachments,
   withFixedPane,
-} from "@zotlit/annotations/desktop/attachment-open/open-attachments.ts";
-import { viewTargetOpener } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
-import { captureInsertion } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
-import { literatureNoteAttachments } from "@zotlit/annotations/obsidian/attachment-open/literature-note.ts";
+} from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
+import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import type { Item } from "@zotlit/db";
 import { InertTemplateError } from "@zotlit/notes/core/template/errors.ts";

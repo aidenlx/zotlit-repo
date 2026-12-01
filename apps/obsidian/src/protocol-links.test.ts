@@ -26,7 +26,7 @@ import {
 import type { ObsidianOpenableAttachment } from "@zotlit/annotations/core/attachment-open/resolve.ts";
 import { attachmentLink } from "@zotlit/annotations/desktop/attachment-open/link.ts";
 import type { AttachmentLinkPorts } from "@zotlit/annotations/desktop/attachment-open/link.ts";
-import { TargetOpener } from "@zotlit/annotations/desktop/attachment-open/open-target.ts";
+import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { Attachment, getItemDisplayRefByID, Library } from "@zotlit/db";
 import { showInLibraryLink } from "@zotlit/library-view/obsidian/library/show-in-library-link.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
