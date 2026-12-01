@@ -21,7 +21,6 @@
   },
   "dependencies": {
     "@hono/node-server": "catalog:",
-    "@hono/valibot-validator": "^0.6.1",
     "@std/ini": "jsr:0.225.2",
     "@tanstack/query-core": "catalog:",
     "@zotlit/db": "workspace:*",

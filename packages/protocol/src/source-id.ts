@@ -1,15 +1,13 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 export const SOURCE_ID_HEADER = "X-Zotlit-Source-Id";
 export const SOURCE_MISMATCH_STATUS = 409;
 
-export const sourceMismatchResponseSchema = v.object({
-  reason: v.picklist(["other-database", "online-library"]),
+export const sourceMismatchResponseSchema = Schema.Struct({
+  reason: Schema.Literals(["other-database", "online-library"]),
 });
 
-export type SourceMismatchResponse = v.InferOutput<
-  typeof sourceMismatchResponseSchema
->;
+export type SourceMismatchResponse = typeof sourceMismatchResponseSchema.Type;
 
 const DJB2A_SEED = 5381;
 

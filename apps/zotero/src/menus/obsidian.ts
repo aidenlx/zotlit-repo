@@ -1,6 +1,6 @@
 import type { FluentMessageArgs } from "#lib/l10n.ts";
 import type { FluentMessageId, FluentMessages } from "#types/fluent.ts";
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import {
   buildBatchProtocolUrl,
@@ -169,11 +169,10 @@ async function launchOrPut(
       return;
     }
     if (response.status === SOURCE_MISMATCH_STATUS) {
-      const refusal = v.safeParse(
-        sourceMismatchResponseSchema,
-        await response.json().catch(() => undefined),
-      );
-      const reason = refusal.success ? refusal.output.reason : undefined;
+      const refusal: unknown = await response.json().catch(() => undefined);
+      const reason = Schema.is(sourceMismatchResponseSchema)(refusal)
+        ? refusal.reason
+        : undefined;
       logger.warn("obsidian rejected source id", { base, reason });
       await settleProgress(
         progress,

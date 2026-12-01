@@ -1,7 +1,7 @@
-import { vValidator } from "@hono/valibot-validator";
-import { Effect } from "effect";
+import { Effect, Result, Schema } from "effect";
 import type { Context, Next } from "hono";
 import { Hono } from "hono/tiny";
+import { validator } from "hono/validator";
 
 import {
   logServices,
@@ -25,6 +25,25 @@ import type {
 } from "@zotlit/protocol";
 
 import { rejectIncompatibleProtocol } from "./protocol-compat.ts";
+
+function jsonBody<S extends Schema.Decoder<unknown>>(
+  schema: S,
+  refusal: string,
+) {
+  const decode = Schema.decodeUnknownResult(schema);
+  return validator("json", (value, c) => {
+    const result = decode(value);
+    if (Result.isSuccess(result)) return result.success;
+    const issues = result.failure.message;
+    Effect.runSyncWith(logServices)(
+      Effect.logWarning(refusal).pipe(
+        Effect.annotateLogs({ issues }),
+        withLogCategory("live-update"),
+      ),
+    );
+    return c.json({ issues }, 400);
+  });
+}
 
 function senderDirs(event: NotifyEvent): Record<string, string> {
   const out: Record<string, string> = {};
@@ -138,18 +157,7 @@ export function createLiveUpdateApp(deps: LiveUpdateAppDeps): Hono {
   app
     .post(
       "/notify",
-      vValidator("json", notifyEventSchema, (result, c) => {
-        if (result.success) return;
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning("Received notify event failed validation").pipe(
-            Effect.annotateLogs({
-              issues: result.issues,
-            }),
-            withLogCategory("live-update"),
-          ),
-        );
-        return c.json(result, 400);
-      }),
+      jsonBody(notifyEventSchema, "Received notify event failed validation"),
       (c) => {
         const event = c.req.valid("json");
         Effect.runSyncWith(logServices)(
@@ -167,20 +175,10 @@ export function createLiveUpdateApp(deps: LiveUpdateAppDeps): Hono {
     )
     .put(
       "/literature-notes",
-      vValidator("json", batchUpdateRequestSchema, (result, c) => {
-        if (result.success) return;
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "Received literature-notes update failed validation",
-          ).pipe(
-            Effect.annotateLogs({
-              issues: result.issues,
-            }),
-            withLogCategory("live-update"),
-          ),
-        );
-        return c.json(result, 400);
-      }),
+      jsonBody(
+        batchUpdateRequestSchema,
+        "Received literature-notes update failed validation",
+      ),
       (c) => {
         const body = c.req.valid("json");
         Effect.runSyncWith(logServices)(
@@ -206,20 +204,10 @@ export function createLiveUpdateApp(deps: LiveUpdateAppDeps): Hono {
     )
     .put(
       "/zotero-notes",
-      vValidator("json", importNotesRequestSchema, (result, c) => {
-        if (result.success) return;
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "Received zotero-notes import failed validation",
-          ).pipe(
-            Effect.annotateLogs({
-              issues: result.issues,
-            }),
-            withLogCategory("live-update"),
-          ),
-        );
-        return c.json(result, 400);
-      }),
+      jsonBody(
+        importNotesRequestSchema,
+        "Received zotero-notes import failed validation",
+      ),
       (c) => {
         const body = c.req.valid("json");
         Effect.runSyncWith(logServices)(

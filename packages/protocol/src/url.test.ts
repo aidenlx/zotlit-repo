@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {} from "./url.ts";
@@ -12,6 +12,7 @@ import {
   buildOpenAttachmentProtocolUrl,
   buildProtocolUrl,
   buildUpdateAllProtocolUrl,
+  importNotesRequestSchema,
   libraryViewUri,
   parseExploreProtocolQuery,
   parseImportAllNotesProtocolQuery,
@@ -189,6 +190,46 @@ describe("zotlit import protocol", () => {
       sourceId: SOURCE,
     });
   });
+
+  it.each([
+    { item: "42", mode: "copy", "source-id": SOURCE },
+    { item: "42", "source-id": SOURCE },
+    { item: "4x", mode: "note", "source-id": SOURCE },
+  ])("rejects a malformed single-note link %o", (query) => {
+    expect(() => parseImportProtocolQuery(query)).toThrow();
+  });
+
+  it("rejects a multi-note link with an unknown mode", () => {
+    expect(() =>
+      parseImportManyProtocolQuery({
+        items: "1,2",
+        mode: "copy",
+        "source-id": SOURCE,
+      }),
+    ).toThrow();
+  });
+});
+
+describe("importNotesRequestSchema (HTTP body)", () => {
+  it("dedupes ids", () => {
+    expect(
+      Schema.decodeSync(importNotesRequestSchema)({
+        items: [3, 3, 1],
+        mode: "child",
+      }),
+    ).toEqual({ items: [3, 1], mode: "child" });
+  });
+
+  it.each([
+    { items: [], mode: "note" },
+    { items: [1.5], mode: "note" },
+    { items: [1], mode: "copy" },
+    { items: [1] },
+  ])("rejects %o", (body) => {
+    expect(() =>
+      Schema.decodeUnknownSync(importNotesRequestSchema)(body),
+    ).toThrow();
+  });
 });
 
 describe("zotlit update-many protocol", () => {
@@ -263,7 +304,9 @@ describe("zotlit update-many protocol", () => {
 
 describe("batchUpdateRequestSchema (HTTP body)", () => {
   it("dedupes ids, matching the URL path", () => {
-    expect(v.parse(batchUpdateRequestSchema, { items: [1, 2, 2, 3] })).toEqual({
+    expect(
+      Schema.decodeSync(batchUpdateRequestSchema)({ items: [1, 2, 2, 3] }),
+    ).toEqual({
       items: [1, 2, 3],
       scope: "full",
     });
@@ -271,22 +314,32 @@ describe("batchUpdateRequestSchema (HTTP body)", () => {
 
   it("parses an explicit metadata scope", () => {
     expect(
-      v.parse(batchUpdateRequestSchema, { items: [1], scope: "metadata" }),
+      Schema.decodeSync(batchUpdateRequestSchema)({
+        items: [1],
+        scope: "metadata",
+      }),
     ).toEqual({ items: [1], scope: "metadata" });
   });
 
   it("parses an explicit Literature Note Profile", () => {
     expect(
-      v.parse(batchUpdateRequestSchema, { items: [1], profile: PROFILE }),
+      Schema.decodeSync(batchUpdateRequestSchema)({
+        items: [1],
+        profile: PROFILE,
+      }),
     ).toMatchObject({ profileId: PROFILE });
   });
 
   it("rejects an empty item list", () => {
-    expect(() => v.parse(batchUpdateRequestSchema, { items: [] })).toThrow();
+    expect(() =>
+      Schema.decodeSync(batchUpdateRequestSchema)({ items: [] }),
+    ).toThrow();
   });
 
   it("rejects non-integer ids", () => {
-    expect(() => v.parse(batchUpdateRequestSchema, { items: [1.5] })).toThrow();
+    expect(() =>
+      Schema.decodeSync(batchUpdateRequestSchema)({ items: [1.5] }),
+    ).toThrow();
   });
 });
 

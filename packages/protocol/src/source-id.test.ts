@@ -1,5 +1,5 @@
+import { Exit, Schema } from "effect";
 import { pathToFileURL } from "node:url";
-import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -110,7 +110,9 @@ describe("sourceMismatchResponseSchema", () => {
   it.each(["other-database", "online-library"] as const)(
     "parses the reason %s",
     (reason) => {
-      expect(v.parse(sourceMismatchResponseSchema, { reason })).toEqual({
+      expect(
+        Schema.decodeSync(sourceMismatchResponseSchema)({ reason }),
+      ).toEqual({
         reason,
       });
     },
@@ -119,9 +121,11 @@ describe("sourceMismatchResponseSchema", () => {
   it.each([null, {}, { reason: "unknown" }, { reason: 1 }])(
     "rejects the body %j",
     (body) => {
-      expect(v.safeParse(sourceMismatchResponseSchema, body).success).toBe(
-        false,
-      );
+      expect(
+        Exit.isSuccess(
+          Schema.decodeUnknownExit(sourceMismatchResponseSchema)(body),
+        ),
+      ).toBe(false);
     },
   );
 });

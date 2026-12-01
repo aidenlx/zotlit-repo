@@ -988,6 +988,9 @@ importers:
       core-js:
         specifier: 'catalog:'
         version: 3.49.0
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
       monkey-around:
         specifier: 'catalog:'
         version: 3.0.0
@@ -1034,9 +1037,6 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-      valibot:
-        specifier: 'catalog:'
-        version: 1.5.0(typescript@7.0.2)
       vite:
         specifier: 'catalog:'
         version: 8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.0)
@@ -2397,9 +2397,6 @@ importers:
       '@hono/node-server':
         specifier: 'catalog:'
         version: 2.0.10(hono@4.13.0)
-      '@hono/valibot-validator':
-        specifier: ^0.6.1
-        version: 0.6.1(hono@4.13.0)(valibot@1.5.0(typescript@7.0.2))
       '@std/ini':
         specifier: jsr:0.225.2
         version: '@jsr/std__ini@0.225.2'
@@ -2591,6 +2588,9 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -2604,9 +2604,6 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-      valibot:
-        specifier: 'catalog:'
-        version: 1.5.0(typescript@7.0.2)
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.0))
@@ -4238,12 +4235,6 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4
-
-  '@hono/valibot-validator@0.6.1':
-    resolution: {integrity: sha512-rqKhQJI8IVR8gRRNHHf2wGtIT7sKEqV1KoGL5f2SocNytl+tBNn4EtRu4zfk/D6axgWSswnaxeiuJhM5yNFrCg==}
-    peerDependencies:
-      hono: '>=3.9.0'
-      valibot: ^1.0.0 || ^1.0.0-beta.4 || ^1.0.0-rc
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -11734,11 +11725,6 @@ snapshots:
   '@hono/node-server@2.0.10(hono@4.13.0)':
     dependencies:
       hono: 4.13.0
-
-  '@hono/valibot-validator@0.6.1(hono@4.13.0)(valibot@1.5.0(typescript@7.0.2))':
-    dependencies:
-      hono: 4.13.0
-      valibot: 1.5.0(typescript@7.0.2)
 
   '@humanfs/core@0.19.2':
     dependencies:
