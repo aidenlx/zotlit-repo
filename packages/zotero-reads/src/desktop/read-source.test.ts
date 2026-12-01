@@ -1,3 +1,5 @@
+import type { DbUnavailable } from "#contract/rpc.ts";
+import type { FileSystem, Scope } from "effect";
 import { Effect, PlatformError } from "effect";
 import {
   appendFile,
@@ -18,10 +20,12 @@ import { nodeFileSystemCall } from "@zotlit/plugin-kernel/errno.ts";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { PreparedRead } from "./read-source.ts";
-import { prepareRead } from "./read-source.ts";
+import { checkClone, prepareRead } from "./read-source.ts";
+import { verifySnapshotInProcess } from "./snapshot-integrity-check.ts";
 
 const otherVolume = vi.hoisted(() => ({ path: "" }));
 const mkdirFault = vi.hoisted(() => ({ path: "" }));
+const frozenTimes = vi.hoisted(() => new Set<string>());
 const statSignal = vi.hoisted(() => ({
   path: "",
   calls: 0,
@@ -29,9 +33,26 @@ const statSignal = vi.hoisted(() => ({
 }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const freeze = <S>(path: string, stats: S): S =>
+    frozenTimes.has(path)
+      ? (Object.assign(stats as object, { mtimeNs: 0n, ctimeNs: 0n }) as S)
+      : stats;
   return {
     ...actual,
+    async open(...args: Parameters<typeof actual.open>) {
+      const handle = await actual.open(...args);
+      const path = String(args[0]);
+      const stat = handle.stat.bind(handle) as (options: {
+        bigint: true;
+      }) => Promise<unknown>;
+      return Object.assign(handle, {
+        stat: async (options: { bigint: true }) =>
+          freeze(path, await stat(options)),
+      });
+    },
     async stat(...args: Parameters<typeof actual.stat>) {
+      if (frozenTimes.has(String(args[0])))
+        return freeze(String(args[0]), await actual.stat(...args));
       if (String(args[0]) === otherVolume.path) {
         const stats = await actual.stat(args[0], { bigint: true });
         return Object.assign(stats, { dev: stats.dev + 1n });
@@ -81,6 +102,7 @@ beforeEach(async () => {
   copyFile = realCopyFile;
   otherVolume.path = "";
   mkdirFault.path = "";
+  frozenTimes.clear();
   statSignal.path = "";
   statSignal.calls = 0;
   statSignal.run = (_call) => {};
@@ -118,7 +140,13 @@ function inspectPrepared<A>(
   );
 }
 
-function runPrepared(preparation: ReturnType<typeof prepareRead>) {
+function runPrepared<A>(
+  preparation: Effect.Effect<
+    A,
+    DbUnavailable,
+    Scope.Scope | FileSystem.FileSystem
+  >,
+) {
   return Effect.runPromise(
     Effect.scoped(preparation).pipe(Effect.provide(testFileSystem)),
   );
@@ -191,7 +219,7 @@ describe("prepareRead placement", () => {
 });
 
 describe("prepareRead consistency guard", () => {
-  it("rejects a stable snapshot that fails integrity validation and removes it", async () => {
+  it("serves a stable snapshot that fails the quick check, and checkClone rejects it", async () => {
     const parent = tmpdir();
     {
       using sqlite = new DatabaseSync(source, { defensive: false });
@@ -205,7 +233,11 @@ describe("prepareRead consistency guard", () => {
       `);
     }
     await expect(
-      runPrepared(prepareRead("copy", source)),
+      runPrepared(
+        Effect.flatMap(prepareRead("copy", source), (prepared) =>
+          checkClone(prepared, verifySnapshotInProcess),
+        ),
+      ),
     ).rejects.toMatchObject({
       _tag: "DbUnavailable",
       message: "SQLite rejected the database read snapshot",
@@ -323,6 +355,63 @@ describe("prepareRead consistency guard", () => {
       CREATE TABLE entries (value TEXT NOT NULL);
       INSERT INTO entries VALUES ('one');
     `);
+    const real = copyFile;
+    let commitInjected = false;
+    copyFile = async (from, to, mode) => {
+      await real(from, to, mode);
+      if (from === source && !commitInjected) {
+        commitInjected = true;
+        sqlite.exec("UPDATE entries SET value = 'two'");
+      }
+    };
+
+    await inspectPrepared(prepareRead("copy", source), (prepared) => {
+      using clone = new DatabaseSync(prepared.path, { readOnly: true });
+      expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
+        value: "two",
+      });
+    });
+  });
+
+  it("retries when a Zotero 9 commit of equal size lands during the copy", async () => {
+    await rm(source);
+    using sqlite = new DatabaseSync(source);
+    sqlite.exec(`
+      PRAGMA page_size = 32768;
+      PRAGMA locking_mode = EXCLUSIVE;
+      CREATE TABLE entries (value TEXT NOT NULL);
+      INSERT INTO entries VALUES ('one');
+    `);
+    frozenTimes.add(source);
+    frozenTimes.add(`${source}-journal`);
+    const real = copyFile;
+    let commitInjected = false;
+    copyFile = async (from, to, mode) => {
+      await real(from, to, mode);
+      if (from === source && !commitInjected) {
+        commitInjected = true;
+        sqlite.exec("UPDATE entries SET value = 'two'");
+      }
+    };
+
+    await inspectPrepared(prepareRead("copy", source), (prepared) => {
+      using clone = new DatabaseSync(prepared.path, { readOnly: true });
+      expect(commitInjected).toBe(true);
+      expect(clone.prepare("SELECT value FROM entries").get()).toEqual({
+        value: "two",
+      });
+    });
+  });
+
+  it("retries when a commit with normal locking during the copy leaves the timestamps equal", async () => {
+    await rm(source);
+    using sqlite = new DatabaseSync(source);
+    sqlite.exec(`
+      PRAGMA journal_mode = DELETE;
+      CREATE TABLE entries (value TEXT NOT NULL);
+      INSERT INTO entries VALUES ('one');
+    `);
+    frozenTimes.add(source);
     const real = copyFile;
     let commitInjected = false;
     copyFile = async (from, to, mode) => {

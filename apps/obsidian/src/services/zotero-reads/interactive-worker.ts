@@ -19,7 +19,6 @@ serveZoteroReads(self, {
         prepareRead: (mode, path, fingerprint) =>
           prepareRead(mode, path, {
             owner: snapshotOwner,
-            verifySnapshot,
             fingerprint,
           }),
         verifySnapshot,

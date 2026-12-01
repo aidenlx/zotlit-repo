@@ -23,6 +23,7 @@ import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 import {
   closeSync,
+  existsSync,
   openSync,
   readFileSync,
   statSync,
@@ -30,7 +31,7 @@ import {
 } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
@@ -77,12 +78,13 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-function databaseDigests(): number {
-  let bytes = 0;
-  for (const [path, read] of fileReads)
-    if (basename(path) === "zotero.sqlite") bytes += read;
-  return bytes / statSync(dbPath).size;
-}
+const sourceBytesRead = () => fileReads.get(dbPath) ?? 0;
+
+const eventually = (holds: () => boolean) =>
+  Effect.sleep("10 millis").pipe(
+    Effect.repeat({ times: 200, until: holds }),
+    Effect.andThen(Effect.sync(() => expect(holds()).toBe(true))),
+  );
 
 let watchers: FakeWatcher[] = [];
 let unwatchable = new Map<string, "fail" | "die" | "hang">();
@@ -279,12 +281,39 @@ function testPorts() {
   const reads: PreparedRead[] = [];
   const releases: PreparedRead[] = [];
   const checks: SnapshotCheck[] = [];
+  const verdicts: { path: string; check: SnapshotCheck; passed: boolean }[] =
+    [];
+  const checkGate: { latch: Deferred.Deferred<void> | null } = { latch: null };
+  const holdCheck = () => {
+    const latch = Deferred.makeUnsafe<void>();
+    checkGate.latch = latch;
+    return { release: Deferred.succeed(latch, undefined) };
+  };
+  const checksDone = Effect.runSync(SubscriptionRef.make(0));
   const verifySnapshot = vi.fn<VerifySnapshot>((path, check) =>
     Effect.andThen(
       Effect.sync(() => checks.push(check)),
-      verifySnapshotInProcess(path, check),
+      Effect.sync(() => {
+        const { latch } = checkGate;
+        checkGate.latch = null;
+        return latch;
+      }),
+    ).pipe(
+      Effect.flatMap((latch) => (latch ? Deferred.await(latch) : Effect.void)),
+      Effect.andThen(verifySnapshotInProcess(path, check)),
+      Effect.onExit((exit) =>
+        Exit.hasInterrupts(exit)
+          ? Effect.void
+          : Effect.andThen(
+              Effect.sync(() =>
+                verdicts.push({ path, check, passed: Exit.isSuccess(exit) }),
+              ),
+              bump(checksDone),
+            ),
+      ),
     ),
   );
+  const checked = (n: number) => reach(checksDone, n);
   const releaseGate = Ref.makeUnsafe<{
     entered: Deferred.Deferred<void>;
     release: Deferred.Deferred<void>;
@@ -300,7 +329,7 @@ function testPorts() {
       readonly landing?: (read: PreparedRead) => Effect.Effect<void>;
     },
   ) =>
-    prepareRead(mode, path, { verifySnapshot, fingerprint }).pipe(
+    prepareRead(mode, path, { fingerprint }).pipe(
       Effect.tap((read) => Effect.sync(() => reads.push(read))),
       Effect.flatMap((read) =>
         Effect.acquireRelease(Effect.succeed(read), () =>
@@ -327,7 +356,18 @@ function testPorts() {
     reapReadClones: vi.fn<SourcePorts["reapReadClones"]>(() => Effect.void),
     verifySnapshot,
   } satisfies Partial<SourcePorts>;
-  return { ports, watchers, reads, releases, releaseGate, checks, trackRead };
+  return {
+    ports,
+    watchers,
+    reads,
+    releases,
+    releaseGate,
+    checks,
+    verdicts,
+    holdCheck,
+    checked,
+    trackRead,
+  };
 }
 
 const reach = (count: SubscriptionRef.SubscriptionRef<number>, n: number) =>
@@ -1601,80 +1641,120 @@ describe("ZoteroReads source", () => {
   });
 
   describe("clone checks", () => {
-    it.effect(
-      "digests the database file once and runs only the quick check for a Companion refresh",
-      () =>
-        Effect.gen(function* () {
-          const { ports, checks } = testPorts();
-          const source = yield* startSource(config(), ports);
-          yield* source.idle();
-          writeLibrary(dbPath, 2);
-          checks.length = 0;
-          fileReads.clear();
-          const before = source.events.length;
+    const growLibrary = (rows: number) => {
+      using sqlite = new DatabaseSync(dbPath);
+      sqlite.exec(
+        `create table if not exists padding (value blob);
+         with recursive n(i) as (select 1 union all select i + 1 from n where i < ${rows})
+         insert into padding select randomblob(1024) from n;`,
+      );
+    };
 
-          yield* source.reads.NotifyExternalChange();
-          yield* source.sawTags(
-            ["refreshing", "changed", "refreshing"],
-            before,
-          );
+    for (const readMode of ["copy", "auto"] as const)
+      it.effect(
+        `reads only the header of the database file for a Companion refresh (${readMode})`,
+        () =>
+          Effect.gen(function* () {
+            let copies = 0;
+            const fileSystem = layerNodeFileSystemWith((fs) => ({
+              watch: fakeWatch,
+              copyFile: (from, to) =>
+                Effect.andThen(
+                  Effect.sync(() => {
+                    if (from === dbPath) copies += 1;
+                  }),
+                  fs.copyFile(from, to),
+                ),
+            }));
+            const { ports, reads, holdCheck, checked } = testPorts();
+            const source = yield* startSource(
+              config({ readMode }),
+              ports,
+              fileSystem,
+            );
+            yield* source.idle();
+            yield* checked(1);
+            const measured: number[] = [];
+            for (const rows of [256, 4096]) {
+              growLibrary(rows);
+              fileReads.clear();
+              copies = 0;
+              const hold = holdCheck();
+              const before = source.events.length;
 
-          const version = yield* source.version();
-          expect(version).toBe(2);
-          expect(checks).toEqual(["quick"]);
-          expect(databaseDigests()).toBe(1);
-        }),
+              yield* source.reads.NotifyExternalChange();
+              yield* source.until(() =>
+                tagsSince(source.events, before).includes("changed"),
+              );
+
+              measured.push(sourceBytesRead());
+              expect(copies).toBe(reads.at(-1)!.reflinked ? 0 : 1);
+              yield* hold.release;
+              yield* source.idle();
+            }
+            expect(measured[0]).toBeLessThan(4096);
+            expect(measured[1]).toBe(measured[0]);
+          }),
+      );
+
+    it.effect("serves a clone before its quick check", () =>
+      Effect.gen(function* () {
+        const { ports, checks, reads, verdicts, holdCheck, checked } =
+          testPorts();
+        const source = yield* startSource(config({ readMode: "auto" }), ports);
+        yield* source.idle();
+        yield* checked(1);
+        writeLibrary(dbPath, 2);
+        checks.length = 0;
+        fileReads.clear();
+        const hold = holdCheck();
+        const before = source.events.length;
+
+        yield* source.reads.NotifyExternalChange();
+        yield* source.until(() =>
+          tagsSince(source.events, before).includes("changed"),
+        );
+
+        const version = yield* source.version();
+        expect(version).toBe(2);
+        expect(verdicts).toHaveLength(1);
+        const clone = reads.at(-1)!;
+        yield* hold.release;
+        yield* checked(2);
+        expect(checks).toEqual(["quick"]);
+        expect(verdicts.at(-1)).toMatchObject({
+          path: clone.path,
+          passed: true,
+        });
+        expect(fileReads.get(clone.path) ?? 0).toBe(
+          clone.reflinked ? statSync(clone.path).size : 0,
+        );
+      }),
     );
 
     it.effect(
-      "reads a reflink clone through once and accepts it after the quick check",
+      "runs a checked refresh when the quick check of a served clone fails",
       () =>
         Effect.gen(function* () {
-          const { ports, checks, reads } = testPorts();
-          const source = yield* startSource(
-            config({ readMode: "auto" }),
-            ports,
-          );
-          yield* source.idle();
-          writeLibrary(dbPath, 2);
-          checks.length = 0;
-          fileReads.clear();
-          const before = source.events.length;
-
-          yield* source.reads.NotifyExternalChange();
-          yield* source.sawTags(
-            ["refreshing", "changed", "refreshing"],
-            before,
-          );
-
-          const version = yield* source.version();
-          expect(version).toBe(2);
-          expect(checks).toEqual(["quick"]);
-          const clone = reads.at(-1)!;
-          const size = statSync(dbPath).size;
-          expect((fileReads.get(dbPath) ?? 0) / size).toBe(1);
-          expect(fileReads.get(clone.path) ?? 0).toBe(
-            clone.effectiveMode === "reflink" ? statSync(clone.path).size : 0,
-          );
-        }),
-    );
-
-    it.effect(
-      "rejects a clone that fails the quick check and keeps the last good client",
-      () =>
-        Effect.gen(function* () {
-          const { ports, checks } = testPorts();
+          const { ports, checks, checked } = testPorts();
           const source = yield* startSource(config(), ports);
           yield* source.idle();
+          yield* checked(1);
           breakNotNull(dbPath);
+          checks.length = 0;
           const before = source.events.length;
 
           yield* source.reads.NotifyExternalChange();
-          yield* source.sawTags(
-            ["refreshing", "refresh-failed", "refreshing"],
-            before,
+          yield* source.until(() =>
+            tagsSince(source.events, before).includes("degraded"),
           );
+          yield* source.idle();
 
+          expect(
+            tagsSince(source.events, before).filter(
+              (tag) => tag !== "refreshing",
+            ),
+          ).toEqual(["changed", "refresh-failed", "degraded"]);
           expect(
             source.events.find((event) => event._tag === "refresh-failed"),
           ).toHaveProperty(
@@ -1682,8 +1762,116 @@ describe("ZoteroReads source", () => {
             "SQLite rejected the database read snapshot",
           );
           expect(checks).toEqual(["quick", "quick"]);
+          expect(ports.prepareRead).toHaveBeenCalledTimes(3);
+        }),
+    );
+
+    it.effect(
+      "serves the first clone at start-up, then degrades when it fails its check",
+      () =>
+        Effect.gen(function* () {
+          breakNotNull(dbPath);
+          const { ports, checks } = testPorts();
+          const source = yield* startSource(config(), ports);
+          yield* source.until(() => source.tags().includes("degraded"));
+          yield* source.idle();
+
+          expect(source.tags().filter((tag) => tag !== "refreshing")).toEqual([
+            "changed",
+            "refresh-failed",
+            "degraded",
+          ]);
+          expect(checks).toEqual(["quick", "quick"]);
           const version = yield* source.version();
           expect(version).toBe(1);
+        }),
+    );
+
+    it.effect(
+      "serves a second clone when only the first copy fails its check",
+      () =>
+        Effect.gen(function* () {
+          const { ports, checks, checked } = testPorts();
+          const source = yield* startSource(config(), ports);
+          yield* source.idle();
+          yield* checked(1);
+          writeLibrary(dbPath, 2);
+          checks.length = 0;
+          ports.verifySnapshot.mockImplementationOnce(() =>
+            Effect.fail(DbUnavailable.make({ message: "torn copy" })),
+          );
+          const before = source.events.length;
+
+          yield* source.reads.NotifyExternalChange();
+          yield* source.until(
+            () =>
+              tagsSince(source.events, before).filter(
+                (tag) => tag === "changed",
+              ).length === 2,
+          );
+          yield* source.idle();
+          yield* checked(2);
+
+          expect(tagsSince(source.events, before)).not.toContain(
+            "refresh-failed",
+          );
+          expect(checks).toEqual(["quick"]);
+          const version = yield* source.version();
+          expect(version).toBe(2);
+        }),
+    );
+
+    it.effect("checks before it serves after a failed refresh", () =>
+      Effect.gen(function* () {
+        const { ports, checks, checked } = testPorts();
+        const source = yield* startSource(config(), ports);
+        yield* source.idle();
+        yield* checked(1);
+        breakNotNull(dbPath);
+        yield* source.reads.NotifyExternalChange();
+        yield* source.until(() => source.tags().includes("degraded"));
+        yield* source.idle();
+        checks.length = 0;
+        const before = source.events.length;
+
+        yield* source.reads.NotifyExternalChange();
+        yield* source.until(() =>
+          tagsSince(source.events, before).includes("refresh-failed"),
+        );
+        yield* source.idle();
+
+        expect(tagsSince(source.events, before)).not.toContain("changed");
+        expect(checks).toEqual(["quick"]);
+      }),
+    );
+
+    it.live(
+      "stops the check of a clone that a newer clone replaces, and removes its directory",
+      () =>
+        Effect.gen(function* () {
+          const { ports, reads, verdicts, holdCheck, checked } = testPorts();
+          const source = yield* startSource(config(), ports);
+          yield* source.idle();
+          yield* checked(1);
+          writeLibrary(dbPath, 2);
+          holdCheck();
+          const before = source.events.length;
+          yield* source.reads.NotifyExternalChange();
+          yield* source.until(() =>
+            tagsSince(source.events, before).includes("changed"),
+          );
+          yield* source.idle();
+          const replaced = reads.at(-1)!;
+
+          writeLibrary(dbPath, 3);
+          yield* source.reads.NotifyExternalChange();
+          yield* checked(2);
+          yield* source.idle();
+
+          yield* eventually(() => !existsSync(dirname(replaced.path)));
+          expect(verdicts.map(({ path }) => path)).not.toContain(replaced.path);
+          const version = yield* source.version();
+          expect(version).toBe(3);
         }),
     );
   });
@@ -1693,11 +1881,12 @@ describe("ZoteroReads source", () => {
       "runs the full check on a clone that reports damage and refreshes from the source",
       () =>
         Effect.gen(function* () {
-          const { ports, reads, checks } = testPorts();
+          const { ports, reads, checks, checked } = testPorts();
           const source = yield* startSource(config(), ports);
           const version = yield* source.version();
           expect(version).toBe(1);
           yield* source.idle();
+          yield* checked(1);
           damage(reads.at(-1)!.path);
           const before = source.events.length;
 
@@ -1708,7 +1897,7 @@ describe("ZoteroReads source", () => {
             ["refreshing", "changed", "refreshing"],
             before,
           );
-          expect(checks).toEqual(["quick", "full", "quick", "full"]);
+          expect(checks).toEqual(["quick", "full", "full"]);
           const version2 = yield* source.version();
           expect(version2).toBe(1);
         }),
@@ -1719,9 +1908,10 @@ describe("ZoteroReads source", () => {
       () =>
         Effect.gen(function* () {
           breakIndexKeepQuick(dbPath);
-          const { ports, checks } = testPorts();
+          const { ports, checks, checked } = testPorts();
           const source = yield* startSource(config(), ports);
           yield* source.sawTags(["refreshing", "changed", "refreshing"]);
+          yield* checked(1);
           const before = source.events.length;
 
           const error = yield* Effect.flip(source.reads.Libraries({}));
@@ -1731,7 +1921,7 @@ describe("ZoteroReads source", () => {
             ["refreshing", "refresh-failed", "refreshing"],
             before,
           );
-          expect(checks).toEqual(["quick", "full", "quick", "full"]);
+          expect(checks).toEqual(["quick", "full", "full"]);
           expect(ports.prepareRead).toHaveBeenCalledTimes(2);
         }),
     );
@@ -1740,11 +1930,12 @@ describe("ZoteroReads source", () => {
       "keeps the clone when the full check passes after a read error",
       () =>
         Effect.gen(function* () {
-          const { ports, reads, releases } = testPorts();
+          const { ports, reads, releases, checked } = testPorts();
           const source = yield* startSource(config(), ports);
           const version = yield* source.version();
           expect(version).toBe(1);
           yield* source.idle();
+          yield* checked(1);
           damage(reads.at(-1)!.path);
           ports.verifySnapshot.mockImplementationOnce(() => Effect.void);
           const before = source.events.length;
@@ -1917,7 +2108,7 @@ describe("ZoteroReads source", () => {
           yield* TestClock.adjust("2 seconds");
           yield* source.idle();
           expect(ports.prepareRead).toHaveBeenCalledTimes(2);
-          expect(databaseDigests()).toBe(1);
+          expect(sourceBytesRead()).toBeLessThan(4096);
         }),
     );
   });

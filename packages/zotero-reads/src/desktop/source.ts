@@ -40,6 +40,7 @@ import type {
 } from "./read-source.ts";
 import {
   buildSqliteUri,
+  checkClone,
   prepareRead,
   snapshotSource,
   sourceFingerprintsEqual,
@@ -142,15 +143,24 @@ interface WatchSignal {
   filename?: string;
 }
 
+type RefreshCheck = "after" | SnapshotCheck;
+
 interface RefreshRequest {
   skipUnchanged: boolean;
   fingerprint: SourceFingerprint | null;
-  check: SnapshotCheck;
+  check: RefreshCheck;
   done: Deferred.Deferred<void, DbUnavailable>;
 }
 
-const checkOf = (requests: ReadonlyArray<RefreshRequest>): SnapshotCheck =>
-  requests.some(({ check }) => check === "full") ? "full" : "quick";
+const CHECK_ORDER: ReadonlyArray<RefreshCheck> = ["after", "quick", "full"];
+
+const strongestCheck = (checks: ReadonlyArray<RefreshCheck>): RefreshCheck =>
+  CHECK_ORDER[
+    Math.max(0, ...checks.map((check) => CHECK_ORDER.indexOf(check)))
+  ]!;
+
+const checkOf = (requests: ReadonlyArray<RefreshRequest>): RefreshCheck =>
+  strongestCheck(requests.map(({ check }) => check));
 
 export function layerSource(
   options?: SourceOptions,
@@ -173,6 +183,7 @@ export function layerSource(
         schemaVersions: ZoteroSchemaVersions | null;
         sweptReadParent: string | null;
         missingDbSignalled: boolean;
+        servedCloneFailed: boolean;
       }>({
         config: null,
         state: "loading",
@@ -185,6 +196,7 @@ export function layerSource(
         schemaVersions: null,
         sweptReadParent: null,
         missingDbSignalled: false,
+        servedCloneFailed: false,
       });
       const loggedFallbacks = yield* Ref.make(new Set<ReadFallbackReason>());
       const mainWatcherScope = yield* Ref.make<Scope.Closeable | null>(null);
@@ -398,9 +410,12 @@ export function layerSource(
         function* (
           skipUnchanged: boolean,
           observed: SourceFingerprint | null,
-          check: SnapshotCheck,
+          requested: RefreshCheck,
         ): Effect.fn.Return<DbUnavailable | null> {
           const before = yield* Ref.get(state);
+          const check = before.lastError
+            ? strongestCheck([requested, "quick"])
+            : requested;
           const current = before.config;
           if (!current) return null;
           const { databasePath, readMode: configuredMode } = current;
@@ -448,9 +463,14 @@ export function layerSource(
                       yield* restore(
                         ports.verifySnapshot(prepared.path, "full"),
                       );
+                    if (check === "quick")
+                      yield* restore(
+                        checkClone(prepared, ports.verifySnapshot),
+                      );
                     return {
                       ...(yield* openClient(readScope, prepared, databasePath)),
                       fingerprint: prepared.fingerprint,
+                      prepared,
                     };
                   }),
                   () => Scope.close(readScope, Exit.void),
@@ -462,6 +482,10 @@ export function layerSource(
                 });
                 yield* clients.swap(opened);
                 yield* Ref.set(servedClone, opened.clonePath);
+                if (check === "after")
+                  yield* checkServedClone(opened.prepared).pipe(
+                    Effect.forkIn(readScope),
+                  );
                 yield* Ref.update(state, (previous) => ({
                   ...previous,
                   hasClient: true,
@@ -472,6 +496,7 @@ export function layerSource(
                   lastError: null,
                   moved: false,
                   missingDbSignalled: false,
+                  servedCloneFailed: false,
                 }));
               }),
             ),
@@ -485,21 +510,21 @@ export function layerSource(
             yield* publish({ _tag: "refresh-failed", error, moved });
             yield* logWarningCause("Failed to refresh Zotero database", error);
             yield* maybeSignalMissingDatabase(databasePath);
-            const after = yield* Ref.modify(state, (previous) => [
-              { hasClient: previous.hasClient },
-              {
-                ...previous,
-                lastError: error,
-                moved,
-                ...(!previous.hasClient && {
-                  state: "degraded" as const,
-                }),
-              },
-            ]);
-            if (!after.hasClient) {
-              yield* closeWatcherScopes;
-              yield* publish({ _tag: "degraded", error });
-            }
+            const after = yield* Ref.modify(state, (previous) => {
+              const degraded =
+                !previous.hasClient || previous.servedCloneFailed;
+              return [
+                { hasClient: previous.hasClient, degraded },
+                {
+                  ...previous,
+                  lastError: error,
+                  moved,
+                  ...(degraded && { state: "degraded" as const }),
+                },
+              ];
+            });
+            if (!after.hasClient) yield* closeWatcherScopes;
+            if (after.degraded) yield* publish({ _tag: "degraded", error });
             return error;
           }
           yield* rebindWatchers();
@@ -528,7 +553,7 @@ export function layerSource(
         }: {
           skipUnchanged: boolean;
           observed: SourceFingerprint | null;
-          check: SnapshotCheck;
+          check: RefreshCheck;
         },
       ): Effect.Effect<void> =>
         Effect.gen(function* () {
@@ -576,11 +601,11 @@ export function layerSource(
       const enqueueRefresh = ({
         skipUnchanged = false,
         fingerprint = null,
-        check = "quick",
+        check = "after",
       }: {
         skipUnchanged?: boolean;
         fingerprint?: SourceFingerprint | null;
-        check?: SnapshotCheck;
+        check?: RefreshCheck;
       } = {}): Effect.Effect<Deferred.Deferred<void, DbUnavailable>> =>
         Effect.gen(function* () {
           const done = yield* Deferred.make<void, DbUnavailable>();
@@ -593,6 +618,24 @@ export function layerSource(
           });
           return done;
         });
+
+      const checkServedClone = (prepared: PreparedRead) =>
+        checkClone(prepared, ports.verifySnapshot).pipe(
+          Effect.catch((error) =>
+            Effect.gen(function* () {
+              if ((yield* Ref.get(servedClone)) !== prepared.path) return;
+              yield* Ref.update(state, (previous) => ({
+                ...previous,
+                servedCloneFailed: true,
+              }));
+              yield* logWarningCause(
+                "A served database read snapshot failed the quick check",
+                error,
+              );
+              yield* enqueueRefresh({ check: "quick" });
+            }),
+          ),
+        );
 
       const closeWalWatcher = Effect.gen(function* () {
         const scope = yield* Ref.getAndSet(walWatcherScope, null);
