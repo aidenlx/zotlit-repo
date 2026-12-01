@@ -1012,6 +1012,9 @@ export async function verifyZoteroExcerptParity(
     async ({ app, zotlit, require }, { keys }) => {
       const services = zotlit.services;
       await services.bridge.runPromise(services.zoteroReads.refresh);
+      using _held = await services.bridge.runPromise(
+        services.annotationRepository.hold(["RGRPDF24"]),
+      );
       const list = await services.bridge.runPromise(
         services.annotationRepository.read("RGRPDF24"),
       );

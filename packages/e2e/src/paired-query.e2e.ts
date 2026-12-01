@@ -62,6 +62,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             const { annotationRepository: repository, bridge } =
               zotlit.services;
             await bridge.runPromise(repository.probe);
+            using _held = await bridge.runPromise(
+              repository.hold([attachmentKey]),
+            );
+            await bridge.runPromise(repository.read(attachmentKey));
             const list = await bridge.runPromise(
               repository.read(attachmentKey),
             );
@@ -338,6 +342,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             const { annotationRepository: repository, bridge } =
               zotlit.services;
             await bridge.runPromise(repository.probe);
+            using _held = await bridge.runPromise(
+              repository.hold([attachmentKey]),
+            );
+            await bridge.runPromise(repository.read(attachmentKey));
             const list = await bridge.runPromise(
               repository.read(attachmentKey),
             );
@@ -771,6 +779,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             const { annotationRepository: repository, bridge } =
               zotlit.services;
             await bridge.runPromise(repository.probe);
+            using _held = await bridge.runPromise(
+              repository.hold([attachmentKey]),
+            );
+            await bridge.runPromise(repository.read(attachmentKey));
             const list = await bridge.runPromise(
               repository.read(attachmentKey),
             );
