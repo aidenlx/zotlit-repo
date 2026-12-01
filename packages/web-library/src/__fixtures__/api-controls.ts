@@ -1,5 +1,5 @@
+import { READ_ALL_ACCESS } from "./fake-zotero-api.ts";
 import type { FakeAnswer, FakeZoteroApi } from "./fake-zotero-api.ts";
-import { READ_ALL_ACCESS } from "./scenario.ts";
 
 export const API_CONTROL_PATH = "/__fixture/api-control";
 

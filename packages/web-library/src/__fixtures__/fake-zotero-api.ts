@@ -320,6 +320,11 @@ export class FakeLibrary {
   }
 }
 
+export const READ_ALL_ACCESS: WebApiKey["access"] = {
+  user: { library: true, notes: true, files: true, write: false },
+  groups: { all: { library: true, write: false } },
+};
+
 export interface FakeKeyGrant {
   readonly access: WebApiKey["access"];
   readonly userID: number;
