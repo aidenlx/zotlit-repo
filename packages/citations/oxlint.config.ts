@@ -45,6 +45,7 @@ export default defineConfig({
   rules: pluginCodeRules(runtimeImports),
   overrides: [
     {
+      // The editor decoration scans the open document itself, as the parse worker does.
       files: ["src/obsidian/citekey-editor/decorate.ts"],
       rules: {
         "no-restricted-imports": ["error", withoutScanGuard(runtimeImports)],
@@ -55,10 +56,12 @@ export default defineConfig({
       services: SERVICES,
     }),
     {
+      // This adapter owns the effect/rpc Worker creation, shutdown and log transport.
       files: ["src/core/citation-parse/worker-host.ts"],
       rules: { "zotlit-services/worker-rpc": "off" },
     },
     {
+      // The test prints where it keeps the fixtures of a failed run.
       files: ["src/core/pandoc/filter/zotlit-cite.pandoc.test.ts"],
       rules: {
         "effecttsgo/global-console": "off",
@@ -66,6 +69,7 @@ export default defineConfig({
       },
     },
     {
+      // Clipboard HTML carries no stylesheet, so small caps go inline.
       files: ["src/obsidian/references/copied-bibliography.ts"],
       rules: { "obsidianmd/no-static-styles-assignment": "off" },
     },

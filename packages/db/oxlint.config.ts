@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: ["node"],
   overrides: [
     {
+      // Codegen scripts read src/ by relative path; the @/ alias resolves only for the bundler.
       files: ["scripts/**"],
       rules: {
         "no-restricted-imports": [

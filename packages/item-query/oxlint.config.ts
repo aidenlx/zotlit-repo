@@ -42,6 +42,7 @@ export default defineConfig({
   },
   overrides: [
     {
+      // Static vocabulary generation owns these values.
       files: [
         "src/schema.ts",
         "src/describe-item-query.ts",
@@ -58,6 +59,7 @@ export default defineConfig({
       },
     },
     {
+      // Tests, configs and scripts can import the build-only schema.
       files: [
         "src/**/*.{test,spec}.{ts,tsx,js,jsx}",
         "*.{config,setup}.{ts,js,mjs,cjs}",

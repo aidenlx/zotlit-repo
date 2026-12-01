@@ -21,6 +21,7 @@ export default defineConfig({
       services: ["src/**"],
     }),
     {
+      // Background work in no window, which lives as long as the plugin.
       files: ["src/obsidian/lifecycle.ts"],
       rules: { "zotlit-obsidian/no-global-timer": "off" },
     },

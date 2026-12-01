@@ -41,6 +41,7 @@ export default defineConfig({
     "shadcn/no-inline-styles": "error",
     "shadcn/no-unknown-classes": ["error", { allow: ["not-prose"] }],
     "shadcn/require-static-classes": "error",
+    // This TanStack app keeps only the framework-neutral image check.
     "nextjs/google-font-display": "off",
     "nextjs/google-font-preconnect": "off",
     "nextjs/inline-script-id": "off",
@@ -62,6 +63,7 @@ export default defineConfig({
     "nextjs/no-title-in-document-head": "off",
     "nextjs/no-typos": "off",
     "nextjs/no-unwanted-polyfillio": "off",
+    // One React root hydrates the site, so its useId ids match.
     "no-restricted-imports": [
       "error",
       {
@@ -71,8 +73,10 @@ export default defineConfig({
     ],
   },
   overrides: [
+    // The docs site is not plugin code, so the plugin's Node bans do not apply.
     nodeAllowed(["**/*"]),
     {
+      // The kit components own the look that the call-site rules guard (DESIGN.md).
       files: ["src/components/ui/**"],
       rules: {
         "shadcn/no-restyle": "off",
@@ -81,6 +85,7 @@ export default defineConfig({
       },
     },
     {
+      // Replicas and brand drawings take sizes and colours from what they draw (DESIGN.md).
       files: drawings,
       rules: {
         "shadcn/no-arbitrary-values": "off",
@@ -89,6 +94,7 @@ export default defineConfig({
       },
     },
     {
+      // The site chrome sets computed sizes inline.
       files: [
         "src/layouts/**",
         "src/components/banner.tsx",
@@ -97,10 +103,12 @@ export default defineConfig({
       rules: { "shadcn/no-inline-styles": "off" },
     },
     {
+      // TanStack Router signals notFound() and redirect() by throwing non-Error objects.
       files: ["src/**"],
       rules: { "typescript/only-throw-error": "off" },
     },
     {
+      // This workerd app uses native Date in these date helpers (AGENTS.md, Dates).
       files: [
         "src/lib/shared.ts",
         "src/routes/changelog/rss\\[.\\]xml.ts",
@@ -115,6 +123,7 @@ export default defineConfig({
       },
     },
     {
+      // Codegen scripts read src/ by relative path; the @/ alias resolves only for the bundler.
       files: ["scripts/**"],
       rules: {
         "no-restricted-imports": [
@@ -125,6 +134,7 @@ export default defineConfig({
     },
   ],
   ignorePatterns: [
+    // Generated code and build output.
     "src/routeTree.gen.ts",
     "worker-configuration.d.ts",
     "dist/**",

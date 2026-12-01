@@ -10,6 +10,7 @@ export default defineConfig({
   },
   ignorePatterns: [
     ...baseConfig.ignorePatterns,
+    // Build output and generated code.
     "**/dist/**",
     "**/.tanstack/**",
     "src/routeTree.gen.ts",

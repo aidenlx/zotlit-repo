@@ -33,8 +33,10 @@ export default defineConfig({
   extends: [baseConfig],
   jsPlugins: [jsPlugin("oxlint-plugin-obsidian-css.ts")],
   overrides: [
+    // Build scripts and test support run in Node.
     nodeAllowed(["build/**", "test/**"]),
     {
+      // macOS Look Up needs the desktop app's Electron.
       files: ["src/obsidian/host.ts"],
       rules: { "zotlit-runtime/no-app-kind-branch": "off" },
     },
@@ -52,6 +54,7 @@ export default defineConfig({
       },
     },
     {
+      // Core tests run in Electron through the test launcher.
       files: ["src/core/**/*.test.ts"],
       rules: {
         "no-restricted-imports": [

@@ -29,6 +29,7 @@ export default defineConfig({
   },
   overrides: [
     {
+      // Zotero's Firefox 140 ESR ships no Temporal (policies/dates.md).
       files: ["src/**"],
       rules: {
         "effecttsgo/global-date": "off",
@@ -38,10 +39,12 @@ export default defineConfig({
       },
     },
     {
+      // Tests run in Node, not in Zotero.
       files: ["src/**/*.test.ts"],
       rules: { "no-restricted-globals": "off" },
     },
     {
+      // The typed prefs wrapper itself calls Zotero.Prefs.
       files: ["src/prefs/index.ts"],
       rules: {
         "no-restricted-properties": "off",

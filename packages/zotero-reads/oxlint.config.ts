@@ -51,11 +51,13 @@ export default defineConfig({
       ),
     },
     {
+      // Test support serves the tests of every layer, over Node SQLite.
       files: ["src/__fixtures__/**"],
       rules: { "no-restricted-imports": ["error", pluginTestImports] },
     },
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
     {
+      // These adapters and tests create and stop their Workers themselves.
       files: [
         "src/worker/serve.ts",
         "src/worker/worker-launch.ts",
@@ -68,14 +70,17 @@ export default defineConfig({
       rules: { "zotlit-services/worker-rpc": "off" },
     },
     {
+      // A Worker has no Obsidian requestUrl, so the Web API source calls fetch.
       files: ["src/worker/serve-web-api.ts"],
       rules: { "obsidianmd/no-restricted-globals": "off" },
     },
     {
+      // The Item Query seed read runs synchronously inside the snapshot answer.
       files: ["src/worker/snapshot/export.ts"],
       rules: { "zotlit-services/no-default-runtime": "off" },
     },
     {
+      // @zotlit/db rows carry Temporal.Instant, and this codec codes it for the wire.
       files: ["src/contract/instant-codec.ts"],
       rules: { "zotlit-services/temporal-in-effect": "off" },
     },

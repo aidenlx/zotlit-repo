@@ -44,6 +44,7 @@ const PLUGIN_SOURCES = [
 
 export default [
   {
+    // Review only the plugin sources: ignore all, then unignore each source and its parents.
     ignores: [
       "**/*",
       "!apps/",
@@ -70,6 +71,7 @@ export default [
   ...obsidianmd.configs.recommended.map(toWarns),
 
   {
+    // The same linter options as the scanner.
     linterOptions: {
       noInlineConfig: false,
       reportUnusedDisableDirectives: "off",
@@ -90,9 +92,11 @@ export default [
       ],
       "obsidianmd/no-forbidden-elements": "error",
 
+      // The scanner turns these rules off.
       "no-undef": "off",
       "import/no-unresolved": "off",
 
+      // The scanner turns these off; the manifest.json block runs validate-manifest.
       "obsidianmd/validate-manifest": "off",
       "obsidianmd/validate-license": "off",
     },
@@ -102,6 +106,7 @@ export default [
     files: ["**/*.{ts,tsx,js,jsx}"],
     plugins: { "@typescript-eslint": tseslint.plugin, obsidianmd },
     rules: {
+      // The scanner turns these rules off.
       "obsidianmd/ui/sentence-case": "off",
       "obsidianmd/ui/sentence-case-json": "off",
       "obsidianmd/ui/sentence-case-locale-module": "off",
@@ -128,11 +133,14 @@ export default [
   },
 
   {
+    // Clipboard HTML carries no stylesheet, so the bibliography styles inline.
     files: CLIPBOARD_HTML_SOURCES,
     rules: { "obsidianmd/no-static-styles-assignment": "off" },
   },
 
+  // The scanner skips these paths.
   globalIgnores(SCANNER_IGNORES),
+  // main.js never holds development-only code.
   globalIgnores(DEVELOPMENT_ONLY_SOURCES),
 
   // The publish step ships a generated shell, so test-only files never reach the scanner.

@@ -44,14 +44,17 @@ export default defineConfig({
       rules: { "zotlit-private/no-unknown-cast": "error" },
     },
     {
+      // A test's fake App stands in for the whole surface.
       files: ["src/obsidian/query-view/obsidian-private/*.test.ts"],
       rules: { "zotlit-private/no-unknown-cast": "off" },
     },
     {
+      // The query job installs its own Scheduler.
       files: ["src/worker/item-query/job.ts"],
       rules: { "no-restricted-imports": ["error", jobImports] },
     },
     {
+      // Measures main-thread gaps with a real timer on purpose, outside any window.
       files: ["src/desktop/item-query/measure.ts"],
       rules: {
         "zotlit-obsidian/no-global-timer": "off",

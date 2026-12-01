@@ -22,6 +22,7 @@ export default defineConfig({
   overrides: [
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
     {
+      // The kit components own the look that call sites may not restyle (DESIGN.md).
       files: ["src/components/**"],
       rules: {
         "shadcn/no-restyle": "off",
@@ -29,10 +30,12 @@ export default defineConfig({
       },
     },
     {
+      // The capability tags themselves read the App.
       files: ["src/obsidian-*.ts"],
       rules: { "zotlit-services/obsidian-capabilities": "off" },
     },
     {
+      // The wrappers hand Obsidian's own control classes to the rest of the plugin.
       files: ["src/components/obsidian/**"],
       rules: {
         "zotlit-css/no-obsidian-class": "off",
@@ -40,6 +43,7 @@ export default defineConfig({
       },
     },
     {
+      // The one module that wraps Obsidian's popover itself.
       files: ["src/hover-popover.ts"],
       rules: {
         "no-restricted-imports": [
@@ -52,6 +56,7 @@ export default defineConfig({
       },
     },
     {
+      // This stand-in implements the instanceOf helper that the rule requires.
       files: ["vitest.setup.js"],
       rules: { "zotlit-obsidian/no-cross-window-instanceof": "off" },
     },

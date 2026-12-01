@@ -5,6 +5,7 @@ import baseConfig, { baseImports } from "@zotlit/config/oxlint";
 export default defineConfig({
   extends: [baseConfig],
   plugins: ["node"],
+  // Upstream Zotero files, copied as written (provenance.json).
   ignorePatterns: ["zotero-client/**"],
   overrides: [
     {

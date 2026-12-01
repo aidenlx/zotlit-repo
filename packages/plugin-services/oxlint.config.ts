@@ -21,6 +21,7 @@ export default defineConfig({
       services: ["src/**"],
     }),
     {
+      // Date adapter: Obsidian's YAML frontmatter can hand in a Date.
       files: [
         "src/core/note-index/frontmatter-date.ts",
         "src/core/note-index/frontmatter-date.test.ts",
@@ -31,6 +32,7 @@ export default defineConfig({
       },
     },
     {
+      // The tab runner forks each fiber into the tab layer's Scope, so closing it ends its runs.
       files: ["src/obsidian/setting-tab/effect-tab.ts"],
       rules: { "zotlit-services/scoped-runner": "off" },
     },

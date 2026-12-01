@@ -14,9 +14,11 @@ const buildFiles = [
 
 export default defineConfig({
   overrides: [
+    // The build-time files, which run in Node.
     nodeAllowed(buildFiles),
     {
       files: ["src/**"],
+      // Build files and tests may import the Inlang compiler.
       excludeFiles: [...buildFiles, "**/*.test.ts"],
       rules: {
         "no-restricted-imports": [

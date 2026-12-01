@@ -3,6 +3,7 @@ import { defineConfig } from "oxlint";
 import baseConfig, { nodeAllowed } from "@zotlit/config/oxlint";
 
 export default defineConfig({
+  // The Electron test launcher, which runs in Node.
   overrides: [nodeAllowed(["**/*"])],
   extends: [baseConfig],
 });

@@ -12,6 +12,7 @@ export default defineConfig({
   extends: [baseConfig],
   options: { reportUnusedDisableDirectives: "deny" },
   ignorePatterns: [
+    // Build output, caches and installed packages are not source.
     "**/dist/**",
     "**/dist-dev/**",
     "**/dist-mobile/**",
@@ -22,21 +23,29 @@ export default defineConfig({
     "**/coverage/**",
     "**/*.min.js",
     "pnpm-lock.yaml",
+    // Agent skills and settings; most skills are upstream copies (skills-lock.json).
     ".agents/**",
     ".claude/**",
+    // Probes and drafts, which git ignores.
     ".scratch/**",
+    // Generated Fixture Vaults and the prebuilt plugin that they install.
     "tests/fixture-vault-*/**",
     "packages/scripts/lib/fixture/vault-plugins/**",
+    // Lint test input that breaks the Effect rules on purpose.
     "packages/config/__fixtures__/effect-lint/**",
+    // Upstream pdf.js types and the build of the pdf.js fork (provenance.json).
     "packages/pdfjs-dist/**",
     "packages/pdfjs/dist/**",
+    // The optional private video workbench, a nested clone with its own rules.
     "video/**",
   ],
   overrides: [
     {
+      // The startup probe evaluates its report script on purpose.
       files: ["packages/e2e/src/startup-probe.ts"],
       rules: { "no-eval": "off" },
     },
+    // Lint config and plugins, e2e journeys, scripts and skills run in Node.
     nodeAllowed([
       "packages/config/*.ts",
       "packages/config/__fixtures__/**",
@@ -59,6 +68,7 @@ export default defineConfig({
       },
     },
     {
+      // e2e code drives desktop Obsidian, where the vault has a folder on disk.
       files: ["packages/e2e/**"],
       rules: {
         "no-restricted-imports": [

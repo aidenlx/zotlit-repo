@@ -26,6 +26,7 @@ export default defineConfig({
       services: SERVICES,
     }),
     {
+      // The note preview uses the app's Properties classes, as the editor does.
       files: ["src/desktop/view/preview/markdown.tsx"],
       rules: {
         "zotlit-css/no-obsidian-class": "off",
@@ -33,6 +34,7 @@ export default defineConfig({
       },
     },
     {
+      // The rows and value pills use the app's Properties classes, as the editor does.
       files: [
         "src/obsidian/workbench-ui/match.chips.tsx",
         "src/obsidian/workbench-ui/property-list.tsx",
@@ -43,6 +45,7 @@ export default defineConfig({
       },
     },
     {
+      // Tests read their own LF fixtures and set up state that they then check.
       files: ["**/*.test.{ts,tsx}"],
       rules: { "zotlit-workbench/no-controller-source-slice": "off" },
     },

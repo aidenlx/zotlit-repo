@@ -22,14 +22,17 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [
+    // The desktop body, which loads on desktop only.
     nodeAllowed(["src/zt-body.ts"]),
     {
+      // The entry picks the desktop or the Mobile body.
       files: ["src/zt-main.ts"],
       rules: { "zotlit-runtime/no-app-kind-branch": "off" },
     },
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
     {
       files: ["src/obsidian/**"],
+      // Tests run in Node.
       excludeFiles: ["**/*.test.ts"],
       rules: {
         "no-restricted-globals": ["error", nodeFreeGlobals],
@@ -44,6 +47,7 @@ export default defineConfig({
       },
     },
     {
+      // The rule tests import the Oxlint plugins from packages/config by path.
       files: ["src/lint/*.test.ts"],
       rules: {
         "no-restricted-imports": [
@@ -53,6 +57,7 @@ export default defineConfig({
       },
     },
     {
+      // Node runs the scripts from source, where the @/ alias does not resolve.
       files: ["scripts/**"],
       rules: {
         "no-restricted-imports": [

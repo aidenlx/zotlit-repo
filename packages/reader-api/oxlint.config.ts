@@ -27,6 +27,7 @@ export default defineConfig({
   },
   overrides: [
     {
+      // Tests and configs do not cross to the other plugin.
       files: ["src/**/*.test.ts", "*.config.ts"],
       rules: {
         "no-restricted-imports": ["error", { patterns: [parentImportPattern] }],

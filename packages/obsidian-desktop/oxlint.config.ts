@@ -19,6 +19,7 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(withoutFileSystemAdapter(runtimeImports)),
   overrides: [
+    // The desktop-only helpers, which need Node or Electron.
     nodeAllowed(["**/*"]),
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
   ],

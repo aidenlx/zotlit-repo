@@ -42,30 +42,37 @@ export default defineConfig({
       ]),
     }),
     {
+      // The helper that the rule points to.
       files: ["src/effect-scope.ts"],
       rules: { "zotlit-services/scope-closed": "off" },
     },
     {
+      // The bridge and the test entry point build the runners that the rule points to.
       files: ["src/effect-bridge.ts", "src/effect-vitest.ts"],
       rules: { "zotlit-services/no-default-runtime": "off" },
     },
     {
+      // Backlog: run the Effect through the bridge or a runtime, then remove the file.
       files: ["src/effect-scope.ts"],
       rules: { "zotlit-services/no-default-runtime": "off" },
     },
     {
+      // The log port reports its own failure on the console.
       files: ["src/worker/effect-log-port.ts"],
       rules: { "effecttsgo/global-console": "off" },
     },
     {
+      // Converts the Effect Clock into a Temporal function for a non-Effect core.
       files: ["src/worker/effect-clock.ts"],
       rules: { "zotlit-services/clock-time": "off" },
     },
     {
+      // Converts between Effect's DateTime and Clock and the Temporal of plain code.
       files: ["src/worker/effect-clock.ts", "src/worker/effect-clock.test.ts"],
       rules: { "zotlit-services/temporal-in-effect": "off" },
     },
     {
+      // The wrappers reach the real package (NATIVE in scripts/effect-entry.ts).
       files: [
         "src/browser-scheduler.ts",
         "src/worker/scheduling.ts",

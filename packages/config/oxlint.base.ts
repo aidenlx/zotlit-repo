@@ -107,6 +107,7 @@ export function nodeAllowed(files: string[]): OxlintOverride {
     files,
     rules: {
       "no-restricted-globals": ["error", dateGlobals],
+      // These files run only where Node exists, so never on Obsidian Mobile.
       "zotlit-runtime/no-node-builtin": "off",
       "zotlit-runtime/no-app-kind-branch": "off",
     },
@@ -379,6 +380,7 @@ export default defineConfig({
     "react/refs": "error",
     "react/immutability": "error",
     "react/set-state-in-effect": "error",
+    // It applies only when the React Compiler runs.
     "react/preserve-manual-memoization": "off",
     "react-hooks/exhaustive-deps": "error",
     "typescript/require-array-sort-compare": "error",
@@ -391,6 +393,7 @@ export default defineConfig({
     "no-eval": "error",
     "zotlit-regex/untyped-named-group": "error",
     "no-unused-expressions": "error",
+    // Its reports were `.then(done, done)` calls or Effect code.
     "promise/no-callback-in-promise": "off",
     "import/extensions": [
       "error",
@@ -438,7 +441,9 @@ export default defineConfig({
     "vitest/no-large-snapshots": ["error", { inlineMaxSize: 50 }],
     "vitest/no-conditional-expect": "error",
     "typescript/no-floating-promises": "error",
+    // It flags a rejection assertion attached before time advances (policies/test-timing.md).
     "vitest/valid-expect": "off",
+    // Default rules with an untriaged backlog; enable each when its findings are fixed.
     "vitest/require-to-throw-message": "off",
     "vitest/require-mock-type-parameters": "off",
     "vitest/expect-expect": "off",
@@ -463,6 +468,7 @@ export default defineConfig({
     nodeAllowed(nodeExemptFiles),
     {
       files: ["**/*.{ts,tsx,mts}"],
+      // Real browser timing is the subject of browser tests.
       excludeFiles: ["**/*.browser-test.ts"],
       jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
       rules: { "zotlit-services/timer-in-effect": "error" },
@@ -525,6 +531,7 @@ export default defineConfig({
       rules: { "zotlit-tests/no-markup-assertion": "error" },
     },
     {
+      // Tests, configs and scripts can import the build-only schema.
       files: [
         "**/*.{test,spec}.{ts,tsx,js,jsx}",
         "**/*.{config,setup}.{ts,js,mjs,cjs}",
@@ -541,6 +548,7 @@ export default defineConfig({
       },
     },
     {
+      // The module that defines the hook that the useId ban points to.
       files: ["**/use-unique-id.ts"],
       rules: {
         "no-restricted-imports": [

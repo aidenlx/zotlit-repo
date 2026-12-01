@@ -252,12 +252,14 @@ export function pluginCodeOverrides({
 }): OxlintOverride[] {
   return [
     {
+      // Desktop files run where the vault has a folder on disk.
       files: ["src/desktop/**"],
       rules: {
         "no-restricted-imports": ["error", withoutFileSystemAdapter(imports)],
       },
     },
     {
+      // Obsidian's guideline rules check the code that ships, not tests.
       files: ["src/**"],
       excludeFiles: [
         "src/**/*.test.{ts,tsx}",
@@ -268,6 +270,7 @@ export function pluginCodeOverrides({
         "src/**/__mocks__/**",
       ],
       rules: {
+        // zotlit-runtime/no-node-builtin checks Node imports by runtime zone.
         "obsidianmd/no-nodejs-modules": "off",
         "obsidianmd/rule-custom-message": [
           "error",
@@ -365,6 +368,7 @@ export function pluginCodeOverrides({
       rules: { "zotlit-services/obsidian-capabilities": "error" },
     },
     {
+      // A test double needs no span; Effect.fn spans matter in plugin code.
       files: TESTS,
       rules: { "effecttsgo/effect-fn-opportunity": "off" },
     },
@@ -374,6 +378,7 @@ export function pluginCodeOverrides({
     },
     {
       files: ["src/**/*.{ts,tsx}"],
+      // Tests, test support and benchmarks hold no plugin runtime.
       excludeFiles: [
         "**/*.test.ts",
         "**/*.test.tsx",
@@ -404,6 +409,7 @@ export function pluginCodeOverrides({
         "**/__fixtures__/**",
         "**/__fixtures__.ts",
         "**/__mocks__/**",
+        // Benchmarks measure wall time on purpose.
         "**/*.bench.ts",
       ],
       rules: { "zotlit-services/clock-time": "error" },
@@ -418,6 +424,7 @@ export function pluginCodeOverrides({
     },
     {
       files: ["src/**"],
+      // Tests keep the timers that their fakes replace.
       excludeFiles: [
         "**/*.test.{ts,tsx}",
         "**/*.browser-test.ts",
@@ -446,6 +453,7 @@ export function pluginCodeOverrides({
       rules: { "zotlit-css/class-in-cn": "error" },
     },
     {
+      // Tests and configs can import the schema; the other import rules stay.
       files: [
         "src/**/*.{test,spec}.{ts,tsx,js,jsx}",
         "*.{config,setup}.{ts,js,mjs,cjs}",

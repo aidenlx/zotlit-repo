@@ -94,6 +94,7 @@ export default defineConfig({
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: { "zotlit-design/annotation-view": "error" },
     },
+    // IndexedDB transactions must finish before a yield: allow the yield guards.
     indexedDbYield("src/obsidian/excerpt-image/store.ts", featureImports),
     indexedDbYield(
       "src/obsidian/excerpt-image/store.browser-test.ts",
