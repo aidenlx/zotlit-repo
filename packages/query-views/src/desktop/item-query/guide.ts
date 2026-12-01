@@ -4,9 +4,9 @@ import {
   ANNOTATION_GUIDE_SECTIONS,
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
-import { queryFlags } from "./contract.ts";
-import { INLINE_MAX_BYTES } from "./delivery.ts";
 
+import { queryFlags } from "#obsidian/item-query/contract.ts";
+import { INLINE_MAX_BYTES } from "#obsidian/item-query/delivery.ts";
 import {
   DEFAULT_CLI_LIMIT,
   DIAGNOSTIC_HINTS,

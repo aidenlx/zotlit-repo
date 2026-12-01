@@ -15,9 +15,9 @@ import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts
 import { snapshotRevision } from "@zotlit/zotero-reads/desktop/snapshot-revision.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { deliverAnswer } from "./delivery.ts";
 import { queryJobRunner } from "./job.ts";
 
+import { deliverAnswer } from "#obsidian/item-query/delivery.ts";
 import { QUERY_SCHEMA_COMMAND } from "#worker/item-query/contract.ts";
 import { answerStream } from "#worker/item-query/job.ts";
 

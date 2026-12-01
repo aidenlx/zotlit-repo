@@ -23,7 +23,7 @@ import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
+import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import type { QueryViewOutcome } from "@zotlit/query-views/worker/item-query/query-view.ts";
 import type { QueryViewRequest } from "@zotlit/query-views/worker/item-query/query-view.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";

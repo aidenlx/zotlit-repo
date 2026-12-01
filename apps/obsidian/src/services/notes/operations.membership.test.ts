@@ -36,7 +36,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { buildQueryService } from "@zotlit/query-views/__fixtures__/item-query.ts";
 import { layerItemMatchQuery } from "@zotlit/query-views/desktop/item-query/item-matches.ts";
 import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
-import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
+import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import type { MatchTree } from "@zotlit/templates/facade";
 import {
   inProcessReadsService,

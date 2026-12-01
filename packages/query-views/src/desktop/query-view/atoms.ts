@@ -18,7 +18,7 @@ import { selectorKey } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import type { QueryRowPass } from "./view.tsx";
 
-import { QueryService } from "#desktop/item-query/service.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
 
 const listed = (
   result: QueryViewResult,

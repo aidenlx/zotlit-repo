@@ -15,7 +15,7 @@ import type { ResolvedLibraryScope } from "@zotlit/zotero-reads/contract/library
 
 import { readFilterValues, readQueryView } from "./atoms.ts";
 
-import { QueryService } from "#desktop/item-query/service.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
 
 function row(indexedKey: string, title: string): QueryViewRow {
   return { indexedKey, values: { title } };

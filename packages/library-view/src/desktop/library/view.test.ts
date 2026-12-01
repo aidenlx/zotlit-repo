@@ -14,7 +14,7 @@ import {
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
+import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import type {
   QueryViewResult,
   QueryViewRow,

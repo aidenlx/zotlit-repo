@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
+import { isAbsolute } from "node:path";
 import type { CliData } from "obsidian";
 import { describe, expect } from "vitest";
 
@@ -7,6 +8,8 @@ import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
 import * as decode from "./decode.ts";
+
+const desktopDecodeQuery = decode.queryDecoder(isAbsolute);
 
 const answered =
   <T>(decoder: (params: CliData) => Effect.Effect<T, CliRejection>) =>
@@ -17,13 +20,12 @@ const answered =
       ),
     );
 
-const decodeQuery = answered(decode.decodeQuery);
+const decodeQuery = answered(desktopDecodeQuery);
 
 const acrossSeam = (query: DecodedQuery): DecodedQuery =>
   Schema.decodeUnknownSync(DecodedQuery)(
     JSON.parse(JSON.stringify(Schema.encodeSync(DecodedQuery)(query))),
   );
-const decodeGuideArguments = answered(decode.decodeGuideArguments);
 const decodeCancelArguments = answered(decode.decodeCancelArguments);
 const decodeSchemaArguments = answered((params) =>
   decode.decodeSchemaArguments(params),
@@ -52,7 +54,7 @@ describe("decodeQuery without arguments", () => {
     "crosses the worker seam unchanged for %j",
     (params) =>
       Effect.gen(function* () {
-        const query = yield* decode.decodeQuery(params);
+        const query = yield* desktopDecodeQuery(params);
 
         expect(acrossSeam(query)).toStrictEqual(query);
       }),
@@ -60,7 +62,7 @@ describe("decodeQuery without arguments", () => {
 
   it.effect("crosses the worker seam unchanged with every argument", () =>
     Effect.gen(function* () {
-      const query = yield* decode.decodeQuery({
+      const query = yield* desktopDecodeQuery({
         library: '["group:4815","personal"]',
         filter: "true",
         fields: '["title"]',
@@ -197,7 +199,7 @@ describe("decodeQuery libraries", () => {
   it.effect("keeps the inner issue of a malformed Library selector", () =>
     Effect.gen(function* () {
       const request = yield* Effect.flip(
-        decode.decodeQuery({ library: '["My Library"]' }),
+        desktopDecodeQuery({ library: '["My Library"]' }),
       );
       expect(request).toMatchObject({
         parameter: "library",
@@ -285,7 +287,7 @@ describe("decodeQuery fields, filter, and sort", () => {
         found: issue.received === "Object" ? value : issue.received,
       });
       expect(
-        yield* Effect.flip(decode.decodeQuery({ sort: value })),
+        yield* Effect.flip(desktopDecodeQuery({ sort: value })),
       ).toMatchObject({
         parameter: "sort",
         issue,
@@ -315,7 +317,7 @@ describe("decodeQuery fields, filter, and sort", () => {
         found: issue.received === "Object" ? value : issue.received,
       });
       expect(
-        yield* Effect.flip(decode.decodeQuery({ fields: value })),
+        yield* Effect.flip(desktopDecodeQuery({ fields: value })),
       ).toMatchObject({
         parameter: "fields",
         issue,
@@ -455,7 +457,7 @@ describe("decodeQuery parameters", () => {
   it.effect("keeps received parameter order for a shell-split filter", () =>
     Effect.gen(function* () {
       const params = { filter: "itemType", "==": "true", '"book"': "true" };
-      expect(yield* Effect.flip(decode.decodeQuery(params))).toMatchObject({
+      expect(yield* Effect.flip(desktopDecodeQuery(params))).toMatchObject({
         parameter: "==",
         received: Object.entries(params),
         shellSplit: true,
@@ -538,25 +540,12 @@ describe("decodeSchemaArguments", () => {
   );
 });
 
-describe("decodeGuideArguments and decodeCancelArguments", () => {
-  it.effect.each([
-    [decodeGuideArguments, "topic", "filter"],
-    [decodeCancelArguments, "id", "export-a"],
-  ] as const)("rejects --%s", ([decode, parameter, value]) =>
+describe("decodeCancelArguments", () => {
+  it.effect("rejects --id", () =>
     Effect.gen(function* () {
-      expect(yield* decode({ [`--${parameter}`]: value })).toMatchObject({
-        ...rejected(`--${parameter}`),
-      });
-    }),
-  );
-
-  it.effect("decodes the guide topic, or null for the quickstart", () =>
-    Effect.gen(function* () {
-      expect(yield* decodeGuideArguments({ topic: "filter" })).toBe("filter");
-      expect(yield* decodeGuideArguments({})).toBeNull();
-      expect(yield* decodeGuideArguments({ topic: "nope" })).toMatchObject(
-        rejected("topic"),
-      );
+      expect(
+        yield* decodeCancelArguments({ "--id": "export-a" }),
+      ).toMatchObject(rejected("--id"));
     }),
   );
 
@@ -576,7 +565,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const rejection = yield* Effect.flip(
-        decode.decodeQuery({
+        desktopDecodeQuery({
           sort: '[{"field":"title","direction":"ascending"}]',
         }),
       );
@@ -598,7 +587,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const params = { filter: "itemType", "": "=", book: "true", limit: "5" };
-      const rejection = yield* Effect.flip(decode.decodeQuery(params));
+      const rejection = yield* Effect.flip(desktopDecodeQuery(params));
       expect(rejection).toMatchObject({
         parameter: "",
         received: Object.entries(params),
@@ -622,7 +611,7 @@ it.effect(
 );
 
 const decodeAnnotationQuery = answered((params) =>
-  decode.decodeQuery({ ...params, from: "annotations" }),
+  desktopDecodeQuery({ ...params, from: "annotations" }),
 );
 it.effect.each([
   ["items", "item", "indexedKey"],
@@ -672,7 +661,7 @@ it.effect.each([
 it.effect("preserves shell-split evidence for Annotation filters", () =>
   Effect.gen(function* () {
     const request = yield* Effect.flip(
-      decode.decodeQuery({
+      desktopDecodeQuery({
         from: "annotations",
         filter: "tags",
         "==": "true",

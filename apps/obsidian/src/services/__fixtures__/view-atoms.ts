@@ -17,7 +17,7 @@ import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
-import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
+import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";

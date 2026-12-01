@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, Scheduler } from "effect";
+import { isAbsolute } from "node:path";
 import type { CliData } from "obsidian";
 import { describe, expect } from "vitest";
 
@@ -15,9 +16,9 @@ import {
   ANNOTATION_GUIDE_EXAMPLES,
   ANNOTATION_GUIDE_FILTERS,
 } from "./annotation-guide.ts";
-import { decodeQuery } from "./decode.ts";
 
 import { answerText } from "#__fixtures__/item-query/answer-text.ts";
+import { queryDecoder } from "#obsidian/item-query/decode.ts";
 import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
 
 const IDENTITY = {
@@ -33,7 +34,7 @@ function runAnnotationQuery(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
   params: CliData,
 ) {
-  return decodeQuery({ ...params, from: "annotations" }).pipe(
+  return queryDecoder(isAbsolute)({ ...params, from: "annotations" }).pipe(
     Effect.flatMap((decoded) =>
       answerText(
         {

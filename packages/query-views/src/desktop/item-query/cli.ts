@@ -1,20 +1,35 @@
+import type {
+  ItemQueryError,
+  QueryCancelled,
+} from "#obsidian/item-query/service.ts";
 import type { QueryCliCommand } from "#worker/item-query/contract.ts";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import type { CliData } from "obsidian";
 
 import type {
   CliCommandHandler,
   CliHost,
 } from "@zotlit/obsidian-kit/cli-command.ts";
-import { catchRejection } from "@zotlit/obsidian-kit/cli-params.ts";
+import {
+  catchRejection,
+  cliLiterals,
+  cliMap,
+  cliParams,
+  decodeCliParams,
+} from "@zotlit/obsidian-kit/cli-params.ts";
+import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 
-import { queryValuesFlags, queryFlags, queryCancelFlags } from "./contract.ts";
-import { decodeCancelArguments, decodeGuideArguments } from "./decode.ts";
+import type { GuideTopic } from "./guide.ts";
 import { GUIDE_TOPIC_NAMES, renderGuide } from "./guide.ts";
-import type { ItemQueryError, QueryCancelled } from "./service.ts";
-import { QueryService } from "./service.ts";
 
+import {
+  queryValuesFlags,
+  queryFlags,
+  queryCancelFlags,
+} from "#obsidian/item-query/contract.ts";
+import { decodeCancelArguments } from "#obsidian/item-query/decode.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
 import {
   envelope,
   failure,
@@ -90,6 +105,24 @@ function runHandler(
 
 const answerRejection = (command: QueryCliCommand) =>
   catchRejection((rejected) => failure(command, rejectionDiagnostic(rejected)));
+
+const guideParams = cliParams({
+  topic: Schema.optionalKey(
+    cliLiterals(
+      GUIDE_TOPIC_NAMES,
+      (input) =>
+        `topic '${input}' is not a guide topic: use ${GUIDE_TOPIC_NAMES.join(", ")}.`,
+    ),
+  ),
+}).pipe(cliMap(({ topic }): GuideTopic | null => topic ?? null));
+
+export function decodeGuideArguments(
+  params: CliData,
+): Effect.Effect<GuideTopic | null, CliRejection> {
+  return decodeCliParams(params, guideParams, {
+    command: QUERY_GUIDE_COMMAND,
+  });
+}
 
 export const guideHandler: CliCommandHandler = (params) =>
   decodeGuideArguments(params).pipe(

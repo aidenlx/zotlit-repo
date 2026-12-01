@@ -1,16 +1,26 @@
 import { Effect, Layer } from "effect";
 
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import {
   layerWebLibrarySource,
   LibrarySource,
   ReplicaRoot,
 } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
+import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import {
   extendFeature,
   serviceGroup,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import {
+  layerQueryService,
+  QueryService,
+} from "@zotlit/query-views/obsidian/item-query/service.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { mobileLibrarySourcePorts } from "./library-source.ts";
 import { mobileStandIns } from "./stand-ins.ts";
@@ -38,6 +48,27 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       Layer.unwrap(
         Effect.map(mobileLibrarySourcePorts, (ports) =>
           layerWebLibrarySource(ports),
+        ),
+      ),
+    ),
+    serviceGroup(
+      "QueryService",
+      {
+        provides: [QueryService],
+        requires: [
+          LibraryScope,
+          UseLedger,
+          VaultDiskOption,
+          ZoteroPref,
+          ZoteroReads,
+        ],
+      },
+      Layer.unwrap(
+        Effect.map(PluginHost, (host) =>
+          layerQueryService({
+            pluginVersion: host.manifest.version,
+            exports: undefined,
+          }),
         ),
       ),
     ),

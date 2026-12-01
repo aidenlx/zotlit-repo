@@ -1,3 +1,4 @@
+import type { QueryService } from "#obsidian/item-query/service.ts";
 import type {
   QueryViewOutcome,
   QueryViewRequest,
@@ -5,8 +6,6 @@ import type {
 
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-
-import type { QueryService } from "./service.ts";
 
 export interface QueryHandle {
   run(

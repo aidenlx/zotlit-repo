@@ -64,7 +64,7 @@ describe.skipIf(!reachable)("Query View lifecycle", () => {
           leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
         const query = (await zotlit.services.runtime.context()).mapUnsafe.get(
           "zotlit/item-query/QueryService",
-        ) as import("@zotlit/query-views/desktop/item-query/service.ts").QueryService["Service"];
+        ) as import("@zotlit/query-views/obsidian/item-query/service.ts").QueryService["Service"];
         const originalRun = query.run.bind(query);
         const notes = view.query.tableDeps.literatureNotes;
         const originalCreate = notes.create.bind(notes);
@@ -199,7 +199,7 @@ describe.skipIf(!reachable)("Query View lifecycle", () => {
           leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
         const query = (await zotlit.services.runtime.context()).mapUnsafe.get(
           "zotlit/item-query/QueryService",
-        ) as import("@zotlit/query-views/desktop/item-query/service.ts").QueryService["Service"];
+        ) as import("@zotlit/query-views/obsidian/item-query/service.ts").QueryService["Service"];
         const original = query.run.bind(query);
         let started = false;
         let aborted = false;

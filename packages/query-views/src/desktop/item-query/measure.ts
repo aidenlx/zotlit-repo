@@ -3,6 +3,7 @@ import type {
   WorkerMeasurement,
 } from "#worker/item-query/trace.ts";
 import { Cause, Clock, Effect, Exit, Fiber, Layer, Schema } from "effect";
+import { isAbsolute } from "node:path";
 import type { CliData, CliFlags } from "obsidian";
 
 import type { ItemQueryReader } from "@zotlit/db/item-query";
@@ -21,9 +22,9 @@ import type {
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 
-import { queryFlags } from "./contract.ts";
-import { decodeQuery } from "./decode.ts";
-import { QueryService } from "./service.ts";
+import { queryFlags } from "#obsidian/item-query/contract.ts";
+import { queryDecoder } from "#obsidian/item-query/decode.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
 
 export const QUERY_MEASURE_COMMAND = "zotlit:query-measure" as const;
 
@@ -139,7 +140,7 @@ export function registerQueryMeasureCli(
     const measured = yield* decodeCliParams(runParams, measureParams, {
       command: QUERY_MEASURE_COMMAND,
     }).pipe(Effect.mapError((rejection) => rejected(rejection)));
-    yield* decodeQuery(query).pipe(
+    yield* queryDecoder(isAbsolute)(query).pipe(
       Effect.mapError((rejection) => rejected(rejection)),
     );
     return yield* measureRun({ queryService, query, measured });

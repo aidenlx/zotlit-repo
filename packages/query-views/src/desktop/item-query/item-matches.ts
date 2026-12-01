@@ -12,7 +12,7 @@ import type {
 } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { QueryService } from "./service.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
 
 function matchesRequest(
   items: readonly MatchItem[],

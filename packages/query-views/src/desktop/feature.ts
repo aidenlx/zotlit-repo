@@ -1,4 +1,5 @@
 import { Effect, FiberSet, FileSystem, Layer, Scope } from "effect";
+import { isAbsolute } from "node:path";
 
 import { createCommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import type { InsertRunner } from "@zotlit/annotations/obsidian/annot-view/insert-run.ts";
@@ -17,7 +18,7 @@ import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matche
 import { interactiveCreation } from "@zotlit/notes/desktop/profile/dialogs.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -52,7 +53,6 @@ import { nodeExportFiles } from "./item-query/export-files-node.ts";
 import { bindQuery } from "./item-query/handle.ts";
 import { layerItemMatchQuery } from "./item-query/item-matches.ts";
 import { layerQueryMeasureCli } from "./item-query/measure.ts";
-import { layerQueryService, QueryService } from "./item-query/service.ts";
 import { registerPdfNote } from "./pdf-note/register.ts";
 import { registerQueryBlock } from "./query-view/block.ts";
 import { QueryFileView } from "./query-view/file-view.ts";
@@ -66,6 +66,10 @@ import { literatureNotes } from "./query-view/table-notes.ts";
 import type { QueryViewDeps } from "./query-view/view.tsx";
 
 import { queryViews as obsidianQueryViews } from "#obsidian/feature.ts";
+import {
+  layerQueryService,
+  QueryService,
+} from "#obsidian/item-query/service.ts";
 import { QueryCardFocus } from "#obsidian/query-view/card-focus.ts";
 
 function queryViewDeps(
@@ -102,7 +106,7 @@ export const queryViews = extendFeature(obsidianQueryViews, {
           FileSystem.FileSystem,
           LibraryScope,
           UseLedger,
-          VaultDisk,
+          VaultDiskOption,
           ZoteroPref,
           ZoteroReads,
         ],
@@ -112,7 +116,10 @@ export const queryViews = extendFeature(obsidianQueryViews, {
           const host = yield* PluginHost;
           return layerQueryService({
             pluginVersion: host.manifest.version,
-            exportFiles: nodeExportFiles(yield* FileSystem.FileSystem),
+            exports: {
+              files: nodeExportFiles(yield* FileSystem.FileSystem),
+              isPath: isAbsolute,
+            },
           });
         }),
       ),

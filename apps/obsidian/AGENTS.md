@@ -38,7 +38,7 @@ For logging setup, read `packages/plugin-services/src/obsidian/log/service.ts` a
 
 Messages come from `@zotlit/plugin-messages/messages.ts`. Turbo generates the facade and Language Packs; use `pnpm --filter @zotlit/plugin-messages generate:language-packs` when bypassing Turbo. Run `/inlang-i18n` for wording and format/runtime mechanics.
 
-For a `zotlit:*` command, read `packages/obsidian-kit/src/cli-command.ts` and `cli-params.ts`; `packages/query-views/src/desktop/item-query/decode.ts` shows parameter decoding. CLI guide sources live beside their handlers.
+For a `zotlit:*` command, read `packages/obsidian-kit/src/cli-command.ts` and `cli-params.ts`; `packages/query-views/src/obsidian/item-query/decode.ts` shows parameter decoding. CLI guide sources live beside their handlers.
 
 For a CLI schema or downloadable resource, read `packages/template-workbench/src/core/cli/schema.ts`, [ADR 0019](../../docs/adr/0019-runtime-assets-ship-on-a-parallel-resource-release.md), and `packages/scripts/lib/shell/templates/.github/workflows/plugin-release.yml` for the pinned Resource Release contract.
 

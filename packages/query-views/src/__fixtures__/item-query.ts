@@ -1,6 +1,7 @@
 import type { ExportFiles } from "#core/item-query/export-files.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { Effect, FileSystem, Layer, Stream } from "effect";
+import { isAbsolute } from "node:path";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
@@ -16,7 +17,7 @@ import type { LibraryScope as SavedLibraryScope } from "@zotlit/zotero-reads/con
 import { nodeExportFiles } from "#desktop/item-query/export-files-node.ts";
 import { bindQuery } from "#desktop/item-query/handle.ts";
 import type { QueryHandle } from "#desktop/item-query/handle.ts";
-import { layerQueryService, QueryService } from "#desktop/item-query/service.ts";
+import { layerQueryService, QueryService } from "#obsidian/item-query/service.ts";
 
 export interface QuerySource {
   readonly sourceId: string;
@@ -61,12 +62,14 @@ export function layerTestQueryService(
 ): Layer.Layer<QueryService> {
   const exportFiles = options.exportFiles ?? nodeExportFiles;
   return Layer.unwrap(
-    Effect.map(FileSystem.FileSystem, (fs) =>
-      layerQueryService({
+    Effect.map(FileSystem.FileSystem, (fs) => {
+      const files = exportFiles(fs);
+      return layerQueryService({
         pluginVersion: options.pluginVersion ?? "2.2.0",
-        exportFiles: exportFiles(fs),
-      }),
-    ),
+        exports:
+          files === undefined ? undefined : { files, isPath: isAbsolute },
+      });
+    }),
   ).pipe(
     Layer.provide(
       Layer.mergeAll(

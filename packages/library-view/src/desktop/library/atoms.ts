@@ -5,7 +5,7 @@ import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
+import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { LibraryNode } from "./document.ts";

@@ -10,7 +10,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { libraryLabel } from "@zotlit/plugin-services/core/library-scope/label.ts";
 import { libraryScopeStateAtom } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
 import { notedItemKeysAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
-import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
+import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { zoteroRevisionAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 

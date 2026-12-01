@@ -1,6 +1,5 @@
 import type { QueryOutputFormat } from "#worker/item-query/contract.ts";
 import { Effect, Schema, SchemaIssue } from "effect";
-import { isAbsolute } from "node:path";
 import type { CliData } from "obsidian";
 
 import { nameDictionary, UNLIMITED_LIMIT } from "@zotlit/item-query";
@@ -38,14 +37,10 @@ import type {
   NamedLibraries,
 } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
-import type { GuideTopic } from "./guide.ts";
-import { GUIDE_TOPIC_NAMES } from "./guide.ts";
-
 import {
   DEFAULT_CLI_LIMIT,
   QUERY_CANCEL_COMMAND,
   QUERY_COMMAND,
-  QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
   QUERY_ID_FORM,
@@ -268,7 +263,9 @@ const sort = textOf(
   { onExcessProperty: "error" },
 );
 
-const queryOptions = {
+export type ExportPathCheck = (path: string) => boolean;
+
+const queryOptions = (isExportPath: ExportPathCheck) => ({
   from: cliDefault(from, "items"),
   group: Schema.optionalKey(
     cliText("group is empty: give one scalar Projection Path."),
@@ -292,7 +289,7 @@ const queryOptions = {
     Schema.String.check(
       Schema.makeFilter(
         (output: string) =>
-          (isAbsolute(output) && !output.includes("\0")) ||
+          (isExportPath(output) && !output.includes("\0")) ||
           "output must be an absolute path to a new file.",
       ),
     ),
@@ -310,9 +307,9 @@ const queryOptions = {
   "this-attachment": Schema.optionalKey(
     contextKey("this-attachment", "Attachment"),
   ),
-};
+});
 
-type QueryOptions = Schema.Struct.Type<typeof queryOptions>;
+type QueryOptions = Schema.Struct.Type<ReturnType<typeof queryOptions>>;
 
 function decodedQuery(
   options: QueryOptions,
@@ -362,18 +359,18 @@ const formatHasOutput = cliRule(
     `format=${input.format} writes a file: add output=<absolute-path> with a new filename.`,
 );
 
-const queryVariants = {
-  library: cliParams({ library, ...queryOptions })
+const queryVariants = (isExportPath: ExportPathCheck) => ({
+  library: cliParams({ library, ...queryOptions(isExportPath) })
     .check(formatHasOutput)
     .pipe(
       cliMap(({ library: scope, ...options }) =>
         decodedQuery(options, { scope, parameter: "library" }),
       ),
     ),
-  scope: cliParams(queryOptions)
+  scope: cliParams(queryOptions(isExportPath))
     .check(formatHasOutput)
     .pipe(cliMap((options) => decodedQuery(options, null))),
-};
+});
 const queryVariant = (params: CliData) =>
   params.library !== undefined ? "library" : "scope";
 
@@ -385,24 +382,6 @@ export function decodeSchemaArguments(params: CliData) {
       command: QUERY_SCHEMA_COMMAND,
     },
   );
-}
-
-const guideParams = cliParams({
-  topic: Schema.optionalKey(
-    cliLiterals(
-      GUIDE_TOPIC_NAMES,
-      (input) =>
-        `topic '${input}' is not a guide topic: use ${GUIDE_TOPIC_NAMES.join(", ")}.`,
-    ),
-  ),
-}).pipe(cliMap(({ topic }): GuideTopic | null => topic ?? null));
-
-export function decodeGuideArguments(
-  params: CliData,
-): Effect.Effect<GuideTopic | null, CliRejection> {
-  return decodeCliParams(params, guideParams, {
-    command: QUERY_GUIDE_COMMAND,
-  });
 }
 
 const cancelParams = cliParams(
@@ -418,16 +397,19 @@ export function decodeCancelArguments(
   });
 }
 
-const queryParams = cliVariants(queryVariant, queryVariants);
+const queryParams = (isExportPath: ExportPathCheck) =>
+  cliVariants(queryVariant, queryVariants(isExportPath));
 
-export type QueryParam = CliParamName<typeof queryParams>;
+export type QueryParam = CliParamName<ReturnType<typeof queryParams>>;
 
-export function decodeQuery(
-  params: CliData,
-): Effect.Effect<DecodedQuery, CliRejection> {
-  return decodeCliParams(params, queryParams, {
-    command: QUERY_COMMAND,
-  }).pipe(Effect.mapError((rejection) => recovery(params, rejection)));
+export function queryDecoder(
+  isExportPath: ExportPathCheck,
+): (params: CliData) => Effect.Effect<DecodedQuery, CliRejection> {
+  const decoded = queryParams(isExportPath);
+  return (params) =>
+    decodeCliParams(params, decoded, {
+      command: QUERY_COMMAND,
+    }).pipe(Effect.mapError((rejection) => recovery(params, rejection)));
 }
 
 function recovery(params: CliData, rejection: CliRejection): CliRejection {

@@ -2,7 +2,7 @@ import { Effect, Stream } from "effect";
 
 import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 
-import { QueryService } from "./service.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
 
 export const queryRevisionAtom = held(
   Stream.unwrap(

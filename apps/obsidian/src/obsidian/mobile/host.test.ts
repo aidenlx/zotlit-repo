@@ -28,6 +28,7 @@ import type {
   ShellPluginInstance,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { runFeatureHooks } from "@zotlit/plugin-shell/obsidian/runtime.ts";
+import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 
 import { mobileHostBase } from "./__fixtures__/host-base.ts";
 import { mobileFeatures } from "./features.ts";
@@ -58,6 +59,7 @@ it.effect(
       expect(context.mapUnsafe.has(CitationIndex.key)).toBe(true);
       expect(context.mapUnsafe.has(Template.key)).toBe(true);
       expect(context.mapUnsafe.has(TargetOpener.key)).toBe(true);
+      expect(context.mapUnsafe.has(QueryService.key)).toBe(true);
     }).pipe(Effect.scoped),
 );
 

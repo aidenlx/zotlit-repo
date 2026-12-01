@@ -1,6 +1,7 @@
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Scheduler } from "effect";
+import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { CliData } from "obsidian";
 import { describe, expect } from "vitest";
@@ -17,13 +18,14 @@ import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.t
 
 import {
   createQueryCancelHandler,
+  decodeGuideArguments,
   guideHandler,
   registerQueryCli,
 } from "./cli.ts";
-import { decodeQuery } from "./decode.ts";
 import { GUIDE_EXAMPLES, GUIDE_FILTERS, renderGuide } from "./guide.ts";
 
 import { answerText } from "#__fixtures__/item-query/answer-text.ts";
+import { queryDecoder } from "#obsidian/item-query/decode.ts";
 import {
   DIAGNOSTIC_HINTS,
   RESULT_TOO_LARGE_HINTS,
@@ -35,6 +37,7 @@ import {
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
+  rejectionDiagnostic,
 } from "#worker/item-query/contract.ts";
 
 const itemQueryGuideHandler = guideHandler;
@@ -44,7 +47,7 @@ function answerTextOf(
   scope: LibraryScope = MY_LIBRARY_SCOPE,
 ) {
   return (params: CliData = {}) =>
-    decodeQuery(params).pipe(
+    queryDecoder(isAbsolute)(params).pipe(
       Effect.flatMap((query) =>
         answerText(
           {
@@ -254,6 +257,23 @@ describe("zotlit:query formula answer text", () => {
 });
 
 describe("zotlit:query-guide", () => {
+  it.effect("decodes the guide topic, or null for the quickstart", () =>
+    Effect.gen(function* () {
+      expect(yield* decodeGuideArguments({ topic: "filter" })).toBe("filter");
+      expect(yield* decodeGuideArguments({})).toBeNull();
+      for (const [params, parameter] of [
+        [{ topic: "nope" }, "topic"],
+        [{ "--topic": "filter" }, "--topic"],
+      ] as const)
+        expect(
+          rejectionDiagnostic(yield* Effect.flip(decodeGuideArguments(params))),
+        ).toMatchObject({
+          code: "invalid-argument",
+          details: { parameter },
+        });
+    }),
+  );
+
   it.effect("answers an unknown topic with the diagnostic envelope", () =>
     Effect.gen(function* () {
       const answer = JSON.parse(

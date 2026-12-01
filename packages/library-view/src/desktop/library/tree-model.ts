@@ -14,7 +14,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
 import type { LibraryScopeState } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { notedItemKeysAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
-import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
+import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import {
   zoteroRevisionAtom,
   zoteroTreeUnavailableAtom,

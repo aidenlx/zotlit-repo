@@ -1,5 +1,5 @@
 import type { ItemRowGestures } from "#core/query-view/item-rows.ts";
-import type { ItemQueryError } from "#desktop/item-query/service.ts";
+import type { ItemQueryError } from "#obsidian/item-query/service.ts";
 import type {
   QueryViewOutcome,
   QueryViewRequest,

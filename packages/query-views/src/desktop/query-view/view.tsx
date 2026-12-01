@@ -128,8 +128,8 @@ import {
   vaultName,
 } from "#core/query-view/query-file.ts";
 import { queryRevisionAtom } from "#desktop/item-query/atoms.ts";
-import { QueryService } from "#desktop/item-query/service.ts";
 import { ViewPlanner } from "#desktop/query-view/view-plan/view-plan.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
 import { contextHint } from "#obsidian/query-view/context-hint.ts";
 import {
   readerSource,

@@ -31,12 +31,11 @@ import {
   Stream,
 } from "effect";
 import type { RpcClientError } from "effect/rpc";
-import { randomUUID } from "node:crypto";
 import type { CliData } from "obsidian";
 
 import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { awaitOwned } from "@zotlit/plugin-kernel/effect-fiber.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
@@ -54,7 +53,8 @@ import type {
   SnapshotExpired,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { decodeQuery, decodeSchemaArguments, decodeValues } from "./decode.ts";
+import type { ExportPathCheck } from "./decode.ts";
+import { decodeSchemaArguments, decodeValues, queryDecoder } from "./decode.ts";
 import type { DeliveryFailure } from "./delivery.ts";
 import { deliverAnswer, reportCancel } from "./delivery.ts";
 
@@ -131,19 +131,30 @@ export class QueryService extends Context.Service<
   }
 >()("zotlit/item-query/QueryService") {}
 
-const unnamedKey = (): string => `:${randomUUID()}`;
+const unnamedKey = (): string => `:${crypto.randomUUID()}`;
+
+export interface QueryExports {
+  readonly files: ExportFiles;
+  readonly isPath: ExportPathCheck;
+}
 
 export function layerQueryService({
   pluginVersion,
-  exportFiles,
+  exports,
 }: {
   readonly pluginVersion: string;
-  readonly exportFiles: ExportFiles | undefined;
+  readonly exports: QueryExports | undefined;
 }): Layer.Layer<
   QueryService,
   never,
-  ZoteroReads | ZoteroPref | LibraryScope | UseLedger | ObsidianEnv | VaultDisk
+  | ZoteroReads
+  | ZoteroPref
+  | LibraryScope
+  | UseLedger
+  | ObsidianEnv
+  | VaultDiskOption
 > {
+  const decodeQuery = queryDecoder(exports?.isPath ?? (() => true));
   return Layer.effect(
     QueryService,
     Effect.gen(function* () {
@@ -152,7 +163,7 @@ export function layerQueryService({
       const libraryScope = yield* LibraryScope;
       const useLedger = yield* UseLedger;
       const env = yield* ObsidianEnv;
-      const disk = yield* VaultDisk;
+      const disk = yield* VaultDiskOption;
       const scope = yield* Scope.Scope;
       const jobs = yield* FiberMap.make<string, unknown, ItemQueryError>();
       let viewRuns = 0;
@@ -193,7 +204,13 @@ export function layerQueryService({
         Effect.gen(function* () {
           return {
             id,
-            vault: { name: env.vaultName, path: disk.basePath },
+            vault: {
+              name: env.vaultName,
+              path: Option.match(disk, {
+                onNone: () => "",
+                onSome: ({ basePath }) => basePath,
+              }),
+            },
             scope: yield* libraryScope.effective,
             uses: yield* useLedger.uses,
             attachmentPaths: yield* libraryFilePaths.pipe(
@@ -207,7 +224,7 @@ export function layerQueryService({
         measure: QueryMeasure | undefined,
       ) =>
         Effect.map(
-          contextOf(randomUUID()),
+          contextOf(crypto.randomUUID()),
           (context) =>
             ({
               ...context,
@@ -221,7 +238,7 @@ export function layerQueryService({
         command: QueryViewCommand | QueryCustomFieldsCommand,
       ): Effect.Effect<QueryAnswer, ItemQueryError> =>
         Effect.gen(function* () {
-          const id = randomUUID();
+          const id = crypto.randomUUID();
           const call = yield* Effect.forkChild(
             reads
               .ItemQuery({
@@ -273,7 +290,7 @@ export function layerQueryService({
                     format: exported.format,
                   },
             answer: reads.QueryAnswer({ job }),
-            files: exportFiles,
+            files: exports?.files,
             observer: measure,
           });
         }).pipe(

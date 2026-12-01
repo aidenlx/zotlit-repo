@@ -60,12 +60,12 @@ import type { QueryJobRunner } from "@zotlit/zotero-reads/worker/handlers.ts";
 
 import { nodeExportFiles } from "./export-files-node.ts";
 import { queryJobRunner } from "./job.ts";
-import { QueryService } from "./service.ts";
 
 import {
   buildQueryService,
   layerTestQueryService,
 } from "#__fixtures__/item-query.ts";
+import { QueryService } from "#obsidian/item-query/service.ts";
 import {
   QUERY_VALUES_COMMAND,
   RESULT_TOO_LARGE_HINTS,
