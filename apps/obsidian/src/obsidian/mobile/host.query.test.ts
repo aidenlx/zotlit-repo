@@ -1,7 +1,15 @@
 import { expect, it } from "@effect/vitest";
+import type { Context } from "effect";
 import { Effect, Layer, Stream } from "effect";
 
+import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
+import {
+  compileProfileMatch,
+  selectProfilesByMatch,
+} from "@zotlit/notes/obsidian/profile-selection/index.ts";
+import type { LiteratureNoteProfile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { featureServices } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
@@ -95,4 +103,62 @@ it("runs ZotLit Query view jobs of the online library on the Mobile host, and an
     },
   });
   expect(answers).toBe(0);
+});
+
+it("selects the Profile whose Profile Match holds for an item of the online library on the Mobile host", async () => {
+  await using stack = new AsyncDisposableStack();
+  const scenario = stack.use(openScenarioApi());
+  const { reads } = stack.use(
+    webApiReadsService(
+      {
+        api: scenario.api,
+        key: scenario.key,
+        fetch: fakeApiFetch(scenario.api),
+      },
+      { queryJobs: makeQueryJobRunner({ meter: {} }) },
+    ),
+  );
+  const groupOf = <I>(tag: Context.Key<I, unknown>) => {
+    const groups = mobileFeatures
+      .flatMap(({ services }) => services)
+      .filter(({ provides }) => provides.includes(tag));
+    expect(groups).toHaveLength(1);
+    return groups[0]!.layer as Layer.Layer<I>;
+  };
+  const runtime = buildRuntime(
+    Layer.fresh(groupOf(ItemMatchQuery)).pipe(
+      Layer.provide(Layer.fresh(groupOf(QueryService))),
+      Layer.provide(
+        Layer.mergeAll(
+          featureServices(mobileFeatures, base),
+          layerTestObsidianEnv({ vaultName: "Phone vault" }),
+          Layer.mock(ZoteroReads, { reads }),
+        ),
+      ),
+    ),
+    stack,
+  );
+  await runtime.context();
+  const profileOf = (label: string, filter: string) =>
+    stubService<LiteratureNoteProfile>("LiteratureNoteProfile", {
+      label,
+      match: compileProfileMatch(filter),
+    });
+  const books = profileOf("Books", 'itemType == "book"');
+  const recent = profileOf("Recent", "date.year >= 2020");
+
+  const selections = await runtime.runPromise(
+    selectProfilesByMatch(
+      [books, recent],
+      [
+        { key: "ART2FULL", groupID: null },
+        { key: "BK2MNTH2", groupID: null },
+      ],
+    ),
+  );
+
+  expect(selections).toEqual([
+    { outcome: "matched", profile: recent, reason: { profile: "Recent" } },
+    { outcome: "matched", profile: books, reason: { profile: "Books" } },
+  ]);
 });

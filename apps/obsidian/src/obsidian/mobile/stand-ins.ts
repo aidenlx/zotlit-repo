@@ -16,7 +16,6 @@ import {
   layerRelease,
   Release,
 } from "@zotlit/library-view/obsidian/release/service.ts";
-import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import {
   layerProfile,
   Profile,
@@ -315,19 +314,6 @@ export const mobileStandIns = [
     "Profile",
     { provides: [Profile], requires: [NoteIndex, Template] },
     layerProfile(sha256Hex),
-  ),
-  serviceGroup(
-    "ItemMatchQuery",
-    { provides: [ItemMatchQuery] },
-    Layer.succeed(
-      ItemMatchQuery,
-      ItemMatchQuery.of({
-        matches: Effect.fn("ItemMatchQuery.matches")(() =>
-          Effect.succeed({ kind: "failed" } as const),
-        ),
-        customFieldNames: Effect.succeed([]),
-      }),
-    ),
   ),
   serviceGroup(
     "TemplateWorkbenchLauncher",

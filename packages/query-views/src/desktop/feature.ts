@@ -14,7 +14,6 @@ import {
 } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { PdfAnnotationEditor } from "@zotlit/annotations/obsidian/pdf-annotation-editor/service.ts";
 import { ZotlitPdfReader } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
-import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { interactiveCreation } from "@zotlit/notes/desktop/profile/dialogs.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -51,7 +50,6 @@ import { registerAnnotationSuggest } from "./annotation-suggest/register.ts";
 import { layerQueryCli } from "./item-query/cli.ts";
 import { nodeExportFiles } from "./item-query/export-files-node.ts";
 import { bindQuery } from "./item-query/handle.ts";
-import { layerItemMatchQuery } from "./item-query/item-matches.ts";
 import { layerQueryMeasureCli } from "./item-query/measure.ts";
 import { registerPdfNote } from "./pdf-note/register.ts";
 import { registerQueryBlock } from "./query-view/block.ts";
@@ -123,11 +121,6 @@ export const queryViews = extendFeature(obsidianQueryViews, {
           });
         }),
       ),
-    ),
-    serviceGroup(
-      "ItemMatchQuery",
-      { provides: [ItemMatchQuery], requires: [QueryService] },
-      layerItemMatchQuery,
     ),
     serviceGroup(
       "AnnotationViewReveal",

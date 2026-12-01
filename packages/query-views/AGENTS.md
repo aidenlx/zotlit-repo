@@ -6,7 +6,7 @@ ZotLit Query in Obsidian and the views that show its results: the Item Query ada
 
 The package fills ports of the features it shows:
 
-- `ItemMatchQuery` of `@zotlit/notes`: `desktop/item-query/item-matches.ts` tests Profile Matches through `QueryService`.
+- `ItemMatchQuery` of `@zotlit/notes`: `obsidian/item-query/item-matches.ts` tests Profile Matches through `QueryService`.
 
 It imports `@zotlit/annotations` for the annotation cards and Annotations Layout, `@zotlit/notes` for Literature Notes and note creation, and `@zotlit/template-workbench` for the Template Workbench CLI envelope and the Data Explorer. `@zotlit/library-view` builds on this package.
 

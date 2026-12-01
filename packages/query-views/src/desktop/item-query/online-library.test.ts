@@ -37,11 +37,11 @@ import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import { nodeExportFiles } from "./export-files-node.ts";
-import { layerItemMatchQuery } from "./item-matches.ts";
 import { queryJobRunner } from "./job.ts";
 
 import { buildQueryService } from "#__fixtures__/item-query.ts";
 import { searchAnnotations } from "#desktop/annotation-suggest/annotation-search.ts";
+import { layerItemMatchQuery } from "#obsidian/item-query/item-matches.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import {
   readerFailureText,

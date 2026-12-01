@@ -8,8 +8,8 @@ import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matche
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildQueryService } from "@zotlit/query-views/__fixtures__/item-query.ts";
-import { layerItemMatchQuery } from "@zotlit/query-views/desktop/item-query/item-matches.ts";
 import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
+import { layerItemMatchQuery } from "@zotlit/query-views/obsidian/item-query/item-matches.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { makeWorkbenchHost } from "@zotlit/template-workbench/__fixtures__/view.ts";
 import type { WorkbenchHostDeps } from "@zotlit/template-workbench/__fixtures__/view.ts";
