@@ -122,6 +122,13 @@ export default [
 
   globalIgnores(SCANNER_IGNORES),
 
+  globalIgnores([
+    "**/__fixtures__/**",
+    "**/__fixtures__.ts",
+    "**/*.browser-test.*",
+    "**/*.bench.*",
+  ]),
+
   {
     files: ["manifest.json"],
     language: "json/json",
