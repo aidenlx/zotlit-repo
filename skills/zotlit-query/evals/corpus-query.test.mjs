@@ -6,6 +6,7 @@ import { readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { validate } from "./check.mjs";
 
@@ -14,7 +15,7 @@ const requireScripts = createRequire(
   join(repo, "packages/scripts/package.json"),
 );
 const { buildFixture, getFixtureLayout } = await import(
-  requireScripts.resolve("@zotlit/scripts/fixture")
+  pathToFileURL(requireScripts.resolve("@zotlit/scripts/fixture")).href
 );
 const requireQuery = createRequire(
   join(repo, "packages/item-query/package.json"),
@@ -22,15 +23,17 @@ const requireQuery = createRequire(
 const requirePlugin = createRequire(
   join(repo, "packages/query-views/package.json"),
 );
-const { Effect } = await import(requireQuery.resolve("effect"));
+const { Effect } = await import(
+  pathToFileURL(requireQuery.resolve("effect")).href
+);
 const { createClient } = await import(
-  requireQuery.resolve("@zotlit/db/client/node")
+  pathToFileURL(requireQuery.resolve("@zotlit/db/client/node")).href
 );
 const { attachmentAbsPath } = await import(
-  requireQuery.resolve("@zotlit/db/path")
+  pathToFileURL(requireQuery.resolve("@zotlit/db/path")).href
 );
 const { ItemQueryDatabase } = await import(
-  requireQuery.resolve("@zotlit/db/item-query")
+  pathToFileURL(requireQuery.resolve("@zotlit/db/item-query")).href
 );
 const {
   listQueryValues,
@@ -39,7 +42,9 @@ const {
   ATTACHMENTS,
   ANNOTATIONS,
   AttachmentFileResolver,
-} = await import(requirePlugin.resolve("@zotlit/item-query"));
+} = await import(
+  pathToFileURL(requirePlugin.resolve("@zotlit/item-query")).href
+);
 const oracle = JSON.parse(
   await readFile(new URL("./oracle.json", import.meta.url), "utf8"),
 );

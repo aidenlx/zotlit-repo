@@ -17,7 +17,7 @@ const requireScripts = createRequire(
   join(repo, "packages/scripts/package.json"),
 );
 const { obsidianCliSocketPath } = await import(
-  requireScripts.resolve("@zotlit/scripts/obsidian-cli")
+  pathToFileURL(requireScripts.resolve("@zotlit/scripts/obsidian-cli")).href
 );
 const cases = JSON.parse(
   await readFile(new URL("./cases.json", import.meta.url), "utf8"),

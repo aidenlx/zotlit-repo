@@ -7,19 +7,20 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 
 const repo = resolve(import.meta.dirname, "../../..");
 const requireScripts = createRequire(
   join(repo, "packages/scripts/package.json"),
 );
 const { buildFixture, getFixtureLayout } = await import(
-  requireScripts.resolve("@zotlit/scripts/fixture")
+  pathToFileURL(requireScripts.resolve("@zotlit/scripts/fixture")).href
 );
 const requireKeys = createRequire(
   join(repo, "packages/zotero-types/package.json"),
 );
 const { isItemKey } = await import(
-  requireKeys.resolve("@zotlit/zotero-types/keys")
+  pathToFileURL(requireKeys.resolve("@zotlit/zotero-types/keys")).href
 );
 const prepare = join(import.meta.dirname, "prepare.mjs");
 const oracle = JSON.parse(
