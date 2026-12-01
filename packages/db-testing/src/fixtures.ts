@@ -1,7 +1,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 export function createFixtureSchema(db: { exec(sql: string): void }): void {
-  db.exec(FIXTURE_DDL);
+  db.exec(`savepoint fixture_schema; ${FIXTURE_DDL} release fixture_schema;`);
 }
 
 export function countStatements(sqlite: DatabaseSync): () => number {
