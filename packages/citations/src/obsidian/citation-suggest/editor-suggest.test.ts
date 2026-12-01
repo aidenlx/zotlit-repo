@@ -1,8 +1,7 @@
 import type { CitationKeyResolution } from "#obsidian/citation-index/service.ts";
 import { Text } from "@codemirror/state";
 import { it as effectIt } from "@effect/vitest";
-import { DateTime, Deferred, Effect } from "effect";
-import { TestClock } from "effect/testing";
+import { DateTime, Deferred, Effect, Exit } from "effect";
 import type {
   App,
   Editor,
@@ -38,7 +37,7 @@ import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-l
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { readCitedItems } from "./cited-items.ts";
+import { CitedItemsAnswer, readCitedItems } from "./cited-items.ts";
 import {
   CitationEditorSuggest,
   CitationRenderError,
@@ -569,7 +568,28 @@ describe("Citation Suggester document citations", () => {
         bridge: run,
       }),
     );
-    return { suggest, search, [Symbol.dispose]: () => suggest.close() };
+    const refreshed = Promise.withResolvers<void>();
+    const trigger = vi.fn(() => {
+      refreshed.resolve();
+      return true;
+    });
+    const renderSuggestions = vi.fn();
+    suggest.context = context;
+    suggest.isOpen = true;
+    suggest.trigger = trigger;
+    suggest.suggestions = {
+      values: null,
+      renderSuggestions,
+      useSelectedItem: () => {},
+    };
+    return {
+      suggest,
+      search,
+      trigger,
+      refreshed: refreshed.promise,
+      renderSuggestions,
+      [Symbol.dispose]: () => suggest.close(),
+    };
   }
 
   effectIt.effect(
@@ -592,7 +612,9 @@ describe("Citation Suggester document citations", () => {
         await index.index.bridge.runPromise(index.index.whenIndexed);
         using h = setup(index.runtime.runSync(CitationIndex).citedItems);
         await h.suggest.getSuggestions({ ...context, file: index.draft });
-        expect(h.search).toHaveBeenCalledWith("", {
+        await h.refreshed;
+        await h.suggest.getSuggestions({ ...context, file: index.draft });
+        expect(h.search).toHaveBeenLastCalledWith("", {
           limit: 50,
           cited: [KEY_A],
         });
@@ -617,13 +639,12 @@ describe("Citation Suggester document citations", () => {
         index.db.lookupRequests = 0;
         index.db.citedItemsRequests = 0;
         using h = setup(index.runtime.runSync(CitationIndex).citedItems);
+        const open = { ...context, file: index.draft };
+        await h.suggest.getSuggestions(open);
+        await h.refreshed;
         for (const query of ["", "d", "do", "doe"])
-          await h.suggest.getSuggestions({
-            ...context,
-            file: index.draft,
-            query,
-          });
-        expect(h.search).toHaveBeenCalledTimes(4);
+          await h.suggest.getSuggestions({ ...open, query });
+        expect(h.search).toHaveBeenCalledTimes(5);
         expect(h.search).toHaveBeenLastCalledWith("doe", {
           limit: 50,
           cited: [KEY_A, KEY_B],
@@ -745,43 +766,129 @@ describe("Citation Suggester document citations", () => {
 
   effectIt.effect("keeps searching when document citations fail", () =>
     Effect.promise(async () => {
-      using logs = captureLogRecords();
       const error = DbUnavailable.make({ message: "Index unavailable" });
       using h = setup(vi.fn(() => Effect.fail(error)));
       await h.suggest.getSuggestions(context);
       expect(h.search).toHaveBeenCalledWith("", { limit: 50, cited: [] });
+    }),
+  );
+
+  effectIt.effect("answers no cited Items and logs a failed read", () =>
+    Effect.promise(async () => {
+      using logs = captureLogRecords();
+      const error = DbUnavailable.make({ message: "Index unavailable" });
+      const cited = await readCitedItems(
+        { bridge, citationIndex: { citedItems: () => Effect.fail(error) } },
+        file,
+        new AbortController().signal,
+      );
+      expect(cited).toEqual([]);
       expect(suggestDebug(logs.records)).toEqual([{ reason: "failed", error }]);
     }),
   );
 
-  effectIt.effect("waits for a slow read of the cited Items", () =>
-    Effect.gen(function* () {
-      const run = yield* scopedBridge;
-      const answer = yield* Deferred.make<readonly string[]>();
-      const read = vi.fn(() => Deferred.await(answer));
-      using h = setup(read, run);
-      const pending = h.suggest.getSuggestions(context);
-      yield* TestClock.adjust(1000);
-      expect(h.search).not.toHaveBeenCalled();
-      yield* Deferred.succeed(answer, ["AAAA2222"]);
-      yield* Effect.promise(() => pending);
-      expect(h.search).toHaveBeenCalledWith("", {
-        limit: 50,
-        cited: ["AAAA2222"],
-      });
+  effectIt.effect("answers no cited Items and logs an aborted read", () =>
+    Effect.promise(async () => {
+      using logs = captureLogRecords();
+      const controller = new AbortController();
+      const pending = readCitedItems(
+        { bridge, citationIndex: { citedItems: () => Effect.never } },
+        file,
+        controller.signal,
+      );
+      controller.abort();
+      expect(await pending).toEqual([]);
+      expect(suggestDebug(logs.records)).toEqual([{ reason: "aborted" }]);
     }),
   );
 
-  effectIt.effect("drops a pending answer when the dropdown closes", () =>
+  effectIt.effect(
+    "shows the rows before a slow read of the cited Items and searches again when it arrives",
+    () =>
+      Effect.gen(function* () {
+        const run = yield* scopedBridge;
+        const answer = yield* Deferred.make<readonly string[]>();
+        using h = setup(() => Deferred.await(answer), run);
+        const alpha = {
+          ...searchHit("AAAA2222", "AAAA2222", "a"),
+          cited: false,
+        };
+        h.search.mockResolvedValueOnce([alpha]);
+        const rows = yield* Effect.promise(() =>
+          h.suggest.getSuggestions(context),
+        );
+        expect(rows).toEqual([alpha]);
+        expect(h.search).toHaveBeenCalledExactlyOnceWith("", {
+          limit: 50,
+          cited: [],
+        });
+        yield* Deferred.succeed(answer, ["AAAA2222"]);
+        yield* Effect.promise(() => h.refreshed);
+        yield* Effect.promise(() => h.suggest.getSuggestions(context));
+        expect(h.search).toHaveBeenLastCalledWith("", {
+          limit: 50,
+          cited: ["AAAA2222"],
+        });
+        expect(h.renderSuggestions).not.toHaveBeenCalled();
+      }),
+  );
+
+  effectIt.effect(
+    "marks the shown rows in place when the selection moved before the cited Items arrive",
+    () =>
+      Effect.gen(function* () {
+        const run = yield* scopedBridge;
+        const answer = yield* Deferred.make<readonly string[]>();
+        using h = setup(() => Deferred.await(answer), run);
+        const alpha = {
+          ...searchHit("AAAA2222", "AAAA2222", "a"),
+          cited: false,
+        };
+        const beta = {
+          ...searchHit("BBBB3333", "BBBB3333", "b"),
+          cited: false,
+        };
+        h.search.mockResolvedValueOnce([alpha, beta]);
+        const rows = yield* Effect.promise(() =>
+          h.suggest.getSuggestions(context),
+        );
+        h.suggest.suggestions.values = rows;
+        h.suggest.onSelectedChange(beta, {
+          type: "keydown",
+          key: "ArrowDown",
+        } as KeyboardEvent);
+        const rendered = yield* Deferred.make<void>();
+        h.renderSuggestions.mockImplementation(() =>
+          Deferred.doneUnsafe(rendered, Exit.void),
+        );
+        yield* Deferred.succeed(answer, ["BBBB3333"]);
+        yield* Deferred.await(rendered);
+        expect(h.renderSuggestions).toHaveBeenCalledOnce();
+        expect(h.suggest.suggestions.values).toEqual([
+          alpha,
+          { ...beta, cited: true },
+        ]);
+        expect(h.trigger).not.toHaveBeenCalled();
+        expect(h.search).toHaveBeenCalledOnce();
+      }),
+  );
+
+  effectIt.effect("drops a cited answer that arrives after a stop", () =>
     Effect.promise(async () => {
-      using logs = captureLogRecords();
-      const read = vi.fn(() => Effect.never);
-      using h = setup(read);
-      const pending = h.suggest.getSuggestions(context);
-      h.suggest.close();
-      await expect(pending).resolves.toEqual([]);
-      expect(suggestDebug(logs.records)).toEqual([{ reason: "aborted" }]);
-      expect(h.search).not.toHaveBeenCalled();
+      const cited = new CitedItemsAnswer();
+      const arrived = vi.fn();
+      const reading = cited.start(
+        {
+          bridge,
+          citationIndex: { citedItems: () => Effect.succeed(["AAAA2222"]) },
+        },
+        file,
+        arrived,
+      );
+      cited.stop();
+      await reading;
+      expect(arrived).not.toHaveBeenCalled();
+      expect(cited.cited).toEqual([]);
     }),
   );
 });

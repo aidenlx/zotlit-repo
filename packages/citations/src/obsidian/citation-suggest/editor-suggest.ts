@@ -34,7 +34,7 @@ import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/serv
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
 
-import { readCitedItems } from "./cited-items.ts";
+import { CitedItemsAnswer, markCited } from "./cited-items.ts";
 import type { CitationSuggestDeps } from "./register.ts";
 
 const TRIGGER = regex("[\\[【]@([^\\]】]*)$");
@@ -45,8 +45,8 @@ export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
   #variant: CitationVariant = "main";
   #session: SearchSession | null = null;
   #lookupController?: AbortController;
-  #documentController?: AbortController;
-  #cited: Promise<readonly string[]> = Promise.resolve([]);
+  readonly #cited = new CitedItemsAnswer();
+  #query = "";
   readonly #answer = new CurrentAnswer<SearchRow>(this.suggestEl);
 
   constructor(deps: CitationSuggestDeps) {
@@ -105,6 +105,7 @@ export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
     this.#lookupController?.abort();
     const controller = new AbortController();
     this.#lookupController = controller;
+    this.#query = context.query;
     const source = `@${context.query}`;
     const key = scanPandocCitations(source)[0]?.items[0];
     if (key?.start === 0 && source.slice(key.end).trimStart().startsWith(",")) {
@@ -145,27 +146,40 @@ export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
             this.trigger(context.editor, context.file, true);
         },
       });
-      this.#documentController = new AbortController();
-      this.#cited = readCitedItems(
-        this.#deps,
-        context.file,
-        this.#documentController.signal,
+      void this.#cited.start(this.#deps, context.file, (untouched) =>
+        this.#citedArrived(untouched),
       );
     }
     const session = this.#session;
-    const cited = await this.#cited;
-    if (session !== this.#session) return [];
     const hits = await session.search(context.query, {
       limit: this.limit,
-      cited,
+      cited: this.#cited.cited,
     });
-    if (hits.length > 0) return hits;
+    if (hits.length > 0) return markCited(hits, this.#cited.cited);
     const guidance = searchGuidance(session.state());
     return guidance ? [guidance] : [];
   }
 
+  #citedArrived(untouched: boolean): void {
+    const context = this.context;
+    if (!context) return;
+    if (untouched && this.#query === "") {
+      this.trigger(context.editor, context.file, true);
+      return;
+    }
+    this.#cited.markShown(this.suggestions);
+  }
+
+  override onSelectedChange(
+    row: SearchRow,
+    evt: MouseEvent | KeyboardEvent | null,
+  ) {
+    super.onSelectedChange?.(row, evt);
+    this.#cited.selectionChanged(evt);
+  }
+
   override close(): void {
-    this.#documentController?.abort();
+    this.#cited.stop();
     this.#lookupController?.abort();
     this.#session?.close();
     this.#session = null;

@@ -76,5 +76,3 @@ export interface CitationParseClient extends ParseClient, IndexClient {}
 
 export const decodeParseReply = (json: string): ParseReply =>
   JSON.parse(json) as ParseReply;
-
-export const decodeJsonReply = <A>(json: string): A => JSON.parse(json) as A;

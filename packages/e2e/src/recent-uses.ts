@@ -878,22 +878,25 @@ async function expectEmptyCitationFirst(
           ),
         ].at(-1),
       );
-      const row = await until("first citation", () =>
-        popup.querySelector<HTMLElement>(".suggestion-item"),
+      await until(
+        cited
+          ? "Alpha first with its cited label"
+          : "Alpha first in the empty Citation Suggester",
+        () => {
+          const row = popup.querySelector<HTMLElement>(".suggestion-item");
+          return (
+            row?.textContent.includes(targetTitle) &&
+            (!cited ||
+              [
+                ...row.querySelectorAll<HTMLElement>(
+                  ".zt-suggestion-flair-inline,.zt-suggestion-flair-text",
+                ),
+              ].some(
+                (el) => el.checkVisibility() && el.textContent === citedLabel,
+              ))
+          );
+        },
       );
-      if (!row.textContent.includes(targetTitle))
-        throw Error(
-          `Empty Citation Suggester did not put Alpha first: ${row.textContent}`,
-        );
-      if (
-        cited &&
-        ![
-          ...row.querySelectorAll<HTMLElement>(
-            ".zt-suggestion-flair-inline,.zt-suggestion-flair-text",
-          ),
-        ].some((el) => el.checkVisibility() && el.textContent === citedLabel)
-      )
-        throw Error("Cited paper has no visible label");
       page.input.legacyKeydown(activeWindow, "Escape");
       await until("Citation Suggester closes", () => !popup.isConnected);
     },

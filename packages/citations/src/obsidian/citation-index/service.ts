@@ -1189,19 +1189,18 @@ function makeCitationIndex() {
             return entry;
           }).pipe(
             Effect.catch((error) =>
-              Effect.gen(function* () {
-                yield* setFailed(pending.path, true);
-                const retained = entries.get(pending.path);
-                if (retained) {
-                  yield* log(
-                    "warn",
-                    "Citation parse failed; retaining saved scan",
-                    { path: pending.path, error },
-                  );
-                  return retained;
-                }
-                return yield* error;
-              }),
+              setFailed(pending.path, true).pipe(
+                Effect.andThen(() => {
+                  const retained = entries.get(pending.path);
+                  return retained
+                    ? log(
+                        "warn",
+                        "Citation parse failed; retaining saved scan",
+                        { path: pending.path, error },
+                      ).pipe(Effect.as(retained))
+                    : Effect.fail(error);
+                }),
+              ),
             ),
             Effect.ensuring(
               Effect.sync(() => {

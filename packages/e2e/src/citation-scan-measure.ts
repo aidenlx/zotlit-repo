@@ -38,6 +38,22 @@ export async function measureCitationScan(vaultId: string) {
           request.onerror = () => reject(request.error!);
         });
         cleanup.defer(() => db.close());
+        let storeWrites = 0;
+        // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
+        const put = IDBObjectStore.prototype.put;
+        cleanup.defer(() => {
+          IDBObjectStore.prototype.put = put;
+        });
+        IDBObjectStore.prototype.put = new Proxy(put, {
+          apply: (
+            target,
+            store: IDBObjectStore,
+            args: Parameters<IDBObjectStore["put"]>,
+          ) => {
+            if (store.transaction.db.name === db.name) storeWrites += 1;
+            return Reflect.apply(target, store, args);
+          },
+        });
 
         const ready = Promise.withResolvers<void>();
         const changed = app.metadataCache.on("changed", (file) => {
@@ -87,9 +103,9 @@ export async function measureCitationScan(vaultId: string) {
             deliver = undefined;
           }
           const scan = await bridge.runPromise(index.getFileScan(file));
-          if (timings.applyMs < timings.persistMs)
+          if (storeWrites !== 0)
             throw Error(
-              `Invalid renderer timings for ${key}: ${JSON.stringify(timings)}`,
+              `The renderer wrote the Citation Index store for ${key}`,
             );
           if (
             body.length !== 100000 ||
@@ -156,12 +172,11 @@ export async function measureCitationScan(vaultId: string) {
     );
     const samples = evidence.samples.map((timings) => {
       const post = timings.intakeMs + timings.requestMs;
-      const apply = timings.applyMs - timings.persistMs;
       return {
         ...timings,
         rendererPostMs: post,
-        rendererApplyMs: apply,
-        rendererMs: post + apply,
+        rendererApplyMs: timings.applyMs,
+        rendererMs: post + timings.applyMs,
       };
     });
     const summarize = (phase: keyof (typeof samples)[number]) => {
@@ -197,10 +212,7 @@ export async function measureCitationScan(vaultId: string) {
         requestEncoding: summarize("encodeMs"),
         workerPost: summarize("postMs"),
         workerReceive: summarize("receiveMs"),
-        replyDecoding: summarize("decodeMs"),
-        scanComparison: summarize("compareMs"),
         reverseMapUpdates: summarize("updateMs"),
-        persistence: summarize("persistMs"),
       },
       topFrames: [...frames.entries()]
         .toSorted((a, b) => b[1] - a[1])

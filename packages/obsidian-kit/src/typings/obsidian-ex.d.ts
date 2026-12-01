@@ -363,8 +363,17 @@ declare module "obsidian" {
     }[];
     parent?: Scope;
   }
+  interface SuggestModal<T> {
+    chooser: { values: T[] | null; renderSuggestions(): void };
+    onSelectedChange?(value: T, evt: MouseEvent | KeyboardEvent | null): void;
+  }
   interface EditorSuggest<T> {
-    suggestions: { useSelectedItem(evt: KeyboardEvent | MouseEvent): void };
+    suggestions: {
+      useSelectedItem(evt: KeyboardEvent | MouseEvent): void;
+      values: T[] | null;
+      renderSuggestions(): void;
+    };
+    onSelectedChange?(value: T, evt: MouseEvent | KeyboardEvent | null): void;
     isOpen: boolean;
     trigger(editor: Editor, file: TFile | null, force: boolean): boolean;
   }

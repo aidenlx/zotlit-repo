@@ -4,10 +4,7 @@ export interface ScanTimings {
   encodeMs: number;
   postMs: number;
   receiveMs: number;
-  decodeMs: number;
-  compareMs: number;
   updateMs: number;
-  persistMs: number;
   applyMs: number;
 }
 
@@ -54,10 +51,7 @@ export function beginMeasuredScan(
     encodeMs: 0,
     postMs: 0,
     receiveMs: 0,
-    decodeMs: 0,
-    compareMs: 0,
     updateMs: 0,
-    persistMs: 0,
     applyMs: 0,
   };
   const scan: MeasuredScan = {

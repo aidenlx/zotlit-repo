@@ -7,7 +7,7 @@ import { Cause, Effect, Exit, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import type { CachedMetadata } from "obsidian";
 import { TFile } from "obsidian";
-import { afterEach, describe, expect } from "vitest";
+import { afterEach, describe, expect, vi } from "vitest";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -2287,6 +2287,26 @@ describe("CitationIndex parsed notes", () => {
       );
       const index = runtime.runSync(CitationIndex);
       const error = yield* Effect.flip(index.getParsedDocument(draft));
+      expect(error).toBe(refused);
+    }),
+  );
+
+  it.effect("fails a first scan with the error of the parse Worker", () =>
+    Effect.gen(function* () {
+      const refused = new Error("The Worker refused the note");
+      const { runtime, draft } = yield* Effect.promise(() =>
+        makeHarness(
+          { "draft.md": "See @doe2024." },
+          {
+            wrapClient: (client) => ({
+              ...client,
+              index: vi.fn().mockReturnValue(Effect.fail(refused)),
+            }),
+          },
+        ),
+      );
+      const index = runtime.runSync(CitationIndex);
+      const error = yield* Effect.flip(index.getFileScan(draft));
       expect(error).toBe(refused);
     }),
   );

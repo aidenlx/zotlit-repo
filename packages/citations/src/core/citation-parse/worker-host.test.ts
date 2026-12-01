@@ -1,3 +1,4 @@
+import type { CitekeyRecord } from "#worker/citation-index/store.ts";
 import { it } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, Queue } from "effect";
 import type { RpcMessage } from "effect/rpc";
@@ -6,7 +7,8 @@ import { expect, vi } from "vitest";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import { ParseSuperseded, ParseWorkerDied } from "./client.ts";
+import type { ParseError } from "./client.ts";
+import { ParseFailed, ParseSuperseded, ParseWorkerDied } from "./client.ts";
 import { makeRecoveringParseClient } from "./recovering-client.ts";
 import { connectParseWorker } from "./worker-host.ts";
 
@@ -14,6 +16,7 @@ import {
   cancellableParse,
   makeParseHarness,
 } from "#__fixtures__/citation-parse.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 class WorkerPort extends EventTarget {
   terminated = false;
@@ -344,4 +347,86 @@ it.effect(
       const reply = yield* Fiber.join(second);
       expect(reply).toMatchObject({ generation: 2 });
     }),
+);
+
+const storeReply = Effect.fnUntraced(function* (
+  read: (
+    connection: Effect.Success<ReturnType<typeof connectParseWorker>>,
+  ) => Effect.Effect<unknown, ParseError>,
+  reply: string,
+) {
+  const { spawned } = yield* fakeWorkers;
+  const connection = yield* connectParseWorker("worker source");
+  const worker = yield* Queue.take(spawned);
+  worker.dispatchEvent(new MessageEvent("message", { data: [0] }));
+  const pending = yield* read(connection).pipe(Effect.forkChild);
+  const request = yield* Queue.take(worker.sent);
+  if (request._tag !== "Request")
+    return yield* cannotFail("The store request comes first", request);
+  worker.replyText(request.id, reply);
+  return yield* Fiber.await(pending);
+});
+
+it.effect("decodes the stored records of each citation form", () =>
+  Effect.gen(function* () {
+    const scanned = scanNote(
+      [
+        "See [@doe2024, p. 4] and @roe2025.",
+        "[[Note]] [[Note#cite:locator=4]] [[Other#cite:]]",
+        "[](zotero://open/library/items/ABCD2345?annotation=EFGH6789)",
+        "[label](zotero://open/library/items/ABCD2345?annotation=EFGH6789)",
+        "[](zotero://open/library/items/ABCD2345)",
+      ].join("\n"),
+      { indexOnly: true },
+    );
+    const record: CitekeyRecord = {
+      path: "draft.md",
+      mtime: 1,
+      size: 2,
+      scannerRevision: 1,
+      citekeys: scanned.citekeys,
+      wikilinks: scanned.wikilinks,
+      malformedWikilinks: scanned.malformedWikilinks,
+      annotations: scanned.annotations,
+      malformedAnnotationCitations: scanned.malformedAnnotationCitations,
+    };
+    expect({
+      citekeys: record.citekeys.length,
+      wikilinks: record.wikilinks.length,
+      malformedWikilinks: record.malformedWikilinks.length,
+      annotations: record.annotations.length,
+      malformedAnnotationCitations: record.malformedAnnotationCitations.length,
+    }).toEqual({
+      citekeys: 2,
+      wikilinks: 2,
+      malformedWikilinks: 1,
+      annotations: 2,
+      malformedAnnotationCitations: 1,
+    });
+    const exit = yield* storeReply(
+      (connection) => connection.records("app", ["draft.md"]),
+      JSON.stringify([record]),
+    );
+    expect(exit).toStrictEqual(Exit.succeed([record]));
+  }),
+);
+
+it.effect.each([
+  ["records", "malformed JSON", "[{"],
+  ["records", "a wrong shape", JSON.stringify([{ path: "draft.md" }])],
+  ["restore", "malformed JSON", "not json"],
+  ["restore", "a wrong shape", JSON.stringify([{ path: 1 }])],
+] as const)("fails a %s reply of %s with ParseFailed", ([kind, , reply]) =>
+  Effect.gen(function* () {
+    const exit = yield* storeReply(
+      (connection) =>
+        kind === "records"
+          ? connection.records("app", ["draft.md"])
+          : connection.restore("app"),
+      reply,
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit))
+      expect(Cause.squash(exit.cause)).toBeInstanceOf(ParseFailed);
+  }),
 );

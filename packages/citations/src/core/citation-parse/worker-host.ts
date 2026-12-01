@@ -1,7 +1,5 @@
-import type { RestoredPath } from "#worker/citation-index/index-store.ts";
-import type { CitekeyRecord } from "#worker/citation-index/store.ts";
 import type { Scope } from "effect";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import type { RpcMessage } from "effect/rpc";
 import type { Worker as EffectWorker } from "effect/workers";
 
@@ -12,7 +10,6 @@ import type {
   ParseReply,
 } from "./client.ts";
 import {
-  decodeJsonReply,
   decodeParseReply,
   ParseFailed,
   ParseSuperseded,
@@ -24,6 +21,8 @@ import {
   scanMeasurementClock,
 } from "./scan-timings.ts";
 import { makeParseWorkerClient } from "./worker-client.ts";
+
+import { RecordsReply, RestoreReply } from "#worker/citation-parse/rpc.ts";
 
 class EarlyMessageWorker extends EventTarget {
   declare onerror: Worker["onerror"];
@@ -195,11 +194,8 @@ export const connectParseWorker = Effect.fnUntraced(function* (
     );
   const failed = (error: unknown) =>
     ParseFailed.make({ message: String(error) });
-  const decoded = <A>(json: string) =>
-    Effect.try({
-      try: () => decodeJsonReply<A>(json),
-      catch: (error) => failed(error),
-    });
+  const decodeRestore = Schema.decodeEffect(RestoreReply);
+  const decodeRecords = Schema.decodeEffect(RecordsReply);
   return {
     died: Deferred.await(death),
     parse: (request, isCurrent) =>
@@ -232,14 +228,18 @@ export const connectParseWorker = Effect.fnUntraced(function* (
       guard(
         client.Restore({ appId }).pipe(
           Effect.mapError((error) => failed(error)),
-          Effect.flatMap((json) => decoded<RestoredPath[]>(json)),
+          Effect.flatMap((json) =>
+            decodeRestore(json).pipe(Effect.mapError((error) => failed(error))),
+          ),
         ),
       ),
     records: (appId, paths) =>
       guard(
         client.Records({ appId, paths }).pipe(
           Effect.mapError((error) => failed(error)),
-          Effect.flatMap((json) => decoded<CitekeyRecord[]>(json)),
+          Effect.flatMap((json) =>
+            decodeRecords(json).pipe(Effect.mapError((error) => failed(error))),
+          ),
         ),
       ),
     move: (appId, oldPath, path) =>
