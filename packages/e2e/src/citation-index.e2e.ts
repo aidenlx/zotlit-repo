@@ -4,6 +4,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { CitationLookupObservation } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import {
   buildFixture,
   discardFixture,
@@ -20,6 +21,7 @@ import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import {
   clearVault,
   e2eVaultDir,
+  installWithoutEnabling,
   isObsidianReachable,
   vaultScript,
 } from "./vault-script.ts";
@@ -119,6 +121,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
       "create",
       vaultPath,
       "--plugins=zotlit",
+      await installWithoutEnabling(workspaceRoot, vaultPath, RESOURCE_PACK_ID),
     ]);
     vaultId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(vaultId);

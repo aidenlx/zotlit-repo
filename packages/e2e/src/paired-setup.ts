@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 import type { TestProject } from "vitest/node";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { PairedEnvironment } from "./paired-environment.ts";
@@ -29,7 +30,9 @@ export default async function setup(project: TestProject) {
   }
   console.log("Paired Run: checking Zotero launch and Local API readiness");
   try {
-    const environment = await openPairedEnvironment(root);
+    const environment = await openPairedEnvironment(root, {
+      install: RESOURCE_PACK_ID,
+    });
     const { layout, vaultPath, vaultId, baseUrl, debuggerPort } = environment;
     project.provide("pairedEnvironment", {
       layout,

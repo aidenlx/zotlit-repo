@@ -2,6 +2,7 @@ import { cp, mkdir, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { ITEMS } from "@zotlit/scripts/fixture";
 
 import { prepareRunWindow } from "./background-throttling.ts";
@@ -21,7 +22,11 @@ import {
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { waitFor } from "./obsidian-cli.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
-import { clearVault, e2eVaultDir } from "./vault-script.ts";
+import {
+  clearVault,
+  e2eVaultDir,
+  installWithoutEnabling,
+} from "./vault-script.ts";
 import { reloadWindow } from "./window-reload.ts";
 
 describe.skipIf(!reachable)("Fresh destination flow", () => {
@@ -43,6 +48,7 @@ describe.skipIf(!reachable)("Fresh destination flow", () => {
       vaultPath,
       "--vault-case",
       "fresh",
+      await installWithoutEnabling(workspaceRoot, vaultPath, RESOURCE_PACK_ID),
     ]);
     vaultId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(vaultId);

@@ -2,6 +2,7 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import {
   PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
@@ -53,7 +54,11 @@ import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { clearNotices, cli, waitFor } from "./obsidian-cli.ts";
 import type { CodeMirrorElement } from "./page-notes-types.ts";
 import { checkPerformanceBudgets } from "./performance-mode.ts";
-import { clearVault, e2eVaultDir } from "./vault-script.ts";
+import {
+  clearVault,
+  e2eVaultDir,
+  installWithoutEnabling,
+} from "./vault-script.ts";
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -150,6 +155,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       freshPath,
       "--vault-case",
       "fresh",
+      await installWithoutEnabling(workspaceRoot, freshPath, RESOURCE_PACK_ID),
     ]);
     const freshId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(freshId);
