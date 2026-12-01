@@ -1,6 +1,6 @@
 import { regex } from "arkregex";
+import { Option, Schema } from "effect";
 import { execFile } from "node:child_process";
-import * as v from "valibot";
 import yargs from "yargs";
 
 export const SITE_TAG_PREFIX = "site-";
@@ -344,29 +344,32 @@ export async function deployVerdict(
       };
 }
 
-const versionDocument = v.object({ tag: v.nullable(v.string()) });
+const versionDocument = Schema.Struct({ tag: Schema.NullOr(Schema.String) });
 
 export function parseVersionDocument(input: unknown): string | undefined {
-  const parsed = v.safeParse(versionDocument, input);
-  return parsed.success ? (parsed.output.tag ?? undefined) : undefined;
+  const parsed = Schema.decodeUnknownOption(versionDocument)(input);
+  return Option.isSome(parsed) ? (parsed.value.tag ?? undefined) : undefined;
 }
 
-const deploymentsResponse = v.object({
-  result: v.object({
-    deployments: v.array(
-      v.object({
-        versions: v.array(
-          v.object({ version_id: v.string(), percentage: v.number() }),
+const deploymentsResponse = Schema.Struct({
+  result: Schema.Struct({
+    deployments: Schema.Array(
+      Schema.Struct({
+        versions: Schema.Array(
+          Schema.Struct({
+            version_id: Schema.String,
+            percentage: Schema.Finite,
+          }),
         ),
       }),
     ),
   }),
 });
 
-const versionResponse = v.object({
-  result: v.object({
-    annotations: v.optional(
-      v.object({ "workers/tag": v.optional(v.string()) }),
+const versionResponse = Schema.Struct({
+  result: Schema.Struct({
+    annotations: Schema.optional(
+      Schema.Struct({ "workers/tag": Schema.optional(Schema.String) }),
     ),
   }),
 });
@@ -404,8 +407,7 @@ async function cloudflare(
 export async function liveVersion(
   api: Cloudflare,
 ): Promise<{ versionId: string; tag: string | undefined }> {
-  const { result } = v.parse(
-    deploymentsResponse,
+  const { result } = Schema.decodeUnknownSync(deploymentsResponse)(
     await cloudflare(api, "/deployments"),
   );
   const versions = result.deployments[0]?.versions ?? [];
@@ -415,8 +417,7 @@ export async function liveVersion(
       `The live deployment of ${api.worker} splits traffic (${JSON.stringify(versions)}). Finish or roll back that gradual deployment first.`,
     );
   }
-  const version = v.parse(
-    versionResponse,
+  const version = Schema.decodeUnknownSync(versionResponse)(
     await cloudflare(api, `/versions/${only.version_id}`),
   );
   return {
@@ -429,8 +430,7 @@ export async function versionTag(
   api: Cloudflare,
   versionId: string,
 ): Promise<string | undefined> {
-  const version = v.parse(
-    versionResponse,
+  const version = Schema.decodeUnknownSync(versionResponse)(
     await cloudflare(api, `/versions/${versionId}`),
   );
   return version.result.annotations?.["workers/tag"];

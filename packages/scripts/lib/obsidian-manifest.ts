@@ -1,38 +1,43 @@
+import { Schema } from "effect";
 import { valid } from "semver";
-import * as v from "valibot";
 
-const semverSchema = v.pipe(
-  v.string(),
-  v.check((s) => valid(s) !== null, "must be a valid semver version"),
+const semverSchema = Schema.String.check(
+  Schema.makeFilter(
+    (s: string) => valid(s) !== null || "must be a valid semver version",
+  ),
 );
 
-export const PluginManifestSchema = v.object({
-  id: v.string(),
-  name: v.string(),
-  version: semverSchema,
+export const PluginManifestSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  version: Schema.mutableKey(semverSchema),
   minAppVersion: semverSchema,
-  description: v.string(),
-  author: v.string(),
-  authorUrl: v.optional(v.string()),
-  fundingUrl: v.optional(
-    v.union([v.string(), v.record(v.string(), v.string())]),
+  description: Schema.String,
+  author: Schema.String,
+  authorUrl: Schema.optional(Schema.String),
+  fundingUrl: Schema.optional(
+    Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.String)]),
   ),
-  isDesktopOnly: v.boolean(),
+  isDesktopOnly: Schema.Boolean,
 });
 
 export function parseMinElectronVersion(data: any): string {
-  return v.parse(semverSchema, data?.obsidian?.minElectronVersion);
+  return Schema.decodeUnknownSync(semverSchema)(
+    data?.obsidian?.minElectronVersion,
+  );
 }
 
-const MobileFloorSchema = v.object({
-  androidWebView: v.pipe(v.string(), v.regex(/^\d+$/)),
-  ios: v.pipe(v.string(), v.regex(/^\d+\.\d+$/)),
+const MobileFloorSchema = Schema.Struct({
+  androidWebView: Schema.String.check(Schema.isPattern(/^\d+$/)),
+  ios: Schema.String.check(Schema.isPattern(/^\d+\.\d+$/)),
 });
 
-export type MobileFloor = v.InferOutput<typeof MobileFloorSchema>;
+export type MobileFloor = typeof MobileFloorSchema.Type;
 
 export function parseMobileFloor(data: any): MobileFloor {
-  return v.parse(MobileFloorSchema, data?.obsidian?.mobileFloor);
+  return Schema.decodeUnknownSync(MobileFloorSchema)(
+    data?.obsidian?.mobileFloor,
+  );
 }
 
 export function mobileFloorTargets(floor: MobileFloor): string[] {
@@ -48,7 +53,7 @@ export function parseManifest(data: any) {
     authorUrl,
   } = data;
 
-  return v.parse(PluginManifestSchema, {
+  return Schema.decodeSync(PluginManifestSchema)({
     id,
     name,
     version,

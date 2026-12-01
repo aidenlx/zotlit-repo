@@ -13,11 +13,12 @@ import {
   Effect,
   Exit,
   Fiber,
+  Option,
   PubSub,
   Ref,
+  Schema,
   Semaphore,
 } from "effect";
-import * as v from "valibot";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import {
@@ -655,24 +656,23 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       }
       return;
     }
-    const item = v.safeParse(
-      v.object({
-        key: v.literal(parsed.key),
-        version: v.pipe(v.number(), v.integer(), v.minValue(0)),
-        library: v.object({ type: v.literal("user") }),
-        data: v.object({
-          itemType: v.literal("attachment"),
-          lastRead: v.optional(v.nullable(v.number())),
+    const item = Schema.decodeUnknownOption(
+      Schema.Struct({
+        key: Schema.Literal(parsed.key),
+        version: Schema.Natural,
+        library: Schema.Struct({ type: Schema.Literal("user") }),
+        data: Schema.Struct({
+          itemType: Schema.Literal("attachment"),
+          lastRead: Schema.optional(Schema.NullOr(Schema.Finite)),
         }),
       }),
-      parseJson(reply.value.text),
-    );
-    if (!item.success) {
+    )(parseJson(reply.value.text));
+    if (Option.isNone(item)) {
       yield* writeBackSkipped(attachmentKey, "malformed attachment");
       return;
     }
     const lastRead = Math.floor(DateTime.toEpochMillis(instant) / 1000);
-    if ((item.output.data.lastRead ?? 0) >= lastRead) {
+    if ((item.value.data.lastRead ?? 0) >= lastRead) {
       yield* writeBackSkipped(attachmentKey, "stored read is newer or equal");
       return;
     }
@@ -683,7 +683,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       silent: true,
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ version: item.output.version, lastRead }),
+      body: JSON.stringify({ version: item.value.version, lastRead }),
     });
     yield* Effect.logTrace("Read write-back outcome").pipe(
       Effect.annotateLogs({

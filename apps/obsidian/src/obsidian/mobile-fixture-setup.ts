@@ -1,5 +1,3 @@
-import * as v from "valibot";
-
 import {
   CONSENTED_ACCOUNT_KEY,
   PENDING_REMOVAL_KEY,
@@ -12,16 +10,11 @@ import { deleteOriginDirectory } from "@zotlit/plugin-services/obsidian/library-
 import type { StartShell } from "@zotlit/plugin-shell/obsidian/entry.ts";
 import { replicaDirectory } from "@zotlit/zotero-reads/client/web-worker.ts";
 
+import { readMobileFixtureMarker } from "./mobile-fixture-marker.ts";
 import {
   ONLINE_LIBRARY_ROOT_KEY,
   WEB_API_URL_KEY,
 } from "./zotero-reads/storage-keys.ts";
-
-const setupSchema = v.object({
-  address: v.string(),
-  key: v.string(),
-  reset: v.optional(v.boolean(), false),
-});
 
 export function withMobileFixtureSetup(start: StartShell): StartShell {
   return async (plugin) => {
@@ -30,9 +23,8 @@ export function withMobileFixtureSetup(start: StartShell): StartShell {
     const dir = manifest.dir ?? `${configDir}/plugins/${manifest.id}`;
     const marker = `${dir}/mobile-fixture-setup.json`;
     if (await adapter.exists(marker)) {
-      const { address, key, reset } = v.parse(
-        setupSchema,
-        JSON.parse(await adapter.read(marker)),
+      const { address, key, reset } = readMobileFixtureMarker(
+        await adapter.read(marker),
       );
       if (reset) {
         await deleteOriginDirectory(replicaDirectory(app.appId));

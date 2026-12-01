@@ -1,5 +1,4 @@
-import { Duration } from "effect";
-import * as v from "valibot";
+import { Duration, Effect, Result, Schema, SchemaIssue } from "effect";
 
 import { parseAnnotationPosition } from "@zotlit/db";
 import type {
@@ -146,13 +145,13 @@ export function readAnnotationPage(
   body: string,
   attachmentKey: string,
 ): LocalApiResult<LocalApiAnnotation[]> {
-  const parsed = v.safeParse(itemPageSchema, parseJson(body));
-  if (!parsed.success) {
-    return { failure: invalid(`annotation list: ${issueOf(parsed.issues)}`) };
+  const parsed = Schema.decodeUnknownResult(itemPageSchema)(parseJson(body));
+  if (Result.isFailure(parsed)) {
+    return { failure: invalid(`annotation list: ${issueOf(parsed.failure)}`) };
   }
 
   const annotations: LocalApiAnnotation[] = [];
-  for (const item of parsed.output) {
+  for (const item of parsed.success) {
     const record = toAnnotation(item, attachmentKey);
     if ("failure" in record) return record;
     annotations.push(record.value);
@@ -164,22 +163,24 @@ export function readAnnotationItem(
   body: string,
   attachmentKey: string,
 ): LocalApiResult<LocalApiAnnotation> {
-  const parsed = v.safeParse(itemSchema, parseJson(body));
-  if (!parsed.success) {
-    return { failure: invalid(`annotation: ${issueOf(parsed.issues)}`) };
+  const parsed = Schema.decodeUnknownResult(itemSchema)(parseJson(body));
+  if (Result.isFailure(parsed)) {
+    return { failure: invalid(`annotation: ${issueOf(parsed.failure)}`) };
   }
-  return toAnnotation(parsed.output, attachmentKey);
+  return toAnnotation(parsed.success, attachmentKey);
 }
 
 export function readCreateResult(
   body: string,
   expected: { parentKey: string; type: ResolvedAnnotationTypeName },
 ): LocalApiResult<LocalApiAnnotation> {
-  const parsed = v.safeParse(createResultSchema, parseJson(body));
-  if (!parsed.success) {
-    return { failure: invalid(`create result: ${issueOf(parsed.issues)}`) };
+  const parsed = Schema.decodeUnknownResult(createResultSchema)(
+    parseJson(body),
+  );
+  if (Result.isFailure(parsed)) {
+    return { failure: invalid(`create result: ${issueOf(parsed.failure)}`) };
   }
-  const { successful, success, failed } = parsed.output;
+  const { successful, success, failed } = parsed.success;
 
   const [refused] = Object.values(failed);
   if (refused) {
@@ -216,11 +217,11 @@ export interface AuthorizationGrant {
 }
 
 export function readGrant(body: string): LocalApiResult<AuthorizationGrant> {
-  const parsed = v.safeParse(grantSchema, parseJson(body));
-  if (!parsed.success) {
-    return { failure: invalid(`authorization: ${issueOf(parsed.issues)}`) };
+  const parsed = Schema.decodeUnknownResult(grantSchema)(parseJson(body));
+  if (Result.isFailure(parsed)) {
+    return { failure: invalid(`authorization: ${issueOf(parsed.failure)}`) };
   }
-  const { key, remember } = parsed.output;
+  const { key, remember } = parsed.success;
   if (!API_KEY_RE.test(key)) {
     return {
       failure: invalid(`authorization key of ${key.length} characters`),
@@ -246,51 +247,58 @@ export function invalid(issue: string): LocalApiFailure {
   return { kind: "invalid-response", issue };
 }
 
-const grantSchema = v.object({
-  key: v.string(),
-  remember: v.boolean(),
+const grantSchema = Schema.Struct({
+  key: Schema.String,
+  remember: Schema.Boolean,
 });
 
-const itemSchema = v.object({
-  key: v.string(),
-  version: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
-  library: v.object({
-    type: v.picklist(["user", "group"]),
-    id: v.pipe(v.number(), v.safeInteger()),
+const itemSchema = Schema.Struct({
+  key: Schema.String,
+  version: Schema.Natural,
+  library: Schema.Struct({
+    type: Schema.Literals(["user", "group"]),
+    id: Schema.Int,
   }),
-  data: v.object({
-    key: v.string(),
-    itemType: v.literal("annotation"),
-    parentItem: v.string(),
-    annotationType: v.picklist(ANNOTATION_TYPES),
-    annotationColor: v.optional(v.string()),
-    annotationComment: v.optional(v.string()),
-    annotationText: v.optional(v.string()),
-    annotationSortIndex: v.string(),
-    annotationPosition: v.string(),
-    annotationPageLabel: v.optional(v.string()),
-    dateAdded: v.optional(v.string()),
-    dateModified: v.optional(v.string()),
-    annotationAuthorName: v.optional(v.string()),
-    annotationIsExternal: v.optional(v.boolean()),
-    tags: v.optional(
-      v.array(v.object({ tag: v.string(), type: v.optional(v.number(), 0) })),
+  data: Schema.Struct({
+    key: Schema.String,
+    itemType: Schema.Literal("annotation"),
+    parentItem: Schema.String,
+    annotationType: Schema.Literals(ANNOTATION_TYPES),
+    annotationColor: Schema.optional(Schema.String),
+    annotationComment: Schema.optional(Schema.String),
+    annotationText: Schema.optional(Schema.String),
+    annotationSortIndex: Schema.String,
+    annotationPosition: Schema.String,
+    annotationPageLabel: Schema.optional(Schema.String),
+    dateAdded: Schema.optional(Schema.String),
+    dateModified: Schema.optional(Schema.String),
+    annotationAuthorName: Schema.optional(Schema.String),
+    annotationIsExternal: Schema.optional(Schema.Boolean),
+    tags: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          tag: Schema.String,
+          type: Schema.Finite.pipe(
+            Schema.withDecodingDefault(Effect.succeed(0)),
+          ),
+        }),
+      ),
     ),
   }),
 });
 
-const itemPageSchema = v.array(itemSchema);
+const itemPageSchema = Schema.Array(itemSchema);
 
-const createResultSchema = v.object({
-  successful: v.record(v.string(), itemSchema),
-  success: v.record(v.string(), v.string()),
-  failed: v.record(
-    v.string(),
-    v.object({ code: v.number(), message: v.string() }),
+const createResultSchema = Schema.Struct({
+  successful: Schema.Record(Schema.String, itemSchema),
+  success: Schema.Record(Schema.String, Schema.String),
+  failed: Schema.Record(
+    Schema.String,
+    Schema.Struct({ code: Schema.Finite, message: Schema.String }),
   ),
 });
 
-type WireItem = v.InferOutput<typeof itemSchema>;
+type WireItem = typeof itemSchema.Type;
 
 function toAnnotation(
   item: WireItem,
@@ -405,9 +413,13 @@ function retryAfter(headers: Headers): Duration.Duration {
     : AUTHORIZE_RATE_LIMIT_WINDOW;
 }
 
-function issueOf(issues: readonly v.BaseIssue<unknown>[]): string {
-  const [first] = issues;
-  return first
-    ? `${v.getDotPath(first) ?? "body"}: ${first.message}`
-    : "unreadable";
+const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1();
+
+function issueOf(error: Schema.SchemaError): string {
+  const [first] = formatIssue(error.issue).issues;
+  if (!first) return "unreadable";
+  const path = (first.path ?? []).map((segment) =>
+    String(typeof segment === "object" ? segment.key : segment),
+  );
+  return `${path.length > 0 ? path.join(".") : "body"}: ${first.message}`;
 }
