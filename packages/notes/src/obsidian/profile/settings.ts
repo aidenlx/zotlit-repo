@@ -1,5 +1,4 @@
-import { Effect } from "effect";
-import * as v from "valibot";
+import { Effect, Schema } from "effect";
 
 import { settingsSlice } from "@zotlit/plugin-services/core/settings/slice.ts";
 import type { SliceSettings } from "@zotlit/plugin-services/core/settings/slice.ts";
@@ -10,25 +9,18 @@ import type {
 
 import type { ResolvedLiteratureNoteProfileBindings } from "./bindings.ts";
 
-const defaultLiteratureNoteProfileSchema = v.pipe(
-  v.object({
-    bindings: v.pipe(
-      v.object({
-        "note.literature-folder": v.string(),
-        "citation.references-style": v.nullable(v.string()),
-        "note.import-folder": v.string(),
-        "note.import-colored-highlights": v.boolean(),
-        "note.import-annotations-as-template": v.boolean(),
-      }),
-      v.readonly(),
-    ),
+const defaultLiteratureNoteProfileSchema = Schema.Struct({
+  bindings: Schema.Struct({
+    "note.literature-folder": Schema.String,
+    "citation.references-style": Schema.NullOr(Schema.String),
+    "note.import-folder": Schema.String,
+    "note.import-colored-highlights": Schema.Boolean,
+    "note.import-annotations-as-template": Schema.Boolean,
   }),
-  v.readonly(),
-);
+});
 
-export type DefaultLiteratureNoteProfile = v.InferOutput<
-  typeof defaultLiteratureNoteProfileSchema
->;
+export type DefaultLiteratureNoteProfile =
+  typeof defaultLiteratureNoteProfileSchema.Type;
 
 export const DEFAULT_LITERATURE_NOTE_PROFILE = Object.freeze({
   bindings: Object.freeze({

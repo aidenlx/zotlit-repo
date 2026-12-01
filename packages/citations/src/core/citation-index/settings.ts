@@ -1,31 +1,31 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import { isLanguageTag } from "@zotlit/plugin-kernel/language-tag.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { settingsSlice } from "@zotlit/plugin-services/core/settings/slice.ts";
 import type { SliceSettings } from "@zotlit/plugin-services/core/settings/slice.ts";
 
-const hoverAction = v.picklist(["off", "popover", "page-preview"]);
-export type HoverAction = v.InferOutput<typeof hoverAction>;
+const hoverAction = Schema.Literals(["off", "popover", "page-preview"]);
+export type HoverAction = typeof hoverAction.Type;
 
 export const citationSettings = settingsSlice(
   {
-    "citation.editor-suggester": v.boolean(),
-    "citation.at-trigger": v.boolean(),
-    "citation.annotation-trigger": v.string(),
-    "citation.pandoc-citations": v.boolean(),
-    "citation.wikilink-citations": v.boolean(),
-    "citation.annotation-citations": v.boolean(),
-    "citation.graph-citations": v.boolean(),
-    "citation.show-formatted": v.boolean(),
-    "citation.render-annotation-citations": v.boolean(),
-    "citation.open-as-links": v.boolean(),
-    "citation.locale": v.nullable(v.string()),
+    "citation.editor-suggester": Schema.Boolean,
+    "citation.at-trigger": Schema.Boolean,
+    "citation.annotation-trigger": Schema.String,
+    "citation.pandoc-citations": Schema.Boolean,
+    "citation.wikilink-citations": Schema.Boolean,
+    "citation.annotation-citations": Schema.Boolean,
+    "citation.graph-citations": Schema.Boolean,
+    "citation.show-formatted": Schema.Boolean,
+    "citation.render-annotation-citations": Schema.Boolean,
+    "citation.open-as-links": Schema.Boolean,
+    "citation.locale": Schema.NullOr(Schema.String),
     "citation.hover-action": hoverAction,
-    "citation.hover-require-mod-source": v.boolean(),
-    "citation.hover-require-mod-live-preview": v.boolean(),
-    "citation.hover-require-mod-reading": v.boolean(),
-    "citation.hover-require-mod-graph": v.boolean(),
+    "citation.hover-require-mod-source": Schema.Boolean,
+    "citation.hover-require-mod-live-preview": Schema.Boolean,
+    "citation.hover-require-mod-reading": Schema.Boolean,
+    "citation.hover-require-mod-graph": Schema.Boolean,
   },
   {
     "citation.editor-suggester": true,

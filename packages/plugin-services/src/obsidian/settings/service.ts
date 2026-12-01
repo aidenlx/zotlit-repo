@@ -15,7 +15,6 @@ import {
   SubscriptionRef,
 } from "effect";
 import type { Plugin } from "obsidian";
-import * as v from "valibot";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
@@ -260,11 +259,11 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
     op: "update" | "reset",
   ) {
     const candidate: Settings = { ...defaults, ...nextOverrides };
-    const result = v.safeParse(schema, candidate);
-    if (!result.success)
+    const result = Schema.decodeResult(schema)(candidate);
+    if (Result.isFailure(result))
       return yield* new SettingsMutationError({
-        message: `SettingsService.${op}(): invalid settings — ${v.summarize(result.issues)}`,
-        cause: result.issues,
+        message: `SettingsService.${op}(): invalid settings — ${result.failure.message}`,
+        cause: result.failure,
       });
     overrides = nextOverrides;
     broken = nextBroken;
@@ -588,10 +587,13 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
       broken: BrokenOverrides;
     } | null> {
       const { cleaned, broken } = cleanKnownOverrides(raw, options.definition);
-      const result = v.safeParse(schema, { ...defaults, ...cleaned });
-      if (!result.success) {
+      const result = Schema.decodeResult(schema)({
+        ...defaults,
+        ...cleaned,
+      });
+      if (Result.isFailure(result)) {
         yield* Effect.logWarning(
-          `${context} failed full-schema validation (${v.summarize(result.issues)}); falling back to defaults`,
+          `${context} failed full-schema validation (${result.failure.message}); falling back to defaults`,
         );
         return null;
       }
@@ -685,10 +687,11 @@ function cleanKnownOverrides(
   const broken = new Map<SettingsKey, unknown>();
   for (const key of Object.keys(raw)) {
     if (!isSettingsKey(key)) continue;
-    const entry = definition.schema.entries[key];
-    const result = v.safeParse(entry, raw[key]);
-    if (result.success) {
-      (cleaned as Record<string, unknown>)[key] = result.output;
+    const result = Schema.decodeUnknownResult(definition.schema.fields[key])(
+      raw[key],
+    );
+    if (Result.isSuccess(result)) {
+      (cleaned as Record<string, unknown>)[key] = result.success;
     } else {
       broken.set(key, raw[key]);
     }
@@ -722,7 +725,7 @@ function settingsKeyGuard(
   definition: SettingsDefinition,
 ): (key: string) => key is SettingsKey {
   const keys: ReadonlySet<string> = new Set(
-    Object.keys(definition.schema.entries),
+    Object.keys(definition.schema.fields),
   );
   return (key): key is SettingsKey => keys.has(key);
 }

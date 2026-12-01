@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 export type SettingsValue =
   | string
@@ -8,26 +8,22 @@ export type SettingsValue =
   | readonly SettingsValue[]
   | { readonly [key: string]: SettingsValue };
 
-export const jsonValueSchema: v.GenericSchema<SettingsValue> = v.lazy(() =>
-  v.union([
-    v.string(),
-    v.number(),
-    v.boolean(),
-    v.null(),
-    v.array(jsonValueSchema),
-    v.record(v.string(), jsonValueSchema),
-  ]),
+export const jsonValueSchema: Schema.Codec<SettingsValue> = Schema.suspend(
+  (): Schema.Codec<SettingsValue> =>
+    Schema.Union([
+      Schema.String,
+      Schema.Finite,
+      Schema.Boolean,
+      Schema.Null,
+      Schema.Array(jsonValueSchema),
+      Schema.Record(Schema.String, jsonValueSchema),
+    ]),
 );
 
-export const settingsNumber = v.pipe(v.number(), v.finite());
+export type SettingsEntries = Record<string, Schema.Decoder<SettingsValue>>;
 
-export type SettingsEntries = Record<
-  string,
-  v.GenericSchema<unknown, SettingsValue>
->;
-
-type EntriesOutput<TEntries extends SettingsEntries> = v.InferOutput<
-  v.ObjectSchema<TEntries, undefined>
+type EntriesOutput<TEntries extends SettingsEntries> = Schema.Struct.Mutable<
+  Schema.Struct.Type<TEntries>
 >;
 
 export interface SettingsSlice<TEntries extends SettingsEntries> {

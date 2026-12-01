@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import type { ResolvedAnnotationTypeName } from "@zotlit/db";
 import {
@@ -7,6 +7,7 @@ import {
   withRecentColor,
 } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { partialRecord } from "@zotlit/plugin-kernel/partial-record.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 export const ANNOTATION_TOOLS = [
@@ -77,14 +78,12 @@ export const TOOL_COLORS_SETTING = "reader.annotation-colors";
 
 export const RECENT_COLORS_SETTING = "reader.recent-colors";
 
-export const annotationToolColorsSchema = v.record(
-  v.picklist(ANNOTATION_TOOLS),
-  v.string(),
+export const annotationToolColorsSchema = partialRecord(
+  Schema.Literals(ANNOTATION_TOOLS),
+  Schema.String,
 );
 
-export type AnnotationToolColors = v.InferOutput<
-  typeof annotationToolColorsSchema
->;
+export type AnnotationToolColors = typeof annotationToolColorsSchema.Type;
 
 export function resolveToolColors(
   stored: AnnotationToolColors = {},
@@ -105,7 +104,7 @@ export const DEFAULT_INK_WIDTH: InkWidth = 2;
 
 export const INK_WIDTH_SETTING = "reader.ink-width";
 
-export const inkWidthSchema = v.picklist(INK_WIDTHS);
+export const inkWidthSchema = Schema.Literals(INK_WIDTHS);
 
 export const TEXT_FONT_SIZES = [10, 12, 14, 18, 24, 36] as const;
 
@@ -115,7 +114,7 @@ export const DEFAULT_TEXT_FONT_SIZE: TextFontSize = 14;
 
 export const TEXT_FONT_SIZE_SETTING = "reader.text-font-size";
 
-export const textFontSizeSchema = v.picklist(TEXT_FONT_SIZES);
+export const textFontSizeSchema = Schema.Literals(TEXT_FONT_SIZES);
 
 export interface ToolColorStore {
   current: () => Readonly<Record<AnnotationTool, string>>;

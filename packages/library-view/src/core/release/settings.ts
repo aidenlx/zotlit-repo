@@ -1,14 +1,14 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import { settingsSlice } from "@zotlit/plugin-services/core/settings/slice.ts";
 import type { SliceSettings } from "@zotlit/plugin-services/core/settings/slice.ts";
 
 export const releaseSettings = settingsSlice(
   {
-    "release.previous-version": v.nullable(v.string()),
-    "release.notices-enabled": v.boolean(),
-    "release.migration-pending": v.boolean(),
-    "release.update-pending": v.boolean(),
+    "release.previous-version": Schema.NullOr(Schema.String),
+    "release.notices-enabled": Schema.Boolean,
+    "release.migration-pending": Schema.Boolean,
+    "release.update-pending": Schema.Boolean,
   },
   {
     "release.previous-version": null,

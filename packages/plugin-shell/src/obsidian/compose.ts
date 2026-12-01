@@ -1,7 +1,6 @@
 import type { GroupNode } from "#core/graph.ts";
-import { Layer } from "effect";
+import { Layer, Schema } from "effect";
 import type { Plugin } from "obsidian";
-import * as v from "valibot";
 
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { layerViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -81,7 +80,7 @@ export function defineHost<
 export function settingsDefinitionOf(
   features: readonly Feature<any, any, any>[],
 ): SettingsDefinition {
-  const entries: Record<string, v.GenericSchema> = {};
+  const entries: Record<string, Schema.Top> = {};
   const defaults: Record<string, unknown> = {};
   for (const feature of features)
     for (const slice of feature.settings)
@@ -94,7 +93,7 @@ export function settingsDefinitionOf(
         defaults[key] = (slice.defaults as Record<string, unknown>)[key];
       }
   return {
-    schema: v.object(entries) as unknown as SettingsDefinition["schema"],
+    schema: Schema.Struct(entries) as unknown as SettingsDefinition["schema"],
     defaults: Object.freeze(defaults) as unknown as Readonly<Settings>,
   };
 }

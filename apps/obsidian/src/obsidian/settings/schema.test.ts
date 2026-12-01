@@ -1,17 +1,16 @@
-import * as v from "valibot";
+import { Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { defaults, schema } from "./schema.ts";
 
 describe("schema/defaults invariants", () => {
   it("defaults satisfy the schema", () => {
-    const result = v.safeParse(schema, defaults);
-    expect(result.success).toBe(true);
+    expect(Exit.isSuccess(Schema.decodeExit(schema)(defaults))).toBe(true);
   });
 
   it("trims frontmatter fields and requires unique keys", () => {
-    const entry = schema.entries["note.frontmatter-fields"];
-    const result = v.safeParse(entry, [
+    const entry = schema.fields["note.frontmatter-fields"];
+    const result = Schema.decodeSync(entry)([
       {
         key: " title ",
         expr: " zt.title ",
@@ -20,50 +19,55 @@ describe("schema/defaults invariants", () => {
       },
     ]);
 
-    expect(result.success).toBe(true);
-    expect(result.output).toEqual([
+    expect(result).toEqual([
       { key: "title", expr: "zt.title", merge: "replace", language: "liquid" },
     ]);
 
     expect(
-      v.safeParse(entry, [
-        {
-          key: "title",
-          expr: "zt.title",
-          merge: "replace",
-          language: "liquid",
-        },
-        {
-          key: "title",
-          expr: "zt.shortTitle",
-          merge: "keep",
-          language: "liquid",
-        },
-      ]).success,
+      Exit.isSuccess(
+        Schema.decodeExit(entry)([
+          {
+            key: "title",
+            expr: "zt.title",
+            merge: "replace",
+            language: "liquid",
+          },
+          {
+            key: "title",
+            expr: "zt.shortTitle",
+            merge: "keep",
+            language: "liquid",
+          },
+        ]),
+      ),
     ).toBe(false);
   });
 
   it("requires frontmatter merge strategy", () => {
     expect(
-      v.safeParse(schema.entries["note.frontmatter-fields"], [
-        { key: "title", expr: "zt.title", language: "liquid" },
-      ]).success,
+      Exit.isSuccess(
+        Schema.decodeExit(schema.fields["note.frontmatter-fields"])([
+          { key: "title", expr: "zt.title", language: "liquid" },
+        ]),
+      ),
     ).toBe(false);
   });
 
   it("requires frontmatter language", () => {
     expect(
-      v.safeParse(schema.entries["note.frontmatter-fields"], [
-        { key: "title", expr: "zt.title", merge: "replace" },
-      ]).success,
+      Exit.isSuccess(
+        Schema.decodeExit(schema.fields["note.frontmatter-fields"])([
+          { key: "title", expr: "zt.title", merge: "replace" },
+        ]),
+      ),
     ).toBe(false);
   });
 
   it("keeps Profile documents and Pack records out of settings", () => {
-    expect(schema.entries).not.toHaveProperty("note.profiles");
-    expect(schema.entries).not.toHaveProperty("note.template-pack-installs");
+    expect(schema.fields).not.toHaveProperty("note.profiles");
+    expect(schema.fields).not.toHaveProperty("note.template-pack-installs");
     expect(
-      v.parse(schema.entries["note.default-profile"], {
+      Schema.decodeSync(schema.fields["note.default-profile"])({
         ...defaults["note.default-profile"],
         document: "old.md",
       }),
@@ -71,7 +75,7 @@ describe("schema/defaults invariants", () => {
   });
 
   it("keeps every built-in default Profile binding total", () => {
-    const entry = schema.entries["note.default-profile"];
+    const entry = schema.fields["note.default-profile"];
 
     expect(defaults["note.default-profile"]).toEqual({
       bindings: {
@@ -82,13 +86,17 @@ describe("schema/defaults invariants", () => {
         "note.import-annotations-as-template": false,
       },
     });
-    expect(v.safeParse(entry, {}).success).toBe(false);
+    expect(Exit.isSuccess(Schema.decodeExit(entry)({}))).toBe(false);
     expect(
-      v.safeParse(entry, {
-        document: "literature-note.md",
-        bindings: defaults["note.default-profile"].bindings,
-      }).success,
+      Exit.isSuccess(
+        Schema.decodeExit(entry)({
+          document: "literature-note.md",
+          bindings: defaults["note.default-profile"].bindings,
+        }),
+      ),
     ).toBe(true);
-    expect(v.safeParse(entry, { document: "   " }).success).toBe(false);
+    expect(Exit.isSuccess(Schema.decodeExit(entry)({ document: "   " }))).toBe(
+      false,
+    );
   });
 });

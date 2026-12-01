@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Effect, Schema } from "effect";
 
 import { settingsSlice } from "@zotlit/plugin-services/core/settings/slice.ts";
 import type { SliceSettings } from "@zotlit/plugin-services/core/settings/slice.ts";
@@ -10,28 +10,30 @@ import {
 
 import { DEFAULT_FRONTMATTER_FIELDS } from "./defaults.ts";
 
-const frontmatterFieldsSchema = v.pipe(
-  v.array(frontmatterFieldSchema),
-  v.checkItems(
-    (item, index, array) =>
-      array.findIndex((field) => field.key === item.key) === index,
-    "Duplicate frontmatter key",
+const frontmatterFieldsSchema = Schema.Array(frontmatterFieldSchema).check(
+  Schema.makeFilter(
+    (fields: ReadonlyArray<{ readonly key: string }>) =>
+      fields.every(
+        (item, index) =>
+          fields.findIndex((field) => field.key === item.key) === index,
+      ) || "Duplicate frontmatter key",
   ),
-  v.readonly(),
 );
 
 export const templateSettings = settingsSlice(
   {
-    "note.template-conversion-pending": v.boolean(),
-    "note.template-conversion-result": v.nullable(
-      v.object({
-        document: v.nullable(v.pipe(v.string(), v.nonEmpty())),
-        trashed: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
-        pendingCleanup: v.optional(v.array(v.string()), []),
+    "note.template-conversion-pending": Schema.Boolean,
+    "note.template-conversion-result": Schema.NullOr(
+      Schema.Struct({
+        document: Schema.NullOr(Schema.String.check(Schema.isNonEmpty())),
+        trashed: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+        pendingCleanup: Schema.Array(Schema.String).pipe(
+          Schema.withDecodingDefault(Effect.succeed([])),
+        ),
       }),
     ),
     "note.frontmatter-fields": frontmatterFieldsSchema,
-    "template.folder": v.string(),
+    "template.folder": Schema.String,
     "template.auto-trim-leading": autoTrimSchema,
     "template.auto-trim-trailing": autoTrimSchema,
   },
