@@ -5,6 +5,12 @@ export interface EvalAnswer {
   readonly stdout: string;
 }
 
+export interface WorkerSample {
+  readonly longestStopMs: number | null;
+  readonly heapPeakMiB: number | null;
+  readonly wasmMiB: number | null;
+}
+
 export interface PhoneTransport {
   readonly memory: string;
   readonly lock: string;
@@ -17,4 +23,12 @@ export interface PhoneTransport {
   ) => { readonly stop: () => void };
   readonly samples: (log: string) => FootprintSample[];
   readonly close: () => Promise<void>;
+  readonly ime?: (
+    opening: string,
+    query: string,
+    everyMs: number,
+  ) => Promise<void>;
+  readonly worker?: (
+    name: string,
+  ) => Promise<{ readonly stop: () => Promise<WorkerSample> }>;
 }

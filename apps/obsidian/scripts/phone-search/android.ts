@@ -14,7 +14,7 @@ import {
   probeAnswer,
   startExpression,
 } from "./android-probe.ts";
-import type { EvalAnswer, PhoneTransport } from "./transport.ts";
+import type { EvalAnswer, PhoneTransport, WorkerSample } from "./transport.ts";
 
 const run = promisify(execFile);
 const PACKAGE = "md.obsidian";
@@ -28,40 +28,184 @@ async function cdpSession(url: string) {
     socket.addEventListener("open", resolve, { once: true });
     socket.addEventListener("error", reject, { once: true });
   });
-  const pending = new Map<number, (value: unknown) => void>();
+  const pending = new Map<
+    number,
+    (value: { readonly result?: { readonly value?: unknown } }) => void
+  >();
   let next = 0;
   socket.addEventListener("message", ({ data }) => {
     const answer = JSON.parse(String(data)) as {
       readonly id?: number;
       readonly result?: { readonly result?: { readonly value?: unknown } };
     };
-    if (answer.id !== undefined)
-      pending.get(answer.id)?.(answer.result?.result?.value);
+    if (answer.id !== undefined) pending.get(answer.id)?.(answer.result ?? {});
   });
+  const call = async (method: string, params: Record<string, unknown>) => {
+    const id = ++next;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const answer = new Promise<{
+      readonly result?: { readonly value?: unknown };
+    }>((resolve, reject) => {
+      pending.set(id, resolve);
+      timer = setTimeout(() => reject(new Error("no answer")), CALL_MS);
+    });
+    socket.send(JSON.stringify({ id, method, params }));
+    try {
+      return await answer;
+    } finally {
+      clearTimeout(timer);
+      pending.delete(id);
+    }
+  };
   return {
     closed: () => socket.readyState !== WebSocket.OPEN,
-    evaluate: async (expression: string): Promise<unknown> => {
-      const id = ++next;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const answer = new Promise((resolve, reject) => {
-        pending.set(id, resolve);
-        timer = setTimeout(() => reject(new Error("no answer")), CALL_MS);
-      });
-      socket.send(
-        JSON.stringify({
-          id,
-          method: "Runtime.evaluate",
-          params: { expression, returnByValue: true },
-        }),
-      );
-      try {
-        return await answer;
-      } finally {
-        clearTimeout(timer);
-        pending.delete(id);
-      }
-    },
+    call,
+    evaluate: async (expression: string): Promise<unknown> =>
+      (await call("Runtime.evaluate", { expression, returnByValue: true }))
+        .result?.value,
     [Symbol.dispose]: () => socket.close(),
+  };
+}
+
+const MiB = 1024 * 1024;
+const GAP_MS = 50;
+const HEAP_SAMPLE_MS = 500;
+const GAP_PROBE = `(() => {
+  const probe = { gaps: [], previous: performance.now() };
+  probe.id = setInterval(() => {
+    const now = performance.now();
+    probe.gaps.push(now - probe.previous);
+    probe.previous = now;
+  }, ${GAP_MS});
+  globalThis.__zotlitGapProbe = probe;
+  return "started";
+})()`;
+const GAP_STOP = `(() => {
+  const probe = globalThis.__zotlitGapProbe;
+  clearInterval(probe.id);
+  delete globalThis.__zotlitGapProbe;
+  return probe.gaps;
+})()`;
+
+async function workerSession(url: string, name: string) {
+  const socket = new WebSocket(url);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", reject, { once: true });
+  });
+  const pending = new Map<number, (value: Record<string, unknown>) => void>();
+  const found = Promise.withResolvers<string>();
+  let next = 0;
+  socket.addEventListener("message", ({ data }) => {
+    const message = JSON.parse(String(data)) as {
+      readonly id?: number;
+      readonly method?: string;
+      readonly params?: {
+        readonly sessionId: string;
+        readonly targetInfo: { readonly title: string };
+      };
+      readonly result?: Record<string, unknown>;
+    };
+    if (message.id !== undefined)
+      pending.get(message.id)?.(message.result ?? {});
+    else if (
+      message.method === "Target.attachedToTarget" &&
+      message.params?.targetInfo.title === name
+    )
+      found.resolve(message.params.sessionId);
+  });
+  const send = async (
+    method: string,
+    params: Record<string, unknown>,
+    sessionId?: string,
+  ) => {
+    const id = ++next;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const answer = new Promise<Record<string, unknown>>((resolve, reject) => {
+      pending.set(id, resolve);
+      timer = setTimeout(
+        () => reject(new Error(`no answer to ${method}`)),
+        CALL_MS,
+      );
+    });
+    socket.send(JSON.stringify({ id, method, params, sessionId }));
+    try {
+      return await answer;
+    } finally {
+      clearTimeout(timer);
+      pending.delete(id);
+    }
+  };
+  await send("Target.setAutoAttach", {
+    autoAttach: true,
+    waitForDebuggerOnStart: false,
+    flatten: true,
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const session = await Promise.race([
+    found.promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`The Worker ${name} did not attach`)),
+        CALL_MS,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+  const value = async (expression: string) =>
+    (
+      (
+        await send(
+          "Runtime.evaluate",
+          { expression, returnByValue: true },
+          session,
+        )
+      ).result as { readonly value?: unknown } | undefined
+    )?.value;
+  const wasmBytes = async () => {
+    const prototype = (
+      (
+        await send(
+          "Runtime.evaluate",
+          { expression: "WebAssembly.Memory.prototype" },
+          session,
+        )
+      ).result as { readonly objectId: string }
+    ).objectId;
+    const { objects } = (await send(
+      "Runtime.queryObjects",
+      { prototypeObjectId: prototype },
+      session,
+    )) as { readonly objects: { readonly objectId: string } };
+    const { result } = (await send(
+      "Runtime.callFunctionOn",
+      {
+        objectId: objects.objectId,
+        functionDeclaration:
+          "function () { return this.reduce((sum, memory) => sum + memory.buffer.byteLength, 0); }",
+        returnByValue: true,
+      },
+      session,
+    )) as { readonly result: { readonly value: number } };
+    return result.value;
+  };
+  const heapBytes = async () =>
+    (
+      (await send("Runtime.getHeapUsage", {}, session)) as {
+        readonly usedSize: number;
+      }
+    ).usedSize;
+  return {
+    value,
+    wasmBytes,
+    heapBytes,
+    close: async () => {
+      await send("Target.setAutoAttach", {
+        autoAttach: false,
+        waitForDebuggerOnStart: false,
+        flatten: true,
+      }).catch(() => undefined);
+      socket.close();
+    },
   };
 }
 
@@ -149,8 +293,60 @@ export function androidTransport({
     }
   }
 
+  async function worker(name: string) {
+    const url = await page();
+    if (!url) throw new Error("Obsidian is not open on the phone");
+    const session = await workerSession(url, name);
+    await session.value(GAP_PROBE);
+    let heapPeak = await session.heapBytes();
+    let sampling = true;
+    const sampled = (async () => {
+      while (sampling) {
+        await new Promise((resolve) => setTimeout(resolve, HEAP_SAMPLE_MS));
+        heapPeak = Math.max(heapPeak, await session.heapBytes().catch(() => 0));
+      }
+    })();
+    return {
+      stop: async (): Promise<WorkerSample> => {
+        sampling = false;
+        await sampled;
+        try {
+          const gaps = (await session.value(GAP_STOP)) as number[];
+          return {
+            longestStopMs:
+              gaps.length > 0 ? Math.round(Math.max(...gaps) - GAP_MS) : null,
+            heapPeakMiB: Math.round((heapPeak / MiB) * 10) / 10,
+            wasmMiB: Math.round(((await session.wasmBytes()) / MiB) * 10) / 10,
+          };
+        } finally {
+          await session.close();
+        }
+      },
+    };
+  }
+
+  async function ime(opening: string, query: string, everyMs: number) {
+    const url = await page();
+    if (!url) throw new Error("Obsidian is not open on the phone");
+    using session = await cdpSession(url);
+    const pause = () => new Promise((resolve) => setTimeout(resolve, everyMs));
+    await session.call("Input.insertText", { text: opening });
+    for (let length = 1; length <= query.length; length++) {
+      await pause();
+      await session.call("Input.imeSetComposition", {
+        text: query.slice(0, length),
+        selectionStart: length,
+        selectionEnd: length,
+      });
+    }
+    await pause();
+    await session.call("Input.insertText", { text: query });
+  }
+
   return {
     memory: "Renderer PSS + swap PSS",
+    worker,
+    ime,
     lock: join(tmpdir(), `zotlit-phone-search-android-${serial}.lock`),
     host: async (port) => {
       await adb(["reverse", `tcp:${port}`, `tcp:${port}`]);

@@ -6,17 +6,27 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { webkit } from "playwright-core";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { parseItemDate } from "@zotlit/db";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
+import {
+  newApiKey,
+  READ_ALL_ACCESS,
+} from "@zotlit/web-library/fake-zotero-api/scenario";
+import { generateAccount } from "@zotlit/web-library/fake-zotero-api/workload-library";
+import type { ProfileName } from "@zotlit/web-library/fake-zotero-api/workloads";
+import { PROFILES } from "@zotlit/web-library/fake-zotero-api/workloads";
 import {
   syntheticApi,
   syntheticLibrary,
 } from "@zotlit/zotero-reads/__fixtures__/synthetic-library.ts";
+import { FAKE_API_URL } from "@zotlit/zotero-reads/__fixtures__/web-api.ts";
+import { WEB_WORKER_NAME } from "@zotlit/zotero-reads/client/web-worker.ts";
 import { SEARCH_BUDGET_MIB } from "@zotlit/zotero-reads/worker/replica-driver.ts";
 
 import type { PassServer } from "../__fixtures__/search-pass/host.ts";
@@ -44,6 +54,17 @@ import {
 import type { PluginStep, PluginStepArgs } from "./plugin-steps.ts";
 import { pluginExpression, POLL_EXPRESSION, SERVED } from "./plugin-steps.ts";
 import { phoneQueries } from "./queries.ts";
+import type {
+  FrameTask,
+  ImeCell,
+  ImeRun,
+  PickerCell,
+  PickerRun,
+  QueryCell,
+  QueryPassReport,
+  SurfaceRun,
+} from "./query-report.ts";
+import { queryMarkdown, queryProblems } from "./query-report.ts";
 import type { PhoneReport } from "./report.ts";
 import {
   footprintOf,
@@ -307,7 +328,7 @@ describe.runIf(MODE === "clean")(
   },
 );
 
-describe.skipIf(["clean", "plugin", "restore"].includes(MODE))(
+describe.skipIf(["clean", "plugin", "restore", "query"].includes(MODE))(
   `the phone search pass (${MODE})`,
   () => {
     it(`gives the Mac's answers on the phone at ${SIZES.join(", ")} items`, async () => {
@@ -461,6 +482,11 @@ const PLUGIN_NAMES = {
   removeRow: m.settings_online_data_this_name(),
   removeAction: m.modal_online_remove_action(),
   pack: "ZotLit Resource Pack",
+  refusals: [
+    m.online_library_read_large_record(),
+    m.online_library_read_queue_full(),
+    m.online_library_read_too_large(),
+  ],
 } as const;
 const PLUGIN_CHECK = {
   ready: PLUGIN_NAMES.ready,
@@ -735,3 +761,414 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
     expect(problems).toEqual([]);
   }, 0);
 });
+
+const QUERY_PROFILE = (process.env.PHONE_PROFILE ?? "collector") as ProfileName;
+const QUERY_SAMPLES = Number(process.env.PHONE_SAMPLES ?? "3");
+const STAGED = {
+  block: "zotlit-phone-pass/Literature note.md",
+  table: "zotlit-phone-pass/Reading list.zotquery",
+  picker: "zotlit-phone-pass/Citations.md",
+  typing: "zotlit-phone-pass/Long note.md",
+} as const;
+const TYPING_KEY_MS = 100;
+
+function workload(size: number) {
+  const profile = PROFILES[QUERY_PROFILE];
+  const scale = size / profile.account(1).user.items;
+  let api = new FakeZoteroApi({ ...ACCOUNT, baseUrl: FAKE_API_URL });
+  let key = newApiKey();
+  const reset = () => {
+    api = new FakeZoteroApi({ ...ACCOUNT, baseUrl: FAKE_API_URL });
+    generateAccount(api, profile.account(scale), 1);
+    key = newApiKey();
+    api.addKey(key, READ_ALL_ACCESS);
+  };
+  reset();
+  const items = api.user.items;
+  const topOf = (itemKey: string): string | null => {
+    const data = items.get(itemKey)?.data;
+    if (!data || data.deleted) return null;
+    return data.parentItem ? topOf(data.parentItem) : itemKey;
+  };
+  const annotations = new Map<string, number>();
+  for (const [itemKey, stored] of items)
+    if (stored.data.itemType === "annotation") {
+      const top = topOf(itemKey);
+      if (top !== null) annotations.set(top, (annotations.get(top) ?? 0) + 1);
+    }
+  const annotated = [...annotations].toSorted((a, b) => a[1] - b[1]);
+  const [annotatedKey, annotationCount] =
+    annotated[Math.floor(annotated.length / 2)]!;
+  const surnames = [...items.values()]
+    .flatMap(({ data }) =>
+      data.parentItem || !data.creators?.[0]
+        ? []
+        : [
+            ("lastName" in data.creators[0]
+              ? data.creators[0].lastName
+              : data.creators[0].name) ?? "",
+          ],
+    )
+    .filter((name) => name.length >= 4);
+  const step = Math.max(1, Math.floor(surnames.length / 10));
+  return {
+    api: { handle: (request: Request) => api.handle(request) },
+    key: () => key,
+    parents: [...items.values()].filter(({ data }) => !data.parentItem).length,
+    annotatedKey,
+    annotationCount,
+    picks: surnames
+      .filter((_, index) => index % step === 0)
+      .slice(0, 10)
+      .map((name) => name.slice(0, 5)),
+    citekeys: surnames
+      .slice(0, 40)
+      .map(
+        (name, index) =>
+          `${name.replaceAll(/[^\p{L}]/gu, "").toLowerCase()}${2000 + (index % 25)}`,
+      ),
+  };
+}
+
+const longNote = (citekeys: readonly string[]) => {
+  const lines = ["# Phone pass long note", ""];
+  for (let line = 0; lines.length < 300; line++) {
+    if (line === 140)
+      lines.push(
+        "```zotquery",
+        "views:",
+        "  - type: table",
+        "    name: Reading list",
+        "    from: items",
+        "    order:",
+        "      - title",
+        "      - firstAuthor",
+        "    limit: 20",
+        "```",
+        "",
+      );
+    const cite = (shift: number) => citekeys[(line + shift) % citekeys.length];
+    lines.push(
+      line % 10 === 9
+        ? ""
+        : `Line ${line + 1} reads the claim of [@${cite(0)}, p. ${line + 1}] against [@${cite(7)}; @${cite(13)}].`,
+    );
+  }
+  return lines.join("\n");
+};
+
+const blockNote = (key: string) =>
+  [
+    "# Phone pass literature note",
+    "",
+    "## Annotations",
+    "",
+    "```zotquery",
+    "views:",
+    "  - type: annotations",
+    "    name: Annotations",
+    "    from: annotations",
+    `    filters: item.indexedKey == "${key}"`,
+    "    sort:",
+    "      - property: attachment.dateAdded",
+    "        direction: ASC",
+    "      - property: sortIndex",
+    "        direction: ASC",
+    "```",
+    "",
+  ].join("\n");
+
+const TABLE_FILE = [
+  "views:",
+  "  - type: table",
+  "    name: Reading list",
+  "    from: items",
+  "    sort:",
+  "      - property: title",
+  "        direction: ASC",
+  "    order:",
+  "      - title",
+  "      - firstAuthor",
+  "      - date",
+  "      - vault.literatureNote",
+  "    limit: 100",
+  "",
+].join("\n");
+
+describe.runIf(MODE === "query")(
+  "the Query View cells of the phone pass",
+  () => {
+    it(`opens a Query Block and a Query File and types in the Citation Suggester at ${SIZES.join(", ")} items`, async () => {
+      if (!VAULT)
+        throw new Error("Set PHONE_VAULT to the name of the test vault");
+      mkdirSync(OUT, { recursive: true });
+      const plugins = pluginFiles();
+      await phoneReady();
+      using _lock = await deviceLock();
+      const files = await passFiles();
+      const log = join(OUT, "sysmon-query.log");
+      const monitor = transport.monitor(log, PLUGIN_SYNC_SECONDS * 20);
+      const firstSyncMs: Record<number, number | null> = {};
+      const cells: QueryCell[] = [];
+      const pickers: PickerCell[] = [];
+      const ime: ImeCell[] = [];
+      const report: {
+        -readonly [K in keyof QueryPassReport]: QueryPassReport[K];
+      } = {
+        phone: ANDROID
+          ? await androidModel(SERIAL)
+          : (process.env.PHONE_NAME ?? "iPhone"),
+        memory: transport.memory,
+        commit: execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+          cwd: REPO,
+          encoding: "utf8",
+        }).trim(),
+        profile: QUERY_PROFILE,
+        firstSyncMs,
+        cells,
+        pickers,
+        ime,
+      };
+      try {
+        await sampling(log);
+        for (const size of SIZES) {
+          const state = workload(size);
+          const server = await servePass({
+            host: await transport.host(PORT),
+            port: PORT,
+            api: state.api,
+            files: { ...files, ...plugins },
+            mutate: () => undefined,
+          });
+          const args: PluginStepArgs = {
+            vault: VAULT,
+            base: server.base,
+            secret: PLUGIN_SECRET,
+            names: PLUGIN_NAMES,
+          };
+          let installed = false;
+          try {
+            installed = true;
+            await onPage(args, { step: "install", key: state.key() }, 600);
+            const firstAt = Temporal.Now.instant().epochMilliseconds;
+            await freshProcess();
+            const sync = await untilReady(args, firstAt, []);
+            firstSyncMs[state.parents] = sync.ms;
+            if (sync.ms === null)
+              throw new Error(
+                `The first sync of ${state.parents} items did not end in time`,
+              );
+            await onPage(
+              args,
+              {
+                step: "stage",
+                files: {
+                  [STAGED.block]: blockNote(state.annotatedKey),
+                  [STAGED.table]: TABLE_FILE,
+                  [STAGED.picker]: "",
+                  [STAGED.typing]: longNote(state.citekeys),
+                },
+              },
+              60,
+            );
+            const fresh = async () => {
+              const launchedAt = Temporal.Now.instant().epochMilliseconds;
+              await freshProcess();
+              const ready = await untilReady(args, launchedAt, []);
+              const probe = transport.worker
+                ? await transport.worker(WEB_WORKER_NAME).catch(() => null)
+                : null;
+              return { launchedAt, ready: ready.ms, probe };
+            };
+            const footprint = (
+              launchedAt: number,
+              startedAt: number,
+              endedAt: number,
+            ) =>
+              footprintOf(
+                transport.samples(readFileSync(log, "utf8")),
+                [
+                  { phase: "open:start", at: startedAt },
+                  { phase: "open:end", at: endedAt },
+                ],
+                launchedAt,
+              ).byPhase.open ?? null;
+            for (const [surface, path, selector, preview, detail] of [
+              [
+                "Query Block, Annotations Layout",
+                STAGED.block,
+                ".zt-annot-card",
+                true,
+                `one item with ${state.annotationCount} annotations, the median annotated item`,
+              ],
+              [
+                "Query File, Table",
+                STAGED.table,
+                '[data-query-table-row="item"]',
+                false,
+                "all items by title, limit 100",
+              ],
+              [
+                "Control: a note with no Query View",
+                STAGED.picker,
+                ".markdown-reading-view",
+                true,
+                "an empty note in reading view, the open cost of Obsidian alone",
+              ],
+            ] as const) {
+              const runs: SurfaceRun[] = [];
+              for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
+                const { launchedAt, ready, probe } = await fresh();
+                const load = loadavg()[0]!;
+                const opened = await onPage<{
+                  readonly firstRowMs: number | null;
+                  readonly rows: number;
+                  readonly longestBlockMs: number;
+                  readonly blocksOver50: number;
+                  readonly refused: readonly string[];
+                  readonly attribution: boolean;
+                  readonly tasks: readonly FrameTask[];
+                  readonly startedAt: number;
+                  readonly endedAt: number;
+                }>(
+                  args,
+                  {
+                    step: "open",
+                    path,
+                    selector,
+                    preview,
+                    seconds: 60,
+                    settleMs: 2000,
+                  },
+                  180,
+                );
+                const worker = probe
+                  ? await probe.stop().catch(() => null)
+                  : null;
+                await new Promise((resolve) => setTimeout(resolve, 3000));
+                runs.push({
+                  readyMs: ready,
+                  firstRowMs: opened.firstRowMs,
+                  rows: opened.rows,
+                  longestBlockMs: opened.longestBlockMs,
+                  blocksOver50: opened.blocksOver50,
+                  refused: opened.refused,
+                  attribution: opened.attribution,
+                  tasks: opened.tasks,
+                  webContentMiB: footprint(
+                    launchedAt,
+                    opened.startedAt,
+                    opened.endedAt,
+                  ),
+                  worker,
+                  load,
+                });
+              }
+              cells.push({
+                surface,
+                items: state.parents,
+                detail,
+                runs,
+              });
+            }
+            const pickerRuns: PickerRun[] = [];
+            for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
+              const { launchedAt, ready, probe } = await fresh();
+              const load = loadavg()[0]!;
+              const startedAt = Temporal.Now.instant().epochMilliseconds;
+              const typed = await onPage<
+                Pick<PickerRun, "answers" | "longestBlockMs" | "blocksOver50">
+              >(
+                args,
+                { step: "suggest", path: STAGED.picker, queries: state.picks },
+                300,
+              );
+              const endedAt = Temporal.Now.instant().epochMilliseconds;
+              const worker = probe
+                ? await probe.stop().catch(() => null)
+                : null;
+              await new Promise((resolve) => setTimeout(resolve, 3000));
+              pickerRuns.push({
+                ...typed,
+                readyMs: ready,
+                webContentMiB: footprint(launchedAt, startedAt, endedAt),
+                worker,
+                load,
+              });
+            }
+            pickers.push({ items: state.parents, runs: pickerRuns });
+            const typingRuns: ImeRun[] = [];
+            for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
+              await freshProcess();
+              await untilReady(
+                args,
+                Temporal.Now.instant().epochMilliseconds,
+                [],
+              );
+              const load = loadavg()[0]!;
+              const query = state.picks[sample % state.picks.length]!;
+              await onPage(
+                args,
+                {
+                  step: "imeStart",
+                  path: STAGED.typing,
+                  opening: "[@",
+                  query,
+                  everyMs: TYPING_KEY_MS,
+                  scripted: !transport.ime,
+                },
+                120,
+              );
+              await transport.ime?.("[@", query, TYPING_KEY_MS);
+              const typed = await onPage<Omit<ImeRun, "query" | "load">>(
+                args,
+                { step: "imeStop" },
+                60,
+              );
+              typingRuns.push({ ...typed, query, load });
+            }
+            ime.push({
+              items: state.parents,
+              method: transport.ime
+                ? "CDP IME composition, one key each 100 ms"
+                : "editor input transactions, one key each 100 ms",
+              runs: typingRuns,
+            });
+          } finally {
+            if (installed) {
+              await onPage(
+                args,
+                { step: "unstage", paths: Object.values(STAGED) },
+                60,
+              ).catch(() => undefined);
+              const restored = await restoreVault(VAULT, server.base);
+              if (typeof restored !== "object" || !restored.same)
+                report.failure = `the restore after ${size} items did not finish: ${JSON.stringify(restored)}`;
+              await freshProcess().catch(() => undefined);
+            }
+            await server.close();
+          }
+          writeFileSync(
+            join(OUT, "query-report.json"),
+            JSON.stringify(report, null, 1),
+          );
+        }
+      } catch (error) {
+        report.failure = String(error);
+      } finally {
+        monitor.stop();
+      }
+      const problems = queryProblems(report);
+      writeFileSync(
+        join(OUT, "query-report.json"),
+        JSON.stringify(report, null, 1),
+      );
+      writeFileSync(
+        join(OUT, "query-report.md"),
+        `${queryMarkdown(report, problems)}\n`,
+      );
+      process.stdout.write(`The report is in ${OUT}/query-report.md\n`);
+      expect(report.failure).toBeUndefined();
+    }, 0);
+  },
+);

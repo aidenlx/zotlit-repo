@@ -5,6 +5,7 @@ export interface PluginStepNames {
   readonly removeRow: string;
   readonly removeAction: string;
   readonly pack: string;
+  readonly refusals: readonly string[];
 }
 
 export interface PluginStepArgs {
@@ -20,7 +21,34 @@ export type PluginStep =
   | { readonly step: "search"; readonly queries: readonly string[] }
   | { readonly step: "remove" }
   | { readonly step: "link" }
-  | { readonly step: "restore" };
+  | { readonly step: "restore" }
+  | {
+      readonly step: "stage";
+      readonly files: Readonly<Record<string, string>>;
+    }
+  | { readonly step: "unstage"; readonly paths: readonly string[] }
+  | {
+      readonly step: "open";
+      readonly path: string;
+      readonly selector: string;
+      readonly preview: boolean;
+      readonly seconds: number;
+      readonly settleMs: number;
+    }
+  | {
+      readonly step: "suggest";
+      readonly path: string;
+      readonly queries: readonly string[];
+    }
+  | {
+      readonly step: "imeStart";
+      readonly path: string;
+      readonly opening: string;
+      readonly query: string;
+      readonly everyMs: number;
+      readonly scripted: boolean;
+    }
+  | { readonly step: "imeStop" };
 
 export const BACKUP = "zotlit-phone-pass-backup";
 export const PLUGINS = ["zotlit", "zotlit-resources"] as const;
@@ -83,6 +111,42 @@ const PRELUDE = String.raw`
     version: app.plugins.manifests.zotlit?.version ?? null,
     resources: app.plugins.manifests["zotlit-resources"]?.version ?? null,
   });
+  const leavesOf = (path) => app.workspace.getLeavesOfType("markdown").concat(app.workspace.getLeavesOfType("zotlit-query-file")).filter((leaf) => leaf.view.file?.path === path);
+  const frameTasks = () => {
+    const tasks = [];
+    const attribution = (PerformanceObserver.supportedEntryTypes ?? []).includes("long-animation-frame");
+    const observer = attribution
+      ? new PerformanceObserver((list) => {
+          for (const entry of list.getEntries())
+            if (entry.duration > 50) tasks.push({ startMs: entry.startTime, durationMs: entry.duration, scripts: entry.scripts.map((script) => ({ source: script.sourceURL, name: script.sourceFunctionName, invoker: script.invoker, durationMs: script.duration })) });
+        })
+      : null;
+    observer?.observe({ type: "long-animation-frame" });
+    return {
+      attribution,
+      stop: (since) => {
+        observer?.disconnect();
+        return tasks.filter((task) => task.startMs + task.durationMs >= since).map((task) => ({
+          startMs: Math.round(task.startMs - since),
+          durationMs: Math.round(task.durationMs),
+          longestScriptMs: Math.round(Math.max(0, ...task.scripts.map((script) => script.durationMs))),
+          zotlit: task.scripts.some((script) => /zotlit/i.test([script.source, script.name, script.invoker].join(" "))),
+          scripts: task.scripts.map((script) => script.invoker + " " + (script.name || "?") + " " + script.source + " " + Math.round(script.durationMs) + " ms"),
+        }));
+      },
+    };
+  };
+  const heartbeat = () => {
+    const beat = { last: performance.now(), gaps: [], on: true };
+    const tick = () => {
+      const now = performance.now();
+      beat.gaps.push([beat.last, now - beat.last]);
+      beat.last = now;
+      if (beat.on) setTimeout(tick, 0);
+    };
+    setTimeout(tick, 0);
+    return beat;
+  };
 `;
 
 const BODIES: Record<PluginStep["step"], string> = {
@@ -181,7 +245,10 @@ const BODIES: Record<PluginStep["step"], string> = {
       for (const part of vaultPath.slice(0, -1)) parent = await parent.getDirectoryHandle(part).catch(() => null);
       const leaf = vaultPath.at(-1);
       const existed = inPool(before.pool);
-      if (parent && !existed) await parent.removeEntry(leaf, { recursive: true }).then(() => removed.push("zotlit/" + app.appId), () => null);
+      for (let attempt = 0; parent && !existed && removed.length === 0 && attempt < 20; attempt++) {
+        if (attempt > 0) await sleep(500);
+        await parent.removeEntry(leaf, { recursive: true }).then(() => removed.push("zotlit/" + app.appId), () => null);
+      }
     }
     for (const plugin of PLUGINS) {
       const to = plugins + "/" + plugin;
@@ -198,6 +265,210 @@ const BODIES: Record<PluginStep["step"], string> = {
     if (!same) throw new Error("The restored plugin files differ from the backup; the backup stays in the vault");
     await a.rmdir(backup, true);
     return { same, removed, records: records(), secrets: app.secretStorage.listSecrets(), pool: await pool() };
+  `,
+  stage: String.raw`
+    for (const [path, text] of Object.entries(STEP.files)) {
+      if (await a.exists(path)) throw new Error("The test file " + path + " exists in the vault already");
+      const folder = path.split("/").slice(0, -1).join("/");
+      if (folder && !(await a.exists(folder))) await a.mkdir(folder);
+      await app.vault.create(path, text);
+    }
+    return Object.keys(STEP.files);
+  `,
+  unstage: String.raw`
+    const removed = [];
+    for (const path of STEP.paths) {
+      for (const leaf of leavesOf(path)) leaf.detach();
+      const file = app.vault.getFileByPath(path);
+      if (file) {
+        await app.vault.delete(file);
+        removed.push(path);
+      }
+    }
+    return removed;
+  `,
+  open: String.raw`
+    app.setting.close();
+    const file = app.vault.getFileByPath(STEP.path);
+    if (!file) throw new Error("Missing: the test file " + STEP.path);
+    for (const leaf of leavesOf(STEP.path)) leaf.detach();
+    await sleep(500);
+    const beat = heartbeat();
+    const frames = frameTasks();
+    await sleep(300);
+    const before = new Set(document.querySelectorAll(".notice"));
+    const at = performance.now();
+    const leaf = app.workspace.getLeaf("tab");
+    await leaf.openFile(file, STEP.preview ? { state: { mode: "preview" } } : undefined);
+    app.workspace.setActiveLeaf(leaf, { focus: true });
+    const visible = () => [...leaf.view.containerEl.querySelectorAll(STEP.selector)].filter((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; });
+    const refusedText = () => ARGS.names.refusals.filter((text) => leaf.view.containerEl.textContent.includes(text) || [...document.querySelectorAll(".notice")].some((el) => !before.has(el) && el.textContent === text));
+    let first = null;
+    while (performance.now() < at + STEP.seconds * 1000) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      if (visible().length > 0) { first = performance.now() - at; break; }
+      if (refusedText().length > 0) break;
+    }
+    await sleep(STEP.settleMs);
+    beat.on = false;
+    const end = performance.now();
+    const gaps = beat.gaps.filter(([start]) => start >= at - 1).map(([, gap]) => gap);
+    const result = {
+      firstRowMs: first === null ? null : Math.round(first),
+      rows: visible().length,
+      longestBlockMs: Math.round(Math.max(0, ...gaps)),
+      blocksOver50: gaps.filter((gap) => gap > 50).length,
+      refused: refusedText(),
+      attribution: frames.attribution,
+      tasks: frames.stop(at),
+      startedAt: Math.round(performance.timeOrigin + at),
+      endedAt: Math.round(performance.timeOrigin + end),
+    };
+    leaf.detach();
+    return result;
+  `,
+  suggest: String.raw`
+    app.setting.close();
+    const file = app.vault.getFileByPath(STEP.path);
+    if (!file) throw new Error("Missing: the test file " + STEP.path);
+    const leaf = app.workspace.getLeaf("tab");
+    await leaf.openFile(file, { state: { mode: "source", source: true } });
+    app.workspace.setActiveLeaf(leaf, { focus: true });
+    await sleep(800);
+    const editor = leaf.view.editor;
+    if (!editor) throw new Error("The test note opened with no editor");
+    const type = (text) => editor.cm.dispatch({ ...editor.cm.state.replaceSelection(text), userEvent: "input.type" });
+    const suggest = app.workspace.editorSuggest.suggests.find((candidate) => candidate.constructor.name === "CitationEditorSuggest");
+    if (!suggest) throw new Error("ZotLit registered no Citation Suggester");
+    let shown = null;
+    suggest.showSuggestions = function (...parts) {
+      const result = Object.getPrototypeOf(suggest).showSuggestions.apply(this, parts);
+      shown?.(performance.now());
+      return result;
+    };
+    const answer = (wait) => new Promise((resolve) => {
+      const at = performance.now();
+      const timer = setTimeout(() => { shown = null; resolve({ ms: null }); }, wait);
+      shown = (now) => { shown = null; clearTimeout(timer); resolve({ ms: now - at }); };
+    });
+    const answers = [];
+    const beat = heartbeat();
+    const at = performance.now();
+    try {
+      for (const q of STEP.queries) {
+        editor.setValue("");
+        editor.setCursor({ line: 0, ch: 0 });
+        editor.focus();
+        await sleep(300);
+        const opened = answer(5000);
+        type("[@");
+        const open = await opened;
+        const keys = [];
+        for (const key of q) {
+          await sleep(150);
+          const next = answer(3000);
+          type(key);
+          const reply = await next;
+          keys.push(reply.ms === null ? null : Math.round(reply.ms));
+        }
+        answers.push({ q, openMs: open.ms === null ? null : Math.round(open.ms), keys, rows: document.querySelectorAll(".suggestion-container .suggestion-item").length });
+        editor.setValue("");
+        await sleep(300);
+      }
+    } finally {
+      beat.on = false;
+      delete suggest.showSuggestions;
+      editor.setValue("");
+      leaf.detach();
+    }
+    const gaps = beat.gaps.filter(([start]) => start >= at - 1).map(([, gap]) => gap);
+    return { answers, longestBlockMs: Math.round(Math.max(0, ...gaps)), blocksOver50: gaps.filter((gap) => gap > 50).length };
+  `,
+  imeStart: String.raw`
+    app.setting.close();
+    const file = app.vault.getFileByPath(STEP.path);
+    if (!file) throw new Error("Missing: the test file " + STEP.path);
+    const text = await app.vault.read(file);
+    const leaf = app.workspace.getLeaf("tab");
+    await leaf.openFile(file, { state: { mode: "source", source: false } });
+    app.workspace.setActiveLeaf(leaf, { focus: true });
+    await sleep(1500);
+    const editor = leaf.view.editor;
+    if (!editor) throw new Error("The test note opened with no editor");
+    editor.setCursor(editor.offsetToPos(editor.getValue().length));
+    editor.replaceSelection("\n\n");
+    editor.focus();
+    await sleep(500);
+    const probe = { file, text, leaf, keys: [], frames: [], longTasks: [], on: true, frameTasks: frameTasks(), startedAt: performance.now() };
+    const onKey = () => {
+      const now = performance.now();
+      if (probe.keys.length === 0 || now - probe.keys.at(-1) > 30) probe.keys.push(now);
+    };
+    const content = editor.cm.contentDOM;
+    if (!STEP.scripted) {
+      content.addEventListener("compositionupdate", onKey, true);
+      content.addEventListener("input", onKey, true);
+      probe.off = () => {
+        content.removeEventListener("compositionupdate", onKey, true);
+        content.removeEventListener("input", onKey, true);
+      };
+    }
+    const frame = () => {
+      probe.frames.push(performance.now());
+      if (probe.on) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    probe.observers = [];
+    if ((PerformanceObserver.supportedEntryTypes ?? []).includes("longtask")) {
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) probe.longTasks.push({ startMs: entry.startTime, durationMs: entry.duration });
+      });
+      observer.observe({ type: "longtask" });
+      probe.observers.push(observer);
+    }
+    globalThis.__zotlitIme = probe;
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    if (STEP.scripted) {
+      const type = (typed) => {
+        probe.keys.push(performance.now());
+        editor.cm.dispatch({ ...editor.cm.state.replaceSelection(typed), userEvent: "input.type" });
+      };
+      type(STEP.opening);
+      for (const key of STEP.query) {
+        await sleep(STEP.everyMs);
+        type(key);
+      }
+    }
+    return { attribution: probe.frameTasks.attribution };
+  `,
+  imeStop: String.raw`
+    const probe = globalThis.__zotlitIme;
+    if (!probe) throw new Error("No typing probe runs on the phone");
+    await sleep(1500);
+    probe.on = false;
+    for (const observer of probe.observers) observer.disconnect();
+    probe.off?.();
+    const editor = probe.leaf.view.editor;
+    const typed = editor.getLine(editor.lastLine());
+    const rows = document.querySelectorAll(".suggestion-container .suggestion-item").length;
+    const keyToFrameMs = probe.keys.map((at) => {
+      const next = probe.frames.find((frame) => frame > at);
+      return next === undefined ? null : Math.round(next - at);
+    });
+    const gaps = probe.frames.slice(1).map((frame, index) => frame - probe.frames[index]);
+    const result = {
+      attribution: probe.frameTasks.attribution,
+      keyToFrameMs,
+      longestFrameGapMs: Math.round(Math.max(0, ...gaps)),
+      tasks: probe.frameTasks.stop(probe.startedAt),
+      longTasksMs: probe.longTasks.filter((task) => task.startMs + task.durationMs >= probe.startedAt).map((task) => Math.round(task.durationMs)),
+      rows,
+      typed,
+    };
+    probe.leaf.detach();
+    await app.vault.modify(probe.file, probe.text);
+    delete globalThis.__zotlitIme;
+    return result;
   `,
 };
 
