@@ -24,13 +24,14 @@ import {
 } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { ParseClient } from "#core/citation-parse/client.ts";
+import type { CitationParseClient, ParseClient } from "#core/citation-parse/client.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 import { layerSettings } from "./settings.ts";
 
 import { CitationLookup, layerCitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import { CitationIndex, layerCitationIndex } from "#obsidian/citation-index/service.ts";
-import type { CitekeyStore } from "#core/citation-index/store.ts";
+import type { CitekeyStore } from "#worker/citation-index/store.ts";
+import { makeLocalParseClient } from "#core/citation-parse/in-process.ts";
 import type { LibraryScopeStub } from "#__fixtures__/citation-index/test-harness.ts";
 
 export async function citationLookupFixture(
@@ -180,12 +181,13 @@ export function citationIndexFixture(
     lookup: CitationLookup["Service"];
     parseClient: ParseClient;
     openStore: () => Promise<CitekeyStore>;
+    wrapClient?: (client: CitationParseClient) => CitationParseClient;
     context?: Context.Context<never>;
   },
   stack: AsyncDisposableStack,
 ) {
   const runtime = buildRuntime(
-    layerCitationIndex(deps.openStore).pipe(
+    layerCitationIndex.pipe(
       Layer.provide(
         Layer.mergeAll(
           layerHost(deps.host),
@@ -217,11 +219,12 @@ export function citationIndexFixture(
             }),
           ),
           Layer.succeed(CitationLookup, deps.lookup),
-          Layer.succeed(
+          Layer.effect(
             CitationParse,
-            stubService<CitationParse["Service"]>("CitationParse", {
-              parse: (request) => deps.parseClient.parse(request),
-            }),
+            Effect.map(
+              makeLocalParseClient(deps.parseClient, deps.openStore),
+              (client) => deps.wrapClient?.(client) ?? client,
+            ),
           ),
         ),
       ),
@@ -229,11 +232,13 @@ export function citationIndexFixture(
     ),
     stack,
   );
-  const ready = runtime.context().then(() =>
-    Object.assign(runtime.runSync(CitationIndex), {
+  const ready = runtime.context().then(async () => {
+    const index = Object.assign(runtime.runSync(CitationIndex), {
       runtime,
       bridge: effectBridge(runtime),
-    }),
-  );
+    });
+    await index.bridge.runPromise(index.whenRestored);
+    return index;
+  });
   return { runtime, ready, service: () => runtime.runSync(CitationIndex) };
 }

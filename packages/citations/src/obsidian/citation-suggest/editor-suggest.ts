@@ -34,7 +34,7 @@ import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/serv
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
 
-import { readDocumentCitedKeys } from "./document-citations.ts";
+import { readCitedItems } from "./cited-items.ts";
 import type { CitationSuggestDeps } from "./register.ts";
 
 const TRIGGER = regex("[\\[【]@([^\\]】]*)$");
@@ -146,7 +146,7 @@ export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
         },
       });
       this.#documentController = new AbortController();
-      this.#cited = readDocumentCitedKeys(
+      this.#cited = readCitedItems(
         this.#deps,
         context.file,
         this.#documentController.signal,

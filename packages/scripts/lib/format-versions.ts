@@ -12,12 +12,12 @@ export interface FormatVersion {
 export const formatVersions: readonly FormatVersion[] = [
   {
     name: "Citation store",
-    file: "packages/citations/src/core/citation-index/store.ts",
+    file: "packages/citations/src/worker/citation-index/store.ts",
     constant: "SCHEMA_VERSION",
   },
   {
     name: "Citation scanner",
-    file: "packages/citations/src/core/citation-index/store.ts",
+    file: "packages/citations/src/worker/citation-index/store.ts",
     constant: "SCANNER_REVISION",
   },
   {

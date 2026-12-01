@@ -1,4 +1,4 @@
-import type { CitationOccurrence } from "#obsidian/citation-index/scan.ts";
+import type { CitationKeyRef } from "#obsidian/citation-index/service.ts";
 
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
@@ -11,7 +11,7 @@ export interface GraphCitationFilters {
 }
 
 export interface GraphCitationInput {
-  occurrences: ReadonlyMap<string, readonly CitationOccurrence[]>;
+  occurrences: ReadonlyMap<string, readonly CitationKeyRef[]>;
   resolveCitekey: (citekey: string) => CitekeyResolution | null;
   resolveLink: (linkpath: string, sourcePath: string) => string | null;
   notePathsOf: (indexedKey: string) => readonly string[];

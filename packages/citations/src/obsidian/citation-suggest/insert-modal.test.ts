@@ -1,4 +1,3 @@
-import type { DocumentCitationSet } from "#obsidian/citation-index/service.ts";
 import { it as effectIt } from "@effect/vitest";
 // @vitest-environment happy-dom
 import { DateTime, Effect } from "effect";
@@ -348,6 +347,8 @@ describe("Insert Citation document citations", () => {
         await using index = await createCitationIndexHarness({
           "draft.md": "A source [@doe2024].",
         });
+        index.workspace.layoutReady();
+        await index.index.bridge.runPromise(index.index.whenIndexed);
         const search = vi.fn().mockResolvedValue([]);
         const modal = makeModal(
           {
@@ -373,9 +374,7 @@ describe("Insert Citation document citations", () => {
 
   const file = new TFile();
   file.path = "Draft.md";
-  function setup(
-    read: CitationSuggestDeps["citationIndex"]["getDocumentCitationSet"],
-  ) {
+  function setup(read: CitationSuggestDeps["citationIndex"]["citedItems"]) {
     const search = vi.fn().mockResolvedValue([]);
     const modal = makeModal(
       {
@@ -387,7 +386,7 @@ describe("Insert Citation document citations", () => {
             [Symbol.dispose]() {},
           }),
         },
-        citationIndex: { getDocumentCitationSet: read },
+        citationIndex: { citedItems: read },
       },
       stubService<Editor>("Editor", {}),
       file,
@@ -395,38 +394,24 @@ describe("Insert Citation document citations", () => {
     return { modal, search, [Symbol.dispose]: () => modal.onClose() };
   }
 
-  effectIt.effect(
-    "reads once per open, skipping unresolved keys, and aborts on close",
-    () =>
-      Effect.promise(async () => {
-        const read = vi.fn(() =>
-          Effect.succeed(
-            stubService<DocumentCitationSet>("DocumentCitationSet", {
-              citations: [{ indexedKey: "AAAA2222" }, { indexedKey: null }].map(
-                (citation) =>
-                  stubService<DocumentCitationSet["citations"][number]>(
-                    "Citation",
-                    citation,
-                  ),
-              ),
-            }),
-          ),
-        );
-        using h = setup(read);
-        h.modal.onOpen();
-        await h.modal.getSuggestions("");
-        await h.modal.getSuggestions("Paper");
-        expect(read).toHaveBeenCalledTimes(1);
-        expect(read).toHaveBeenCalledWith(file);
-        expect(h.search).toHaveBeenLastCalledWith("Paper", {
-          limit: 50,
-          cited: ["AAAA2222"],
-        });
-        h.modal.onClose();
-        h.modal.onOpen();
-        await h.modal.getSuggestions("");
-        expect(read).toHaveBeenCalledTimes(2);
-      }),
+  effectIt.effect("reads once per open and aborts on close", () =>
+    Effect.promise(async () => {
+      const read = vi.fn(() => Effect.succeed<readonly string[]>(["AAAA2222"]));
+      using h = setup(read);
+      h.modal.onOpen();
+      await h.modal.getSuggestions("");
+      await h.modal.getSuggestions("Paper");
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledWith(file);
+      expect(h.search).toHaveBeenLastCalledWith("Paper", {
+        limit: 50,
+        cited: ["AAAA2222"],
+      });
+      h.modal.onClose();
+      h.modal.onOpen();
+      await h.modal.getSuggestions("");
+      expect(read).toHaveBeenCalledTimes(2);
+    }),
   );
 
   effectIt.effect("continues searching after a document read fails", () =>
@@ -449,18 +434,7 @@ describe("Insert Citation document citations", () => {
         const read = vi
           .fn()
           .mockReturnValueOnce(Effect.never)
-          .mockReturnValue(
-            Effect.succeed(
-              stubService<DocumentCitationSet>("DocumentCitationSet", {
-                citations: [
-                  stubService<DocumentCitationSet["citations"][number]>(
-                    "Citation",
-                    { indexedKey: "BBBB3333" },
-                  ),
-                ],
-              }),
-            ),
-          );
+          .mockReturnValue(Effect.succeed<readonly string[]>(["BBBB3333"]));
         using h = setup(read);
         h.modal.onOpen();
         const pending = h.modal.getSuggestions("");

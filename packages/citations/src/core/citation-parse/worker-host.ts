@@ -1,10 +1,23 @@
+import type { RestoredPath } from "#worker/citation-index/index-store.ts";
+import type { CitekeyRecord } from "#worker/citation-index/store.ts";
 import type { Scope } from "effect";
 import { Deferred, Effect } from "effect";
 import type { RpcMessage } from "effect/rpc";
 import type { Worker as EffectWorker } from "effect/workers";
 
-import type { ParseRequest, ParseReply } from "./client.ts";
-import { decodeParseReply, ParseFailed, ParseWorkerDied } from "./client.ts";
+import type {
+  IndexClient,
+  ParseError,
+  ParseRequest,
+  ParseReply,
+} from "./client.ts";
+import {
+  decodeJsonReply,
+  decodeParseReply,
+  ParseFailed,
+  ParseSuperseded,
+  ParseWorkerDied,
+} from "./client.ts";
 import {
   isMeasuringScans,
   measuredScan,
@@ -102,11 +115,12 @@ class EarlyMessageWorker extends EventTarget {
   }
 }
 
-export interface ParseConnection {
+export interface ParseConnection extends Omit<IndexClient, "connections"> {
   readonly died: Effect.Effect<ParseWorkerDied>;
   readonly parse: (
     request: ParseRequest,
-  ) => Effect.Effect<ParseReply, ParseWorkerDied | ParseFailed>;
+    isCurrent?: () => boolean,
+  ) => Effect.Effect<ParseReply, ParseError>;
 }
 
 export const connectParseWorker = Effect.fnUntraced(function* (
@@ -160,43 +174,89 @@ export const connectParseWorker = Effect.fnUntraced(function* (
       ParseWorkerDied.make({ message: String(error) }),
     ),
   );
+  const guard = <A>(
+    effect: Effect.Effect<A, ParseFailed | ParseSuperseded>,
+  ): Effect.Effect<A, ParseError> =>
+    Effect.raceFirst(
+      Deferred.await(death).pipe(Effect.flatMap((error) => Effect.fail(error))),
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.flatMap(Deferred.isDone(death), (stopped) =>
+            stopped
+              ? Effect.flatMap(
+                  Deferred.await(death),
+                  (error): Effect.Effect<never, ParseError> =>
+                    Effect.fail(error),
+                )
+              : Effect.failCause(cause),
+          ),
+        ),
+      ),
+    );
+  const failed = (error: unknown) =>
+    ParseFailed.make({ message: String(error) });
+  const decoded = <A>(json: string) =>
+    Effect.try({
+      try: () => decodeJsonReply<A>(json),
+      catch: (error) => failed(error),
+    });
   return {
     died: Deferred.await(death),
-    parse: (request) =>
-      Effect.raceFirst(
-        Deferred.await(death).pipe(
-          Effect.flatMap((error) => Effect.fail(error)),
-        ),
+    parse: (request, isCurrent) =>
+      guard(
         client.Parse(request).pipe(
-          Effect.mapError((error) =>
-            ParseFailed.make({ message: String(error) }),
-          ),
-          Effect.flatMap((json) =>
-            Effect.try({
-              try: () => {
-                const scan = __DEV__ ? measuredScan(request) : undefined;
-                const start = scan?.now() ?? 0;
-                const reply = decodeParseReply(json);
-                if (scan) scan.timings.decodeMs = scan.now() - start;
-                return reply;
-              },
-              catch: (error) => ParseFailed.make({ message: String(error) }),
-            }),
-          ),
-          Effect.catchCause((cause) =>
-            Effect.flatMap(Deferred.isDone(death), (stopped) =>
-              stopped
-                ? Effect.flatMap(
-                    Deferred.await(death),
-                    (
-                      error,
-                    ): Effect.Effect<never, ParseWorkerDied | ParseFailed> =>
-                      Effect.fail(error),
+          Effect.mapError((error) => failed(error)),
+          Effect.flatMap(
+            (json): Effect.Effect<ParseReply, ParseFailed | ParseSuperseded> =>
+              isCurrent && !isCurrent()
+                ? Effect.fail(
+                    ParseSuperseded.make({
+                      path: request.path,
+                      generation: request.generation,
+                    }),
                   )
-                : Effect.failCause(cause),
-            ),
+                : Effect.try({
+                    try: () => decodeParseReply(json),
+                    catch: (error) => failed(error),
+                  }),
           ),
         ),
+      ),
+    index: (appId, request) =>
+      guard(
+        client
+          .Index({ appId, ...request })
+          .pipe(Effect.mapError((error) => failed(error))),
+      ),
+    restore: (appId) =>
+      guard(
+        client.Restore({ appId }).pipe(
+          Effect.mapError((error) => failed(error)),
+          Effect.flatMap((json) => decoded<RestoredPath[]>(json)),
+        ),
+      ),
+    records: (appId, paths) =>
+      guard(
+        client.Records({ appId, paths }).pipe(
+          Effect.mapError((error) => failed(error)),
+          Effect.flatMap((json) => decoded<CitekeyRecord[]>(json)),
+        ),
+      ),
+    move: (appId, oldPath, path) =>
+      guard(
+        client
+          .Move({ appId, oldPath, path })
+          .pipe(Effect.mapError((error) => failed(error))),
+      ),
+    drop: (appId, path) =>
+      guard(
+        client
+          .Drop({ appId, path })
+          .pipe(Effect.mapError((error) => failed(error))),
+      ),
+    clear: (appId) =>
+      guard(
+        client.Clear({ appId }).pipe(Effect.mapError((error) => failed(error))),
       ),
   };
 });

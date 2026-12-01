@@ -30,7 +30,7 @@ export interface CitationSuggestDeps {
   settings: Pick<PluginSettings["Service"], "current">;
   bridge: Pick<EffectBridge, "runSync" | "runPromise" | "runPromiseExit">;
   citationLookup: Pick<CitationLookup["Service"], "read" | "current">;
-  citationIndex: Pick<CitationIndex["Service"], "getDocumentCitationSet">;
+  citationIndex: Pick<CitationIndex["Service"], "citedItems">;
   useLedger: Pick<UseLedger["Service"], "record">;
 }
 

@@ -253,5 +253,18 @@ export const makeCitationLookup = Effect.fnUntraced(function* (
       }
     }
   });
-  return { lookup };
+  const citedItems = Effect.fnUntraced(function* (
+    request: Omit<CitationLookupRequest, "indexedKeys"> & {
+      scope: LibraryScope | null;
+    },
+  ): Effect.fn.Return<readonly string[], DbUnavailable> {
+    const answer = yield* lookup(request);
+    const cited = new Set<string>();
+    for (const resolved of answer.citekeys.values())
+      if (resolved.kind === "unique") cited.add(resolved.item.indexedKey);
+    for (const parent of answer.annotationKeys.values())
+      if (parent) cited.add(parent.indexedKey);
+    return [...cited];
+  });
+  return { lookup, citedItems };
 });

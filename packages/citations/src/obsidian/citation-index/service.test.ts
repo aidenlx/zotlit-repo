@@ -414,7 +414,7 @@ describe("CitationIndex", () => {
   );
 
   it.effect(
-    "answers the admitted occurrences of every covered document by path",
+    "answers the admitted citation keys of every covered document by path",
     () =>
       Effect.promise(async () => {
         const { index, metadataCache, settings, workspace } = await makeHarness(
@@ -445,22 +445,17 @@ describe("CitationIndex", () => {
           );
 
         expect(summary()).toEqual([
-          [
-            "draft.md",
-            ["citekey:doe2024", "citekey:doe2024", "wikilink:Roe 2025"],
-          ],
+          ["draft.md", ["citekey:doe2024", "wikilink:Roe 2025"]],
           ["other.md", ["wikilink:Doe 2024"]],
         ]);
         expect(summary(["citekey"])).toEqual([
-          ["draft.md", ["citekey:doe2024", "citekey:doe2024"]],
+          ["draft.md", ["citekey:doe2024"]],
         ]);
 
         settings.bridge.runSync(
           settings.update({ "citation.wikilink-citations": false }),
         );
-        expect(summary()).toEqual([
-          ["draft.md", ["citekey:doe2024", "citekey:doe2024"]],
-        ]);
+        expect(summary()).toEqual([["draft.md", ["citekey:doe2024"]]]);
 
         settings.bridge.runSync(
           settings.update({
@@ -880,6 +875,7 @@ describe("CitationIndex persistence", () => {
       await index.bridge.runPromise(index.whenIndexed);
 
       vault.deleteFile(draft);
+      await index.bridge.runPromise(index.waitUntilSettled(1000));
 
       expect(store.records.has("draft.md")).toBe(false);
     }),
@@ -1797,6 +1793,7 @@ describe("CitationIndex resolution", () => {
             },
           );
         let publications = 0;
+        let last: CitedBySnapshot | undefined;
         const publishing = changeSignal();
         index.bridge.runSync(
           index.observeCitedBy(KEY_A, () => {
@@ -1806,8 +1803,9 @@ describe("CitationIndex resolution", () => {
         index.bridge.runSync(
           index.observeCitedBy(
             KEY_A,
-            () => {
+            (snapshot) => {
               publications++;
+              last = snapshot;
               publishing.notify();
             },
             {
@@ -1824,6 +1822,9 @@ describe("CitationIndex resolution", () => {
           expect(publications).toBeGreaterThan(0),
         );
         await lookup.bridge.runPromise(lookup.read({ citekeys: ["doe2024"] }));
+        await publishing.untilPasses(() =>
+          expect(last?.groups).toHaveLength(1),
+        );
 
         const before = publications;
         scanStarted = Promise.withResolvers<void>();
@@ -2163,12 +2164,7 @@ describe("CitationIndex citedByOmittedSyntaxes", () => {
 
 describe("CitationIndex one-shot reads", () => {
   it.effect.each([
-    {
-      enabled: true,
-      expected: {
-        groups: [{ path: "draft.md", occurrences: [{ raw: "doe2024" }] }],
-      },
-    },
+    { enabled: true, expected: { coverage: "complete" } },
     { enabled: false, expected: ["citekey"] },
   ])(
     "keeps the requested occurrences while a lookup waits (Pandoc enabled: $enabled)",

@@ -19,10 +19,10 @@ import {
   makeFile,
   MemoryStore,
 } from "#__fixtures__/citation-index/test-harness.ts";
-import { SCANNER_REVISION } from "#core/citation-index/store.ts";
 import { ParseFailed, ParseWorkerDied } from "#core/citation-parse/client.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 import { makeRecoveringParseClient } from "#core/citation-parse/recovering-client.ts";
+import { SCANNER_REVISION } from "#worker/citation-index/store.ts";
 
 it.effect(
   "aborts a document wait while another consumer keeps the shared parse",
@@ -289,72 +289,57 @@ it.effect(
     }),
 );
 
-it.effect("drops a superseded parse after a newer edit has been applied", () =>
-  Effect.promise(async () => {
-    const release = Promise.withResolvers<void>();
-    const started = Promise.withResolvers<void>();
-    await using harness = await createCitationIndexHarness(
-      { "draft.md": "@doe2024" },
-      {
-        notes: false,
-        parseClient: {
-          parse: effectTestParse(async (request, signal) => {
-            if (request.text === "@doe2024") {
-              started.resolve();
-              await release.promise;
-            }
-            return Effect.runPromise(inProcessParseClient.parse(request), {
-              signal,
-            });
-          }),
+it.effect(
+  "applies the edits of a note in order and skips an edit replaced before it was sent",
+  () =>
+    Effect.promise(async () => {
+      const release = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const texts: string[] = [];
+      await using harness = await createCitationIndexHarness(
+        { "draft.md": "@doe2024" },
+        {
+          notes: false,
+          parseClient: {
+            parse: effectTestParse(async (request, signal) => {
+              texts.push(request.text);
+              if (request.text === "@doe2024") {
+                started.resolve();
+                await release.promise;
+              }
+              return Effect.runPromise(inProcessParseClient.parse(request), {
+                signal,
+              });
+            }),
+          },
         },
-      },
-    );
-    const publications: string[][] = [];
-    subscribe(
-      harness.index.runtime,
-      harness.index.events.pipe(
-        Stream.filter(
-          (event): event is Extract<typeof event, { type: "changed" }> =>
-            event.type === "changed",
-        ),
-        Stream.map((event) => event.path),
-      ),
-      () =>
-        publications.push(
-          harness.index.bridge.runSync(harness.index.citationKeys()),
-        ),
-    );
-    harness.workspace.layoutReady();
-    await started.promise;
-    const changed = new Promise<void>((resolve) =>
+      );
+      const publications: string[][] = [];
       subscribe(
         harness.index.runtime,
-        Stream.take(
-          harness.index.events.pipe(
-            Stream.filter(
-              (event): event is Extract<typeof event, { type: "changed" }> =>
-                event.type === "changed",
-            ),
-            Stream.map((event) => event.path),
-          ),
-          1,
+        harness.index.events.pipe(
+          Stream.filter((event) => event.type === "changed"),
         ),
-        () => resolve(),
-      ),
-    );
-    harness.metadataCache.change(harness.draft, "@roe2025");
-    await changed;
-    release.resolve();
-    await harness.index.bridge.runPromise(harness.index.whenIndexed);
-    expect(publications).toEqual([["roe2025"]]);
-    expect(harness.index.bridge.runSync(harness.index.citationKeys())).toEqual([
-      "roe2025",
-    ]);
-    expect(
-      harness.store.records.get("draft.md")?.citekeys.map(({ raw }) => raw),
-    ).toEqual(["roe2025"]);
-  }),
+        () =>
+          publications.push(
+            harness.index.bridge.runSync(harness.index.citationKeys()),
+          ),
+      );
+      harness.workspace.layoutReady();
+      await started.promise;
+      harness.metadataCache.change(harness.draft, "@roe2025");
+      harness.metadataCache.change(harness.draft, "@roe2025 @doe2024");
+      release.resolve();
+      await harness.index.bridge.runPromise(harness.index.whenIndexed);
+      await harness.index.bridge.runPromise(
+        harness.index.waitUntilSettled(1000),
+      );
+      expect(texts).toEqual(["@doe2024", "@roe2025 @doe2024"]);
+      expect(publications).toEqual([["doe2024"], ["doe2024", "roe2025"]]);
+      expect(
+        harness.store.records.get("draft.md")?.citekeys.map(({ raw }) => raw),
+      ).toEqual(["roe2025", "doe2024"]);
+    }),
 );
 
 it.effect("serves an older scanner revision until backfill replaces it", () =>
@@ -571,6 +556,9 @@ it.effect(
       harness.vault.rename(harness.draft, "renamed.md");
       release.resolve();
       await harness.index.bridge.runPromise(harness.index.whenIndexed);
+      await harness.index.bridge.runPromise(
+        harness.index.waitUntilSettled(1000),
+      );
       expect(parses).toBe(1);
       expect(harness.store.records.get("renamed.md")).toMatchObject({
         citekeys: [{ raw: "doe2024" }],
@@ -587,6 +575,9 @@ it.effect(
           harness.index.citationsByPath(["citekey", "wikilink"]),
         ).size,
       ).toBe(0);
+      await harness.index.bridge.runPromise(
+        harness.index.waitUntilSettled(1000),
+      );
       expect(harness.store.records.size).toBe(0);
       expect(parses).toBe(1);
     }),
@@ -620,6 +611,8 @@ it.effect(
               await restore.promise;
               return records;
             },
+            get: (path) => store.get(path),
+            getMany: (paths) => store.getMany(paths),
             put: (record) => store.put(record),
             drop: (path) => store.drop(path),
             clear: () => store.clear(),
@@ -717,6 +710,9 @@ interface PromiseParseConnection {
   [Symbol.dispose](): void;
 }
 
+const unsupported = () =>
+  Effect.fail(ParseFailed.make({ message: "Unsupported in this test" }));
+
 async function recoveringClient(connect: () => PromiseParseConnection) {
   const { scope, close } = openScope();
   const context = await Effect.runPromise(
@@ -751,6 +747,12 @@ async function recoveringClient(connect: () => PromiseParseConnection) {
                   ? error
                   : ParseFailed.make({ message: String(error) }),
             }),
+          index: unsupported,
+          restore: unsupported,
+          records: unsupported,
+          move: unsupported,
+          drop: unsupported,
+          clear: unsupported,
         };
       }),
     ).pipe(Scope.provide(scope)),
@@ -838,7 +840,7 @@ it.effect(
         ).occurrences.map(({ raw }) => raw),
       ).toEqual(["roe2025"]);
       await harness.index.bridge.runPromise(harness.index.whenIndexed);
-      expect(publications).toEqual([["roe2025"]]);
+      expect(publications).toEqual([["doe2024"], ["roe2025"]]);
       await recovery.advance(15_000);
       expect(terminations).toBe(0);
       expect(connections).toBe(1);

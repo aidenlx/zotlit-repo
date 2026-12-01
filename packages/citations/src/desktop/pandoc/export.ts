@@ -1,7 +1,4 @@
-import type {
-  ParseFailed,
-  ParseWorkerDied,
-} from "#core/citation-parse/client.ts";
+import type { ParseError } from "#core/citation-parse/client.ts";
 import type { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import type {
   CitationEngine,
@@ -74,11 +71,7 @@ export type ExportResult = { output: Uint8Array } | { error: ExportFailure };
 export const exportCitedDocument = Effect.fn("exportCitedDocument")(function* (
   request: ExportRequest,
   ports: ExportPorts,
-): Effect.fn.Return<
-  ExportResult,
-  ParseWorkerDied | ParseFailed,
-  CitationParse
-> {
+): Effect.fn.Return<ExportResult, ParseError, CitationParse> {
   const parser = yield* CitationParse;
   const { record } = yield* parser.parse({
     path: request.document.sourcePath,

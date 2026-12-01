@@ -97,7 +97,10 @@ export async function measureCitationScan(vaultId: string) {
             scan.annotations.length === 0
           )
             throw Error("Edited 100k note did not reach the production index");
-          if (unchanged && scan !== previousScan)
+          if (
+            unchanged &&
+            JSON.stringify(scan) !== JSON.stringify(previousScan)
+          )
             throw Error("Unchanged text replaced the scan record");
           previousScan = scan;
           const persisted = await new Promise<FileScan | undefined>(

@@ -26,6 +26,7 @@ try {
     "diff",
     "--name-status",
     "-M",
+    "-l0",
     "--diff-filter=R",
     "-z",
     release,

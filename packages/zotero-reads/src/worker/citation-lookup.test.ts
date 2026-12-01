@@ -506,3 +506,30 @@ it.effect(
       expect((yield* read()).revision).not.toBe((yield* read()).revision);
     }),
 );
+
+it.effect(
+  "answers the cited Items of unique citekeys and Annotation keys only",
+  () =>
+    withClient(
+      (client) =>
+        Effect.gen(function* () {
+          const cited = yield* client.CitedItems({
+            scope: null,
+            citekeys: ["shared", "missing", "unkeyed"],
+            annotationKeys: ["ANN23456", "ANNSTAND", "ZZZZZZZZ"],
+          });
+          expect([...cited].sort()).toEqual(["PDFSTAND", "PERSONAL"]);
+          const unique = yield* client.CitedItems({
+            scope: MY_LIBRARY_SCOPE,
+            citekeys: ["shared"],
+          });
+          expect(unique).toEqual(["PERSONAL"]);
+          const many = yield* client.CitedItems({
+            scope: null,
+            citekeys: Array.from({ length: 40_000 }, (_, at) => `key${at}`),
+          });
+          expect(JSON.stringify(many)).toBe("[]");
+        }),
+      { seedSql: annotationSeed },
+    ),
+);

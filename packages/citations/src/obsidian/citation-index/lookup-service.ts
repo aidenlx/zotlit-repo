@@ -52,6 +52,12 @@ export class CitationLookup extends Context.Service<
       CitationLookupAnswer,
       DbUnavailable | ReadTooLarge | RpcClientError.RpcClientError
     >;
+    citedItems(
+      request: Omit<CitationLookupRequest, "indexedKeys">,
+    ): Effect.Effect<
+      readonly string[],
+      DbUnavailable | ReadTooLarge | RpcClientError.RpcClientError
+    >;
     observe(changed: () => void): Effect.Effect<CitationLookupObservation>;
     readonly whenResolved: Effect.Effect<void>;
   }
@@ -174,6 +180,33 @@ export const layerCitationLookup = Layer.effect(
               revision: answer.revision,
             }));
           return answer;
+        }
+      },
+      Effect.raceFirst(Deferred.await(stop)),
+    );
+    const citedItems = Effect.fn("CitationLookup.citedItems")(
+      function* (request: Omit<CitationLookupRequest, "indexedKeys">) {
+        const citekeys = [...new Set(request.citekeys ?? [])];
+        const annotationKeys = [...new Set(request.annotationKeys ?? [])];
+        if (citekeys.length === 0 && annotationKeys.length === 0) return [];
+        while (true) {
+          if ((yield* current).stopped) return yield* Effect.interrupt;
+          if ((yield* reads.current).state === "degraded")
+            return yield* DbUnavailable.make({
+              message: "ZoteroReads is unavailable",
+            });
+          const selected = yield* libraryScope.effective;
+          const result = yield* Effect.result(
+            reads.reads.CitedItems({
+              scope: selected,
+              citekeys,
+              annotationKeys,
+            }),
+          );
+          const effective = yield* libraryScope.effective;
+          if (JSON.stringify(selected) !== JSON.stringify(effective)) continue;
+          if (result._tag === "Failure") return yield* result.failure;
+          return result.success;
         }
       },
       Effect.raceFirst(Deferred.await(stop)),
@@ -364,6 +397,7 @@ export const layerCitationLookup = Layer.effect(
       changes,
       invalidated,
       read,
+      citedItems,
       observe,
       whenResolved: Effect.gen(function* () {
         yield* Effect.yieldNow;

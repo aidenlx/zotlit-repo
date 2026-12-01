@@ -859,12 +859,12 @@ async function expectEmptyCitationFirst(
       editor.setValue(noteBody);
       await leaf!.view.save();
       if (cited) {
-        await until("document citations", async () =>
+        await until("cited Items", async () =>
           (
             await s.bridge.runPromise(
-              s.citationIndex.getDocumentCitationSet(leaf!.view.file!),
+              s.citationIndex.citedItems(leaf!.view.file!),
             )
-          ).citations.some((c) => c.indexedKey === target),
+          ).includes(target),
         );
       }
       editor.setCursor(editor.offsetToPos(editor.getValue().length));

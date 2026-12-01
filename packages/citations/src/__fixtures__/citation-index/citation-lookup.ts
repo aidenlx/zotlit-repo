@@ -62,6 +62,21 @@ export class CitationLookupStub implements LookupService {
     });
   }
 
+  citedItems(request: Omit<CitationLookupRequest, "indexedKeys">) {
+    return Effect.map(this.read(request), (answer) => [
+      ...new Set([
+        ...(request.citekeys ?? []).flatMap((citekey) => {
+          const resolved = answer.resolve(citekey);
+          return resolved.kind === "unique" ? [resolved.item.indexedKey] : [];
+        }),
+        ...(request.annotationKeys ?? []).flatMap((key) => {
+          const parent = answer.parentOfAnnotation(key);
+          return parent ? [parent.indexedKey] : [];
+        }),
+      ]),
+    ]);
+  }
+
   refresh(): void {
     this.#revision++;
     for (const refresh of this.#refresh) refresh();

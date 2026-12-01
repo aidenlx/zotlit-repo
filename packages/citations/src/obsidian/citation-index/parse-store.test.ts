@@ -1,5 +1,6 @@
-import { SecureRandom } from "effect/crypto";
+import type { CitationParseClient } from "#core/citation-parse/client.ts";
 import "fake-indexeddb/auto";
+import { SecureRandom } from "effect/crypto";
 import { openDB, deleteDB } from "idb";
 import { expect, it } from "vitest";
 
@@ -9,7 +10,7 @@ import {
   createCitationIndexHarness,
   makeFile,
 } from "#__fixtures__/citation-index/test-harness.ts";
-import { openCitekeyStore } from "#core/citation-index/store.ts";
+import { openCitekeyStore } from "#worker/citation-index/store.ts";
 
 it("discards schema v1 once, then restores current records without a read", async () => {
   const appId = SecureRandom.uuidV4Unsafe();
@@ -73,5 +74,54 @@ it("discards schema v1 once, then restores current records without a read", asyn
     }
   } finally {
     await deleteDB(name);
+  }
+});
+
+it("restores the index after a restart from the same database without an Index request", async () => {
+  const appId = SecureRandom.uuidV4Unsafe();
+  const puts: string[] = [];
+  let indexRequests = 0;
+  const options = {
+    notes: false,
+    openStore: async () => {
+      const store = await openCitekeyStore(appId);
+      return {
+        ...store,
+        put: (record: Parameters<typeof store.put>[0]) => {
+          puts.push(record.path);
+          return store.put(record);
+        },
+      };
+    },
+    wrapClient: (client: CitationParseClient): CitationParseClient => ({
+      ...client,
+      index: (id, request) => {
+        indexRequests++;
+        return client.index(id, request);
+      },
+    }),
+  };
+  const documents = { "draft.md": "@doe2024 [[Doe 2024]]" };
+  try {
+    {
+      await using harness = await createCitationIndexHarness(
+        documents,
+        options,
+      );
+      harness.workspace.layoutReady();
+      await harness.index.bridge.runPromise(harness.index.whenIndexed);
+      expect(puts).toEqual(["draft.md"]);
+    }
+    indexRequests = 0;
+    await using restored = await createCitationIndexHarness(documents, options);
+    restored.workspace.layoutReady();
+    await restored.index.bridge.runPromise(restored.index.whenIndexed);
+    expect(
+      restored.index.bridge.runSync(restored.index.citationKeys()),
+    ).toEqual(["doe2024"]);
+    expect(indexRequests).toBe(0);
+    expect(restored.vault.reads).toEqual([]);
+  } finally {
+    await deleteDB(`${appId}-zotlit-citation-index`);
   }
 });

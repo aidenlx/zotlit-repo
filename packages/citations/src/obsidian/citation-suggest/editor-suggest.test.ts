@@ -1,10 +1,7 @@
-import type {
-  CitationKeyResolution,
-  DocumentCitationSet,
-} from "#obsidian/citation-index/service.ts";
+import type { CitationKeyResolution } from "#obsidian/citation-index/service.ts";
 import { Text } from "@codemirror/state";
 import { it as effectIt } from "@effect/vitest";
-import { DateTime, Effect } from "effect";
+import { DateTime, Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import type {
   App,
@@ -41,7 +38,7 @@ import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-l
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { readDocumentCitedKeys } from "./document-citations.ts";
+import { readCitedItems } from "./cited-items.ts";
 import {
   CitationEditorSuggest,
   CitationRenderError,
@@ -54,6 +51,7 @@ import { changeSignal } from "#__fixtures__/change-signal.ts";
 import {
   createCitationIndexHarness,
   KEY_A,
+  KEY_B,
 } from "#__fixtures__/citation-index/test-harness.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
@@ -547,7 +545,7 @@ describe("Citation Suggester document citations", () => {
   } satisfies EditorSuggestContext;
 
   function setup(
-    read: CitationSuggestDeps["citationIndex"]["getDocumentCitationSet"],
+    read: CitationSuggestDeps["citationIndex"]["citedItems"],
     run: EffectBridge = bridge,
   ) {
     const search = vi.fn().mockResolvedValue([]);
@@ -565,7 +563,7 @@ describe("Citation Suggester document citations", () => {
         }),
         citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
           "CitationIndex",
-          { getDocumentCitationSet: read },
+          { citedItems: read },
         ),
         settings: { current: Effect.succeed(defaults) },
         bridge: run,
@@ -590,15 +588,9 @@ describe("Citation Suggester document citations", () => {
             "$5 [@doe2024] x$",
           ].join("\n"),
         });
-        const set = await index.index.bridge.runPromise(
-          index.index.getDocumentCitationSet(index.draft),
-        );
-        expect(set.citations.map(({ indexedKey }) => indexedKey)).toEqual([
-          KEY_A,
-        ]);
-        using h = setup(
-          index.runtime.runSync(CitationIndex).getDocumentCitationSet,
-        );
+        index.workspace.layoutReady();
+        await index.index.bridge.runPromise(index.index.whenIndexed);
+        using h = setup(index.runtime.runSync(CitationIndex).citedItems);
         await h.suggest.getSuggestions({ ...context, file: index.draft });
         expect(h.search).toHaveBeenCalledWith("", {
           limit: 50,
@@ -607,23 +599,44 @@ describe("Citation Suggester document citations", () => {
       }),
   );
 
-  effectIt.effect("reads once per dropdown and skips unresolved keys", () =>
+  effectIt.effect.each([200, 20_000])(
+    "resolves the citekeys of a %i-line note in one Worker request for each session",
+    (lines) =>
+      Effect.promise(async () => {
+        await using index = await createCitationIndexHarness({
+          "draft.md": [
+            "[@doe2024] [@roe2025; @doe2024] @nobody2020",
+            ...Array.from(
+              { length: lines - 1 },
+              (_, line) => `Line ${line} cites @filler${line}.`,
+            ),
+          ].join("\n"),
+        });
+        index.workspace.layoutReady();
+        await index.index.bridge.runPromise(index.index.whenIndexed);
+        index.db.lookupRequests = 0;
+        index.db.citedItemsRequests = 0;
+        using h = setup(index.runtime.runSync(CitationIndex).citedItems);
+        for (const query of ["", "d", "do", "doe"])
+          await h.suggest.getSuggestions({
+            ...context,
+            file: index.draft,
+            query,
+          });
+        expect(h.search).toHaveBeenCalledTimes(4);
+        expect(h.search).toHaveBeenLastCalledWith("doe", {
+          limit: 50,
+          cited: [KEY_A, KEY_B],
+        });
+        expect(index.db.citedItemsRequests).toBe(1);
+        expect(index.db.lookupRequests).toBe(0);
+      }),
+  );
+
+  effectIt.effect("reads once per dropdown", () =>
     Effect.promise(async () => {
       const read = vi.fn(() =>
-        Effect.succeed(
-          stubService<DocumentCitationSet>("DocumentCitationSet", {
-            citations: [
-              { indexedKey: "AAAA2222" },
-              { indexedKey: null },
-              { indexedKey: "BBBB3333g2" },
-            ].map((citation) =>
-              stubService<DocumentCitationSet["citations"][number]>(
-                "Citation",
-                citation,
-              ),
-            ),
-          }),
-        ),
+        Effect.succeed<readonly string[]>(["AAAA2222", "BBBB3333g2"]),
       );
       using h = setup(read);
       await h.suggest.getSuggestions(context);
@@ -644,7 +657,7 @@ describe("Citation Suggester document citations", () => {
     "keeps the newest hits visible when keystrokes overlap a document read",
     () =>
       Effect.promise(async () => {
-        const document = Promise.withResolvers<DocumentCitationSet>();
+        const document = Promise.withResolvers<readonly string[]>();
         await using stack = new AsyncDisposableStack();
         const lookup = await buildItemLookup(
           inProcessClient(
@@ -673,8 +686,7 @@ describe("Citation Suggester document citations", () => {
             citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
               "CitationIndex",
               {
-                getDocumentCitationSet: () =>
-                  Effect.promise((_signal) => document.promise),
+                citedItems: () => Effect.promise((_signal) => document.promise),
               },
             ),
             settings: { current: Effect.succeed(defaults) },
@@ -693,11 +705,7 @@ describe("Citation Suggester document citations", () => {
         const second = suggest
           .getSuggestions({ ...context, query: "Alpha" })
           .then(showSuggestions);
-        document.resolve(
-          stubService<DocumentCitationSet>("DocumentCitationSet", {
-            citations: [],
-          }),
-        );
+        document.resolve([]);
 
         expect(await Promise.all([first, second])).toEqual([
           ["ALPHA222"],
@@ -712,11 +720,11 @@ describe("Citation Suggester document citations", () => {
       await using bridge = openTestBridge();
       using logs = captureLogRecords();
       const started = Promise.withResolvers<void>();
-      const pending = readDocumentCitedKeys(
+      const pending = readCitedItems(
         {
           bridge,
           citationIndex: {
-            getDocumentCitationSet: () => {
+            citedItems: () => {
               started.resolve();
               return Effect.never;
             },
@@ -746,26 +754,22 @@ describe("Citation Suggester document citations", () => {
     }),
   );
 
-  effectIt.effect(
-    "bounds a slow document read at 150 ms and retains the fallback for the session",
-    () =>
-      Effect.gen(function* () {
-        const run = yield* scopedBridge;
-        const cancelled = vi.fn<() => void>();
-        const read = vi.fn(() =>
-          Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(cancelled))),
-        );
-        using h = setup(read, run);
-        const pending = h.suggest.getSuggestions(context);
-        yield* TestClock.adjust(149);
-        expect(h.search).not.toHaveBeenCalled();
-        yield* TestClock.adjust(1);
-        yield* Effect.promise(() => pending);
-        expect(h.search).toHaveBeenCalledWith("", { limit: 50, cited: [] });
-        expect(cancelled).toHaveBeenCalledOnce();
-        yield* Effect.promise(() => h.suggest.getSuggestions(context));
-        expect(read).toHaveBeenCalledTimes(1);
-      }),
+  effectIt.effect("waits for a slow read of the cited Items", () =>
+    Effect.gen(function* () {
+      const run = yield* scopedBridge;
+      const answer = yield* Deferred.make<readonly string[]>();
+      const read = vi.fn(() => Deferred.await(answer));
+      using h = setup(read, run);
+      const pending = h.suggest.getSuggestions(context);
+      yield* TestClock.adjust(1000);
+      expect(h.search).not.toHaveBeenCalled();
+      yield* Deferred.succeed(answer, ["AAAA2222"]);
+      yield* Effect.promise(() => pending);
+      expect(h.search).toHaveBeenCalledWith("", {
+        limit: 50,
+        cited: ["AAAA2222"],
+      });
+    }),
   );
 
   effectIt.effect("drops a pending answer when the dropdown closes", () =>
@@ -846,14 +850,7 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         }),
         citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
           "CitationIndex",
-          {
-            getDocumentCitationSet: () =>
-              Effect.succeed(
-                stubService<DocumentCitationSet>("DocumentCitationSet", {
-                  citations: [],
-                }),
-              ),
-          },
+          { citedItems: () => Effect.succeed([]) },
         ),
         settings: { current: Effect.succeed(defaults) },
         useLedger: stubService<CitationSuggestDeps["useLedger"]>("UseLedger", {

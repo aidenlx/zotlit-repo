@@ -577,7 +577,12 @@ function exportAdapter({
           vaultStyleId: defaultProfileStyle,
         }),
       ),
-      Context.add(CitationParse, inProcessParseClient),
+      Context.add(
+        CitationParse,
+        stubService<CitationParse["Service"]>("CitationParse", {
+          parse: (request, isCurrent) => inProcessParseClient.parse(request, isCurrent),
+        }),
+      ),
       Context.add(PluginHost, testPluginHost({ manifest: { id: "zotlit" } }).host),
       Context.add(
         FileSystem.FileSystem,

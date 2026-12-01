@@ -50,7 +50,7 @@ import type {
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { ParseClient } from "#core/citation-parse/client.ts";
+import type { CitationParseClient, ParseClient } from "#core/citation-parse/client.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
 import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { buildSeededSettings } from "#__fixtures__/settings.ts";
@@ -306,6 +306,8 @@ export class DatabaseStub implements AsyncDisposable {
   state: "loading" | "ready" | "degraded" = "ready";
   readonly citekeys = new CitekeysStub(defaultCitekeys());
   itemReads = 0;
+  lookupRequests = 0;
+  citedItemsRequests = 0;
   libraries = () => [personalLibrary(), groupLibrary()];
   snapshotError: DbUnavailable | null = null;
   readonly #service: TestReads;
@@ -419,8 +421,16 @@ export class DatabaseStub implements AsyncDisposable {
       ({ client }) =>
         ({
           ...client,
+          CitedItems: (payload, options) =>
+            Effect.gen({ self: this }, function* () {
+              this.citedItemsRequests += 1;
+              yield* Effect.promise(() => this.#ready.promise);
+              yield* this.#synced();
+              return yield* client.CitedItems(payload, options);
+            }),
           CitationLookup: (payload, options) =>
             Effect.gen({ self: this }, function* () {
+              this.lookupRequests += 1;
               yield* Effect.promise(() => this.#ready.promise);
               const barrier = this.#lookupBarrier;
               this.#lookupBarrier = null;
@@ -428,6 +438,14 @@ export class DatabaseStub implements AsyncDisposable {
                 barrier.entered.resolve();
                 yield* Effect.promise(() => barrier.release.promise);
               }
+              yield* this.#synced();
+              return yield* client.CitationLookup(payload, options);
+            }),
+        }) as ZoteroReadsClient,
+    );
+
+  #synced() {
+    return Effect.gen({ self: this }, function* () {
               if (this.state === "degraded" || this.citekeys.error)
                 return yield* DbUnavailable.make({
                   message:
@@ -446,10 +464,8 @@ export class DatabaseStub implements AsyncDisposable {
                 );
               }
               yield* Effect.promise(() => this.#refresh ?? Promise.resolve());
-              return yield* client.CitationLookup(payload, options);
-            }),
-        }) as ZoteroReadsClient,
-    );
+    });
+  }
 
   get ready(): TestReads["ready"] {
     return this.#ready.promise.then(async () => ({
@@ -465,9 +481,14 @@ export class DatabaseStub implements AsyncDisposable {
       Effect.flatMap(this.#client(), (client) =>
         client.CitationLookup(...args),
       )) as ZoteroReads["Service"]["reads"]["CitationLookup"];
+    const CitedItems = ((...args: Parameters<ZoteroReadsClient["CitedItems"]>) =>
+      Effect.flatMap(this.#client(), (client) =>
+        client.CitedItems(...args),
+      )) as ZoteroReads["Service"]["reads"]["CitedItems"];
     return stubService<ZoteroReads["Service"]["reads"]>("ZoteroReads.reads", {
       ...this.#service.reads,
       CitationLookup,
+      CitedItems,
     });
   }
 
@@ -629,6 +650,19 @@ export class MemoryStore implements CitekeyStore {
     return Promise.resolve([...this.records.values()]);
   }
 
+  get(path: string): Promise<CitekeyRecord | undefined> {
+    return Promise.resolve(structuredClone(this.records.get(path)));
+  }
+
+  getMany(paths: readonly string[]): Promise<CitekeyRecord[]> {
+    return Promise.resolve(
+      paths.flatMap((path) => {
+        const record = this.records.get(path);
+        return record ? [structuredClone(record)] : [];
+      }),
+    );
+  }
+
   put(record: CitekeyRecord): Promise<void> {
     this.writes.push(record.path);
     this.writeSignal.notify();
@@ -682,6 +716,7 @@ export interface CitationIndexHarnessOptions {
   context?: Context.Context<never>;
   parseClient?: ParseClient;
   openStore?: () => Promise<CitekeyStore>;
+  wrapClient?: (client: CitationParseClient) => CitationParseClient;
   settings?: Partial<Settings>;
   store?: MemoryStore;
   citekeys?: LibraryCitekey[];
@@ -770,6 +805,7 @@ export async function createCitationIndexHarness(
       lookup: lookup.runtime.runSync(CitationLookup),
       parseClient: options.parseClient ?? inProcessParseClient,
       openStore: options.openStore ?? (() => Promise.resolve(store)),
+      wrapClient: options.wrapClient,
       context: options.context,
     },
     stack,

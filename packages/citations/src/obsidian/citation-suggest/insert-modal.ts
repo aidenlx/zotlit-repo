@@ -6,7 +6,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ItemSearchModal } from "@zotlit/plugin-services/obsidian/item-lookup/search-modal.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 
-import { readDocumentCitedKeys } from "./document-citations.ts";
+import { readCitedItems } from "./cited-items.ts";
 import {
   commitCitationInsert,
   resolveCitationInsert,
@@ -40,7 +40,7 @@ export class InsertCitationModal extends ItemSearchModal {
 
   override onOpen(): void {
     this.#documentController = new AbortController();
-    this.#cited = readDocumentCitedKeys(
+    this.#cited = readCitedItems(
       this.#deps,
       this.#file,
       this.#documentController.signal,

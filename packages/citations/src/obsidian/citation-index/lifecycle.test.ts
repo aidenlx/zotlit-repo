@@ -1,6 +1,5 @@
 import { it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
-import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -425,7 +424,7 @@ it.effect(
 );
 
 it.effect(
-  "starts within the bound while the store stalls, then writes earlier scans and drops through",
+  "starts while the store stalls, then restores, writes the edited scan and drops the deleted note",
   () =>
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
@@ -464,13 +463,13 @@ it.effect(
           ),
         ),
       );
-      yield* TestClock.adjust("5 seconds");
+      yield* Effect.promise(() => h.runtime.context());
+      h.vault.deleteFile(h.metadataCache.files.get("gone.md")!);
+      release.resolve();
       yield* Effect.promise(() => h.ready);
       yield* Effect.promise(() =>
         h.index.bridge.runPromise(h.index.getFileScan(h.draft)),
       );
-      h.vault.deleteFile(h.metadataCache.files.get("gone.md")!);
-      release.resolve();
       yield* Effect.promise(() => written.promise);
       expect(JSON.stringify(store.records.get("draft.md"))).toContain(
         "smith2021",

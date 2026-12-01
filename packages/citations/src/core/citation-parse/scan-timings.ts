@@ -1,5 +1,3 @@
-import type { ParseRequest } from "./client.ts";
-
 export interface ScanTimings {
   intakeMs: number;
   requestMs: number;
@@ -82,9 +80,19 @@ export function observedScan(path: string): MeasuredScan | undefined {
   return observations.get(path)?.scan;
 }
 
-export function measuredScan({ path, generation }: ParseRequest) {
+export function measuredScan({
+  path,
+  generation,
+  mtime,
+}: {
+  readonly path: string;
+  readonly generation: number;
+  readonly mtime?: number;
+}) {
   const scan = observedScan(path);
-  return scan?.generation === generation ? scan : undefined;
+  return mtime !== undefined && scan?.generation === generation
+    ? scan
+    : undefined;
 }
 
 export function scanMeasurementClock(

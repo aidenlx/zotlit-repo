@@ -914,3 +914,86 @@ describe("citekeyEditorExtension citation widgets", () => {
     expect(opened).toEqual([]);
   });
 });
+
+describe("citekeyEditorExtension work for each key", () => {
+  function countedView(lines: number) {
+    const counts = { rebuilds: 0, requested: [] as number[] };
+    const extension = citekeyEditorExtension({
+      open: () => undefined,
+      showPopover: () => undefined,
+      hoverPreferences: () => hover(),
+      hoverNotePath: () => null,
+      workspace: { trigger: () => {} },
+      observeLookup: (changed) =>
+        lookupObservation(
+          async ({ citekeys = [] }) => {
+            counts.requested.push(citekeys.length);
+            return lookupAnswer({});
+          },
+          changed,
+          () => undefined,
+        ),
+      navigationEnabled: () => true,
+      showFormatted: () => {
+        counts.rebuilds += 1;
+        return false;
+      },
+      citationText: () => null,
+    });
+    const view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc: Array.from(
+          { length: lines },
+          (_, line) => `Line ${line} cites @key${line} here.`,
+        ).join("\n"),
+        extensions: extension,
+      }),
+    });
+    vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
+    vi.spyOn(view, "visibleRanges", "get").mockReturnValue([
+      { from: 0, to: view.state.doc.line(40).to },
+    ]);
+    const marks = () =>
+      (view.plugin(extension as never) as { decorations: { size: number } })
+        .decorations.size;
+    return Object.assign(view, {
+      counts,
+      marks,
+      [Symbol.dispose]: () => view.destroy(),
+    });
+  }
+
+  const type = (view: EditorView, keys: number) => {
+    for (let key = 0; key < keys; key++)
+      view.dispatch({
+        changes: { from: 0, insert: "x" },
+        userEvent: "input.type",
+      });
+  };
+
+  it.each([100, 10_000])(
+    "rebuilds once for each key from the visible lines of a %i-line note",
+    async (lines) => {
+      using view = countedView(lines);
+      await lookupObservationsDelivered();
+      view.counts.rebuilds = 0;
+      type(view, 10);
+      expect(view.counts.rebuilds).toBe(10);
+      expect(view.marks()).toBe(40);
+      await vi.waitFor(() => expect(view.counts.requested.at(-1)).toBe(40));
+    },
+  );
+
+  it.each([100, 10_000])(
+    "makes no rebuild while an input method composes in a %i-line note",
+    async (lines) => {
+      using view = countedView(lines);
+      await lookupObservationsDelivered();
+      vi.spyOn(view, "composing", "get").mockReturnValue(true);
+      view.counts.rebuilds = 0;
+      type(view, 10);
+      expect(view.counts.rebuilds).toBe(0);
+    },
+  );
+});

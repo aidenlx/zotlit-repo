@@ -6,22 +6,19 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
-export async function readDocumentCitedKeys(
+export async function readCitedItems(
   {
     citationIndex: index,
     bridge,
   }: {
-    citationIndex: Pick<CitationIndex["Service"], "getDocumentCitationSet">;
+    citationIndex: Pick<CitationIndex["Service"], "citedItems">;
     bridge: Pick<EffectBridge, "runPromise">;
   },
   file: TFile | null,
   signal: AbortSignal,
 ): Promise<readonly string[]> {
   if (!file) return [];
-  const unavailable = (
-    reason: "aborted" | "timeout" | "failed",
-    error?: unknown,
-  ) =>
+  const unavailable = (reason: "aborted" | "failed", error?: unknown) =>
     Effect.logDebug(
       "Document citations unavailable; searching without cited Items",
     ).pipe(
@@ -34,16 +31,7 @@ export async function readDocumentCitedKeys(
   const empty: readonly string[] = [];
   try {
     return await bridge.runPromise(
-      index.getDocumentCitationSet(file).pipe(
-        Effect.map((set) =>
-          set.citations.flatMap(({ indexedKey }) =>
-            indexedKey === null ? [] : [indexedKey],
-          ),
-        ),
-        Effect.timeoutOrElse({
-          duration: 150,
-          orElse: () => unavailable("timeout").pipe(Effect.as(empty)),
-        }),
+      index.citedItems(file).pipe(
         recover((cause) => {
           const error = Cause.squash(cause);
           return unavailable(

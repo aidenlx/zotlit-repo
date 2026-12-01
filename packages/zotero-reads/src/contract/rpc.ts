@@ -569,6 +569,15 @@ export class ZoteroReads extends RpcGroup.make(
     success: CitationLookupAnswerSchema,
     error: Schema.Union([DbUnavailable, ReadTooLarge]),
   }),
+  Rpc.make("CitedItems", {
+    payload: {
+      scope: CitationScopeSchema,
+      citekeys: Schema.optionalKey(Schema.Array(Schema.String)),
+      annotationKeys: Schema.optionalKey(Schema.Array(Schema.String)),
+    },
+    success: Schema.Array(Schema.String),
+    error: Schema.Union([DbUnavailable, ReadTooLarge]),
+  }),
   Rpc.make("Libraries", {
     payload: snapshot,
     success: Schema.mutable(Schema.Array(LibrarySchema)),

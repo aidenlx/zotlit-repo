@@ -491,6 +491,7 @@ export function handlersLayer(options: HandlersOptions) {
             }),
           ).pipe(Stream.provideService(FileSystem.FileSystem, fs)),
         CitationLookup: citationLookup.lookup,
+        CitedItems: citationLookup.citedItems,
         Libraries: ({ snapshot }) => withClient(snapshot, getLibraries),
 
         ConnectionReadout: ({ snapshot }) =>

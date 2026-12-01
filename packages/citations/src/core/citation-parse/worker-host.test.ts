@@ -6,7 +6,7 @@ import { expect, vi } from "vitest";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import { ParseWorkerDied } from "./client.ts";
+import { ParseSuperseded, ParseWorkerDied } from "./client.ts";
 import { makeRecoveringParseClient } from "./recovering-client.ts";
 import { connectParseWorker } from "./worker-host.ts";
 
@@ -31,6 +31,13 @@ class WorkerPort extends EventTarget {
   }
 
   reply(id: string | number, path: string, generation: number) {
+    this.replyText(
+      id,
+      JSON.stringify({ path, generation, record: { citekeys: [] } }),
+    );
+  }
+
+  replyText(id: string | number, value: string) {
     this.dispatchEvent(
       new MessageEvent("message", {
         data: [
@@ -38,14 +45,7 @@ class WorkerPort extends EventTarget {
           {
             _tag: "Exit",
             requestId: id,
-            exit: {
-              _tag: "Success",
-              value: JSON.stringify({
-                path,
-                generation,
-                record: { citekeys: [] },
-              }),
-            },
+            exit: { _tag: "Success", value },
           },
         ],
       }),
@@ -311,5 +311,37 @@ it.effect(
         path: "draft.md",
         generation: 1,
       });
+    }),
+);
+
+it.effect(
+  "drops a reply that a newer generation superseded before it decodes it",
+  () =>
+    Effect.gen(function* () {
+      const { spawned } = yield* fakeWorkers;
+      const connection = yield* connectParseWorker("worker source");
+      const worker = yield* Queue.take(spawned);
+      worker.dispatchEvent(new MessageEvent("message", { data: [0] }));
+      let current = 1;
+      const parse = (generation: number) =>
+        connection.parse(
+          { path: "draft.md", generation, text: "" },
+          () => current === generation,
+        );
+      const first = yield* parse(1).pipe(Effect.forkChild);
+      const request1 = yield* Queue.take(worker.sent);
+      if (request1._tag !== "Request")
+        return yield* cannotFail("The parse request comes first", request1);
+      current = 2;
+      worker.replyText(request1.id, "not a parse record");
+      const failure = yield* Effect.flip(Fiber.join(first));
+      expect(failure).toBeInstanceOf(ParseSuperseded);
+      const second = yield* parse(2).pipe(Effect.forkChild);
+      const request2 = yield* Queue.take(worker.sent);
+      if (request2._tag !== "Request")
+        return yield* cannotFail("The parse request comes first", request2);
+      worker.reply(request2.id, "draft.md", 2);
+      const reply = yield* Fiber.join(second);
+      expect(reply).toMatchObject({ generation: 2 });
     }),
 );

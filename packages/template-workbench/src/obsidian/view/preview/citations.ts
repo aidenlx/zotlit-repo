@@ -2,10 +2,7 @@ import type { PreviewHint, RenderDiagnostic } from "#core/render/index.ts";
 import { Effect } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
-import type {
-  ParseFailed,
-  ParseWorkerDied,
-} from "@zotlit/citations/core/citation-parse/client.ts";
+import type { ParseError } from "@zotlit/citations/core/citation-parse/client.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import type { PresentedCitation } from "@zotlit/citations/obsidian/citation-text/present.ts";
@@ -59,8 +56,7 @@ export const renderDraftCitations = Effect.fn(
     diagnostics: RenderDiagnostic[];
     hint?: Omit<PreviewHint, "part">;
   },
-  | ParseFailed
-  | ParseWorkerDied
+  | ParseError
   | DbUnavailable
   | ReadTooLarge
   | RpcClientError.RpcClientError
