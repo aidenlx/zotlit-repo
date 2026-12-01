@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
@@ -10,8 +11,9 @@ const tester = new RuleTester({
   languageOptions: { parserOptions: { lang: "ts" } },
 });
 
-const filename = "/repo/packages/citations/src/obsidian/example.ts";
-const kernelFile = "/repo/packages/plugin-kernel/src/example.ts";
+const repoFile = (path: string) => join("/repo", path);
+const filename = repoFile("packages/citations/src/obsidian/example.ts");
+const kernelFile = repoFile("packages/plugin-kernel/src/example.ts");
 
 tester.run("effect-logging-only", effectLoggingOnly, {
   valid: [
@@ -25,11 +27,13 @@ tester.run("effect-logging-only", effectLoggingOnly, {
     },
     {
       code: "console.info(...args);",
-      filename: "/repo/packages/plugin-kernel/src/log-console.ts",
+      filename: repoFile("packages/plugin-kernel/src/log-console.ts"),
     },
     {
       code: 'console.error("ZotLit worker log port failed:", kind);',
-      filename: "/repo/packages/plugin-kernel/src/worker/effect-log-port.ts",
+      filename: repoFile(
+        "packages/plugin-kernel/src/worker/effect-log-port.ts",
+      ),
     },
     {
       code: 'import { getLogger } from "./third-party-logger.ts";',
@@ -37,8 +41,9 @@ tester.run("effect-logging-only", effectLoggingOnly, {
     },
     {
       code: 'console.log("pandoc version");',
-      filename:
-        "/repo/packages/citations/src/core/pandoc/filter/zotlit-cite.pandoc.test.ts",
+      filename: repoFile(
+        "packages/citations/src/core/pandoc/filter/zotlit-cite.pandoc.test.ts",
+      ),
     },
   ],
   invalid: [
@@ -84,7 +89,7 @@ tester.run("effect-logging-only", effectLoggingOnly, {
     },
     {
       code: 'console.error("ZotLit cleanup error:", error);',
-      filename: "/repo/packages/plugin-shell/src/obsidian/plugin.ts",
+      filename: repoFile("packages/plugin-shell/src/obsidian/plugin.ts"),
       errors: [{ messageId: "console" }],
     },
   ],
