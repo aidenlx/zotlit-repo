@@ -69,7 +69,8 @@ describe.skipIf(LIBRARY === null)("the close of a first sync", () => {
       throw new Error("the close passed the stop");
     });
     const writes: string[] = [];
-    for (let step = 0; step < 3; step++) close.next();
+    for (let commits = 0; commits < 3;)
+      if (close.next().value === true) commits++;
     close.return(undefined);
     writes.push(
       ...stopped.db

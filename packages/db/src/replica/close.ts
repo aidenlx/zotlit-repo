@@ -37,11 +37,13 @@ export function* closeBuild(
     yield true;
   }
   const search = hasTable(db, "itemIndex");
-  for (const statement of [
+  for (const [at, statement] of [
     ...REPLICA_INDEX_DDL,
     ...(search ? REPLICA_SEARCH_INDEX_DDL : []),
-  ])
+  ].entries()) {
+    if (at > 0) yield false;
     db.run(sql.raw(statement));
+  }
   yield true;
   if (search && hasTable(db, "replicaBuildSearch")) {
     for (;;) {

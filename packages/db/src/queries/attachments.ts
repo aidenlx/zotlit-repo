@@ -1,10 +1,11 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { Attachment } from "#lib/zt-attach.ts";
+import { sql } from "drizzle-orm";
 
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
-import { defineQuery, defineKeyedQuery } from "./_shared.ts";
+import { defineQuery, defineKeyedQuery, itemIDOfKey } from "./_shared.ts";
 import { libraryGroupID } from "./libraries.ts";
 
 const attachmentFindOptions = {
@@ -56,11 +57,13 @@ const attachmentByKeyQuery = defineQuery<{
 }>()((db, { placeholder }) =>
   db.query.itemAttachments.findMany({
     where: {
-      item_itemID: {
-        key: placeholder("key"),
-        libraryID: placeholder("libraryID"),
-        deletedItem: false,
-      },
+      RAW: (attachment) =>
+        itemIDOfKey(
+          attachment.itemID,
+          placeholder("libraryID"),
+          sql`= ${placeholder("key")}`,
+        ),
+      item_itemID: { deletedItem: false },
     },
     ...attachmentFindOptions,
   }),
@@ -70,14 +73,12 @@ const attachmentsByKeysQuery = defineKeyedQuery<
   string,
   { libraryID: number }
 >()(
-  (db, { placeholder, contains }) =>
+  (db, { placeholder, containsItemKey }) =>
     db.query.itemAttachments.findMany({
       where: {
-        item_itemID: {
-          RAW: (item) => contains(item.key),
-          libraryID: placeholder("libraryID"),
-          deletedItem: false,
-        },
+        RAW: (attachment) =>
+          containsItemKey(attachment.itemID, placeholder("libraryID")),
+        item_itemID: { deletedItem: false },
       },
       ...attachmentFindOptions,
     }),

@@ -78,14 +78,12 @@ const annotationsByKeysQuery = defineKeyedQuery<
   string,
   { libraryID: number }
 >()(
-  (db, { placeholder, contains }) =>
+  (db, { placeholder, containsItemKey }) =>
     db.query.itemAnnotations.findMany({
       where: {
-        item: {
-          RAW: (item) => contains(item.key),
-          libraryID: placeholder("libraryID"),
-          deletedItem: false,
-        },
+        RAW: (annotation) =>
+          containsItemKey(annotation.itemID, placeholder("libraryID")),
+        item: { deletedItem: false },
       },
       ...annotationFindOptions,
     }),
@@ -96,14 +94,12 @@ const legacyAnnotationsByKeysQuery = defineKeyedQuery<
   string,
   { libraryID: number }
 >()(
-  (db, { placeholder, contains }) =>
+  (db, { placeholder, containsItemKey }) =>
     db.query.itemAnnotations.findMany({
       where: {
-        item: {
-          RAW: (item) => contains(item.key),
-          libraryID: placeholder("libraryID"),
-          deletedItem: false,
-        },
+        RAW: (annotation) =>
+          containsItemKey(annotation.itemID, placeholder("libraryID")),
+        item: { deletedItem: false },
       },
       ...legacyAnnotationFindOptions,
     }),
@@ -116,14 +112,12 @@ const annotationParentsQuery = defineKeyedQuery<
   string,
   { libraryID: number }
 >()(
-  (db, { placeholder, contains }) =>
+  (db, { placeholder, containsItemKey }) =>
     db.query.itemAnnotations.findMany({
       where: {
-        item: {
-          RAW: (item) => contains(item.key),
-          libraryID: placeholder("libraryID"),
-          deletedItem: false,
-        },
+        RAW: (annotation) =>
+          containsItemKey(annotation.itemID, placeholder("libraryID")),
+        item: { deletedItem: false },
       },
       columns: {},
       with: {

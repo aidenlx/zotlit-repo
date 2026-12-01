@@ -44,6 +44,7 @@ export const REPLICA_INDEX_DDL: readonly string[] = [
   "create index if not exists itemTags_tagID on itemTags (tagID)",
   "create index if not exists collectionItems_itemID on collectionItems (itemID)",
   "create index if not exists replicaCollectionOrder on collectionItems (collectionID, orderIndex)",
+  "create index if not exists collections_parentCollectionID on collections (parentCollectionID)",
 ];
 
 export const REPLICA_CHARSETS: readonly (readonly [number, string])[] = [

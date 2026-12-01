@@ -1,7 +1,15 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { relations } from "#drizzle/relations.ts";
-import type { AnyColumn, DBQueryConfig, Placeholder, SQL } from "drizzle-orm";
+import type {
+  AnyColumn,
+  DBQueryConfig,
+  Placeholder,
+  SQL,
+  SQLWrapper,
+} from "drizzle-orm";
 import { inArray, sql } from "drizzle-orm";
+
+import { items } from "#drizzle/schema.ts";
 
 export { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
@@ -109,6 +117,15 @@ export function defineQuery<TParams = Record<string, unknown>>(): <
   };
 }
 
+export function itemIDOfKey(
+  itemID: AnyColumn,
+  libraryID: SQLWrapper,
+  keyMatch: SQL,
+): SQL {
+  return sql`${itemID} in (select i.itemID from ${items} as i
+    where i.libraryID = ${libraryID} and i.key ${keyMatch})`;
+}
+
 export type QueryRow<Q> =
   Q extends DefinedQuery<any, infer _B, infer R>
     ? Awaited<R> extends ArrayLike<infer E>
@@ -138,6 +155,7 @@ export function defineKeyedQuery<
       db: ZoteroDatabase,
       operators: {
         contains: (column: AnyColumn) => SQL;
+        containsItemKey: (itemID: AnyColumn, libraryID: SQLWrapper) => SQL;
         placeholder: ParamsPlaceholder<TParams>;
       },
       args: TBuildArgs,
@@ -154,20 +172,19 @@ export function defineKeyedQuery<
     keys: readonly K[],
     ...options: KeyedOptionsRest<TParams, TBuildArgs>
   ) => R[]) => {
-    const query = defineQuery()((db, { placeholder }, args: TBuildArgs) =>
-      build(
+    const query = defineQuery()((db, { placeholder }, args: TBuildArgs) => {
+      const keys = sql`(select value from json_each(${placeholder("__keys")}))`;
+      return build(
         db,
         {
-          contains: (column) =>
-            inArray(
-              column,
-              sql`(select value from json_each(${placeholder("__keys")}))`,
-            ),
+          contains: (column) => inArray(column, keys),
+          containsItemKey: (itemID, libraryID) =>
+            itemIDOfKey(itemID, libraryID, sql`in ${keys}`),
           placeholder: placeholder as ParamsPlaceholder<TParams>,
         },
         args,
-      ),
-    );
+      );
+    });
     return (db, keys, ...[options]) => {
       if (keys.length === 0) return [];
       const rows = query

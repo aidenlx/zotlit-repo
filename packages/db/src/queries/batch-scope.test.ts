@@ -79,6 +79,14 @@ describe("getIndexedItemIDsByCollection", () => {
     expect(byCollection("NOSUCH12")).toEqual([]);
   });
 
+  it("lists an item once when two collections of the subtree hold it", () => {
+    sqlite.exec(
+      "insert into collectionItems (collectionID, itemID) values (101, 1), (102, 1)",
+    );
+
+    expect(sorted(byCollection(ROOT))).toEqual([1, 2, 3]);
+  });
+
   it("scopes to the library of the requested collection", () => {
     expect(
       getIndexedItemIDsByCollection(db, { libraryID: 2, collectionKey: ROOT }),
@@ -97,6 +105,14 @@ describe("getNoteItemIDsByCollection", () => {
 
   it("excludes a trashed note", () => {
     expect(notesByCollection(ROOT)).not.toContain(9);
+  });
+
+  it("lists a note once when two collections of the subtree hold it or its parent", () => {
+    sqlite.exec(
+      "insert into collectionItems (collectionID, itemID) values (102, 6), (100, 2), (102, 2)",
+    );
+
+    expect(sorted(notesByCollection(ROOT))).toEqual([6, 7]);
   });
 
   it("excludes notes outside the subtree", () => {

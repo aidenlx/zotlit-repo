@@ -29,6 +29,7 @@ import {
   getAnnotationsByParent,
 } from "#queries/annotations.ts";
 import {
+  getAttachmentByKey,
   getAttachmentsByKey,
   getAttachmentsByParents,
 } from "#queries/attachments.ts";
@@ -52,7 +53,11 @@ import { getItemDisplayRefsByIDs } from "#queries/item-ref.ts";
 import { getRelatedKeysByItemID } from "#queries/item-relations.ts";
 import { getItemsByKey, getItemsByLibrary } from "#queries/items.ts";
 import { getLibraries } from "#queries/libraries.ts";
-import { getChildNotesByParentIDs, getNotesByKey } from "#queries/notes.ts";
+import {
+  getChildNotesByParentIDs,
+  getNoteByKey,
+  getNotesByKey,
+} from "#queries/notes.ts";
 import { getAllTagNames, getLibraryTagNames } from "#queries/tags.ts";
 
 interface Side {
@@ -514,6 +519,83 @@ describe.each(CLIENTS)(
           noteCount,
         );
       }
+    });
+
+    it("gives the same answer for each key and each collection, one at a time", () => {
+      const sameSize = (read: (side: Side) => unknown) => {
+        const expected = byKey(desktop, read(desktop));
+        expect(byKey(replica, read(replica))).toEqual(expected);
+        return Array.isArray(expected) ? expected.length : expected ? 1 : 0;
+      };
+      const answers: Record<string, number> = {};
+      for (const ref of LIBRARIES) {
+        const each = (
+          kind: string,
+          reads: Record<string, (side: Side, key: string) => unknown>,
+        ) => {
+          for (const [name, read] of Object.entries(reads)) {
+            answers[`${ref} ${name}`] = keysOf(desktop, ref, kind).reduce(
+              (total, key) => total + sameSize((side) => read(side, key)),
+              0,
+            );
+          }
+        };
+        each(ITEM_TYPE("annotation"), {
+          annotations: (side, key) =>
+            getAnnotationsByKey(side.db, [key], lib(side, ref)),
+          annotationParents: (side, key) =>
+            getAnnotationParentKeys(side.db, [key], lib(side, ref)),
+        });
+        each(ITEM_TYPE("attachment"), {
+          attachment: (side, key) =>
+            getAttachmentByKey(side.db, key, lib(side, ref)),
+          attachments: (side, key) =>
+            getAttachmentsByKey(side.db, lib(side, ref), [key]),
+        });
+        each(ITEM_TYPE("note"), {
+          note: (side, key) =>
+            getNoteByKey(side.db, key, { libraryID: lib(side, ref) }),
+          notes: (side, key) => getNotesByKey(side.db, lib(side, ref), [key]),
+        });
+        const collectionKeys = desktop.db
+          .all<{ key: string }>(
+            sql`select key from collections where libraryID = ${lib(desktop, ref)} order by key`,
+          )
+          .map((row) => row.key);
+        for (const [name, read] of [
+          ["collection items", getIndexedItemIDsByCollection],
+          ["collection notes", getNoteItemIDsByCollection],
+        ] as const)
+          answers[`${ref} ${name}`] = collectionKeys.reduce(
+            (total, collectionKey) =>
+              total +
+              sameSize((side) =>
+                read(side.db, {
+                  libraryID: lib(side, ref),
+                  collectionKey,
+                }).map((id) => side.items.get(id)),
+              ),
+            0,
+          );
+      }
+      expect(answers).toEqual({
+        "user annotations": 14,
+        "user annotationParents": 14,
+        "user attachment": 8,
+        "user attachments": 8,
+        "user note": 1,
+        "user notes": 1,
+        "user collection items": 7,
+        "user collection notes": 3,
+        "group:4815 annotations": 1,
+        "group:4815 annotationParents": 1,
+        "group:4815 attachment": 1,
+        "group:4815 attachments": 1,
+        "group:4815 note": 1,
+        "group:4815 notes": 1,
+        "group:4815 collection items": 1,
+        "group:4815 collection notes": 0,
+      });
     });
 
     it("gives the same tags", () => {

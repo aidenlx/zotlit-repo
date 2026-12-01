@@ -8,7 +8,11 @@ import {
   createFixtureSchema,
 } from "@zotlit/db-testing";
 
-import { getAnnotationsByKey, getAnnotationsByParent } from "./annotations.ts";
+import {
+  getAnnotationParentKeys,
+  getAnnotationsByKey,
+  getAnnotationsByParent,
+} from "./annotations.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
@@ -168,6 +172,43 @@ describe("getAnnotationsByKey", () => {
     ).toEqual(["XMPLANNC", "XMPLANN9", "XMPLANNC"]);
   });
 
+  it("answers only from the asked library when two libraries share a key", () => {
+    sharedKeyInGroup(sqlite);
+
+    expect(
+      getAnnotationsByKey(db, ["XMPLANN9"], USER_LIBRARY_ID).map(
+        ({ itemID, libraryID }) => [itemID, libraryID],
+      ),
+    ).toEqual([[20, USER_LIBRARY_ID]]);
+    expect(
+      getAnnotationsByKey(db, ["XMPLANN9"], 2).map(({ itemID, libraryID }) => [
+        itemID,
+        libraryID,
+      ]),
+    ).toEqual([[40, 2]]);
+  });
+
+  it("reads userdata 125 in request order, leaving out trashed and other-library keys", () => {
+    sharedKeyInGroup(sqlite);
+    sqlite.exec(`
+      update version set version = 125 where schema = 'userdata';
+      alter table items drop column clientVersion;
+    `);
+    const legacy = connectClient(sqlite);
+
+    expect(
+      getAnnotationsByKey(
+        legacy,
+        ["XMPLANNC", "TRASHED1", "MISSING", "XMPLANN9", "XMPLANNC"],
+        USER_LIBRARY_ID,
+      ).map(({ itemID, key, version }) => [itemID, key, version]),
+    ).toEqual([
+      [21, "XMPLANNC", 0],
+      [20, "XMPLANN9", 0],
+      [21, "XMPLANNC", 0],
+    ]);
+  });
+
   it("runs the same cached statements for one key as for many", () => {
     const statements = countStatements(sqlite);
     const compiles = countCompiles(sqlite);
@@ -185,6 +226,47 @@ describe("getAnnotationsByKey", () => {
     expect(compiles()).toBe(compiled);
   });
 });
+
+describe("getAnnotationParentKeys", () => {
+  it("names the parent of each live annotation in request order, from the asked library only", () => {
+    sharedKeyInGroup(sqlite);
+    sqlite.exec(`
+      insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+        values (5, 1, '2024-01-01 09:00:00', '2024-01-01 09:00:00', 1, 'XMPLPRNT');
+      update itemAttachments set parentItemID = 5 where itemID = 10;
+    `);
+
+    expect(
+      getAnnotationParentKeys(
+        db,
+        ["XMPLANNC", "TRASHED1", "MISSING", "XMPLANN9", "XMPLANNC"],
+        USER_LIBRARY_ID,
+      ),
+    ).toEqual([
+      { key: "XMPLANNC", parentKey: "XMPLPRNT" },
+      { key: "XMPLANN9", parentKey: "XMPLPRNT" },
+      { key: "XMPLANNC", parentKey: "XMPLPRNT" },
+    ]);
+    expect(getAnnotationParentKeys(db, ["XMPLANN9"], 2)).toEqual([
+      { key: "XMPLANN9", parentKey: "XMPLATG2" },
+    ]);
+  });
+});
+
+function sharedKeyInGroup(sqlite: DatabaseSync): void {
+  sqlite.exec(`
+    insert into libraries (libraryID, type) values (2, 'group');
+    insert into groups (groupID, libraryID) values (4711, 2);
+    insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+      values
+        (30, 3, '2024-01-03 10:00:00', '2024-01-03 10:00:00', 2, 'XMPLATG2'),
+        (40, 4, '2024-01-03 10:01:00', '2024-01-03 10:01:00', 2, 'XMPLANN9');
+    insert into itemAttachments (itemID, contentType)
+      values (30, 'application/pdf');
+    insert into itemAnnotations (itemID, parentItemID, type, sortIndex, position, isExternal)
+      values (40, 30, 1, '00000|000001|00001', '{"pageIndex":0,"rects":[[1,2,3,4]]}', 0);
+  `);
+}
 
 function seed(sqlite: DatabaseSync): void {
   createFixtureSchema(sqlite);

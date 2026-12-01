@@ -4,11 +4,22 @@ import { Context, Effect, Layer } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { StatementSync } from "node:sqlite";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import { afterAll, describe, expect, vi } from "vitest";
 
-import { fetchNoteSource, getItemsByKey } from "@zotlit/db";
+import type { ZoteroDatabase } from "@zotlit/db";
+import {
+  fetchNoteSource,
+  getAnnotationParentKeys,
+  getAnnotationsByKey,
+  getAttachmentByKey,
+  getAttachmentsByKey,
+  getIndexedItemIDsByCollection,
+  getItemsByKey,
+  getNoteByKey,
+  getNoteItemIDsByCollection,
+  getNotesByKey,
+} from "@zotlit/db";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { openParityPair, PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import {
@@ -23,6 +34,7 @@ import {
   newApiKey,
   READ_ALL_ACCESS,
 } from "@zotlit/web-library/fake-zotero-api/scenario";
+import type { WebApiItem } from "@zotlit/zotero-types/web-api";
 
 import {
   FAKE_API_URL,
@@ -97,6 +109,61 @@ function recordStatements() {
     connection: () => connection!,
     [Symbol.dispose]: () => hook.mockRestore(),
   };
+}
+
+const CHILD_TABLES = new Set([
+  "itemAnnotations",
+  "itemAttachments",
+  "itemNotes",
+  "collectionItems",
+]);
+const SCANNED = regex("^SCAN (?<name>\\w+)", "u");
+const ALIAS = regex('"(?<table>\\w+)" as "(?<alias>\\w+)"', "gu");
+
+function scansChildTable(detail: string, source: string): boolean {
+  const name = SCANNED.exec(detail)?.groups.name;
+  if (name === undefined) return false;
+  const aliases = new Map(
+    [...source.matchAll(ALIAS)].flatMap(({ groups }) =>
+      groups ? [[groups.alias, groups.table] as const] : [],
+    ),
+  );
+  return CHILD_TABLES.has(aliases.get(name) ?? name);
+}
+
+function callKeyedReaders(
+  db: ZoteroDatabase,
+  user: {
+    items: readonly WebApiItem[];
+    collections: readonly { key: string }[];
+  },
+  reading: (reader: string) => void = () => {},
+) {
+  const keysOf = (itemType: string) =>
+    user.items
+      .filter((item) => item.data.itemType === itemType)
+      .map((item) => item.key);
+  const annotations = keysOf("annotation");
+  const attachments = keysOf("attachment");
+  const notes = keysOf("note");
+  reading("getAnnotationsByKey");
+  getAnnotationsByKey(db, annotations, 1);
+  reading("getAnnotationParentKeys");
+  getAnnotationParentKeys(db, annotations, 1);
+  reading("getAttachmentsByKey");
+  getAttachmentsByKey(db, 1, attachments);
+  reading("getAttachmentByKey");
+  getAttachmentByKey(db, attachments[0]!, 1);
+  reading("getNotesByKey");
+  getNotesByKey(db, 1, notes);
+  reading("getNoteByKey");
+  getNoteByKey(db, notes[0]!, { libraryID: 1 });
+  for (const { key } of user.collections) {
+    reading("getIndexedItemIDsByCollection");
+    getIndexedItemIDsByCollection(db, { libraryID: 1, collectionKey: key });
+    reading("getNoteItemIDsByCollection");
+    getNoteItemIDsByCollection(db, { libraryID: 1, collectionKey: key });
+  }
 }
 
 const INDEX_USE = regex("USING (?:COVERING )?INDEX (?<index>\\w+)", "u");
@@ -186,6 +253,7 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
           libraryID: 1,
         }))
           fetchNoteSource(db, item, { username: null });
+        callKeyedReaders(db, user);
 
         const plans = recorder.ran().map((statement) => ({
           statement,
@@ -262,6 +330,66 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             ),
             statement.source,
           ).toEqual([]);
+        const keyed = plans.filter(
+          ({ statement }) => statement.phase === "readers",
+        );
+        expect(keyed.length).toBeGreaterThanOrEqual(9);
+        expect(
+          keyed.flatMap(({ statement, plan }) =>
+            plan
+              .filter(
+                (row) =>
+                  scansChildTable(row.detail, statement.source) ||
+                  row.detail.includes("AUTOMATIC"),
+              )
+              .map((row) => `${row.detail} in ${statement.source}`),
+          ),
+        ).toEqual([]);
+        const local: { reader: string; sql: string; args: unknown[] }[] = [];
+        let reader = "";
+        const all = Object.getOwnPropertyDescriptor(
+          StatementSync.prototype,
+          "all",
+        )!.value as StatementSync["all"];
+        const spy = vi
+          .spyOn(StatementSync.prototype, "all")
+          .mockImplementation(function (
+            this: StatementSync,
+            ...args: Parameters<StatementSync["all"]>
+          ) {
+            local.push({ reader, sql: this.sourceSQL, args });
+            return all.apply(this, args);
+          });
+        try {
+          callKeyedReaders(pair.desktop.db, user, (next) => {
+            reader = next;
+          });
+        } finally {
+          spy.mockRestore();
+        }
+        expect(new Set(local.map((statement) => statement.reader))).toEqual(
+          new Set([
+            "getAnnotationsByKey",
+            "getAnnotationParentKeys",
+            "getAttachmentsByKey",
+            "getAttachmentByKey",
+            "getNotesByKey",
+            "getNoteByKey",
+            "getIndexedItemIDsByCollection",
+            "getNoteItemIDsByCollection",
+          ]),
+        );
+        expect(
+          local.flatMap(({ sql, args }) =>
+            (
+              pair.desktop.sqlite
+                .prepare(`explain query plan ${sql}`)
+                .all(...(args as never[])) as unknown as PlanRow[]
+            )
+              .filter((row) => scansChildTable(row.detail, sql))
+              .map((row) => `${row.detail} in ${sql}`),
+          ),
+        ).toEqual([]);
       }).pipe(Effect.scoped),
     60_000,
   );

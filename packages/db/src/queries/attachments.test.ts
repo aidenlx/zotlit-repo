@@ -146,6 +146,24 @@ describe("getAttachmentsByKey", () => {
     expect(getAttachmentsByKey(db, USER_LIBRARY_ID, [])).toEqual([]);
   });
 
+  it("answers only from the asked library when two libraries share a key", () => {
+    sqlite.exec(`
+      update items set key = 'ATTA1' where itemID = 301;
+    `);
+
+    expect(
+      getAttachmentsByKey(db, USER_LIBRARY_ID, ["ATTA1"]).map((a) => [
+        a.itemID,
+        a.libraryID,
+      ]),
+    ).toEqual([[101, USER_LIBRARY_ID]]);
+    expect(
+      getAttachmentsByKey(db, 2, ["ATTA1"]).map((a) => [a.itemID, a.libraryID]),
+    ).toEqual([[301, 2]]);
+    expect(getAttachmentByKey(db, "ATTA1", 2)?.itemID).toBe(301);
+    expect(getAttachmentByKey(db, "ATTA1", USER_LIBRARY_ID)?.itemID).toBe(101);
+  });
+
   it("runs the same cached statements for one key as for many", () => {
     const statements = countStatements(sqlite);
     const compiles = countCompiles(sqlite);

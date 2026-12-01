@@ -1,9 +1,10 @@
 import type { ZoteroDatabase } from "#client/database.ts";
+import { sql } from "drizzle-orm";
 
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
-import { defineQuery, defineKeyedQuery } from "./_shared.ts";
+import { defineQuery, defineKeyedQuery, itemIDOfKey } from "./_shared.ts";
 import { libraryGroupID } from "./libraries.ts";
 
 export interface ChildNote {
@@ -59,11 +60,13 @@ const noteByKeyQuery = defineQuery<{ libraryID: number; key: string }>()(
   (db, { placeholder }) =>
     db.query.itemNotes.findMany({
       where: {
-        item: {
-          key: placeholder("key"),
-          libraryID: placeholder("libraryID"),
-          deletedItem: false,
-        },
+        RAW: (note) =>
+          itemIDOfKey(
+            note.itemID,
+            placeholder("libraryID"),
+            sql`= ${placeholder("key")}`,
+          ),
+        item: { deletedItem: false },
       },
       ...noteOptions,
     }),
@@ -124,14 +127,11 @@ export function getNoteByKey(
 }
 
 const notesByKeysQuery = defineKeyedQuery<string, { libraryID: number }>()(
-  (db, { placeholder, contains }) =>
+  (db, { placeholder, containsItemKey }) =>
     db.query.itemNotes.findMany({
       where: {
-        item: {
-          RAW: (item) => contains(item.key),
-          libraryID: placeholder("libraryID"),
-          deletedItem: false,
-        },
+        RAW: (note) => containsItemKey(note.itemID, placeholder("libraryID")),
+        item: { deletedItem: false },
       },
       ...noteOptions,
     }),

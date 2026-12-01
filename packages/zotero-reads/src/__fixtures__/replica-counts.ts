@@ -10,7 +10,18 @@ import { createHook } from "node:async_hooks";
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect } from "vitest";
 
-import { fetchNoteSource, getItemsByKey, getLibraries } from "@zotlit/db";
+import {
+  fetchAnnotationSources,
+  fetchNoteSource,
+  getAnnotationParentKeys,
+  getAnnotationsByKey,
+  getAttachmentsByKey,
+  getIndexedItemIDsByCollection,
+  getItemsByKey,
+  getLibraries,
+  getNoteItemIDsByCollection,
+  getNotesByKey,
+} from "@zotlit/db";
 import publicGroup from "@zotlit/db/replica/web-api-public-group.json" with { type: "json" };
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { collectQuery, consumeQuery, ITEMS } from "@zotlit/item-query";
@@ -46,6 +57,16 @@ type Counts = OperationCounts & { deferred?: number };
 type Metric = keyof Counts;
 type Baseline = Record<string, Counts>;
 type Setup = CountProbe & { driver: ReplicaDriver; close(): void };
+const SCOPE_COLLECTION = "CSCPE222";
+const SCOPE_SUBCOLLECTION = "CSCPE333";
+const KEYED_READS = [
+  "annotation sources",
+  "annotation parents",
+  "attachment by key",
+  "note by key",
+  "collection items",
+  "collection notes",
+] as const;
 
 export function countOutside(field: Metric, actual: number, baseline: number) {
   const margin = [
@@ -61,6 +82,15 @@ export function countOutside(field: Metric, actual: number, baseline: number) {
   return actual > baseline * (1 + margin);
 }
 
+function childKeys(index: number) {
+  const suffix = seedItemKey(index).slice(1);
+  return {
+    attachment: `F${suffix}`,
+    annotation: `H${suffix}`,
+    note: `N${suffix}`,
+  };
+}
+
 function library(items: number, rich: boolean) {
   const api = new FakeZoteroApi({
     userID: 42,
@@ -68,6 +98,58 @@ function library(items: number, rich: boolean) {
     baseUrl: FAKE_API_URL,
   });
   seedLibrary(api.user, { items });
+  if (!rich) {
+    api.user.putCollection({
+      key: SCOPE_COLLECTION,
+      name: "Scope collection",
+      parentCollection: false,
+      relations: {},
+    });
+    api.user.putCollection({
+      key: SCOPE_SUBCOLLECTION,
+      name: "Scope subcollection",
+      parentCollection: SCOPE_COLLECTION,
+      relations: {},
+    });
+    for (let i = 0; i < 20; i++)
+      api.user.updateItem(seedItemKey(i), {
+        collections: [i < 10 ? SCOPE_COLLECTION : SCOPE_SUBCOLLECTION],
+      });
+    for (let i = 0; i < items; i += 10) {
+      const parentItem = seedItemKey(i);
+      const { attachment, annotation, note } = childKeys(i);
+      api.user.putItem({
+        key: attachment,
+        itemType: "attachment",
+        parentItem,
+        linkMode: "imported_file",
+        contentType: "application/pdf",
+        filename: `study-${i}.pdf`,
+        tags: [],
+        relations: {},
+      });
+      api.user.putItem({
+        key: annotation,
+        itemType: "annotation",
+        parentItem: attachment,
+        annotationType: "highlight",
+        annotationText: `Highlight of study ${i}`,
+        annotationColor: "#ffd400",
+        annotationSortIndex: "00000|000000|00000",
+        annotationPosition: '{"pageIndex":0,"rects":[[0,0,1,1]]}',
+        tags: [],
+        relations: {},
+      });
+      api.user.putItem({
+        key: note,
+        itemType: "note",
+        parentItem,
+        note: `<p>Note of study ${i}</p>`,
+        tags: [],
+        relations: {},
+      });
+    }
+  }
   if (rich) {
     for (let i = 0; i < items; i++) {
       const parentItem = seedItemKey(i);
@@ -252,11 +334,49 @@ function measureLibrary(
           expect(rows).toBe(items);
         }
         const [noted] = getItemsByKey(client, [seedItemKey(0)], { libraryID: 1 });
+        client.run("pragma shrink_memory");
         const source = yield* record(
           "note source",
           Effect.sync(() => fetchNoteSource(client, noted!, { username: null })),
         );
         expect(source.collectionsByItemID.get(noted!.itemID)).toHaveLength(1);
+        if (!rich) {
+          const { attachment, annotation, note } = childKeys(0);
+          const scope = { libraryID: 1, collectionKey: SCOPE_COLLECTION };
+          const reads = {
+            "annotation sources": () =>
+              fetchAnnotationSources(
+                client,
+                getAnnotationsByKey(client, [annotation], 1),
+                { username: null },
+              ).annotations,
+            "annotation parents": () =>
+              getAnnotationParentKeys(client, [annotation], 1),
+            "attachment by key": () =>
+              getAttachmentsByKey(client, 1, [attachment]),
+            "note by key": () => getNotesByKey(client, 1, [note]),
+            "collection items": () =>
+              getIndexedItemIDsByCollection(client, scope),
+            "collection notes": () => getNoteItemIDsByCollection(client, scope),
+          } satisfies Record<
+            (typeof KEYED_READS)[number],
+            () => readonly unknown[]
+          >;
+          const answers: Record<string, number> = {};
+          for (const op of KEYED_READS) {
+            client.run("pragma shrink_memory");
+            const read: () => readonly unknown[] = reads[op];
+            answers[op] = (yield* record(op, Effect.sync(read))).length;
+          }
+          expect(answers).toEqual({
+            "annotation sources": 1,
+            "annotation parents": 1,
+            "attachment by key": 1,
+            "note by key": 1,
+            "collection items": 20,
+            "collection notes": 2,
+          });
+        }
       }),
     );
     if (items === 1000)
@@ -351,8 +471,20 @@ export function describeReplicaCounts(
                 constant:
                   k === "compiled" ||
                   k === "longestRun" ||
-                  ((read || op.startsWith("open")) && k === "statements"),
+                  ((read || op.startsWith("open")) && k === "statements") ||
+                  (read && k === "misses"),
               });
+          }
+          for (const op of KEYED_READS) {
+            const a = measured[`seed 1000 / ${op}`]!,
+              b = measured[`seed 2000 / ${op}`]!;
+            for (const k of [
+              "statements",
+              "compiled",
+              "longestRun",
+              "misses",
+            ] as const)
+              scale(`${op} ${k}`, [a[k], b[k]], { constant: true });
           }
           for (const [op, row] of Object.entries(measured))
             if ((row.filesOpenAtOnce ?? 0) > REPLICA_POOL_CAPACITY)
