@@ -25,7 +25,7 @@ import {
   createTargetItem,
   defaultProfileTargetItem,
   e2eVaultPath,
-  runVaultScript,
+  ownVaultScript,
   targetItem,
   workspaceRoot,
 } from "./e2e-run-fixture.ts";
@@ -59,6 +59,8 @@ import {
   e2eVaultDir,
   installWithoutEnabling,
 } from "./vault-script.ts";
+
+const firstNoteVaultScript = ownVaultScript("first-note");
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -145,12 +147,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it("customizes a first note in a fresh vault, then explicitly updates that note", async () => {
     const annotatedItem = ITEMS.find((item) => item.itemID === 46)!;
     const freshPath = e2eVaultDir(workspaceRoot, "first-note-vault");
-    await clearVault(runVaultScript, freshPath);
+    await clearVault(firstNoteVaultScript, freshPath);
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
-      await runVaultScript(["remove", freshPath, "--purge"]);
+      await firstNoteVaultScript(["remove", freshPath, "--purge"]);
     });
-    const created = await runVaultScript([
+    const created = await firstNoteVaultScript([
       "open",
       freshPath,
       "--vault-case",

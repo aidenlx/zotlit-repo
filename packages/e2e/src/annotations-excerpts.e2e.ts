@@ -14,7 +14,7 @@ import {
   copiedAnnotation,
   e2eFixture,
   e2eVaultPath,
-  runVaultScript,
+  ownVaultScript,
   workspaceRoot,
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
@@ -37,6 +37,8 @@ import {
   e2eVaultDir,
   installWithoutEnabling,
 } from "./vault-script.ts";
+
+const excerptVaultScript = ownVaultScript("excerpt-note");
 
 async function detachedEngine(vaultId: string): Promise<string | null> {
   return await obRun(
@@ -548,17 +550,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     it("creates durable image and ink excerpts with PDF readers closed", async () => {
       const path = e2eVaultDir(workspaceRoot, "excerpt-note-vault");
-      await clearVault(runVaultScript, path);
+      await clearVault(excerptVaultScript, path);
       await using cleanup = new AsyncDisposableStack();
       cleanup.defer(async () => {
-        await runVaultScript(["remove", path, "--purge"]);
+        await excerptVaultScript(["remove", path, "--purge"]);
       });
       const pack = await installWithoutEnabling(
         workspaceRoot,
         path,
         RESOURCE_PACK_ID,
       );
-      const opened = await runVaultScript([
+      const opened = await excerptVaultScript([
         "open",
         path,
         "--vault-case",

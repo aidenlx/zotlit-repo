@@ -151,6 +151,23 @@ jobs:
           binary=$(packages/e2e/native/install-obsidian.sh "$RUNNER_TEMP/obsidian")
           echo "ZOTLIT_E2E_NATIVE_OBSIDIAN=$binary" >> "$GITHUB_ENV"
 
+      - name: Set the display to 1920 x 1080
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: packages/e2e/native/set-display.ps1 -Width 1920 -Height 1080
+
+      - name: Set the display to 1920 x 1080 and hide the Dock
+        if: runner.os == 'macOS'
+        run: |
+          brew install displayplacer
+          id=$(displayplacer list | awk '/Persistent screen id:/ { print $4; exit }')
+          displayplacer "id:$id res:1920x1080"
+          defaults write com.apple.dock autohide -bool true
+          killall Dock
+          bounds=$(osascript -e 'tell application "Finder" to get bounds of window of desktop')
+          echo "Desktop bounds: $bounds"
+          test "$bounds" = "0, 0, 1920, 1080"
+
       - name: Run the desktop journeys
         id: e2e
         timeout-minutes: 100

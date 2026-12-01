@@ -5408,11 +5408,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
     const press = async (
       key: "ArrowDown" | "ArrowUp" | "Delete" | "Escape" | "a" | "c",
-      modifier: "" | "Shift" | "Ctrl" = "",
+      modifier: "" | "Shift" | "Mod" = "",
     ) =>
       (await obRun(
         run.vaultId,
-        async ({ app }, { entryKey, modifier }) => {
+        async ({ app }, { entryKey, modifier: pressed }) => {
+          const modifier =
+            pressed === "Mod"
+              ? process.platform === "darwin"
+                ? "Meta"
+                : "Ctrl"
+              : pressed;
           const view = app.workspace.getMostRecentLeaf()!.view;
           const el = (view as import("obsidian").ItemView).contentEl;
           const active = el.ownerDocument.activeElement;
@@ -5424,6 +5430,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             key: entryKey,
             code: entryKey,
             ctrlKey: modifier === "Ctrl",
+            metaKey: modifier === "Meta",
             shiftKey: modifier === "Shift",
             bubbles: true,
             cancelable: true,
@@ -5462,7 +5469,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       (shown) => shown.headings.length > 2 && shown.cards.length > 3,
     );
     await clickAt(colours.cards[0]!.place);
-    expect(await press("a", "Ctrl")).toBe(true);
+    expect(await press("a", "Mod")).toBe(true);
     expect((await selection()).selected).toEqual([
       ...new Set(colours.cards.map((card) => card.key)),
     ]);
@@ -5604,7 +5611,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { keys: range },
     );
     expect(copyExpected).not.toBe("");
-    expect(await press("c", "Ctrl")).toBe(true);
+    expect(await press("c", "Mod")).toBe(true);
     await obRunUntil(
       run.vaultId,
       () =>

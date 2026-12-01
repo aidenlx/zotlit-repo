@@ -1284,11 +1284,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           layout: JSON.stringify(app.workspace.getLayout()),
           size: (
             require("@electron/remote") as {
-              getCurrentWindow(): { getSize(): [number, number] };
+              getCurrentWindow(): { getContentSize(): [number, number] };
             }
           )
             .getCurrentWindow()
-            .getSize(),
+            .getContentSize(),
           settings: {
             "library.document": (settings["library.document"] ??
               null) as StoredLibraryViewDocument | null,
@@ -1309,11 +1309,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await bridge.runPromise(settings.flush);
           (
             require("@electron/remote") as {
-              getCurrentWindow(): { setSize(w: number, h: number): void };
+              getCurrentWindow(): {
+                setContentSize(w: number, h: number): void;
+              };
             }
           )
             .getCurrentWindow()
-            .setSize(saved.size[0], saved.size[1]);
+            .setContentSize(saved.size[0], saved.size[1]);
           await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot },
@@ -1324,11 +1326,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ zotlit }) => {
         (
           require("@electron/remote") as {
-            getCurrentWindow(): { setSize(w: number, h: number): void };
+            getCurrentWindow(): { setContentSize(w: number, h: number): void };
           }
         )
           .getCurrentWindow()
-          .setSize(1440, 860);
+          .setContentSize(1440, 860);
         const { settings, bridge } = zotlit.services;
         bridge.runSync(
           settings.update({

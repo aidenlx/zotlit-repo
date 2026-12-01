@@ -3553,7 +3553,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         undefined,
       ),
     );
-    await suite.wideWindow(cleanup);
+    await suite.wideWindow(cleanup, 640);
     const scrolled = async (share: number | null) => {
       await obRun(
         run.vaultId,
