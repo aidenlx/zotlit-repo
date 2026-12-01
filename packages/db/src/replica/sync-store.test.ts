@@ -1100,7 +1100,7 @@ describe("the compare mark and the counters of a later sync", () => {
     expect(writer.pending).toBe(0);
   });
 
-  it("keeps the collection memberships of an item whose new version a language rebuild refuses", () => {
+  it("leaves an item whose present version the writer refuses out of a language rebuild, with its collection memberships, as a first sync of the same account does", () => {
     using recorded = recordedReplica();
     const { db } = recorded;
     createComplete(db);
@@ -1131,16 +1131,18 @@ describe("the compare mark and the counters of a later sync", () => {
         }),
       ),
     );
-    const members = () =>
-      db.all(
+    const members = (from: typeof db) =>
+      from.all(
         sql`select c.key as collection, i.key as item from collectionItems join collections as c using (collectionID)
           join items as i using (itemID)`,
       );
-    expect(members()).toEqual([{ collection: "COLL0001", item: "PAPER001" }]);
-    db.transaction(() =>
+    expect(members(db)).toEqual([{ collection: "COLL0001", item: "PAPER001" }]);
+    using rebuilt = recordedReplica();
+    createComplete(rebuilt.db);
+    rebuilt.db.transaction(() =>
       drain(
         stepsOf(
-          db,
+          rebuilt.db,
           {
             removed: [],
             libraries: [
@@ -1155,10 +1157,13 @@ describe("the compare mark and the counters of a later sync", () => {
               },
             ],
           },
-          { locale: "de-DE", replacesLocale: true },
+          { locale: "de-DE" },
         ),
       ),
     );
-    expect(members()).toEqual([{ collection: "COLL0001", item: "PAPER001" }]);
+    expect(members(rebuilt.db)).toEqual([]);
+    expect(
+      rebuilt.db.get(sql`select 1 from items where key = 'PAPER001'`),
+    ).toBeUndefined();
   });
 });

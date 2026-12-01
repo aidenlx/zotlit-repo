@@ -361,6 +361,17 @@ describe("removing a file", () => {
     expect(sqlite.remove(nextFile())).toBe(false);
   });
 
+  it("tells whether a file exists, with no open", () => {
+    const file = nextFile();
+    expect(sqlite.has(file)).toBe(false);
+    const database = sqlite.open({ file });
+    database.exec("create table kept (x)");
+    database.close();
+    expect(sqlite.has(file)).toBe(true);
+    sqlite.remove(file);
+    expect(sqlite.has(file)).toBe(false);
+  });
+
   it("refuses to remove an open file and keeps its content", () => {
     using database = openNotes(["kept"]);
     const error = thrown(() => sqlite.remove(database.file));

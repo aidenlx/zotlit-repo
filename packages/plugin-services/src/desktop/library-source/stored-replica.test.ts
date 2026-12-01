@@ -21,19 +21,14 @@ import {
   removeGoneVaultReplica,
   removeVaultReplica,
   replicaFolder,
-  replicaPath,
 } from "./stored-replica.ts";
+
+const replicaFile = (folder: string) => join(folder, "zotero-replica.sqlite");
 
 describe("the replica folder of a vault on desktop", () => {
   it("is zotlit/<vault id> under the user-data folder", () => {
     expect(replicaFolder("/home/reader/.config/obsidian", "a1b2c3")).toBe(
       join("/home/reader/.config/obsidian", "zotlit", "a1b2c3"),
-    );
-  });
-
-  it("keeps the replica file zotero-replica.sqlite in that folder", () => {
-    expect(replicaPath(join("/data", "zotlit", "a1b2c3"))).toBe(
-      join("/data", "zotlit", "a1b2c3", "zotero-replica.sqlite"),
     );
   });
 });
@@ -94,7 +89,7 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
   });
 
   it.effect(
-    "lists only the folders of a vault ID that obsidian.json does not hold and that keep a replica, with the size of their files and the newest change",
+    "lists only the folders of a vault ID that obsidian.json does not hold and that keep a replica under either of its two names, with the size of their files and the newest change",
     () =>
       onDisk(
         Effect.gen(function* () {
@@ -108,6 +103,9 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
             "zotero-replica.sqlite-wal": ["12345", at("2026-09-03T10:30:00Z")],
           });
           folder(EMPTIED_VAULT, { notes: ["not a replica", 1] });
+          folder(LINKED_MARKER, {
+            "zotero-replica-b.sqlite": ["123", at("2026-09-02T09:00:00Z")],
+          });
           folder("backups", replica("a backup that someone keeps here"));
           writeFileSync(join(root, "zotlit", "5e6f7a8091a2b3c4"), "a file");
 
@@ -117,6 +115,12 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
               holds: "library",
               bytes: 15,
               changed: DateTime.makeUnsafe("2026-09-03T10:30:00Z"),
+            },
+            {
+              id: LINKED_MARKER,
+              holds: "library",
+              bytes: 3,
+              changed: DateTime.makeUnsafe("2026-09-02T09:00:00Z"),
             },
           ]);
         }),
@@ -274,7 +278,7 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
           const marked = folder(LINKED_MARKER, {
             "notes.txt": ["kept", at("2026-09-01T08:00:00Z")],
           });
-          symlinkSync(join(outside, "large.bin"), replicaPath(marked));
+          symlinkSync(join(outside, "large.bin"), replicaFile(marked));
           const gone = folder(REMOVED_VAULT, {
             "zotero-replica.sqlite": ["1234567890", at("2026-09-03T10:30:00Z")],
           });
@@ -293,7 +297,7 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
             expect(yield* Effect.flip(remove(id))).toMatchObject({
               _tag: "OtherDataRefused",
             });
-          expect(existsSync(replicaPath(live))).toBe(true);
+          expect(existsSync(replicaFile(live))).toBe(true);
           expect(existsSync(join(marked, "notes.txt"))).toBe(true);
           expect(existsSync(join(outside, "large.bin"))).toBe(true);
         }),
@@ -309,14 +313,14 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
           const otherProfile = join(root, "other-profile");
           const other = join(otherProfile, "zotlit", REMOVED_VAULT);
           mkdirSync(other, { recursive: true });
-          writeFileSync(replicaPath(other), "a replica of another profile");
+          writeFileSync(replicaFile(other), "a replica of another profile");
           symlinkSync(join(otherProfile, "zotlit"), join(root, "zotlit"));
 
           expect(yield* list()).toEqual([]);
           expect(yield* Effect.flip(remove(REMOVED_VAULT))).toMatchObject({
             _tag: "OtherDataRefused",
           });
-          expect(existsSync(replicaPath(other))).toBe(true);
+          expect(existsSync(replicaFile(other))).toBe(true);
         }),
       ),
   );
@@ -349,7 +353,7 @@ describe("the removal of this vault's replica folder", () => {
           const other = stored(OPEN_ELSEWHERE);
           yield* remove(THIS_VAULT);
           expect(existsSync(mine)).toBe(false);
-          expect(existsSync(replicaPath(other))).toBe(true);
+          expect(existsSync(replicaFile(other))).toBe(true);
         }),
       ),
   );
@@ -402,7 +406,7 @@ describe("the removal of this vault's replica folder", () => {
               _tag: "ReplicaFolderRefused",
               message: m.settings_online_data_this_remove_refused({ id }),
             });
-          expect(existsSync(replicaPath(other))).toBe(true);
+          expect(existsSync(replicaFile(other))).toBe(true);
           expect(existsSync(join(root, "zotlit"))).toBe(true);
         }),
       ),
@@ -418,13 +422,13 @@ describe("the removal of this vault's replica folder", () => {
           const theirs = stored(THIS_VAULT, otherProfile);
           symlinkSync(join(otherProfile, "zotlit"), join(root, "zotlit"));
           const linkedStore = yield* Effect.flip(remove(THIS_VAULT));
-          expect(existsSync(replicaPath(theirs))).toBe(true);
+          expect(existsSync(replicaFile(theirs))).toBe(true);
 
           rmSync(join(root, "zotlit"));
           mkdirSync(join(root, "zotlit"));
           symlinkSync(theirs, replicaFolder(root, THIS_VAULT));
           const linkedFolder = yield* Effect.flip(remove(THIS_VAULT));
-          expect(existsSync(replicaPath(theirs))).toBe(true);
+          expect(existsSync(replicaFile(theirs))).toBe(true);
 
           const refused = expect.objectContaining({
             _tag: "ReplicaFolderRefused",

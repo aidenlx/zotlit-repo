@@ -17,7 +17,7 @@ const INTERNED: Readonly<Record<string, string>> = {
     "select predicateID as id, predicate as name from relationPredicates",
 };
 
-export function ranked(lines: readonly string[]): string[] {
+function ranked(lines: readonly string[]): string[] {
   const rows = lines.map(
     (line) =>
       JSON.parse(line) as {

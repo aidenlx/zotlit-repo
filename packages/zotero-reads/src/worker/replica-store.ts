@@ -22,7 +22,9 @@ import type { ZoteroDatabase } from "@zotlit/db";
 import {
   createReplica,
   readReplicaCommit,
+  replicaLocale,
   replicaStamp,
+  storedAccountUserID,
 } from "@zotlit/db/replica";
 import { createReplicaSearchTables } from "@zotlit/db/search";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -47,6 +49,7 @@ import { REPLICA_PAGE_SIZE } from "./replica-driver.ts";
 
 import { DbUnavailable, READY, sameSearchIndexState } from "#contract/rpc.ts";
 import { webApiSourceId } from "#contract/source-identity.ts";
+import { REPLICA_FILES } from "#contract/web-worker.ts";
 
 export const APPLY_SLICE_MILLIS = 8;
 
@@ -59,11 +62,11 @@ export interface ReplicaObserver {
   readonly staged: (writes: ReplicaWrites) => void;
   readonly applied: (writes: ReplicaWrites, times: ReplicaApplyTimes) => void;
   readonly maintained?: (writes: ReplicaWrites) => void;
+  readonly swapped?: (writes: ReplicaWrites) => void;
 }
 
 export interface ReplicaStoreOptions {
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
-  readonly file: string;
   readonly readable: SubscriptionRef.SubscriptionRef<Readable>;
   readonly onUnavailable?: (problem: WebSyncProblem) => Effect.Effect<void>;
   readonly holdBack?: Duration.Input;
@@ -107,8 +110,24 @@ export interface ReplicaStoreReport {
   readonly waitingForReaders: boolean;
 }
 
+export interface RebuildTarget {
+  readonly locale: string;
+  readonly userID: number;
+}
+
+export interface ReplicaRebuild {
+  readonly begin: (
+    target: RebuildTarget,
+  ) => Effect.Effect<void, WebSyncProblem>;
+  readonly stage: ReplicaStage;
+  readonly close: (
+    request: ApplyRequest,
+  ) => Effect.Effect<boolean, WebSyncProblem>;
+  readonly drop: Effect.Effect<void, WebSyncProblem>;
+}
+
 export interface ReplicaStore {
-  readonly open: Effect.Effect<void, WebSyncProblem>;
+  readonly open: Effect.Effect<boolean, WebSyncProblem>;
   readonly borrow: Effect.Effect<ZoteroDatabase, DbUnavailable, Scope.Scope>;
   readonly borrowYielding: Effect.Effect<
     YieldingBorrow,
@@ -116,6 +135,7 @@ export interface ReplicaStore {
     Scope.Scope
   >;
   readonly stage: ReplicaStage;
+  readonly rebuild: ReplicaRebuild;
   readonly apply: (
     request: ApplyRequest,
   ) => Effect.Effect<boolean, WebSyncProblem>;
@@ -153,6 +173,7 @@ type Phase =
 
 interface StoreState {
   readonly phase: Phase;
+  readonly build: ReplicaHandle | null;
   readonly committed: CommittedReplica;
   readonly lastApply: ReplicaApplyTimes | null;
   readonly fileProblem: WebSyncProblem | null;
@@ -232,60 +253,163 @@ function readMark(db: ZoteroDatabase): number {
   );
 }
 
+type ReplicaFile = (typeof REPLICA_FILES)[number];
+
+const otherFile = (file: ReplicaFile): ReplicaFile =>
+  file === REPLICA_FILES[0] ? REPLICA_FILES[1] : REPLICA_FILES[0];
+
+function readGeneration(db: ZoteroDatabase): number {
+  return Number(
+    db.get<{ value: unknown }>(
+      "select value from replicaSyncMeta where key = 'generation'",
+    )?.value ?? 0,
+  );
+}
+
 function createFile(
   db: ZoteroDatabase,
-  stamp: number,
-  fullText: FullTextIndex | undefined,
+  {
+    stamp,
+    fullText,
+    generation,
+  }: {
+    readonly stamp: number;
+    readonly fullText: FullTextIndex | undefined;
+    readonly generation: number;
+  },
 ): void {
   db.transaction((tx) => {
     createReplica(tx);
     if (fullText) createReplicaSearchTables(tx, fullText.tokenizerVersion);
+    tx.run(
+      `insert into replicaSyncMeta (key, value) values ('generation', ${generation})`,
+    );
     tx.run(`pragma user_version = ${encodeMark({ stamp, complete: false })}`);
   });
 }
 
-function openIdentified(
+function createIn(
   driver: ReplicaDriver,
-  file: string,
-  stamp: number,
-): {
-  readonly handle: ReplicaHandle;
-  readonly complete: boolean;
-  readonly created: boolean;
-} {
-  const opened = driver.open(file);
-  let mark: number;
+  file: ReplicaFile,
+  mark: { readonly stamp: number; readonly generation: number },
+): ReplicaHandle {
+  const created = driver.open(file);
   try {
-    mark = readMark(opened.db);
-  } catch (cause) {
-    opened.close();
-    throw cause;
-  }
-  const found = decodeMark(mark);
-  if (found.stamp === stamp)
-    return { handle: opened, complete: found.complete, created: false };
-  let created = opened;
-  try {
-    if (
-      mark !== 0 ||
-      opened.db.get("select 1 from sqlite_schema") !== undefined
-    ) {
-      opened.close();
-      driver.remove(file);
-      created = driver.open(file);
-    }
-    createFile(created.db, stamp, driver.fullText);
+    createFile(created.db, { ...mark, fullText: driver.fullText });
   } catch (cause) {
     created.close();
     throw cause;
   }
-  return { handle: created, complete: false, created: true };
+  return created;
+}
+
+interface MarkedFile {
+  readonly file: ReplicaFile;
+  readonly handle: ReplicaHandle;
+  readonly complete: boolean;
+}
+
+interface ServedFile extends MarkedFile {
+  readonly created: boolean;
+}
+
+function openServed(
+  driver: ReplicaDriver,
+  stamp: number,
+  building: ReplicaFile | null,
+): ServedFile {
+  const marked: MarkedFile[] = [];
+  try {
+    for (const file of REPLICA_FILES) {
+      if (file === building || !driver.exists(file)) continue;
+      const handle = driver.open(file);
+      let found: FileMark;
+      try {
+        found = decodeMark(readMark(handle.db));
+      } catch (cause) {
+        handle.close();
+        throw cause;
+      }
+      if (found.stamp === stamp)
+        marked.push({ file, handle, complete: found.complete });
+      else {
+        handle.close();
+        driver.remove(file);
+      }
+    }
+    const [first, second] = marked;
+    if (!first) {
+      const file = REPLICA_FILES.find((name) => name !== building)!;
+      return {
+        file,
+        handle: createIn(driver, file, { stamp, generation: 1 }),
+        complete: false,
+        created: true,
+      };
+    }
+    if (!second) return { ...first, created: false };
+    if (first.complete !== second.complete) {
+      const [served, build] = first.complete
+        ? [first, second]
+        : [second, first];
+      build.handle.close();
+      return { ...served, created: false };
+    }
+    const [served, older] =
+      readGeneration(first.handle.db) >= readGeneration(second.handle.db)
+        ? [first, second]
+        : [second, first];
+    older.handle.close();
+    marked.length = 0;
+    marked.push(served);
+    driver.remove(older.file);
+    return { ...served, created: false };
+  } catch (cause) {
+    for (const { handle } of marked) handle.close();
+    throw cause;
+  }
+}
+
+function openBuild(
+  driver: ReplicaDriver,
+  {
+    file,
+    stamp,
+    generation,
+    target,
+  }: {
+    readonly file: ReplicaFile;
+    readonly stamp: number;
+    readonly generation: number;
+    readonly target: RebuildTarget;
+  },
+): ReplicaHandle {
+  if (driver.exists(file)) {
+    const held = driver.open(file);
+    let continues: boolean;
+    try {
+      const found = decodeMark(readMark(held.db));
+      continues =
+        found.stamp === stamp &&
+        !found.complete &&
+        readGeneration(held.db) === generation &&
+        storedAccountUserID(held.db) === target.userID &&
+        replicaLocale(held.db) === target.locale;
+    } catch (cause) {
+      held.close();
+      throw cause;
+    }
+    if (continues) return held;
+    held.close();
+    driver.remove(file);
+  }
+  return createIn(driver, file, { stamp, generation });
 }
 
 export const makeReplicaStore = Effect.fnUntraced(function* (
   options: ReplicaStoreOptions,
 ): Effect.fn.Return<ReplicaStore, never, Scope.Scope> {
-  const { file, readable, observer } = options;
+  const { readable, observer } = options;
   const onUnavailable = options.onUnavailable ?? (() => Effect.void);
   const sliceMillis = options.sliceMillis ?? APPLY_SLICE_MILLIS;
   const betweenSlices = options.betweenSlices ?? Effect.yieldNow;
@@ -309,8 +433,10 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   };
   let driver: ReplicaDriver | null = null;
   let stamp = 0;
+  let servedFile: ReplicaFile = REPLICA_FILES[0];
   let state: StoreState = {
     phase: { _tag: "Closed" },
+    build: null,
     committed: NOTHING_COMMITTED,
     lastApply: null,
     fileProblem: null,
@@ -443,13 +569,16 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         Effect.gen(function* () {
           const current = handleOf(state.phase);
           if (current && current !== replacing) return;
+          const building = state.build ? otherFile(servedFile) : null;
           const {
+            file,
             handle: opened,
             complete,
             created,
           } = yield* storage("The replica could not open", () =>
-            openIdentified(loaded, file, stamp),
+            openServed(loaded, stamp, building),
           );
+          servedFile = file;
           if (created || fileGeneration === 0) fileGeneration++;
           const committed = yield* Effect.andThen(
             serve(opened.db),
@@ -479,8 +608,17 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     yield* searchClosed;
   });
 
+  const closeBuild = (why: string) =>
+    Effect.suspend(() => {
+      const build = state.build;
+      if (!build) return Effect.void;
+      move({ build: null });
+      return closeQuietly(build, why);
+    });
+
   const removeFiles = Effect.gen(function* () {
     yield* closeHandle;
+    yield* closeBuild("a removal");
     const loaded = yield* Effect.mapError(
       loadDriver,
       (cause): WebSyncProblem => ({
@@ -488,9 +626,9 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
         message: `The replica could not be removed: ${cause.message}`,
       }),
     );
-    yield* storage("The replica could not be removed", () =>
-      loaded.remove(file),
-    );
+    yield* storage("The replica could not be removed", () => {
+      for (const file of REPLICA_FILES) loaded.remove(file);
+    });
     transitions.removed();
   }).pipe(Effect.tapError((problem) => becomeUnavailable(problem)));
 
@@ -580,30 +718,53 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     );
   const admission = admitThrough(gate.enter);
 
-  const stage: ReplicaStage = (write) => {
-    const { phase } = state;
-    if (phase._tag !== "Open") throw new Error("The replica is not open");
-    const writer = phase.handle;
-    let written: ReturnType<typeof write> | undefined;
+  const writeOn = <A>(
+    writer: ReplicaHandle,
+    write: (db: ZoteroDatabase) => A,
+    broken: () => void,
+  ): A => {
+    let written: A | undefined;
     const before = observer ? writesOf(writer) : null;
     try {
       writer.db.transaction((tx) => {
         written = write(tx);
       });
     } catch (cause) {
-      if (writer.inTransaction()) {
-        const done = Deferred.makeUnsafe<void>();
-        transitions.rollbackFailed(writer, done);
-        runFork(
-          gate
-            .exclusive(recover(writer, "a staging write", done))
-            .pipe(Effect.ignore),
-        ).addObserver(() => Deferred.doneUnsafe(done, Exit.void));
-      }
+      if (writer.inTransaction()) broken();
       throw cause;
     }
     if (before) observer?.staged(since(writer, before));
     return written!;
+  };
+
+  const stage: ReplicaStage = (write) => {
+    const { phase } = state;
+    if (phase._tag !== "Open") throw new Error("The replica is not open");
+    const writer = phase.handle;
+    return writeOn(writer, write, () => {
+      const done = Deferred.makeUnsafe<void>();
+      transitions.rollbackFailed(writer, done);
+      runFork(
+        gate
+          .exclusive(recover(writer, "a staging write", done))
+          .pipe(Effect.ignore),
+      ).addObserver(() => Deferred.doneUnsafe(done, Exit.void));
+    });
+  };
+
+  const dropBroken = (build: ReplicaHandle) => {
+    try {
+      if (build.inTransaction()) build.run("rollback");
+    } catch {
+      if (state.build === build) move({ build: null });
+      runFork(closeQuietly(build, "a failed rollback of the rebuild"));
+    }
+  };
+
+  const stageBuild: ReplicaStage = (write) => {
+    const build = state.build;
+    if (!build) throw new Error("The replica has no rebuild");
+    return writeOn(build, write, () => dropBroken(build));
   };
 
   const checkpointOf = (writer: ReplicaHandle, after: string) =>
@@ -641,7 +802,11 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     });
   });
 
-  const applyIn = (writer: ReplicaHandle, request: ApplyRequest) =>
+  const applyIn = (
+    writer: ReplicaHandle,
+    request: ApplyRequest,
+    markComplete: boolean,
+  ) =>
     Effect.gen(function* () {
       const clock = yield* Clock.Clock;
       const elapsed = monotonicMillis(clock);
@@ -690,15 +855,12 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       );
       yield* Effect.yieldNow;
       yield* storage("The replica could not commit the apply", () => {
-        if (!state.committed.complete && request.complete !== false)
+        if (markComplete)
           writer.run(
             `pragma user_version = ${encodeMark({ stamp, complete: true })}`,
           );
         writer.commitApply();
       });
-      if (driver?.fullText && request.complete !== false)
-        yield* setSearch(READY);
-      transitions.committed(writer);
       return {
         applied: done!,
         times: {
@@ -778,7 +940,13 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
               });
             const writer = phase.handle;
             transitions.began(writer);
-            const exit = yield* Effect.exit(applyIn(writer, request));
+            const exit = yield* Effect.exit(
+              applyIn(
+                writer,
+                request,
+                !state.committed.complete && request.complete !== false,
+              ),
+            );
             if (Exit.isFailure(exit)) {
               const recovered = yield* Effect.exit(
                 recover(writer, "the apply", Deferred.makeUnsafe<void>()),
@@ -787,6 +955,9 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
                 return yield* Effect.failCause(recovered.cause);
               return yield* Effect.failCause(exit.cause);
             }
+            if (driver?.fullText && request.complete !== false)
+              yield* setSearch(READY);
+            transitions.committed(writer);
             const { applied, times, writes } = exit.value;
             const changed = request.visible(applied);
             const wasComplete = state.committed.complete;
@@ -827,12 +998,30 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       );
     });
 
-  const open: Effect.Effect<void, WebSyncProblem> = Effect.suspend(() => {
-    const { phase } = state;
+  const servedBuild = gate.exclusive(
+    Effect.uninterruptible(
+      Effect.gen(function* () {
+        yield* closeBuild("a complete rebuild");
+        yield* closeHandle;
+        fileGeneration++;
+        yield* openFile();
+        return true;
+      }),
+    ),
+  );
+
+  const open: Effect.Effect<boolean, WebSyncProblem> = Effect.suspend(() => {
+    const { phase, build } = state;
     if (phase._tag === "Recovering")
       return Effect.andThen(Deferred.await(phase.done), open);
-    if (handleOf(phase)) return Effect.void;
-    return openFile();
+    if (!handleOf(phase)) return Effect.as(openFile(), false);
+    if (!build) return Effect.succeed(false);
+    return Effect.flatMap(
+      storage("The replica could not read its rebuild", () =>
+        decodeMark(readMark(build.db)),
+      ),
+      (found) => (found.complete ? servedBuild : Effect.succeed(false)),
+    );
   });
 
   const libraries = Effect.suspend(() => {
@@ -842,9 +1031,126 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       : Effect.succeed(committed);
   });
 
+  const notBuilding = (message: string) =>
+    Effect.fail<WebSyncProblem>({ _tag: "storage", reason: "failed", message });
+
+  const beginRebuild = (target: RebuildTarget) =>
+    Effect.gen(function* () {
+      yield* open;
+      const loaded = yield* loadDriver;
+      const { phase } = state;
+      if (phase._tag !== "Open" || !state.committed.complete)
+        return yield* notBuilding("The replica has no complete file to serve");
+      yield* closeBuild("a new rebuild");
+      const served = phase.handle;
+      const build = yield* storage(
+        "The replica could not open its rebuild",
+        () =>
+          openBuild(loaded, {
+            file: otherFile(servedFile),
+            stamp,
+            generation: readGeneration(served.db) + 1,
+            target,
+          }),
+      );
+      move({ build });
+    });
+
+  const swap = (
+    build: ReplicaHandle,
+    request: ApplyRequest,
+    {
+      committed,
+      times,
+      writes,
+    }: {
+      readonly committed: CommittedReplica;
+      readonly times: Omit<ReplicaApplyTimes, "sequence" | "closedMillis">;
+      readonly writes: ReplicaWrites | null;
+    },
+  ) =>
+    gate.exclusiveTimed(
+      (closedMillis) =>
+        Effect.uninterruptible(
+          Effect.gen(function* () {
+            const previous = handleOf(state.phase);
+            const previousFile = servedFile;
+            const before = writesOf(build);
+            if (previous) yield* closeQuietly(previous, "a rebuild");
+            fileGeneration++;
+            yield* serve(build.db);
+            servedFile = otherFile(previousFile);
+            move({
+              phase: { _tag: "Open", handle: build },
+              committed,
+              build: null,
+            });
+            yield* storage("The replica could not remove its old file", () =>
+              driver?.remove(previousFile),
+            ).pipe(
+              Effect.catch((problem) =>
+                logWarning("The replica could not remove its old file", {
+                  problem: problem.message,
+                }),
+              ),
+            );
+            if (driver?.fullText) yield* setSearch(READY);
+            if (request.onCommit) yield* request.onCommit;
+            yield* checkpointOf(build, "a rebuild");
+            const swapped = since(build, before);
+            const measured: ReplicaApplyTimes = {
+              sequence: (state.lastApply?.sequence ?? 0) + 1,
+              ...times,
+              closedMillis: closedMillis(),
+            };
+            transitions.measured(measured);
+            observer?.swapped?.(swapped);
+            if (writes)
+              observer?.applied(
+                {
+                  statements: writes.statements + swapped.statements,
+                  changes: writes.changes,
+                },
+                measured,
+              );
+          }),
+        ),
+      request.onWaiting,
+    );
+
+  const closeRebuild = (request: ApplyRequest) =>
+    Effect.gen(function* () {
+      const build = state.build;
+      if (!build) return yield* notBuilding("The replica has no rebuild");
+      const complete = request.complete !== false;
+      const exit = yield* Effect.exit(applyIn(build, request, complete));
+      if (Exit.isFailure(exit)) {
+        dropBroken(build);
+        return yield* Effect.failCause(exit.cause);
+      }
+      if (!complete) return request.visible(exit.value.applied);
+      const committed = yield* lastCommitOf(build.db, true).pipe(
+        Effect.tapError(() => closeBuild("an unreadable rebuild")),
+      );
+      yield* swap(build, request, { ...exit.value, committed });
+      return true;
+    });
+
+  const dropRebuild = Effect.gen(function* () {
+    yield* closeBuild("a dropped rebuild");
+    const loaded = yield* loadDriver;
+    if (!handleOf(state.phase)) return;
+    const file = otherFile(servedFile);
+    yield* storage("The replica could not remove its rebuild", () => {
+      if (loaded.exists(file)) loaded.remove(file);
+    });
+  });
+
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
       handleOf(state.phase)?.close();
+      state.build?.close();
+      move({ build: null });
       transitions.closed();
       driver?.close();
       driver = null;
@@ -859,6 +1165,12 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
       return { client: yield* clients.borrow, revoked: Deferred.await(revoke) };
     }),
     stage,
+    rebuild: {
+      begin: beginRebuild,
+      stage: stageBuild,
+      close: closeRebuild,
+      drop: dropRebuild,
+    },
     apply,
     downloadEnded,
     libraries,

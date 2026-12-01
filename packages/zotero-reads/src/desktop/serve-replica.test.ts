@@ -16,7 +16,7 @@ import { startReplicaWorker } from "#client/web-worker.ts";
 const root = mkdtempSync(join(tmpdir(), "zotlit-replica-root-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const startReads = (api: ReturnType<typeof seededApi>, replicaPath: string) =>
+const startReads = (api: ReturnType<typeof seededApi>, replicaFolder: string) =>
   Effect.gen(function* () {
     const channel = yield* workerChannel;
     serveZoteroReadsReplica(channel.scope, {
@@ -25,7 +25,7 @@ const startReads = (api: ReturnType<typeof seededApi>, replicaPath: string) =>
     });
     return yield* startReplicaWorker("/* worker */", {
       config: webApiConfig(api.key),
-      replicaPath,
+      replicaFolder,
       searchTokenizer: null,
       spawn: channel.spawn,
     });
@@ -33,17 +33,12 @@ const startReads = (api: ReturnType<typeof seededApi>, replicaPath: string) =>
 
 describe("the desktop Worker root of the online library", () => {
   it.live(
-    "keeps the replica in a SQLite file at the path of its initial message and reads the libraries of the account from it",
+    "keeps the replica in a SQLite file in the folder of its initial message and reads the libraries of the account from it",
     () =>
       Effect.gen(function* () {
         const api = seededApi(SEED, { userID: 42, username: "reader" });
-        const replicaPath = join(
-          root,
-          "zotlit",
-          "vault-id",
-          "zotero-replica.sqlite",
-        );
-        const reads = yield* startReads(api, replicaPath);
+        const folder = join(root, "zotlit", "vault-id");
+        const reads = yield* startReads(api, folder);
         yield* reads.Refresh().pipe(Effect.timeout("10 seconds"));
         const libraries = yield* reads
           .Libraries({})
@@ -54,7 +49,7 @@ describe("the desktop Worker root of the online library", () => {
           { type: "user", groupID: null, name: null },
           { type: "group", groupID: 900, name: "Lab" },
         ]);
-        expect(existsSync(replicaPath)).toBe(true);
+        expect(existsSync(join(folder, "zotero-replica.sqlite"))).toBe(true);
       }).pipe(Effect.scoped),
     30_000,
   );

@@ -42,7 +42,9 @@ import {
   memoryWebApiSource,
   mobileWebApiSource,
 } from "#__fixtures__/web-api.ts";
-import { REPLICA_FILE } from "#contract/web-worker.ts";
+import { REPLICA_FILES } from "#contract/web-worker.ts";
+
+const [REPLICA_FILE] = REPLICA_FILES;
 
 const require = createRequire(import.meta.url);
 const GLUE_WASM = readFileSync(

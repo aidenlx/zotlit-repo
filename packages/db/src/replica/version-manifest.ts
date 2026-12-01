@@ -70,10 +70,7 @@ export function appendVersionPage(
 export function versionManifest(
   db: ZoteroDatabase,
   library: RemoteLibrary,
-  {
-    objectType,
-    rebuild = false,
-  }: { objectType: ReplicaObjectType; rebuild?: boolean },
+  { objectType }: { objectType: ReplicaObjectType },
 ) {
   const libraryID = localLibraryID(db, library) ?? null;
   const table = sql.identifier(objectType === "item" ? "items" : "collections");
@@ -87,8 +84,7 @@ export function versionManifest(
           (select s.version from replicaSkipped s where s.libraryID=${libraryID} and s.key=r.key),
           l.version)`
       : sql`l.version`;
-  const fresh = sql`r.fetched is not r.version`;
-  const wanted = rebuild ? fresh : sql`${fresh} and ${held} is not r.version`;
+  const wanted = sql`r.fetched is not r.version and ${held} is not r.version`;
   return {
     counts() {
       const row = db.get<{ total: number; wanted: number }>(

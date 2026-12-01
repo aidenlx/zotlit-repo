@@ -23,9 +23,11 @@ import {
   nodeWebApiSource,
   seededApi,
 } from "#__fixtures__/web-api.ts";
-import { REPLICA_FILE } from "#contract/web-worker.ts";
+import { REPLICA_FILES } from "#contract/web-worker.ts";
 import { Connection } from "#worker/connection.ts";
 import { ItemSearch, layerFullTextItemSearch } from "#worker/item-search.ts";
+
+const [REPLICA_FILE] = REPLICA_FILES;
 
 const LIBRARY = hostLibrary();
 const ACCOUNT = { userID: 42, username: "reader" } as const;

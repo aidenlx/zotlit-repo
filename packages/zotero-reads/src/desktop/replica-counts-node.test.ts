@@ -1,3 +1,4 @@
+import type { ZERO_COUNTERS } from "#__fixtures__/replica-count-meter.ts";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +14,6 @@ import { nodeReplicaDriver } from "./replica-driver-node.ts";
 import {
   cacheBytes,
   NO_CACHE,
-  ZERO_COUNTERS,
   ZERO_SIZES,
 } from "#__fixtures__/replica-count-meter.ts";
 import { describeReplicaCounts } from "#__fixtures__/replica-counts.ts";
@@ -54,9 +54,31 @@ describeReplicaCounts("native", {
       searchTokenizer: { library, version: 1 },
     });
     let compiled = 0;
-    let counters = () => ZERO_COUNTERS;
-    let storage = (_reset: boolean) => ZERO_SIZES;
-    let cache = () => NO_CACHE;
+    const live: {
+      counters: () => Omit<typeof ZERO_COUNTERS, "compiled">;
+      storage: (reset: boolean) => typeof ZERO_SIZES;
+      cache: () => typeof NO_CACHE;
+    }[] = [];
+    const retired = { statements: 0, misses: 0, writes: 0, changes: 0 };
+    const retiredPeaks = { peakFileBytes: 0, peakLogBytes: 0 };
+    const counters = () => {
+      const sum = { ...retired };
+      for (const connection of live)
+        for (const [key, value] of Object.entries(connection.counters()))
+          sum[key as keyof typeof sum] += Number(value);
+      return { compiled, ...sum };
+    };
+    const storage = (reset: boolean) => {
+      if (reset) {
+        retiredPeaks.peakFileBytes = 0;
+        retiredPeaks.peakLogBytes = 0;
+      }
+      const sum = { ...ZERO_SIZES, ...retiredPeaks };
+      for (const connection of live)
+        for (const [key, value] of Object.entries(connection.storage(reset)))
+          sum[key as keyof typeof sum] += Number(value);
+      return sum;
+    };
     const disable = Object.getOwnPropertyDescriptor(
       DatabaseSync.prototype,
       "enableLoadExtension",
@@ -66,7 +88,6 @@ describeReplicaCounts("native", {
       .mockImplementation(function (this: DatabaseSync, enabled) {
         this.loadExtension(extension);
         disable.call(this, enabled);
-        compiled = 0;
         const read = this.prepare(
           "select count_probe(0) as statements, count_probe(8) as misses, count_probe(9) as writes, count_probe(1) as changes",
         );
@@ -77,18 +98,21 @@ describeReplicaCounts("native", {
         const pragmas = this.prepare(
           "-- the cache of the connection\nselect page_size as pageSize, cache_size as cacheSize from pragma_page_size, pragma_cache_size",
         );
-        counters = () => ({ compiled, ...read.get() }) as typeof ZERO_COUNTERS;
-        cache = () => {
-          const { pageSize, cacheSize } = pragmas.get() as {
-            pageSize: number;
-            cacheSize: number;
-          };
-          return { pageSize, cacheBytes: cacheBytes(pageSize, cacheSize) };
+        const connection = {
+          counters: () => read.get() as Omit<typeof ZERO_COUNTERS, "compiled">,
+          cache: () => {
+            const { pageSize, cacheSize } = pragmas.get() as {
+              pageSize: number;
+              cacheSize: number;
+            };
+            return { pageSize, cacheBytes: cacheBytes(pageSize, cacheSize) };
+          },
+          storage: (resetPeak: boolean) => {
+            if (resetPeak) reset.get();
+            return sizes.get() as typeof ZERO_SIZES;
+          },
         };
-        storage = (resetPeak) => {
-          if (resetPeak) reset.get();
-          return sizes.get() as typeof ZERO_SIZES;
-        };
+        live.push(connection);
         const prepare = this.prepare.bind(this);
         this.prepare = (sql) => {
           compiled++;
@@ -102,17 +126,21 @@ describeReplicaCounts("native", {
         };
         const close = this.close.bind(this);
         this.close = () => {
+          const ended = connection.counters();
+          for (const key of Object.keys(retired) as (keyof typeof retired)[])
+            retired[key] += Number(ended[key]);
+          const peaks = connection.storage(false);
+          retiredPeaks.peakFileBytes += Number(peaks.peakFileBytes);
+          retiredPeaks.peakLogBytes += Number(peaks.peakLogBytes);
+          live.splice(live.indexOf(connection), 1);
           close();
-          counters = () => ZERO_COUNTERS;
-          storage = () => ZERO_SIZES;
-          cache = () => NO_CACHE;
         };
       });
     return {
       driver,
-      counters: () => counters(),
-      storage: (reset) => storage(reset),
-      cache: () => cache(),
+      counters,
+      storage,
+      cache: () => live.at(-1)?.cache() ?? NO_CACHE,
       close: () => hook.mockRestore(),
     };
   },

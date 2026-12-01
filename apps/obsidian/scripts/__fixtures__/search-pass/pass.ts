@@ -4,7 +4,7 @@ import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import { searchIndexSettled } from "@zotlit/zotero-reads/__fixtures__/search-index.ts";
 import { openWasmClient } from "@zotlit/db/client/wasm";
-import { REPLICA_FILE } from "@zotlit/zotero-reads/contract/web-worker.ts";
+import { REPLICA_FILES } from "@zotlit/zotero-reads/contract/web-worker.ts";
 import { Connection } from "@zotlit/zotero-reads/worker/connection.ts";
 import {
   ItemSearch,
@@ -13,6 +13,8 @@ import {
 import { wasmReplicaDriver } from "@zotlit/zotero-reads/worker/replica-driver-wasm.ts";
 import { SEARCH_BUDGET_MIB } from "@zotlit/zotero-reads/worker/replica-driver.ts";
 import { layerWebApiSource } from "@zotlit/zotero-reads/worker/web-api-source.ts";
+
+const [REPLICA_FILE] = REPLICA_FILES;
 
 export interface PassQuery {
   readonly q: string;

@@ -16,7 +16,7 @@ export const WebWorkerInitSchema = Schema.Struct({
 export type WebWorkerInit = typeof WebWorkerInitSchema.Type;
 
 export const ReplicaWorkerInitSchema = Schema.Struct({
-  replicaPath: Schema.String,
+  replicaFolder: Schema.String,
   searchTokenizer: Schema.NullOr(
     Schema.Struct({ library: Schema.String, version: Schema.Int }),
   ),

@@ -31,6 +31,7 @@ export interface FullTextIndex {
 export interface ReplicaDriver {
   readonly fullText?: FullTextIndex;
   readonly open: (file: string) => ReplicaHandle;
+  readonly exists: (file: string) => boolean;
   readonly remove: (file: string) => void;
   readonly close: () => void;
 }

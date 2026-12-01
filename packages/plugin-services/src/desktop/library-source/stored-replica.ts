@@ -4,7 +4,7 @@ import { Effect, FileSystem, Schema } from "effect";
 import { join } from "node:path";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { REPLICA_FILE } from "@zotlit/zotero-reads/contract/web-worker.ts";
+import { REPLICA_FILES } from "@zotlit/zotero-reads/contract/web-worker.ts";
 
 import {
   changedAt,
@@ -16,10 +16,6 @@ import {
 
 export function replicaFolder(userData: string, vaultId: string): string {
   return join(userData, "zotlit", vaultId);
-}
-
-export function replicaPath(folder: string): string {
-  return join(folder, REPLICA_FILE);
 }
 
 const SEARCH_FILE = "zotero-search.sqlite";
@@ -176,7 +172,8 @@ const goneVaultFolder = Effect.fn("LibrarySource.goneVaultFolder")(function* ({
   const id = entry.name;
   if (!isVaultId(id) || id === root.thisVault || known.has(id)) return null;
   const inside = yield* entriesOf(replicaFolder(root.userData, id));
-  if (typeIn(inside, REPLICA_FILE) === "File") return "library";
+  if (REPLICA_FILES.some((file) => typeIn(inside, file) === "File"))
+    return "library";
   return typeIn(inside, SEARCH_FILE) === "File" ? "search-index" : null;
 });
 

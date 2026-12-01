@@ -70,6 +70,7 @@ export function wasmReplicaDriver(
         close: () => database.close(),
       };
     },
+    exists: (file) => engine.has(file),
     remove: (file) => {
       engine.remove(file);
     },

@@ -68,6 +68,7 @@ import {
   webApiConfig,
 } from "#__fixtures__/web-api.ts";
 import { DbUnavailable, SnapshotExpired } from "#contract/rpc.ts";
+import { REPLICA_FILES } from "#contract/web-worker.ts";
 import { nodeReplicaDriver } from "#desktop/replica-driver-node.ts";
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 
@@ -1071,6 +1072,69 @@ describe("the Web API source", () => {
           expect(
             (yield* read(connection, (client) => titleOf(client, "ZZZZ2345")))!,
           ).toMatch(/^Too large/);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "keeps the served replica and names a full storage when a language rebuild cannot write its second file, and builds the second file at the next sync",
+      () =>
+        Effect.gen(function* () {
+          const api = seeded();
+          const library = api.api.library({ type: "user", id: 42 });
+          library.updateItem("MAIN2345", { date: "01/02/2020" });
+          const { opened, driver } = yield* recorded;
+          const { connection, sync } = yield* source(api, {
+            driver: Effect.succeed(driver),
+          });
+          yield* connection.refresh;
+          library.putItem({
+            ...library.items.get("RELA2345")!.data,
+            key: "ZZZZ2345",
+            title: "Too large ".repeat(200_000),
+          });
+          yield* connection.configure(
+            webApiConfig(api.key, { zoteroLocale: "en-GB" }),
+          );
+          const before = api.api.requests.length;
+          const release = api.api.hold((request) =>
+            request.path.endsWith("/items"),
+          );
+          const refreshing = yield* Effect.forkChild(
+            Effect.flip(connection.refresh),
+          );
+          yield* Effect.promise(() =>
+            api.api.until((fake) =>
+              fake.requests
+                .slice(before)
+                .some((request) => request.path.endsWith("/items")),
+            ),
+          );
+          const build = opened.at(-1)!;
+          const pages = Number(
+            build.db.get<{ page_count: number }>("pragma page_count")!
+              .page_count,
+          );
+          build.exec(`pragma max_page_count = ${pages}`);
+          release();
+          yield* Fiber.join(refreshing);
+          expect(yield* sync.status).toMatchObject({
+            state: "ready",
+            zoteroLocale: "en-US",
+            problem: { _tag: "storage", reason: "full" },
+          });
+          expect(yield* read(connection, storedDate)).toBe(
+            "2020-01-02 01/02/2020",
+          );
+
+          yield* connection.refresh;
+          expect(yield* sync.status).toMatchObject({
+            state: "ready",
+            zoteroLocale: "en-GB",
+            problem: null,
+          });
+          expect(yield* read(connection, storedDate)).toBe(
+            "2020-02-01 01/02/2020",
+          );
         }).pipe(Effect.scoped),
     );
 
@@ -2102,7 +2166,7 @@ describe("the Web API source", () => {
   );
 
   it.effect(
-    "keeps the replica readable in its recorded language while a language rebuild downloads, keeps all of it when one library fails, and replaces it in one apply when every library downloads",
+    "keeps the replica readable in its recorded language while a language rebuild builds a second file, keeps all of it when one library fails, and serves the second file from one swap when every library downloads",
     () =>
       Effect.gen(function* () {
         const api = seeded();
@@ -2159,6 +2223,60 @@ describe("the Web API source", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "removes the second file of a language rebuild that stopped when the language returns, and syncs the served replica",
+    () =>
+      Effect.gen(function* () {
+        const api = seeded();
+        const kept = keptEngine(
+          yield* Effect.promise(() => loadMemoryEngine()),
+        );
+        const { connection, sync } = yield* source(api, {
+          engine: Effect.succeed(kept.engine),
+        });
+        yield* connection.refresh;
+        const files = () =>
+          REPLICA_FILES.filter((file) => kept.engine.has(file));
+        api.api.inject({
+          match: (request) => request.path === "/groups/900/settings",
+          answer: { status: 400, body: "Bad request" },
+        });
+        yield* connection.configure(
+          webApiConfig(api.key, { zoteroLocale: "en-GB" }),
+        );
+        yield* Effect.ignore(connection.refresh);
+        expect(files()).toEqual([...REPLICA_FILES]);
+
+        api.api.library({ type: "user", id: 42 }).updateItem("MAIN2345", {
+          title: "Read after the language returned",
+        });
+        yield* connection.configure(
+          webApiConfig(api.key, { zoteroLocale: "en-US" }),
+        );
+        yield* connection.refresh;
+
+        expect(files()).toEqual([REPLICA_FILES[0]]);
+        expect(yield* sync.status).toMatchObject({
+          state: "ready",
+          zoteroLocale: "en-US",
+          problem: null,
+        });
+        expect(
+          yield* read(
+            connection,
+            (client) =>
+              client.get<{ value: string }>(
+                `select v.value from items i
+                  join itemData d on d.itemID = i.itemID
+                  join fieldsCombined f on f.fieldID = d.fieldID
+                  join itemDataValues v on v.valueID = d.valueID
+                  where i.key = 'MAIN2345' and f.fieldName = 'title'`,
+              )?.value,
+          ),
+        ).toBe("Read after the language returned");
+      }).pipe(Effect.scoped),
+  );
+
   const REBUILD_KEYS = ["MAIN2345", "RELA2345", "RELB2345"];
 
   const libraryVersion = (client: ZoteroDatabase) => ({
@@ -2191,7 +2309,7 @@ describe("the Web API source", () => {
     date: "2020-01-02 01/02/2020",
   };
   const NEW_VERSION = {
-    itemIDs: { MAIN2345: 1, RELB2345: 3 },
+    itemIDs: { MAIN2345: 1, RELB2345: 2 },
     date: "2020-02-01 01/02/2020",
   };
 

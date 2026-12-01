@@ -16,45 +16,43 @@ import { describe, expect, expectTypeOf } from "vitest";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { beginLibraryPass, recordUnchanged } from "@zotlit/db/replica";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
-import type { ApplyStep } from "@zotlit/web-library";
 
+import {
+  CLOSE,
+  inserts,
+  notes,
+  REBUILD,
+  REBUILT,
+  rebuildRows,
+  stageHead,
+  stageWaves,
+  WAVES,
+} from "#__fixtures__/replica-rebuild.ts";
+import { REPLICA_FILES } from "#contract/web-worker.ts";
 import type { ReplicaDriver, ReplicaHandle } from "#worker/replica-driver.ts";
 import { makeReplicaStore } from "#worker/replica-store.ts";
 import type {
-  ApplyRequest,
   Readable,
   ReplicaStore,
   ReplicaStoreOptions,
 } from "#worker/replica-store.ts";
 
-export interface ReplicaStoreSuite {
+export interface ReplicaPlace {
   readonly driver: () => Promise<ReplicaDriver>;
-  readonly exists: (driver: ReplicaDriver, file: string) => boolean;
-  readonly leaveSidecars: (driver: ReplicaDriver, file: string) => void;
+  readonly exists: (file: string) => boolean;
+  readonly leaveSidecars: (file: string) => void;
+  readonly stopsInside: (file: string, write: string) => Promise<ReplicaPlace>;
+}
+
+export interface ReplicaStoreSuite {
+  readonly place: () => Promise<ReplicaPlace>;
   readonly applyMaintenanceStatements: number;
 }
 
+const [FILE, BUILD_FILE] = REPLICA_FILES;
+
 const HOLD_BACK = "20 millis";
 const MARKER = "marker-of-the-open-apply";
-
-const notes = (db: ZoteroDatabase): string[] =>
-  db
-    .all<{ body: string }>("select body from storeNotes order by id")
-    .map((row) => row.body);
-
-function inserts(
-  bodies: readonly string[],
-  first: (db: ZoteroDatabase) => void = () => undefined,
-): ApplyRequest["steps"] {
-  return function* (db) {
-    first(db);
-    for (const [index, body] of bodies.entries()) {
-      db.run(`insert into storeNotes (body) values ('${body}')`);
-      yield { applied: index + 1, total: bodies.length } satisfies ApplyStep;
-    }
-    return [];
-  };
-}
 
 interface Faults {
   failing: boolean;
@@ -63,6 +61,7 @@ interface Faults {
   closeFails?: boolean;
   refusing?: boolean;
   stageRollbackFails?: boolean;
+  removeFails?: string;
   onOpen?: () => void;
   opens: number;
   closes?: number;
@@ -90,6 +89,11 @@ function withFailingRollback(
 function faulty(driver: ReplicaDriver, faults: Faults): ReplicaDriver {
   return {
     ...driver,
+    remove: (file) => {
+      if (faults.removeFails === file)
+        throw new Error("the replica file could not be removed");
+      driver.remove(file);
+    },
     open: (file) => {
       faults.opens++;
       if (faults.refusing) throw new Error("the replica file is held");
@@ -138,22 +142,19 @@ function faulty(driver: ReplicaDriver, faults: Faults): ReplicaDriver {
   };
 }
 
-let files = 0;
-
 export function describeReplicaStore(
   name: string,
   suite: ReplicaStoreSuite,
 ): void {
-  const completeFile = (file: string) =>
+  const completeFile = (place: ReplicaPlace) =>
     Effect.scoped(
       Effect.gen(function* () {
         const store = yield* makeReplicaStore({
-          driver: Effect.promise(() => suite.driver()),
+          driver: Effect.promise(() => place.driver()),
           readable: yield* SubscriptionRef.make<Readable>({
             state: "ready",
             error: null,
           }),
-          file,
         });
         yield* store.open;
         if (store.report().committed.complete) return;
@@ -171,13 +172,15 @@ export function describeReplicaStore(
       readonly base?: ReplicaDriver;
       readonly faults?: Faults;
       readonly opened?: boolean;
+      readonly place?: ReplicaPlace;
     } = {},
   ) =>
     Effect.gen(function* () {
       const { base, faults, opened = true, ...rest } = options;
-      const driver = base ?? (yield* Effect.promise(() => suite.driver()));
-      const file = rest.file ?? `replica-store-${++files}.sqlite`;
-      if (opened) yield* completeFile(file);
+      const place =
+        options.place ?? (yield* Effect.promise(() => suite.place()));
+      const driver = base ?? (yield* Effect.promise(() => place.driver()));
+      if (opened) yield* completeFile(place);
       const store = yield* makeReplicaStore({
         driver: Effect.succeed(faults ? faulty(driver, faults) : driver),
         readable: yield* SubscriptionRef.make<Readable>({
@@ -187,7 +190,6 @@ export function describeReplicaStore(
         holdBack: HOLD_BACK,
         sliceMillis: 0,
         ...rest,
-        file,
       });
       if (opened) {
         yield* store.open;
@@ -199,19 +201,19 @@ export function describeReplicaStore(
       }
       const read = <A>(f: (db: ZoteroDatabase) => A) =>
         Effect.scoped(Effect.map(store.borrow, (db) => f(db)));
-      return { store, driver, file, read };
+      return { store, driver, place, file: FILE, read };
     });
 
   const closedReplica = (prepare: (store: ReplicaStore) => Effect.Effect<void, unknown>) =>
     Effect.gen(function* () {
-      const file = `replica-store-${++files}.sqlite`;
+      const place = yield* Effect.promise(() => suite.place());
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const { store } = yield* openStore({ file });
+          const { store } = yield* openStore({ place });
           yield* Effect.orDie(prepare(store));
         }),
       );
-      return file;
+      return place;
     });
 
   describe(`the Replica Store on ${name}`, () => {
@@ -426,7 +428,7 @@ export function describeReplicaStore(
       "reports the store as closed when its client cannot be served after the open, and opens it once the file is whole again",
       () =>
         Effect.gen(function* () {
-          const file = yield* closedReplica((store) =>
+          const place = yield* closedReplica((store) =>
             Effect.sync(() =>
               store.stage((db) =>
                 db.run("alter table settings rename to settingsAway"),
@@ -434,13 +436,13 @@ export function describeReplicaStore(
             ),
           );
           const { store, driver, read } = yield* openStore({
-            file,
+            place,
             opened: false,
           });
           yield* Effect.flip(store.open);
           expect(store.report().state).toBe("unavailable");
           yield* Effect.acquireUseRelease(
-            Effect.sync(() => driver.open(file)),
+            Effect.sync(() => driver.open(FILE)),
             (repair) =>
               Effect.sync(() =>
                 repair.exec("alter table settingsAway rename to settings"),
@@ -462,10 +464,10 @@ export function describeReplicaStore(
       () =>
         Effect.gen(function* () {
           const faults: Faults = { failing: false, opens: 0 };
-          const file = yield* closedReplica(() => Effect.void);
+          const place = yield* closedReplica(() => Effect.void);
           const { store, read } = yield* openStore({
             faults,
-            file,
+            place,
             opened: false,
           });
           const opening = yield* Effect.forkChild(store.open);
@@ -725,7 +727,7 @@ export function describeReplicaStore(
             Effect.map(store.libraries, ({ libraries }) =>
               libraries.map(({ library }) => `${library.type}:${library.id}`),
             );
-          const file = yield* closedReplica((store) =>
+          const place = yield* closedReplica((store) =>
             Effect.gen(function* () {
               store.stage((db) => {
                 db.run(
@@ -744,7 +746,7 @@ export function describeReplicaStore(
               expect(yield* committedList(store)).toEqual(["group:8"]);
             }),
           );
-          const { store } = yield* openStore({ file, opened: false });
+          const { store } = yield* openStore({ place, opened: false });
           yield* store.open;
           expect(yield* committedList(store)).toEqual(["group:8"]);
         }).pipe(Effect.scoped),
@@ -821,7 +823,7 @@ export function describeReplicaStore(
             ["replicaSyncLibraries", "librariesAway", "(unrelated integer)"],
             ["settings", "settingsAway", null],
           ] as const) {
-            const file = yield* closedReplica((store) =>
+            const place = yield* closedReplica((store) =>
               Effect.sync(() =>
                 store.stage((db) => {
                   db.run(`alter table ${table} rename to ${away}`);
@@ -830,7 +832,7 @@ export function describeReplicaStore(
               ),
             );
             const { store, driver, read } = yield* openStore({
-              file,
+              place,
               opened: false,
             });
             expect(yield* Effect.flip(store.open)).toMatchObject({
@@ -845,7 +847,7 @@ export function describeReplicaStore(
               ),
             ).toMatchObject({ _tag: "storage" });
             yield* Effect.acquireUseRelease(
-              Effect.sync(() => driver.open(file)),
+              Effect.sync(() => driver.open(FILE)),
               (repair) =>
                 Effect.sync(() => {
                   if (stand) repair.exec(`drop table ${table}`);
@@ -954,10 +956,10 @@ export function describeReplicaStore(
       "serves a file stopped before the commit that completes it only after that commit, and resumes it with its staged rows",
       () =>
         Effect.gen(function* () {
-          const file = `replica-store-${++files}.sqlite`;
+          const place = yield* Effect.promise(() => suite.place());
           yield* Effect.scoped(
             Effect.gen(function* () {
-              const { store } = yield* openStore({ file, opened: false });
+              const { store } = yield* openStore({ place, opened: false });
               yield* store.open;
               store.stage((db) => {
                 db.run(
@@ -967,7 +969,7 @@ export function describeReplicaStore(
               });
             }),
           );
-          const { store, read } = yield* openStore({ file, opened: false });
+          const { store, read } = yield* openStore({ place, opened: false });
           yield* store.open;
           expect(store.report().committed.complete).toBe(false);
           expect(store.stage(notes)).toEqual(["staged"]);
@@ -987,15 +989,15 @@ export function describeReplicaStore(
       () =>
         Effect.gen(function* () {
           for (const mark of [0, 12_345]) {
-            const file = yield* closedReplica((store) =>
+            const place = yield* closedReplica((store) =>
               store.apply({ steps: inserts(["old"]), visible: () => true }),
             );
-            const driver = yield* Effect.promise(() => suite.driver());
-            const handle = driver.open(file);
+            const driver = yield* Effect.promise(() => place.driver());
+            const handle = driver.open(FILE);
             handle.exec(`pragma user_version = ${mark}`);
             handle.close();
             driver.close();
-            const { store } = yield* openStore({ file, opened: false });
+            const { store } = yield* openStore({ place, opened: false });
             yield* store.open;
             expect(store.report().committed.complete).toBe(false);
             expect(
@@ -1007,6 +1009,316 @@ export function describeReplicaStore(
               store.stage((db) => db.get("select 1 from sqlite_master where name = 'items'")),
             ).toBeDefined();
           }
+        }).pipe(Effect.scoped),
+    );
+
+    const STOPS = [
+      "the served file and no build file",
+      "a build file with no wave",
+      "a wave whose transaction is open",
+      "every wave committed and the close not started",
+      "a close with its cursor set",
+      "the complete bit committed with the served file still open",
+      "the build file served and the old file not removed",
+      "the old file removed",
+    ] as const;
+
+    const stoppedAt = (stop: number) =>
+      Effect.gen(function* () {
+        const place = yield* Effect.promise(() => suite.place());
+        let closeStops = false;
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { store } = yield* openStore({
+              place,
+              faults: {
+                failing: false,
+                opens: 0,
+                ...(stop === 7 && { removeFails: FILE }),
+              },
+              betweenSlices: Effect.suspend(() =>
+                closeStops
+                  ? Effect.die("the app stops inside the close")
+                  : Effect.void,
+              ),
+            });
+            yield* store.apply({ steps: inserts(["old"]), visible: () => true });
+            if (stop === 1) return;
+            yield* store.rebuild.begin(REBUILD);
+            if (stop === 2) return;
+            stageHead(store);
+            stageWaves(store, stop === 3 ? 1 : WAVES.length);
+            if (stop <= 4) return;
+            if (stop === 5) {
+              closeStops = true;
+              yield* Effect.exit(store.rebuild.close(CLOSE));
+              return;
+            }
+            if (stop === 6) {
+              yield* store.borrow;
+              yield* Effect.forkScoped(store.rebuild.close(CLOSE), {
+                startImmediately: true,
+              });
+              while (!store.report().waitingForReaders) yield* Effect.yieldNow;
+              return;
+            }
+            yield* store.rebuild.close(CLOSE);
+          }),
+        );
+        if (stop === 3)
+          return yield* Effect.promise(() =>
+            place.stopsInside(
+              BUILD_FILE,
+              "insert into storeNotes (body) values ('wave 2')",
+            ),
+          );
+        if (stop === 5)
+          return yield* Effect.promise(() =>
+            place.stopsInside(
+              BUILD_FILE,
+              "insert into storeNotes (body) values ('close 1')",
+            ),
+          );
+        return place;
+      });
+
+    const freshRebuild = Effect.gen(function* () {
+      const { store, read } = yield* openStore();
+      yield* store.apply({ steps: inserts(["old"]), visible: () => true });
+      yield* store.rebuild.begin(REBUILD);
+      stageHead(store);
+      stageWaves(store);
+      yield* store.rebuild.close(CLOSE);
+      return yield* read(rebuildRows);
+    }).pipe(Effect.scoped);
+
+    it.effect.each(STOPS.map((name, at) => [at + 1, name] as const))(
+      "restarts a language rebuild stopped at %i, %s, on a whole served file, and the next sync ends with the rows of a fresh rebuild",
+      ([stop]) =>
+        Effect.gen(function* () {
+          const reference = yield* freshRebuild;
+          const place = yield* stoppedAt(stop);
+          const { store, read } = yield* openStore({ place, opened: false });
+          yield* store.open;
+          const swapped = stop >= 6;
+          expect(yield* read((db) => db.get("pragma integrity_check"))).toEqual({
+            integrity_check: "ok",
+          });
+          expect(yield* read(notes)).toEqual(swapped ? REBUILT : ["old"]);
+          expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual(
+            swapped ? [BUILD_FILE] : stop === 1 ? [FILE] : [FILE, BUILD_FILE],
+          );
+          if (swapped) {
+            expect(yield* read(rebuildRows)).toEqual(reference);
+            return;
+          }
+          yield* store.rebuild.begin(REBUILD);
+          stageHead(store);
+          expect(stageWaves(store)).toEqual(
+            stop === 3 ? WAVES.slice(1) : stop >= 4 ? [] : WAVES,
+          );
+          expect(yield* read(notes)).toEqual(["old"]);
+          yield* store.rebuild.close(CLOSE);
+          expect(yield* read(rebuildRows)).toEqual(reference);
+          expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual([
+            BUILD_FILE,
+          ]);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "serves the complete file of the higher generation and removes the other, whichever name it has",
+      () =>
+        Effect.gen(function* () {
+          const place = yield* stoppedAt(7);
+          const faults: Faults = {
+            failing: false,
+            opens: 0,
+            removeFails: BUILD_FILE,
+          };
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const { store } = yield* openStore({
+                place,
+                opened: false,
+                faults,
+              });
+              yield* store.open;
+              yield* store.rebuild.begin(REBUILD);
+              stageHead(store);
+              stageWaves(store);
+              yield* store.rebuild.close({
+                steps: inserts(["second rebuild"]),
+                visible: () => true,
+              });
+            }),
+          );
+          expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual([
+            FILE,
+            BUILD_FILE,
+          ]);
+          const { store, read } = yield* openStore({ place, opened: false });
+          yield* store.open;
+          expect(yield* read(notes)).toEqual([...WAVES, "second rebuild"]);
+          expect(
+            yield* read((db) =>
+              db.get(
+                "select value from replicaSyncMeta where key = 'generation'",
+              ),
+            ),
+          ).toEqual({ value: "3" });
+          expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual([
+            FILE,
+          ]);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "answers a borrow from the served file at once while a rebuild builds, and gives a borrow after the swap another database generation",
+      () =>
+        Effect.gen(function* () {
+          const { store, read } = yield* openStore();
+          yield* store.apply({ steps: inserts(["old"]), visible: () => true });
+          yield* store.rebuild.begin(REBUILD);
+          stageHead(store);
+          stageWaves(store);
+          const pin = yield* Scope.make();
+          const held = yield* Scope.provide(store.borrow, pin);
+          expect(notes(held)).toEqual(["old"]);
+          expect(yield* read(notes)).toEqual(["old"]);
+          const before = store.databaseGeneration(held);
+          const closing = yield* Effect.forkChild(store.rebuild.close(CLOSE), {
+            startImmediately: true,
+          });
+          while (!store.report().waitingForReaders) yield* Effect.yieldNow;
+          expect(notes(held)).toEqual(["old"]);
+          yield* Scope.close(pin, Exit.void);
+          expect(yield* Fiber.join(closing)).toBe(true);
+          const after = yield* read((db) => ({
+            notes: notes(db),
+            generation: store.databaseGeneration(db),
+          }));
+          expect(after.notes).toEqual(REBUILT);
+          expect(after.generation).not.toBe(before);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "answers each borrow taken between the slices of the close from the served file at once",
+      () =>
+        Effect.gen(function* () {
+          let closing = false;
+          const reads: (readonly string[] | undefined)[] = [];
+          let reader: ReplicaStore | undefined;
+          const { store } = yield* openStore({
+            betweenSlices: Effect.suspend(() => {
+              if (!closing || !reader) return Effect.void;
+              return Effect.gen(function* () {
+                const read = yield* Effect.forkChild(
+                  Effect.scoped(Effect.map(reader!.borrow, (db) => notes(db))),
+                  { startImmediately: true },
+                );
+                const answer = read.pollUnsafe();
+                reads.push(
+                  answer && Exit.isSuccess(answer) ? answer.value : undefined,
+                );
+                yield* Fiber.interrupt(read);
+              });
+            }),
+          });
+          reader = store;
+          yield* store.apply({ steps: inserts(["old"]), visible: () => true });
+          yield* store.rebuild.begin(REBUILD);
+          stageHead(store);
+          stageWaves(store);
+          closing = true;
+          expect(yield* store.rebuild.close(CLOSE)).toBe(true);
+          closing = false;
+          expect(reads.length).toBeGreaterThan(1);
+          expect(new Set(reads.map((read) => JSON.stringify(read)))).toEqual(
+            new Set([JSON.stringify(["old"])]),
+          );
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "serves a complete rebuild whose swap was interrupted at the next open of the same store, and removes the old file",
+      () =>
+        Effect.gen(function* () {
+          const { store, read, place } = yield* openStore();
+          yield* store.apply({ steps: inserts(["old"]), visible: () => true });
+          yield* store.rebuild.begin(REBUILD);
+          stageHead(store);
+          stageWaves(store);
+          const pin = yield* Scope.make();
+          const held = yield* Scope.provide(store.borrow, pin);
+          const before = store.databaseGeneration(held);
+          const closing = yield* Effect.forkChild(store.rebuild.close(CLOSE), {
+            startImmediately: true,
+          });
+          while (!store.report().waitingForReaders) yield* Effect.yieldNow;
+          yield* Fiber.interrupt(closing);
+          yield* Scope.close(pin, Exit.void);
+          expect(yield* read(notes)).toEqual(["old"]);
+          expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual([
+            FILE,
+            BUILD_FILE,
+          ]);
+          expect(yield* store.open).toBe(true);
+          const after = yield* read((db) => ({
+            notes: notes(db),
+            generation: store.databaseGeneration(db),
+          }));
+          expect(after.notes).toEqual(REBUILT);
+          expect(after.generation).not.toBe(before);
+          expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual([
+            BUILD_FILE,
+          ]);
+          expect(yield* store.open).toBe(false);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "keeps the served file readable when the storage refuses a write of the rebuild, and continues the build at the next sync",
+      () =>
+        Effect.gen(function* () {
+          const { store, read } = yield* openStore();
+          yield* store.apply({ steps: inserts(["old"]), visible: () => true });
+          yield* store.rebuild.begin(REBUILD);
+          stageHead(store);
+          stageWaves(store, 1);
+          expect(() =>
+            store.rebuild.stage((db) => {
+              db.run("insert into storeNotes (body) values ('wave 2')");
+              throw new Error("database or disk is full");
+            }),
+          ).toThrow("database or disk is full");
+          expect(yield* read(notes)).toEqual(["old"]);
+          expect(store.report().committed.complete).toBe(true);
+          yield* store.rebuild.begin(REBUILD);
+          stageHead(store);
+          expect(stageWaves(store)).toEqual(WAVES.slice(1));
+          yield* store.rebuild.close(CLOSE);
+          expect(yield* read(notes)).toEqual(REBUILT);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "removes the build file when the rebuild is dropped, and keeps the served file",
+      () =>
+        Effect.gen(function* () {
+          const { store, read, place } = yield* openStore();
+          yield* store.apply({ steps: inserts(["old"]), visible: () => true });
+          yield* store.rebuild.begin(REBUILD);
+          stageHead(store);
+          stageWaves(store, 1);
+          expect(place.exists(BUILD_FILE)).toBe(true);
+          yield* store.rebuild.drop;
+          expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual([
+            FILE,
+          ]);
+          yield* store.apply({ steps: inserts(["new"]), visible: () => true });
+          expect(yield* read(notes)).toEqual(["old", "new"]);
         }).pipe(Effect.scoped),
     );
 
@@ -1042,7 +1354,7 @@ export function describeReplicaStore(
       "removes the replica file once no borrow is held",
       () =>
         Effect.gen(function* () {
-          const { store, driver, file } = yield* openStore();
+          const { store, place, file } = yield* openStore();
           yield* store.apply({ steps: inserts(["gone"]), visible: () => true });
           const pin = yield* Scope.make();
           yield* Scope.provide(store.borrow, pin);
@@ -1050,11 +1362,11 @@ export function describeReplicaStore(
             startImmediately: true,
           });
           expect(store.report().waitingForReaders).toBe(true);
-          expect(suite.exists(driver, file)).toBe(true);
+          expect(place.exists(file)).toBe(true);
           yield* Scope.close(pin, Exit.void);
           yield* Fiber.join(removing);
           expect(store.report().state).toBe("closed");
-          expect(suite.exists(driver, file)).toBe(false);
+          expect(place.exists(file)).toBe(false);
         }).pipe(Effect.scoped),
     );
 
@@ -1062,19 +1374,19 @@ export function describeReplicaStore(
       "removes the journal and WAL files that a closed replica left",
       () =>
         Effect.gen(function* () {
-          const file = yield* closedReplica((store) =>
+          const place = yield* closedReplica((store) =>
             Effect.asVoid(
               store.apply({ steps: inserts(["gone"]), visible: () => true }),
             ),
           );
-          const { store, driver } = yield* openStore({ file, opened: false });
-          suite.leaveSidecars(driver, file);
-          const names = [file, `${file}-journal`, `${file}-wal`];
+          const { store } = yield* openStore({ place, opened: false });
+          place.leaveSidecars(FILE);
+          const names = [FILE, `${FILE}-journal`, `${FILE}-wal`];
           for (const name of names)
-            expect(suite.exists(driver, name)).toBe(true);
+            expect(place.exists(name)).toBe(true);
           yield* store.remove();
           for (const name of names)
-            expect(suite.exists(driver, name)).toBe(false);
+            expect(place.exists(name)).toBe(false);
         }).pipe(Effect.scoped),
     );
 

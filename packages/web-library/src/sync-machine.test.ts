@@ -414,15 +414,22 @@ const CLIENT_EVENTS: Record<
       )
         return false;
       const locale = world.locale === "en-US" ? "en-GB" : "en-US";
-      yield* downloadTo(harness.replica.db, {
-        waveSize: world.waveSize,
-        apiKey: Redacted.make(harness.key),
-        fetch: (url, init) => globalThis.fetch(url, init),
-        baseUrl: harness.server.url,
-        rebuild: true,
-        writer: { locale },
-      });
-      applyDownloaded(harness.replica.db, { locale, replacesLocale: true });
+      const beside = harness.openReplica();
+      const built = yield* Effect.exit(
+        downloadTo(beside.db, {
+          waveSize: world.waveSize,
+          apiKey: Redacted.make(harness.key),
+          fetch: (url, init) => globalThis.fetch(url, init),
+          baseUrl: harness.server.url,
+          writer: { locale },
+        }),
+      );
+      if (Exit.isFailure(built)) {
+        beside.close();
+        return yield* Effect.failCause(built.cause);
+      }
+      applyDownloaded(beside.db, { locale });
+      harness.replaceReplica(beside);
       world.locale = locale;
       return true;
     }),

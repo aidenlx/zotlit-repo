@@ -43,9 +43,12 @@ import {
 
 import type { CountProbe, OperationCounts } from "./replica-count-meter.ts";
 import { operationMeter } from "./replica-count-meter.ts";
-import { FAKE_API_URL, memoryWebApiSource } from "./web-api.ts";
+import {
+  FAKE_API_URL,
+  memoryWebApiSource,
+  webApiConfig,
+} from "./web-api.ts";
 
-import { REPLICA_FILE } from "#contract/web-worker.ts";
 import { Connection } from "#worker/connection.ts";
 import { fullTextSearch } from "#worker/full-text.ts";
 import { hitsWithItems } from "#worker/item-search.ts";
@@ -58,7 +61,13 @@ const epochMillis = (iso: string) =>
 export const UPDATE_COUNT_BASELINES_ENV = "ZOTLIT_UPDATE_COUNT_BASELINES";
 const COUNT_BUDGET = 32 * 1024 ** 2;
 const OPEN_STATEMENTS = 3;
-type Counts = OperationCounts & { deferred?: number };
+const REBUILD_FILES_AT_ONCE = 6;
+const REBUILD_BYTES_OF_SERVED = 2.1;
+const REBUILD = "seed 1000 / language rebuild";
+type Counts = OperationCounts & {
+  deferred?: number;
+  swapStatements?: number;
+};
 type Metric = keyof Counts;
 type Baseline = Record<string, Counts>;
 type Setup = CountProbe & { driver: ReplicaDriver; close(): void };
@@ -204,7 +213,11 @@ function library(items: number, rich: boolean) {
 
 function measureLibrary(
   setup: Setup,
-  { items, rich }: { items: number; rich: boolean },
+  {
+    items,
+    rich,
+    served,
+  }: { items: number; rich: boolean; served: { bytes: number } },
   measured: Baseline,
 ) {
   return Effect.gen(function* () {
@@ -245,15 +258,23 @@ function measureLibrary(
     };
     const stageCosts = new Set<number>();
     let firstSync = true;
+    let zoteroLocale = "en-US";
+    let swapStatements: number | null = null;
+    const config = () =>
+      webApiConfig(seed.key, { consentedUserID: 42, zoteroLocale });
     const sourceLayer = () =>
       memoryWebApiSource(seed, {
         driver: Effect.succeed(driver),
         budgetBytes: COUNT_BUDGET,
+        initial: config(),
         observer: {
           staged: (w) => {
             if (firstSync) stageCosts.add(w.statements);
           },
           applied: () => {},
+          swapped: (w) => {
+            swapStatements = w.statements;
+          },
         },
       });
     yield* Effect.scoped(
@@ -280,7 +301,6 @@ function measureLibrary(
       Effect.gen(function* () {
         const store = yield* makeReplicaStore({
           driver: Effect.succeed(driver),
-          file: REPLICA_FILE,
           readable: yield* SubscriptionRef.make<Readable>({
             state: "ready",
             error: null,
@@ -428,6 +448,24 @@ function measureLibrary(
           yield* record("later sync of every item", connection.refresh);
           seedLibrary(seed.api.addGroup(publicGroup.group), { items });
           yield* record("later sync of a new library", connection.refresh);
+          if (!rich) {
+            seed.api.leaveGroup(publicGroup.group.id);
+            yield* connection.refresh;
+            served.bytes = setup.storage(false).fileBytes;
+            zoteroLocale = "en-GB";
+            yield* record(
+              "language rebuild",
+              Effect.andThen(
+                connection.configure(config()),
+                connection.refresh,
+              ),
+            );
+            expect(swapStatements).not.toBeNull();
+            measured[REBUILD] = {
+              ...measured[REBUILD]!,
+              swapStatements: swapStatements!,
+            };
+          }
         }),
       );
     return [...stageCosts].sort((a, b) => a - b);
@@ -445,6 +483,7 @@ export function describeReplicaCounts(
       () =>
         Effect.gen(function* () {
           const measured: Baseline = {};
+          const served = { bytes: 0 };
           const batches: number[][] = [];
           for (const [items, rich] of [
             [1000, false],
@@ -462,7 +501,7 @@ export function describeReplicaCounts(
                   );
                   return yield* measureLibrary(
                     setup,
-                    { items, rich },
+                    { items, rich, served },
                     measured,
                   );
                 }),
@@ -533,6 +572,28 @@ export function describeReplicaCounts(
             ] as const)
               scale(`${op} ${k}`, [a[k], b[k]], { constant: true });
           }
+          {
+            const rebuild = measured[REBUILD]!;
+            const first = measured["seed 1000 / first sync"]!;
+            for (const k of [
+              "statements",
+              "compiled",
+              "misses",
+              "writes",
+            ] as const)
+              if (countOutside(k, rebuild[k], first[k]))
+                issues.push(
+                  `language rebuild ${k}: ${rebuild[k]} against ${first[k]} of the first sync`,
+                );
+            if ((rebuild.filesOpenAtOnce ?? 0) > REBUILD_FILES_AT_ONCE)
+              issues.push(
+                `language rebuild: SQLite opens ${rebuild.filesOpenAtOnce} files at one time, more than ${REBUILD_FILES_AT_ONCE}`,
+              );
+            if (rebuild.peakFileBytes > REBUILD_BYTES_OF_SERVED * served.bytes)
+              issues.push(
+                `language rebuild: ${rebuild.peakFileBytes} bytes of database files at the high water, the served file has ${served.bytes}`,
+              );
+          }
           for (const [op, row] of Object.entries(measured))
             if ((row.filesOpenAtOnce ?? 0) > REPLICA_POOL_CAPACITY)
               issues.push(
@@ -555,6 +616,10 @@ export function describeReplicaCounts(
               expect(Object.keys(row).sort(), op).toEqual(
                 Object.keys(baseline[op]!).sort(),
               );
+              if (row.swapStatements !== undefined)
+                expect(row.swapStatements, `${op} swapStatements`).toBe(
+                  baseline[op]!.swapStatements,
+                );
               for (const k of Object.keys(row) as Metric[]) {
                 expect(baseline[op]![k]).toBeTypeOf("number");
                 expect(

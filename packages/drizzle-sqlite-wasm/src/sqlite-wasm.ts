@@ -53,6 +53,7 @@ export interface SqliteWasm extends Disposable {
   open<TRelations extends AnyRelations = EmptyRelations>(
     options: OpenSqliteWasmOptions<TRelations>,
   ): SqliteWasmDatabase<TRelations>;
+  has(file: string): boolean;
   remove(file: string): boolean;
   close(): void;
 }
@@ -68,6 +69,7 @@ interface Storage {
     readOnly: boolean;
     error: unknown;
   }): unknown;
+  has(file: string): boolean;
   remove(file: string): boolean;
   release(): void;
 }
@@ -139,6 +141,28 @@ function memoryStorage(sqlite3: Sqlite3Static): Storage {
     },
     statementFailure: (error) => toSqliteError(sqlite3, error),
     openFailure: ({ error }) => toSqliteError(sqlite3, error),
+    has(file) {
+      const vfs = new sqlite3.capi.sqlite3_vfs(
+        sqlite3.capi.sqlite3_vfs_find("unix"),
+      );
+      const access = sqlite3.wasm.functionEntry(
+        (vfs as unknown as { $xAccess: number }).$xAccess,
+      )!;
+      const stack = sqlite3.wasm.scopedAllocPush();
+      try {
+        const out = sqlite3.wasm.scopedAlloc(4);
+        const rc = access(
+          vfs.pointer,
+          sqlite3.wasm.scopedAllocCString(file, false),
+          sqlite3.capi.SQLITE_ACCESS_EXISTS,
+          out,
+        );
+        return rc === sqlite3.capi.SQLITE_OK && sqlite3.wasm.peek32(out) !== 0;
+      } finally {
+        sqlite3.wasm.scopedAllocPop(stack);
+        vfs.dispose();
+      }
+    },
     remove(file) {
       const unlink = sqlite3.wasm.xWrap("sqlite3__wasm_vfs_unlink", "int", [
         "sqlite3_vfs*",
@@ -226,6 +250,9 @@ async function sahPoolStorage(
         return capacityError(file, error);
       }
       return toSqliteError(sqlite3, error);
+    },
+    has(file) {
+      return pool.getFileNames().includes(file);
     },
     remove(file) {
       try {
@@ -518,6 +545,15 @@ export async function loadSqliteWasm(
       const database = openDatabase(engine, databaseOptions);
       open.add(database);
       return database;
+    },
+    has(file) {
+      if (closed)
+        throw sqliteError(
+          sqlite3,
+          sqlite3.capi.SQLITE_MISUSE,
+          "the sqlite-wasm module is closed",
+        );
+      return storage.has(fileName(sqlite3, file));
     },
     remove(file) {
       const name = fileName(sqlite3, file);

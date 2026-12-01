@@ -1,3 +1,4 @@
+import type { ReplicaPlace } from "#__fixtures__/replica-store-suite.ts";
 import type { ReplicaHandle } from "#worker/replica-driver.ts";
 import {
   existsSync,
@@ -47,15 +48,24 @@ describeDriverConformance("the node:sqlite replica driver", {
   },
 });
 
-const storeFolder = nextFolder();
-
 describeReplicaStore("the node:sqlite driver on a file", {
-  driver: async () => nodeReplicaDriver(storeFolder),
-  leaveSidecars: (_driver, file) => {
-    for (const name of [`${file}-journal`, `${file}-wal`])
-      writeFileSync(join(storeFolder, name), "leftover");
+  place: async () => {
+    const folder = nextFolder();
+    const place: ReplicaPlace = {
+      driver: async () => nodeReplicaDriver(folder),
+      leaveSidecars: (file) => {
+        for (const name of [`${file}-journal`, `${file}-wal`])
+          writeFileSync(join(folder, name), "leftover");
+      },
+      exists: (file) => existsSync(join(folder, file)),
+      stopsInside: async (file, write) => {
+        const worker = await applyingWorker(folder, { file, write });
+        await worker.terminate();
+        return place;
+      },
+    };
+    return place;
   },
-  exists: (_driver, file) => existsSync(join(storeFolder, file)),
   applyMaintenanceStatements: 3,
 });
 
@@ -80,10 +90,16 @@ function openInTest(folder: string): ReplicaHandle {
   return handle;
 }
 
-function applyingWorker(folder: string): Promise<Worker> {
+function applyingWorker(
+  folder: string,
+  {
+    file = FILE,
+    write = "insert into notes (body) values ('unfinished')",
+  }: { readonly file?: string; readonly write?: string } = {},
+): Promise<Worker> {
   const worker = new Worker(
     new URL("../__fixtures__/replica-apply-worker.ts", import.meta.url),
-    { workerData: { folder, file: FILE } },
+    { workerData: { folder, file, write } },
   );
   onTestFinished(async () => {
     await worker.terminate();

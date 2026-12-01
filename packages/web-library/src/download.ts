@@ -110,12 +110,11 @@ export interface DownloadOptions extends WebApiClientOptions {
   readonly onLibraryCount?: (count: LibraryCount) => void;
   readonly onLibraries?: (libraries: readonly RemoteLibrary[]) => void;
   readonly verified?: VerifiedKey | KeyLibraries;
-  readonly rebuild?: boolean;
   readonly build?: boolean;
   readonly writer?: WriterOptions;
 }
 
-type PassMode = "incremental" | "compare" | "rebuild";
+type PassMode = "incremental" | "compare";
 
 export interface VerifiedKey {
   readonly userID: number;
@@ -333,10 +332,7 @@ const fetchVersions = Effect.fnUntraced(function* (
     yield* atAnchor(answer, path, anchor);
   }
   return yield* storage(run.stage, (db) =>
-    versionManifest(db, run.library, {
-      objectType,
-      rebuild: run.mode === "rebuild",
-    }).counts(),
+    versionManifest(db, run.library, { objectType }).counts(),
   );
 });
 
@@ -403,10 +399,10 @@ const downloadObjects = Effect.fnUntraced(function* (
   let after: ManifestPosition | null = null;
   while (done < total) {
     const listed: ManifestPosition[] = yield* storage(run.stage, (db) =>
-      versionManifest(db, run.library, {
-        objectType,
-        rebuild: run.mode === "rebuild",
-      }).keysAfter(after, width * MAX_CONCURRENT_REQUESTS),
+      versionManifest(db, run.library, { objectType }).keysAfter(
+        after,
+        width * MAX_CONCURRENT_REQUESTS,
+      ),
     );
     if (!listed.length) break;
     after = listed.at(-1)!;
@@ -919,7 +915,6 @@ export const downloadReplica = Effect.fnUntraced(
       onLibraries,
       onLibraryCount,
       verified,
-      rebuild = false,
       build = false,
       writer: writerOptions = {},
       budgetBytes = workerMemoryBudgetBytes(),
@@ -1007,15 +1002,13 @@ export const downloadReplica = Effect.fnUntraced(
         : null;
       const mode: PassMode = writer
         ? "compare"
-        : rebuild
-          ? "rebuild"
-          : yield* storage(stage, (db) =>
-              (committedVersion(db, library) ?? 0) > 0 &&
-              (committedNotesAccess(db, library) !== notesAccess ||
-                comparesInFull(db, library))
-                ? "compare"
-                : "incremental",
-            );
+        : yield* storage(stage, (db) =>
+            (committedVersion(db, library) ?? 0) > 0 &&
+            (committedNotesAccess(db, library) !== notesAccess ||
+              comparesInFull(db, library))
+              ? "compare"
+              : "incremental",
+          );
       const download = yield* syncLibrary({
         stage,
         client,

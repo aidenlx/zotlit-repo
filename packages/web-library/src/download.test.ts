@@ -45,7 +45,7 @@ import {
   syncHarness,
 } from "./__fixtures__/harness.ts";
 import { readerView } from "./__fixtures__/reader-view.ts";
-import { ranked, replicaRows } from "./__fixtures__/replica-rows.ts";
+import { replicaRows } from "./__fixtures__/replica-rows.ts";
 import { newApiKey, READ_ALL_ACCESS } from "./__fixtures__/scenario.ts";
 import type { WebApiFetch } from "./index.ts";
 import { listKeyLibraries, verifyKey } from "./index.ts";
@@ -254,38 +254,6 @@ const driven = <A, E>(effect: Effect.Effect<A, E>) =>
       }
     }),
   );
-
-const SHARED_ROWS =
-  /^(itemDataValues|creators|tags|itemIndex(_.*)?|replicaPending)$/u;
-
-function subtreeKeys(db: ReplicaClient["db"], key: string): string[] {
-  return db
-    .all<{ key: string }>(
-      sql`with recursive tree(itemID) as (
-        select itemID from items where key = ${key}
-        union select c.itemID from itemAttachments as c join tree on c.parentItemID = tree.itemID
-        union select c.itemID from itemNotes as c join tree on c.parentItemID = tree.itemID
-        union select c.itemID from itemAnnotations as c join tree on c.parentItemID = tree.itemID
-      ) select key from items join tree using (itemID)`,
-    )
-    .map((row) => row.key);
-}
-
-function rowsOutside(
-  rows: Record<string, string[]>,
-  keys: readonly string[],
-): Record<string, string[]> {
-  return Object.fromEntries(
-    Object.entries(rows)
-      .filter(([table]) => !SHARED_ROWS.test(table))
-      .map(([table, lines]) => {
-        const kept = lines.filter(
-          (line) => !keys.some((key) => line.includes(`"${key}"`)),
-        );
-        return [table, table === "collectionItems" ? ranked(kept) : kept];
-      }),
-  );
-}
 
 type ItemView = { key: string; fields: { title?: string } };
 
@@ -1694,7 +1662,7 @@ describe("downloadReplica", () => {
   );
 
   it.effect(
-    "applies no pass that a rebuild staged when the next sync is incremental and every library fails",
+    "stages a build in another language only in its own file, so the next incremental sync of the served replica applies no pass when every library fails",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1708,12 +1676,13 @@ describe("downloadReplica", () => {
             match: (request) => request.path === `${GROUP}/settings`,
             answer: { status: 400, body: "Bad request" },
           });
-          const rebuilt = yield* downloadTo(harness.replica.db, {
+          const beside = harness.openReplica();
+          const rebuilt = yield* downloadTo(beside.db, {
             apiKey: Redacted.make(harness.key),
             fetch: (url, init) => globalThis.fetch(url, init),
             baseUrl: harness.server.url,
-            rebuild: true,
-          });
+            writer: { locale: "en-GB" },
+          }).pipe(Effect.ensuring(Effect.sync(() => beside.close())));
           expect(rebuilt.libraries.map((library) => library.outcome)).toEqual([
             "staged",
             "failed",
@@ -1738,22 +1707,17 @@ describe("downloadReplica", () => {
   );
 
   it.effect(
-    "replaces a replica in a rebuild to another language row for row as a fresh build in that language makes it, after many server changes and an item whose new type the vocabulary lacks (apart from the interned relation predicates, which the replica never purges)",
+    "builds a replica in another language beside the served one row for row as a fresh build in that language makes it, after many server changes and an item whose new type the vocabulary lacks, and leaves the served replica as it was",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const harness = yield* syncHarness();
           const now = Temporal.Instant.from("2026-11-27T12:00:00Z");
-          const download = (
-            db: ReplicaClient["db"],
-            rebuild = false,
-            locale = "en-US",
-          ) =>
+          const download = (db: ReplicaClient["db"], locale = "en-US") =>
             downloadTo(db, {
               apiKey: Redacted.make(harness.key),
               fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
-              rebuild,
               writer: { now, locale },
             });
           yield* download(harness.replica.db);
@@ -1800,25 +1764,23 @@ describe("downloadReplica", () => {
               date: "07/08/2019",
             });
 
-          yield* download(harness.replica.db, true);
-          applyDownloaded(harness.replica.db, {
-            now,
-            locale: "en-GB",
-            replacesLocale: true,
-          });
+          const served = replicaRows(harness.replica.db);
+          const beside = harness.openReplica();
+          yield* download(beside.db, "en-GB");
+          applyDownloaded(beside.db, { now, locale: "en-GB" });
+          expect(replicaRows(harness.replica.db)).toEqual(served);
+          harness.replaceReplica(beside);
           const fresh = openNodeReplica();
           try {
             createReplica(fresh.db);
-            yield* download(fresh.db, false, "en-GB");
+            yield* download(fresh.db, "en-GB");
             applyDownloaded(fresh.db, { now, locale: "en-GB" });
 
-            const kept = subtreeKeys(harness.replica.db, parent.key);
-            expect(kept.length).toBeGreaterThan(1);
-            expect(rowsOutside(replicaRows(harness.replica.db), kept)).toEqual(
-              rowsOutside(replicaRows(fresh.db), kept),
+            expect(replicaRows(harness.replica.db)).toEqual(
+              replicaRows(fresh.db),
             );
             expect(
-              fresh.db.get(
+              harness.replica.db.get(
                 sql`select 1 as stored from items where libraryID = 1 and key = ${parent.key}`,
               ),
             ).toBeUndefined();
@@ -1830,36 +1792,29 @@ describe("downloadReplica", () => {
   );
 
   it.effect(
-    "keeps a rebuilt replica row for row equal to a fresh build of the same server after each step: a parent of a note gets a type the vocabulary lacks, an incremental sync skips it, a rebuild, the parent returns",
+    "keeps a rebuilt replica row for row equal to a fresh build of the same server after each step: a parent of a note gets a type the vocabulary lacks, an incremental sync skips it, a rebuild beside the replica leaves it out, the parent returns",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const harness = yield* syncHarness();
           const now = Temporal.Instant.from("2026-11-27T12:00:00Z");
-          const download = (
-            db: ReplicaClient["db"],
-            rebuild = false,
-            locale = "en-US",
-          ) =>
+          const download = (db: ReplicaClient["db"], locale = "en-US") =>
             downloadTo(db, {
               apiKey: Redacted.make(harness.key),
               fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
-              rebuild,
               writer: { now, locale },
             });
-          const sameAsFresh = (locale: string, kept: readonly string[] = []) =>
+          const sameAsFresh = (locale: string) =>
             Effect.gen(function* () {
               const fresh = openNodeReplica();
               try {
                 createReplica(fresh.db);
-                yield* download(fresh.db, false, locale);
+                yield* download(fresh.db, locale);
                 applyDownloaded(fresh.db, { now, locale });
-                const rows = (db: ReplicaClient["db"]) =>
-                  kept.length
-                    ? rowsOutside(replicaRows(db), kept)
-                    : replicaRows(db);
-                expect(rows(harness.replica.db)).toEqual(rows(fresh.db));
+                expect(replicaRows(harness.replica.db)).toEqual(
+                  replicaRows(fresh.db),
+                );
               } finally {
                 fresh.close();
               }
@@ -1891,14 +1846,12 @@ describe("downloadReplica", () => {
           applyDownloaded(harness.replica.db, { now, locale: "en-US" });
           expect(titleIn(harness, "user", "PARENT01")).toBe("A parent");
 
-          yield* download(harness.replica.db, true);
-          applyDownloaded(harness.replica.db, {
-            now,
-            locale: "en-GB",
-            replacesLocale: true,
-          });
-          yield* sameAsFresh("en-GB", ["PARENT01", "CHILD001"]);
-          expect(titleIn(harness, "user", "PARENT01")).toBe("A parent");
+          const beside = harness.openReplica();
+          yield* download(beside.db, "en-GB");
+          applyDownloaded(beside.db, { now, locale: "en-GB" });
+          harness.replaceReplica(beside);
+          yield* sameAsFresh("en-GB");
+          expect(titleIn(harness, "user", "PARENT01")).toBeUndefined();
           expect(groupReadTime()).toBe(1700000400);
 
           user.updateItem("PARENT01", { itemType: "book" });
@@ -1968,17 +1921,15 @@ describe("downloadReplica", () => {
           yield* syncAndApply(harness);
           expect(lastRead()).toBe(1700000200);
 
-          yield* downloadTo(harness.replica.db, {
+          const beside = harness.openReplica();
+          yield* downloadTo(beside.db, {
             apiKey: Redacted.make(harness.key),
             fetch: (url, init) => globalThis.fetch(url, init),
             baseUrl: harness.server.url,
-            rebuild: true,
+            writer: { now, locale: "en-GB" },
           });
-          applyDownloaded(harness.replica.db, {
-            now,
-            locale: "en-GB",
-            replacesLocale: true,
-          });
+          applyDownloaded(beside.db, { now, locale: "en-GB" });
+          harness.replaceReplica(beside);
           expect(lastRead()).toBe(1700000200);
 
           const fresh = openNodeReplica();

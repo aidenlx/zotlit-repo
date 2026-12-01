@@ -52,7 +52,11 @@ import { Connection, webApiSourceIdentity } from "./connection.ts";
 import { makeKeyPauses } from "./key-pauses.ts";
 import type { ReplicaDriver } from "./replica-driver.ts";
 import { plan, planAccount } from "./replica-plan.ts";
-import type { Readable, ReplicaObserver } from "./replica-store.ts";
+import type {
+  ApplyRequest,
+  Readable,
+  ReplicaObserver,
+} from "./replica-store.ts";
 import { APPLY_SLICE_MILLIS, makeReplicaStore } from "./replica-store.ts";
 import type {
   SourceCommand,
@@ -71,7 +75,6 @@ import {
 import { makeChangeFeed } from "#contract/change-feed.ts";
 import { DbUnavailable } from "#contract/rpc.ts";
 import { webApiSourceId } from "#contract/source-identity.ts";
-import { REPLICA_FILE } from "#contract/web-worker.ts";
 
 export interface ApplySlicing {
   readonly sliceMillis: number;
@@ -96,7 +99,6 @@ export interface WebApiSourceOptions {
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
   readonly fetch: WebApiFetch;
   readonly initial: WebApiReadsConfig;
-  readonly file?: string;
   readonly holdBack?: Duration.Input;
   readonly slicing?: Partial<ApplySlicing>;
   readonly betweenSlices?: Effect.Effect<void>;
@@ -185,7 +187,6 @@ function sameRemote(a: WebApiReadsConfig, b: WebApiReadsConfig): boolean {
 export function layerWebApiSource(
   options: WebApiSourceOptions,
 ): Layer.Layer<Connection | WebLibrarySync> {
-  const file = options.file ?? REPLICA_FILE;
   return Layer.effectContext(
     Effect.gen(function* () {
       const lifetime = yield* Scope.Scope;
@@ -221,7 +222,6 @@ export function layerWebApiSource(
       );
       const store = yield* makeReplicaStore({
         driver: options.driver,
-        file,
         readable,
         onUnavailable: (problem) => step({ _tag: "open-failed", problem }),
         holdBack: options.holdBack,
@@ -291,16 +291,18 @@ export function layerWebApiSource(
         applied.some((library) => library.changed);
 
       const applyStaged = ({
+        apply,
         building,
         report,
         locale,
-        replacesLocale,
         reconciled = true,
       }: {
+        readonly apply: (
+          request: ApplyRequest,
+        ) => Effect.Effect<boolean, WebSyncProblem>;
         readonly building: boolean;
         readonly report: DownloadReport;
         readonly locale: string;
-        readonly replacesLocale: boolean;
         readonly reconciled?: boolean;
       }) =>
         Effect.gen(function* () {
@@ -308,39 +310,36 @@ export function layerWebApiSource(
           if (entry) entry.applying = true;
           const now = toInstant(yield* DateTime.now);
           const changes = report.changes ?? { libraries: [], removed: [] };
-          return yield* store
-            .apply({
-              steps: (db) =>
-                building
-                  ? closeSteps(db, report.built, {
-                      now,
-                      listed: reconciled ? report.listed : null,
-                    })
-                  : deltaSteps(db, changes, {
-                      now,
-                      locale,
-                      replacesLocale,
-                      reconciled,
-                    }),
-              complete: reconciled,
-              incremental: !building && !replacesLocale,
-              visible: (applied) => building || changedBy(applied),
-              onProgress: (next) =>
-                progressTo({
-                  phase: "apply",
-                  done: next.applied,
-                  total: next.total,
-                }),
-              onWaiting: () => progressTo({ phase: "waiting" }),
-              onCommit: step({ _tag: "committed" }),
-            })
-            .pipe(
-              Effect.ensuring(
-                Effect.sync(() => {
-                  if (entry) entry.applying = false;
-                }),
-              ),
-            );
+          return yield* apply({
+            steps: (db) =>
+              building
+                ? closeSteps(db, report.built, {
+                    now,
+                    listed: reconciled ? report.listed : null,
+                  })
+                : deltaSteps(db, changes, {
+                    now,
+                    locale,
+                    reconciled,
+                  }),
+            complete: reconciled,
+            incremental: !building,
+            visible: (applied) => building || changedBy(applied),
+            onProgress: (next) =>
+              progressTo({
+                phase: "apply",
+                done: next.applied,
+                total: next.total,
+              }),
+            onWaiting: () => progressTo({ phase: "waiting" }),
+            onCommit: step({ _tag: "committed" }),
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                if (entry) entry.applying = false;
+              }),
+            ),
+          );
         }).pipe(
           Effect.ensuring(
             Effect.sync(() => {
@@ -376,6 +375,7 @@ export function layerWebApiSource(
         const opened = yield* Effect.result(store.open);
         if (opened._tag === "Failure")
           return yield* unavailableError(opened.failure);
+        if (opened.success) yield* step({ _tag: "committed" });
         const facts = yield* Effect.result(
           storage("The replica could not read its libraries", () =>
             store.stage((db) => ({
@@ -451,30 +451,36 @@ export function layerWebApiSource(
             reason: decision.reason,
             zoteroLocale,
           });
-        if (decision.kind === "rebuild" && decision.reason === "account") {
-          const emptied = yield* Effect.result(
-            store.empty(step({ _tag: "emptied" })),
-          );
-          if (emptied._tag === "Failure")
-            return yield* unavailableError(emptied.failure);
-        }
         const replacing =
           decision.kind === "rebuild" &&
           decision.reason === "language" &&
           account.committed;
         const firstBuild =
-          decision.kind === "first-build" ||
-          (decision.kind === "rebuild" && !replacing);
-        if (
-          decision.kind === "rebuild" &&
-          decision.reason === "language" &&
-          !replacing
-        ) {
-          const emptied = yield* Effect.result(store.empty());
+          decision.kind === "first-build" || decision.kind === "rebuild";
+        if (decision.kind === "rebuild" && !replacing) {
+          const emptied = yield* Effect.result(
+            store.empty(
+              decision.reason === "account"
+                ? step({ _tag: "emptied" })
+                : Effect.void,
+            ),
+          );
           if (emptied._tag === "Failure")
             return yield* unavailableError(emptied.failure);
         }
-        if (firstBuild) yield* step({ _tag: "build-started" });
+        const prepared = yield* Effect.result(
+          replacing
+            ? store.rebuild.begin({
+                locale: zoteroLocale,
+                userID: verified.value.userID,
+              })
+            : store.rebuild.drop,
+        );
+        if (prepared._tag === "Failure") return yield* refuse(prepared.failure);
+        const target = replacing
+          ? { stage: store.rebuild.stage, apply: store.rebuild.close }
+          : { stage: store.stage, apply: store.apply };
+        if (firstBuild && !replacing) yield* step({ _tag: "build-started" });
         yield* logDebug("Web Library sync started", { firstBuild });
         const counts = new Map<string, number>();
         const downloaded = new Map<string, Map<string, number>>();
@@ -494,7 +500,7 @@ export function layerWebApiSource(
         const closed = firstBuild
           ? yield* Effect.result(
               storage("The replica could not read its build", () =>
-                store.stage(closeState),
+                target.stage(closeState),
               ),
             )
           : null;
@@ -504,6 +510,7 @@ export function layerWebApiSource(
         if (close === "started") {
           const resumed = yield* Effect.result(
             applyStaged({
+              apply: target.apply,
               building: true,
               report: {
                 account: {
@@ -517,7 +524,6 @@ export function layerWebApiSource(
                 needsApply: true,
               },
               locale: zoteroLocale,
-              replacesLocale: false,
               reconciled: false,
             }),
           );
@@ -525,20 +531,19 @@ export function layerWebApiSource(
             return yield* settle({
               _tag: "failed",
               problem: resumed.failure,
-              served: false,
+              served: replacing && store.report().committed.complete,
             });
           changed = resumed.success;
         }
         const builds = firstBuild && close === "none";
         const startedAt = toInstant(yield* DateTime.now);
         const download = yield* Effect.exit(
-          downloadReplica(store.stage, {
+          downloadReplica(target.stage, {
             budgetBytes,
             apiKey: settings.apiKey,
             fetch: options.fetch,
             baseUrl: settings.baseUrl,
             verified: libraries?.value ?? verified.value,
-            rebuild: replacing,
             build: builds,
             writer: { now: startedAt, locale: zoteroLocale },
             onLibraries: (listed) => {
@@ -565,7 +570,7 @@ export function layerWebApiSource(
               Effect.sync(() => {
                 progressTo(null);
               }),
-              store.downloadEnded,
+              replacing ? Effect.void : store.downloadEnded,
             ),
           ),
         );
@@ -580,23 +585,17 @@ export function layerWebApiSource(
           const building =
             builds &&
             report.libraries.some((library) => library.outcome !== "failed");
-          const replaces =
-            replacing &&
-            report.libraries.every((library) => library.outcome !== "failed");
           const work =
             failed?._tag !== "storage" &&
-            (building ||
-              (!builds &&
-                (replacing
-                  ? replaces
-                  : report.needsApply || close !== "none")));
+            (!replacing || failed === null) &&
+            (building || (!builds && (report.needsApply || close !== "none")));
           const applied = work
             ? yield* Effect.result(
                 applyStaged({
+                  apply: target.apply,
                   building,
                   report,
                   locale: zoteroLocale,
-                  replacesLocale: replaces,
                   reconciled: close === "none" || failed === null,
                 }),
               )
@@ -612,7 +611,9 @@ export function layerWebApiSource(
           return yield* settle({
             _tag: "failed",
             problem: next,
-            served: (changed || !builds) && store.report().committed.complete,
+            served:
+              (replacing || changed || !builds) &&
+              store.report().committed.complete,
           });
         if (store.report().state === "unavailable")
           return yield* new DbUnavailable({

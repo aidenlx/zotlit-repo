@@ -2,7 +2,6 @@ import type { WebRootOptions } from "#worker/serve-web-api.ts";
 import type { WorkerScope } from "#worker/worker-launch.ts";
 import { Effect } from "effect";
 import { totalmem } from "node:os";
-import { basename, dirname } from "node:path";
 
 import { searchSizes } from "@zotlit/db/search";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
@@ -27,11 +26,10 @@ export function serveZoteroReadsReplica(
       init: ReplicaWorkerInitSchema,
       driver: (init) =>
         Effect.sync(() =>
-          nodeReplicaDriver(dirname(init.replicaPath), {
+          nodeReplicaDriver(init.replicaFolder, {
             searchTokenizer: init.searchTokenizer,
           }),
         ),
-      file: (init) => basename(init.replicaPath),
       itemSearch: (init) =>
         init.searchTokenizer === null
           ? layerAbsentItemSearch

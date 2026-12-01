@@ -36,6 +36,8 @@ import type { ScenarioApi } from "./scenario.ts";
 export interface SyncHarness extends ScenarioApi {
   readonly server: FakeZoteroServer;
   readonly replica: ReplicaClient;
+  readonly openReplica: () => ReplicaClient;
+  readonly replaceReplica: (next: ReplicaClient) => void;
   readonly progress: SyncProgress[];
   readonly download: (
     key?: string,
@@ -157,11 +159,9 @@ export function applyDownloaded(
   {
     now = Temporal.Now.instant(),
     locale,
-    replacesLocale,
   }: {
     readonly now?: Temporal.Instant;
     readonly locale?: string;
-    readonly replacesLocale?: boolean;
   } = {},
 ): AppliedLibrary[] {
   const report = downloads.get(db);
@@ -177,7 +177,7 @@ export function applyDownloaded(
   } else if (report?.changes || closeState(db) === "closed") {
     const changes = report?.changes ?? { libraries: [], removed: [] };
     applied = db.transaction(() =>
-      drain(deltaSteps(db, changes, { now, locale, replacesLocale })),
+      drain(deltaSteps(db, changes, { now, locale })),
     );
   }
   expectReplicaInvariants(db, { complete: true });
@@ -194,13 +194,24 @@ export function syncHarness({
     Effect.promise(async (): Promise<SyncHarness> => {
       const scenario = openScenarioApi(access);
       const server = await startFakeZoteroServer(scenario.api);
-      const replica = openReplica();
+      let replica = openReplica();
       createReplica(replica.db);
       const progress: SyncProgress[] = [];
       return {
         ...scenario,
         server,
-        replica,
+        get replica() {
+          return replica;
+        },
+        openReplica: () => {
+          const next = openReplica();
+          createReplica(next.db);
+          return next;
+        },
+        replaceReplica: (next) => {
+          replica.close();
+          replica = next;
+        },
         progress,
         download: (
           key = scenario.key,

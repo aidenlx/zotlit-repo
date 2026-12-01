@@ -9,9 +9,11 @@ import { nodeReplicaDriver } from "./replica-driver-node.ts";
 
 import { SEED } from "#__fixtures__/reads-seed.ts";
 import { memoryWebApiSource, seededApi } from "#__fixtures__/web-api.ts";
-import { REPLICA_FILE } from "#contract/web-worker.ts";
+import { REPLICA_FILES } from "#contract/web-worker.ts";
 import { Connection } from "#worker/connection.ts";
 import { WebLibrarySync } from "#worker/web-api-source.ts";
+
+const [REPLICA_FILE] = REPLICA_FILES;
 
 describe("the write-ahead log of the node:sqlite replica", () => {
   it.effect(

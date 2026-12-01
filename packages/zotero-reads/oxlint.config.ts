@@ -62,6 +62,8 @@ export default defineConfig({
         "src/client/worker-host.ts",
         "src/client/web-worker.ts",
         "src/desktop/replica-driver-node.test.ts",
+        "src/worker/replica-rebuild-opfs.browser-test.ts",
+        "src/__fixtures__/replica-rebuild-opfs.worker.ts",
       ],
       rules: { "zotlit-services/worker-rpc": "off" },
     },

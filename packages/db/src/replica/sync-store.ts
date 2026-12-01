@@ -700,7 +700,6 @@ export interface DeltaSync {
 
 export interface DeltaOptions extends WriterOptions {
   readonly now: Temporal.Instant;
-  readonly replacesLocale?: boolean;
   readonly reconciled?: boolean;
 }
 
@@ -745,21 +744,12 @@ function inboxSteps(
 export function* deltaSteps(
   db: ZoteroDatabase,
   sync: DeltaSync,
-  {
-    locale: asked,
-    replacesLocale = false,
-    reconciled = true,
-    ...options
-  }: DeltaOptions,
+  { locale: asked, reconciled = true, ...options }: DeltaOptions,
 ): Generator<ApplyStep | void, AppliedLibrary[]> {
   const total = sync.libraries.reduce(
     (sum, changes) => sum + changes.records,
     0,
   );
-  if (replacesLocale && asked !== undefined) {
-    db.run(sql`delete from replicaSyncMeta where key = 'zoteroLocale'`);
-    yield { applied: 0, total };
-  }
   const locale = recordLocale(db, asked);
   yield { applied: 0, total };
   commitAccount(db);

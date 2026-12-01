@@ -12,10 +12,15 @@ import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api/scenario";
 
 import { Connection } from "./connection.ts";
 import { wasmReplicaDriver } from "./replica-driver-wasm.ts";
+import type { ReplicaDriver } from "./replica-driver.ts";
 import { WebLibrarySync } from "./web-api-source.ts";
 
 import { fedReads, settlesOn } from "#__fixtures__/fed-reads.ts";
 import { SEED } from "#__fixtures__/reads-seed.ts";
+import {
+  syntheticApi,
+  syntheticLibrary,
+} from "#__fixtures__/synthetic-library.ts";
 import {
   keptEngine,
   loadMemoryEngine,
@@ -24,7 +29,9 @@ import {
   seededApi,
   webApiConfig,
 } from "#__fixtures__/web-api.ts";
-import { REPLICA_FILE } from "#contract/web-worker.ts";
+import { REPLICA_FILES } from "#contract/web-worker.ts";
+
+const [REPLICA_FILE] = REPLICA_FILES;
 
 const ACCOUNT = { userID: 42, username: "reader" } as const;
 const OTHER_KEY = "otheraccountkey00000000c";
@@ -130,10 +137,12 @@ const staging = (
   { sqlite }: Effect.Success<typeof world>,
   options?: ReplicaCheckOptions,
 ) =>
-  Effect.sync(() => {
-    using client = openWasmClient(sqlite, { file: REPLICA_FILE });
-    return replicaViolations(client.db, options);
-  });
+  Effect.sync(() =>
+    REPLICA_FILES.filter((file) => sqlite.has(file)).flatMap((file) => {
+      using client = openWasmClient(sqlite, { file });
+      return replicaViolations(client.db, options);
+    }),
+  );
 
 const boot = (
   { api, engine }: Effect.Success<typeof world>,
@@ -311,6 +320,226 @@ it.effect(
       yield* Scope.close(scope, Exit.void);
     }),
 );
+
+describe("a language rebuild stopped inside its close", () => {
+  it.effect(
+    "keeps the served replica readable when the resumed close of the second file fails, and swaps at the next sync",
+    () =>
+      Effect.gen(function* () {
+        const api = seededApi(SEED, ACCOUNT);
+        api.api
+          .library({ type: "user", id: 42 })
+          .updateItem("MAIN2345", { date: "01/02/2020" });
+        const kept = keptEngine(
+          yield* Effect.promise(() => loadSearchEngine()),
+        );
+        const sqlite = kept.engine;
+        let stopping = false;
+        let full = false;
+        const driver = (): ReplicaDriver => {
+          const inner = wasmReplicaDriver(sqlite, { tokenizerVersion: 1 });
+          return {
+            ...inner,
+            open: (file) => {
+              const handle = inner.open(file);
+              if (file !== REPLICA_FILES[1]) return handle;
+              return {
+                ...handle,
+                get db() {
+                  return handle.db;
+                },
+                commitApply: () => {
+                  if (full) throw new Error("database or disk is full");
+                  handle.commitApply();
+                },
+              };
+            },
+          };
+        };
+        let slices = 0;
+        const start = (zoteroLocale: string) =>
+          Effect.gen(function* () {
+            const scope = yield* Scope.make();
+            const context = yield* Layer.buildWithScope(
+              memoryWebApiSource(api, {
+                holdBack: "50 millis",
+                driver: Effect.sync(driver),
+                initial: webApiConfig(api.key, {
+                  zoteroLocale,
+                  consentedUserID: 42,
+                }),
+                slicing: { sliceMillis: 0 },
+                betweenSlices: Effect.suspend(() =>
+                  stopping && ++slices === 4
+                    ? Effect.die("the app stops inside the close")
+                    : Effect.void,
+                ),
+              }),
+              scope,
+            );
+            const connection = Context.get(context, Connection);
+            return {
+              connection,
+              sync: Context.get(context, WebLibrarySync),
+              reads: yield* fedReads(connection, scope),
+              crash: Scope.close(scope, Exit.void),
+            };
+          });
+        const built = yield* start("en-US");
+        yield* built.connection.refresh;
+        yield* built.crash;
+
+        stopping = true;
+        const stopped = yield* start("en-GB");
+        yield* Effect.exit(stopped.connection.refresh);
+        yield* stopped.crash;
+        stopping = false;
+        expect(
+          (() => {
+            using client = openWasmClient(sqlite, { file: REPLICA_FILES[1] });
+            return closeState(client.db);
+          })(),
+        ).toBe("started");
+
+        full = true;
+        const failing = yield* start("en-GB");
+        yield* Effect.exit(failing.connection.refresh);
+        expect(yield* failing.sync.status).toMatchObject({
+          state: "ready",
+          zoteroLocale: "en-US",
+          problem: { _tag: "storage" },
+        });
+        expect(
+          yield* Effect.scoped(
+            Effect.map(failing.connection.borrow, (client) =>
+              storedDate(client),
+            ),
+          ),
+        ).toBe(DATES["en-US"]);
+        full = false;
+        yield* failing.connection.refresh;
+        expect(yield* failing.sync.status).toMatchObject({
+          state: "ready",
+          zoteroLocale: "en-GB",
+          problem: null,
+        });
+        expect(
+          yield* Effect.scoped(
+            Effect.map(failing.connection.borrow, (client) =>
+              storedDate(client),
+            ),
+          ),
+        ).toBe(DATES["en-GB"]);
+        yield* failing.crash;
+      }),
+    60_000,
+  );
+});
+
+describe("a language rebuild stopped inside its download", () => {
+  it.effect(
+    "requests at the next sync only the items that no committed wave of the second file holds, and ends with the rows of a fresh build",
+    () =>
+      Effect.gen(function* () {
+        const api = syntheticApi(syntheticLibrary(1_000), ACCOUNT);
+        const kept = keptEngine(
+          yield* Effect.promise(() => loadMemoryEngine()),
+        );
+        let staged = 0;
+        let watching = false;
+        const staging = Deferred.makeUnsafe<void>();
+        const start = (zoteroLocale: string) =>
+          Effect.gen(function* () {
+            const scope = yield* Scope.make();
+            const context = yield* Layer.buildWithScope(
+              memoryWebApiSource(api, {
+                engine: Effect.succeed(kept.engine),
+                initial: webApiConfig(api.key, {
+                  zoteroLocale,
+                  consentedUserID: 42,
+                }),
+                observer: {
+                  staged: (writes) => {
+                    if (watching && writes.changes >= 100 && ++staged === 2)
+                      Deferred.doneUnsafe(staging, Exit.void);
+                  },
+                  applied: () => undefined,
+                },
+              }),
+              scope,
+            );
+            return {
+              connection: Context.get(context, Connection),
+              crash: Scope.close(scope, Exit.void),
+            };
+          });
+        const itemKeys = (from: number) =>
+          api.api.requests
+            .slice(from)
+            .flatMap((request) => request.query.itemKey?.split(",") ?? []);
+        const rows = (file: string) => {
+          using client = openWasmClient(kept.engine, { file });
+          return client.db.all<{ key: string; version: number }>(
+            "select key, version from items order by key",
+          );
+        };
+
+        const built = yield* start("en-US");
+        yield* built.connection.refresh;
+        yield* built.crash;
+
+        watching = true;
+        let asked = 0;
+        const release = api.api.hold(
+          (request) => request.query.itemKey !== undefined && ++asked > 6,
+        );
+        const stopped = yield* start("en-GB");
+        const refreshing = yield* Effect.forkChild(stopped.connection.refresh);
+        yield* Deferred.await(staging);
+        yield* stopped.crash;
+        yield* Fiber.interrupt(refreshing);
+        release();
+        const committed = rows(REPLICA_FILES[1]).map((row) => row.key);
+        const total = rows(REPLICA_FILES[0]).length;
+        expect(committed.length).toBeGreaterThan(0);
+        expect(committed.length).toBeLessThan(total);
+
+        const before = api.api.requests.length;
+        const resumed = yield* start("en-GB");
+        yield* resumed.connection.refresh;
+        yield* resumed.crash;
+        const requested = new Set(itemKeys(before));
+        expect(committed.filter((key) => requested.has(key))).toEqual([]);
+        expect(requested.size).toBe(total - committed.length);
+        expect(REPLICA_FILES.filter((file) => kept.engine.has(file))).toEqual([
+          REPLICA_FILES[1],
+        ]);
+        const rebuilt = rows(REPLICA_FILES[1]);
+
+        const fresh = keptEngine(
+          yield* Effect.promise(() => loadMemoryEngine()),
+        );
+        const scope = yield* Scope.make();
+        const context = yield* Layer.buildWithScope(
+          memoryWebApiSource(api, {
+            engine: Effect.succeed(fresh.engine),
+            initial: webApiConfig(api.key, {
+              zoteroLocale: "en-GB",
+              consentedUserID: 42,
+            }),
+          }),
+          scope,
+        );
+        yield* Context.get(context, Connection).refresh;
+        yield* Scope.close(scope, Exit.void);
+        using client = openWasmClient(fresh.engine, { file: REPLICA_FILES[0] });
+        expect(rebuilt).toEqual(
+          client.db.all("select key, version from items order by key"),
+        );
+      }),
+    60_000,
+  );
+});
 
 describe("a first build stopped after each commit of its close (D38)", () => {
   const PERSONAL_ONLY = {

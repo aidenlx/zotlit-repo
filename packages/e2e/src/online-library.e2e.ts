@@ -91,7 +91,11 @@ const MAIN_SECRET = "zotero-online-library";
 const SECOND_SECRET = "zotero-second-account";
 const WEB_WORKER_NAME = "zotlit-zotero-reads-web";
 const REPLICA_FILE = "/zotero-replica.sqlite";
-const REPLICA_JOURNAL = `${REPLICA_FILE}-journal`;
+const BUILD_FILE = "/zotero-replica-b.sqlite";
+const SERVED_POOLS = [REPLICA_FILE, BUILD_FILE].map((file) => [
+  file,
+  `${file}-journal`,
+]);
 const LOCAL_SEARCH_FILE = "zotero-search.sqlite";
 const SHORT_SYNC_INTERVAL_MS = 2_000;
 const SETTLE_MS = SHORT_SYNC_INTERVAL_MS * 2;
@@ -951,9 +955,10 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             /Ignoring inability|OPFS asyncer/.test(line),
           ),
         ).toEqual([]);
-        expect(probe.pool?.files).toEqual([REPLICA_FILE, REPLICA_JOURNAL]);
-        expect(probe.pool?.bytes[REPLICA_FILE]).toBeGreaterThan(0);
-        expect(probe.pool?.bytes[REPLICA_JOURNAL]).toBe(0);
+        expect(SERVED_POOLS).toContainEqual(probe.pool?.files);
+        const [served, journal] = probe.pool!.files;
+        expect(probe.pool?.bytes[served!]).toBeGreaterThan(0);
+        expect(probe.pool?.bytes[journal!]).toBe(0);
       },
       120_000,
     );
@@ -1289,7 +1294,19 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             fields: "date",
           })
         ).rows?.[0]?.values.date as { value: string; raw: string } | undefined;
-      const rebuild = async (language: string, old: string, value: string) => {
+      const rebuild = async ({
+        language,
+        old,
+        value,
+        from,
+        to,
+      }: {
+        readonly language: string;
+        readonly old: string;
+        readonly value: string;
+        readonly from: string;
+        readonly to: string;
+      }) => {
         const before = api.requests().length;
         const watched = onWasm
           ? await probeWebWorker(vaultId, WEB_WORKER_NAME, { watchPool: true })
@@ -1298,7 +1315,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           onWasm
             ? watched?.pool?.peak?.files
             : (await stored.files())?.map((name) => `/${name}`),
-        ).toContain(REPLICA_FILE);
+        ).toContain(from);
         await recordReads(vaultId);
         const itemVersions = (request: { path: string; query: object }) =>
           request.path === `/users/${api.main.userID}/items` &&
@@ -1337,6 +1354,11 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         expect(seen).toContain("changed");
         expect(seen).toContain("state:ready");
         expect(seen).not.toContain("state:loading");
+        const names = onWasm
+          ? await replicaPoolNames(vaultId)
+          : (await stored.files())?.map((name) => `/${name}`);
+        expect(names).toContain(to);
+        expect(names).not.toContain(from);
         if (!onWasm) return;
         const { pool } = await probeWebWorker(vaultId, WEB_WORKER_NAME);
         if (!pool?.peak)
@@ -1347,27 +1369,41 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         console.log(
           `pool slots in use at the peak of the rebuild in ${language}: ${peak.size} of ${pool.capacity} ${JSON.stringify(peak.files)}`,
         );
-        for (const files of [peak.files, pool.files]) {
-          expect(files.filter((name) => name.startsWith("/"))).toEqual([
-            REPLICA_FILE,
-            REPLICA_JOURNAL,
-          ]);
-        }
-        expect(pool.bytes[REPLICA_JOURNAL]).toBe(0);
+        const named = (files: readonly string[]) =>
+          files.filter((name) => name.startsWith("/")).toSorted();
+        expect(named(peak.files)).toEqual(
+          [from, `${from}-journal`, to, `${to}-journal`].toSorted(),
+        );
+        expect(named(pool.files)).toEqual([to, `${to}-journal`]);
+        expect(pool.bytes[`${to}-journal`]).toBe(0);
         expect(peak.size).toBeLessThan(pool.capacity);
       };
 
       await ensureOnline("main");
-      const pool = await stored.files();
-      await rebuild("en-GB", "2020-01-02", "2020-02-01");
+      const withoutIndex = (files: string[] | null) =>
+        files?.filter((name) => !name.endsWith("-shm"));
+      const pool = withoutIndex(await stored.files());
+      await rebuild({
+        language: "en-GB",
+        old: "2020-01-02",
+        value: "2020-02-01",
+        from: REPLICA_FILE,
+        to: BUILD_FILE,
+      });
       const british = await dateOf();
-      await rebuild("en-US", "2020-02-01", "2020-01-02");
+      await rebuild({
+        language: "en-US",
+        old: "2020-02-01",
+        value: "2020-01-02",
+        from: BUILD_FILE,
+        to: REPLICA_FILE,
+      });
       const american = await dateOf();
       expect({ british, american }).toMatchObject({
         british: { value: "2020-02-01", raw: `2020-02-01 ${DATED_ITEM.date}` },
         american: { value: "2020-01-02", raw: `2020-01-02 ${DATED_ITEM.date}` },
       });
-      expect(await stored.files()).toEqual(pool);
+      expect(withoutIndex(await stored.files())).toEqual(pool);
     }, 240_000);
 
     it("removes the personal library when the key reads only groups, keeps the group, and brings the personal library back with the grant", async () => {
@@ -1946,10 +1982,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             exactly(m.settings_resource_pack_status_absent()),
             "the status with no pack",
           );
-          expect(await replicaPoolNames(vaultId)).toEqual([
-            REPLICA_FILE,
-            REPLICA_JOURNAL,
-          ]);
+          expect(SERVED_POOLS).toContainEqual(await replicaPoolNames(vaultId));
           await openQueryNote();
           const failed = await readQueryViewUntil(
             vaultId,

@@ -95,7 +95,7 @@ export interface StartWebWorkerOptions {
 export interface StartReplicaWorkerOptions {
   readonly config: WebApiReadsConfig;
   readonly budgetBytes?: number;
-  readonly replicaPath: string;
+  readonly replicaFolder: string;
   readonly searchTokenizer: ReplicaWorkerInit["searchTokenizer"];
   readonly spawn?: (url: string) => Worker;
 }
@@ -178,7 +178,7 @@ export const startReplicaWorker = Effect.fnUntraced(function* (
   {
     config,
     budgetBytes = workerMemoryBudgetBytes(),
-    replicaPath,
+    replicaFolder,
     searchTokenizer,
     spawn = (url) => new Worker(url, { name: REPLICA_WORKER }),
   }: StartReplicaWorkerOptions,
@@ -190,7 +190,7 @@ export const startReplicaWorker = Effect.fnUntraced(function* (
       RpcWorker.layerInitialMessage(
         ReplicaWorkerInitSchema,
         Effect.succeed({
-          replicaPath,
+          replicaFolder,
           searchTokenizer,
           config,
           budgetBytes,

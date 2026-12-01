@@ -57,7 +57,6 @@ export interface WebApiRoot<S extends WebApiInit> {
     init: S["Type"],
     budgetBytes: number,
   ) => Effect.Effect<ReplicaDriver, DbUnavailable>;
-  readonly file?: (init: S["Type"]) => string;
   readonly itemSearch: (
     init: S["Type"],
   ) => Layer.Layer<ItemSearch, never, Connection>;
@@ -78,14 +77,12 @@ export function serveWebApiReads<S extends WebApiInit>(
       Effect.map((init) => {
         const budgetBytes = init.budgetBytes ?? fallbackBudget;
         const level = Ref.makeUnsafe(init.config.logLevel);
-        const file = root.file?.(init);
         const source = layerWebApiSource({
           driver: root.driver(init, budgetBytes),
           budgetBytes,
           betweenSlices: Effect.sleep("1 millis"),
           fetch,
           initial: init.config,
-          ...(file !== undefined && { file }),
         });
         return Layer.mergeAll(
           handlersLayer({

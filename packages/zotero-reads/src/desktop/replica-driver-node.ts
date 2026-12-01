@@ -1,5 +1,5 @@
 import type { ReplicaDriver, ReplicaHandle } from "#worker/replica-driver.ts";
-import { mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -111,6 +111,7 @@ export function nodeReplicaDriver(
         close: () => sqlite.close(),
       };
     },
+    exists: (file) => existsSync(join(directory, file)),
     remove: (file) => {
       for (const name of [file, `${file}-journal`, `${file}-wal`])
         rmSync(join(directory, name), { force: true });

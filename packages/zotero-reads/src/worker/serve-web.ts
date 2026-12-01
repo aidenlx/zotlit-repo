@@ -15,7 +15,7 @@ import type { WorkerScope } from "./worker-launch.ts";
 
 import { WebWorkerInitSchema } from "#contract/web-worker-rpc.ts";
 
-export const REPLICA_POOL_CAPACITY = 8;
+export const REPLICA_POOL_CAPACITY = 12;
 
 const loadEngine = (init: WebWorkerInit): Promise<SqliteWasm> =>
   init.storage === "memory"

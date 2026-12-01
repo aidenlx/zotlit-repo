@@ -8,7 +8,6 @@ import {
   removeGoneVaultReplica,
   removeVaultReplica,
   replicaFolder,
-  replicaPath,
 } from "@zotlit/plugin-services/desktop/library-source/stored-replica.ts";
 import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { ReplicaRoot } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
@@ -56,7 +55,7 @@ const layerNodeReplicaRoot = Layer.effect(
         startedWithSearch = searchTokenizer !== null;
         const client = yield* startReplicaWorker(source, {
           config,
-          replicaPath: replicaPath(config.poolDirectory),
+          replicaFolder: config.poolDirectory,
           searchTokenizer,
         });
         return { kind: "ready", client } as const;
