@@ -1718,6 +1718,39 @@ describe("ZoteroReads operations on the file source", () => {
 });
 
 describe("ZoteroReads connection lifetime", () => {
+  it.effect(
+    "a refresh names the changed items and the parents of changed children",
+    () =>
+      Effect.gen(function* () {
+        const edits = [
+          "update items set clientDateModified = datetime('2024-03-01', '-' || itemID || ' seconds')",
+          "",
+          `update items set clientVersion = 9 where key = 'RELA2345';
+          update items set clientDateModified = '2024-03-02 00:00:00' where key = 'ATCH2345'`,
+          "delete from items where key = 'RELB2345'",
+        ];
+        const { open } = fixtureOpener((id) => edits.slice(0, id).join(";\n"));
+        const events = yield* withReads(open, (reads) =>
+          Effect.gen(function* () {
+            yield* reads.Libraries({});
+            const changes = yield* Stream.toPull(reads.Changes());
+            yield* take(changes, 1);
+            const seen: ChangeEvent[] = [];
+            for (let refresh = 0; refresh < 3; refresh++) {
+              yield* reads.Refresh();
+              seen.push(...(yield* take(changes, 3)));
+            }
+            return seen.filter((event) => event._tag === "changed");
+          }).pipe(Effect.scoped),
+        );
+        expect(events[0]).toEqual({ _tag: "changed" });
+        expect(
+          events[1]?._tag === "changed" && [...(events[1].items ?? [])].sort(),
+        ).toEqual(["ATCH2345", "MAIN2345", "RELA2345"]);
+        expect(events[2]).toEqual({ _tag: "changed" });
+      }),
+  );
+
   it.effect("Changes starts with the current state and reports a refresh", () =>
     Effect.gen(function* () {
       const { open, log } = fixtureOpener();

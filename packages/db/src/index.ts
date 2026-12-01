@@ -6,6 +6,11 @@ export {
   type Library,
 } from "./queries/libraries.ts";
 export {
+  changedItemsSince,
+  type ChangedItem,
+  type ItemChangeMark,
+} from "./queries/item-changes.ts";
+export {
   getItemsByID,
   getItemTypeByKey,
   getItemsByLibrary,

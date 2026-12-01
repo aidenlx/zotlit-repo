@@ -45,10 +45,12 @@ import type {
 import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
 import type { CitationLookupStatus } from "./lookup-service.ts";
-import { CitationLookup } from "./lookup-service.ts";
+import { CitationLookup, lookupAnswerKey } from "./lookup-service.ts";
 
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 export type { CitationLookupObservation } from "./lookup-service.ts";
+
+const OCCURRENCES_PER_TURN = 2000;
 
 import type { ParseError } from "#core/citation-parse/client.ts";
 import type {
@@ -409,7 +411,8 @@ function makeCitationIndex() {
     const storedScan = Effect.fnUntraced(function* (file: TFile) {
       const entry = yield* coverFile(file);
       if (!entry) return null;
-      return (yield* recordsOf([file.path])).get(file.path) ?? null;
+      yield* Fiber.awaitAll([...storeOps]);
+      return yield* parser.document(appId, file.path);
     });
 
     const getFileScan = Effect.fn("CitationIndex.getFileScan")(function* (
@@ -462,6 +465,14 @@ function makeCitationIndex() {
             followed = { set: document.set, shifts: [] };
             return followed;
           });
+          const cites = (items: readonly string[]) => {
+            if (!followed || followed.set.database !== "ready") return true;
+            const { citations, sources } = followed.set;
+            const cited = new Set(
+              citations.map(({ indexedKey }) => indexedKey),
+            );
+            return items.some((key) => cited.has(key) || sources.has(key));
+          };
           const next = (
             event: CitationIndexEvent | "read",
           ): Effect.Effect<
@@ -489,6 +500,10 @@ function makeCitationIndex() {
                   (change) =>
                     change.type === "changed" || change.type === "indexed",
                 ),
+                Stream.map(() => "read" as const),
+              ),
+              filterTag(db.events, "changed").pipe(
+                Stream.filter(({ items }) => !items || cites(items)),
                 Stream.map(() => "read" as const),
               ),
             ],
@@ -525,13 +540,24 @@ function makeCitationIndex() {
           syntaxes,
         );
         const local = new Map<CitationOccurrence, ResolvedNote | null>();
-        for (const occurrence of [
+        const resolved = new Map<string, ResolvedNote | null>();
+        const resolveEach = function* (
+          occurrences: readonly CitationOccurrence[],
+          lookup?: CitationLookupAnswer,
+        ) {
+          for (const [index, occurrence] of occurrences.entries()) {
+            if (index % OCCURRENCES_PER_TURN === OCCURRENCES_PER_TURN - 1)
+              yield* Effect.yieldNow;
+            const key = `${occurrence.kind}\0${occurrence.raw}`;
+            if (!resolved.has(key))
+              resolved.set(key, yield* resolve(occurrence, file.path, lookup));
+            local.set(occurrence, resolved.get(key)!);
+          }
+        };
+        yield* resolveEach([
           ...wikilinks.occurrences,
           ...wikilinks.malformed.map(({ occurrence }) => occurrence),
-        ]) {
-          const resolveResult = yield* resolve(occurrence, file.path);
-          local.set(occurrence, resolveResult);
-        }
+        ]);
         const lookup = yield* lookupService.read({
           citekeys: [
             ...citekeys.map((occurrence) => occurrence.raw),
@@ -554,14 +580,7 @@ function makeCitationIndex() {
           ...wikilinks.occurrences,
           ...annotations,
         ].sort((a, b) => a.position.start.offset - b.position.start.offset);
-        for (const occurrence of [...citekeys, ...annotations]) {
-          const resolvedWithLookup = yield* resolve(
-            occurrence,
-            file.path,
-            lookup,
-          );
-          local.set(occurrence, resolvedWithLookup);
-        }
+        yield* resolveEach([...citekeys, ...annotations], lookup);
         const citations = groupCitations(
           ordered,
           (occurrence) => local.get(occurrence) ?? null,
@@ -744,8 +763,15 @@ function makeCitationIndex() {
           );
         });
       };
+      let answered: CitationLookupAnswer | undefined;
       const held = yield* Scope.provide(
-        Effect.acquireDisposable(lookupService.observe(onChange)),
+        Effect.acquireDisposable(
+          lookupService.observe(() => {
+            if (held.current?.value === answered) return;
+            answered = held.current?.value;
+            onChange();
+          }),
+        ),
         observationScope,
       );
       const deliver = (next: CitedBySnapshot) =>
@@ -839,7 +865,7 @@ function makeCitationIndex() {
           ),
           forkEach(
             lookupService.changes.pipe(
-              Stream.map((value) => value.status),
+              Stream.map((state) => lookupAnswerKey(state)),
               Stream.changes,
             ),
             () => Effect.sync(onChange),

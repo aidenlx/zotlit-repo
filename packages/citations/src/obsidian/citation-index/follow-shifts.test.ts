@@ -36,6 +36,10 @@ async function following(lines: number) {
           if (paths.includes("draft.md")) reads.count += 1;
           return client.records(appId, paths);
         },
+        document: (appId, path) => {
+          if (path === "draft.md") reads.count += 1;
+          return client.document(appId, path);
+        },
         index: (appId, request) =>
           Effect.map(client.index(appId, request), (answer) =>
             reads.staleShifts && answer.shifts
@@ -166,6 +170,30 @@ describe.each([200, 20_000])(
       follow.harness.vault.deleteFile(follow.harness.draft);
 
       await expect.poll(() => follow.snapshots.at(-1)?.groups).toEqual([]);
+    }, 60_000);
+
+    it("read nothing when Zotero changes only items that the note does not cite", async () => {
+      await using follow = await following(lines);
+      follow.reads.count = 0;
+
+      follow.harness.db.notifyChanged(["OTHER234"]);
+      await settle(follow.harness);
+
+      expect(follow.reads.count).toBe(0);
+      expect(follow.seen).toHaveLength(1);
+    }, 60_000);
+
+    it("read once when Zotero changes a cited item or names no items", async () => {
+      await using follow = await following(lines);
+      follow.reads.count = 0;
+
+      follow.harness.db.notifyChanged(["OTHER234", KEY_A]);
+      await expect.poll(() => follow.reads.count).toBe(1);
+      follow.harness.db.notifyChanged();
+      await expect.poll(() => follow.reads.count).toBe(2);
+      await settle(follow.harness);
+
+      expect(follow.reads.count).toBe(2);
     }, 60_000);
 
     it("read nothing when another note is typed in", async () => {

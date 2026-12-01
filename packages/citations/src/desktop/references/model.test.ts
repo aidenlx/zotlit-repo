@@ -264,6 +264,41 @@ it.live("reads once when the followed note's citation style changes", () =>
   }),
 );
 
+it.live(
+  "reads nothing on a Zotero change or a lookup revalidation that keeps its revision",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("draft.md");
+      const session = yield* open(host);
+      yield* ready(host, session);
+
+      host.changeZotero();
+      host.setLookup("revalidating");
+      host.setLookup("fresh");
+      yield* Effect.sleep(20);
+
+      expect(host.scans).toHaveLength(1);
+    }),
+);
+
+it.live(
+  "reads again on a new lookup revision and on a lookup that recovers",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("draft.md");
+      const session = yield* open(host);
+      yield* ready(host, session);
+
+      host.setLookup("fresh", "2");
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(2));
+      host.setLookup("failed");
+      host.setLookup("fresh");
+      yield* until(host.changed, () => expect(host.scans).toHaveLength(4));
+    }),
+);
+
 it.effect(
   "reloads on a Zotero change and keeps formatted entries while the read runs",
   () =>

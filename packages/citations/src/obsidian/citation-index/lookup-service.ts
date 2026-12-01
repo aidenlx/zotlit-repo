@@ -85,6 +85,9 @@ export function lookupChanged(
   );
 }
 
+export const lookupAnswerKey = (state: CitationLookupState): string | null =>
+  state.status === "failed" ? "failed" : state.revision;
+
 export function lookupStatusChanged(
   lookup: Pick<CitationLookup["Service"], "changes">,
 ): Stream.Stream<void> {

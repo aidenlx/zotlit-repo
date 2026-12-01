@@ -313,7 +313,7 @@ export class DatabaseStub implements AsyncDisposable {
   libraries = () => [personalLibrary(), groupLibrary()];
   snapshotError: DbUnavailable | null = null;
   readonly #service: TestReads;
-  readonly #changed = testEvent<void>();
+  readonly #changed = testEvent<readonly string[] | undefined>();
   readonly #degraded = testEvent<DbUnavailable>();
   readonly changed = this.#changed.stream;
   readonly degraded = this.#degraded.stream;
@@ -330,7 +330,12 @@ export class DatabaseStub implements AsyncDisposable {
     ...(this.served && { served: true }),
   }));
   readonly events = Stream.merge(
-    this.changed.pipe(Stream.map(() => ({ _tag: "changed" as const }))),
+    this.changed.pipe(
+      Stream.map((items) => ({
+        _tag: "changed" as const,
+        ...(items && { items }),
+      })),
+    ),
     this.degraded.pipe(
       Stream.map((error) => ({
         _tag: "degraded" as const,
@@ -522,8 +527,8 @@ export class DatabaseStub implements AsyncDisposable {
     this.#ready.resolve();
   }
 
-  notifyChanged(): void {
-    this.#changed.emit();
+  notifyChanged(items?: readonly string[]): void {
+    this.#changed.emit(items);
   }
 
   async replaceRows(seed: string): Promise<void> {

@@ -616,7 +616,7 @@ describe("ZoteroReads source", () => {
         );
         expect(
           source.events.filter((event) => event._tag === "changed").at(-1),
-        ).toEqual({ _tag: "changed", readMode: "immutable" });
+        ).toEqual({ _tag: "changed", readMode: "immutable", items: [] });
         const seed = yield* Stream.runHead(source.reads.Changes()).pipe(
           Effect.map((option) => Option.getOrThrow(option)),
         );

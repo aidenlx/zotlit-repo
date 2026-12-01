@@ -29,6 +29,7 @@ import {
 import type { CopyBibliographySnapshot } from "./actions.ts";
 
 import { citationLookupStateAtom } from "#obsidian/citation-index/atoms.ts";
+import { lookupAnswerKey } from "#obsidian/citation-index/lookup-service.ts";
 import {
   CitationIndex,
   citationsEqual,
@@ -85,12 +86,24 @@ const EMPTY_RENDER: ReferencesRender = {
   documentPresentationError: null,
 };
 
+const lookupAnswerKeyAtom = Atom.map(citationLookupStateAtom, lookupAnswerKey);
+
 export function makeReferencesModel() {
   const cursors = Atom.make<Readonly<Record<string, number>>>({});
   const scanned = viewRuntime.atom((get) => {
     const selection = get(referencesSelectionAtom);
-    get(citationLookupStateAtom);
-    get(zoteroRevisionAtom);
+    get(lookupAnswerKeyAtom);
+    const retryFailure = () => {
+      if (
+        Option.exists(
+          get.self<AsyncResult.AsyncResult<unknown, unknown>>(),
+          (result) => AsyncResult.isFailure(result) && !result.waiting,
+        )
+      )
+        get.refreshSelf();
+    };
+    get.subscribe(citationLookupStateAtom, retryFailure);
+    get.subscribe(zoteroRevisionAtom, retryFailure);
     const { file } = selection;
     const followed: Stream.Stream<
       FollowedReferences | null,

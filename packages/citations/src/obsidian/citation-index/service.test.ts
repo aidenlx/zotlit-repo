@@ -1697,9 +1697,10 @@ describe("CitationIndex resolution", () => {
     "recomputes reverse facts without body reads or reverse writes",
     () =>
       Effect.promise(async () => {
-        const { db, index, store, vault, workspace } = await makeHarness({
-          "draft.md": "@doe2024.",
-        });
+        const { citekeys, db, index, store, vault, workspace } =
+          await makeHarness({
+            "draft.md": "@doe2024.",
+          });
         const snapshots: CitedBySnapshot[] = [];
         let observed: PromiseWithResolvers<void> | undefined;
         index.bridge.runSync(
@@ -1719,6 +1720,16 @@ describe("CitationIndex resolution", () => {
         vault.reads.length = 0;
         store.writes.length = 0;
 
+        citekeys.rows = [
+          ...citekeys.rows,
+          {
+            itemID: 3,
+            libraryID: MY_LIBRARY_ID,
+            key: "NEW23456",
+            indexedKey: "NEW23456",
+            citekey: "new2026",
+          },
+        ];
         db.notifyChanged();
 
         await observed.promise;

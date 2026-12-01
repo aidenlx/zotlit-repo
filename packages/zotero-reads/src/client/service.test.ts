@@ -30,6 +30,35 @@ it.effect("answers single reads through the unbound interface", () =>
   }),
 );
 
+it.effect("publishes the items that a refresh changed", () =>
+  Effect.gen(function* () {
+    const { open } = memoryOpener(
+      (n) => `
+        ${versioned(1)}
+        insert into items (itemID, libraryID, key, clientDateModified) values
+          (1, 1, 'AAAA2345', '2023-01-01 00:00:00'),
+          (2, 1, 'BBBB2345', '2024-01-0${n} 00:00:00');
+      `,
+    );
+    const { service } = yield* readsFixture(inProcessClient(layerRcRef(open)));
+    yield* service.reads.Libraries({});
+    const changed = yield* Stream.filter(
+      service.events,
+      (event) => event._tag === "changed",
+    ).pipe(
+      Stream.take(2),
+      Stream.runCollect,
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* service.refresh;
+    yield* service.refresh;
+    expect((yield* Fiber.join(changed)).at(-1)).toEqual({
+      _tag: "changed",
+      items: ["BBBB2345"],
+    });
+  }),
+);
+
 it.effect(
   "a snapshot holds one connection across a refresh and releases it on scope close",
   () =>

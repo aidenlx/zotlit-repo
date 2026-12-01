@@ -480,7 +480,10 @@ export const ChangeEventSchema = Schema.Union([
     moved: Schema.optional(Schema.Boolean),
     served: Schema.optional(Schema.Boolean),
   }),
-  Schema.TaggedStruct("changed", readMode),
+  Schema.TaggedStruct("changed", {
+    ...readMode,
+    items: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   Schema.TaggedStruct("degraded", {
     error: DbUnavailable,
     served: Schema.optional(Schema.Boolean),

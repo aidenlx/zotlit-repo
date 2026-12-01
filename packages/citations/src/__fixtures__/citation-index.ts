@@ -171,7 +171,7 @@ async function openLookup(
 export function citationIndexFixture(
   deps: {
     host: HostSources;
-    db: Pick<ZoteroReads["Service"], "current" | "snapshot">;
+    db: Pick<ZoteroReads["Service"], "current" | "snapshot" | "events">;
     libraryScope: Pick<LibraryScopeStub, "current">;
     noteIndex: Pick<NoteIndex["Service"], "getNotesByItemKey" | "changes">;
     settings: {
@@ -197,6 +197,7 @@ export function citationIndexFixture(
             stubService<ZoteroReads["Service"]>("ZoteroReads", {
               current: deps.db.current,
               snapshot: deps.db.snapshot,
+              events: deps.db.events,
             }),
           ),
           Layer.succeed(

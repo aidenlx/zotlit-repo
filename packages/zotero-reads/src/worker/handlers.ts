@@ -72,6 +72,7 @@ import {
   payloadMemoryBytes,
 } from "@zotlit/shared/worker-memory";
 
+import { withChangedItems } from "./changed-items.ts";
 import { CITEKEY_WINDOW, makeCitationLookup } from "./citation-lookup.ts";
 import { Connection, read, toDbUnavailable } from "./connection.ts";
 import { readIndexedItemIDs } from "./item-scan.ts";
@@ -681,12 +682,14 @@ export function handlersLayer(options: HandlersOptions) {
             ),
           ),
 
-        Changes: () =>
-          itemSearch.changes === undefined
-            ? connection.changes
-            : Stream.merge(connection.changes, itemSearch.changes, {
+        Changes: () => {
+          const changes = withChangedItems(connection, connection.changes);
+          return itemSearch.changes === undefined
+            ? changes
+            : Stream.merge(changes, itemSearch.changes, {
                 haltStrategy: "left",
-              }),
+              });
+        },
 
         Snapshot: () =>
           Stream.unwrap(
