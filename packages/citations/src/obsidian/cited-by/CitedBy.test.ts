@@ -18,11 +18,10 @@ import {
   citationContext,
   contextParts,
   excerptKey,
+  occurrenceID,
+  previewContexts,
   sortCitedByGroups,
 } from "./store.ts";
-
-import { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
-import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 const body = "A reason cites @doe2024 here.\n";
 const occurrence = at(body, "@doe2024");
@@ -33,12 +32,14 @@ const group: CitedByGroup = {
 
 function at(source: string, raw: string): CitationOccurrence {
   const offset = source.indexOf(raw);
+  const line = source.slice(0, offset).split("\n").length - 1;
+  const col = offset - source.lastIndexOf("\n", offset - 1) - 1;
   return {
     kind: "citekey",
     raw: raw.slice(1),
     position: {
-      start: { line: 0, col: offset, offset },
-      end: { line: 0, col: offset + raw.length, offset: offset + raw.length },
+      start: { line, col, offset },
+      end: { line, col: col + raw.length, offset: offset + raw.length },
     },
   };
 }
@@ -47,11 +48,35 @@ function preview(source: string): ReadyPreview {
   return {
     status: "ready",
     source,
-    facts: new ParsedNote(source, scanNote(source)),
     outline: { sections: [], listItems: [] },
     cache: null,
   };
 }
+
+describe("Cited By preview contexts", () => {
+  it("reads the context of an occurrence at its held position", () => {
+    const shifted = `Typed first.\n${body}`;
+    const moved = at(shifted, "@doe2024");
+
+    expect(
+      previewContexts(preview(shifted), [moved])[occurrenceID(moved)],
+    ).toMatchObject({
+      status: "ready",
+      token: {
+        start: moved.position.start.offset,
+        end: moved.position.end.offset,
+      },
+    });
+  });
+
+  it("shows no context for an occurrence that does not fit the source", () => {
+    const shifted = `Typed first.\n${body}`;
+
+    expect(
+      previewContexts(preview(shifted), [occurrence])[occurrenceID(occurrence)],
+    ).toEqual({ status: "unavailable" });
+  });
+});
 
 describe("Cited By status presentation", () => {
   it.each([

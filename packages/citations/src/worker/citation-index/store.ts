@@ -27,12 +27,15 @@ export interface StoredRecord
   citationDigest: string;
 }
 
-export interface CitationDocumentRecord
-  extends CitekeyRecord, Pick<NoteScanRecord, "citations"> {
+export interface AnchoredRecord extends CitekeyRecord {
   anchors: string;
 }
 
+export interface CitationDocumentRecord
+  extends AnchoredRecord, Pick<NoteScanRecord, "citations"> {}
+
 export interface CitekeyStore extends Disposable {
+  readonly rebuilt?: boolean;
   load(): Promise<StoredRecord[]>;
   get(path: string): Promise<StoredRecord | undefined>;
   getMany(paths: readonly string[]): Promise<StoredRecord[]>;
@@ -49,9 +52,12 @@ interface CitationIndexSchema extends DBSchema {
   scans: { key: string; value: StoredRecord };
 }
 
+export const citekeyStoreName = (appId: string) =>
+  `${appId}-zotlit-citation-index`;
+
 export async function openCitekeyStore(appId: string): Promise<CitekeyStore> {
   const db = await openDB<CitationIndexSchema>(
-    `${appId}-zotlit-citation-index`,
+    citekeyStoreName(appId),
     SCHEMA_VERSION,
     {
       upgrade(database) {

@@ -1572,11 +1572,9 @@ describe("CitationIndex resolution", () => {
           ]),
         );
 
-        const target = metadataCache.files.get("Doe 2024.md")!;
-        metadataCache.fileCache.set("Doe 2024.md", {
-          frontmatter: { "zotero-key": KEY_B },
-        } satisfies CachedMetadata);
-        metadataCache.resolve(target);
+        metadataCache.setFrontmatter(metadataCache.files.get("Doe 2024.md")!, {
+          "zotero-key": KEY_B,
+        });
 
         await recorded(snapshots, () =>
           expect(snapshots.at(-1)?.groups).toEqual([]),
@@ -1699,8 +1697,9 @@ describe("CitationIndex resolution", () => {
     "recomputes reverse facts without body reads or reverse writes",
     () =>
       Effect.promise(async () => {
-        const { index, metadataCache, store, vault, workspace } =
-          await makeHarness({ "draft.md": "@doe2024." });
+        const { db, index, store, vault, workspace } = await makeHarness({
+          "draft.md": "@doe2024.",
+        });
         const snapshots: CitedBySnapshot[] = [];
         let observed: PromiseWithResolvers<void> | undefined;
         index.bridge.runSync(
@@ -1720,7 +1719,7 @@ describe("CitationIndex resolution", () => {
         vault.reads.length = 0;
         store.writes.length = 0;
 
-        metadataCache.resolve(metadataCache.files.get("Doe 2024.md")!);
+        db.notifyChanged();
 
         await observed.promise;
         expect(vault.reads).toEqual([]);
@@ -1777,9 +1776,9 @@ describe("CitationIndex resolution", () => {
         let observed:
           | ReturnType<typeof Promise.withResolvers<void>>
           | undefined;
-        const { draft, lookup, index, metadataCache, workspace } =
+        const { lookup, index, metadataCache, vault, workspace } =
           await makeHarness(
-            { "draft.md": "@doe2024." },
+            { "draft.md": "@doe2024.", "other.md": "" },
             {
               parseClient: {
                 parse: effectTestParse(async (request, signal) => {
@@ -1830,10 +1829,8 @@ describe("CitationIndex resolution", () => {
         scanStarted = Promise.withResolvers<void>();
         observed = Promise.withResolvers<void>();
 
-        metadataCache.change(draft, "@doe2024.");
+        vault.rename(metadataCache.files.get("other.md")!, "moved.md");
 
-        await scanStarted.promise;
-        await index.bridge.runPromise(index.getFileScan(draft));
         await observed.promise;
         expect(publications).toBe(before);
       }),

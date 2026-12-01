@@ -12,6 +12,7 @@ import {
   Queue,
   Schema,
   Scope,
+  Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -50,15 +51,20 @@ import { CitationParse } from "#obsidian/citation-parse/service.ts";
 export type { CitationLookupObservation } from "./lookup-service.ts";
 
 import type { ParseError } from "#core/citation-parse/client.ts";
-import type { CitationShifts } from "#worker/citation-index/citation-anchors.ts";
+import type {
+  CitationShifts,
+  ShiftRun,
+} from "#worker/citation-index/citation-anchors.ts";
 import type {
   IndexedKeys,
   KeyKind,
 } from "#worker/citation-index/index-keys.ts";
 import type { IndexAnswer } from "#worker/citation-index/index-store.ts";
 import type { AnnotationOccurrence } from "#worker/citation-index/scan-note.ts";
-import type { FileScan } from "#worker/citation-index/store.ts";
-import type { CitationDocumentRecord } from "#worker/citation-index/store.ts";
+import type {
+  AnchoredRecord,
+  CitationDocumentRecord,
+} from "#worker/citation-index/store.ts";
 
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
@@ -79,7 +85,10 @@ import {
   observeScanTimings,
   scanMeasurementClock,
 } from "#core/citation-parse/scan-timings.ts";
-import { recordAnchorDigest } from "#worker/citation-index/citation-anchors.ts";
+import {
+  recordAnchorDigest,
+  shiftedPosition,
+} from "#worker/citation-index/citation-anchors.ts";
 import { KEY_KINDS, KeyDigest } from "#worker/citation-index/index-keys.ts";
 import { SCANNER_REVISION } from "#worker/citation-index/store.ts";
 
@@ -109,7 +118,7 @@ export {
 export type { AnnotationOccurrence } from "#worker/citation-index/scan-note.ts";
 
 type CitationRecord = Pick<
-  FileScan,
+  AnchoredRecord,
   | "citekeys"
   | "wikilinks"
   | "malformedWikilinks"
@@ -152,6 +161,11 @@ export type CitationSyntaxes = Readonly<
 >;
 
 export type CitationSettleOutcome = "settled" | "timeout";
+
+export interface FollowedDocument {
+  readonly set: DocumentCitationSet;
+  readonly shifts: readonly (readonly ShiftRun[])[];
+}
 
 export interface CitedBySnapshot {
   groups: readonly CitedByGroup[];
@@ -382,7 +396,10 @@ function makeCitationIndex() {
     });
     const recordsOf = Effect.fnUntraced(function* (
       paths: readonly string[],
-    ): Effect.fn.Return<ReadonlyMap<string, FileScan>, ParseError> {
+    ): Effect.fn.Return<
+      ReadonlyMap<string, Omit<AnchoredRecord, "path">>,
+      ParseError
+    > {
       if (paths.length === 0) return new Map();
       yield* Fiber.awaitAll([...storeOps]);
       const records = yield* parser.records(appId, paths);
@@ -408,6 +425,19 @@ function makeCitationIndex() {
       return (yield* recordsOf([file.path])).get(file.path) ?? null;
     });
 
+    const readDocument = Effect.fnUntraced(function* (
+      file: TFile,
+      include?: CitationLookupRequest,
+    ) {
+      const scan = yield* storedScan(file);
+      const set = yield* composeDocument(file, scan, {
+        include,
+        syntaxes: syntaxes(),
+        coverage: getCoverage(),
+      });
+      return { set, anchors: scan?.anchors ?? null };
+    });
+
     const getDocumentCitationSet = Effect.fn(
       "CitationIndex.getDocumentCitationSet",
     )(function* (
@@ -418,13 +448,57 @@ function makeCitationIndex() {
         include?: CitationLookupRequest;
       } = {},
     ) {
-      const scan = yield* storedScan(file);
-      return yield* composeDocument(file, scan, {
-        include,
-        syntaxes: syntaxes(),
-        coverage: getCoverage(),
-      });
+      return (yield* readDocument(file, include)).set;
     });
+
+    const followDocument = (file: TFile) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const changes = yield* PubSub.subscribe(bus);
+          let anchors: string | null = null;
+          let followed: FollowedDocument | null = null;
+          const read = Effect.map(readDocument(file), (document) => {
+            anchors = document.anchors;
+            followed = { set: document.set, shifts: [] };
+            return followed;
+          });
+          const next = (
+            event: CitationIndexEvent | "read",
+          ): Effect.Effect<
+            FollowedDocument | null,
+            Effect.Error<typeof read>
+          > => {
+            if (event === "read" || event.type !== "changed") return read;
+            if (event.path !== file.path) return Effect.succeed(null);
+            const { shifts } = event;
+            if (shifts?.to === anchors) return Effect.succeed(null);
+            if (!shifts || shifts.from !== anchors || !followed) return read;
+            anchors = shifts.to;
+            followed = {
+              set: followed.set,
+              shifts: [...followed.shifts, shifts.runs],
+            };
+            return Effect.succeed(followed);
+          };
+          return Stream.mergeAll(
+            [
+              Stream.make<[CitationIndexEvent | "read"]>("read"),
+              Stream.fromSubscription(changes),
+              noteIndex.changes.pipe(
+                Stream.filter(
+                  (change) =>
+                    change.type === "changed" || change.type === "indexed",
+                ),
+                Stream.map(() => "read" as const),
+              ),
+            ],
+            { concurrency: "unbounded" },
+          ).pipe(
+            Stream.mapEffect((event) => next(event)),
+            Stream.filter((value) => value !== null),
+          );
+        }),
+      );
 
     const composeDocument = Effect.fn("CitationIndex.composeDocument")(
       function* (
@@ -656,13 +730,17 @@ function makeCitationIndex() {
       let disposed = false;
       let queued = false;
       let previous: CitedBySnapshot | null = null;
+      const anchors = new Map<string, string>();
+      const turn = Semaphore.makeUnsafe(1);
       const onChange = () => {
         if (disposed || queued) return;
         queued = true;
         queueMicrotask(() => {
           queued = false;
           bridge.runAndForget(
-            publish().pipe(recover, Effect.ensuring(Effect.sync(onRound))),
+            turn
+              .withPermits(1)(publish())
+              .pipe(recover, Effect.ensuring(Effect.sync(onRound))),
           );
         });
       };
@@ -670,12 +748,22 @@ function makeCitationIndex() {
         Effect.acquireDisposable(lookupService.observe(onChange)),
         observationScope,
       );
+      const deliver = (next: CitedBySnapshot) =>
+        Effect.try({
+          try: () => callback(next),
+          catch: (cause) => CitedByObserverError.make({ cause }),
+        }).pipe(
+          Effect.catch((error) =>
+            log("warn", "Cited-by observer failed", { error }),
+          ),
+        );
       const publish = Effect.fnUntraced(function* () {
         if (disposed || stopped) return;
         held.set({
           citekeys: citationKeys(),
           annotationKeys: annotationCitationKeys(),
         });
+        anchors.clear();
         const next = yield* citedBy(
           indexedKey,
           {
@@ -695,23 +783,60 @@ function makeCitationIndex() {
               "wikilink",
               "annotation",
             ]),
+            anchors,
           },
         );
         if (previous && citedBySnapshotsEqual(previous, next)) return;
         previous = next;
-        yield* Effect.try({
-          try: () => callback(next),
-          catch: (cause) => CitedByObserverError.make({ cause }),
-        }).pipe(
-          Effect.catch((error) =>
-            log("warn", "Cited-by observer failed", { error }),
-          ),
-        );
+        yield* deliver(next);
       });
+      const shift = (path: string, shifts: CitationShifts) =>
+        turn.withPermits(1)(
+          Effect.gen(function* () {
+            if (disposed || stopped || !previous) return;
+            const group = previous.groups.find((group) => group.path === path);
+            if (!group || anchors.get(path) === shifts.to) return;
+            const occurrences =
+              anchors.get(path) === shifts.from
+                ? group.occurrences.map((occurrence) => {
+                    const position = shiftedPosition(
+                      shifts.runs,
+                      occurrence.position,
+                    );
+                    return position && { ...occurrence, position };
+                  })
+                : [undefined];
+            if (occurrences.some((occurrence) => occurrence === undefined))
+              return onChange();
+            anchors.set(path, shifts.to);
+            previous = {
+              ...previous,
+              groups: previous.groups.map((other) =>
+                other === group
+                  ? { path, occurrences: occurrences as CitationOccurrence[] }
+                  : other,
+              ),
+            };
+            yield* deliver(previous);
+          }),
+        );
       yield* Effect.all(
         [
-          forkEach(events, () => Effect.sync(onChange)),
+          forkEach(events, (event) =>
+            event.type === "changed" && event.shifts
+              ? shift(event.path, event.shifts)
+              : Effect.sync(onChange),
+          ),
           forkEach(changes, () => Effect.sync(onChange)),
+          forkEach(
+            noteIndex.changes.pipe(
+              Stream.filter(
+                (change) =>
+                  change.type === "changed" || change.type === "indexed",
+              ),
+            ),
+            () => Effect.sync(onChange),
+          ),
           forkEach(
             lookupService.changes.pipe(
               Stream.map((value) => value.status),
@@ -1004,7 +1129,7 @@ function makeCitationIndex() {
     const omittedDocument = Effect.fn("CitationIndex.omittedDocument")(
       function* (
         scan: Pick<
-          FileScan,
+          AnchoredRecord,
           | "citekeys"
           | "wikilinks"
           | "malformedWikilinks"
@@ -1552,9 +1677,11 @@ function makeCitationIndex() {
       {
         includeNote,
         byPath,
+        anchors,
       }: {
         includeNote: (file: TFile) => boolean;
         byPath: ReadonlyMap<string, readonly CitationKeyRef[]>;
+        anchors?: Map<string, string>;
       },
     ) {
       const files = (yield* vault.getMarkdownFiles)
@@ -1586,6 +1713,8 @@ function makeCitationIndex() {
         occurrences.sort(compareOccurrences);
         if (occurrences.length > 0) {
           groups.push({ path, occurrences });
+          const anchored = scans.get(path)?.anchors;
+          if (anchored !== undefined) anchors?.set(path, anchored);
         }
       }
       const status = (yield* lookupService.current).status;
@@ -1735,7 +1864,6 @@ function makeCitationIndex() {
                 );
               } else if (change._tag === "deleted")
                 yield* drop(change.file.path);
-              yield* emit("cited-by-invalidated");
               if (start !== undefined && change._tag === "changed") {
                 const measurement = observedScan(change.file.path);
                 if (measurement)
@@ -1826,6 +1954,7 @@ function makeCitationIndex() {
       citationsByPath,
       getFileScan,
       getDocumentCitationSet,
+      followDocument,
       citedItems,
       getParsedNote: Effect.fn("CitationIndex.getParsedNote")(parsedNote),
       getCitationDocument,

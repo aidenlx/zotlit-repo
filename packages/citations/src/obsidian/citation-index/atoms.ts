@@ -34,26 +34,3 @@ export const citationLookupStateAtom = held(
   Stream.unwrap(Effect.map(CitationLookup, (lookup) => lookup.changes)),
   { status: "pending", revision: null, stopped: false },
 );
-
-export const documentRevisionsAtom = held(
-  Stream.unwrap(
-    Effect.map(CitationIndex, (index) =>
-      Stream.scan(
-        index.events,
-        (): Readonly<Record<string, number>> => ({}),
-        (revisions, event) => {
-          const path =
-            event.type === "changed"
-              ? event.path
-              : event.type === "membership-changed"
-                ? "*"
-                : null;
-          return path === null
-            ? revisions
-            : { ...revisions, [path]: (revisions[path] ?? 0) + 1 };
-        },
-      ),
-    ),
-  ),
-  {},
-);

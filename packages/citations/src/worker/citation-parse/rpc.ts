@@ -42,7 +42,12 @@ export const IndexAnswerSchema = Schema.Struct({
       from: Schema.String,
       to: Schema.String,
       runs: Schema.Array(
-        Schema.Struct({ from: Schema.Finite, delta: Schema.Finite }),
+        Schema.Struct({
+          from: Schema.Finite,
+          delta: Schema.Finite,
+          line: Schema.Finite,
+          column: Schema.Finite,
+        }),
       ),
     }),
   ),
@@ -84,15 +89,10 @@ const RestoredPathSchema = Schema.Struct({
 });
 
 export const RecordsReply = Schema.fromJsonString(
-  Schema.mutable(Schema.Array(CitekeyRecordSchema)),
-);
-export const DocumentReply = Schema.fromJsonString(
-  Schema.NullOr(
-    Schema.Struct({
-      ...CitekeyRecordSchema.fields,
-      citations: arrayOf<NoteScanRecord["citations"][number]>(),
-      anchors: Schema.String,
-    }),
+  Schema.mutable(
+    Schema.Array(
+      Schema.Struct({ ...CitekeyRecordSchema.fields, anchors: Schema.String }),
+    ),
   ),
 );
 export const RestoreReply = Schema.fromJsonString(
@@ -139,6 +139,7 @@ export const CitationParseRpc = RpcGroup.make(
     payload: { ...store, path: Schema.String },
     success: Schema.String,
     error: storeError,
+    stream: true,
   }),
   Rpc.make("Move", {
     payload: { ...store, oldPath: Schema.String, path: Schema.String },

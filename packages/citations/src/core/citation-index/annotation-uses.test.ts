@@ -119,7 +119,9 @@ it("restores schema v3 Annotation Occurrences with link text without a read", as
     citationDigest: citationDigest(body, {
       citations: [],
       wikilinks: [],
+      malformedWikilinks: [],
       annotations,
+      malformedAnnotationCitations: [],
     }),
   });
   stored.close();

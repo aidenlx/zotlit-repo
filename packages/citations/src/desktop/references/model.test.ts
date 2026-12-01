@@ -8,14 +8,15 @@ import type {
   BibliographyRenderResult,
 } from "#obsidian/pandoc/render-cache.ts";
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { expect, vi } from "vitest";
 
+import { FIELD_CITATION_STYLE } from "@zotlit/plugin-kernel/constants.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-import { advanceOccurrence } from "./model.ts";
+import { advanceOccurrence, shiftedOccurrence } from "./model.ts";
 
 import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { makeReferencesHost } from "#__fixtures__/references.ts";
@@ -117,7 +118,9 @@ const succeeded = (
 async function finishScan(host: ReferencesHost, session: Session) {
   await host.changed.until(() => host.scans.length > 0);
   host.scans.at(-1)!.resolve(set);
-  await settled(host, session.model.scanned, (result) => !result.waiting);
+  await settled(host, session.model.scanned, (result) =>
+    Option.exists(AsyncResult.value(result), (value) => value?.set === set),
+  );
 }
 async function finishRender(
   host: ReferencesHost,
@@ -188,7 +191,7 @@ it.effect("interrupts the old note's scan when the active note changes", () =>
 );
 
 it.effect(
-  "keeps the rendered list and copy target when an unrelated edit rescans equal citations",
+  "keeps the rendered list and copy target when a rescan finds equal citations",
   () =>
     Effect.gen(function* () {
       const host = yield* hostEffect();
@@ -197,7 +200,7 @@ it.effect(
       yield* ready(host, session);
       const copy = session.state().copy;
       const scan = host.scans.at(-1);
-      host.metadataCache.change(host.vault.add("other.md"), {});
+      host.index.emit({ type: "membership-changed" });
       yield* until(host.changed, () =>
         expect(host.scans.at(-1)).not.toBe(scan),
       );
@@ -205,6 +208,60 @@ it.effect(
       expect(host.renders).toHaveLength(1);
       expect(session.state().copy).toEqual(copy);
     }),
+);
+
+it.live("follows a shift of the followed note without a read or a render", () =>
+  Effect.gen(function* () {
+    const host = yield* hostEffect();
+    host.follow("draft.md");
+    const session = yield* open(host);
+    yield* ready(host, session);
+    const state = session.state();
+    const runs = [{ from: 0, delta: 3, line: 1, column: 0 }];
+    host.index.emit({
+      type: "changed",
+      path: "draft.md",
+      shifts: { from: "before", to: "after", runs },
+    });
+    yield* Effect.promise(() =>
+      settled(host, session.model.shifts, (shifts) => shifts.length === 1),
+    );
+    host.metadataCache.change(host.vault.add("other.md"), {});
+    yield* Effect.sleep(10);
+    expect(host.scans).toHaveLength(1);
+    expect(host.renders).toHaveLength(1);
+    expect(session.state()).toBe(state);
+    expect(
+      shiftedOccurrence(host.registry.get(session.model.shifts), {
+        kind: "citekey",
+        raw: "rivers2020",
+        position: {
+          start: { line: 2, col: 4, offset: 10 },
+          end: { line: 2, col: 15, offset: 21 },
+        },
+      }).position,
+    ).toEqual({
+      start: { line: 3, col: 4, offset: 13 },
+      end: { line: 3, col: 15, offset: 24 },
+    });
+  }),
+);
+
+it.live("reads once when the followed note's citation style changes", () =>
+  Effect.gen(function* () {
+    const host = yield* hostEffect();
+    const file = host.follow("draft.md")!;
+    const session = yield* open(host);
+    yield* ready(host, session);
+
+    host.metadataCache.change(file, {
+      frontmatter: { [FIELD_CITATION_STYLE]: "new-style" },
+    });
+    yield* until(host.changed, () => expect(host.scans).toHaveLength(2));
+    yield* Effect.sleep(10);
+
+    expect(host.scans).toHaveLength(2);
+  }),
 );
 
 it.effect(
@@ -316,7 +373,7 @@ it.effect(
       const first = host.openSession();
       const second = yield* open(host);
       yield* until(host.changed, () => expect(host.scans).toHaveLength(2));
-      expect(host.index.subscribers).toBe(1);
+      expect(host.index.subscribers).toBe(2);
       expect(host.bibliography.subscribers).toBe(1);
       first[Symbol.dispose]();
       yield* until(host.changed, () => expect(host.cancelled).toHaveLength(1));

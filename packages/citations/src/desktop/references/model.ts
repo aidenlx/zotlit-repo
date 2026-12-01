@@ -1,4 +1,7 @@
-import type { DocumentCitationSet } from "#obsidian/citation-index/service.ts";
+import type {
+  CitationOccurrence,
+  DocumentCitationSet,
+} from "#obsidian/citation-index/service.ts";
 import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { ReferencesSelection } from "#obsidian/references/atoms.ts";
 import type {
@@ -9,6 +12,7 @@ import type {
   ReferencesState,
   ReferencesFormatting,
 } from "#obsidian/references/state.ts";
+import type { ShiftRun } from "#worker/citation-index/citation-anchors.ts";
 import { Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -24,10 +28,7 @@ import {
 
 import type { CopyBibliographySnapshot } from "./actions.ts";
 
-import {
-  citationLookupStateAtom,
-  documentRevisionsAtom,
-} from "#obsidian/citation-index/atoms.ts";
+import { citationLookupStateAtom } from "#obsidian/citation-index/atoms.ts";
 import {
   CitationIndex,
   citationsEqual,
@@ -46,7 +47,6 @@ import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
 import { engineUsable } from "#obsidian/pandoc/service.ts";
 import {
   engineHintDismissedAtom,
-  metadataRevisionAtom,
   referencesSelectionAtom,
 } from "#obsidian/references/atoms.ts";
 import { buildReferenceEntries } from "#obsidian/references/entries.ts";
@@ -54,9 +54,13 @@ import {
   minimalReferencesState,
   referencesCopyState,
 } from "#obsidian/references/state.ts";
+import { shiftedPosition } from "#worker/citation-index/citation-anchors.ts";
 
 interface ReferencesDocument extends ReferencesSelection {
   readonly set: DocumentCitationSet | null;
+}
+interface FollowedReferences extends ReferencesDocument {
+  readonly shifts: readonly (readonly ShiftRun[])[];
 }
 interface ReferencesRender {
   readonly document: ReferencesDocument | null;
@@ -83,30 +87,42 @@ const EMPTY_RENDER: ReferencesRender = {
 
 export function makeReferencesModel() {
   const cursors = Atom.make<Readonly<Record<string, number>>>({});
-  const scanRevision = Atom.make((get) => {
-    const { path } = get(referencesSelectionAtom);
-    const revisions = get(documentRevisionsAtom);
-    return `${revisions["*"] ?? 0}:${path ? (revisions[path] ?? 0) : 0}`;
-  });
   const scanned = viewRuntime.atom((get) => {
     const selection = get(referencesSelectionAtom);
-    get(scanRevision);
-    get(metadataRevisionAtom);
     get(citationLookupStateAtom);
     get(zoteroRevisionAtom);
-    return Effect.gen(function* () {
-      if (!selection.ready) return null;
-      const set = selection.file
-        ? yield* (yield* CitationIndex).getDocumentCitationSet(selection.file)
-        : null;
-      return { ...selection, set } satisfies ReferencesDocument;
-    }).pipe(
-      Effect.tapError((error) =>
-        Effect.logWarning("References citation lookup failed", { error }),
+    const { file } = selection;
+    const followed: Stream.Stream<
+      FollowedReferences | null,
+      unknown,
+      CitationIndex
+    > = !selection.ready
+      ? Stream.make(null)
+      : file
+        ? Stream.unwrap(
+            Effect.map(CitationIndex, (index) =>
+              Stream.map(index.followDocument(file), ({ set, shifts }) => ({
+                ...selection,
+                set,
+                shifts,
+              })),
+            ),
+          )
+        : Stream.make({ ...selection, set: null, shifts: [] });
+    return followed.pipe(
+      Stream.tapError((error) =>
+        Effect.logWarning("References citation lookup failed", {
+          error,
+        }).pipe(withLogCategory("references")),
       ),
-      withLogCategory("references"),
     );
   });
+  const shifts = Atom.make((get): readonly (readonly ShiftRun[])[] =>
+    Option.match(AsyncResult.value(get(scanned)), {
+      onNone: () => [],
+      onSome: (followed) => followed?.shifts ?? [],
+    }),
+  );
   const document = Atom.make((get): ReferencesDocument | null => {
     const result = get(scanned);
     const previous = Option.getOrNull(get.self<ReferencesDocument | null>());
@@ -190,7 +206,7 @@ export function makeReferencesModel() {
         }
       : null;
   });
-  return { cursors, scanned, loaded, state, snapshot, renderKey };
+  return { cursors, scanned, shifts, loaded, state, snapshot, renderKey };
 }
 export type ReferencesModel = ReturnType<typeof makeReferencesModel>;
 
@@ -229,6 +245,21 @@ export const advanceOccurrence =
       ? cursors
       : { ...cursors, [id]: ((cursors[id] ?? -1) + 1) % count };
 
+export function shiftedOccurrence(
+  shifts: readonly (readonly ShiftRun[])[],
+  occurrence: CitationOccurrence,
+): CitationOccurrence {
+  let { position } = occurrence;
+  for (const runs of shifts) {
+    const next = shiftedPosition(runs, position);
+    if (!next) return occurrence;
+    position = next;
+  }
+  return position === occurrence.position
+    ? occurrence
+    : { ...occurrence, position };
+}
+
 function sameDocument(
   a: ReferencesDocument | null,
   b: ReferencesDocument | null,
@@ -239,9 +270,13 @@ function sameDocument(
       !!b &&
       a.path === b.path &&
       samePresentation(a.presentation, b.presentation) &&
-      a.set?.lookup.revision === b.set?.lookup.revision &&
-      citationsEqual(a.set?.citations ?? [], b.set?.citations ?? []) &&
-      documentCitationErrorsEqual(a.set?.errors ?? [], b.set?.errors ?? []))
+      (a.set === b.set ||
+        (a.set?.lookup.revision === b.set?.lookup.revision &&
+          citationsEqual(a.set?.citations ?? [], b.set?.citations ?? []) &&
+          documentCitationErrorsEqual(
+            a.set?.errors ?? [],
+            b.set?.errors ?? [],
+          ))))
   );
 }
 

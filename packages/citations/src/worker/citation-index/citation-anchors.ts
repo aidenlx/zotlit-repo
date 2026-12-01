@@ -1,16 +1,27 @@
 import { joinsRun } from "@zotlit/plugin-kernel/worker/citation-fragment.ts";
 
 import { textDigest } from "./index-keys.ts";
-import type { NoteScanRecord } from "./scan-note.ts";
+import type {
+  NoteScanRecord,
+  SourceLocation,
+  SourcePosition,
+} from "./scan-note.ts";
 
 export type AnchoredFields = Pick<
   NoteScanRecord,
-  "citations" | "wikilinks" | "annotations"
+  | "citations"
+  | "citekeys"
+  | "wikilinks"
+  | "malformedWikilinks"
+  | "annotations"
+  | "malformedAnnotationCitations"
 >;
 
 export interface ShiftRun {
   readonly from: number;
   readonly delta: number;
+  readonly line: number;
+  readonly column: number;
 }
 
 export interface CitationShifts {
@@ -19,25 +30,41 @@ export interface CitationShifts {
   readonly runs: readonly ShiftRun[];
 }
 
+type Anchor = Pick<SourceLocation, "offset"> & Partial<SourceLocation>;
+
 export const NO_CITATIONS = textDigest("");
 
-export function citationDigest(text: string, record: AnchoredFields): string {
+export function citationDigest(
+  text: string,
+  record: Omit<AnchoredFields, "citekeys">,
+): string {
+  const source = ({ start, end }: SourcePosition) =>
+    text.slice(start.offset, end.offset);
   const parts: (readonly [number, string])[] = [
     ...record.citations.map(
       ({ start, end }) => [start, `c${text.slice(start, end)}`] as const,
     ),
-    ...record.wikilinks.map(({ position: { start, end } }, index) => {
+    ...record.wikilinks.map(({ position }, index) => {
       const previous = record.wikilinks[index - 1]?.position.end.offset;
       const joined =
-        previous !== undefined && joinsRun(text.slice(previous, start.offset));
+        previous !== undefined &&
+        joinsRun(text.slice(previous, position.start.offset));
       return [
-        start.offset,
-        `${joined ? ";" : ""}w${text.slice(start.offset, end.offset)}`,
+        position.start.offset,
+        `${joined ? ";" : ""}w${source(position)}`,
       ] as const;
     }),
     ...record.annotations.map(
-      ({ position: { start, end } }) =>
-        [start.offset, `a${text.slice(start.offset, end.offset)}`] as const,
+      ({ position }) =>
+        [position.start.offset, `a${source(position)}`] as const,
+    ),
+    ...record.malformedWikilinks.map(
+      ({ occurrence: { position } }) =>
+        [position.start.offset, `m${source(position)}`] as const,
+    ),
+    ...record.malformedAnnotationCitations.map(
+      ({ position }) =>
+        [position.start.offset, `x${source(position)}`] as const,
     ),
   ];
   return textDigest(
@@ -48,20 +75,27 @@ export function citationDigest(text: string, record: AnchoredFields): string {
   );
 }
 
-export function citationAnchors({
-  citations,
-  wikilinks,
-  annotations,
-}: AnchoredFields): number[] {
+export function citationAnchors(record: AnchoredFields): Anchor[] {
   return [
-    ...citations.map(({ start }) => start),
-    ...wikilinks.map(({ position }) => position.start.offset),
-    ...annotations.map(({ position }) => position.start.offset),
-  ].sort((a, b) => a - b);
+    ...record.citations.map(({ start }) => ({ offset: start })),
+    ...[
+      ...record.citekeys,
+      ...record.wikilinks,
+      ...record.malformedWikilinks.map(({ occurrence }) => occurrence),
+      ...record.annotations,
+      ...record.malformedAnnotationCitations,
+    ].flatMap(({ position }) => [position.start, position.end]),
+  ].sort((a, b) => a.offset - b.offset);
 }
 
-export function anchorDigest(anchors: readonly number[]): string {
-  return textDigest(anchors.join(","));
+export function anchorDigest(anchors: readonly Anchor[]): string {
+  return textDigest(
+    anchors
+      .map(({ offset, line, col }) =>
+        line === undefined ? offset : `${offset}:${line}:${col}`,
+      )
+      .join(","),
+  );
 }
 
 export function recordAnchorDigest(record: AnchoredFields): string {
@@ -69,25 +103,74 @@ export function recordAnchorDigest(record: AnchoredFields): string {
 }
 
 export function shiftRuns(
-  before: readonly number[],
-  after: readonly number[],
+  before: readonly Anchor[],
+  after: readonly Anchor[],
 ): ShiftRun[] {
   const runs: ShiftRun[] = [];
-  before.forEach((from, index) => {
-    const delta = after[index]! - from;
-    if (runs.at(-1)?.delta !== delta) runs.push({ from, delta });
+  let located = false;
+  before.forEach((anchor, index) => {
+    const next = after[index]!;
+    const delta = next.offset - anchor.offset;
+    const last = runs.at(-1);
+    if (anchor.line === undefined) {
+      if (last?.delta !== delta) {
+        runs.push({ from: anchor.offset, delta, line: 0, column: 0 });
+        located = false;
+      }
+      return;
+    }
+    const line = next.line! - anchor.line;
+    const column = next.col! - anchor.col!;
+    if (last?.delta === delta && !located) {
+      runs[runs.length - 1] = { ...last, line, column };
+      located = true;
+    } else if (
+      last?.delta !== delta ||
+      last.line !== line ||
+      last.column !== column
+    ) {
+      runs.push({ from: anchor.offset, delta, line, column });
+      located = true;
+    }
   });
   return runs;
+}
+
+function runAt(
+  runs: readonly ShiftRun[],
+  offset: number,
+): ShiftRun | undefined {
+  let found: ShiftRun | undefined;
+  for (const run of runs) {
+    if (run.from > offset) break;
+    found = run;
+  }
+  return found;
 }
 
 export function shiftedStart(
   runs: readonly ShiftRun[],
   start: number,
 ): number | undefined {
-  let delta: number | undefined;
-  for (const run of runs) {
-    if (run.from > start) break;
-    delta = run.delta;
-  }
-  return delta === undefined ? undefined : start + delta;
+  const run = runAt(runs, start);
+  return run && start + run.delta;
+}
+
+export function shiftedPosition(
+  runs: readonly ShiftRun[],
+  { start, end }: SourcePosition,
+): SourcePosition | undefined {
+  const located = (at: SourceLocation): SourceLocation | undefined => {
+    const run = runAt(runs, at.offset);
+    return (
+      run && {
+        line: at.line + run.line,
+        col: at.col + run.column,
+        offset: at.offset + run.delta,
+      }
+    );
+  };
+  const from = located(start);
+  const to = located(end);
+  return from && to && { start: from, end: to };
 }

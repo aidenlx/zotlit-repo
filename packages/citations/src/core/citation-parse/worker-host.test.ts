@@ -1,4 +1,4 @@
-import type { CitekeyRecord } from "#worker/citation-index/store.ts";
+import type { AnchoredRecord } from "#worker/citation-index/store.ts";
 import { it } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, Queue } from "effect";
 import type { RpcMessage } from "effect/rpc";
@@ -378,11 +378,12 @@ it.effect("decodes the stored records of each citation form", () =>
         "[](zotero://open/library/items/ABCD2345)",
       ].join("\n"),
     );
-    const record: CitekeyRecord = {
+    const record: AnchoredRecord = {
       path: "draft.md",
       mtime: 1,
       size: 2,
       scannerRevision: 1,
+      anchors: "anchors",
       citekeys: scanned.citekeys,
       wikilinks: scanned.wikilinks,
       malformedWikilinks: scanned.malformedWikilinks,

@@ -1,6 +1,8 @@
 import type { ParseError } from "#worker/citation-parse/rpc.ts";
 import { Effect, Semaphore } from "effect";
 
+import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+
 import type { CitationShifts } from "./citation-anchors.ts";
 import {
   anchorDigest,
@@ -14,8 +16,8 @@ import type { IndexedKeys, KeyChange } from "./index-keys.ts";
 import { indexedKeys, KEY_KINDS, keyChange, keyDigest } from "./index-keys.ts";
 import type { NoteScanRecord } from "./scan-note.ts";
 import type {
+  AnchoredRecord,
   CitationDocumentRecord,
-  CitekeyRecord,
   CitekeyStore,
   StoredRecord,
 } from "./store.ts";
@@ -110,6 +112,7 @@ const EXCLUSIVE = 2 ** 30;
 export const makeIndexStore = Effect.fnUntraced(function* (
   openStore: () => Promise<CitekeyStore>,
   scan: (request: IndexRequest) => Effect.Effect<ScannedFields, ParseError>,
+  deleteStore: () => Promise<void>,
 ) {
   const store = yield* Semaphore.make(EXCLUSIVE);
   const shared = store.withPermits(1);
@@ -124,14 +127,28 @@ export const makeIndexStore = Effect.fnUntraced(function* (
     return lock.withPermits(1);
   };
   let opened: Promise<CitekeyStore> | undefined;
+  const open = () =>
+    (opened ??= openStore().catch((error: unknown) => {
+      opened = undefined;
+      throw error;
+    }));
+  const failed = (cause: unknown) =>
+    CitationStoreFailed.make({ message: String(cause) });
+  let warned = false;
+  const warnRebuilt = (store: CitekeyStore) => {
+    if (!store.rebuilt || warned) return Effect.void;
+    warned = true;
+    return Effect.logWarning(
+      "Rebuilt the citation index store that a newer ZotLit version wrote",
+    ).pipe(withLogCategory("citation-index"));
+  };
   const call = <A>(run: (store: CitekeyStore) => Promise<A>) =>
-    Effect.tryPromise({
-      try: async () => {
-        opened ??= openStore();
-        return run(await opened);
-      },
-      catch: (cause) => CitationStoreFailed.make({ message: String(cause) }),
-    });
+    Effect.tryPromise({ try: open, catch: failed }).pipe(
+      Effect.tap(warnRebuilt),
+      Effect.flatMap((store) =>
+        Effect.tryPromise({ try: () => run(store), catch: failed }),
+      ),
+    );
   yield* Effect.addFinalizer(() =>
     Effect.promise(async () => {
       const store = await opened?.catch(() => undefined);
@@ -239,10 +256,19 @@ export const makeIndexStore = Effect.fnUntraced(function* (
       shared(
         Effect.map(
           call((store) => store.getMany(paths)),
-          (records): CitekeyRecord[] =>
+          (records): AnchoredRecord[] =>
             records.map(
-              ({ citations: _citations, citationDigest: _digest, ...record }) =>
-                record,
+              ({
+                citations: _citations,
+                citationDigest: _digest,
+                ...record
+              }) => ({
+                ...record,
+                anchors: recordAnchorDigest({
+                  ...record,
+                  citations: _citations,
+                }),
+              }),
             ),
         ),
       ),
@@ -275,7 +301,23 @@ export const makeIndexStore = Effect.fnUntraced(function* (
       ),
     drop: (path: string) =>
       pathLock(path)(shared(call((store) => store.drop(path)))),
-    clear: exclusive(call((store) => store.clear())),
+    clear: exclusive(
+      Effect.tryPromise({ try: open, catch: failed }).pipe(
+        Effect.matchEffect({
+          onSuccess: (store) =>
+            Effect.tryPromise({ try: () => store.clear(), catch: failed }),
+          onFailure: () =>
+            Effect.logWarning(
+              "Deleting the citation index store that could not open",
+            ).pipe(
+              withLogCategory("citation-index"),
+              Effect.andThen(
+                Effect.tryPromise({ try: deleteStore, catch: failed }),
+              ),
+            ),
+        }),
+      ),
+    ),
   };
 });
 

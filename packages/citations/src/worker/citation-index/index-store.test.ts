@@ -1,7 +1,8 @@
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import { expect } from "vitest";
 
+import { shiftedPosition } from "./citation-anchors.ts";
 import type { IndexRequest } from "./index-store.ts";
 import { makeIndexStore } from "./index-store.ts";
 import { scanNote } from "./scan-note.ts";
@@ -35,6 +36,7 @@ const answerAfterOneAddedCitekey = (lines: number) =>
     const index = yield* makeIndexStore(
       () => Promise.resolve(memoryStore()),
       (request: IndexRequest) => Effect.sync(() => scanNote(request.text)),
+      () => Promise.resolve(),
     );
     const text = Array.from(
       { length: lines },
@@ -61,11 +63,76 @@ it.effect(
     }),
 );
 
+it.effect(
+  "deletes a store that cannot open on Reset, then opens a new one",
+  () =>
+    Effect.gen(function* () {
+      let opens = 0;
+      let deletes = 0;
+      const index = yield* makeIndexStore(
+        () => {
+          opens += 1;
+          return deletes === 0
+            ? Promise.reject(new Error("VersionError"))
+            : Promise.resolve(memoryStore());
+        },
+        (request: IndexRequest) => Effect.sync(() => scanNote(request.text)),
+        () => {
+          deletes += 1;
+          return Promise.resolve();
+        },
+      );
+      const failure = yield* Effect.flip(index.records(["draft.md"]));
+      expect(failure._tag).toBe("CitationStoreFailed");
+
+      yield* index.clear;
+      yield* index.index({
+        path: "draft.md",
+        mtime: 1,
+        size: 1,
+        generation: 1,
+        text: "@doe2024",
+      });
+
+      expect(deletes).toBe(1);
+      expect(opens).toBe(3);
+      expect(
+        (yield* index.records(["draft.md"])).map(({ path }) => path),
+      ).toEqual(["draft.md"]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("logs one warning for a store that was rebuilt", () => {
+  const warnings: unknown[] = [];
+  return Effect.gen(function* () {
+    const index = yield* makeIndexStore(
+      () => Promise.resolve({ ...memoryStore(), rebuilt: true }),
+      (request: IndexRequest) => Effect.sync(() => scanNote(request.text)),
+      () => Promise.resolve(),
+    );
+    yield* index.records(["draft.md"]);
+    yield* index.records(["draft.md"]);
+    expect(warnings).toEqual([
+      ["Rebuilt the citation index store that a newer ZotLit version wrote"],
+    ]);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Logger.layer([
+        Logger.make(({ logLevel, message }) => {
+          if (logLevel === "Warn") warnings.push(message);
+        }),
+      ]),
+    ),
+  );
+});
+
 const indexTwice = (before: string, after: string) =>
   Effect.gen(function* () {
     const index = yield* makeIndexStore(
       () => Promise.resolve(memoryStore()),
       (request: IndexRequest) => Effect.sync(() => scanNote(request.text)),
+      () => Promise.resolve(),
     );
     const request = { path: "draft.md", size: 1 };
     yield* index.index({ ...request, mtime: 1, generation: 1, text: before });
@@ -81,12 +148,15 @@ const indexTwice = (before: string, after: string) =>
 const CITED = "Intro [@doe2024] and [[Doe 2024]] then [@doe2024].";
 
 it.effect.each([
-  { typed: `Typed ${CITED}`, runs: [{ from: 6, delta: 6 }] },
+  {
+    typed: `Typed ${CITED}`,
+    runs: [{ from: 6, delta: 6, line: 0, column: 6 }],
+  },
   {
     typed: CITED.replace(" then", " and then"),
     runs: [
-      { from: 6, delta: 0 },
-      { from: 39, delta: 4 },
+      { from: 6, delta: 0, line: 0, column: 0 },
+      { from: 39, delta: 4, line: 0, column: 4 },
     ],
   },
 ])(
@@ -111,6 +181,16 @@ it.effect.each([
     change: "a Citation Run",
     before: "[[Doe 2024]] [[Roe 2025]]",
     after: "[[Doe 2024]]; [[Roe 2025]]",
+  },
+  {
+    change: "a malformed wikilink fragment",
+    before: "[[Doe 2024#cite:p. 1;;]]",
+    after: "[[Doe 2024#cite:p. 2;;]]",
+  },
+  {
+    change: "a malformed annotation link",
+    before: "[](zotero://open/library/items/ABCD2345?annotation=bad)",
+    after: "[](zotero://open/library/items/ABCD2345?annotation=bae)",
   },
   {
     change: "the order",
@@ -141,7 +221,10 @@ it.effect(
       };
       const short = yield* answerOf(200);
       const long = yield* answerOf(20_000);
-      expect(long.shifts?.runs).toEqual([{ from: 13, delta: 1 }]);
+      expect(long.shifts?.runs).toEqual([
+        { from: 13, delta: 1, line: 0, column: 1 },
+        { from: 36, delta: 1, line: 0, column: 0 },
+      ]);
       expect(JSON.stringify(long).length).toBe(JSON.stringify(short).length);
     }).pipe(Effect.scoped),
 );
@@ -158,5 +241,69 @@ it.effect(
       expect(document?.anchors).toBe(answer.shifts?.to);
       const missing = yield* index.document("missing.md");
       expect(missing).toBeNull();
+    }).pipe(Effect.scoped),
+);
+
+const ANNOTATION =
+  "[quoted\nacross lines](zotero://open/library/items/ABCD2345?annotation=EFGH6789)";
+const SHIFTED = [
+  "Intro [@doe2024] and [[Doe 2024]].",
+  `See ${ANNOTATION} and [[Doe 2024#cite:p. 1;;]] and [](zotero://open/library/items/ABCD2345?annotation=bad).`,
+  "Then @roe2025 [see\n@doe2024, p. 3].",
+].join("\n");
+
+it.effect.each([
+  {
+    edit: "text typed on the line before a citation",
+    typed: SHIFTED.replace("Intro", "Intro typed"),
+  },
+  { edit: "a line break typed above", typed: `Title\n\n${SHIFTED}` },
+  {
+    edit: "a line break typed before an occurrence on its line",
+    typed: SHIFTED.replace("See ", "See\n"),
+  },
+  {
+    edit: "text typed before an occurrence whose end is on a later line",
+    typed: SHIFTED.replace("See", "See also"),
+  },
+  {
+    edit: "text typed between two citations",
+    typed: SHIFTED.replace("@roe2025 ", "@roe2025 typed "),
+  },
+  {
+    edit: "a line break replaced by a space above an occurrence",
+    typed: SHIFTED.replace("]].\nSee", "]]. See"),
+  },
+])(
+  "shifts each stored position to the position of a fresh scan for $edit",
+  ({ typed }) =>
+    Effect.gen(function* () {
+      const { answer } = yield* indexTwice(SHIFTED, typed);
+      const runs = answer.shifts!.runs;
+      const before = scanNote(SHIFTED);
+      const after = scanNote(typed);
+      const positions = (record: typeof before) =>
+        [
+          ...record.citekeys,
+          ...record.wikilinks,
+          ...record.malformedWikilinks.map(({ occurrence }) => occurrence),
+          ...record.annotations,
+          ...record.malformedAnnotationCitations,
+        ].map(({ position }) => position);
+      expect(
+        positions(before).map((position) => shiftedPosition(runs, position)),
+      ).toEqual(positions(after));
+      expect(answer.citationsChanged).toBe(false);
+      expect(answer.shifts!.to).not.toBe(answer.shifts!.from);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "answers the anchor digest of a stored record with its Records row",
+  () =>
+    Effect.gen(function* () {
+      const { index, answer } = yield* indexTwice(SHIFTED, `Title ${SHIFTED}`);
+      const [record] = yield* index.records(["draft.md"]);
+      expect(record?.anchors).toBe(answer.shifts?.to);
     }).pipe(Effect.scoped),
 );

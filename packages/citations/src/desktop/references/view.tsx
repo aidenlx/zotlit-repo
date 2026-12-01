@@ -19,6 +19,7 @@ import {
   holdReferencesModel,
   makeReferencesModel,
   ReferencesModelContext,
+  shiftedOccurrence,
 } from "./model.ts";
 import { References } from "./References.tsx";
 
@@ -86,7 +87,10 @@ export class ReferencesView extends ItemView {
       revealOccurrence: (sourcePath, occurrence) =>
         registry.set(revealReferenceOccurrenceCommand, {
           sourcePath,
-          occurrence,
+          occurrence: shiftedOccurrence(
+            registry.get(this.model.shifts),
+            occurrence,
+          ),
         }),
       onOpenEngineSettings: this.#deps.openSettings,
       onChangeStyle: this.#deps.openStyleSettings,

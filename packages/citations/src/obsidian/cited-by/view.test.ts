@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
+import { previewAtom } from "./atoms.ts";
 import { holdCitedByModel, makeCitedByModel } from "./model.ts";
 import { sameLayout, watchCitedByView } from "./view.tsx";
 
@@ -95,6 +96,29 @@ describe("Cited By view state", () => {
     await vi.waitFor(() =>
       expect(host.registry.get(model.note).expansions).toEqual({
         [`${kept.path}\ncitekey:0:8:key`]: { start: 0, end: 20 },
+      }),
+    );
+  });
+
+  it("reads a preview from the note text with no parse", async () => {
+    const source = host.vault.add("Notes/alpha.md", "Alpha cites @doe2024.");
+    using _held = {
+      [Symbol.dispose]: host.registry.mount(previewAtom(source.path)),
+    };
+
+    await vi.waitFor(() =>
+      expect(host.registry.get(previewAtom(source.path))).toMatchObject({
+        status: "ready",
+        source: "Alpha cites @doe2024.",
+      }),
+    );
+    host.vault.modify(source, "Typed. Alpha cites @doe2024.");
+    host.metadataCache.change(source, {});
+
+    await vi.waitFor(() =>
+      expect(host.registry.get(previewAtom(source.path))).toMatchObject({
+        status: "ready",
+        source: "Typed. Alpha cites @doe2024.",
       }),
     );
   });

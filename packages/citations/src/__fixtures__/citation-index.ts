@@ -173,7 +173,7 @@ export function citationIndexFixture(
     host: HostSources;
     db: Pick<ZoteroReads["Service"], "current" | "snapshot">;
     libraryScope: Pick<LibraryScopeStub, "current">;
-    noteIndex: Pick<NoteIndex["Service"], "getNotesByItemKey">;
+    noteIndex: Pick<NoteIndex["Service"], "getNotesByItemKey" | "changes">;
     settings: {
       readonly current: PluginSettings["Service"]["current"];
       readonly changes: PluginSettings["Service"]["changes"];
@@ -209,6 +209,7 @@ export function citationIndexFixture(
             NoteIndex,
             stubService<NoteIndex["Service"]>("NoteIndex", {
               getNotesByItemKey: (key) => deps.noteIndex.getNotesByItemKey(key),
+              changes: deps.noteIndex.changes,
             }),
           ),
           Layer.succeed(

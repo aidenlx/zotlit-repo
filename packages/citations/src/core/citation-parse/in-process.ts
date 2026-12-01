@@ -72,22 +72,25 @@ export const makeLocalParseClient = Effect.fnUntraced(function* (
   const failed = (error: { readonly message: string }) =>
     ParseFailed.make({ message: error.message });
   const scanFailures = new Map<IndexRequest, ParseClientError>();
-  const store = yield* makeIndexStore(openStore, (request: IndexRequest) =>
-    parser
-      .parse({
-        path: request.path,
-        generation: request.generation,
-        text: request.text,
-      })
-      .pipe(
-        Effect.mapBoth({
-          onSuccess: ({ record }) => record,
-          onFailure: (error) => {
-            scanFailures.set(request, error);
-            return ParseError.make({ message: "Citation parse failed" });
-          },
-        }),
-      ),
+  const store = yield* makeIndexStore(
+    openStore,
+    (request: IndexRequest) =>
+      parser
+        .parse({
+          path: request.path,
+          generation: request.generation,
+          text: request.text,
+        })
+        .pipe(
+          Effect.mapBoth({
+            onSuccess: ({ record }) => record,
+            onFailure: (error) => {
+              scanFailures.set(request, error);
+              return ParseError.make({ message: "Citation parse failed" });
+            },
+          }),
+        ),
+    () => Promise.resolve(),
   );
   const index = (request: IndexRequest) =>
     store.index(request).pipe(

@@ -5,8 +5,8 @@ import type {
 } from "#worker/citation-index/index-store.ts";
 import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import type {
+  AnchoredRecord,
   CitationDocumentRecord,
-  CitekeyRecord,
 } from "#worker/citation-index/store.ts";
 import type { Effect, Stream } from "effect";
 import { Schema } from "effect";
@@ -64,7 +64,7 @@ export interface IndexClient {
   records(
     appId: string,
     paths: readonly string[],
-  ): Effect.Effect<CitekeyRecord[], ParseError>;
+  ): Effect.Effect<AnchoredRecord[], ParseError>;
   document(
     appId: string,
     path: string,

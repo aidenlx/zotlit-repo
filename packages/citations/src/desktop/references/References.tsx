@@ -10,6 +10,7 @@ import type {
 import { useAtomValue } from "@effect/atom-react";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
@@ -27,6 +28,7 @@ import { useReferencesModel } from "./model.ts";
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
 import { engineUsable } from "#obsidian/pandoc/service.ts";
+import { referencesSelectionAtom } from "#obsidian/references/atoms.ts";
 
 export function References() {
   const actions = useReferenceActions();
@@ -43,6 +45,7 @@ export function References() {
     documentPresentationError &&
     documentProfileRecovery(documentPresentationError);
   const { numbered, serials, guttered } = referencesListPresentation(listMode);
+  const { path } = useAtomValue(referencesSelectionAtom);
 
   return (
     <div className="zt:flex zt:h-full zt:flex-col zt:overflow-hidden">
@@ -78,27 +81,74 @@ export function References() {
             {dbReady ? m.references_empty() : m.references_db_unavailable()}
           </PaneMessage>
         ) : (
-          <ul
-            className={cn(
-              "zt:grid zt:gap-x-2 zt:text-sm",
-              guttered
-                ? "zt:grid-cols-[max-content_minmax(0,1fr)_max-content]"
-                : "zt:grid-cols-[minmax(0,1fr)_max-content]",
-            )}
-          >
-            {entries.map((entry) => (
-              <Reference
-                key={entry.id}
-                entry={entry}
-                numbered={numbered}
-                serials={serials}
-                guttered={guttered}
-              />
-            ))}
-          </ul>
+          <ReferenceList
+            key={path}
+            entries={entries}
+            numbered={numbered}
+            serials={serials}
+            guttered={guttered}
+          />
         )}
       </div>
     </div>
+  );
+}
+
+const REFERENCES_PAGE = 200;
+
+function ReferenceList({
+  entries,
+  numbered,
+  serials,
+  guttered,
+}: {
+  entries: readonly ReferenceEntry[];
+  numbered: boolean;
+  serials: boolean;
+  guttered: boolean;
+}) {
+  const [limit, setLimit] = useState(REFERENCES_PAGE);
+  const more = useRef<HTMLLIElement>(null);
+  const shown = entries.slice(0, limit);
+  useEffect(() => {
+    const sentinel = more.current;
+    const view = sentinel?.ownerDocument.defaultView;
+    if (!sentinel || !view) return;
+    const observer = new view.IntersectionObserver(
+      ([seen]) => {
+        if (seen?.isIntersecting) setLimit(limit + REFERENCES_PAGE);
+      },
+      {
+        root: sentinel.closest("[data-references-scroll]"),
+        rootMargin: "600px",
+      },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [limit, shown.length]);
+
+  return (
+    <ul
+      className={cn(
+        "zt:grid zt:gap-x-2 zt:text-sm",
+        guttered
+          ? "zt:grid-cols-[max-content_minmax(0,1fr)_max-content]"
+          : "zt:grid-cols-[minmax(0,1fr)_max-content]",
+      )}
+    >
+      {shown.map((entry) => (
+        <Reference
+          key={entry.id}
+          entry={entry}
+          numbered={numbered}
+          serials={serials}
+          guttered={guttered}
+        />
+      ))}
+      {shown.length < entries.length && (
+        <li ref={more} className="zt:col-span-full" data-references-more />
+      )}
+    </ul>
   );
 }
 

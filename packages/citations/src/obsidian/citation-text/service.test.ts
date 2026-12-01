@@ -2182,6 +2182,11 @@ describe("CitationText over the stored citation record", () => {
   ) {
     const requests: Requests = { parse: 0, index: 0, document: 0, records: 0 };
     const renders: (readonly string[])[] = [];
+    let hold: {
+      entered: PromiseWithResolvers<void>;
+      released: PromiseWithResolvers<void>;
+      interrupted: boolean;
+    } | null = null;
     const h = await createCitationIndexHarness(
       { "draft.md": body },
       {
@@ -2200,7 +2205,19 @@ describe("CitationText over the stored citation record", () => {
           },
           document: (appId, path) => {
             requests.document += 1;
-            return client.document(appId, path);
+            const held = hold;
+            hold = null;
+            return held
+              ? Effect.sync(() => held.entered.resolve()).pipe(
+                  Effect.andThen(Effect.promise(() => held.released.promise)),
+                  Effect.andThen(client.document(appId, path)),
+                  Effect.onInterrupt(() =>
+                    Effect.sync(() => {
+                      held.interrupted = true;
+                    }),
+                  ),
+                )
+              : client.document(appId, path);
           },
           records: (appId, paths) => {
             requests.records += 1;
@@ -2248,6 +2265,15 @@ describe("CitationText over the stored citation record", () => {
       opened,
       read,
       restart: () => Object.assign(before, counted()),
+      holdNextDocument: () => {
+        const held = {
+          entered: Promise.withResolvers<void>(),
+          released: Promise.withResolvers<void>(),
+          interrupted: false,
+        };
+        hold = held;
+        return held;
+      },
       spent: () => {
         const now = counted();
         return Object.fromEntries(
@@ -2291,6 +2317,29 @@ describe("CitationText over the stored citation record", () => {
   }
 
   const REPEATED = "Intro [@doe2024] and later [@doe2024] with [@roe2025].";
+
+  it.effect(
+    "shows only the newer document when a second read starts during a document stream",
+    () =>
+      Effect.promise(async () => {
+        await using note = await openNote("See [@doe2024].");
+        const first = note.holdNextDocument();
+        note.h.metadataCache.change(note.h.draft, "See [@roe2025].");
+        await note.h.index.bridge.runPromise(
+          note.h.index.waitUntilSettled(1000),
+        );
+        const older = note.read();
+        await first.entered.promise;
+
+        const newer = await note.edit("See [@doe2024] and [@roe2025].");
+        first.released.resolve();
+
+        expect(first.interrupted).toBe(true);
+        expect(newer?.formatted.size).toBe(2);
+        expect((await older)?.formatted.size).toBe(2);
+        expect((await note.read())?.formatted.size).toBe(2);
+      }),
+  );
 
   it.effect.each([
     { name: "a note style", style: noteStyle },

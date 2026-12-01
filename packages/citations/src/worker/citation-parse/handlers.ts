@@ -3,13 +3,17 @@ import type {
   IndexStore,
 } from "#worker/citation-index/index-store.ts";
 import type { CitekeyStore } from "#worker/citation-index/store.ts";
-import { Effect, Scope } from "effect";
+import { Effect, Scope, Stream } from "effect";
 
 import { CitationParseRpc, ParseError } from "./rpc.ts";
 
+import { documentStream } from "#worker/citation-index/document-chunks.ts";
 import { makeIndexStore } from "#worker/citation-index/index-store.ts";
+import {
+  deleteCitekeyStore,
+  openRebuiltCitekeyStore,
+} from "#worker/citation-index/rebuilt-store.ts";
 import { scanNote } from "#worker/citation-index/scan-note.ts";
-import { openCitekeyStore } from "#worker/citation-index/store.ts";
 
 const scanIndex = (request: IndexRequest) =>
   Effect.try({
@@ -18,7 +22,7 @@ const scanIndex = (request: IndexRequest) =>
   });
 
 export const layerParseHandlers = (
-  openStore: (appId: string) => Promise<CitekeyStore> = openCitekeyStore,
+  openStore?: (appId: string) => Promise<CitekeyStore>,
 ) =>
   CitationParseRpc.toLayer(
     Effect.gen(function* () {
@@ -28,8 +32,9 @@ export const layerParseHandlers = (
         const known = stores.get(appId);
         if (known) return known;
         const made = yield* makeIndexStore(
-          () => openStore(appId),
+          () => (openStore ?? openRebuiltCitekeyStore)(appId),
           scanIndex,
+          () => deleteCitekeyStore(appId),
         ).pipe(Effect.provideService(Scope.Scope, scope));
         stores.set(appId, made);
         return made;
@@ -58,9 +63,11 @@ export const layerParseHandlers = (
             ),
           ),
         Document: ({ appId, path }) =>
-          Effect.flatMap(storeOf(appId), (store) =>
-            Effect.map(store.document(path), (document) =>
-              JSON.stringify(document),
+          Stream.unwrap(
+            Effect.flatMap(storeOf(appId), (store) =>
+              Effect.map(store.document(path), (document) =>
+                documentStream(document),
+              ),
             ),
           ),
         Move: ({ appId, oldPath, path }) =>
