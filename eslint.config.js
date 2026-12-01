@@ -136,6 +136,7 @@ export default [
   globalIgnores(SCANNER_IGNORES),
   globalIgnores([...TEST_SUPPORT_SOURCES, ...DEVELOPMENT_ONLY_SOURCES]),
 
+  // The publish step ships a generated shell, so test-only files never reach the scanner.
   globalIgnores([
     "**/__fixtures__/**",
     "**/__fixtures__.ts",
