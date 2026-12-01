@@ -310,13 +310,10 @@ export function literatureNotes(deps: LiteratureNotesDeps): LiteratureNotes {
     managed: (itemKey, name, host) => {
       const file = bridge.runSync(fileOf(itemKey, host));
       if (file === null) return false;
-      const keys = replacedOf(file);
-      return (
-        !keys.waiting &&
-        Option.getOrElse(AsyncResult.value(keys), () => new Set<string>()).has(
-          name,
-        )
-      );
+      return Option.getOrElse(
+        AsyncResult.value(replacedOf(file)),
+        () => new Set<string>(),
+      ).has(name);
     },
     write: (edit) =>
       Effect.gen(function* () {

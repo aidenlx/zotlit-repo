@@ -702,6 +702,34 @@ describe("literatureNotes vault property writes", () => {
     expect(shown).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a managed cell managed while its note's Profile is read again", async () => {
+    const { host, notes, replacedKeys } = await vault(
+      { "A.md": "---\nzotero-key: ITEMAAAA\n---\n" },
+      { replaced: { "A.md": ["status"] } },
+    );
+    owned.defer(notes.on("frontmatter-changed", () => {}));
+    await untilChange(notes, () => notes.managed("ITEMAAAA", "status", null));
+
+    const started = Promise.withResolvers<void>();
+    const completed = Promise.withResolvers<Set<string>>();
+    replacedKeys.mockImplementation(async () => {
+      started.resolve();
+      return completed.promise;
+    });
+    await host.vault.modify(
+      host.file("A.md"),
+      "---\nzotero-key: ITEMAAAA\nprojects: reading\n---\n",
+    );
+    await started.promise;
+
+    const whileRead = notes.managed("ITEMAAAA", "status", null);
+    const settled = nextChange(notes);
+    completed.resolve(new Set());
+    await settled;
+    expect(whileRead).toBe(true);
+    expect(notes.managed("ITEMAAAA", "status", null)).toBe(false);
+  });
+
   it("reads a note's Profile once, and again when that note's frontmatter changes", async () => {
     const { host, notes, replaced, replacedKeys } = await vault(
       {
