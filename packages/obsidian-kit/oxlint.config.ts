@@ -2,7 +2,6 @@ import { defineConfig } from "oxlint";
 
 import baseConfig, {
   datePattern,
-  valibotPattern,
   itemQuerySchemaPaths,
 } from "@zotlit/config/oxlint";
 import {
@@ -49,7 +48,7 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           {
-            patterns: [datePattern, valibotPattern],
+            patterns: [datePattern],
             paths: itemQuerySchemaPaths,
           },
         ],

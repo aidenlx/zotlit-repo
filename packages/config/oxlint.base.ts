@@ -121,14 +121,8 @@ export const datePattern = {
   message: dateFix,
 };
 
-export const valibotPattern = {
-  group: ["valibot", "valibot/**", "@hono/valibot-validator"],
-  message:
-    "Use Schema from effect to validate input; see policies/input-validation.md.",
-};
-
 export const baseImports = {
-  patterns: [parentImportPattern, datePattern, valibotPattern],
+  patterns: [parentImportPattern, datePattern],
   paths: [...itemQuerySchemaPaths, ...uniqueIdPaths, fileSystemAdapterPath],
 };
 
@@ -541,7 +535,7 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           {
-            patterns: [parentImportPattern, datePattern, valibotPattern],
+            patterns: [parentImportPattern, datePattern],
             paths: uniqueIdPaths,
           },
         ],
@@ -554,7 +548,7 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           {
-            patterns: [parentImportPattern, datePattern, valibotPattern],
+            patterns: [parentImportPattern, datePattern],
             paths: itemQuerySchemaPaths,
           },
         ],

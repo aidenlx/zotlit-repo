@@ -3,7 +3,6 @@ import { defineConfig } from "oxlint";
 import baseConfig, {
   baseImports,
   datePattern,
-  valibotPattern,
   nodeAllowed,
   withoutFileSystemAdapter,
 } from "./packages/config/oxlint.base.ts";
@@ -87,10 +86,7 @@ export default defineConfig({
     {
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": [
-          "error",
-          { patterns: [datePattern, valibotPattern] },
-        ],
+        "no-restricted-imports": ["error", { patterns: [datePattern] }],
       },
     },
   ],

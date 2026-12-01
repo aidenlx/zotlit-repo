@@ -3,7 +3,6 @@ import { defineConfig } from "oxlint";
 import baseConfig, {
   nodeAllowed,
   datePattern,
-  valibotPattern,
   itemQuerySchemaPaths,
   parentImportPattern,
 } from "@zotlit/config/oxlint";
@@ -67,7 +66,7 @@ export default defineConfig({
     "no-restricted-imports": [
       "error",
       {
-        patterns: [parentImportPattern, datePattern, valibotPattern],
+        patterns: [parentImportPattern, datePattern],
         paths: itemQuerySchemaPaths,
       },
     ],
@@ -126,10 +125,7 @@ export default defineConfig({
       // Codegen scripts read src/ by relative path; the @/ alias resolves only for the bundler.
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": [
-          "error",
-          { patterns: [datePattern, valibotPattern] },
-        ],
+        "no-restricted-imports": ["error", { patterns: [datePattern] }],
       },
     },
   ],

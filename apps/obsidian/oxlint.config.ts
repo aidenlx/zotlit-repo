@@ -5,7 +5,6 @@ import baseConfig, {
   nodeAllowed,
   nodeImportFix,
   datePattern,
-  valibotPattern,
 } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
@@ -50,20 +49,14 @@ export default defineConfig({
       // The rule tests import the Oxlint plugins from packages/config by path.
       files: ["src/lint/*.test.ts"],
       rules: {
-        "no-restricted-imports": [
-          "error",
-          { patterns: [datePattern, valibotPattern] },
-        ],
+        "no-restricted-imports": ["error", { patterns: [datePattern] }],
       },
     },
     {
       // Node runs the scripts from source, where the @/ alias does not resolve.
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": [
-          "error",
-          { patterns: [datePattern, valibotPattern] },
-        ],
+        "no-restricted-imports": ["error", { patterns: [datePattern] }],
         "zotlit-imports/no-restricted-module": [
           "error",
           {

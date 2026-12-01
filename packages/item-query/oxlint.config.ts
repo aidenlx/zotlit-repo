@@ -2,7 +2,6 @@ import { defineConfig } from "oxlint";
 
 import baseConfig, {
   datePattern,
-  valibotPattern,
   itemQuerySchemaPaths,
   parentImportPattern,
   uniqueIdPaths,
@@ -17,7 +16,6 @@ export default defineConfig({
         patterns: [
           parentImportPattern,
           datePattern,
-          valibotPattern,
           {
             group: [
               "./schema",
@@ -53,7 +51,7 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           {
-            patterns: [parentImportPattern, datePattern, valibotPattern],
+            patterns: [parentImportPattern, datePattern],
           },
         ],
       },
@@ -69,7 +67,7 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           {
-            patterns: [parentImportPattern, datePattern, valibotPattern],
+            patterns: [parentImportPattern, datePattern],
           },
         ],
       },
