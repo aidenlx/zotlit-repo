@@ -6,6 +6,7 @@ import { obsidianHostClasses } from "./oxlint-host-classes.ts";
 import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
 import {
   datePattern,
+  valibotPattern,
   fileSystemAdapterPath,
   itemQuerySchemaPaths,
   parentImportPattern,
@@ -118,7 +119,7 @@ const scanPattern: ImportPattern = {
 };
 
 export const commonImports: RestrictedImports = {
-  patterns: [parentImportPattern, datePattern, scanPattern],
+  patterns: [parentImportPattern, datePattern, valibotPattern, scanPattern],
   paths: [
     ...obsidianImportPaths,
     ...itemQuerySchemaPaths,
@@ -455,6 +456,6 @@ export function pluginCodeOverrides({
 }
 
 export const pluginTestImports: RestrictedImports = {
-  patterns: [parentImportPattern, datePattern],
+  patterns: [parentImportPattern, datePattern, valibotPattern],
   paths: obsidianImportPaths,
 };

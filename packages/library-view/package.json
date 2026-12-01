@@ -42,8 +42,7 @@
     "effect": "catalog:",
     "nanoid": "catalog:",
     "preact": "catalog:",
-    "semver": "^7.8.0",
-    "valibot": "catalog:"
+    "semver": "^7.8.0"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

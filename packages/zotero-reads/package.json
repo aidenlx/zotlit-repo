@@ -35,8 +35,7 @@
     "@zotlit/web-library": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "arkregex": "catalog:",
-    "effect": "catalog:",
-    "valibot": "catalog:"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

@@ -168,7 +168,7 @@ and Temporal types for dynamic text and imported Query source.
 - **Sidebar tree.** The docs loader has no icon plugin. `lib/sidebar-tree.ts` projects the page tree to a typed shape that the server function can serialize, with icon names in place of React elements. The layout route resolves the names through one closed map. The content schemas accept only the names in that map. An icon resolved at build time prerenders with the sidebar.
 - **Redirect notice.** The legacy notice reads the router location after hydration, so the prerendered HTML shows no notice and a client navigation removes it. Dismissal applies to the arrival URL, its path and query.
 - **Escaped slash.** A Markdown destination that starts with `\/` is localized as one that starts with `/`. The English direction decodes backslash escapes to find the `/zh-CN` prefix before it removes it.
-- **Release data.** Each fetch checks its response against a valibot schema and returns null when the shape does not match: releases, plugin manifests, Companion manifests, repository stars and plugin statistics. A malformed Companion manifest then removes only the Companion facts.
+- **Release data.** Each fetch checks its response against an Effect schema and returns null when the shape does not match: releases, plugin manifests, Companion manifests, repository stars and plugin statistics. A malformed Companion manifest then removes only the Companion facts.
 
 Accepted limits:
 

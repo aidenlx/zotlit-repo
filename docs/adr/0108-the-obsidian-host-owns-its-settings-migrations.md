@@ -48,7 +48,7 @@ and finish hydration before exposing it.
 Store the version and sparse overrides in `data.json`, including explicit
 overrides equal to defaults. Null can be an explicit override. The unique
 reset symbol removes the key entirely. Derive writable keys from the schema.
-For a mutation, validate the complete candidate with Valibot before publishing
+For a mutation, validate the complete candidate with Effect Schema before publishing
 it. Mutations keep the candidate values. Disk recovery takes parsed per-key
 output before checking cross-field constraints against the complete snapshot.
 A whole-schema failure uses defaults without rewriting current-version data.

@@ -50,8 +50,7 @@
     "@zotlit/zotero-types": "workspace:*",
     "arkregex": "catalog:",
     "drizzle-orm": "catalog:",
-    "effect": "catalog:",
-    "valibot": "catalog:"
+    "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

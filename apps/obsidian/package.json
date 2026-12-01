@@ -103,7 +103,6 @@
     "tailwindcss": "catalog:",
     "turndown": "catalog:",
     "typescript": "catalog:",
-    "valibot": "catalog:",
     "vite": "catalog:",
     "vite-bundle-analyzer": "^1.3.8",
     "vitest": "catalog:"

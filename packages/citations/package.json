@@ -47,8 +47,7 @@
     "entities": "catalog:",
     "idb": "catalog:",
     "monkey-around": "catalog:",
-    "preact": "catalog:",
-    "valibot": "catalog:"
+    "preact": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

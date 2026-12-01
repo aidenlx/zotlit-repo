@@ -4,6 +4,7 @@ import baseConfig, {
   jsPlugin,
   nodeAllowed,
   datePattern,
+  valibotPattern,
   itemQuerySchemaPaths,
   parentImportPattern,
   uniqueIdPaths,
@@ -16,6 +17,7 @@ const coreImports = (allowed: string[]) => ({
   patterns: [
     parentImportPattern,
     datePattern,
+    valibotPattern,
     {
       group: [
         "@zotlit/**",

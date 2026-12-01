@@ -3,6 +3,7 @@ import { defineConfig } from "oxlint";
 import baseConfig, {
   nodeAllowed,
   datePattern,
+  valibotPattern,
   itemQuerySchemaPaths,
   parentImportPattern,
 } from "@zotlit/config/oxlint";
@@ -64,7 +65,7 @@ export default defineConfig({
     "no-restricted-imports": [
       "error",
       {
-        patterns: [parentImportPattern, datePattern],
+        patterns: [parentImportPattern, datePattern, valibotPattern],
         paths: itemQuerySchemaPaths,
       },
     ],
@@ -116,7 +117,10 @@ export default defineConfig({
     {
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": ["error", { patterns: [datePattern] }],
+        "no-restricted-imports": [
+          "error",
+          { patterns: [datePattern, valibotPattern] },
+        ],
       },
     },
   ],

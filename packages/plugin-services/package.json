@@ -40,8 +40,7 @@
     "class-variance-authority": "catalog:",
     "effect": "catalog:",
     "fflate": "catalog:",
-    "hono": "catalog:",
-    "valibot": "catalog:"
+    "hono": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

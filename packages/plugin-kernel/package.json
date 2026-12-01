@@ -30,8 +30,7 @@
     "core-js": "catalog:",
     "effect": "catalog:",
     "temporal-polyfill": "catalog:",
-    "urlpattern-polyfill": "catalog:",
-    "valibot": "catalog:"
+    "urlpattern-polyfill": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

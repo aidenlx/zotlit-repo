@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { datePattern } from "@zotlit/config/oxlint";
+import baseConfig, { datePattern, valibotPattern } from "@zotlit/config/oxlint";
 
 export default defineConfig({
   extends: [baseConfig],
@@ -9,7 +9,10 @@ export default defineConfig({
     {
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": ["error", { patterns: [datePattern] }],
+        "no-restricted-imports": [
+          "error",
+          { patterns: [datePattern, valibotPattern] },
+        ],
       },
     },
   ],

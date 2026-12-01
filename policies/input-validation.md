@@ -4,16 +4,16 @@ Scope: text that reaches ZotLit from outside the process — Obsidian CLI parame
 
 ## One schema per entry point
 
-- Each command, protocol action, or route decodes its input through one schema that names every parameter it accepts: valibot for a protocol action or route, Effect Schema for a `zotlit:*` command (see Obsidian CLI). The schema owns each parameter's form, its default, and the reshape into the typed request; the request type is the schema's output type, declared nowhere else. Pattern: `protocolQuerySchema` and `protocolBatchQuerySchema` in `packages/protocol/src/url.ts`.
-- Express each form inside the schema: `v.picklist` for a closed set of words, `v.regex` then `v.transform` for a number or structured text, `v.parseJson()` before the structural schema for a JSON-valued parameter, `v.optional(schema, default)` for a default. The CLI forms are `cliLiterals`, a `Schema.makeFilter` check then `cliMap`, `cliJson`, and `cliDefault`.
+- Each command, protocol action, or route decodes its input through one Effect Schema that names every parameter it accepts. The schema owns each parameter's form, its default, and the reshape into the typed request; the request type is the schema's output type, declared nowhere else. Pattern: `protocolQuerySchema` and `protocolBatchQuerySchema` in `packages/protocol/src/url.ts`.
+- Express each form inside the schema: `Schema.Literals` for a closed set of words, `Schema.isPattern` then `Schema.decodeTo` for a number or structured text, `Schema.fromJsonString` before the structural schema for a JSON-valued parameter, `Schema.withDecodingDefault` for a default, and `Schema.encodeKeys` to rename a wire parameter in the typed request. The CLI forms are `cliLiterals`, a `Schema.makeFilter` check then `cliMap`, `cliJson`, and `cliDefault`.
 - When the parameters that apply depend on another parameter — one of several selectors, a parameter that one kind of Template takes — declare one variant per case, each listing the parameters that apply to it and reshaping them into its branch of the request through one builder the variants share.
 - Check order is entry order: the parameters that choose the variant first, then the parameters that do not apply, then the rest. A suggested correction then always leads to a valid request.
-- Express a rule between parameters that all apply with `v.forward(v.partialCheck(...), [parameter])`, or `cliRule(parameter, ...)` in a CLI schema, so the failure names the parameter the caller changes.
+- Express a rule between parameters that all apply with a `Schema.makeFilter` on the object that returns `{ path: [parameter], issue }`, or `cliRule(parameter, ...)` in a CLI schema, so the failure names the parameter the caller changes.
 - A value form that more than one entry point accepts — Zotero item key, item id, Library selector, source id — has one schema or predicate, exported by the package that owns the concept. Each entry point imports it.
 
 ## Messages
 
-- Attach the caller-facing message to the check that raises it (`v.regex(pattern, message)`, a `Schema.makeFilter` that returns the message). The entry point answers the first issue: the parameter from the issue path, the message from the issue.
+- Attach the caller-facing message to the check that raises it: a `Schema.makeFilter` that returns the message, or a check annotated with `{ message }`. The entry point answers the first issue: the parameter from the issue path, the message from the issue.
 - CLI wording follows [CLI text](../apps/obsidian/policies/cli-text.md).
 
 ## Obsidian CLI

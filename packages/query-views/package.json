@@ -44,7 +44,6 @@
     "effect": "catalog:",
     "monkey-around": "catalog:",
     "preact": "catalog:",
-    "valibot": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {
