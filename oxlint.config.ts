@@ -25,6 +25,7 @@ export default defineConfig({
     ".scratch/**",
     "tests/fixture-vault-*/**",
     "packages/scripts/lib/fixture/vault-plugins/**",
+    "packages/config/__fixtures__/effect-lint/**",
     "packages/pdfjs-dist/**",
     "packages/pdfjs/dist/**",
     "video/**",

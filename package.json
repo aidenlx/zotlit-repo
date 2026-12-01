@@ -54,7 +54,7 @@
     "quality": "pnpm lint && pnpm format",
     "quality:fix": "pnpm lint:fix && pnpm format:fix",
     "verify": "node packages/scripts/scripts/verify.ts",
-    "prepare": "node packages/scripts/scripts/prepare.ts || exit 0"
+    "prepare": "node packages/scripts/scripts/prepare.ts"
   },
   "dependencies": {
     "agent-browser": "^0.43.0"
