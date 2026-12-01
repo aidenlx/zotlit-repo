@@ -1099,8 +1099,8 @@ it.effect(
       });
       yield* localApiService.probe;
 
-      const capability2 = yield* service.capability;
-      expect(capability2).toEqual({
+      const probedCapability = yield* service.capability;
+      expect(probedCapability).toEqual({
         kind: "authorization-required",
       });
       expect(announced).toBeGreaterThan(0);

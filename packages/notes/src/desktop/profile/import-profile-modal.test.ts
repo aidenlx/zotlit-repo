@@ -402,16 +402,16 @@ const importerFixture = Effect.fnUntraced(function* (
       resolveLibraries,
     }),
   );
-  const context2 = Context.make(
+  const noteFeatureContext = Context.make(
     NoteFeature,
     stubService<NoteFeature["Service"]>("NoteFeature", {}),
   );
-  const context3 = yield* Layer.build(notifier.layer);
+  const notifierContext = yield* Layer.build(notifier.layer);
   const services = Context.mergeAll(
     serviceStubsResult,
     context,
-    context2,
-    context3,
+    noteFeatureContext,
+    notifierContext,
   );
   const run = (options?: Parameters<typeof importProfileDialog>[1]) =>
     importProfileDialog(f.deps.app, options).pipe(
@@ -581,9 +581,9 @@ it.effect.each(["empty", "read-error", "file-cancel"] as const)(
           canceled: true,
           filePaths: [],
         });
-      const result = yield* f.run({ source });
-      const result2 = yield* Fiber.join(result);
-      expect(result2).toBeUndefined();
+      const attempt = yield* f.run({ source });
+      const cancelledImport = yield* Fiber.join(attempt);
+      expect(cancelledImport).toBeUndefined();
       expect(f.prepareImport).not.toHaveBeenCalled();
       expect(f.resolveLibraries).not.toHaveBeenCalled();
       expect(f.opened).not.toHaveBeenCalled();

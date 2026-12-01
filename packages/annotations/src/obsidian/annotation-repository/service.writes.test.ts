@@ -849,8 +849,8 @@ it.effect(
       answer(writeAccepted());
       yield* Fiber.join(running);
       expect(states).toEqual(["pending", "idle"]);
-      const readResult2 = yield* service.read("RGRPDF24");
-      expect(colorOf(readResult2, "PUPR5FG5")).toBe("#5fb236");
+      const acceptedRead = yield* service.read("RGRPDF24");
+      expect(colorOf(acceptedRead, "PUPR5FG5")).toBe("#5fb236");
     }),
 );
 

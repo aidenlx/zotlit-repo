@@ -55,10 +55,10 @@ it.effect(
       bridge.runSync(settings.update({ "template.folder": "Second" }));
       const item = yield* Queue.take(received);
       expect(item).toBe("templates/zotlit-profile.default.md");
-      const item2 = yield* Queue.take(received);
-      expect(item2).toBe("First/zotlit-profile.default.md");
-      const item3 = yield* Queue.take(received);
-      expect(item3).toBe("Second/zotlit-profile.default.md");
+      const firstPath = yield* Queue.take(received);
+      expect(firstPath).toBe("First/zotlit-profile.default.md");
+      const secondPath = yield* Queue.take(received);
+      expect(secondPath).toBe("Second/zotlit-profile.default.md");
     }),
 );
 

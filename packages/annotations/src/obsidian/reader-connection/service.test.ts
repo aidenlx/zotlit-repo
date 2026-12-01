@@ -189,12 +189,12 @@ it.effect("reports each connection round once its body has run", () =>
     expect(item).toBe("absent");
     const { api, close } = fakeApi("reader-view");
     reader.handlers!.onAccept(api);
-    const item2 = yield* Queue.take(rounds);
-    expect(item2).toBe("connected");
+    const connectedRound = yield* Queue.take(rounds);
+    expect(connectedRound).toBe("connected");
     expect(bodies).toEqual(["reader-view"]);
     close();
-    const item3 = yield* Queue.take(rounds);
-    expect(item3).toBe("absent");
+    const closedRound = yield* Queue.take(rounds);
+    expect(closedRound).toBe("absent");
   }),
 );
 
@@ -453,12 +453,12 @@ it.effect(
       const reader = fakeApi("reader-view");
       answerConnect(events, new Map([[READER_API.major, reader.api]]));
       yield* settled("connected");
-      const anchored2 = yield* openAnchored();
-      expect(anchored2).toBe("reader-view");
+      const anchoredConnected = yield* openAnchored();
+      expect(anchoredConnected).toBe("reader-view");
       reader.close();
       yield* settled("absent");
-      const anchored3 = yield* openAnchored();
-      expect(anchored3).toBe("pdf");
+      const anchoredClosed = yield* openAnchored();
+      expect(anchoredClosed).toBe("pdf");
     }),
 );
 
@@ -480,10 +480,10 @@ it.effect(
       );
       const { api, open } = fakeApi();
       answerConnect(events, new Map([[READER_API.major, api]]));
-      const current2 = yield* connection.current;
-      expect(current2).toEqual({ status: "connected", api });
-      const openResult2 = yield* reader.open(file, "", false);
-      expect(openResult2).toBe("opened");
+      const connectedState = yield* connection.current;
+      expect(connectedState).toEqual({ status: "connected", api });
+      const connectedOpen = yield* reader.open(file, "", false);
+      expect(connectedOpen).toBe("opened");
       expect(open).toHaveBeenCalledOnce();
       expect(workspace.setViewState).toHaveBeenCalledOnce();
     }),

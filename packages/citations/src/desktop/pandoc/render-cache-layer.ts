@@ -126,8 +126,8 @@ export const layerBibliographyRender = Layer.effect(
     yield* listen(reads.events, (event) =>
       event._tag === "changed" ? invalidate() : Effect.void,
     );
-    const current2 = yield* engine.current;
-    const initialUsable = engineUsable(current2);
+    const initialStatus = yield* engine.current;
+    const initialUsable = engineUsable(initialStatus);
     yield* listen(
       engine.changes.pipe(
         Stream.map((status) => engineUsable(status)),

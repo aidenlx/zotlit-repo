@@ -20,8 +20,8 @@ it.effect(
       expect(last.dataDir).toBe("/last-data");
       const getResult = yield* pref.get("baseAttachmentPath");
       expect(getResult).toBe("/attachments");
-      const getResult2 = yield* pref.get("missing");
-      expect(getResult2).toBeUndefined();
+      const missingPref = yield* pref.get("missing");
+      expect(missingPref).toBeUndefined();
       const setDataDirResult = yield* pref.setDataDir("/after-close");
       expect(setDataDirResult).toBeUndefined();
       const setProfileDirResult = yield* pref.setProfileDir("/after-close");

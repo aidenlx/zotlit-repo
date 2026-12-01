@@ -31,21 +31,21 @@ it.effect("counts a focused popout window of the app as focus", () =>
     const item = yield* Queue.take(seen);
     expect(item).toBe(true);
     main.blur();
-    const item2 = yield* Queue.take(seen);
-    expect(item2).toBe(false);
+    const afterMainBlur = yield* Queue.take(seen);
+    expect(afterMainBlur).toBe(false);
     popout.focused = true;
     yield* PubSub.publish(changes, { _tag: "window-open", window: popout });
-    const item3 = yield* Queue.take(seen);
-    expect(item3).toBe(true);
+    const afterPopoutOpen = yield* Queue.take(seen);
+    expect(afterPopoutOpen).toBe(true);
     popout.blur();
-    const item4 = yield* Queue.take(seen);
-    expect(item4).toBe(false);
+    const afterPopoutBlur = yield* Queue.take(seen);
+    expect(afterPopoutBlur).toBe(false);
     popout.focus();
-    const item5 = yield* Queue.take(seen);
-    expect(item5).toBe(true);
+    const afterPopoutFocus = yield* Queue.take(seen);
+    expect(afterPopoutFocus).toBe(true);
     yield* PubSub.publish(changes, { _tag: "window-close", window: popout });
-    const item6 = yield* Queue.take(seen);
-    expect(item6).toBe(false);
+    const afterPopoutClose = yield* Queue.take(seen);
+    expect(afterPopoutClose).toBe(false);
     yield* Fiber.interrupt(fiber);
   }),
 );
@@ -62,8 +62,8 @@ it.effect("counts a popout window that was open before the subscription", () =>
     const item = yield* Queue.take(seen);
     expect(item).toBe(false);
     popout.focus();
-    const item2 = yield* Queue.take(seen);
-    expect(item2).toBe(true);
+    const afterPopoutFocus = yield* Queue.take(seen);
+    expect(afterPopoutFocus).toBe(true);
     yield* Fiber.interrupt(fiber);
   }),
 );

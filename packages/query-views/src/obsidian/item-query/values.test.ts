@@ -34,13 +34,13 @@ it.effect("decodes the required kind and query defaults as plain JSON", () =>
       libraries: null,
       limit: 100,
     });
-    const values2 = yield* decodeValues({
+    const tagValues = yield* decodeValues({
       kind: "tags",
       library: "group:4815",
       match: "READ",
       limit: "all",
     });
-    expect(values2).toEqual({
+    expect(tagValues).toEqual({
       kind: "tags",
       libraries: {
         scope: {

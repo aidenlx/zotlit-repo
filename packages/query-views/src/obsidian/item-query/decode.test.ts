@@ -767,16 +767,16 @@ it.effect.each(["fields", "sort", "library"])(
 it.effect("accepts equivalent field and sort forms", () =>
   Effect.gen(function* () {
     const query = yield* decodeQuery({ fields: "title,date.year" });
-    const query2 = yield* decodeQuery({ fields: '["title","date.year"]' });
-    expect(query).toEqual(query2);
-    const query3 = yield* decodeQuery({ sort: "-date,title" });
-    const query4 = yield* decodeQuery({
+    const jsonFields = yield* decodeQuery({ fields: '["title","date.year"]' });
+    expect(query).toEqual(jsonFields);
+    const textSort = yield* decodeQuery({ sort: "-date,title" });
+    const jsonSort = yield* decodeQuery({
       sort: '[{"field":"date","direction":"desc"},{"field":"title","direction":"asc"}]',
     });
-    expect(query3).toEqual(query4);
-    const query5 = yield* decodeQuery({ sort: "+title" });
-    const query6 = yield* decodeQuery({ sort: "title" });
-    expect(query5).toEqual(query6);
+    expect(textSort).toEqual(jsonSort);
+    const ascendingSort = yield* decodeQuery({ sort: "+title" });
+    const bareSort = yield* decodeQuery({ sort: "title" });
+    expect(ascendingSort).toEqual(bareSort);
   }),
 );
 it.effect.each([
@@ -815,8 +815,8 @@ it.effect(
         limit: 100,
         group: 'custom["review,status"]',
       });
-      const query2 = yield* decodeQuery({ group: "" });
-      expect(query2).toMatchObject(rejected("group"));
+      const emptyGroup = yield* decodeQuery({ group: "" });
+      expect(emptyGroup).toMatchObject(rejected("group"));
     }),
 );
 

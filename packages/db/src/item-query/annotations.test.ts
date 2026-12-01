@@ -153,10 +153,10 @@ it.effect(
         });
       const annotationRowCount = yield* run(readAnnotationRowCount(1));
       expect(annotationRowCount).toBe(12);
-      const annotationRowCount2 = yield* run(
+      const groupRowCount = yield* run(
         readAnnotationRowCount(SCENARIO_LIBRARIES.group.libraryID),
       );
-      expect(annotationRowCount2).toBe(1);
+      expect(groupRowCount).toBe(1);
       const candidates = yield* run(
         readParentCandidateSet({
           relation: "annotation-item",
@@ -228,11 +228,13 @@ it.effect.each([
         readAnnotationUniverseRows({ libraryID: 1, itemIDs: ids }),
       );
       expect(annotationUniverseRows).toHaveLength(count);
-      const result = yield* run(read(SCENARIO_LIBRARIES.group.libraryID, 100));
-      expect(result).toHaveLength(1);
-      const result2 = yield* run(read(1, 1));
-      expect(result2).toHaveLength(1);
-      const result3 = yield* run(read(1, 100, []));
-      expect(result3).toEqual([]);
+      const groupIDs = yield* run(
+        read(SCENARIO_LIBRARIES.group.libraryID, 100),
+      );
+      expect(groupIDs).toHaveLength(1);
+      const limitedIDs = yield* run(read(1, 1));
+      expect(limitedIDs).toHaveLength(1);
+      const emptySelection = yield* run(read(1, 100, []));
+      expect(emptySelection).toEqual([]);
     }),
 );

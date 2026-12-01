@@ -63,8 +63,8 @@ it.effect(
       expect(fileString).toBe("text");
       const exists = yield* fs.exists("notes/a.md");
       expect(exists).toBe(true);
-      const exists2 = yield* fs.exists("notes/b.md");
-      expect(exists2).toBe(false);
+      const absentNoteExists = yield* fs.exists("notes/b.md");
+      expect(absentNoteExists).toBe(false);
       const missing = yield* Effect.flip(fs.readFileString("notes/b.md"));
       expect(missing.reason._tag).toBe("NotFound");
       const settings = yield* Context.get(context, PluginSettings).current;

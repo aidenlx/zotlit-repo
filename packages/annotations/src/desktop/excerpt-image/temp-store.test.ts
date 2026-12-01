@@ -99,8 +99,8 @@ effectIt.effect(
       expect(refreshed).not.toBe(original);
       const file = yield* Effect.promise(() => readFile(original));
       expect(file).toEqual(Buffer.from(redPng));
-      const file2 = yield* Effect.promise(() => readFile(refreshed));
-      expect(file2).toEqual(Buffer.from(bluePng));
+      const refreshedFile = yield* Effect.promise(() => readFile(refreshed));
+      expect(refreshedFile).toEqual(Buffer.from(bluePng));
       const publishExcerptPngResult = yield* publishExcerptPng(
         identity,
         bluePng,
@@ -163,8 +163,8 @@ effectIt.effect("removes the staged file when the publish is interrupted", () =>
 
     yield* Fiber.interrupt(publishing);
 
-    const readdirResult2 = yield* Effect.promise(() => readdir(directory));
-    expect(readdirResult2).toEqual([]);
+    const interruptedEntries = yield* Effect.promise(() => readdir(directory));
+    expect(interruptedEntries).toEqual([]);
   }),
 );
 

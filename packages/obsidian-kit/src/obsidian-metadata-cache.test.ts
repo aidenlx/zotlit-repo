@@ -101,8 +101,8 @@ it.effect("reads the live layer's cache from ObsidianApp", () =>
     );
     const fileCache = yield* metadata.fileCache(file("a.md"));
     expect(fileCache).toBe(entry);
-    const fileCache2 = yield* metadata.fileCache(file("b.md"));
-    expect(fileCache2).toBeNull();
+    const missingCache = yield* metadata.fileCache(file("b.md"));
+    expect(missingCache).toBeNull();
   }),
 );
 
@@ -178,8 +178,8 @@ it.effect("reads a cache entry by path and the resolved links now", () =>
     const { metadata } = yield* open(layerMetadataCacheFrom(cache));
     const cacheResult = yield* metadata.cache("a.md");
     expect(cacheResult).toBe(entry);
-    const cacheResult2 = yield* metadata.cache("b.md");
-    expect(cacheResult2).toBeNull();
+    const missingCache = yield* metadata.cache("b.md");
+    expect(missingCache).toBeNull();
     cache.resolvedLinks = { "a.md": { "b.md": 1 } };
     const resolvedLinks = yield* metadata.resolvedLinks;
     expect(resolvedLinks).toEqual({ "a.md": { "b.md": 1 } });

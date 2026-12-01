@@ -153,12 +153,13 @@ export function featureServices<F extends readonly Feature[]>(
   features: F,
   base: Layer.Layer<ShellBase>,
 ): Layer.Layer<ProvidesOf<F> | ShellBase> {
-  const groups = features.flatMap((feature) => feature.services);
+  const groups: F[number]["services"][number][] = [];
+  for (const feature of features) groups.push(...feature.services);
   const order = buildOrder(groups.map(groupNode), shellBaseKeys);
   return stackGroups(
     base,
-    order.map(({ group }) => group.layer.pipe(startingAs(group.name))),
-  ) as Layer.Layer<ProvidesOf<F> | ShellBase>;
+    order.map(({ group }) => group),
+  );
 }
 
 export function serviceOrder(features: readonly Feature[]): string[] {
@@ -168,7 +169,7 @@ export function serviceOrder(features: readonly Feature[]): string[] {
   ).map(({ name }) => name);
 }
 
-function groupNode(group: ServiceGroup): GroupNode & { group: ServiceGroup } {
+function groupNode<G extends ServiceGroup>(group: G): GroupNode & { group: G } {
   return {
     name: group.name,
     provides: group.provides.map((tag) => tag.key),

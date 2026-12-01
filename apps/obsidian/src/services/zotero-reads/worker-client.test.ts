@@ -177,11 +177,11 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
     plugin: { loadData: async () => null, saveData: async () => undefined },
   });
   const device = packDevice(null, "1.2.0", {});
-  const context2 = yield* Layer.build(layerPackDevice(device));
-  const pack = Context.get(context2, ResourcePackPlatform);
+  const packContext = yield* Layer.build(layerPackDevice(device));
+  const pack = Context.get(packContext, ResourcePackPlatform);
   const host = new MemoryWorkspace();
-  const context3 = yield* Layer.build(layerWorkspaceFrom(host));
-  const workspace = Context.get(context3, Workspace);
+  const workspaceContext = yield* Layer.build(layerWorkspaceFrom(host));
+  const workspace = Context.get(workspaceContext, Workspace);
   return {
     spawned,
     configured,

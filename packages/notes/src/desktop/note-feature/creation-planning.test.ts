@@ -201,19 +201,19 @@ describe("creation Profile", () => {
           source: "bound",
           shouldAsk: true,
         });
-        const creationProfile2 = yield* resolveCreationProfile({
+        const headlessProfile = yield* resolveCreationProfile({
           headless: PAPERS,
         });
-        expect(creationProfile2).toEqual({
+        expect(headlessProfile).toEqual({
           selector: PAPERS,
           source: "headless",
           shouldAsk: true,
         });
-        const creationProfile3 = yield* resolveCreationProfile({
+        const askedProfile = yield* resolveCreationProfile({
           headless: PAPERS,
           asked: "default",
         });
-        expect(creationProfile3).toEqual({
+        expect(askedProfile).toEqual({
           selector: "default",
           source: "asked",
           shouldAsk: true,
@@ -254,18 +254,18 @@ describe("creation Profile", () => {
           },
         });
         const alone = services().layer;
-        const creationProfile2 = yield* resolveCreationProfile().pipe(
+        const withoutProfiles = yield* resolveCreationProfile().pipe(
           Effect.provide(alone),
         );
-        expect(creationProfile2).toEqual({
+        expect(withoutProfiles).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: false,
         });
-        const creationProfile3 = yield* resolveCreationProfile({
+        const askedMissing = yield* resolveCreationProfile({
           asked: missing,
         }).pipe(Effect.provide(alone));
-        expect(creationProfile3).toEqual({
+        expect(askedMissing).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,

@@ -57,8 +57,8 @@ it.effect(
         libraries: [],
       });
       expect(feedback).toEqual([]);
-      const valuesResult2 = yield* values(true);
-      expect(valuesResult2).toEqual({
+      const openValues = yield* values(true);
+      expect(openValues).toEqual({
         tags: [],
         collections: [],
         libraries: [],

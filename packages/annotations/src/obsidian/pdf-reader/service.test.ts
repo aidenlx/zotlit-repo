@@ -127,10 +127,10 @@ it.effect(
 
       yield* reader.connect();
 
-      const shownAsResult2 = yield* shownAs(ZOTERO_PDF);
-      expect(shownAsResult2).toBe(READER);
-      const shownAsResult3 = yield* shownAs(OTHER_PDF);
-      expect(shownAsResult3).toBe("pdf");
+      const connectedView = yield* shownAs(ZOTERO_PDF);
+      expect(connectedView).toBe(READER);
+      const otherView = yield* shownAs(OTHER_PDF);
+      expect(otherView).toBe("pdf");
     }),
 );
 

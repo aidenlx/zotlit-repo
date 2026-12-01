@@ -124,8 +124,8 @@ it.effect(
       const promise = yield* Effect.promise(() => b.promise);
       expect(promise).toEqual([{ kind: "idle" }]);
       first.resolve();
-      const promise2 = yield* Effect.promise(() => a.promise);
-      expect(promise2).toEqual([{ kind: "idle" }]);
+      const firstCompletion = yield* Effect.promise(() => a.promise);
+      expect(firstCompletion).toEqual([{ kind: "idle" }]);
     }),
 );
 
@@ -199,8 +199,8 @@ it.effect("resolves two card image requests at the same time", () =>
     const promise = yield* Effect.promise(() => b.promise);
     expect(promise).toBeNull();
     first.resolve([]);
-    const promise2 = yield* Effect.promise(() => a.promise);
-    expect(promise2).toBeNull();
+    const firstCompletion = yield* Effect.promise(() => a.promise);
+    expect(firstCompletion).toBeNull();
   }),
 );
 
@@ -279,8 +279,8 @@ it.effect("resolves suggestions for two tag editors at the same time", () =>
     const promise = yield* Effect.promise(() => b.promise);
     expect(promise).toEqual(["second"]);
     first.resolve(["first"]);
-    const promise2 = yield* Effect.promise(() => a.promise);
-    expect(promise2).toEqual(["first"]);
+    const firstCompletion = yield* Effect.promise(() => a.promise);
+    expect(firstCompletion).toEqual(["first"]);
   }),
 );
 

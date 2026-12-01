@@ -121,8 +121,8 @@ it.effect("applies each change, closing the log file it turns off", () =>
     yield* TestClock.adjust(CONFIGURE_TIME);
 
     yield* settings.update({ "log.to-file": false });
-    const item2 = yield* Queue.take(started);
-    expect(zotlitLogger(item2).sinks).toEqual(["console"]);
+    const fileOffConfig = yield* Queue.take(started);
+    expect(zotlitLogger(fileOffConfig).sinks).toEqual(["console"]);
     yield* TestClock.adjust(CONFIGURE_TIME);
 
     expect(events).toEqual([

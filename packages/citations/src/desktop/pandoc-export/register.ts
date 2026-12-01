@@ -230,10 +230,10 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
       }),
     };
   }
-  const current2 = yield* settings.current;
+  const currentSettings = yield* settings.current;
   const effective = effectivePresentation(
     declared.presentation,
-    vaultPresentation(current2, profiles),
+    vaultPresentation(currentSettings, profiles),
   );
 
   const choices = yield* awaitModal<PandocExportChoices | null>((resolve) =>

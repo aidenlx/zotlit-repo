@@ -360,8 +360,10 @@ it.effect(
       expect(readdirResult).toHaveLength(4);
       const file = yield* read(() => readFile(`${f.root}/${paths[0]}`));
       expect(file).toEqual(png);
-      const file2 = yield* read(() => readFile(`${f.root}/${paths[2]}`));
-      expect(file2).toEqual(bluePng);
+      const otherImageFile = yield* read(() =>
+        readFile(`${f.root}/${paths[2]}`),
+      );
+      expect(otherImageFile).toEqual(bluePng);
     }).pipe(Effect.scoped),
 );
 
@@ -371,8 +373,8 @@ it.effect("refuses a corrupt occupied target without overwriting it", () =>
     const saveResult = yield* f.save();
     const path = savedPath(saveResult);
     yield* read(() => writeFile(`${f.root}/${path}`, "existing-owner"));
-    const saveResult2 = yield* f.save();
-    expect(saveResult2).toEqual({ kind: "unavailable", reason: "write" });
+    const refusedSave = yield* f.save();
+    expect(refusedSave).toEqual({ kind: "unavailable", reason: "write" });
     const file = yield* read(() => readFile(`${f.root}/${path}`, "utf8"));
     expect(file).toBe("existing-owner");
     const readdirResult = yield* read(() => readdir(`${f.root}/Images`));
@@ -438,11 +440,11 @@ it.effect("keeps legacy PNG assets retainable beside a WebP asset", () =>
     yield* stubWebpDecoder("decodes");
     const saveResult = yield* f.save(request, pngImage);
     const legacy = savedPath(saveResult);
-    const saveResult2 = yield* f.save(request, {
+    const webpSave = yield* f.save(request, {
       bytes: Buffer.from(chromiumLosslessWebp),
       format: WEBP_FORMAT,
     });
-    const webp = savedPath(saveResult2);
+    const webp = savedPath(webpSave);
     const readdirResult = yield* read(() => readdir(`${f.root}/Images`));
     expect(readdirResult).toHaveLength(2);
     for (const path of [legacy, webp]) {
@@ -518,8 +520,8 @@ it.effect(
         writeFile(`${f.root}/${decodable}`, chromiumLosslessWebp),
       );
       yield* stubWebpDecoder("decodes");
-      const retainResult2 = yield* f.retain(request, [decodable]);
-      expect(retainResult2).toEqual({
+      const decodableRetain = yield* f.retain(request, [decodable]);
+      expect(decodableRetain).toEqual({
         kind: "retained",
         path: decodable,
       });
@@ -558,8 +560,8 @@ it.effect(
         "saved",
       );
       yield* stubWebpDecoder("none");
-      const publishResult2 = yield* publish(chromiumLosslessWebp, "cache");
-      expect(publishResult2).toEqual({
+      const noDecoderPublish = yield* publish(chromiumLosslessWebp, "cache");
+      expect(noDecoderPublish).toEqual({
         kind: "unavailable",
         reason: "source",
       });
@@ -641,16 +643,16 @@ it.effect(
         { ...request, attachmentKey: "OTHERATT" },
         { ...request, annotation: { ...request.annotation, key: "OTHERANN" } },
       ]) {
-        const retainResult2 = yield* f.retain(input, [path]);
-        expect(retainResult2).toBeUndefined();
+        const foreignRetain = yield* f.retain(input, [path]);
+        expect(foreignRetain).toBeUndefined();
       }
-      const retainResult3 = yield* f.retain(request, []);
-      expect(retainResult3).toBeUndefined();
+      const unreferencedRetain = yield* f.retain(request, []);
+      expect(unreferencedRetain).toBeUndefined();
       const file = yield* read(() => readFile(`${f.root}/${path}`));
       expect(file).toEqual(png);
       yield* read(() => writeFile(`${f.root}/${path}`, "corrupt"));
-      const retainResult4 = yield* f.retain(request, [path]);
-      expect(retainResult4).toBeUndefined();
+      const corruptRetain = yield* f.retain(request, [path]);
+      expect(corruptRetain).toBeUndefined();
     }).pipe(Effect.scoped),
 );
 
@@ -670,17 +672,17 @@ it.effect(
       yield* read(() => writeFile(source, png));
       const retainResult = yield* f.retain(legacyRequest, [path]);
       expect(retainResult).toBeUndefined();
-      const retainResult2 = yield* f.retain(
+      const provenRetain = yield* f.retain(
         { ...legacyRequest, zoteroPngPath: source },
         [path],
       );
-      expect(retainResult2).toEqual({ kind: "retained", path });
+      expect(provenRetain).toEqual({ kind: "retained", path });
       yield* read(() => writeFile(source, "different-library"));
-      const retainResult3 = yield* f.retain(
+      const changedSourceRetain = yield* f.retain(
         { ...legacyRequest, zoteroPngPath: source },
         [path],
       );
-      expect(retainResult3).toBeUndefined();
+      expect(changedSourceRetain).toBeUndefined();
       const file = yield* read(() => readFile(`${f.root}/${path}`));
       expect(file).toEqual(png);
     }).pipe(Effect.scoped),
@@ -748,8 +750,8 @@ it.effect(
       const first = savedPath(publishResult);
       connect!.onAbsent();
       const withoutReader = yield* images.resolve(request);
-      const publishResult2 = yield* f.publish(withoutReader);
-      const second = savedPath(publishResult2);
+      const withoutReaderPublish = yield* f.publish(withoutReader);
+      const second = savedPath(withoutReaderPublish);
 
       expect(withoutReader).toMatchObject({ provenance: "rendered" });
       assert(

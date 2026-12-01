@@ -76,8 +76,8 @@ layer(NodeFileSystem.layer)("reapExcerptTemps", (it) => {
       expect(namesResult).toEqual(["image.png"]);
       yield* TestClock.adjust("2 days");
       yield* reapExcerptTemps({ parent });
-      const namesResult2 = yield* names;
-      expect(namesResult2).toEqual([]);
+      const agedNames = yield* names;
+      expect(agedNames).toEqual([]);
     }),
   );
 

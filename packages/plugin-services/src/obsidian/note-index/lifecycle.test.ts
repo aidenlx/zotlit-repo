@@ -66,8 +66,8 @@ it.effect("a failed rename settles whenSettled before scope close", () =>
     expect(indexedItemKeys).toEqual([]);
     host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
     yield* index.whenSettled;
-    const indexedItemKeys2 = yield* index.getIndexedItemKeys;
-    expect(indexedItemKeys2).toEqual(["ZZZ99999"]);
+    const afterChange = yield* index.getIndexedItemKeys;
+    expect(afterChange).toEqual(["ZZZ99999"]);
   }),
 );
 
@@ -187,8 +187,8 @@ it.effect("whenSettled waits for queued renames to restore their keys", () =>
     host.vault.renameFile("first.txt", "first.md");
     host.vault.renameFile("second.txt", "second.md");
     yield* index.whenSettled;
-    const indexedItemKeys2 = yield* index.getIndexedItemKeys;
-    expect(indexedItemKeys2).toEqual(["ABCD2345", "ZZZ99999"]);
+    const afterRestore = yield* index.getIndexedItemKeys;
+    expect(afterRestore).toEqual(["ABCD2345", "ZZZ99999"]);
   }),
 );
 
@@ -236,10 +236,10 @@ it.effect("scope close stops metadata and vault updates", () =>
     yield* Scope.close(scope, Exit.void);
     host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
     host.vault.deleteFile("paper.md");
-    const notesByItemKey2 = yield* index.getNotesByItemKey("ABCD2345");
-    expect(notesByItemKey2).toEqual([file]);
-    const notesByItemKey3 = yield* index.getNotesByItemKey("ZZZ99999");
-    expect(notesByItemKey3).toEqual([]);
+    const keptNotes = yield* index.getNotesByItemKey("ABCD2345");
+    expect(keptNotes).toEqual([file]);
+    const ignoredNotes = yield* index.getNotesByItemKey("ZZZ99999");
+    expect(ignoredNotes).toEqual([]);
   }),
 );
 
@@ -261,14 +261,14 @@ it.effect(
       host.metadataCache.change(file, cache({ itemKey: "ABCD2345" }));
       const item = yield* Queue.take(changes);
       expect(item).toEqual({ type: "changed", file });
-      const item2 = yield* Queue.take(changes);
-      expect(item2).toEqual({
+      const frontmatterChange = yield* Queue.take(changes);
+      expect(frontmatterChange).toEqual({
         type: "frontmatter-changed",
         file,
       });
       host.vault.deleteFile("paper.md");
-      const item3 = yield* Queue.take(changes);
-      expect(item3).toEqual({ type: "changed", file });
+      const deleteChange = yield* Queue.take(changes);
+      expect(deleteChange).toEqual({ type: "changed", file });
       const indexedItemKeys = yield* index.getIndexedItemKeys;
       expect(indexedItemKeys).toEqual([]);
     }),
@@ -325,9 +325,9 @@ it.effect(
       finish.resolve();
       yield* Effect.promise(() => disposed);
       host.metadataCache.change(file, cache({ itemKey: "QQQ77777" }));
-      const notesByItemKey2 = yield* index.getNotesByItemKey("QQQ77777");
-      expect(notesByItemKey2).toEqual([]);
-      const notesByItemKey3 = yield* index.getNotesByItemKey("ZZZ99999");
-      expect(notesByItemKey3).toEqual([file]);
+      const ignoredNotes = yield* index.getNotesByItemKey("QQQ77777");
+      expect(ignoredNotes).toEqual([]);
+      const keptNotes = yield* index.getNotesByItemKey("ZZZ99999");
+      expect(keptNotes).toEqual([file]);
     }),
 );

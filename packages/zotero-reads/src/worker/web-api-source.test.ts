@@ -215,8 +215,8 @@ describe("the Web API source", () => {
       Effect.gen(function* () {
         const api = seeded();
         const { connection, events, until } = yield* source(api);
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
         yield* until(() =>
           events.some((event) => event._tag === "refreshing" && !event.active),
         );
@@ -242,8 +242,8 @@ describe("the Web API source", () => {
         (request) => request.path === "/keys/current",
       );
       const { connection, events, sync } = yield* source(api, { engine });
-      const result = yield* read(connection, (client) => titleOf(client));
-      expect(result).toBe("Main Study");
+      const title = yield* read(connection, (client) => titleOf(client));
+      expect(title).toBe("Main Study");
       expect(tags(events)[0]).toBe("state:ready");
       expect((yield* sync.status).syncing).toBe(true);
       release();
@@ -298,13 +298,13 @@ describe("the Web API source", () => {
         expect(events).not.toContainEqual(
           expect.objectContaining({ _tag: "state", state: "degraded" }),
         );
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
         api.api.addKey(api.key, READ_ALL_ACCESS);
         events.length = 0;
         yield* connection.refresh;
-        const status2 = yield* sync.status;
-        expect(status2).toMatchObject({
+        const refreshedStatus = yield* sync.status;
+        expect(refreshedStatus).toMatchObject({
           state: "ready",
           problem: null,
         });
@@ -359,8 +359,8 @@ describe("the Web API source", () => {
           _tag: "libraries-failed",
           libraries: [{ library: { type: "group", id: 900 } }],
         });
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Changed in the personal library");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Changed in the personal library");
       }).pipe(Effect.scoped),
   );
 
@@ -388,8 +388,8 @@ describe("the Web API source", () => {
         events.length = 0;
         api.api.user.putSetting("lastRead_g900_GPDF2345", 1700000000);
         yield* connection.refresh;
-        const readTimesResult2 = yield* readTimes;
-        expect(readTimesResult2).toEqual(["lastRead_g900_GPDF2345"]);
+        const changedReadTimes = yield* readTimes;
+        expect(changedReadTimes).toEqual(["lastRead_g900_GPDF2345"]);
         expect(tags(events)).toContain("changed");
       }).pipe(Effect.scoped),
   );
@@ -496,8 +496,8 @@ describe("the Web API source", () => {
           "changed",
         ]);
         expect((yield* sync.status).state).toBe("ready");
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
       }).pipe(Effect.scoped),
   );
 
@@ -521,8 +521,8 @@ describe("the Web API source", () => {
         });
         release();
         yield* connection.refresh;
-        const statusResult2 = yield* sync.status;
-        expect(statusResult2).toMatchObject({
+        const finishedStatus = yield* sync.status;
+        expect(finishedStatus).toMatchObject({
           state: "ready",
           progress: null,
         });
@@ -604,10 +604,10 @@ describe("the Web API source", () => {
         probe = Effect.gen(function* () {
           const status = yield* sync.status;
           statuses.push(committedOf(status));
-          const result = yield* Effect.forkDetach(view, {
+          const readerFiber = yield* Effect.forkDetach(view, {
             startImmediately: true,
           });
-          readers.push(result);
+          readers.push(readerFiber);
           expect(
             readers.every((reader) => reader.pollUnsafe() === undefined),
           ).toBe(true);
@@ -628,8 +628,8 @@ describe("the Web API source", () => {
           const readerResult = yield* Fiber.join(reader);
           expect(readerResult).toEqual(after);
         }
-        const statusResult2 = yield* sync.status;
-        expect(committedOf(statusResult2)).toBe(after.version);
+        const finalStatus = yield* sync.status;
+        expect(committedOf(finalStatus)).toBe(after.version);
       }).pipe(Effect.scoped),
   );
 
@@ -712,10 +712,10 @@ describe("the Web API source", () => {
         >[] = [];
         probe = Effect.gen(function* () {
           if ((yield* sync.status).progress?.phase === "apply") {
-            const result = yield* Effect.forkDetach(title, {
+            const readerFiber = yield* Effect.forkDetach(title, {
               startImmediately: true,
             });
-            readers.push(result);
+            readers.push(readerFiber);
           }
         });
         yield* connection.refresh;
@@ -885,8 +885,8 @@ describe("the Web API source", () => {
         const { connection, sync } = yield* source(api);
         yield* sync.removeReplica;
         yield* connection.refresh.pipe(Effect.timeout("5 seconds"));
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
         expect((yield* sync.status).syncing).toBe(false);
       }).pipe(Effect.scoped),
   );
@@ -904,8 +904,8 @@ describe("the Web API source", () => {
           }),
         );
         yield* connection.refresh.pipe(Effect.timeout("5 seconds"));
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
         expect((yield* sync.status).syncing).toBe(false);
       }).pipe(Effect.scoped),
   );
@@ -938,8 +938,8 @@ describe("the Web API source", () => {
         });
         yield* sync.removeReplica;
         yield* Effect.flip(connection.refresh);
-        const status2 = yield* sync.status;
-        expect(status2).toMatchObject({
+        const degradedStatus = yield* sync.status;
+        expect(degradedStatus).toMatchObject({
           state: "degraded",
           problem: {
             _tag: "storage",
@@ -998,17 +998,21 @@ describe("the Web API source", () => {
           message: stringContaining("could not commit the apply"),
         });
         expect(failed.libraries.length).toBeGreaterThan(0);
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const keptTitle = yield* read(connection, (client) => titleOf(client));
+        expect(keptTitle).toBe("Main Study");
         const stagingResult = yield* staging(connection);
         expect(stagingResult).toEqual([]);
         failing = false;
         yield* connection.refresh;
-        const result2 = yield* read(connection, (client) => titleOf(client));
-        expect(result2).toBe("Committed later");
+        const committedTitle = yield* read(connection, (client) =>
+          titleOf(client),
+        );
+        expect(committedTitle).toBe("Committed later");
         expect((yield* sync.status).problem).toBeNull();
-        const stagingResult2 = yield* staging(connection, { complete: true });
-        expect(stagingResult2).toEqual([]);
+        const completeViolations = yield* staging(connection, {
+          complete: true,
+        });
+        expect(completeViolations).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -1145,18 +1149,18 @@ describe("the Web API source", () => {
             zoteroLocale: "en-US",
             problem: { _tag: "storage", reason: "full" },
           });
-          const result = yield* read(connection, storedDate);
-          expect(result).toBe("2020-01-02 01/02/2020");
+          const enUsDate = yield* read(connection, storedDate);
+          expect(enUsDate).toBe("2020-01-02 01/02/2020");
 
           yield* connection.refresh;
-          const status2 = yield* sync.status;
-          expect(status2).toMatchObject({
+          const refreshedStatus = yield* sync.status;
+          expect(refreshedStatus).toMatchObject({
             state: "ready",
             zoteroLocale: "en-GB",
             problem: null,
           });
-          const result2 = yield* read(connection, storedDate);
-          expect(result2).toBe("2020-02-01 01/02/2020");
+          const enGbDate = yield* read(connection, storedDate);
+          expect(enGbDate).toBe("2020-02-01 01/02/2020");
         }).pipe(Effect.scoped),
     );
 
@@ -1244,11 +1248,13 @@ describe("the Web API source", () => {
         writer.exec("drop trigger temp.endedBySqlite");
         yield* connection.refresh;
         expect(opened).toHaveLength(1);
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Ended by SQLite");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Ended by SQLite");
         expect((yield* sync.status).problem).toBeNull();
-        const stagingResult2 = yield* staging(connection, { complete: true });
-        expect(stagingResult2).toEqual([]);
+        const completeViolations = yield* staging(connection, {
+          complete: true,
+        });
+        expect(completeViolations).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -1328,10 +1334,10 @@ describe("the Web API source", () => {
           (request) => request.path === "/keys/current",
         );
         const { connection } = yield* source(api, { engine });
-        const result = yield* read(connection, (client) =>
+        const titlesBefore = yield* read(connection, (client) =>
           ["MAIN2345", "RELA2345"].map((key) => titleOf(client, key)),
         );
-        expect(result).toEqual([
+        expect(titlesBefore).toEqual([
           "Main Study",
           expect.not.stringContaining("Stopped"),
         ]);
@@ -1339,12 +1345,14 @@ describe("the Web API source", () => {
         expect(stagingResult).toEqual([]);
         release();
         yield* connection.refresh;
-        const result2 = yield* read(connection, (client) =>
+        const titlesAfter = yield* read(connection, (client) =>
           ["MAIN2345", "RELA2345"].map((key) => titleOf(client, key)),
         );
-        expect(result2).toEqual(["Stopped MAIN2345", "Stopped RELA2345"]);
-        const stagingResult2 = yield* staging(connection, { complete: true });
-        expect(stagingResult2).toEqual([]);
+        expect(titlesAfter).toEqual(["Stopped MAIN2345", "Stopped RELA2345"]);
+        const completeViolations = yield* staging(connection, {
+          complete: true,
+        });
+        expect(completeViolations).toEqual([]);
         expect(
           api.api.requests
             .slice(stopped)
@@ -1381,8 +1389,8 @@ describe("the Web API source", () => {
           state: "ready",
           problem: null,
         });
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
       }).pipe(Effect.scoped),
   );
 
@@ -1433,8 +1441,8 @@ describe("the Web API source", () => {
         expect(error).toMatchObject({ _tag: "DbUnavailable" });
         broken = false;
         yield* connection.refresh;
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Unpublished Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Unpublished Study");
       }).pipe(Effect.scoped),
   );
 
@@ -1483,8 +1491,8 @@ describe("the Web API source", () => {
         const before = yield* read(connection, (client) => client);
         events.length = 0;
         yield* connection.refresh;
-        const result = yield* read(connection, (client) => client);
-        expect(result).toBe(before);
+        const afterRefresh = yield* read(connection, (client) => client);
+        expect(afterRefresh).toBe(before);
         expect(tags(events)).toEqual(["refreshing:true", "refreshing:false"]);
         const stagingResult = yield* staging(connection, { complete: true });
         expect(stagingResult).toEqual([]);
@@ -1660,10 +1668,10 @@ describe("the Web API source", () => {
 
         yield* connection.refresh;
 
-        const result = yield* read(connection, (client) =>
+        const libraryNames = yield* read(connection, (client) =>
           getLibraries(client).map((entry) => entry.name),
         );
-        expect(result).toContain("Renamed Group");
+        expect(libraryNames).toContain("Renamed Group");
         expect(tags(events)).toEqual([
           "refreshing:true",
           "changed",
@@ -1687,12 +1695,12 @@ describe("the Web API source", () => {
         yield* connection.refresh;
         const stagingResult = yield* staging(connection, { complete: true });
         expect(stagingResult).toEqual([]);
-        const result = yield* read(connection, (client) =>
+        const usernameRow = yield* read(connection, (client) =>
           client.get<{ value: string }>(
             "select value from settings where setting = 'account' and key = 'username'",
           ),
         );
-        expect(result).toEqual({ value: "renamed reader" });
+        expect(usernameRow).toEqual({ value: "renamed reader" });
         expect(tags(events)).toEqual(["refreshing:true", "refreshing:false"]);
       }).pipe(Effect.scoped),
   );
@@ -1713,13 +1721,13 @@ describe("the Web API source", () => {
             .updateItem("MAIN2345", { title });
           yield* connection.refresh;
         }
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Three");
+        const lastTitle = yield* read(connection, (client) => titleOf(client));
+        expect(lastTitle).toBe("Three");
         expect(kept.opens()).toBe(1);
-        const result2 = yield* read(connection, (client) =>
+        const tempStore = yield* read(connection, (client) =>
           client.get<{ temp_store: number }>("pragma temp_store"),
         );
-        expect(result2).toEqual({ temp_store: 1 });
+        expect(tempStore).toEqual({ temp_store: 1 });
       }).pipe(Effect.scoped),
   );
 
@@ -1751,8 +1759,8 @@ describe("the Web API source", () => {
             startImmediately: true,
           }),
         );
-        const generationResult2 = yield* generation();
-        expect(generationResult2).not.toBe(first);
+        const nextGeneration = yield* generation();
+        expect(nextGeneration).not.toBe(first);
       }).pipe(Effect.scoped),
   );
 
@@ -1775,8 +1783,8 @@ describe("the Web API source", () => {
         yield* sync.removeReplica;
         expect(readdirSync(folder)).toEqual([]);
         yield* connection.refresh;
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
       }).pipe(Effect.scoped),
   );
 
@@ -1889,8 +1897,8 @@ describe("the Web API source", () => {
         yield* Scope.close(pin, Exit.void);
         yield* Fiber.join(removing);
         expect((yield* Fiber.join(refreshing))._tag).toBe("Success");
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Changed while removing");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Changed while removing");
         yield* until(
           Effect.map(sync.status, (status) => status.state === "ready"),
         );
@@ -1994,8 +2002,8 @@ describe("the Web API source", () => {
         );
         yield* Effect.ignore(connection.refresh);
         expect((yield* sync.status).problem?._tag).toBe("protocol");
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
       }).pipe(Effect.scoped),
   );
 
@@ -2044,8 +2052,8 @@ describe("the Web API source", () => {
             keyUserID: 99,
           },
         });
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
         yield* Effect.andThen(
           sync.removeReplica,
           Effect.forkChild(Effect.ignore(connection.refresh), {
@@ -2134,11 +2142,11 @@ describe("the Web API source", () => {
         });
         yield* connection.configure(webApiConfig(api.key));
         const second = yield* Effect.flip(connection.refresh);
-        const result = JSON.stringify(events);
+        const eventsJson = JSON.stringify(events);
         const status = yield* sync.status;
         const everything = [
           ...lines,
-          result,
+          eventsJson,
           JSON.stringify(status),
           String(failure),
           JSON.stringify(failure),
@@ -2210,8 +2218,8 @@ describe("the Web API source", () => {
           );
         const before = { libraries: yield* libraryIDs() };
         expect(before.libraries).toHaveLength(2);
-        const result = yield* read(connection, storedDate);
-        expect(result).toBe("2020-01-02 01/02/2020");
+        const enUsDate = yield* read(connection, storedDate);
+        expect(enUsDate).toBe("2020-01-02 01/02/2020");
         api.api.inject({
           match: (request) => request.path === "/groups/900/settings",
           answer: { status: 400, body: "Bad request" },
@@ -2232,21 +2240,21 @@ describe("the Web API source", () => {
         expect((yield* sync.status).libraries).toHaveLength(2);
         const libraryIDsResult = yield* libraryIDs();
         expect(libraryIDsResult).toEqual(before.libraries);
-        const result2 = yield* read(connection, storedDate);
-        expect(result2).toBe("2020-01-02 01/02/2020");
+        const keptDate = yield* read(connection, storedDate);
+        expect(keptDate).toBe("2020-01-02 01/02/2020");
 
         yield* connection.refresh;
 
-        const status2 = yield* sync.status;
-        expect(status2).toMatchObject({
+        const refreshedStatus = yield* sync.status;
+        expect(refreshedStatus).toMatchObject({
           state: "ready",
           zoteroLocale: "en-GB",
           problem: null,
         });
-        const result3 = yield* read(connection, storedDate);
-        expect(result3).toBe("2020-02-01 01/02/2020");
-        const libraryIDsResult2 = yield* libraryIDs();
-        expect(libraryIDsResult2).toEqual(before.libraries);
+        const enGbDate = yield* read(connection, storedDate);
+        expect(enGbDate).toBe("2020-02-01 01/02/2020");
+        const libraryIDsAfter = yield* libraryIDs();
+        expect(libraryIDsAfter).toEqual(before.libraries);
         expect(tags(events.slice(built))).not.toContain("state:loading");
         expect(tags(events.slice(built))).toContain("changed");
         const stagingResult = yield* staging(connection, { complete: true });
@@ -2292,7 +2300,7 @@ describe("the Web API source", () => {
           zoteroLocale: "en-US",
           problem: null,
         });
-        const result = yield* read(
+        const title = yield* read(
           connection,
           (client) =>
             client.get<{ value: string }>(
@@ -2303,7 +2311,7 @@ describe("the Web API source", () => {
                   where i.key = 'MAIN2345' and f.fieldName = 'title'`,
             )?.value,
         );
-        expect(result).toBe("Read after the language returned");
+        expect(title).toBe("Read after the language returned");
       }).pipe(Effect.scoped),
   );
 
@@ -2396,8 +2404,8 @@ describe("the Web API source", () => {
           ),
         );
 
-        const version2 = yield* versionOf(snapshot);
-        expect(version2).toEqual(OLD_VERSION);
+        const snapshotVersion = yield* versionOf(snapshot);
+        expect(snapshotVersion).toEqual(OLD_VERSION);
         const statusResult = yield* sync.status;
         expect(statusResult).toMatchObject({ zoteroLocale: "en-US" });
         expect(tags(events)).not.toContain("changed");
@@ -2405,16 +2413,16 @@ describe("the Web API source", () => {
         yield* Scope.close(pin, Exit.void);
         yield* Fiber.join(rebuilding);
 
-        const statusResult2 = yield* sync.status;
-        expect(statusResult2).toMatchObject({
+        const rebuiltStatus = yield* sync.status;
+        expect(rebuiltStatus).toMatchObject({
           zoteroLocale: "en-GB",
           problem: null,
         });
         expect(tags(events)).toContain("changed");
-        const version3 = yield* versionOf();
-        expect(version3).toEqual(NEW_VERSION);
-        const result = yield* read(connection, (client) => client);
-        expect(result).not.toBe(servedBefore);
+        const currentVersion = yield* versionOf();
+        expect(currentVersion).toEqual(NEW_VERSION);
+        const servedAfter = yield* read(connection, (client) => client);
+        expect(servedAfter).not.toBe(servedBefore);
         const error = yield* Effect.flip(reads.Libraries({ snapshot }));
         expect(error).toBeInstanceOf(SnapshotExpired);
       }).pipe(Effect.scoped),
@@ -2538,8 +2546,8 @@ describe("the Web API source", () => {
           libraries: [],
         });
         yield* connection.refresh;
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
       }).pipe(Effect.scoped),
   );
 
@@ -2579,8 +2587,8 @@ describe("the Web API source", () => {
             startImmediately: true,
           }),
         );
-        const sourceIdentity2 = yield* reads.SourceIdentity({});
-        expect(sourceIdentity2).toEqual({
+        const unsyncedIdentity = yield* reads.SourceIdentity({});
+        expect(unsyncedIdentity).toEqual({
           kind: "web-api",
           id: "web-api:unsynced",
           userID: null,
@@ -2588,8 +2596,8 @@ describe("the Web API source", () => {
         });
         release();
         yield* connection.refresh;
-        const sourceIdentity3 = yield* reads.SourceIdentity({});
-        expect(sourceIdentity3).toMatchObject({
+        const syncedIdentity = yield* reads.SourceIdentity({});
+        expect(syncedIdentity).toMatchObject({
           id: "web-api:42",
         });
       }).pipe(Effect.scoped),
@@ -2749,8 +2757,8 @@ describe("the progress and the stop of a sync", () => {
         expect(totals.slice(secondKnown).every((total) => total === 2)).toBe(
           true,
         );
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Changed before the restart");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Changed before the restart");
       }).pipe(Effect.scoped),
   );
 
@@ -2781,8 +2789,8 @@ describe("the progress and the stop of a sync", () => {
         yield* Scope.close(pin, Exit.void);
         yield* Fiber.join(refreshing);
         expect(pushed.at(-1)).toBeNull();
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Changed while a task reads");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Changed while a task reads");
       }).pipe(Effect.scoped),
   );
 
@@ -2822,10 +2830,10 @@ describe("the progress and the stop of a sync", () => {
         yield* connection.refresh;
         expect(itemRequests(api, "/users/42/items")).toBe(personal);
         expect(itemRequests(api, "/groups/900/items")).toBeGreaterThan(group);
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
-        const statusResult2 = yield* sync.status;
-        expect(statusResult2).toMatchObject({
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
+        const refreshedStatus = yield* sync.status;
+        expect(refreshedStatus).toMatchObject({
           state: "ready",
           problem: null,
         });
@@ -2877,13 +2885,15 @@ describe("the progress and the stop of a sync", () => {
         });
         expect(tags(events)).not.toContain("changed");
         expect(tags(events)).not.toContain("degraded");
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
         const personal = itemRequests(api, "/users/42/items");
         yield* connection.refresh;
         expect(itemRequests(api, "/users/42/items")).toBe(personal + 1);
-        const result2 = yield* read(connection, (client) => titleOf(client));
-        expect(result2).toBe("Changed before the stop");
+        const changedTitle = yield* read(connection, (client) =>
+          titleOf(client),
+        );
+        expect(changedTitle).toBe("Changed before the stop");
         expect((yield* sync.status).problem).toBeNull();
       }).pipe(Effect.provide(Logger.layer([logger])), Effect.scoped),
   );
@@ -2919,8 +2929,8 @@ describe("the progress and the stop of a sync", () => {
         yield* connection.refresh;
         expect(stopped).toBe(true);
         expect(confirmed).toBe(false);
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Changed during the apply");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Changed during the apply");
         expect((yield* sync.status).problem).toBeNull();
       }).pipe(Effect.scoped),
   );
@@ -2970,8 +2980,8 @@ describe("the readers' caches over the Web API source", () => {
         const requests = keysRequests(api);
         yield* reads.Refresh();
         expect(keysRequests(api)).toBe(requests + 1);
-        const searchResult2 = yield* search("Renamed Inquiry");
-        expect(searchResult2).toContain("MAIN2345");
+        const renamedKeys = yield* search("Renamed Inquiry");
+        expect(renamedKeys).toContain("MAIN2345");
         const after = yield* lookup("renamed2024");
         expect(after.citekeys.get("renamed2024")).toMatchObject({
           kind: "unique",
@@ -3071,8 +3081,8 @@ describe("the request pause of the Web API source", () => {
         );
         yield* Effect.ignore(connection.refresh);
         expect((yield* sync.status).problem?._tag).toBe("key-invalid");
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
         yield* connection.configure(
           webApiConfig(otherKey, { baseUrl: server.url }),
         );
@@ -3264,8 +3274,8 @@ describe("the sync status of the Web API source", () => {
             message: stringContaining("checkpoint"),
           },
         });
-        const result = yield* read(connection, (client) => titleOf(client));
-        expect(result).toBe("Main Study");
+        const title = yield* read(connection, (client) => titleOf(client));
+        expect(title).toBe("Main Study");
       }).pipe(Effect.scoped),
   );
 

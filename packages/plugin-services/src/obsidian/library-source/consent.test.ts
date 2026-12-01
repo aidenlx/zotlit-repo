@@ -33,8 +33,8 @@ it.effect(
       device.saveLocalStorage(CONSENTED_ACCOUNT_KEY, null);
       device.saveLocalStorage(PENDING_REMOVAL_KEY, true);
       yield* consent.grantFirst(B);
-      const current2 = yield* consent.current;
-      expect(current2).toBeNull();
+      const duringRemoval = yield* consent.current;
+      expect(duringRemoval).toBeNull();
     }),
 );
 

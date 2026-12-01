@@ -91,8 +91,8 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
         ),
       ]);
       yield* Fiber.interrupt(fiber);
-      const namesResult2 = yield* names(folder);
-      expect(namesResult2).toEqual([]);
+      const afterInterrupt = yield* names(folder);
+      expect(afterInterrupt).toEqual([]);
     }),
   );
 
@@ -179,8 +179,8 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
         yield* exportAtAge(folder, Duration.hours(2));
         const namesResult = yield* names(folder);
         expect(namesResult).toEqual(["new.json", directory]);
-        const namesResult2 = yield* names(join(folder, directory));
-        expect(namesResult2).toEqual(["notes.md"]);
+        const directoryNames = yield* names(join(folder, directory));
+        expect(directoryNames).toEqual(["notes.md"]);
       }),
   );
 

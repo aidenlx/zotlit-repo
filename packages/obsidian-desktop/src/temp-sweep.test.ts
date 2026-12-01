@@ -308,8 +308,8 @@ describe("isOlderThan", () => {
         yield* TestClock.adjust(Duration.hours(2));
         const isOlderThanResult = yield* isOlderThan(path, Duration.hours(1));
         expect(isOlderThanResult).toBe(true);
-        const isOlderThanResult2 = yield* isOlderThan(path, Duration.hours(3));
-        expect(isOlderThanResult2).toBe(false);
+        const olderThanThreeHours = yield* isOlderThan(path, Duration.hours(3));
+        expect(olderThanThreeHours).toBe(false);
       }),
     ),
   );
@@ -332,8 +332,8 @@ describe("isProcessLive", () => {
     Effect.gen(function* () {
       const isProcessLiveResult = yield* isProcessLive(process.pid);
       expect(isProcessLiveResult).toBe(true);
-      const isProcessLiveResult2 = yield* isProcessLive(process.ppid);
-      expect(isProcessLiveResult2).toBe(true);
+      const parentLive = yield* isProcessLive(process.ppid);
+      expect(parentLive).toBe(true);
     }),
   );
 

@@ -219,10 +219,8 @@ layer(NodeFileSystem.layer)("reapWorkerClones", (it) => {
         });
         const readdirResult = yield* Effect.promise(() => readdir(besides[0]!));
         expect(readdirResult).toEqual([live]);
-        const readdirResult2 = yield* Effect.promise(() =>
-          readdir(besides[1]!),
-        );
-        expect(readdirResult2).toEqual([]);
+        const secondListing = yield* Effect.promise(() => readdir(besides[1]!));
+        expect(secondListing).toEqual([]);
       }),
   );
 

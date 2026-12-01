@@ -458,8 +458,8 @@ describe("the Web Worker root of main.js", () => {
             }),
           );
           yield* reads.Refresh();
-          const syncStatus2 = yield* reads.SyncStatus();
-          expect(syncStatus2).toMatchObject({
+          const afterRefresh = yield* reads.SyncStatus();
+          expect(afterRefresh).toMatchObject({
             state: "ready",
             problem: null,
           });

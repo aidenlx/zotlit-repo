@@ -235,7 +235,7 @@ export class IniMap {
     } else {
       const lineValue: LineValue = {
         type: "value",
-        num: 0,
+        num: this.#globalValueLine(),
         key: keyOrSection,
         val: valueOrKey,
       };
@@ -295,20 +295,17 @@ export class IniMap {
     }
   }
 
+  #globalValueLine(): number {
+    const firstSection = this.#lines.findIndex(
+      (line) => line.type === "section",
+    );
+    return firstSection === -1 ? this.#lines.length + 1 : firstSection + 1;
+  }
+
   #appendValue(lineValue: LineValue): void {
     if (this.#lines.length === 0) {
-      lineValue.num = 1;
       this.#lines.push(lineValue);
-    } else if (lineValue.sec) {
-      this.#appendOrDeleteLine(lineValue, LineOp.Add);
     } else {
-      lineValue.num = this.#lines.length + 1;
-      for (const [i, line] of this.#lines.entries()) {
-        if (line.type === "section") {
-          lineValue.num = i + 1;
-          break;
-        }
-      }
       this.#appendOrDeleteLine(lineValue, LineOp.Add);
     }
   }

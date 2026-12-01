@@ -98,10 +98,10 @@ describe("showNoteLinkOutcome", () => {
           NoteLinkOutcome.UpdateMany({ exit: updated(result) }),
         );
         expect(notices).toEqual([]);
-        const notices2 = yield* noticesOf(
+        const updateAllNotices = yield* noticesOf(
           NoteLinkOutcome.UpdateAll({ exit: updated(result) }),
         );
-        expect(notices2).toEqual([]);
+        expect(updateAllNotices).toEqual([]);
       }),
   );
 
@@ -160,10 +160,10 @@ describe("showNoteLinkOutcome", () => {
       expect(notices).toEqual([
         { message: m.batch_import_failed(), duration: 4000 },
       ]);
-      const notices2 = yield* noticesOf(
+      const importAllNotices = yield* noticesOf(
         NoteLinkOutcome.ImportAllNotes({ exit }),
       );
-      expect(notices2).toEqual([
+      expect(importAllNotices).toEqual([
         { message: m.batch_import_failed(), duration: 4000 },
       ]);
     }),

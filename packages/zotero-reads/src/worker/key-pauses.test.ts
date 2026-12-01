@@ -23,21 +23,21 @@ describe("the key pauses of the Web API source", () => {
         );
         const untilResult = yield* first.until;
         expect(untilResult).toBe(0);
-        const untilResult2 = yield* second.until;
-        expect(untilResult2).toBe(0);
+        const secondPause = yield* second.until;
+        expect(secondPause).toBe(0);
         expect(pauses.size()).toBe(0);
 
         const extend = yield* first.extend(60_000);
         expect(extend).toBe(60_000);
         expect(pauses.size()).toBe(1);
-        const untilResult3 = yield* second.until;
-        expect(untilResult3).toBe(0);
-        const untilResult4 = yield* first.until;
-        expect(untilResult4).toBe(60_000);
+        const secondAfterExtend = yield* second.until;
+        expect(secondAfterExtend).toBe(0);
+        const firstExtended = yield* first.until;
+        expect(firstExtended).toBe(60_000);
 
         yield* TestClock.adjust("60 seconds");
-        const untilResult5 = yield* first.until;
-        expect(untilResult5).toBe(0);
+        const firstExpired = yield* first.until;
+        expect(firstExpired).toBe(0);
         expect(pauses.size()).toBe(0);
       }),
   );

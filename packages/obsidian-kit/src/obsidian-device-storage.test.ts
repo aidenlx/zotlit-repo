@@ -26,8 +26,8 @@ it.effect("saves a value and loads it back", () =>
     yield* storage.save("key", saved);
     saved.count = 2;
     expect(source.values.get("key")).toBe('{"count":1}');
-    const loadResult2 = yield* storage.load("key");
-    expect(loadResult2).toEqual({ count: 1 });
+    const afterSave = yield* storage.load("key");
+    expect(afterSave).toEqual({ count: 1 });
     yield* storage.save("key", null);
     expect(source.values.has("key")).toBe(false);
   }),

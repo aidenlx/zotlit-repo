@@ -82,8 +82,8 @@ describe("renderCitation", () => {
         );
       const renderResult = yield* render("main");
       expect(renderResult).toBe("<smith2024>");
-      const renderResult2 = yield* render("alt");
-      expect(renderResult2).toBe("~smith2024~");
+      const altRender = yield* render("alt");
+      expect(altRender).toBe("~smith2024~");
     }),
   );
 

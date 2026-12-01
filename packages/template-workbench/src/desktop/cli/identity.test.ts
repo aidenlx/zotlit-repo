@@ -85,8 +85,8 @@ describe("readWorkbenchIdentity", () => {
         id: "a1b2c3d4",
         databasePath: "/Zotero/zotero.sqlite",
       };
-      const identity2 = yield* identityOf(Effect.succeed(file));
-      expect(identity2).toEqual({
+      const fileIdentity = yield* identityOf(Effect.succeed(file));
+      expect(fileIdentity).toEqual({
         vault: VAULT,
         source: file,
       });
@@ -108,8 +108,8 @@ describe("readWorkbenchIdentity", () => {
         };
         const identity = yield* identityOf(missing);
         expect(identity).toEqual(fromPrefs);
-        const identity2 = yield* identityOf(missing, "file");
-        expect(identity2).toEqual(fromPrefs);
+        const fileIdentity = yield* identityOf(missing, "file");
+        expect(fileIdentity).toEqual(fromPrefs);
       }),
   );
 

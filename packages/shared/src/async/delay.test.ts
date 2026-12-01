@@ -28,9 +28,9 @@ describe("delay()", () => {
 
   it("resolves after the delay", async () => {
     const start = now();
-    const result = await delay(100);
+    const resolved = await delay(100);
     const diff = now() - start;
-    expect(result).toBeUndefined();
+    expect(resolved).toBeUndefined();
     expect(diff).toBeGreaterThanOrEqual(100);
   });
 
@@ -93,9 +93,9 @@ describe("delay()", () => {
     const start = now();
     const abort = new AbortController();
     const { signal } = abort;
-    const result = await delay(100, { signal });
+    const resolved = await delay(100, { signal });
     const diff = now() - start;
-    expect(result).toBeUndefined();
+    expect(resolved).toBeUndefined();
     expect(diff).toBeGreaterThanOrEqual(100);
   });
 
@@ -103,10 +103,10 @@ describe("delay()", () => {
     const start = now();
     const abort = new AbortController();
     const { signal } = abort;
-    const result = await delay(100, { signal });
+    const resolved = await delay(100, { signal });
     abort.abort();
     const diff = now() - start;
-    expect(result).toBeUndefined();
+    expect(resolved).toBeUndefined();
     expect(diff).toBeGreaterThanOrEqual(100);
   });
 
@@ -124,10 +124,10 @@ describe("delay()", () => {
   it.each([0x7fffffff, 0x80000000, Number.MAX_SAFE_INTEGER, Infinity])(
     "doesn't resolve early with ms = %d",
     async (bigNum) => {
-      const result = await Promise.race(
+      const winner = await Promise.race(
         [1, bigNum].map((n) => delay(n).then(() => n)),
       );
-      expect(result).toBe(1);
+      expect(winner).toBe(1);
     },
   );
 
@@ -143,11 +143,11 @@ describe("delay()", () => {
   it("runs to completion with ms > 0x7fffffff", async () => {
     vi.useFakeTimers({ now: 0 });
     let done = false;
-    const result = delay(2 ** 32).finally(() => {
+    const delayed = delay(2 ** 32).finally(() => {
       done = true;
     });
     while (!done) await vi.advanceTimersByTimeAsync(2 ** 30);
-    await result;
+    await delayed;
     expect(vi.getMockedSystemTime()!.getTime()).toBe(2 ** 32);
   });
 });

@@ -32,7 +32,6 @@ import {
 } from "effect";
 
 import { parseAnnotationPosition } from "@zotlit/db";
-import type { AnnotationPositionRaw } from "@zotlit/db";
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import {
@@ -43,6 +42,7 @@ import type {
   LocalApiFailure,
   LocalApiSource,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { DatabaseRowsError } from "./bridge.ts";
@@ -352,12 +352,15 @@ const patchGeometry = Effect.fnUntraced(function* (
       },
     });
   }
+  const rawPosition = yield* decodePositionJson(
+    writePosition(edit.position),
+  ).pipe(cannotFail("writePosition writes the position as JSON text"));
   return yield* command(core, annotationKey, {
     write: "geometry",
     attempted: edit,
     input,
     request: (target, record) => geometryPatch(target, record.type, edit),
-    propose: (record) => proposedGeometry(record, edit),
+    propose: (record) => proposedGeometry(record, edit, rawPosition),
     ...(input === "keyboard" && {
       join: { input, at: yield* DateTime.now },
     }),
@@ -1037,14 +1040,16 @@ function conflictOf(
     : { write, attempted, fresh };
 }
 
+const decodePositionJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
 function proposedGeometry(
   record: AnnotationRecord,
   edit: GeometryEdit,
+  rawPosition: Readonly<Record<string, unknown>>,
 ): ProposedFields {
-  const position = parseAnnotationPosition(
-    JSON.parse(writePosition(edit.position)) as AnnotationPositionRaw,
-    "application/pdf",
-  );
+  const position = parseAnnotationPosition(rawPosition, "application/pdf");
   const quotes = record.type === "highlight" || record.type === "underline";
   return {
     ...(position.kind !== "unknown" && { position }),

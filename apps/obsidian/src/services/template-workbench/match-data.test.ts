@@ -151,12 +151,12 @@ it.effect(
         { kind: "result", matched: true },
         { kind: "result", matched: false },
       ]);
-      const matches2 = yield* data.matches("ABSENT22", "true");
-      expect(matches2).toEqual({
+      const missingMatch = yield* data.matches("ABSENT22", "true");
+      expect(missingMatch).toEqual({
         kind: "missing",
       });
-      const matches3 = yield* data.matches("BKKKK222", "tags.contain(1)");
-      expect(matches3).toMatchObject({
+      const problemMatch = yield* data.matches("BKKKK222", "tags.contain(1)");
+      expect(problemMatch).toMatchObject({
         kind: "problem",
         span: { from: 5, to: 12 },
       });

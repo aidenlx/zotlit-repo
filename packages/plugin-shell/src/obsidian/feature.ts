@@ -38,12 +38,12 @@ export type Tag = Context.Service.Any;
 
 export type IdOf<T> = T extends Context.Key<infer I, unknown> ? I : never;
 
-export interface ServiceGroup<out P = unknown, out R = unknown> {
+export interface ServiceGroup<in P = never, out R = unknown> {
   readonly name: string;
-  readonly layer: Layer.Layer<never, never, never>;
+  readonly layer: Layer.Layer<P>;
   readonly provides: readonly Tag[];
   readonly requires: readonly Tag[];
-  readonly "~ports"?: () => { readonly provides: P; readonly requires: R };
+  readonly "~requires"?: () => R;
 }
 
 export type Listed<T> = T extends unknown ? [T] : never;
@@ -125,7 +125,7 @@ export interface FeatureContext {
   readonly runtime: ManagedRuntime.ManagedRuntime<never, never>;
   readonly bridge: EffectBridge;
   readonly read: <A, R>(effect: Effect.Effect<A, never, R>) => A;
-  readonly handlesOf: <H>(feature: Feature<unknown, unknown, H>) => H;
+  readonly handlesOf: <H>(feature: Feature<ServiceGroup, unknown, H>) => H;
 }
 
 export interface ControlCodec {
@@ -156,14 +156,14 @@ export interface FeatureMenus {
 }
 
 export interface Feature<
-  out P = unknown,
+  out G extends ServiceGroup = ServiceGroup,
   out R = unknown,
   out H = unknown,
   out S = unknown,
   out L = unknown,
 > {
   readonly name: string;
-  readonly services: readonly ServiceGroup[];
+  readonly services: readonly G[];
   readonly registrations: readonly Registration[];
   readonly settings: readonly SettingsSlice<SettingsEntries>[];
   readonly settingTab: SettingTabContribution;
@@ -171,7 +171,7 @@ export interface Feature<
   readonly handles: (ctx: FeatureContext) => H;
   readonly onload: (ctx: FeatureContext) => FeatureMenus | void;
   readonly base?: Feature;
-  readonly "~ports"?: () => { readonly provides: P; readonly requires: R };
+  readonly "~requires"?: () => R;
   readonly "~settings"?: () => S;
   readonly "~linkActions"?: () => L;
 }
@@ -179,9 +179,8 @@ export interface Feature<
 type SlicesSettings<T> =
   T extends SettingsSlice<SettingsEntries> ? SliceSettings<T> : never;
 
-type GroupProvides<G> = G extends ServiceGroup<infer P> ? P : never;
 type GroupRequires<G> =
-  G extends ServiceGroup<unknown, infer R>
+  G extends ServiceGroup<never, infer R>
     ? R
     : G extends Registration<infer R>
       ? R
@@ -218,7 +217,7 @@ export function defineFeature<
 >(
   parts: FeatureParts<S, G, A, H, K>,
 ): Feature<
-  GroupProvides<S[number]>,
+  S[number],
   GroupRequires<S[number] | G[number] | A[number]>,
   H,
   SlicesSettings<K[number]>,
@@ -237,7 +236,7 @@ export function defineFeature<
 }
 
 export function extendFeature<
-  B extends Feature<unknown, unknown, object>,
+  B extends Feature<ServiceGroup, unknown, object>,
   const S extends readonly ServiceGroup[] = readonly [],
   const G extends readonly Registration[] = readonly [],
   const A extends readonly ProtocolHandler[] = readonly [],
@@ -247,7 +246,7 @@ export function extendFeature<
   base: B,
   parts: Omit<FeatureParts<S, G, A, H, K>, "name">,
 ): Feature<
-  FeatureProvides<B> | GroupProvides<S[number]>,
+  FeatureGroups<B> | S[number],
   FeatureRequires<B> | GroupRequires<S[number] | G[number] | A[number]>,
   FeatureHandles<B> & H,
   FeatureSettings<B> | SlicesSettings<K[number]>,
@@ -308,15 +307,15 @@ function mergeSettingTab(
   };
 }
 
-export type ProvidesOf<F extends readonly Feature[]> = FeatureProvides<
-  F[number]
+export type ProvidesOf<F extends readonly Feature[]> = Layer.Success<
+  F[number]["services"][number]["layer"]
 >;
-type FeatureProvides<T> = T extends Feature<infer P> ? P : never;
+type FeatureGroups<T> = T extends Feature<infer G> ? G : never;
 
 export type RequiresOf<F extends readonly Feature[]> = FeatureRequires<
   F[number]
 >;
-type FeatureRequires<T> = T extends Feature<unknown, infer R> ? R : never;
+type FeatureRequires<T> = T extends Feature<ServiceGroup, infer R> ? R : never;
 
 export type OpenPorts<F extends readonly Feature[], Shell = never> = Exclude<
   RequiresOf<F>,
@@ -333,16 +332,18 @@ export type HandlesOf<F extends readonly Feature[]> = UnionToIntersection<
   FeatureHandles<F[number]>
 >;
 type FeatureHandles<T> =
-  T extends Feature<unknown, unknown, infer H> ? H : never;
+  T extends Feature<ServiceGroup, unknown, infer H> ? H : never;
 
 type FeatureSettings<T> =
-  T extends Feature<unknown, unknown, unknown, infer S> ? S : never;
+  T extends Feature<ServiceGroup, unknown, unknown, infer S> ? S : never;
 
 export type LinkActionsOf<F extends readonly Feature[]> = FeatureLinkActions<
   F[number]
 >;
 type FeatureLinkActions<T> =
-  T extends Feature<unknown, unknown, unknown, unknown, infer L> ? L : never;
+  T extends Feature<ServiceGroup, unknown, unknown, unknown, infer L>
+    ? L
+    : never;
 
 export type ComposedSettings<F extends readonly Feature[]> =
   UnionToIntersection<FeatureSettings<F[number]>>;

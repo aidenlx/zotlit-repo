@@ -51,8 +51,8 @@ it.effect(
       yield* facade.absent(DbUnavailable.make({ message: "no key" }));
       const heldResult = yield* Fiber.join(held);
       expect(heldResult).toMatchObject({ message: "no key" });
-      const nextResult2 = yield* next;
-      expect(nextResult2).toBe("state:degraded");
+      const afterAbsent = yield* next;
+      expect(afterAbsent).toBe("state:degraded");
       const ping = yield* facade.client.Ping();
       expect(ping).toBeUndefined();
 
@@ -69,8 +69,8 @@ it.effect(
       expect(libraries).toEqual([{ libraryID: 1 }]);
 
       yield* Scope.close(worker, Exit.void);
-      const nextResult3 = yield* next;
-      expect(nextResult3).toBe("state:degraded");
+      const afterClose = yield* next;
+      expect(afterClose).toBe("state:degraded");
       const error = yield* Effect.flip(facade.client.Libraries({}));
       expect(error).toMatchObject({
         message: "stopped",
@@ -139,8 +139,8 @@ it.effect(
         yield* secondNext,
         yield* secondNext,
       ]).toEqual(["state:loading", "state:ready", "changed", "degraded"]);
-      const head2 = yield* Stream.runHead(second.client.Changes());
-      expect(head2).toMatchObject({
+      const secondHead = yield* Stream.runHead(second.client.Changes());
+      expect(secondHead).toMatchObject({
         value: { _tag: "state", state: "degraded", error: broken },
       });
     }).pipe(Effect.scoped),
@@ -206,8 +206,8 @@ it.effect(
       const item = yield* Queue.take(changes);
       expect(item).toMatchObject({ _tag: "state" });
       const attached = yield* facade.client.Snapshot(undefined, asQueue);
-      const item2 = yield* Queue.take(attached);
-      expect(item2).toBe("snapshot-1");
+      const attachedSnapshot = yield* Queue.take(attached);
+      expect(attachedSnapshot).toBe("snapshot-1");
       const items = yield* Stream.runCollect(facade.client.Snapshot());
       expect(items).toEqual(["snapshot-1"]);
       yield* Scope.close(worker, Exit.void);

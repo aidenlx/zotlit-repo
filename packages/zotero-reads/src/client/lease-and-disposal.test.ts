@@ -97,8 +97,8 @@ it.effect("keeps throwing state and event listeners subscribed", () =>
     yield* Effect.promise(() => Promise.all([first, second]));
     const item = yield* Queue.take(states);
     expect(item).toBe("ready");
-    const item2 = yield* Queue.take(states);
-    expect(item2).toBe("ready");
+    const secondState = yield* Queue.take(states);
+    expect(secondState).toBe("ready");
     expect(requests).toEqual(["refresh", "refresh"]);
     stop();
     stop();

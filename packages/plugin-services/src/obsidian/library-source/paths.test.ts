@@ -36,16 +36,14 @@ it.effect(
         dataDir: "/home/ada/Zotero",
         baseAttachmentPath: "/home/ada/papers",
       });
-      const libraryFilePathsResult2 = yield* libraryFilePaths.pipe(
-        Effect.provide(pref),
-      );
-      expect(libraryFilePathsResult2).toMatchObject({
+      const noSourcePaths = yield* libraryFilePaths.pipe(Effect.provide(pref));
+      expect(noSourcePaths).toMatchObject({
         dataDir: "/home/ada/Zotero",
       });
-      const libraryFilePathsResult3 = yield* libraryFilePaths.pipe(
+      const onlinePaths = yield* libraryFilePaths.pipe(
         Effect.provide(Layer.merge(pref, sourceOf("web-api"))),
       );
-      expect(libraryFilePathsResult3).toEqual({
+      expect(onlinePaths).toEqual({
         dataDir: null,
         baseAttachmentPath: null,
       });

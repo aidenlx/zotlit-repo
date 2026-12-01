@@ -226,8 +226,8 @@ describe("the answer stream", () => {
       );
       expect(deliverResult).toBe("{}");
       expect(measurements).toEqual([MEASUREMENT]);
-      const deliverResult2 = yield* deliver(Stream.make(head), { observer });
-      expect(deliverResult2).toBe("");
+      const headOnly = yield* deliver(Stream.make(head), { observer });
+      expect(headOnly).toBe("");
       expect(measurements).toEqual([MEASUREMENT]);
     }),
   );
@@ -337,13 +337,13 @@ describe("file delivery", () => {
           }),
         );
         const { files } = collecting();
-        const error2 = yield* Effect.flip(
+        const queryFailure = yield* Effect.flip(
           deliver(Stream.concat(answerOf(), Stream.fail("query failed")), {
             target: FILE,
             files,
           }),
         );
-        expect(error2).toBe("query failed");
+        expect(queryFailure).toBe("query failed");
       }),
   );
 

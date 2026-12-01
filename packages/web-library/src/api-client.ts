@@ -134,9 +134,9 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
   const waitWhilePaused = Effect.gen(function* () {
     for (;;) {
       const now = yield* Clock.currentTimeMillis;
-      const untilResult = yield* endpoint.until;
-      const untilResult2 = yield* credential.until;
-      const until = Math.max(untilResult, untilResult2);
+      const endpointUntil = yield* endpoint.until;
+      const credentialUntil = yield* credential.until;
+      const until = Math.max(endpointUntil, credentialUntil);
       if (now >= until) return;
       onWait?.(until);
       yield* Effect.sleep(Duration.millis(until - now));

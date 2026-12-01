@@ -170,8 +170,8 @@ it.effect("interrupts the older Item read when a newer choice is made", () =>
     const item = yield* Queue.take(host.started);
     expect(item).toBe(FIRST);
     host.choose(LATER);
-    const item2 = yield* Queue.take(host.started);
-    expect(item2).toBe(LATER);
+    const startedLater = yield* Queue.take(host.started);
+    expect(startedLater).toBe(LATER);
     yield* host.interruptedOf(FIRST);
     expect(host.registry.get(host.model.read).status).toBe("loading");
     expect(host.registry.get(host.model.item)).toEqual({

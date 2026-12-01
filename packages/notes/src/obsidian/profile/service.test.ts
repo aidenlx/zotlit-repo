@@ -81,17 +81,17 @@ describe("Profile", () => {
         );
         const renderResult = yield* plan.render(options);
         expect(renderResult).toBe(output);
-        const renderResult2 = yield* plan.render({
+        const withFolders = yield* plan.render({
           ...options,
           includeFolders: true,
         });
-        expect(
-          parseLiteratureNoteTemplate(renderResult2).manifest,
-        ).toMatchObject({
-          id: exported.manifest.id,
-          folder: "Reading",
-          importFolder: "Imported",
-        });
+        expect(parseLiteratureNoteTemplate(withFolders).manifest).toMatchObject(
+          {
+            id: exported.manifest.id,
+            folder: "Reading",
+            importFolder: "Imported",
+          },
+        );
         expect(f.vault.contents).toEqual(before);
         expect(
           (yield* f.profileService.prepareShare("default")).manifest.id,
@@ -469,11 +469,11 @@ describe("Profile", () => {
             ({ name }) => name,
           ),
         ).toEqual(["summary"]);
-        const previewSource2 = yield* plan.previewSource({
+        const replacedPreview = yield* plan.previewSource({
           replacePartials: ["authors"],
         });
         expect(
-          parseLiteratureNoteTemplate(previewSource2).manifest.partials?.map(
+          parseLiteratureNoteTemplate(replacedPreview).manifest.partials?.map(
             ({ name }) => name,
           ),
         ).toEqual(["summary", "authors"]);

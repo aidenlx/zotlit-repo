@@ -355,8 +355,8 @@ it.effect("a later folder change supersedes a pending folder read", () =>
     slow.resolve("Slow");
     const waitUntilSettledResult = yield* template.waitUntilSettled(500);
     expect(waitUntilSettledResult).toBe("settled");
-    const renderResult2 = yield* template.render("note", {});
-    expect(renderResult2).toBe("Latest");
+    const afterSettle = yield* template.render("note", {});
+    expect(afterSettle).toBe("Latest");
   }),
 );
 
@@ -483,20 +483,22 @@ it.effect("Template keeps tagged render, conversion, and vault failures", () =>
       _tag: "TemplateError",
       templateName: "missing",
     });
-    const error2 = yield* Effect.flip(
+    const conversionError = yield* Effect.flip(
       template.convertLegacyLiteratureNoteTemplates({
         note: {},
         filename: {},
       }),
     );
-    expect(error2).toMatchObject({
+    expect(conversionError).toMatchObject({
       _tag: "LegacyTemplateConversionError",
       code: "unsupported-legacy-template",
     });
     const cause = new Error("vault read failed");
     host.vault.cachedRead.mockRejectedValueOnce(cause);
-    const error3 = yield* Effect.flip(template.getTemplateSource("filename"));
-    expect(error3).toMatchObject({
+    const vaultError = yield* Effect.flip(
+      template.getTemplateSource("filename"),
+    );
+    expect(vaultError).toMatchObject({
       _tag: "VaultError",
       cause,
     });

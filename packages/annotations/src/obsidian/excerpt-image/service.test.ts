@@ -511,11 +511,11 @@ describe("Excerpt Image resolution", () => {
             },
           },
         ]) {
-          const resolveResult2 = yield* service.resolve({
+          const editedImage = yield* service.resolve({
             ...edited,
             annotation,
           });
-          expect(resolveResult2).toMatchObject({
+          expect(editedImage).toMatchObject({
             provenance: "rendered",
           });
         }
@@ -604,16 +604,16 @@ describe("Excerpt Image resolution", () => {
           provenance: "zotero",
           freshness: "uncertain",
         });
-        const resolveResult2 = yield* service.resolve(inkRequest);
-        expect(resolveResult2).toMatchObject({
+        const retriedFallback = yield* service.resolve(inkRequest);
+        expect(retriedFallback).toMatchObject({
           provenance: "zotero",
           freshness: "uncertain",
         });
-        const resolveResult3 = yield* service.resolve({
+        const withoutFallback = yield* service.resolve({
           ...inkRequest,
           zoteroPngPath: null,
         });
-        expect(resolveResult3).toEqual({ kind: "unavailable" });
+        expect(withoutFallback).toEqual({ kind: "unavailable" });
         expect(render).toHaveBeenCalledTimes(3);
       }),
   );
@@ -695,8 +695,8 @@ describe("Excerpt Image resolution", () => {
         freshness: "unchecked",
       });
       expect(render).not.toHaveBeenCalled();
-      const resolveResult2 = yield* service.resolve(request);
-      expect(resolveResult2).toMatchObject({
+      const recheckedImage = yield* service.resolve(request);
+      expect(recheckedImage).toMatchObject({
         provenance: "rendered",
         freshness: "checked",
       });
@@ -734,17 +734,17 @@ describe("Excerpt Image resolution", () => {
           stamp: async () => ({ size: 1, mtimeMs: 1 }),
           cache: { get, put },
         });
-        const resolveResult2 = yield* service.resolve(request);
-        expect(resolveResult2).toMatchObject({
+        const failedReadImage = yield* service.resolve(request);
+        expect(failedReadImage).toMatchObject({
           provenance: "rendered",
         });
         get.mockClear();
         put.mockClear();
-        const resolveResult3 = yield* service.resolve({
+        const unscopedImage = yield* service.resolve({
           ...request,
           sourceScope: "",
         });
-        expect(resolveResult3).toMatchObject({ provenance: "rendered" });
+        expect(unscopedImage).toMatchObject({ provenance: "rendered" });
         expect(get).not.toHaveBeenCalled();
         expect(put).not.toHaveBeenCalled();
       }),
@@ -848,17 +848,17 @@ describe("Excerpt Image resolution", () => {
           freshness: "checked",
           bytes: generated,
         });
-        const resolveResult2 = yield* service.resolve(request);
-        expect(resolveResult2).toMatchObject({
+        const cachedImage = yield* service.resolve(request);
+        expect(cachedImage).toMatchObject({
           provenance: "cache",
         });
-        const resolveResult3 = yield* service.resolve(request);
-        expect(resolveResult3).toMatchObject({
+        const cachedAgain = yield* service.resolve(request);
+        expect(cachedAgain).toMatchObject({
           provenance: "cache",
         });
         f.changePdf();
-        const resolveResult4 = yield* service.resolve(request);
-        expect(resolveResult4).toMatchObject({
+        const changedPdfImage = yield* service.resolve(request);
+        expect(changedPdfImage).toMatchObject({
           provenance: "rendered",
         });
         expect(f.render).toHaveBeenCalledTimes(2);
@@ -1250,8 +1250,8 @@ describe("Excerpt Image resolution", () => {
         provenance: "rendered",
         identity: { ...identity, pdf: { size: 100, mtimeMs: 10 } },
       });
-      const resolveResult2 = yield* service.resolve(request);
-      expect(resolveResult2).toMatchObject({
+      const cachedImage = yield* service.resolve(request);
+      expect(cachedImage).toMatchObject({
         provenance: "cache",
         identity: { ...identity, pdf: { size: 100, mtimeMs: 10 } },
       });
@@ -1264,8 +1264,8 @@ describe("Excerpt Image resolution", () => {
           put: () => Effect.sync(() => {}),
         },
       });
-      const resolveResult3 = yield* unreadable.resolve(request);
-      expect(resolveResult3).toMatchObject({
+      const unstampedImage = yield* unreadable.resolve(request);
+      expect(unstampedImage).toMatchObject({
         provenance: "cache",
         identity: { ...identity, pdf: null },
       });
@@ -1275,8 +1275,8 @@ describe("Excerpt Image resolution", () => {
         },
         read: async () => fallback,
       });
-      const resolveResult4 = yield* fallbackOnly.resolve(request);
-      expect(resolveResult4).toMatchObject({
+      const fallbackImage = yield* fallbackOnly.resolve(request);
+      expect(fallbackImage).toMatchObject({
         provenance: "zotero",
         identity: { ...identity, pdf: null },
       });
@@ -1297,8 +1297,8 @@ describe("Excerpt Image resolution", () => {
           bytes: fallback,
         });
         expect(f.entries.size).toBe(0);
-        const resolveResult2 = yield* service.resolve(request);
-        expect(resolveResult2).toMatchObject({
+        const retriedImage = yield* service.resolve(request);
+        expect(retriedImage).toMatchObject({
           provenance: "rendered",
           bytes: generated,
         });
@@ -1331,8 +1331,8 @@ describe("Excerpt Image resolution", () => {
               ),
           },
         });
-        const resolveResult2 = yield* working.resolve(request);
-        expect(resolveResult2).toMatchObject({
+        const unpersistedImage = yield* working.resolve(request);
+        expect(unpersistedImage).toMatchObject({
           provenance: "rendered",
           bytes: generated,
         });
@@ -1491,8 +1491,8 @@ describe("Excerpt latest references", () => {
         });
         expect(f.references.get(record)).toBe(previous);
 
-        const resolveResult2 = yield* service.resolve(saved);
-        expect(resolveResult2).toMatchObject({
+        const renderedImage = yield* service.resolve(saved);
+        expect(renderedImage).toMatchObject({
           provenance: "rendered",
         });
         expect(f.references.get(record)?.fingerprint).toBe(
@@ -1650,8 +1650,8 @@ describe("Excerpt latest references", () => {
         );
 
         const stale = recolor("#ff0000", 1);
-        const resolveResult2 = yield* service.resolve(stale);
-        expect(resolveResult2).toMatchObject({
+        const staleImage = yield* service.resolve(stale);
+        expect(staleImage).toMatchObject({
           provenance: "rendered",
         });
         expect(references.get(record)?.fingerprint).toBe(
@@ -1716,8 +1716,8 @@ describe("Excerpt latest references", () => {
         expect(f.references.size).toBe(0);
         const file = yield* Effect.promise(() => readFile(asset));
         expect(file).toEqual(Buffer.from(generated));
-        const file2 = yield* Effect.promise(() => readFile(zoteroImage));
-        expect(file2).toEqual(Buffer.from(fallback));
+        const zoteroFile = yield* Effect.promise(() => readFile(zoteroImage));
+        expect(zoteroFile).toEqual(Buffer.from(fallback));
       }),
   );
 
@@ -1746,8 +1746,8 @@ describe("Excerpt latest references", () => {
         ).toBe(excerptFingerprint(inkRequest.annotation));
 
         f.entries.clear();
-        const stored2 = yield* service.stored(inkRequest);
-        expect(stored2).toBeNull();
+        const clearedStored = yield* service.stored(inkRequest);
+        expect(clearedStored).toBeNull();
         const bare = yield* excerptImageFixture({
           cache: {
             get: async () => undefined,
@@ -1755,8 +1755,8 @@ describe("Excerpt latest references", () => {
           },
         });
         const _bare = bare;
-        const stored3 = yield* bare.stored(inkRequest);
-        expect(stored3).toBeNull();
+        const bareStored = yield* bare.stored(inkRequest);
+        expect(bareStored).toBeNull();
       }),
   );
 });

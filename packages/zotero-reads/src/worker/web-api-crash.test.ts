@@ -295,8 +295,8 @@ describe("crash points of the Web API source (P1: no account's data is deleted a
           marker: language,
         });
         yield* converged.crash;
-        const stagingResult2 = yield* staging(state, { complete: true });
-        expect(stagingResult2).toEqual([]);
+        const completeViolations = yield* staging(state, { complete: true });
+        expect(completeViolations).toEqual([]);
       }),
   );
 });
@@ -427,16 +427,16 @@ describe("a language rebuild stopped inside its close", () => {
         expect(borrowResult).toBe(DATES["en-US"]);
         full = false;
         yield* failing.connection.refresh;
-        const status2 = yield* failing.sync.status;
-        expect(status2).toMatchObject({
+        const refreshedStatus = yield* failing.sync.status;
+        expect(refreshedStatus).toMatchObject({
           state: "ready",
           zoteroLocale: "en-GB",
           problem: null,
         });
-        const borrowResult2 = yield* Effect.scoped(
+        const enGbDate = yield* Effect.scoped(
           Effect.map(failing.connection.borrow, (client) => storedDate(client)),
         );
-        expect(borrowResult2).toBe(DATES["en-GB"]);
+        expect(enGbDate).toBe(DATES["en-GB"]);
         yield* failing.crash;
       }),
     60_000,
@@ -522,8 +522,8 @@ describe("a language rebuild stopped inside its download", () => {
         ]);
         const rebuilt = rows(REPLICA_FILES[1]);
 
-        const memoryEngine2 = yield* Effect.promise(() => loadMemoryEngine());
-        const fresh = keptEngine(memoryEngine2);
+        const reloadedEngine = yield* Effect.promise(() => loadMemoryEngine());
+        const fresh = keptEngine(reloadedEngine);
         const scope = yield* Scope.make();
         const context = yield* Layer.buildWithScope(
           memoryWebApiSource(api, {
@@ -690,8 +690,8 @@ describe("a first build stopped after each commit of its close (D38)", () => {
           lostGroup.api.api.addKey(lostGroup.api.key, PERSONAL_ONLY, ACCOUNT);
           const personal = yield* start(lostGroup);
           yield* personal.connection.refresh;
-          const servedResult2 = yield* served(personal);
-          expect(servedResult2).toBe(true);
+          const personalServed = yield* served(personal);
+          expect(personalServed).toBe(true);
           yield* personal.crash;
           const only = (rows: readonly { libraryID: number }[] | null) =>
             rows?.filter((row) => Number(row.libraryID) === 1);
@@ -702,8 +702,8 @@ describe("a first build stopped after each commit of its close (D38)", () => {
           expect(afterGroup.search, `lost group after step ${step}`).toEqual(
             only(reference.search),
           );
-          const stagingResult2 = yield* staging(lostGroup, { complete: true });
-          expect(stagingResult2).toEqual([]);
+          const groupViolations = yield* staging(lostGroup, { complete: true });
+          expect(groupViolations).toEqual([]);
 
           const lostNotes = yield* stoppedAt(step);
           lostNotes.api.api.addKey(lostNotes.api.key, WITHOUT_NOTES, ACCOUNT);
@@ -714,17 +714,17 @@ describe("a first build stopped after each commit of its close (D38)", () => {
           });
           const failing = yield* start(lostNotes);
           yield* Effect.exit(failing.connection.refresh);
-          const servedResult3 = yield* served(failing);
-          expect(servedResult3, `lost notes after step ${step}`).toBe(false);
+          const failingServed = yield* served(failing);
+          expect(failingServed, `lost notes after step ${step}`).toBe(false);
           yield* failing.crash;
           const recovered = yield* start(lostNotes);
           yield* recovered.connection.refresh;
-          const servedResult4 = yield* served(recovered);
-          expect(servedResult4).toBe(true);
+          const recoveredServed = yield* served(recovered);
+          expect(recoveredServed).toBe(true);
           yield* recovered.crash;
           expect((yield* facts(lostNotes)).notes).toBe(0);
-          const stagingResult3 = yield* staging(lostNotes, { complete: true });
-          expect(stagingResult3).toEqual([]);
+          const notesViolations = yield* staging(lostNotes, { complete: true });
+          expect(notesViolations).toEqual([]);
 
           const stopping = yield* stoppedAt(step);
           const release = stopping.api.api.hold(
@@ -748,16 +748,16 @@ describe("a first build stopped after each commit of its close (D38)", () => {
           release();
           const refreshingResult = yield* Fiber.await(refreshing);
           expect(Exit.isFailure(refreshingResult)).toBe(true);
-          const servedResult5 = yield* served(held);
-          expect(servedResult5).toBe(false);
+          const heldServed = yield* served(held);
+          expect(heldServed).toBe(false);
           yield* held.crash;
           const converged = yield* start(stopping);
           yield* converged.connection.refresh;
-          const servedResult6 = yield* served(converged);
-          expect(servedResult6).toBe(true);
+          const convergedServed = yield* served(converged);
+          expect(convergedServed).toBe(true);
           yield* converged.crash;
-          const factsResult2 = yield* facts(stopping);
-          expect(factsResult2).toEqual(reference);
+          const stoppingFacts = yield* facts(stopping);
+          expect(stoppingFacts).toEqual(reference);
         }
       }),
     120_000,

@@ -285,8 +285,8 @@ it.effect("libraryTagNamesOf resolves an empty list after disposal", () =>
 
     yield* runtime.disposeEffect;
 
-    const tags2 = yield* Effect.promise(() => tagsOf(GROUP_KEY));
-    expect(tags2).toEqual([]);
+    const tagsAfterDispose = yield* Effect.promise(() => tagsOf(GROUP_KEY));
+    expect(tagsAfterDispose).toEqual([]);
     const error: unknown = expect.any(DbUnavailable);
     expect(logged).toEqual([
       {

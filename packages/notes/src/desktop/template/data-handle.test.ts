@@ -81,10 +81,10 @@ it.effect(
       );
       expect(loadResult).toEqual({ kind: "not-found" });
       expect(settingsReads.count).toBe(1);
-      const loadResult2 = yield* Effect.promise(() =>
+      const explicitLoad = yield* Effect.promise(() =>
         templateData.load("ABCD2345", "note", { settings: defaults }),
       );
-      expect(loadResult2).toEqual({ kind: "not-found" });
+      expect(explicitLoad).toEqual({ kind: "not-found" });
       expect(settingsReads.count).toBe(1);
       expect(runs.count).toBe(2);
     }),
@@ -113,10 +113,10 @@ it.effect("rejects with what failed to read the data", () =>
       templateData.load("ABCD2345", "note"),
     );
     expect(rejectedResult).toBe(unavailable);
-    const rejectedResult2 = yield* rejected(() =>
+    const citationRejection = yield* rejected(() =>
       templateData.loadCitation({ key: "ABCD2345" }, "main"),
     );
-    expect(rejectedResult2).toBe(unavailable);
+    expect(citationRejection).toBe(unavailable);
   }),
 );
 
@@ -147,9 +147,9 @@ it.effect("settles a load after disposal as the bridge does", () =>
     yield* Effect.promise(() => bridge[Symbol.asyncDispose]());
     yield* Scope.close(scope, Exit.void);
 
-    const settledResult2 = yield* settled(() =>
+    const afterDispose = yield* settled(() =>
       templateData.load("ABCD2345", "note"),
     );
-    expect(settledResult2).toMatchObject({ error: { _tag: "DbUnavailable" } });
+    expect(afterDispose).toMatchObject({ error: { _tag: "DbUnavailable" } });
   }),
 );

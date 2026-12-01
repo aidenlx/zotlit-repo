@@ -142,11 +142,11 @@ it.effect(
         value: "attachment-method",
       });
       expect(liveResult).toEqual(["PDF2LINK"]);
-      const liveResult2 = yield* live({
+      const linkedUrlKeys = yield* live({
         kind: "linkMode",
         value: "linked_url",
       });
-      expect(liveResult2).toEqual(["URL2LIVE"]);
+      expect(linkedUrlKeys).toEqual(["URL2LIVE"]);
       expect(
         (yield* run(
           readAttachmentUniverseRows({
@@ -216,11 +216,11 @@ it.effect(
         ],
       });
       expect(liveResult).toEqual(["PDF2LIVE"]);
-      const liveResult2 = yield* live(SCENARIO_LIBRARIES.group.libraryID, {
+      const groupKeys = yield* live(SCENARIO_LIBRARIES.group.libraryID, {
         kind: "keys",
         keys: ["PDF2LIVE", "PDF2GRUP"],
       });
-      expect(liveResult2).toEqual(["PDF2GRUP"]);
+      expect(groupKeys).toEqual(["PDF2GRUP"]);
       expect(
         (yield* run(
           readAttachmentUniverseRows({
@@ -237,8 +237,8 @@ it.effect(
           }),
         )).map((row) => row.key),
       ).toEqual(["PDF2LIVE", "URL2LIVE", "WEB2LIVE", "PDF2LINK"]);
-      const liveResult3 = yield* live(1, { kind: "keys", keys: [] });
-      expect(liveResult3).toEqual([]);
+      const emptyKeys = yield* live(1, { kind: "keys", keys: [] });
+      expect(emptyKeys).toEqual([]);
       expect(
         (yield* run(
           readParentCandidateSet({

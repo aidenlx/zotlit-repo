@@ -137,8 +137,8 @@ describe("zotlit:query-cancel", () => {
       Effect.gen(function* () {
         const { run } = cancelOf(["export-a"]);
 
-        const result = yield* run({ id: "export-b" });
-        expect(result).toEqual({
+        const answer = yield* run({ id: "export-b" });
+        expect(answer).toEqual({
           contractVersion: 4,
           command: QUERY_CANCEL_COMMAND,
           ok: true,
@@ -258,8 +258,8 @@ describe("zotlit:query formula answer text", () => {
     Effect.gen(function* () {
       const scenario = yield* scenarioOf();
 
-      const result = yield* answerTextOf(scenario)(params);
-      expect(result).toMatchSnapshot();
+      const formulaAnswer = yield* answerTextOf(scenario)(params);
+      expect(formulaAnswer).toMatchSnapshot();
     }),
   );
 });
@@ -269,8 +269,8 @@ describe("zotlit:query-guide", () => {
     Effect.gen(function* () {
       const guideArguments = yield* decodeGuideArguments({ topic: "filter" });
       expect(guideArguments).toBe("filter");
-      const guideArguments2 = yield* decodeGuideArguments({});
-      expect(guideArguments2).toBeNull();
+      const quickstartTopic = yield* decodeGuideArguments({});
+      expect(quickstartTopic).toBeNull();
       for (const [params, parameter] of [
         [{ topic: "nope" }, "topic"],
         [{ "--topic": "filter" }, "--topic"],
@@ -411,14 +411,16 @@ describe("registerQueryCli", () => {
           }),
         );
         const handlerFor = (name: string) => command(name).handler;
-        const result = yield* handlerFor("zotlit:query-values")({
+        const valuesAnswer = yield* handlerFor("zotlit:query-values")({
           kind: "collections",
         });
-        expect(result).toBe("values");
-        const result2 = yield* handlerFor(QUERY_CANCEL_COMMAND)({
+        expect(valuesAnswer).toBe("values");
+        const cancelAnswer = yield* handlerFor(QUERY_CANCEL_COMMAND)({
           id: "export-a",
         });
-        expect(JSON.parse(result2)).toMatchObject({ cancelRequested: true });
+        expect(JSON.parse(cancelAnswer)).toMatchObject({
+          cancelRequested: true,
+        });
         expect(command(QUERY_SCHEMA_COMMAND).flags).toEqual(
           expect.objectContaining({ from: anyOf(Object) }),
         );
@@ -437,8 +439,8 @@ describe("registerQueryCli", () => {
         const isDone = yield* Deferred.isDone(interrupted);
         expect(isDone).toBe(false);
         yield* Fiber.interrupt(run);
-        const isDone2 = yield* Deferred.isDone(interrupted);
-        expect(isDone2).toBe(true);
+        const doneAfterInterrupt = yield* Deferred.isDone(interrupted);
+        expect(doneAfterInterrupt).toBe(true);
       }),
   );
 });

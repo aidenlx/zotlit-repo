@@ -137,8 +137,8 @@ it.effect(
         });
       const borrowResult = yield* borrow();
       expect(borrowResult).toBeNull();
-      const borrowResult2 = yield* borrow();
-      expect(borrowResult2).toBeNull();
+      const rememberedRefusal = yield* borrow();
+      expect(rememberedRefusal).toBeNull();
 
       expect(reader.bytes).toHaveBeenCalledTimes(1);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
@@ -167,8 +167,8 @@ it.effect("proves again once the file moves past the remembered revision", () =>
       utimes(path, LATER_MTIME_SECONDS, LATER_MTIME_SECONDS),
     );
 
-    const borrowResult2 = yield* borrow();
-    expect(borrowResult2).toBeNull();
+    const borrowAfterMove = yield* borrow();
+    expect(borrowAfterMove).toBeNull();
     expect(reader.page).toHaveBeenCalledTimes(1);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
@@ -195,12 +195,12 @@ it.effect(
         path,
         bytes: new Uint8Array([1, 2, 3, 4]),
       });
-      const borrowedExcerptPageResult2 = yield* borrowedExcerptPage({
+      const reloadedPage = yield* borrowedExcerptPage({
         readers: reloaded.readers,
         path,
         pageIndex: 0,
       });
-      expect(borrowedExcerptPageResult2).toMatchObject({
+      expect(reloadedPage).toMatchObject({
         page: reloaded.answered,
       });
     }).pipe(Effect.provide(NodeFileSystem.layer)),

@@ -202,8 +202,9 @@ describe("the source identity of the Web API source", () => {
         userID: null,
         username: null,
       });
-      const result = yield* Schema.decodeEffect(SourceIdentitySchema)(identity);
-      expect(result).toEqual(identity);
+      const decoded =
+        yield* Schema.decodeEffect(SourceIdentitySchema)(identity);
+      expect(decoded).toEqual(identity);
     }),
   );
 

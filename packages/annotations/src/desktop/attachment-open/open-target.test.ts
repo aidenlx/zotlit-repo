@@ -401,8 +401,8 @@ describe("follow", () => {
 
       const followResult = yield* opener.follow(STORED_LINK, false);
       expect(followResult).toBeNull();
-      const followResult2 = yield* opener.follow(DURABLE, false);
-      expect(followResult2).toBeNull();
+      const durableFollow = yield* opener.follow(DURABLE, false);
+      expect(durableFollow).toBeNull();
     }),
   );
 

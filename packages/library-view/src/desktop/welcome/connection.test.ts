@@ -147,8 +147,8 @@ describe("readConnectionSync", () => {
       expect(syncResult).toBeNull();
       yield* deps.read;
 
-      const syncResult2 = yield* deps.sync;
-      expect(syncResult2).toEqual({
+      const afterRead = yield* deps.sync;
+      expect(afterRead).toEqual({
         status: "connected",
         path: "/opt/zotero-data",
         itemCount: 2,
@@ -178,8 +178,8 @@ describe("readConnectionSync", () => {
         expect(syncResult).toMatchObject({ itemCount: 2 });
         const readResult = yield* deps.read;
         expect(readResult).toMatchObject({ itemCount: 5 });
-        const syncResult2 = yield* deps.sync;
-        expect(syncResult2).toMatchObject({ itemCount: 5 });
+        const afterRead = yield* deps.sync;
+        expect(afterRead).toMatchObject({ itemCount: 5 });
       }),
   );
 

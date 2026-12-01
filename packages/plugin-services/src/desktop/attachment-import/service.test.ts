@@ -657,8 +657,8 @@ describe("AttachmentImport approved folders", () => {
         const otherVault = yield* makeService({
           storage: new MemoryDeviceStorage(),
         });
-        const approvedFolders2 = yield* otherVault.service.approvedFolders;
-        expect(approvedFolders2).toEqual([]);
+        const otherVaultFolders = yield* otherVault.service.approvedFolders;
+        expect(otherVaultFolders).toEqual([]);
       }),
   );
 
@@ -716,10 +716,10 @@ describe("AttachmentImport approved folders", () => {
 
         const approveFolderResult = yield* service.approveFolder(folder);
         expect(approveFolderResult).toBe(folder);
-        const approveFolderResult2 = yield* service.approveFolder(
+        const caseVariantApproval = yield* service.approveFolder(
           join(dataDir, "casedir"),
         );
-        expect(approveFolderResult2).toBe(folder);
+        expect(caseVariantApproval).toBe(folder);
         const approvedFolders = yield* service.approvedFolders;
         expect(approvedFolders).toEqual([folder]);
       }),

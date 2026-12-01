@@ -384,8 +384,8 @@ describe.skipIf(LIBRARY === null)(
           expect(built.keys).not.toContain("ATTACH01");
           const keys = yield* keysOf(reads, "lecture slides", [1]);
           expect(keys).toEqual([]);
-          const keys2 = yield* keysOf(reads, "deleted", [1]);
-          expect(keys2).toEqual([]);
+          const deletedKeys = yield* keysOf(reads, "deleted", [1]);
+          expect(deletedKeys).toEqual([]);
         }).pipe(Effect.scoped),
     );
 
@@ -401,12 +401,12 @@ describe.skipIf(LIBRARY === null)(
           yield* searchUntilBuilt(reads, "yangtze");
           const keys = yield* keysOf(reads, "yangtze", [1]);
           expect(keys).toEqual([]);
-          const keys2 = yield* keysOf(reads, "yangtze", [2]);
-          expect(keys2).toEqual(["GROUP001"]);
-          const keys3 = yield* keysOf(reads, "yangtze", [1, 2]);
-          expect(keys3).toEqual(["GROUP001"]);
-          const keys4 = yield* keysOf(reads, "kahneman", [2]);
-          expect(keys4).toEqual([]);
+          const groupYangtze = yield* keysOf(reads, "yangtze", [2]);
+          expect(groupYangtze).toEqual(["GROUP001"]);
+          const allYangtze = yield* keysOf(reads, "yangtze", [1, 2]);
+          expect(allYangtze).toEqual(["GROUP001"]);
+          const groupKahneman = yield* keysOf(reads, "kahneman", [2]);
+          expect(groupKahneman).toEqual([]);
           expect(
             (yield* keysOf(reads, "kahneman", [1, 2])).slice(0, 1),
           ).toEqual(["GAZZZZZ2"]);

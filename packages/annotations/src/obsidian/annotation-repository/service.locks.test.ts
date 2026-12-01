@@ -223,11 +223,8 @@ it.effect(
         "typed",
       );
       expect(editTextFieldResult).toBeNull();
-      const editTextFieldResult2 = yield* service.editTextField(
-        "text",
-        "PUPR5FG5",
-      );
-      expect(editTextFieldResult2).toBeNull();
+      const textEdit = yield* service.editTextField("text", "PUPR5FG5");
+      expect(textEdit).toBeNull();
       const editTagsResult = yield* service.editTags("PUPR5FG5", ["review"]);
       expect(editTagsResult).toBeNull();
       expect(requests.slice(sent)).toEqual([]);
@@ -261,11 +258,8 @@ it.effect(
         "PUPR5FG5",
       );
       expect(submitTextFieldResult).toEqual(LOCKED);
-      const submitTextFieldResult2 = yield* service.submitTextField(
-        "text",
-        "PUPR5FG5",
-      );
-      expect(submitTextFieldResult2).toEqual(LOCKED);
+      const textSubmit = yield* service.submitTextField("text", "PUPR5FG5");
+      expect(textSubmit).toEqual(LOCKED);
       const retryTextDraftResult = yield* service.retryTextDraft(
         "comment",
         "PUPR5FG5",
@@ -396,8 +390,8 @@ it.effect(
       yield* importFromPdf(harness, "K3JRFLFQ");
       const sent = requests.length;
 
-      const undoResult2 = yield* service.undo("RGRPDF24");
-      expect(undoResult2).toEqual(LOCKED_STEP);
+      const lockedUndo = yield* service.undo("RGRPDF24");
+      expect(lockedUndo).toEqual(LOCKED_STEP);
       const redoResult = yield* service.redo("RGRPDF24");
       expect(redoResult).toEqual(LOCKED_STEP);
       const canUndo = yield* service.canUndo("RGRPDF24");
@@ -443,17 +437,17 @@ it.effect(
 
       const canUndo = yield* service.canUndo("RGRPDF24");
       expect(canUndo).toBe(false);
-      const undoResult2 = yield* service.undo("RGRPDF24");
-      expect(undoResult2).toEqual({ kind: "idle" });
+      const undoWhileDrafting = yield* service.undo("RGRPDF24");
+      expect(undoWhileDrafting).toEqual({ kind: "idle" });
       yield* service.discardTextDraft("comment", "PUPR5FG5");
-      const canUndo2 = yield* service.canUndo("RGRPDF24");
-      expect(canUndo2).toBe(true);
-      const undoResult3 = yield* service.undo("RGRPDF24");
-      expect(undoResult3).toEqual(LOCKED_STEP);
+      const canUndoAfterDiscard = yield* service.canUndo("RGRPDF24");
+      expect(canUndoAfterDiscard).toBe(true);
+      const lockedUndo = yield* service.undo("RGRPDF24");
+      expect(lockedUndo).toEqual(LOCKED_STEP);
       const redoResult = yield* service.redo("RGRPDF24");
       expect(redoResult).toEqual(LOCKED_STEP);
-      const canUndo3 = yield* service.canUndo("RGRPDF24");
-      expect(canUndo3).toBe(true);
+      const canUndoWhileLocked = yield* service.canUndo("RGRPDF24");
+      expect(canUndoWhileLocked).toBe(true);
       const canRedo = yield* service.canRedo("RGRPDF24");
       expect(canRedo).toBe(true);
       expect(zotero.held?.comment).toBe("Worth citing");
@@ -555,8 +549,8 @@ it.effect(
         delete: locked,
       });
       const free = { disabled: false, blocked: null };
-      const controlsResult2 = yield* controls("K3JRFLFQ");
-      expect(controlsResult2).toMatchObject({
+      const freeControls = yield* controls("K3JRFLFQ");
+      expect(freeControls).toMatchObject({
         color: free,
         comment: free,
         tags: free,
@@ -830,8 +824,8 @@ it.effect(
         "typed",
       );
       expect(editTextFieldResult).toBeNull();
-      const editTextFieldResult2 = yield* service.editTextField("text", key);
-      expect(editTextFieldResult2).toBeNull();
+      const textEdit = yield* service.editTextField("text", key);
+      expect(textEdit).toBeNull();
       const editTagsResult = yield* service.editTags(key, ["review"]);
       expect(editTagsResult).toBeNull();
       expect(requests.slice(sent)).toEqual([]);
@@ -877,11 +871,8 @@ it.effect(
         key,
       );
       expect(submitTextFieldResult).toEqual(ANOTHER_USER_LOCKED);
-      const submitTextFieldResult2 = yield* service.submitTextField(
-        "text",
-        key,
-      );
-      expect(submitTextFieldResult2).toEqual(ANOTHER_USER_LOCKED);
+      const textSubmit = yield* service.submitTextField("text", key);
+      expect(textSubmit).toEqual(ANOTHER_USER_LOCKED);
       const retryTextDraftResult = yield* service.retryTextDraft(
         "comment",
         key,
@@ -1096,8 +1087,8 @@ it.effect(
         text: locked,
         delete: free,
       });
-      const controlsResult2 = yield* controls("K3JRFLFQ");
-      expect(controlsResult2).toMatchObject({
+      const freeControls = yield* controls("K3JRFLFQ");
+      expect(freeControls).toMatchObject({
         color: free,
         comment: free,
         tags: free,

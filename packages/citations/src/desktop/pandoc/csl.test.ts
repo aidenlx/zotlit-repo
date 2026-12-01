@@ -115,8 +115,8 @@ describe("zotlit:csl", () => {
 
         const csl = yield* zotero.csl(PARENT);
         const first = pathOf(csl);
-        const csl2 = yield* zotero.csl(PARENT);
-        expect(pathOf(csl2)).toBe(first);
+        const sameCsl = yield* zotero.csl(PARENT);
+        expect(pathOf(sameCsl)).toBe(first);
 
         yield* Effect.promise(() =>
           zotero.writeStyle("journal.csl", {
@@ -126,8 +126,8 @@ describe("zotlit:csl", () => {
           }),
         );
 
-        const csl3 = yield* zotero.csl(PARENT);
-        expect(pathOf(csl3)).not.toBe(first);
+        const revisedCsl = yield* zotero.csl(PARENT);
+        expect(pathOf(revisedCsl)).not.toBe(first);
       }),
   );
 

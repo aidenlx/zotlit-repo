@@ -53,8 +53,8 @@ it.effect.each(["app://vault/", "capacitor://localhost/_capacitor_file_/"])(
       });
       events.trigger("changed");
       yield* Fiber.join(changed);
-      const locate2 = yield* pack.locate;
-      expect(locate2).toEqual({
+      const installedLocation = yield* pack.locate;
+      expect(installedLocation).toEqual({
         version: "1.0.0",
         url: `${prefix}${dir}/main.js`,
       });

@@ -351,8 +351,8 @@ export const layerItemLookup = Layer.effect(
     yield* Effect.forkScoped(Effect.andThen(readComponent, readIndex));
 
     yield* Effect.logInfo("Item lookup ready");
-    const currentResult2 = yield* libraryScope.current;
-    yield* prewarm(currentResult2);
+    const readyScope = yield* libraryScope.current;
+    yield* prewarm(readyScope);
     return ItemLookup.of({
       search,
       openSession,

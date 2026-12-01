@@ -482,8 +482,8 @@ describe("ZoteroReads worker adapter", () => {
         const newLease = yield* Effect.acquireDisposable(
           Effect.promise(async () => await service.acquireRead()),
         );
-        const workerSeenResult2 = yield* workerSeen(newLease.reads);
-        expect(workerSeenResult2).toBe(2);
+        const newLeaseSeen = yield* workerSeen(newLease.reads);
+        expect(newLeaseSeen).toBe(2);
         const error = yield* Effect.flip(workerSeen(oldLease.reads));
         expect(error).toMatchObject({
           _tag: "SnapshotExpired",

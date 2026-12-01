@@ -133,7 +133,7 @@ export const locateZoteroCommand = viewRuntime.fn(() =>
   Effect.gen(function* () {
     const pref = yield* ZoteroPref;
     const current = yield* pref.current;
-    const result = yield* Effect.tryPromise({
+    const dialogChoice = yield* Effect.tryPromise({
       try: () =>
         requireDialog().showOpenDialog({
           title: m.settings_db_data_dir_dialog_title(),
@@ -142,8 +142,8 @@ export const locateZoteroCommand = viewRuntime.fn(() =>
         }),
       catch: (cause) => DataDirDialogFailed.make({ cause }),
     });
-    if (!result.canceled && result.filePaths.length > 0)
-      yield* pref.setDataDir(result.filePaths[0]!);
+    if (!dialogChoice.canceled && dialogChoice.filePaths.length > 0)
+      yield* pref.setDataDir(dialogChoice.filePaths[0]!);
   }).pipe(
     Effect.catchCauseIf(
       (cause) => !Cause.hasInterruptsOnly(cause),

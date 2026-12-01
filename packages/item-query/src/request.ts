@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Result, Schema } from "effect";
 
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -142,11 +142,17 @@ export interface PlannedGroup<
   readonly values: (item: Item) => readonly GroupValue[];
 }
 
+const decodeGroupValueJson = Schema.decodeUnknownResult(
+  Schema.fromJsonString(
+    Schema.Union([Schema.String, Schema.Finite, Schema.Boolean, Schema.Null]),
+  ),
+);
+
 function groupValues<Item, Needs>(
   path: PlannedPath<Item, Needs>,
 ): PlannedGroup<Item, Needs>["values"] {
-  const wire = (value: ProjectionValue) =>
-    JSON.parse(JSON.stringify(value)) as GroupValue;
+  const wire = (value: ProjectionValue): GroupValue =>
+    Result.getOrThrow(decodeGroupValueJson(JSON.stringify(value)));
   if (path.each === 0) return (item) => [wire(readPath(path, item))];
   return (item) => {
     const elements = readPath(path, item);

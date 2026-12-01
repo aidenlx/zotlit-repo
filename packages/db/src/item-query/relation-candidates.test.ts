@@ -62,10 +62,10 @@ it.effect(
         );
         expect(relationCandidateSet).toEqual([]);
         statements.length = 0;
-        const relationCandidateSet2 = yield* run(
+        const emptyInputSet = yield* run(
           readRelationCandidateSet({ relation, libraryID: 1, itemIDs: [] }),
         );
-        expect(relationCandidateSet2).toEqual([]);
+        expect(emptyInputSet).toEqual([]);
         expect(statements).toEqual([]);
       }
     }),
@@ -110,13 +110,13 @@ it.effect.each([
       expect((yield* run(read({ libraryID: 1, budget: 1 }))).exhausted).toBe(
         true,
       );
-      const result = yield* run(read({ libraryID: -1, budget: 1 }));
-      expect(result).toEqual({
+      const budgetedMissing = yield* run(read({ libraryID: -1, budget: 1 }));
+      expect(budgetedMissing).toEqual({
         itemIDs: [],
         exhausted: false,
       });
-      const result2 = yield* run(read({ libraryID: -1 }));
-      expect(result2).toEqual({
+      const unboundedMissing = yield* run(read({ libraryID: -1 }));
+      expect(unboundedMissing).toEqual({
         itemIDs: [],
         exhausted: false,
       });

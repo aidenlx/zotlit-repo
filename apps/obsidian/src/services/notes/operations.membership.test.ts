@@ -417,13 +417,13 @@ describe("Profile document matches at creation preparation", () => {
           [papers]:
             'library == "group:118" && tags.isEmpty() && collections.contains("Project")',
         });
-        const selectResult2 = yield* f.select(personalBook);
-        expect(selectResult2).toMatchObject({
+        const personalSelection = yield* f.select(personalBook);
+        expect(personalSelection).toMatchObject({
           selector: books,
           source: "match",
         });
-        const selectResult3 = yield* f.select(groupBook);
-        expect(selectResult3).toMatchObject({
+        const groupSelection = yield* f.select(groupBook);
+        expect(groupSelection).toMatchObject({
           selector: papers,
           source: "match",
         });
@@ -485,29 +485,29 @@ describe("Profile document matches at creation preparation", () => {
           source: "headless",
           shouldAsk: true,
         });
-        const selectResult2 = yield* f.select(personalBook, {
+        const askedDefault = yield* f.select(personalBook, {
           headless: books,
           asked: "default",
         });
-        expect(selectResult2).toEqual({
+        expect(askedDefault).toEqual({
           selector: "default",
           source: "asked",
           shouldAsk: true,
         });
         yield* f.editMatch(manual, 'library == "group:999"');
-        const selectResult3 = yield* f.select(personalBook, {
+        const askedManual = yield* f.select(personalBook, {
           asked: manual,
           headless: papers,
         });
-        expect(selectResult3).toEqual({
+        expect(askedManual).toEqual({
           selector: manual,
           source: "asked",
           shouldAsk: true,
         });
-        const selectResult4 = yield* f.select(personalBook, {
+        const editedHeadless = yield* f.select(personalBook, {
           headless: manual,
         });
-        expect(selectResult4).toMatchObject({
+        expect(editedHeadless).toMatchObject({
           selector: manual,
           source: "headless",
         });
@@ -668,8 +668,8 @@ describe("Profile document matches at creation preparation", () => {
             .find(({ id }) => id === papers)?.match.state,
         ).toBe("all");
         yield* f.editMatch(papers, undefined);
-        const selectResult2 = yield* f.select(article);
-        expect(selectResult2).toEqual({
+        const withoutMatch = yield* f.select(article);
+        expect(withoutMatch).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
@@ -704,13 +704,13 @@ describe("Profile document matches at creation preparation", () => {
           source: "bound",
           shouldAsk: true,
         });
-        const selectResult2 = yield* f.select(groupBook);
-        expect(selectResult2).toMatchObject({
+        const groupSelection = yield* f.select(groupBook);
+        expect(groupSelection).toMatchObject({
           selector: papers,
           source: "match",
         });
-        const selectResult3 = yield* f.select(groupBook, { headless: books });
-        expect(selectResult3).toMatchObject({
+        const headlessBooks = yield* f.select(groupBook, { headless: books });
+        expect(headlessBooks).toMatchObject({
           selector: books,
           source: "headless",
         });
@@ -745,8 +745,8 @@ describe("Profile document matches at creation preparation", () => {
         selector: books,
         source: "match",
       });
-      const selectResult2 = yield* f.select(article);
-      expect(selectResult2).toMatchObject({ source: "bound" });
+      const articleSelection = yield* f.select(article);
+      expect(articleSelection).toMatchObject({ source: "bound" });
     }),
   );
 
@@ -764,8 +764,8 @@ describe("Profile document matches at creation preparation", () => {
       vi.spyOn(f.query, "run").mockReturnValue(
         Effect.succeed({ kind: "cancelled" }),
       );
-      const selectResult2 = yield* f.select(personalBook);
-      expect(selectResult2).toEqual({
+      const cancelledQuery = yield* f.select(personalBook);
+      expect(cancelledQuery).toEqual({
         selector: "default",
         source: "bound",
         shouldAsk: true,
@@ -838,19 +838,19 @@ describe("Profile document matches at creation preparation", () => {
           });
         }
         yield* f.editMatch(books, 'collections.contains("Project")');
-        const selectResult2 = yield* f.select(personalBook);
-        expect(selectResult2).toMatchObject({
+        const personalInProject = yield* f.select(personalBook);
+        expect(personalInProject).toMatchObject({
           source: "bound",
         });
-        const selectResult3 = yield* f.select(article);
-        expect(selectResult3).toMatchObject({ selector: books });
+        const articleInProject = yield* f.select(article);
+        expect(articleInProject).toMatchObject({ selector: books });
         yield* f.editMatch(books, 'collections.contains("Other")');
-        const selectResult4 = yield* f.select(personalBook);
-        expect(selectResult4).toMatchObject({
+        const personalInOther = yield* f.select(personalBook);
+        expect(personalInOther).toMatchObject({
           selector: books,
         });
-        const selectResult5 = yield* f.select(groupBook);
-        expect(selectResult5).toMatchObject({ source: "bound" });
+        const groupInOther = yield* f.select(groupBook);
+        expect(groupInOther).toMatchObject({ source: "bound" });
       }),
   );
 
@@ -872,8 +872,8 @@ describe("Profile document matches at creation preparation", () => {
         f.client.$client.exec(
           "update collections set collectionName = 'Manuscripts' where collectionID = 101",
         );
-        const selectResult2 = yield* f.select(personalBook);
-        expect(selectResult2).toMatchObject({
+        const afterRename = yield* f.select(personalBook);
+        expect(afterRename).toMatchObject({
           source: "bound",
         });
         expect(
@@ -886,12 +886,12 @@ describe("Profile document matches at creation preparation", () => {
         f.client.$client.exec(
           "insert into deletedCollections (collectionID) values (100)",
         );
-        const selectResult3 = yield* f.select(personalBook);
-        expect(selectResult3).toMatchObject({
+        const personalAfterTrash = yield* f.select(personalBook);
+        expect(personalAfterTrash).toMatchObject({
           source: "bound",
         });
-        const selectResult4 = yield* f.select(groupBook);
-        expect(selectResult4).toMatchObject({ selector: books });
+        const groupAfterTrash = yield* f.select(groupBook);
+        expect(groupAfterTrash).toMatchObject({ selector: books });
       }),
   );
 

@@ -15,6 +15,7 @@ import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { featureServices } from "@zotlit/plugin-shell/obsidian/compose.ts";
+import type { ServiceGroup } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { makeQueryJobRunner } from "@zotlit/query-views/worker/item-query/job.ts";
 import type { QueryTypedJob } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
@@ -123,7 +124,7 @@ it("selects the Profile whose Profile Match holds for an item of the online libr
   );
   const groupOf = <I>(tag: Context.Key<I, unknown>) => {
     const groups = mobileFeatures
-      .flatMap(({ services }) => services)
+      .flatMap(({ services }): readonly ServiceGroup[] => services)
       .filter(({ provides }) => provides.includes(tag));
     expect(groups).toHaveLength(1);
     return groups[0]!.layer as Layer.Layer<I>;

@@ -1572,8 +1572,8 @@ it.effect(
       yield* Fiber.join(saved);
       yield* settledDraft(service, "comment");
       expect(sent).toEqual(["first", "third"]);
-      const drawnResult2 = yield* drawn;
-      expect(drawnResult2).toBe("third");
+      const drawnAfterSave = yield* drawn;
+      expect(drawnAfterSave).toBe("third");
     }),
 );
 
@@ -1683,8 +1683,8 @@ it.effect("drops a comment draft holding what Zotero already has", () =>
     yield* service.editTextField("comment", "PUPR5FG5", "Second thoughts");
     yield* service.editTextField("comment", "PUPR5FG5", "");
     yield* service.submitTextField("comment", "PUPR5FG5", { automatic: true });
-    const textDraft2 = yield* service.textDraftFor("comment", "PUPR5FG5");
-    expect(textDraft2).toBeNull();
+    const clearedDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+    expect(clearedDraft).toBeNull();
 
     expect(
       requests.slice(sent).filter(({ method }) => method === "PATCH"),
@@ -1782,15 +1782,15 @@ it.effect(
       expect(drawnResult).toEqual(["review", "todo", "figure"]);
       release();
       yield* Fiber.join(saving);
-      const drawnResult2 = yield* drawn;
-      expect(drawnResult2).toEqual(["review", "todo", "figure"]);
+      const drawnAfterSave = yield* drawn;
+      expect(drawnAfterSave).toEqual(["review", "todo", "figure"]);
 
       release = zotero.holdWrites();
       const undoing = yield* Effect.forkChild(service.undo("RGRPDF24"), {
         startImmediately: true,
       });
-      const drawnResult3 = yield* drawn;
-      expect(drawnResult3).toEqual(["review", "todo", "nlp"]);
+      const drawnWhileUndoing = yield* drawn;
+      expect(drawnWhileUndoing).toEqual(["review", "todo", "nlp"]);
       release();
       const undoingResult = yield* Fiber.join(undoing);
       expect(undoingResult).toMatchObject({ kind: "stepped" });
@@ -2177,8 +2177,8 @@ it.effect(
 
       expect(zotero.comment).toBe("Worth citing");
       expect(zotero.tags).toEqual(["review", "figure"]);
-      const textDraft2 = yield* service.textDraftFor("comment", "PUPR5FG5");
-      expect(textDraft2).toBeNull();
+      const savedDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(savedDraft).toBeNull();
       const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
       expect(tagDraft).toMatchObject({
         baseline: ["review", "figure"],
@@ -2194,8 +2194,11 @@ it.effect(
 
       expect(zotero.tags).toEqual(["review", "figure", "todo"]);
       expect(zotero.comment).toBe("From Zotero");
-      const textDraft3 = yield* service.textDraftFor("comment", "PUPR5FG5");
-      expect(textDraft3).toMatchObject({
+      const conflictedDraft = yield* service.textDraftFor(
+        "comment",
+        "PUPR5FG5",
+      );
+      expect(conflictedDraft).toMatchObject({
         text: "Worth citing twice",
         state: { kind: "conflict", fresh: "From Zotero" },
       });
@@ -2210,18 +2213,18 @@ it.effect(
 
       yield* service.editTags("PUPR5FG5", ["review"]);
       yield* service.discardTagDraft("PUPR5FG5");
-      const textDraft4 = yield* service.textDraftFor("comment", "PUPR5FG5");
-      expect(textDraft4).toMatchObject({
+      const keptDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(keptDraft).toMatchObject({
         text: "Worth citing twice",
       });
       yield* service.editTags("PUPR5FG5", ["review"]);
       yield* service.discardTextDraft("comment", "PUPR5FG5");
-      const textDraft5 = yield* service.textDraftFor("comment", "PUPR5FG5");
-      expect(textDraft5).toBeNull();
+      const discardedDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(discardedDraft).toBeNull();
       const mutation = yield* service.mutationFor("PUPR5FG5");
       expect(mutation).toEqual({ kind: "idle" });
-      const tagDraft2 = yield* service.tagDraftFor("PUPR5FG5");
-      expect(tagDraft2).toMatchObject({
+      const reeditedTagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(reeditedTagDraft).toMatchObject({
         names: ["review"],
       });
       expect(zotero.comment).toBe("From Zotero");
@@ -2270,8 +2273,8 @@ it.effect(
       expect(zotero.text).toBe("My correction");
       const textDraft = yield* service.textDraftFor("text", "PUPR5FG5");
       expect(textDraft).toBeNull();
-      const mutation2 = yield* service.mutationFor("PUPR5FG5");
-      expect(mutation2).toEqual({ kind: "idle" });
+      const appliedMutation = yield* service.mutationFor("PUPR5FG5");
+      expect(appliedMutation).toEqual({ kind: "idle" });
 
       yield* service.editTextField("text", "PUPR5FG5", "Another correction");
       zotero.changeInZotero({ text: "Edited in Zotero's sidebar" });
@@ -2282,10 +2285,10 @@ it.effect(
 
       expect(patches(sent)).toEqual([]);
       expect(zotero.text).toBe("Edited in Zotero's sidebar");
-      const textDraft2 = yield* service.textDraftFor("text", "PUPR5FG5");
-      expect(textDraft2).toBeNull();
-      const mutation3 = yield* service.mutationFor("PUPR5FG5");
-      expect(mutation3).toEqual({ kind: "idle" });
+      const discardedDraft = yield* service.textDraftFor("text", "PUPR5FG5");
+      expect(discardedDraft).toBeNull();
+      const discardedMutation = yield* service.mutationFor("PUPR5FG5");
+      expect(discardedMutation).toEqual({ kind: "idle" });
     }),
 );
 
@@ -2326,8 +2329,8 @@ it.effect(
         conflict: { write: "text" },
       });
       expect(confirmed).toBe("Identify Your Message");
-      const drawnResult2 = yield* drawn;
-      expect(drawnResult2).toBe("Edited in Zotero");
+      const drawnAfterConflict = yield* drawn;
+      expect(drawnAfterConflict).toBe("Edited in Zotero");
     }),
 );
 
@@ -2398,24 +2401,27 @@ it.effect(
       yield* service.submitTextField("text", "PUPR5FG5");
 
       expect(zotero.text).toBe("Fixed ligature twice");
-      const textDraft2 = yield* service.textDraftFor("text", "PUPR5FG5");
-      expect(textDraft2).toBeNull();
+      const savedTextDraft = yield* service.textDraftFor("text", "PUPR5FG5");
+      expect(savedTextDraft).toBeNull();
       const mutation = yield* service.mutationFor("PUPR5FG5");
       expect(mutation).toEqual(commentConflict);
 
       yield* service.editTextField("text", "PUPR5FG5", "Third fix");
       zotero.changeInZotero({ text: "Changed range" });
       yield* service.refresh("RGRPDF24");
-      const textDraft3 = yield* service.textDraftFor("text", "PUPR5FG5");
-      expect(textDraft3).toMatchObject({
+      const conflictedTextDraft = yield* service.textDraftFor(
+        "text",
+        "PUPR5FG5",
+      );
+      expect(conflictedTextDraft).toMatchObject({
         state: { kind: "conflict", fresh: "Changed range" },
       });
       yield* service.discardTextDraft("text", "PUPR5FG5");
 
-      const mutation2 = yield* service.mutationFor("PUPR5FG5");
-      expect(mutation2).toEqual(commentConflict);
-      const textDraft4 = yield* service.textDraftFor("comment", "PUPR5FG5");
-      expect(textDraft4).toMatchObject({
+      const discardedMutation = yield* service.mutationFor("PUPR5FG5");
+      expect(discardedMutation).toEqual(commentConflict);
+      const commentDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(commentDraft).toMatchObject({
         text: "Worth citing",
         state: { kind: "conflict", fresh: "From Zotero" },
       });
@@ -2423,8 +2429,8 @@ it.effect(
       yield* service.retryTextDraft("comment", "PUPR5FG5");
       expect(zotero.comment).toBe("Worth citing");
       expect(zotero.text).toBe("Changed range");
-      const mutation3 = yield* service.mutationFor("PUPR5FG5");
-      expect(mutation3).toEqual({ kind: "idle" });
+      const retriedMutation = yield* service.mutationFor("PUPR5FG5");
+      expect(retriedMutation).toEqual({ kind: "idle" });
     }),
 );
 
@@ -2563,11 +2569,11 @@ it.effect(
       yield* service.submitTags("PUPR5FG5", { automatic: true });
       expect(zotero.patches).toEqual([]);
 
-      const submitTagsResult2 = yield* service.submitTags("PUPR5FG5");
-      expect(submitTagsResult2).toEqual({ kind: "idle" });
+      const manualSubmit = yield* service.submitTags("PUPR5FG5");
+      expect(manualSubmit).toEqual({ kind: "idle" });
       expect(zotero.patches).toHaveLength(1);
-      const tagDraft2 = yield* service.tagDraftFor("PUPR5FG5");
-      expect(tagDraft2).toBeNull();
+      const savedTagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(savedTagDraft).toBeNull();
     }),
 );
 
@@ -2602,16 +2608,16 @@ it.effect("holds a refused tag save with its reason until Save tags", () =>
     yield* localApiService.authorize;
     yield* service.submitTags("PUPR5FG5", { automatic: true });
     expect(zotero.patches).toEqual([]);
-    const submitTagsResult2 = yield* service.submitTags("PUPR5FG5");
-    expect(submitTagsResult2).toEqual({ kind: "idle" });
+    const manualSubmit = yield* service.submitTags("PUPR5FG5");
+    expect(manualSubmit).toEqual({ kind: "idle" });
     expect(zotero.tags).toEqual([
       "review",
       { tag: "nlp", type: 1 },
       "todo",
       "figure",
     ]);
-    const tagDraft2 = yield* service.tagDraftFor("PUPR5FG5");
-    expect(tagDraft2).toBeNull();
+    const savedTagDraft = yield* service.tagDraftFor("PUPR5FG5");
+    expect(savedTagDraft).toBeNull();
   }),
 );
 
@@ -2649,8 +2655,8 @@ it.effect(
       lose = false;
       yield* service.submitTags("PUPR5FG5", { automatic: true });
       expect(zotero.patches).toHaveLength(1);
-      const submitTagsResult2 = yield* service.submitTags("PUPR5FG5");
-      expect(submitTagsResult2).toEqual({ kind: "idle" });
+      const manualSubmit = yield* service.submitTags("PUPR5FG5");
+      expect(manualSubmit).toEqual({ kind: "idle" });
       expect(zotero.patches).toHaveLength(2);
       expect(zotero.tags).toEqual([
         "review",
@@ -2658,8 +2664,8 @@ it.effect(
         "todo",
         "figure",
       ]);
-      const tagDraft2 = yield* service.tagDraftFor("PUPR5FG5");
-      expect(tagDraft2).toBeNull();
+      const savedTagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(savedTagDraft).toBeNull();
     }),
 );
 
@@ -2686,10 +2692,10 @@ it.effect(
       expect(zotero.patches).toHaveLength(1);
 
       yield* service.editTags("PUPR5FG5", ["review", "nlp", "figure"]);
-      const submitTagsResult2 = yield* service.submitTags("PUPR5FG5", {
+      const nextSessionSubmit = yield* service.submitTags("PUPR5FG5", {
         automatic: true,
       });
-      expect(submitTagsResult2).toEqual({
+      expect(nextSessionSubmit).toEqual({
         kind: "idle",
       });
       expect(zotero.patches).toHaveLength(2);

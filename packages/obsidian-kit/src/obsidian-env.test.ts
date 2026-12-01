@@ -122,11 +122,11 @@ describe("ObsidianEnv.corePluginEnabled", () => {
 
       const corePluginEnabled = yield* env.corePluginEnabled("graph");
       expect(corePluginEnabled).toBe(true);
-      const corePluginEnabled2 = yield* env.corePluginEnabled("canvas");
-      expect(corePluginEnabled2).toBe(false);
+      const canvasEnabled = yield* env.corePluginEnabled("canvas");
+      expect(canvasEnabled).toBe(false);
       enabled.delete("graph");
-      const corePluginEnabled3 = yield* env.corePluginEnabled("graph");
-      expect(corePluginEnabled3).toBe(false);
+      const graphAfterDisable = yield* env.corePluginEnabled("graph");
+      expect(graphAfterDisable).toBe(false);
     }),
   );
 });

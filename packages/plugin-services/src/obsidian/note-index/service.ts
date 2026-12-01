@@ -368,8 +368,8 @@ const makeNoteIndex = Effect.gen(function* () {
       clear();
 
       for (const file of yield* vault.getMarkdownFiles) {
-        const result = yield* read(file);
-        settle(file, result);
+        const reading = yield* read(file);
+        settle(file, reading);
       }
 
       yield* Effect.logDebug("Note index scanned").pipe(

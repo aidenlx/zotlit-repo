@@ -89,14 +89,14 @@ it.effect(
       const bindings = yield* editor.bindings;
       expect(bindings).toHaveLength(1);
       yield* Scope.close(scope, Exit.succeed(undefined));
-      const bindings2 = yield* editor.bindings;
-      expect(bindings2).toEqual([]);
+      const closedBindings = yield* editor.bindings;
+      expect(closedBindings).toEqual([]);
       const announcedResult = yield* Fiber.join(announced);
       expect(announcedResult).toEqual(["attachments/rougier-2014.pdf"]);
       h.reader.navigateTo("#page=1&zt-annotation=PUPR5FG5");
       attached?.[Symbol.dispose]();
-      const bindings3 = yield* editor.bindings;
-      expect(bindings3).toEqual([]);
+      const detachedBindings = yield* editor.bindings;
+      expect(detachedBindings).toEqual([]);
     }),
 );
 

@@ -41,8 +41,8 @@ it.effect("keeps a throwing listener subscribed for later Uses", () =>
     const uses = yield* ledger.uses;
     expect(Object.keys(uses).sort()).toEqual(["AAAAAAAB", "AAAAAAAC"]);
     yield* ledger.record("AAAAAAAD", "opened");
-    const current2 = yield* ledger.current;
-    expect(current2).toBe(last);
+    const afterRecord = yield* ledger.current;
+    expect(afterRecord).toBe(last);
     expect(() =>
       subscribe(ledger.runtime, Stream.drop(ledger.changes, 1), () => {
         throw new Error("closed listener");

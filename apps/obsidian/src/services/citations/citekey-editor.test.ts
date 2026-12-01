@@ -420,12 +420,12 @@ describe("CitekeyEditor navigation", () => {
         expect(navigationEnabled).toBe(false);
 
         yield* settings.update({ "citation.open-as-links": true });
-        const navigationEnabled2 = yield* editor.navigationEnabled;
-        expect(navigationEnabled2).toBe(true);
+        const afterLinksOn = yield* editor.navigationEnabled;
+        expect(afterLinksOn).toBe(true);
 
         yield* settings.update({ "citation.pandoc-citations": false });
-        const navigationEnabled3 = yield* editor.navigationEnabled;
-        expect(navigationEnabled3).toBe(false);
+        const afterPandocOff = yield* editor.navigationEnabled;
+        expect(afterPandocOff).toBe(false);
       }),
   );
 });

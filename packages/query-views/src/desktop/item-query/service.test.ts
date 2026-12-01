@@ -443,8 +443,8 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
           ok: false,
           diagnostic: { code: "output-error" },
         });
-        const text2 = yield* readText(output);
-        expect(text2).toBe("keep this content");
+        const keptText = yield* readText(output);
+        expect(keptText).toBe("keep this content");
         expect(leases()).toBe(0);
         const filesResult = yield* files(dirname(output));
         expect(temporary(filesResult)).toEqual([]);
@@ -468,8 +468,8 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
         message: queryCancelledText("shared"),
       });
 
-      const cancelResult2 = yield* service.cancel("shared");
-      expect(cancelResult2).toBe(false);
+      const secondCancel = yield* service.cancel("shared");
+      expect(secondCancel).toBe(false);
       const runningJobs = yield* service.runningJobs;
       expect(runningJobs).toBe(0);
       expect(leases()).toBe(0);
@@ -593,16 +593,16 @@ describe("Item Query worker jobs", () => {
           diagnostic: { code: "invalid-argument" },
         });
         const output = join(dirname(scenario.path), "missing", "items.json");
-        const jsonResult2 = yield* json(
+        const missingFolderAnswer = yield* json(
           service.query({ from: "items", output }),
         );
-        expect(jsonResult2).toMatchObject({
+        expect(missingFolderAnswer).toMatchObject({
           diagnostic: { code: "output-error" },
         });
-        const jsonResult3 = yield* json(
+        const unknownFieldAnswer = yield* json(
           service.query({ from: "items", output, fields: '["notAField"]' }),
         );
-        expect(jsonResult3).toMatchObject({
+        expect(unknownFieldAnswer).toMatchObject({
           diagnostic: { code: "unknown-field" },
         });
         expect(leases()).toBe(0);
@@ -684,8 +684,8 @@ describe("Item Query worker jobs", () => {
         expect(groups.length).toBeGreaterThan(1);
         const output = join(dirname(scenario.path), "grouped.csv");
         yield* service.query({ ...grouped, format: "csv", output });
-        const textResult2 = yield* readText(output);
-        expect(textResult2).toBe(
+        const groupedCsv = yield* readText(output);
+        expect(groupedCsv).toBe(
           delimited(
             [
               ["group", "indexedKey", ...fields],
@@ -780,10 +780,10 @@ describe("Item Query worker jobs", () => {
           },
         });
         const output = join(dirname(scenario.path), "items.xlsx");
-        const jsonResult2 = yield* json(
+        const xlsxAnswer = yield* json(
           service.query({ from: "items", format: "xlsx", output }),
         );
-        expect(jsonResult2).toMatchObject({
+        expect(xlsxAnswer).toMatchObject({
           ok: false,
           diagnostic: {
             code: "invalid-argument",
@@ -794,10 +794,10 @@ describe("Item Query worker jobs", () => {
         });
         const filesResult = yield* files(dirname(output));
         expect(filesResult).not.toContain("items.xlsx");
-        const jsonResult3 = yield* json(
+        const jsonAnswer = yield* json(
           service.query({ from: "items", format: "json" }),
         );
-        expect(jsonResult3).toMatchObject({ ok: true });
+        expect(jsonAnswer).toMatchObject({ ok: true });
         expect(leases()).toBe(0);
       }),
   );
@@ -828,7 +828,7 @@ describe("Item Query worker jobs", () => {
         });
         expect(parseAnswer(text).rows).toHaveLength(6000);
         const csvOutput = join(dirname(scenario.path), "large.csv");
-        const jsonResult2 = yield* json(
+        const csvReceipt = yield* json(
           service.query({
             from: "items",
             ...bulk,
@@ -836,7 +836,7 @@ describe("Item Query worker jobs", () => {
             output: csvOutput,
           }),
         );
-        expect(jsonResult2).toMatchObject({
+        expect(csvReceipt).toMatchObject({
           ok: true,
           returnedCount: 6000,
           file: { format: "csv" },
@@ -1122,10 +1122,10 @@ describe("Item Query worker jobs", () => {
         const names = yield* files(dirname(output));
         expect(names).not.toContain("named.json");
         expect(temporary(names)).toEqual([]);
-        const cancelResult2 = yield* service.cancel("export");
-        expect(cancelResult2).toBe(false);
-        const cancelResult3 = yield* service.cancel("other");
-        expect(cancelResult3).toBe(false);
+        const exportCancel = yield* service.cancel("export");
+        expect(exportCancel).toBe(false);
+        const otherCancel = yield* service.cancel("other");
+        expect(otherCancel).toBe(false);
         const runningJobs = yield* service.runningJobs;
         expect(runningJobs).toBe(0);
         const jsonResult = yield* json(
@@ -1156,8 +1156,8 @@ describe("Item Query worker jobs", () => {
 
       expect(jobs()).toHaveLength(1);
       expect(leases()).toBe(0);
-      const cancelResult2 = yield* service.cancel("inline");
-      expect(cancelResult2).toBe(false);
+      const secondCancel = yield* service.cancel("inline");
+      expect(secondCancel).toBe(false);
       const runningJobs = yield* service.runningJobs;
       expect(runningJobs).toBe(0);
       const jsonResult = yield* json(
@@ -1183,27 +1183,27 @@ describe("Item Query worker jobs", () => {
         expect(jsonResult).toMatchObject({
           diagnostic: { code: "unknown-field" },
         });
-        const jsonResult2 = yield* json(
+        const zeroLimitAnswer = yield* json(
           service.query({ from: "items", id: "job", limit: "0" }),
         );
-        expect(jsonResult2).toMatchObject({
+        expect(zeroLimitAnswer).toMatchObject({
           diagnostic: { code: "invalid-argument" },
         });
         const missing = join(dirname(scenario.path), "missing", "items.json");
-        const jsonResult3 = yield* json(
+        const missingAnswer = yield* json(
           service.query({ from: "items", id: "job", output: missing }),
         );
-        expect(jsonResult3).toMatchObject({
+        expect(missingAnswer).toMatchObject({
           diagnostic: { code: "output-error" },
         });
         const cancelResult = yield* service.cancel("job");
         expect(cancelResult).toBe(false);
         const runningJobs = yield* service.runningJobs;
         expect(runningJobs).toBe(0);
-        const jsonResult4 = yield* json(
+        const reusedAnswer = yield* json(
           service.query({ from: "items", id: "job", limit: "1" }),
         );
-        expect(jsonResult4).toMatchObject({ ok: true });
+        expect(reusedAnswer).toMatchObject({ ok: true });
         expect(leases()).toBe(0);
       }),
   );
@@ -1337,8 +1337,10 @@ describe("Item Query worker jobs", () => {
         expect(leases()).toBe(0);
         const runningJobs = yield* service.runningJobs;
         expect(runningJobs).toBe(0);
-        const error2 = yield* Effect.flip(service.query({ from: "items" }));
-        expect(error2).toMatchObject({
+        const unloadedError = yield* Effect.flip(
+          service.query({ from: "items" }),
+        );
+        expect(unloadedError).toMatchObject({
           _tag: "QueryCancelled",
           message: "The query was cancelled.",
         });
@@ -1741,8 +1743,10 @@ describe("typed Query View call", () => {
       const unavailable = yield* harness(scenario, () => {
         throw new Error("source closed");
       });
-      const result = yield* unavailable.service.run({ from: "items" });
-      expect(result).toMatchObject({
+      const unavailableOutcome = yield* unavailable.service.run({
+        from: "items",
+      });
+      expect(unavailableOutcome).toMatchObject({
         kind: "failed",
         diagnostic: { code: "source-unavailable" },
       });

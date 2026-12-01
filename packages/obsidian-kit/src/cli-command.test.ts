@@ -38,8 +38,8 @@ describe("cliRunner", () => {
     Effect.gen(function* () {
       const { run } = yield* runnerFixture;
 
-      const result = yield* Effect.promise(() => run(Effect.succeed("done")));
-      expect(result).toBe("done");
+      const printed = yield* Effect.promise(() => run(Effect.succeed("done")));
+      expect(printed).toBe("done");
     }),
   );
 

@@ -27,16 +27,16 @@ it.effect(
             [...paths.values()].map((path) => path.join("/")).sort(),
           ),
         );
-      const result = yield* read(SCENARIO_LIBRARIES.personal);
-      expect(result).toEqual([
+      const personalPaths = yield* read(SCENARIO_LIBRARIES.personal);
+      expect(personalPaths).toEqual([
         "Empty",
         "Teaching",
         "Teaching/Methods",
         "Thesis",
         "Thesis/Methods",
       ]);
-      const result2 = yield* read(SCENARIO_LIBRARIES.group);
-      expect(result2).toEqual(["Methods"]);
+      const groupPaths = yield* read(SCENARIO_LIBRARIES.group);
+      expect(groupPaths).toEqual(["Methods"]);
     }),
 );
 
@@ -49,8 +49,8 @@ it.effect(
         readTagValues(library).pipe(
           Effect.provideService(ItemQueryDatabase, { client: scenario.db }),
         );
-      const result = yield* read(SCENARIO_LIBRARIES.group);
-      expect(result).toEqual(
+      const groupTags = yield* read(SCENARIO_LIBRARIES.group);
+      expect(groupTags).toEqual(
         expect.arrayContaining([
           { name: "group-only", type: 0 },
           { name: "to-read", type: 0 },

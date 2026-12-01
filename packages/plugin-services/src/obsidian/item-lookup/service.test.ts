@@ -172,8 +172,8 @@ describe("ItemLookup", () => {
 
         const searchResult = yield* lookup.search("Alpha");
         expect(searchResult).toEqual([]);
-        const searchResult2 = yield* lookup.search("Beta");
-        expect(searchResult2).toEqual([]);
+        const betaHits = yield* lookup.search("Beta");
+        expect(betaHits).toEqual([]);
         expect(
           notifier.notices.map(({ messages }) => noticeText(messages[0]!)),
         ).toEqual([
@@ -636,8 +636,8 @@ describe("ItemLookup", () => {
           const searchResult = yield* lookup.search("alpha");
           expect(searchResult).toEqual([]);
           const session = yield* lookup.openSession;
-          const searchResult2 = yield* session.search("beta");
-          expect(searchResult2).toEqual([]);
+          const sessionHits = yield* session.search("beta");
+          expect(sessionHits).toEqual([]);
         }).pipe(
           Effect.provide(
             Logger.layer([
@@ -681,8 +681,8 @@ describe("ItemLookup", () => {
         const searchResult = yield* lookup.search("");
         expect(searchResult).toEqual([]);
         yield* setLibraries([]);
-        const searchResult2 = yield* lookup.search("");
-        expect(searchResult2).toEqual([]);
+        const noLibraryHits = yield* lookup.search("");
+        expect(noLibraryHits).toEqual([]);
         expect(reads.searches).toEqual([]);
       }),
   );

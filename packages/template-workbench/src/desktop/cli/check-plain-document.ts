@@ -272,11 +272,11 @@ export const checkPlainDocument = Effect.fn(
     );
     const inspectResult = yield* inspect(inspectRequest);
     const after = yield* parseInspected(inspectResult);
-    const inspectBindingsResult2 = yield* inspectBindings({
+    const rawProfileAfter = yield* inspectBindings({
       profile: params.profile ?? "default",
       source: "full",
     });
-    const profileAfter = yield* parseInspected(inspectBindingsResult2);
+    const profileAfter = yield* parseInspected(rawProfileAfter);
     if (
       !after.ok ||
       after.input?.revision !== inspected.input?.revision ||

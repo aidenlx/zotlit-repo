@@ -165,12 +165,12 @@ it("checks Collection warnings directly through Query Sources", async () => {
       );
       expect(collectionWarningsResult).toEqual([]);
       yield* sources.collectionPaths(personal);
-      const collectionWarningsResult2 = yield* collectionWarnings(
+      const cachedWarnings = yield* collectionWarnings(
         plan.filter!.root,
         [personal],
         sources,
       );
-      expect(collectionWarningsResult2).toEqual([]);
+      expect(cachedWarnings).toEqual([]);
     }),
     { client: scenario.db },
   );

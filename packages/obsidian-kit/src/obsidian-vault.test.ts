@@ -69,12 +69,12 @@ it.effect("reads the live layer's vault from ObsidianApp", () =>
     );
     const fileByPath = yield* vault.getFileByPath("a.md");
     expect(fileByPath).toBe(note);
-    const fileByPath2 = yield* vault.getFileByPath("b.md");
-    expect(fileByPath2).toBeNull();
+    const missingFile = yield* vault.getFileByPath("b.md");
+    expect(missingFile).toBeNull();
     const folderByPath = yield* vault.getFolderByPath("notes");
     expect(folderByPath).toBe(folder);
-    const folderByPath2 = yield* vault.getFolderByPath("a.md");
-    expect(folderByPath2).toBeNull();
+    const fileAsFolder = yield* vault.getFolderByPath("a.md");
+    expect(fileAsFolder).toBeNull();
     const readResult = yield* vault.read(note);
     expect(readResult).toBe("text");
     const cachedRead = yield* vault.cachedRead(note);

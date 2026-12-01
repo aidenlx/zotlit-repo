@@ -211,8 +211,8 @@ it.effect(
         openable: true,
         absolutePath: `${DATA_DIR}/storage/RGRGRUP9/shared.pdf`,
       });
-      const lookupResult2 = yield* resolver.lookup("RGRGRUP9");
-      expect(lookupResult2).toEqual({
+      const bareKeyLookup = yield* resolver.lookup("RGRGRUP9");
+      expect(bareKeyLookup).toEqual({
         kind: "unresolved",
       });
     }),
@@ -349,8 +349,8 @@ it.effect("resolves a shared file to the Attachment the opener named", () =>
       attachmentKey: "RGRPDF24",
     });
     expect(resolveResult).toEqual(ROUGIER);
-    const resolveResult2 = yield* resolver.resolve(path);
-    expect(resolveResult2).toMatchObject({
+    const pathOnlyResolution = yield* resolver.resolve(path);
+    expect(pathOnlyResolution).toMatchObject({
       attachmentKey: "RGREARL8",
     });
   }),
@@ -369,13 +369,13 @@ it.effect(
         },
       );
       expect(resolveResult).toMatchObject({ attachmentKey: "RGREARL8" });
-      const resolveResult2 = yield* resolver.resolve(
+      const unknownKeyResolution = yield* resolver.resolve(
         `${VAULT_DIR}/attachments/rougier-2014.pdf`,
         {
           attachmentKey: "ZZZZZZZZ",
         },
       );
-      expect(resolveResult2).toMatchObject({ attachmentKey: "RGREARL8" });
+      expect(unknownKeyResolution).toMatchObject({ attachmentKey: "RGREARL8" });
     }),
 );
 
@@ -459,8 +459,8 @@ it.effect(
       yield* Stream.runHead(
         reads.changes.pipe(Stream.filter(({ state }) => state === "degraded")),
       );
-      const resolveResult2 = yield* resolver.resolve(path);
-      expect(resolveResult2).toEqual({ kind: "pending" });
+      const whileDegraded = yield* resolver.resolve(path);
+      expect(whileDegraded).toEqual({ kind: "pending" });
       const lookupResult = yield* resolver.lookup("RGRPDF24");
       expect(lookupResult).toEqual({ kind: "pending" });
 
@@ -468,8 +468,8 @@ it.effect(
       yield* reads.refresh;
       yield* Fiber.join(announced);
 
-      const resolveResult3 = yield* resolver.resolve(path);
-      expect(resolveResult3).toEqual(ROUGIER);
+      const afterRefresh = yield* resolver.resolve(path);
+      expect(afterRefresh).toEqual(ROUGIER);
     }),
 );
 
@@ -554,13 +554,13 @@ it.effect(
       yield* reads.refresh;
       yield* Effect.promise(() => held.waiting);
 
-      const resolveResult2 = yield* resolver.resolve(path);
-      expect(resolveResult2).toEqual({ kind: "unresolved" });
+      const whileHeld = yield* resolver.resolve(path);
+      expect(whileHeld).toEqual({ kind: "unresolved" });
       held.release();
       yield* Fiber.join(announced);
 
-      const resolveResult3 = yield* resolver.resolve(path);
-      expect(resolveResult3).toEqual({
+      const afterRelease = yield* resolver.resolve(path);
+      expect(afterRelease).toEqual({
         kind: "resolved",
         serverID: null,
         attachmentKey: "IANPDF25",
@@ -601,12 +601,12 @@ it.effect(
       f.failReads(false);
       yield* TestClock.adjust("10 seconds");
       const announced = yield* nextAnnouncement(f.service);
-      const resolveResult2 = yield* f.service.resolve(path);
-      expect(resolveResult2).toEqual({ kind: "unresolved" });
+      const beforeRebuild = yield* f.service.resolve(path);
+      expect(beforeRebuild).toEqual({ kind: "unresolved" });
       yield* Fiber.join(announced);
 
-      const resolveResult3 = yield* f.service.resolve(path);
-      expect(resolveResult3).toMatchObject({
+      const afterRebuild = yield* f.service.resolve(path);
+      expect(afterRebuild).toMatchObject({
         kind: "resolved",
         serverID: null,
         attachmentKey: "IANPDF25",
@@ -626,8 +626,8 @@ it.effect("rebuilds after the resolved Zotero paths changed", () =>
     yield* moveDataDir("/moved-zotero");
     yield* Fiber.join(announced);
 
-    const resolveResult2 = yield* resolver.resolve(path);
-    expect(resolveResult2).toEqual({
+    const afterMove = yield* resolver.resolve(path);
+    expect(afterMove).toEqual({
       kind: "resolved",
       serverID: null,
       attachmentKey: "PDFSTR22",
@@ -739,8 +739,8 @@ it.effect(
         attachmentKey: "RGRPDF24",
       });
       expect(fileResult).toEqual(ROUGIER);
-      const fileResult2 = yield* resolver.resolveFile(file);
-      expect(fileResult2).toMatchObject({
+      const fileOnlyResolution = yield* resolver.resolveFile(file);
+      expect(fileOnlyResolution).toMatchObject({
         attachmentKey: "RGREARL8",
       });
     }),
@@ -755,10 +755,10 @@ it.effect(
 
       const fileResult = yield* resolver.resolveFile(file);
       expect(fileResult).toEqual({ kind: "pending" });
-      const fileResult2 = yield* resolver.resolveFile(file, {
+      const waitedResolution = yield* resolver.resolveFile(file, {
         wait: "2 seconds",
       });
-      expect(fileResult2).toEqual(ROUGIER);
+      expect(waitedResolution).toEqual(ROUGIER);
     }),
 );
 

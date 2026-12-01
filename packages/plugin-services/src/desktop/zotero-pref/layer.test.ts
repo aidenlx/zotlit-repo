@@ -111,8 +111,8 @@ for (const kind of ["data", "profile"] as const) {
           const item = yield* Queue.take(started);
           expect(item).toBe(prefsOf("/new-profile"));
           yield* f.runtime.disposeEffect;
-          const item2 = yield* Queue.take(stopped);
-          expect(item2).toBe(prefsOf("/new-profile"));
+          const stoppedPath = yield* Queue.take(stopped);
+          expect(stoppedPath).toBe(prefsOf("/new-profile"));
         }
       }),
   );
@@ -185,8 +185,8 @@ it.effect("keeps the latest profile and interrupts reads on scope close", () =>
     const item = yield* Queue.take(started);
     expect(item).toBe(prefsOf("/slow-profile"));
     yield* f.pref.setProfileDir("/new-profile");
-    const item2 = yield* Queue.take(started);
-    expect(item2).toBe(prefsOf("/new-profile"));
+    const nextStart = yield* Queue.take(started);
+    expect(nextStart).toBe(prefsOf("/new-profile"));
     yield* TestClock.adjust("1 second");
     yield* Queue.take(stopped);
     const getResult = yield* f.pref.get("baseAttachmentPath");
@@ -197,8 +197,8 @@ it.effect("keeps the latest profile and interrupts reads on scope close", () =>
     yield* f.pref.setProfileDir("/pending-profile");
     yield* Queue.take(started);
     yield* f.runtime.disposeEffect;
-    const item3 = yield* Queue.take(stopped);
-    expect(item3).toBe(prefsOf("/pending-profile"));
+    const interruptedPath = yield* Queue.take(stopped);
+    expect(interruptedPath).toBe(prefsOf("/pending-profile"));
     const before = yield* f.pref.current;
     yield* f.pref.setDataDir("/after-close");
     yield* f.pref.setProfileDir("/after-close");
@@ -244,8 +244,8 @@ it.effect(
       yield* Stream.runHead(
         Stream.filter(f.pref.changes, (s) => s.state === "degraded"),
       );
-      const current2 = yield* f.pref.current;
-      expect(current2).toMatchObject({
+      const degraded = yield* f.pref.current;
+      expect(degraded).toMatchObject({
         state: "degraded",
         resolvedProfileDir: "/unreadable",
         dataDir: join(homedir(), "Zotero"),

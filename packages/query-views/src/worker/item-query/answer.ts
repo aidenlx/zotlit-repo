@@ -27,6 +27,7 @@ import type {
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { resourceReleaseUrl } from "@zotlit/plugin-kernel/worker/release-url.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { decodeJson } from "@zotlit/shared/json";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import {
   librarySelectorSchema,
@@ -364,12 +365,16 @@ function collectView(summary: QuerySummary, libraries: readonly LibraryWire[]) {
     );
   return {
     write: (chunk: readonly QueryRow[], groupIndex?: number) =>
-      Effect.sync(() => {
-        const target =
-          groups && groupIndex !== undefined ? groups[groupIndex]!.rows : rows;
-        const wire = JSON.parse(JSON.stringify(chunk)) as QueryViewRow[];
-        for (const row of wire) target.push(row);
-      }),
+      decodeJson(JSON.stringify(chunk)).pipe(
+        cannotFail("JSON.stringify wrote the Query View rows as JSON text"),
+        Effect.map((wire) => {
+          const target =
+            groups && groupIndex !== undefined
+              ? groups[groupIndex]!.rows
+              : rows;
+          for (const row of wire as readonly QueryViewRow[]) target.push(row);
+        }),
+      ),
     end: Effect.sync((): QueryViewResult =>
       groups
         ? { ...metadata, libraries, totalCount: totalCount!, groups }

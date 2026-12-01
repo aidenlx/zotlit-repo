@@ -592,10 +592,10 @@ it.effect(
         .write(WEB_API_KEY_CONTROL, "zotero-reading-key")
         .pipe(Effect.provideContext(services));
       expect(calls).toEqual(["selectKeySecret:zotero-reading-key"]);
-      const readResult2 = yield* keySecretControl
+      const selectedSecret = yield* keySecretControl
         .read(WEB_API_KEY_CONTROL)
         .pipe(Effect.provideContext(services));
-      expect(readResult2).toBe("zotero-reading-key");
+      expect(selectedSecret).toBe("zotero-reading-key");
     }).pipe(Effect.scoped),
 );
 
@@ -625,8 +625,8 @@ it.effect(
       const item = yield* Queue.take(rebuilds);
       expect(item).toBe("web-api:false:false");
       yield* show({ kind: "no-key" });
-      const item2 = yield* Queue.take(rebuilds);
-      expect(item2).toBe("web-api:false:true");
+      const noKeyRebuild = yield* Queue.take(rebuilds);
+      expect(noKeyRebuild).toBe("web-api:false:true");
       const size = yield* Queue.size(rebuilds);
       expect(size).toBe(0);
     }).pipe(Effect.scoped),

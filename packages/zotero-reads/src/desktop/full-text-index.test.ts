@@ -264,22 +264,22 @@ describe.skipIf(LIBRARY === null)(
             title: "Quetzalcoatl in the harbour",
             creators: [],
           });
-          const keys2 = yield* replica.keys("quetzalcoatl");
-          expect(keys2).toEqual([]);
+          const staleKeys = yield* replica.keys("quetzalcoatl");
+          expect(staleKeys).toEqual([]);
           yield* replica.connection.refresh;
           expect((yield* replica.keys("quetzalcoatl")).sort()).toEqual(
             [first, "NEWITEM2"].sort(),
           );
           const results = yield* replica.results("quetzal");
           expect(results).toContainEqual([first, [[0, 12]]]);
-          const keys3 = yield* replica.keys(second);
-          expect(keys3).toEqual([]);
-          const keys4 = yield* replica.keys(third);
-          expect(keys4).toEqual([]);
+          const trashedSecond = yield* replica.keys(second);
+          expect(trashedSecond).toEqual([]);
+          const trashedThird = yield* replica.keys(third);
+          expect(trashedThird).toEqual([]);
           library.restoreItem(second);
           yield* replica.connection.refresh;
-          const keys5 = yield* replica.keys(second);
-          expect(keys5).toEqual([second]);
+          const restoredKeys = yield* replica.keys(second);
+          expect(restoredKeys).toEqual([second]);
         }).pipe(Effect.scoped),
     );
 
@@ -429,8 +429,8 @@ describe.skipIf(LIBRARY === null)(
         );
         expect(countResult).toBe(0);
         yield* replica.connection.refresh;
-        const keys2 = yield* replica.keys("vanishing");
-        expect(keys2).toEqual([changed]);
+        const vanishingKeys = yield* replica.keys("vanishing");
+        expect(vanishingKeys).toEqual([changed]);
         const status = yield* replica.status;
         expect(status).toEqual({
           _tag: "Ready",
@@ -466,14 +466,17 @@ describe.skipIf(LIBRARY === null)(
           expect(countResult).toBeGreaterThan(0);
           seeded.api.leaveGroup(group.id);
           yield* replica.connection.refresh;
-          const keys2 = yield* replica.keys("zotero web api", [1, libraryID]);
-          expect(keys2).toEqual([]);
-          const countResult2 = yield* replica.count(indexed);
-          expect(countResult2).toBe(0);
-          const countResult3 = yield* replica.count(
+          const leftGroupKeys = yield* replica.keys("zotero web api", [
+            1,
+            libraryID,
+          ]);
+          expect(leftGroupKeys).toEqual([]);
+          const indexedAfterLeave = yield* replica.count(indexed);
+          expect(indexedAfterLeave).toBe(0);
+          const strayRows = yield* replica.count(
             "select (select count(*) from itemIndex) - (select count(*) from itemIndexItems) as n",
           );
-          expect(countResult3).toBe(0);
+          expect(strayRows).toBe(0);
         }).pipe(Effect.scoped),
     );
 
@@ -786,8 +789,11 @@ describe.skipIf(LIBRARY === null)(
           for (const query of [shared, "ti"]) {
             const libraries = yield* replica.libraries(query, [libraryID, 1]);
             expect(libraries).toEqual([libraryID, 1]);
-            const libraries2 = yield* replica.libraries(query, [1, libraryID]);
-            expect(libraries2).toEqual([1, libraryID]);
+            const personalFirst = yield* replica.libraries(query, [
+              1,
+              libraryID,
+            ]);
+            expect(personalFirst).toEqual([1, libraryID]);
           }
         }).pipe(Effect.scoped),
     );
@@ -812,8 +818,8 @@ describe.skipIf(LIBRARY === null)(
             creators: [],
           });
           yield* replica.connection.refresh;
-          const keys2 = yield* replica.keys("");
-          expect(keys2).toEqual([paper!.key]);
+          const emptyQueryKeys = yield* replica.keys("");
+          expect(emptyQueryKeys).toEqual([paper!.key]);
         }).pipe(Effect.scoped),
     );
   },

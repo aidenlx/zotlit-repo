@@ -18,6 +18,6 @@ export async function serializationProbe() {
     }
     return { value: counter?.read(), disposed };
   };
-  const result: unknown = await runInNewContext(`(${callback.toString()})(context)`, { context: { value: 41 } });
-  return result;
+  const returned: unknown = await runInNewContext(`(${callback.toString()})(context)`, { context: { value: 41 } });
+  return returned;
 }

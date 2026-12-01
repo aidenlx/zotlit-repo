@@ -134,8 +134,8 @@ describe("zotlit:annotation-image registration", () => {
         });
         yield* fs.writeFileString(pdf, "%PDF-1.7");
 
-        const answerResult2 = yield* answer();
-        expect(answerResult2).toMatchObject({
+        const presentPdfAnswer = yield* answer();
+        expect(presentPdfAnswer).toMatchObject({
           diagnostic: { code: "render-failed" },
         });
       }).pipe(Effect.provide(NodeFileSystem.layer)),

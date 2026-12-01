@@ -44,8 +44,8 @@ describe("partialSuggestions", () => {
         start: () => {},
       });
 
-      const result = yield* config.createPartial!.run("ven");
-      expect(result).toBe("venue-line");
+      const created = yield* config.createPartial!.run("ven");
+      expect(created).toBe("venue-line");
       expect(asked).toEqual(["ven"]);
     }),
   );

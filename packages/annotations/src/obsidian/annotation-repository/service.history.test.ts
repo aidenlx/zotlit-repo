@@ -520,8 +520,8 @@ it.effect(
       expect(canUndo).toBe(true);
 
       yield* service.closeHistory("RGRPDF24");
-      const canUndo2 = yield* service.canUndo("RGRPDF24");
-      expect(canUndo2).toBe(false);
+      const canUndoClosed = yield* service.canUndo("RGRPDF24");
+      expect(canUndoClosed).toBe(false);
       const undoResult = yield* service.undo("RGRPDF24");
       expect(undoResult).toEqual({ kind: "idle" });
       expect(zotero.held?.color).toBe("#ff6666");
@@ -693,8 +693,8 @@ it.effect(
       });
       expect(zotero.at("MADE2345")?.color).toBe("#ff6666");
 
-      const undoResult2 = yield* service.undo("RGRPDF24");
-      expect(undoResult2).toEqual({
+      const colorUndo = yield* service.undo("RGRPDF24");
+      expect(colorUndo).toEqual({
         kind: "stepped",
         annotationKey: "MADE2345",
       });
@@ -1439,8 +1439,8 @@ it.effect("discards the redo steps when a nudge joins the run on top", () =>
     yield* adjustLayerClock(200);
     yield* service.patchGeometry("PUPR5FG5", moved("PUPR5FG5", 1), "keyboard");
 
-    const canRedo2 = yield* service.canRedo("RGRPDF24");
-    expect(canRedo2).toBe(false);
+    const canRedoAfterNudge = yield* service.canRedo("RGRPDF24");
+    expect(canRedoAfterNudge).toBe(false);
     const redoResult = yield* service.redo("RGRPDF24");
     expect(redoResult).toEqual({ kind: "idle" });
   }),
@@ -1462,8 +1462,8 @@ it.effect("keeps a keyboard nudge made after the window as its own step", () =>
     const undoResult = yield* service.undo("RGRPDF24");
     expect(undoResult).toMatchObject({ kind: "stepped" });
     expect(zotero.held("PUPR5FG5")).toMatchObject(movedGeometry("PUPR5FG5", 0));
-    const undoResult2 = yield* service.undo("RGRPDF24");
-    expect(undoResult2).toMatchObject({ kind: "stepped" });
+    const firstNudgeUndo = yield* service.undo("RGRPDF24");
+    expect(firstNudgeUndo).toMatchObject({ kind: "stepped" });
     expect(zotero.held("PUPR5FG5")).toMatchObject({
       position: seeded("PUPR5FG5").position,
       sortIndex: seeded("PUPR5FG5").sortIndex,
@@ -1576,8 +1576,8 @@ it.effect("keeps a colour pick out of a run of keyboard nudges", () =>
       ...movedGeometry("PUPR5FG5", 0),
       color: "#ff6666",
     });
-    const undoResult2 = yield* service.undo("RGRPDF24");
-    expect(undoResult2).toMatchObject({ kind: "stepped" });
+    const colorUndo = yield* service.undo("RGRPDF24");
+    expect(colorUndo).toMatchObject({ kind: "stepped" });
     expect(zotero.held("PUPR5FG5")).toMatchObject({
       ...movedGeometry("PUPR5FG5", 0),
       color: "#2ea8e5",
@@ -1698,8 +1698,8 @@ it.effect(
       expect(zotero.held?.comment).toBe("");
       expect(zotero.held?.text).toBe("Identify your message");
 
-      const undoResult2 = yield* service.undo("RGRPDF24");
-      expect(undoResult2).toMatchObject({
+      const textEditUndo = yield* service.undo("RGRPDF24");
+      expect(textEditUndo).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held?.text).toBe(original);
@@ -1744,8 +1744,8 @@ it.effect(
       });
       expect(zotero.held?.comment).toBe("Cited by Perez");
 
-      const undoResult2 = yield* service.undo("RGRPDF24");
-      expect(undoResult2).toEqual({
+      const changedUndo = yield* service.undo("RGRPDF24");
+      expect(changedUndo).toEqual({
         kind: "changed",
         annotationKey: "PUPR5FG5",
       });
@@ -1828,11 +1828,11 @@ it.effect(
       expect(canUndo).toBe(false);
 
       yield* service.discardTextDraft("comment", "PUPR5FG5");
-      const canUndo2 = yield* service.canUndo("RGRPDF24");
-      expect(canUndo2).toBe(true);
+      const canUndoAfterDiscard = yield* service.canUndo("RGRPDF24");
+      expect(canUndoAfterDiscard).toBe(true);
 
-      const undoResult2 = yield* service.undo("RGRPDF24");
-      expect(undoResult2).toEqual({
+      const undoAfterDiscard = yield* service.undo("RGRPDF24");
+      expect(undoAfterDiscard).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
@@ -1886,8 +1886,8 @@ it.effect(
       yield* settledDraft(service, "comment");
       yield* service.discardTextDraft("comment", "PUPR5FG5");
 
-      const canRedo2 = yield* service.canRedo("RGRPDF24");
-      expect(canRedo2).toBe(false);
+      const canRedoAfterSession = yield* service.canRedo("RGRPDF24");
+      expect(canRedoAfterSession).toBe(false);
       const redoResult = yield* service.redo("RGRPDF24");
       expect(redoResult).toEqual({ kind: "idle" });
       expect(zotero.heldOf("HRK7BG32")?.color).toBe(seededColor);
@@ -1917,8 +1917,8 @@ it.effect(
       expect(zotero.held?.color).toBe("#2ea8e5");
       expect(zotero.held?.comment).toBe("Noted");
 
-      const undoResult2 = yield* service.undo("RGRPDF24");
-      expect(undoResult2).toMatchObject({
+      const commentUndo = yield* service.undo("RGRPDF24");
+      expect(commentUndo).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held?.comment).toBe("");
@@ -2240,8 +2240,8 @@ it.effect(
 
       const submitTagsResult = yield* service.submitTags("PUPR5FG5");
       expect(submitTagsResult).toEqual({ kind: "idle" });
-      const undoResult2 = yield* service.undo("RGRPDF24");
-      expect(undoResult2).toMatchObject({
+      const undoAfterSubmit = yield* service.undo("RGRPDF24");
+      expect(undoAfterSubmit).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.tags).toEqual(["review", { tag: "nlp", type: 1 }, "todo"]);

@@ -122,9 +122,9 @@ describe("AttachmentImport copy-time confirmation", () => {
         });
 
         const service = yield* makeService();
-        const result = yield* importSource(service, source);
+        const importReport = yield* importSource(service, source);
 
-        expect(result).toMatchObject({ copied: 0, refused: 1 });
+        expect(importReport).toMatchObject({ copied: 0, refused: 1 });
         const fsStepResult = yield* fsStep(() => readdir(attachmentsDir));
         expect(fsStepResult).toEqual([]);
       }),
@@ -202,9 +202,9 @@ describe("AttachmentImport copy-time confirmation", () => {
         yield* fsStep(() => mkdir(source));
 
         const service = yield* makeService();
-        const result = yield* importSource(service, source);
+        const importReport = yield* importSource(service, source);
 
-        expect(result).toMatchObject({ copied: 0, refused: 1 });
+        expect(importReport).toMatchObject({ copied: 0, refused: 1 });
         const fsStepResult = yield* fsStep(() => readdir(attachmentsDir));
         expect(fsStepResult).toEqual([]);
       }),
@@ -244,9 +244,9 @@ describe("AttachmentImport copy-time confirmation", () => {
       yield* fsStep(() => symlink(source, source));
 
       const service = yield* makeService();
-      const result = yield* importSource(service, source);
+      const importReport = yield* importSource(service, source);
 
-      expect(result).toMatchObject({ copied: 0, missing: 0, refused: 1 });
+      expect(importReport).toMatchObject({ copied: 0, missing: 0, refused: 1 });
     }),
   );
 
@@ -256,9 +256,9 @@ describe("AttachmentImport copy-time confirmation", () => {
       yield* fsStep(() => writeFile(source, "image"));
 
       const service = yield* makeService();
-      const result = yield* importSource(service, source);
+      const importReport = yield* importSource(service, source);
 
-      expect(result).toMatchObject({ copied: 1, refused: 0 });
+      expect(importReport).toMatchObject({ copied: 1, refused: 0 });
       const fsStepResult = yield* fsStep(() =>
         readFile(join(attachmentsDir, "IMG-image.png"), "utf8"),
       );
@@ -284,18 +284,22 @@ describe("AttachmentImport copy strategy by origin", () => {
         };
 
         const service = yield* makeService();
-        const result = yield* importSource(service, source, {
+        const importReport = yield* importSource(service, source, {
           origin: "linked-base",
           vaultName: "paper.pdf",
         });
 
-        expect(result).toMatchObject({ copied: 1, missing: 0, refused: 0 });
+        expect(importReport).toMatchObject({
+          copied: 1,
+          missing: 0,
+          refused: 0,
+        });
         const fsStepResult = yield* fsStep(() => readFile(source, "utf8"));
         expect(fsStepResult).toBe("substituted");
-        const fsStepResult2 = yield* fsStep(() =>
+        const copiedText = yield* fsStep(() =>
           readFile(join(attachmentsDir, "paper.pdf"), "utf8"),
         );
-        expect(fsStepResult2).toBe("confirmed");
+        expect(copiedText).toBe("confirmed");
       }),
   );
 
@@ -307,12 +311,12 @@ describe("AttachmentImport copy strategy by origin", () => {
         yield* fsStep(() => writeFile(source, "linked"));
 
         const service = yield* makeService();
-        const result = yield* importSource(service, source, {
+        const importReport = yield* importSource(service, source, {
           origin: "linked-base",
           vaultName: "paper.pdf",
         });
 
-        expect(result).toMatchObject({ copied: 1 });
+        expect(importReport).toMatchObject({ copied: 1 });
         expect(reflink).not.toHaveBeenCalled();
         const fsStepResult = yield* fsStep(() =>
           readFile(join(attachmentsDir, "paper.pdf"), "utf8"),

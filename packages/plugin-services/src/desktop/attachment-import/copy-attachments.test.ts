@@ -51,10 +51,10 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
       expect(destStat.size).toBe(sourceStat.size);
       expect(destStat.mtimeMs).toBe(sourceStat.mtimeMs);
 
-      const copyAttachmentsResult2 = yield* copyAttachments([
+      const secondCopy = yield* copyAttachments([
         { source: { kind: "path", path: source }, dest },
       ]);
-      expect(copyAttachmentsResult2).toEqual({
+      expect(secondCopy).toEqual({
         copied: 0,
         skipped: 1,
         missing: 0,

@@ -90,8 +90,8 @@ layer(NodeFileSystem.layer)("reapCslStore", (it) => {
       expect(namesResult).toEqual(["style.csl"]);
       yield* TestClock.adjust("2 days");
       yield* reapCslStore({ parent });
-      const namesResult2 = yield* names;
-      expect(namesResult2).toEqual([]);
+      const remaining = yield* names;
+      expect(remaining).toEqual([]);
     }),
   );
 

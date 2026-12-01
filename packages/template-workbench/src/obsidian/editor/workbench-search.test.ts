@@ -120,8 +120,8 @@ it.effect(
       const item = yield* Queue.take(answers);
       expect(item).toEqual([]);
       yield* SubscriptionRef.set(state, { _tag: "Ready", updating: false });
-      const item2 = yield* Queue.take(answers);
-      expect(item2).toMatchObject([{ id: "PAPER234" }]);
+      const readyRows = yield* Queue.take(answers);
+      expect(readyRows).toMatchObject([{ id: "PAPER234" }]);
       const pickResult = yield* search.pick("PAPER234");
       expect(pickResult).toMatchObject({
         id: "PAPER234",

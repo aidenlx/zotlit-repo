@@ -485,18 +485,18 @@ describe("a failed index write on the SQLite Engine", () => {
           ),
         );
         yield* Effect.flip(revise);
-        const searchResult2 = yield* search.search({
+        const revisionHits = yield* search.search({
           libraryIDs: [1],
           query: "revision0",
           limit: 1,
         });
-        expect(searchResult2).toEqual([]);
-        const searchResult3 = yield* search.search({
+        expect(revisionHits).toEqual([]);
+        const anyHits = yield* search.search({
           libraryIDs: [1],
           query: "a",
           limit: 1,
         });
-        expect(searchResult3).toHaveLength(1);
+        expect(anyHits).toHaveLength(1);
         const status = yield* search.status;
         expect(status).toEqual({
           _tag: "Ready",

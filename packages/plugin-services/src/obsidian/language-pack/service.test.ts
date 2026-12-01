@@ -249,15 +249,15 @@ describe("Language Pack install", () => {
 
         const installResult = yield* restarted.install;
         expect(installResult).toEqual({ fileName: "zh-CN.json" });
-        const kind2 = yield* kindOf(restarted);
-        expect(kind2).toBe("restart-pending");
+        const pendingKind = yield* kindOf(restarted);
+        expect(pendingKind).toBe("restart-pending");
 
         const afterInstall = yield* startOn(device, {
           language: "zh",
           pluginVersion: "3.0.0",
         });
-        const kind3 = yield* kindOf(afterInstall);
-        expect(kind3).toBe("active");
+        const afterInstallKind = yield* kindOf(afterInstall);
+        expect(afterInstallKind).toBe("active");
         expect(m.hello()).toBe("世界（测试）");
       }),
   );
@@ -490,13 +490,13 @@ describe("Language Pack reset", () => {
         yield* restarted.reset;
 
         expect([...device.storage.keys()]).toEqual([]);
-        const kind2 = yield* kindOf(restarted);
-        expect(kind2).toBe("active");
+        const resetKind = yield* kindOf(restarted);
+        expect(resetKind).toBe("active");
         expect(m.workbench_tab_match()).toBe("匹配（测试包）");
 
         const afterReset = yield* startOn(device, { language: "zh" });
-        const kind3 = yield* kindOf(afterReset);
-        expect(kind3).toBe("offered");
+        const afterResetKind = yield* kindOf(afterReset);
+        expect(afterResetKind).toBe("offered");
         expect(m.workbench_tab_match()).toBe("Match");
         expect(m.workbench_explorer_section_common()).toBe("Common fields");
       }),
@@ -516,24 +516,24 @@ describe("Language Pack reset", () => {
         expect(kind).toBe("active");
 
         const updated = yield* startOn(device, newer);
-        const result = yield* Option.getOrThrow(updated.refresh);
-        expect(result).toEqual(Exit.succeed({ fileName: "zh-CN.json" }));
+        const refreshExit = yield* Option.getOrThrow(updated.refresh);
+        expect(refreshExit).toEqual(Exit.succeed({ fileName: "zh-CN.json" }));
         const restarted = yield* startOn(device, newer);
-        const kind2 = yield* kindOf(restarted);
-        expect(kind2).toBe("active");
+        const restartedKind = yield* kindOf(restarted);
+        expect(restartedKind).toBe("active");
         expect(m.hello()).toBe("世界（测试）");
 
         yield* restarted.reset;
-        const kind3 = yield* kindOf(restarted);
-        expect(kind3).toBe("active");
+        const resetKind = yield* kindOf(restarted);
+        expect(resetKind).toBe("active");
         expect(m.hello()).toBe("世界（测试）");
 
         const downgraded = yield* startOn(device, older);
-        const kind4 = yield* kindOf(downgraded);
-        expect(kind4).toBe("offered");
+        const downgradedKind = yield* kindOf(downgraded);
+        expect(downgradedKind).toBe("offered");
         const upgraded = yield* startOn(device, newer);
-        const kind5 = yield* kindOf(upgraded);
-        expect(kind5).toBe("offered");
+        const upgradedKind = yield* kindOf(upgraded);
+        expect(upgradedKind).toBe("offered");
       }),
   );
 
@@ -662,8 +662,8 @@ describe("Language Packs of two plugins on one device", () => {
         });
         const kind = yield* kindOf(restartedReader);
         expect(kind).toBe("active");
-        const kind2 = yield* kindOf(restartedZotlit);
-        expect(kind2).toBe("installable");
+        const zotlitKind = yield* kindOf(restartedZotlit);
+        expect(zotlitKind).toBe("installable");
         expect(reader.runtime.translate("hello")).toBe("世界（测试）");
         expect(m.hello()).toBe("world");
 

@@ -278,8 +278,8 @@ describe("zotlit:resolve parameters", () => {
       expect(resolveResult).toMatchObject({
         errors: [{ code: "flags-invalid", message: "file requires a value." }],
       });
-      const resolveResult2 = yield* vault.resolve({ "--verbose": "true" });
-      expect(resolveResult2).toMatchObject({
+      const dashedFlag = yield* vault.resolve({ "--verbose": "true" });
+      expect(dashedFlag).toMatchObject({
         errors: [
           {
             code: "flags-invalid",

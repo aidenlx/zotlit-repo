@@ -270,21 +270,21 @@ filename: "{{ zt.title }}"
         expect(plainTemplateError(error)).toEqual(
           expect.objectContaining({ code: "missing-annotation-section" }),
         );
-        const renderProfileAnnotationResult2 =
+        const documentlessRender =
           yield* service.templateService.renderProfileAnnotation(data, {
             profile: resolveProfile(converted, profiles[2]!.id)!,
           });
-        expect(renderProfileAnnotationResult2).toContain(
+        expect(documentlessRender).toContain(
           "[!note] Page [4](zotero://open/library/items/ATTX2345?annotation=ANNX2345&page=4)",
         );
-        const renderProfileAnnotationResult3 =
+        const legacyRender =
           yield* service.templateService.renderProfileAnnotation(data, {
             profile: resolveProfile(
               { ...converted, "note.template-conversion-pending": true },
               profiles[0]!.id,
             )!,
           });
-        expect(renderProfileAnnotationResult3).toBe("LEGACY Excerpt");
+        expect(legacyRender).toBe("LEGACY Excerpt");
       }),
   );
 
@@ -406,12 +406,12 @@ filename: "{{ zt.title }}"
           source.replace("PROFILE", "CHANGED"),
         );
         yield* TestClock.adjust(500);
-        const renderProfileAnnotationResult2 =
+        const changedRender =
           yield* service.templateService.renderProfileAnnotation(
             data.annotation,
             { profile },
           );
-        expect(renderProfileAnnotationResult2).toBe("CHANGED A");
+        expect(changedRender).toBe("CHANGED A");
         expect(
           service.bridge
             .runSync(
@@ -2111,14 +2111,13 @@ partials:
             key: "AB12CD34",
           });
         expect(renderFilenameResult).toBe("smith2024%zt-suffix:6:_:%");
-        const renderFilenameResult2 =
-          yield* service.templateService.renderFilename({
-            citationKey: null,
-            DOI: null,
-            title: null,
-            key: "AB12CD34",
-          });
-        expect(renderFilenameResult2).toBe("AB12CD34%zt-suffix:6:_:%");
+        const keyFilename = yield* service.templateService.renderFilename({
+          citationKey: null,
+          DOI: null,
+          title: null,
+          key: "AB12CD34",
+        });
+        expect(keyFilename).toBe("AB12CD34%zt-suffix:6:_:%");
       }),
     );
 
@@ -3077,9 +3076,9 @@ describe("Template Document kinds", () => {
         vault.deleteFile("templates/zotlit-foo.md");
         yield* TestClock.adjust(500);
 
-        const unrecognizedFiles2 =
+        const remainingUnrecognized =
           yield* service.templateService.getUnrecognizedFiles;
-        expect(unrecognizedFiles2).toEqual([]);
+        expect(remainingUnrecognized).toEqual([]);
       }),
   );
 
@@ -3551,9 +3550,9 @@ describe("Template Document kinds", () => {
         vault.deleteFile("templates/zotlit-partial.annotation.md");
         yield* TestClock.adjust(500);
 
-        const reservedPartialFiles2 =
+        const remainingReserved =
           yield* service.templateService.getReservedPartialFiles;
-        expect(reservedPartialFiles2).toEqual([
+        expect(remainingReserved).toEqual([
           { name: "citation", path: "templates/zotlit-partial.citation.md" },
         ]);
       }),

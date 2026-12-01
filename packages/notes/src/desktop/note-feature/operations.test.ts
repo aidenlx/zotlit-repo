@@ -307,8 +307,8 @@ describe("Profile source selection", () => {
         expect(app.vault.create).not.toHaveBeenCalled();
         const createResult = yield* first.create();
         expect(createdFile(createResult).path).toBe(first.path);
-        const createResult2 = yield* second.create();
-        expect(createdFile(createResult2).path).toBe(second.path);
+        const secondCreated = yield* second.create();
+        expect(createdFile(secondCreated).path).toBe(second.path);
       }),
   );
 

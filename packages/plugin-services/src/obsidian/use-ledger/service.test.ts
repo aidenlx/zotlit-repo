@@ -234,10 +234,10 @@ it.effect(
       yield* ledger.record("BBBBBBBB", "opened");
       const item = yield* Queue.take(delivered);
       expect(item).toBe(0);
-      const item2 = yield* Queue.take(delivered);
-      expect(item2).toBe(1);
-      const item3 = yield* Queue.take(delivered);
-      expect(item3).toBe(2);
+      const secondCount = yield* Queue.take(delivered);
+      expect(secondCount).toBe(1);
+      const thirdCount = yield* Queue.take(delivered);
+      expect(thirdCount).toBe(2);
       const late = yield* Stream.runCollect(Stream.take(ledger.changes, 1));
       expect(Object.keys(late[0]!)).toHaveLength(2);
       yield* Scope.close(scope, Exit.void);

@@ -32,8 +32,8 @@ function value(sql: Sql, query: string, params: readonly string[]): unknown {
 }
 
 function parsed(text: unknown): unknown {
-  const result: unknown = JSON.parse(String(text));
-  return result;
+  const decoded: unknown = JSON.parse(String(text));
+  return decoded;
 }
 
 function unspacedRuns(sql: Sql, title: string): string[] {

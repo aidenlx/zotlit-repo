@@ -44,8 +44,8 @@ describe("the read gate", () => {
           });
         const closed = yield* closedFor("300 millis");
         expect(closed).toBe(310);
-        const closed2 = yield* closedFor("1500 millis");
-        expect(closed2).toBe(10);
+        const longHoldClosed = yield* closedFor("1500 millis");
+        expect(longHoldClosed).toBe(10);
       }),
   );
 
@@ -70,12 +70,12 @@ describe("the read gate", () => {
       expect(isDone).toBe(false);
       yield* TestClock.adjust("10 seconds");
       yield* Effect.scoped(gate.enter);
-      const isDone2 = yield* Deferred.isDone(ran);
-      expect(isDone2).toBe(false);
+      const ranAfterEnter = yield* Deferred.isDone(ran);
+      expect(ranAfterEnter).toBe(false);
       yield* Scope.close(reader, Exit.void);
       yield* Fiber.join(writer);
-      const isDone3 = yield* Deferred.isDone(ran);
-      expect(isDone3).toBe(true);
+      const ranAfterRelease = yield* Deferred.isDone(ran);
+      expect(ranAfterRelease).toBe(true);
       expect(gate.waiting()).toBe(false);
     }),
   );

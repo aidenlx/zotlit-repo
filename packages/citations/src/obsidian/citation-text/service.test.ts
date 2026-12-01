@@ -2090,10 +2090,10 @@ it.effect("retries a failed document render after the TestClock cooldown", () =>
       h.service.bridge.runPromise(h.service.read(NOTE.path)),
     );
     expect(readResult).toBeNull();
-    const readResult2 = yield* Effect.promise(() =>
+    const secondRead = yield* Effect.promise(() =>
       h.service.bridge.runPromise(h.service.read(NOTE.path)),
     );
-    expect(readResult2).toBeNull();
+    expect(secondRead).toBeNull();
     expect(reads).toBe(1);
     yield* TestClock.adjust(5001);
     const text = yield* Effect.promise(() =>

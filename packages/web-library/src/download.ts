@@ -534,14 +534,17 @@ const reconcile = Effect.fnUntraced(function* (
   ).pipe(Effect.annotateLogs({ library: libraryKey(run.library) }));
   if (run.library.type === "user") {
     const path = `${libraryPath(run.library)}/settings`;
-    const answer = yield* run.client.get({ path });
-    yield* atAnchor(answer, path, anchor);
-    const decodedResult = yield* decoded(SettingList, {
-      body: answer.body,
-      path,
-      what: "a list of settings",
-    });
-    yield* stageAllSettings(run, decodedResult);
+    yield* run.client.get({ path }).pipe(
+      Effect.tap((answer) => atAnchor(answer, path, anchor)),
+      Effect.flatMap((answer) =>
+        decoded(SettingList, {
+          body: answer.body,
+          path,
+          what: "a list of settings",
+        }),
+      ),
+      Effect.flatMap((settings) => stageAllSettings(run, settings)),
+    );
   }
   yield* compareInFull(run, anchor);
   return null;
@@ -640,16 +643,19 @@ const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
     }),
   );
   if (library.type === "user") {
-    const changed = yield* decoded(SettingList, {
+    yield* decoded(SettingList, {
       body: settings.body,
       path: settingsPath,
       what: "a list of settings",
-    });
-    yield* run.mode === "incremental"
-      ? storage(stage, (db) =>
-          replaceStagedSettings(db, library, groupReadTimes(changed)),
-        )
-      : stageAllSettings(run, changed);
+    }).pipe(
+      Effect.flatMap((changed) =>
+        run.mode === "incremental"
+          ? storage(stage, (db) =>
+              replaceStagedSettings(db, library, groupReadTimes(changed)),
+            )
+          : stageAllSettings(run, changed),
+      ),
+    );
   }
   const deleted = (lists: {
     items: readonly string[];

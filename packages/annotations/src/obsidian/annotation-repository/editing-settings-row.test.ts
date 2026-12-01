@@ -194,8 +194,8 @@ it.effect(
       expect(item).toBe(1);
 
       yield* Queue.offer(changes, undefined);
-      const item2 = yield* Queue.take(remembered);
-      expect(item2).toBe(2);
+      const secondRead = yield* Queue.take(remembered);
+      expect(secondRead).toBe(2);
     }),
 );
 

@@ -207,10 +207,10 @@ it.effect(
         answerOf(runner.run(Effect.succeed("value")), "released"),
       );
       expect(answer).toBe("value");
-      const answer2 = yield* Effect.promise(() =>
+      const interruptedAnswer = yield* Effect.promise(() =>
         answerOf(runner.run(Effect.interrupt), "released"),
       );
-      expect(answer2).toBe("released");
+      expect(interruptedAnswer).toBe("released");
       const failure = new Error("disk full");
       const thrown = yield* Effect.promise(() =>
         answerOf(runner.run(Effect.fail(failure)), "released").then(

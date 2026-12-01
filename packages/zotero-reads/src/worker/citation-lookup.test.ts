@@ -162,8 +162,8 @@ it.effect(
             changes =
               "update itemAnnotations set parentItemID = 30 where itemID = 11; update itemAttachments set parentItemID = 1 where itemID = 40;";
             yield* client.Refresh();
-            const citationLookup2 = yield* client.CitationLookup(request);
-            const next = new CitationLookupAnswer(citationLookup2);
+            const refreshedLookup = yield* client.CitationLookup(request);
+            const next = new CitationLookupAnswer(refreshedLookup);
             expect(next.parentOfAnnotation("ANN23456")).toEqual({
               indexedKey: "PDFSTAND",
               citekey: null,
@@ -482,8 +482,8 @@ it.effect.each(["construction", "comparison"] as const)(
 
           const lookupResult = yield* lookup(request);
           expect(lookupResult).toEqual(first);
-          const lookupResult2 = yield* lookup(rebuild);
-          expect(lookupResult2).toEqual(first);
+          const rebuildLookup = yield* lookup(rebuild);
+          expect(rebuildLookup).toEqual(first);
           expect(borrows).toBe(0);
         }).pipe(Effect.provide(layerRcRef(opener.open))),
       );

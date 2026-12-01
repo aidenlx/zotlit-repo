@@ -182,13 +182,13 @@ it.effect(
           request: { node: { kind: "recent" }, scope: { mode: "all" } },
         }),
       );
-      const item2 = yield* Queue.take(started);
-      expect(item2).toBe("second");
-      const item3 = yield* Queue.take(cancelled);
-      expect(item3).toBe("first");
+      const startedSecond = yield* Queue.take(started);
+      expect(startedSecond).toBe("second");
+      const cancelledFirst = yield* Queue.take(cancelled);
+      expect(cancelledFirst).toBe("first");
       release();
-      const item4 = yield* Queue.take(cancelled);
-      expect(item4).toBe("second");
+      const cancelledSecond = yield* Queue.take(cancelled);
+      expect(cancelledSecond).toBe("second");
       expect(Queue.sizeUnsafe(started)).toBe(0);
       expect(Queue.sizeUnsafe(cancelled)).toBe(0);
     }),
@@ -481,15 +481,15 @@ it.effect("runs shared item gestures together across leaves", () =>
     const item = yield* Queue.take(started);
     expect(item).toBe("first");
     host.registry.set(libraryItemCommand, second);
-    const item2 = yield* Queue.take(started);
-    expect(item2).toBe("second");
+    const startedSecond = yield* Queue.take(started);
+    expect(startedSecond).toBe("second");
     finish.get("second")!();
-    const item3 = yield* Queue.take(finished);
-    expect(item3).toBe("second");
+    const finishedSecond = yield* Queue.take(finished);
+    expect(finishedSecond).toBe("second");
     expect(cancelled).toEqual([]);
     finish.get("first")!();
-    const item4 = yield* Queue.take(finished);
-    expect(item4).toBe("first");
+    const finishedFirst = yield* Queue.take(finished);
+    expect(finishedFirst).toBe("first");
     expect(Queue.sizeUnsafe(started)).toBe(0);
     expect(Queue.sizeUnsafe(finished)).toBe(0);
   }),
@@ -570,10 +570,10 @@ it.effect(
         readOnView(runner.run, host.registry, read),
       ];
       host.registry.set(read, AsyncResult.success("value"));
-      const result = yield* Effect.promise(() => answers[0]!);
-      expect(result).toBe(true);
-      const result2 = yield* Effect.promise(() => answers[1]!);
-      expect(result2).toBe(true);
+      const firstSettled = yield* Effect.promise(() => answers[0]!);
+      expect(firstSettled).toBe(true);
+      const secondSettled = yield* Effect.promise(() => answers[1]!);
+      expect(secondSettled).toBe(true);
       host.registry.set(read, AsyncResult.initial());
       const failed = readOnView(runner.run, host.registry, read);
       host.registry.set(read, AsyncResult.fail(new Error("read failed")));

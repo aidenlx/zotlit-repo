@@ -23,6 +23,7 @@ import type {
   Feature,
   FeatureContext,
   HandlesOf,
+  ServiceGroup,
   ShellPluginInstance,
 } from "./feature.ts";
 import { shellProvided } from "./feature.ts";
@@ -81,7 +82,7 @@ export async function createShellRuntime<F extends readonly Feature[]>(
     bridge,
     read: <A, R>(effect: Effect.Effect<A, never, R>) =>
       runtime.runSync(shellProvided(effect)),
-    handlesOf: <H>(feature: Feature<unknown, unknown, H>): H => {
+    handlesOf: <H>(feature: Feature<ServiceGroup, unknown, H>): H => {
       if (!handles.has(feature))
         throw new Error(`The host does not compose ${feature.name}`);
       return handles.get(feature) as H;

@@ -376,8 +376,8 @@ describe("Effect log port", () => {
         Effect.provide(Logger.layer([makePortLogger(ports.worker, level)])),
       );
       expect(ports.worker.posted).toHaveLength(2);
-      const result = yield* Queue.clear(captured);
-      expect(result).toEqual([]);
+      const afterClose = yield* Queue.clear(captured);
+      expect(afterClose).toEqual([]);
     }),
   );
 });

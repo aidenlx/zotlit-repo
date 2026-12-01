@@ -57,8 +57,8 @@ describe("decodeCliParams", () => {
         key: "AB",
         count: 3,
       });
-      const decodeResult2 = yield* decode({});
-      expect(decodeResult2).toStrictEqual({ count: 1 });
+      const defaulted = yield* decode({});
+      expect(defaulted).toStrictEqual({ count: 1 });
     }),
   );
 
@@ -79,8 +79,8 @@ describe("decodeCliParams", () => {
           message: "key is upper.",
           issue: { path: "key", received: '"ab"' },
         });
-        const rejectResult2 = yield* reject({ count: "x" });
-        expect(rejectResult2).toMatchObject({
+        const countRejection = yield* reject({ count: "x" });
+        expect(countRejection).toMatchObject({
           parameter: "count",
           message: "count 'x' is no number.",
           issue: {
@@ -120,10 +120,10 @@ describe("decodeCliParams", () => {
             allowed: ["asc", "desc"],
           },
         });
-        const error2 = yield* Effect.flip(
+        const jsonError = yield* Effect.flip(
           decodeCliParams({ options: "{" }, nested, { command: "nested" }),
         );
-        expect(error2).toMatchObject({
+        expect(jsonError).toMatchObject({
           parameter: "options",
           message: "options is not valid JSON.",
           issue: { path: "options", expected: "JSON", received: '"{"' },
@@ -153,8 +153,8 @@ describe("decodeCliParams", () => {
         parameter: "count",
         message: "count requires a value.",
       });
-      const rejectResult2 = yield* reject({ full: "no" });
-      expect(rejectResult2).toMatchObject({
+      const fullRejection = yield* reject({ full: "no" });
+      expect(fullRejection).toMatchObject({
         parameter: "full",
         message: "Use the full flag.",
       });
@@ -247,8 +247,8 @@ describe("decodeCliParams", () => {
         parameter: "a",
         message: "Unknown parameter 'a': none takes no parameters.",
       });
-      const error2 = yield* Effect.flip(decodeNone({ "--a": "true" }));
-      expect(error2).toMatchObject({
+      const dashedError = yield* Effect.flip(decodeNone({ "--a": "true" }));
+      expect(dashedError).toMatchObject({
         hint: "Remove '--a'; none takes no parameters.",
       });
       const noneResult = yield* decodeNone({});
@@ -304,8 +304,8 @@ describe("cliParams", () => {
           parameter: "id",
           message: "id names the query to cancel.",
         });
-        const required2 = yield* decodeRequired({ id: "a" });
-        expect(required2).toMatchObject({
+        const missingName = yield* decodeRequired({ id: "a" });
+        expect(missingName).toMatchObject({
           parameter: "name",
           message: "name is required.",
         });
@@ -398,8 +398,8 @@ describe("cliVariants", () => {
       expect(render).toStrictEqual({
         template: "note",
       });
-      const render2 = yield* decodeRender({ template: "partial:a" });
-      expect(render2).toStrictEqual({
+      const partialRender = yield* decodeRender({ template: "partial:a" });
+      expect(partialRender).toStrictEqual({
         template: "partial:a",
         root: "item",
       });
@@ -418,10 +418,10 @@ describe("cliVariants", () => {
           message: NOT_PARTIAL,
           issue: { path: "root", expected: "never", received: '"nope"' },
         });
-        const error2 = yield* Effect.flip(
+        const templateError = yield* Effect.flip(
           decodeRender({ template: "bogus", root: "item" }),
         );
-        expect(error2).toMatchObject({
+        expect(templateError).toMatchObject({
           parameter: "template",
           message: "template must be 'note'.",
         });
@@ -491,10 +491,10 @@ describe("cliOneOf", () => {
           received: "Object",
         },
       });
-      const error2 = yield* Effect.flip(
+      const documentError = yield* Effect.flip(
         decodeSelect({ profile: "b", document: "c" }),
       );
-      expect(error2).toMatchObject({ parameter: "document" });
+      expect(documentError).toMatchObject({ parameter: "document" });
     }),
   );
 
@@ -562,10 +562,10 @@ describe("cliNotApplicable", () => {
         decodeRender({ template: "bogus", root: "item" }),
       );
       expect(error).toMatchObject({ parameter: "template" });
-      const error2 = yield* Effect.flip(
+      const rootError = yield* Effect.flip(
         decodeRender({ template: "note", root: "item" }),
       );
-      expect(error2).toMatchObject({
+      expect(rootError).toMatchObject({
         parameter: "root",
         message: "root applies to partials only.",
         issue: { path: "root", expected: "never", received: '"item"' },

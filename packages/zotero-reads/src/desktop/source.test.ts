@@ -591,8 +591,8 @@ describe("ZoteroReads source", () => {
 
         yield* source.reads.Configure(config({ readMode: "immutable" }));
         yield* source.reads.Refresh();
-        const version2 = yield* source.version();
-        expect(version2).toBe(1);
+        const immutableVersion = yield* source.version();
+        expect(immutableVersion).toBe(1);
       }),
   );
 
@@ -699,8 +699,8 @@ describe("ZoteroReads source", () => {
           message: "busy",
         });
 
-        const version2 = yield* source.version();
-        expect(version2).toBe(1);
+        const keptVersion = yield* source.version();
+        expect(keptVersion).toBe(1);
         yield* source.sawTags(
           ["refreshing", "refresh-failed", "refreshing"],
           before,
@@ -726,8 +726,8 @@ describe("ZoteroReads source", () => {
         yield* source.reads.Configure(config({ databasePath: other }));
         const failure = yield* Effect.flip(source.reads.Refresh());
 
-        const version2 = yield* source.version();
-        expect(version2).toBe(1);
+        const keptVersion = yield* source.version();
+        expect(keptVersion).toBe(1);
         yield* source.until(() =>
           source.events.some((e) => e._tag === "refresh-failed"),
         );
@@ -752,10 +752,10 @@ describe("ZoteroReads source", () => {
 
         writeLibrary(other, 2);
         yield* source.reads.Refresh();
-        const version3 = yield* source.version();
-        expect(version3).toBe(2);
-        const seedResult2 = yield* seed;
-        expect(Option.getOrThrow(seedResult2)).toEqual({
+        const movedVersion = yield* source.version();
+        expect(movedVersion).toBe(2);
+        const readySeed = yield* seed;
+        expect(Option.getOrThrow(readySeed)).toEqual({
           _tag: "state",
           state: "ready",
           error: null,
@@ -1095,8 +1095,8 @@ describe("ZoteroReads source", () => {
         yield* Deferred.succeed(gate.release, undefined);
         yield* Fiber.join(refresh);
 
-        const version2 = yield* source.version();
-        expect(version2).toBe(3);
+        const releasedVersion = yield* source.version();
+        expect(releasedVersion).toBe(3);
       }),
   );
 
@@ -1113,8 +1113,8 @@ describe("ZoteroReads source", () => {
           yield* source.reads.Refresh();
           const version = yield* source.version();
           expect(version).toBe(2);
-          const generation2 = yield* source.generation;
-          expect(generation2).toBe(1);
+          const keptGeneration = yield* source.generation;
+          expect(keptGeneration).toBe(1);
         }),
     );
 
@@ -1176,8 +1176,8 @@ describe("ZoteroReads source", () => {
           ]);
           writeLibrary(dbPath, 2);
           yield* source.reads.Refresh();
-          const version2 = yield* source.version();
-          expect(version2).toBe(2);
+          const refreshedVersion = yield* source.version();
+          expect(refreshedVersion).toBe(2);
         }),
     );
   });
@@ -1898,8 +1898,8 @@ describe("ZoteroReads source", () => {
             before,
           );
           expect(checks).toEqual(["quick", "full", "full"]);
-          const version2 = yield* source.version();
-          expect(version2).toBe(1);
+          const keptVersion = yield* source.version();
+          expect(keptVersion).toBe(1);
         }),
     );
 
@@ -2462,15 +2462,15 @@ describe("ZoteroReads source", () => {
 
           writeLibrary(dbPath, 2);
           yield* source.reads.Refresh();
-          const version2 = yield* source.version();
-          expect(version2).toBe(2);
+          const refreshedVersion = yield* source.version();
+          expect(refreshedVersion).toBe(2);
 
           const newer = SUPPORTED_SCHEMA_VERSIONS.userdata.max + 1;
           stampVersions({ userdata: newer, compatibility: 9 });
           writeLibrary(dbPath, 3);
           yield* source.reads.Refresh();
-          const version3 = yield* source.version();
-          expect(version3).toBe(3);
+          const stampedVersion = yield* source.version();
+          expect(stampedVersion).toBe(3);
 
           expect(log.records).toEqual([
             {

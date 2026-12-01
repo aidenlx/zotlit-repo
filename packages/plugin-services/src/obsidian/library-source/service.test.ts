@@ -1615,8 +1615,8 @@ it.effect(
       built.behaviour.refresh = Deferred.await(gate);
       built.secrets.set("third-key", THIRD_KEY);
       yield* source.selectKeySecret("third-key");
-      const error2 = yield* Effect.flip(source.replaceData(99));
-      expect(error2).toMatchObject({
+      const duringCheckError = yield* Effect.flip(source.replaceData(99));
+      expect(duringCheckError).toMatchObject({
         message: m.settings_online_replace_stale(),
       });
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
@@ -1626,8 +1626,8 @@ it.effect(
           expect((yield* source.view).actions.replace).toBe(7);
         }),
       );
-      const error3 = yield* Effect.flip(source.replaceData(99));
-      expect(error3).toMatchObject({
+      const afterCheckError = yield* Effect.flip(source.replaceData(99));
+      expect(afterCheckError).toMatchObject({
         message: m.settings_online_replace_stale(),
       });
       yield* source.replaceData(7);
@@ -2710,8 +2710,8 @@ it.effect(
         }),
       );
       yield* TestClock.adjust("1 second");
-      const progressOfResult2 = yield* progressOf;
-      expect(progressOfResult2).toMatchObject({ done: 30 });
+      const laterProgress = yield* progressOf;
+      expect(laterProgress).toMatchObject({ done: 30 });
       built.behaviour.status = SYNCED;
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(syncing);
@@ -2800,8 +2800,8 @@ it.effect(
         DbUnavailable.make({ message: "offline" }),
       );
       built.behaviour.status = SYNCED;
-      const error2 = yield* Effect.flip(source.syncNow);
-      expect(error2).toBeInstanceOf(DbUnavailable);
+      const offlineError = yield* Effect.flip(source.syncNow);
+      expect(offlineError).toBeInstanceOf(DbUnavailable);
     }).pipe(Effect.scoped),
 );
 
@@ -2858,14 +2858,14 @@ it.effect(
         kind: "running",
         sync: { syncing: true, syncId: 7 },
       });
-      const ofResult2 = yield* stopOf(source);
-      expect(ofResult2).toBeNull();
+      const newWorkerStop = yield* stopOf(source);
+      expect(newWorkerStop).toBeNull();
       yield* source.stopSync;
       expect(
         built.workers[1]!.calls.filter((call) => call.startsWith("StopSync")),
       ).toEqual(["StopSync:7"]);
-      const ofResult3 = yield* stopOf(source);
-      expect(ofResult3).toEqual({ syncId: 7, state: "confirmed" });
+      const afterStop = yield* stopOf(source);
+      expect(afterStop).toEqual({ syncId: 7, state: "confirmed" });
     }).pipe(Effect.scoped),
 );
 
@@ -2897,8 +2897,8 @@ it.effect(
       expect(
         built.workers[0]!.calls.filter((call) => call.startsWith("StopSync")),
       ).toEqual(["StopSync:7"]);
-      const ofResult2 = yield* stopOf(source);
-      expect(ofResult2).toEqual({ syncId: 7, state: "confirmed" });
+      const afterAnswer = yield* stopOf(source);
+      expect(afterAnswer).toEqual({ syncId: 7, state: "confirmed" });
     }).pipe(Effect.scoped),
 );
 
@@ -2924,8 +2924,8 @@ it.effect(
 
       built.behaviour.stop = Effect.succeed(true);
       yield* source.stopSync;
-      const ofResult2 = yield* stopOf(source);
-      expect(ofResult2).toEqual({ syncId: 3, state: "confirmed" });
+      const afterRetry = yield* stopOf(source);
+      expect(afterRetry).toEqual({ syncId: 3, state: "confirmed" });
       expect(
         built.workers[0]!.calls.filter((call) => call.startsWith("StopSync")),
       ).toEqual(["StopSync:3", "StopSync:3"]);
@@ -2949,8 +2949,8 @@ it.effect(
 
       built.behaviour.stop = Effect.succeed(false);
       yield* source.stopSync;
-      const ofResult2 = yield* stopOf(source);
-      expect(ofResult2).toEqual({ syncId: 4, state: "refused" });
+      const refusedStop = yield* stopOf(source);
+      expect(refusedStop).toEqual({ syncId: 4, state: "refused" });
     }).pipe(Effect.scoped),
 );
 
@@ -3004,8 +3004,8 @@ it.effect(
       expect(otherData).toEqual({ kind: "unread" });
 
       yield* source.readOtherData;
-      const otherData2 = yield* source.otherData;
-      expect(otherData2).toEqual({
+      const listedData = yield* source.otherData;
+      expect(listedData).toEqual({
         kind: "listed",
         scope: "gone-vaults",
         folders: [GONE_VAULT, OTHER_GONE_VAULT],
@@ -3014,8 +3014,8 @@ it.effect(
       const writes = [...built.device.writes];
       yield* source.removeOtherData(GONE_VAULT.id);
       expect(built.otherRemovals).toEqual([GONE_VAULT.id]);
-      const otherData3 = yield* source.otherData;
-      expect(otherData3).toEqual({
+      const afterRemoval = yield* source.otherData;
+      expect(afterRemoval).toEqual({
         kind: "listed",
         scope: "gone-vaults",
         folders: [OTHER_GONE_VAULT],

@@ -177,11 +177,11 @@ describe("Template Workbench Profile documents", () => {
         profiles: [],
         diagnostics,
       });
-      const result = yield* handlers[TEMPLATE_STATUS_COMMAND]({});
+      const statusJson = yield* handlers[TEMPLATE_STATUS_COMMAND]({});
       const output = parseJsonObject<{
         profiles: unknown;
         profileDiagnostics: unknown;
-      }>(result);
+      }>(statusJson);
       expect(output.profiles).toEqual([]);
       expect(output.profileDiagnostics).toEqual(diagnostics);
     }),
