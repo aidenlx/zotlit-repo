@@ -1,34 +1,32 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
-import { $ } from "zx";
+import { expect, it, vi } from "vitest";
 
 import { runAsarExtractScript } from "./obsidian-runtime-extract.ts";
 
-it("hands a Windows archive path to the probe intact when Git Bash halves backslash pairs", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "git-bash-"));
-  const gitBashHalvingBackslashPairs = join(dir, "bash");
-  writeFileSync(
-    gitBashHalvingBackslashPairs,
-    '#!/bin/bash\nexec bash -c "${2//\\\\\\\\/\\\\}"\n',
+const fakeWorkspace = vi.hoisted(() => ({ root: "" }));
+vi.mock("@pnpm/find-workspace-dir", () => ({
+  findWorkspaceDir: async () => fakeWorkspace.root,
+}));
+
+it("hands a Windows archive path to the extract script unchanged", async () => {
+  using workspace = mkdtempDisposableSync(join(tmpdir(), "zt-asar-extract-"));
+  fakeWorkspace.root = workspace.path;
+  const skill = join(
+    workspace.path,
+    ".agents",
+    "skills",
+    "obsidian-asar-extract",
   );
-  chmodSync(gitBashHalvingBackslashPairs, 0o755);
-  const shell = $.shell;
-  $.shell = gitBashHalvingBackslashPairs;
-  onTestFinished(() => {
-    $.shell = shell;
-    rmSync(dir, { recursive: true, force: true });
-  });
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(
+    join(skill, "probe-version.mjs"),
+    "console.log(JSON.stringify(process.argv.slice(2)));\n",
+  );
   const archive = String.raw`C:\Users\runneradmin\AppData\Roaming\obsidian\obsidian-1.15.1.asar`;
 
-  const failure: unknown = await runAsarExtractScript(
-    "probe-version.mjs",
-    archive,
-  ).then(
-    () => undefined,
-    (error: unknown) => error,
-  );
+  const { stdout } = await runAsarExtractScript("probe-version.mjs", archive);
 
-  expect(failure).toMatchObject({ stderr: expect.stringContaining(archive) });
+  expect(JSON.parse(stdout)).toEqual(["--asar", archive]);
 });
