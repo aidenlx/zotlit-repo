@@ -692,10 +692,8 @@ export function createCheckHandler(
       }
       if (mode === "update") {
         const refused = yield* Effect.gen(function* () {
-          const parent = yield* (yield* TemplateDataRead)(
-            sourceContext.itemKey,
-            "filename",
-          );
+          const read = yield* TemplateDataRead;
+          const parent = yield* read(sourceContext.itemKey, "filename");
           if (
             parent.kind !== "data" ||
             !("indexedKey" in parent.data) ||

@@ -188,6 +188,7 @@ export const checkPlainDocument = Effect.fn(
           reason: "Provide key or a Citation example to check rendering.",
         },
       };
+    const read = yield* TemplateDataRead;
     const loaded = yield* (
       root === "citation"
         ? readCitationData(
@@ -197,10 +198,9 @@ export const checkPlainDocument = Effect.fn(
               : { key: params.key as string },
             params.variant ?? "main",
           )
-        : (yield* TemplateDataRead)(
-            params.key as string,
-            root as "note" | "annotation",
-          ).pipe(withSettings(profile.settings))
+        : read(params.key as string, root as "note" | "annotation").pipe(
+            withSettings(profile.settings),
+          )
     ).pipe(Effect.mapError(({ cause }) => cause));
     if (loaded.kind !== "data")
       return {
