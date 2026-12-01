@@ -5,15 +5,17 @@ import type {
   SearchIndexState,
   ZoteroReads,
 } from "#contract/rpc.ts";
-import { Context, Effect, Layer, Stream } from "effect";
+import { Array as Arr, Context, Effect, Layer, Stream } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
 import { getItemsByKey } from "@zotlit/db";
 import type { Item, ZoteroDatabase } from "@zotlit/db";
 
 import { Connection, read } from "./connection.ts";
-import type { FullTextHit } from "./full-text.ts";
+import type { FullTextHit, FullTextRequest } from "./full-text.ts";
 import { fullTextSearch } from "./full-text.ts";
+import type { ReadWith } from "./item-scan.ts";
+import { withItemQueryScheduler } from "./item-scan.ts";
 
 import {
   DbUnavailable,
@@ -68,6 +70,21 @@ export function hitsWithItems(
   });
 }
 
+const ITEM_READ_HITS = 10;
+
+export const searchItemHits = Effect.fnUntraced(function* <E>(
+  readWith: ReadWith<E>,
+  request: FullTextRequest,
+) {
+  const hits = yield* readWith((c) => fullTextSearch(c, request));
+  const found: SearchHit[] = [];
+  for (const turn of Arr.chunksOf(hits, ITEM_READ_HITS)) {
+    yield* Effect.yieldNow;
+    found.push(...(yield* readWith((c) => hitsWithItems(c, turn))));
+  }
+  return found;
+});
+
 export interface FullTextOptions {
   readonly slipTerms: number;
 }
@@ -114,17 +131,12 @@ export const layerFullTextItemSearch = (
               const stateResult = yield* state;
               const refused = unanswered(stateResult);
               if (refused !== null) return yield* refused;
-              return yield* read(client, (c) =>
-                hitsWithItems(
-                  c,
-                  fullTextSearch(c, {
-                    ...request,
-                    slipTerms: options.slipTerms,
-                  }),
-                ),
-              );
+              return yield* searchItemHits((f) => read(client, f), {
+                ...request,
+                slipTerms: options.slipTerms,
+              });
             }),
-          );
+          ).pipe(withItemQueryScheduler);
         }),
         configure: Effect.fn("ItemSearch.fullText.configure")(function* () {}),
         status: state.pipe(Effect.withSpan("ItemSearch.fullText.status")),

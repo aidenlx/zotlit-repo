@@ -49,9 +49,8 @@ import {
   webApiConfig,
 } from "./web-api.ts";
 
-import { Connection } from "#worker/connection.ts";
-import { fullTextSearch } from "#worker/full-text.ts";
-import { hitsWithItems } from "#worker/item-search.ts";
+import { Connection, read } from "#worker/connection.ts";
+import { searchItemHits } from "#worker/item-search.ts";
 import { makeReplicaStore } from "#worker/replica-store.ts";
 import { REPLICA_POOL_CAPACITY } from "#worker/serve-web.ts";
 
@@ -340,17 +339,12 @@ function measureLibrary(
           expect(result.returnedCount).toBe(50);
           const hits = yield* record(
             "search",
-            Effect.sync(() =>
-              hitsWithItems(
-                client,
-                fullTextSearch(client, {
-                  libraryIDs: [1],
-                  query: "seeded",
-                  slipTerms: 8,
-                  limit: 10,
-                }),
-              ),
-            ),
+            searchItemHits((f) => read(client, f), {
+              libraryIDs: [1],
+              query: "seeded",
+              slipTerms: 8,
+              limit: 10,
+            }),
           );
           expect(hits).toHaveLength(10);
           let rows = 0;
