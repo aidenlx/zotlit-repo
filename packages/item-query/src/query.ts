@@ -237,6 +237,7 @@ export function consumeQuery<A, E, R>(
         ],
         formulaDiagnostics: plan.formulaDiagnostics ?? undefined,
         libraries: request.libraries,
+        uses: request.uses,
         sort: plan.order,
         readScanPage: engine.readScanPage,
         readUniverseRows: engine.readUniverseRows,

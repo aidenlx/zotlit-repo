@@ -5,6 +5,7 @@ import {
   tagTypeToName,
 } from "@zotlit/db";
 import type {
+  ActivitySignals,
   HydratedCreator,
   HydratedItem,
   HydrateRelation,
@@ -48,6 +49,7 @@ export interface QueryItem {
   readonly lastUse?: number;
   readonly groupID: number | null;
   readonly hydrated: HydratedItem;
+  readonly activity?: ActivitySignals;
   readonly customFieldNames: readonly string[];
   readonly attachments?: readonly QueryAttachment[];
   readonly annotations?: readonly QueryAnnotation[];
@@ -74,6 +76,7 @@ export interface FieldNeeds {
   readonly builtIn?: readonly string[];
   readonly custom?: readonly string[] | "all";
   readonly relations?: readonly HydrateRelation[];
+  readonly activity?: true;
   readonly attachments?: readonly AttachmentNeeds[];
   readonly annotations?: readonly AnnotationNeeds[];
   readonly notes?: readonly NoteNeeds[];
@@ -459,14 +462,13 @@ export type LastActivitySource = (typeof LAST_ACTIVITY_SOURCES)[number];
 function lastActivity(
   item: QueryItem,
 ): { readonly at: number; readonly source: LastActivitySource } | null {
+  const { read, note, annotation, added } = item.activity ?? NO_ACTIVITY;
   const signals: [number | null, LastActivitySource][] = [
-    [lastRead(item), "read"],
+    [read, "read"],
+    [note, "note"],
+    [annotation, "annotation"],
+    [added, "added"],
   ];
-  for (const note of item.notes ?? [])
-    signals.push([note.scan.dateModified, "note"]);
-  for (const annotation of item.annotations ?? [])
-    signals.push([annotation.scan.dateModified, "annotation"]);
-  signals.push([item.scan.dateAdded, "added"]);
   let latest: { at: number; source: LastActivitySource } | null = null;
   for (const [at, source] of signals)
     if (at !== null && (latest === null || at > latest.at))
@@ -480,11 +482,14 @@ function lastActivity(
 const lastActivityAt = (item: QueryItem): number | null =>
   lastActivity(item)?.at ?? null;
 
-const LAST_ACTIVITY_NEEDS = (): FieldNeeds => ({
-  attachments: [{}],
-  notes: [{}],
-  annotations: [{}],
-});
+const NO_ACTIVITY: ActivitySignals = {
+  added: null,
+  read: null,
+  note: null,
+  annotation: null,
+};
+
+const LAST_ACTIVITY_NEEDS = (): FieldNeeds => ({ activity: true });
 
 const lastActivityField: FieldDefinition = {
   description:

@@ -8,6 +8,13 @@ export {
   readCandidateSet,
   readLibraryRowCount,
 } from "./candidate-set.ts";
+export { type ActivitySignals, readActivitySignals } from "./activity.ts";
+export {
+  readRecentRowCount,
+  readRecentTopRows,
+  readRecentUsedRows,
+  type RecentRow,
+} from "./recent-rows.ts";
 export {
   type CollectionPaths,
   readCollectionPaths,

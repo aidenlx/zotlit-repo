@@ -167,24 +167,45 @@ const indexedItemsByIdsQuery = defineKeyedQuery<number>()(
   { keyOf: (row) => row.itemID },
 );
 
-export const zoteroActivity = (item: SQL | AnySQLiteTable) =>
-  sql<number | null>`(select max(activity) from (
-  select unixepoch(${item}."dateAdded") * 1000 as activity
-  union all
-  select a.lastRead * 1000 from itemAttachments a
+const activityBranches = (item: SQL | AnySQLiteTable) => ({
+  added: sql<number | null>`unixepoch(${item}."dateAdded") * 1000`,
+  read: sql`select a.lastRead * 1000 as activity from itemAttachments a
     where a.parentItemID = ${item}."itemID" and a.linkMode in (0, 1, 2, 3)
-      and not exists (select 1 from deletedItems d where d.itemID = a.itemID)
-  union all
-  select unixepoch(n.dateModified) * 1000 from itemNotes r join items n on n.itemID = r.itemID
+      and not exists (select 1 from deletedItems d where d.itemID = a.itemID)`,
+  note: sql`select unixepoch(n.dateModified) * 1000 as activity from itemNotes r join items n on n.itemID = r.itemID
     where r.parentItemID = ${item}."itemID"
-      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)
-  union all
-  select unixepoch(n.dateModified) * 1000 from itemAttachments a
+      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)`,
+  annotation: sql`select unixepoch(n.dateModified) * 1000 as activity from itemAttachments a
     join itemAnnotations r on r.parentItemID = a.itemID join items n on n.itemID = r.itemID
     where a.parentItemID = ${item}."itemID"
       and not exists (select 1 from deletedItems d where d.itemID = a.itemID)
-      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)
+      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)`,
+});
+
+export const zoteroActivity = (item: SQL | AnySQLiteTable) => {
+  const { added, read, note, annotation } = activityBranches(item);
+  return sql<number | null>`(select max(activity) from (
+  select ${added} as activity
+  union all
+  ${read}
+  union all
+  ${note}
+  union all
+  ${annotation}
 ))`.mapWith(Number);
+};
+
+export const activitySignals = (item: SQL | AnySQLiteTable) => {
+  const { added, read, note, annotation } = activityBranches(item);
+  const newest = (branch: SQL) =>
+    sql<number | null>`(select max(activity) from (${branch}))`.mapWith(Number);
+  return {
+    added: added.mapWith(Number),
+    read: newest(read),
+    note: newest(note),
+    annotation: newest(annotation),
+  };
+};
 
 const activityByIDs = defineKeyedQuery<number>()(
   (db, { contains }) =>

@@ -51,6 +51,7 @@ export class ItemQueryDatabase extends Context.Service<
     readonly client: ZoteroDatabase;
     readonly budgetBytes?: number;
     readonly libraryRevision?: (libraryID: number) => object;
+    readonly recentRows?: true;
   }
 >()("@zotlit/db/ItemQueryDatabase") {}
 
@@ -90,7 +91,11 @@ export type ItemQueryReader =
   | "field-vocabulary"
   | "collection-paths"
   | "tag-values"
-  | "hydrate-chunk";
+  | "hydrate-chunk"
+  | "activity-signals"
+  | "recent-top-rows"
+  | "recent-used-rows"
+  | "recent-row-count";
 
 export interface StatementRun {
   readonly reader: ItemQueryReader;
@@ -155,10 +160,11 @@ type Build<TParams, TRow> = (
 
 export function defineStatement<TParams extends Record<string, unknown>>(
   reader: ItemQueryReader,
+  { readsSearchRows = false }: { readonly readsSearchRows?: boolean } = {},
 ): <TRow>(build: Build<TParams, TRow>) => Statement<TParams, TRow> {
   return <TRow>(build: Build<TParams, TRow>) => {
     const statement = uncheckedStatement<TParams, TRow>(reader, build);
-    readerStatements.push(statement.sql);
+    if (!readsSearchRows) readerStatements.push(statement.sql);
     return {
       all: (params) => Effect.andThen(checkLayout, statement.all(params)),
     };

@@ -65,6 +65,7 @@ export class Connection extends Context.Service<
       readonly state: Effect.Effect<SearchIndexState>;
       readonly changes: Stream.Stream<SearchIndexState>;
     };
+    readonly recentRows?: Effect.Effect<boolean>;
     readonly readCopy?: (client: ZoteroDatabase) => ReadCopy | null;
   }
 >()("zotlit/zotero-reads/Connection") {}

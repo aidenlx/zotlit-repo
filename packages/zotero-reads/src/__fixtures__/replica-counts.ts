@@ -5,7 +5,7 @@ import {
 } from "#worker/replica-driver.ts";
 import type { Readable } from "#worker/replica-store.ts";
 import { it } from "@effect/vitest";
-import { Clock, Context, Effect, Layer, SubscriptionRef } from "effect";
+import { Clock, Context, Effect, Layer, SubscriptionRef, DateTime } from "effect";
 import { createHook } from "node:async_hooks";
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect } from "vitest";
@@ -52,6 +52,9 @@ import { hitsWithItems } from "#worker/item-search.ts";
 import { makeReplicaStore } from "#worker/replica-store.ts";
 import { REPLICA_POOL_CAPACITY } from "#worker/serve-web.ts";
 
+const epochMillis = (iso: string) =>
+  DateTime.toEpochMillis(DateTime.makeUnsafe(iso));
+
 export const UPDATE_COUNT_BASELINES_ENV = "ZOTLIT_UPDATE_COUNT_BASELINES";
 const COUNT_BUDGET = 32 * 1024 ** 2;
 const OPEN_STATEMENTS = 3;
@@ -61,6 +64,8 @@ type Baseline = Record<string, Counts>;
 type Setup = CountProbe & { driver: ReplicaDriver; close(): void };
 const SCOPE_COLLECTION = "CSCPE222";
 const SCOPE_SUBCOLLECTION = "CSCPE333";
+const LIBRARY_PAGE_LIMIT = 500;
+const LIBRARY_PAGE_USES = 50;
 const KEYED_READS = [
   "annotation sources",
   "annotation parents",
@@ -379,6 +384,36 @@ function measureLibrary(
             "collection items": 20,
             "collection notes": 2,
           });
+          const step = Math.floor(items / LIBRARY_PAGE_USES);
+          const uses = Object.fromEntries(
+            Array.from({ length: LIBRARY_PAGE_USES }, (_, n) => [
+              seedItemKey(n * step + 7),
+              n % 2 === 0
+                ? epochMillis("2030-01-01T00:00:00Z") + n * 1000
+                : epochMillis("2001-01-01T00:00:00Z") + n,
+            ]),
+          );
+          client.run("pragma shrink_memory");
+          const libraryPage = yield* record(
+            "library page",
+            collectQuery(ITEMS, {
+              libraries: [{ libraryID: 1, groupID: null }],
+              fields: ["title", "lastActivity", "lastActivitySource"],
+              sort: [{ field: "lastActivity", direction: "desc" }],
+              limit: LIBRARY_PAGE_LIMIT,
+              uses,
+            }).pipe(
+              Effect.provideService(ItemQueryDatabase, {
+                client,
+                budgetBytes: COUNT_BUDGET,
+                recentRows: true,
+              }),
+            ),
+          );
+          expect(libraryPage).toMatchObject({
+            returnedCount: LIBRARY_PAGE_LIMIT,
+            truncated: true,
+          });
         }
       }),
     );
@@ -477,6 +512,15 @@ export function describeReplicaCounts(
                   ((read || op.startsWith("open")) && k === "statements") ||
                   (read && k === "misses"),
               });
+          }
+          {
+            const a = measured["seed 1000 / library page"]!,
+              b = measured["seed 2000 / library page"]!;
+            for (const k of ["statements", "longestRun"] as const)
+              scale(`library page ${k}`, [a[k], b[k]], { constant: true });
+            scale("library page misses", [a.misses, b.misses], {
+              constant: false,
+            });
           }
           for (const op of KEYED_READS) {
             const a = measured[`seed 1000 / ${op}`]!,

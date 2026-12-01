@@ -783,6 +783,10 @@ export function layerWebApiSource(
           libraryRevision: store.libraryRevision,
           databaseGeneration: store.databaseGeneration,
           searchIndex: store.searchIndex,
+          recentRows: Effect.map(
+            store.searchIndex.state,
+            (state) => state._tag === "Ready",
+          ),
           identity: webApiSourceIdentity,
           pendingIdentity: Effect.sync(() => {
             if (readState(machine).state === "loading")

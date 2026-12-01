@@ -128,6 +128,9 @@ describe("testItemSeed", () => {
     "attachments.length > 0",
     "annotations.isEmpty()",
     "notes.isEmpty()",
+    "lastActivity != null",
+    "lastActivity == null",
+    'lastActivitySource == "added"',
   ])(
     "has no answer for %s, which reads records a seed does not keep",
     (text) => {

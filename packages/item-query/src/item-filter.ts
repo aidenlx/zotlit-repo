@@ -73,7 +73,8 @@ export function testItemSeed(
       (needs) =>
         needs.attachments !== undefined ||
         needs.annotations !== undefined ||
-        needs.notes !== undefined,
+        needs.notes !== undefined ||
+        needs.activity !== undefined,
     )
   )
     return { kind: "unavailable" };

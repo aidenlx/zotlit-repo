@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { regex } from "arkregex";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, DateTime } from "effect";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +20,7 @@ import {
   getNoteItemIDsByCollection,
   getNotesByKey,
 } from "@zotlit/db";
-import { ItemQueryDatabase } from "@zotlit/db/item-query";
+import { ItemQueryDatabase, readActivitySignals } from "@zotlit/db/item-query";
 import { WAVE_SIZE } from "@zotlit/db/replica";
 import { openParityPair, PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import {
@@ -45,6 +45,9 @@ import {
 } from "#__fixtures__/web-api.ts";
 import { Connection } from "#worker/connection.ts";
 import { ItemSearch, layerFullTextItemSearch } from "#worker/item-search.ts";
+
+const epochMillis = (iso: string) =>
+  DateTime.toEpochMillis(DateTime.makeUnsafe(iso));
 
 const LIBRARY = hostLibrary();
 const root = mkdtempSync(join(tmpdir(), "zotlit-replica-plans-"));
@@ -386,11 +389,29 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
           yield* Effect.ignore(
             collectQuery(kind, {
               libraries,
-              fields: ["title"],
+              fields:
+                kind === ITEMS
+                  ? ["title", "lastActivity", "lastActivitySource"]
+                  : ["title"],
               limit: 50,
               ...(filter && { filter }),
             }).pipe(Effect.provideService(ItemQueryDatabase, service)),
           );
+        yield* collectQuery(ITEMS, {
+          libraries,
+          fields: ["title", "lastActivity", "lastActivitySource"],
+          sort: [{ field: "lastActivity", direction: "desc" }],
+          limit: 5,
+          uses: {
+            [parent!.key]: epochMillis("2050-01-01T00:00:00Z"),
+            ABSNT234: 0,
+          },
+        }).pipe(
+          Effect.provideService(ItemQueryDatabase, {
+            ...service,
+            recentRows: true,
+          }),
+        );
         for (const query of ["", "a", "study", edited!.key, "@"])
           yield* Effect.ignore(
             search.search({ libraryIDs: [1], query, limit: 10 }),
@@ -520,6 +541,55 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
               .map((row) => `${row.detail} in ${statement.source}`),
           ),
         ).toEqual([]);
+        const signals = keyed.filter(({ statement }) =>
+          statement.source.includes(
+            "cross join items as i on i.itemID = p.value",
+          ),
+        );
+        expect(signals).toHaveLength(1);
+        for (const { statement, plan } of signals) {
+          const details = plan.map((row) => row.detail);
+          expect(details[0], statement.source).toMatch(/VIRTUAL TABLE/u);
+          expect(
+            details.filter(
+              (detail) =>
+                detail.startsWith("SCAN") && !detail.includes("VIRTUAL TABLE"),
+            ),
+            statement.source,
+          ).toEqual([]);
+          expect(details, statement.source).not.toContainEqual(
+            expect.stringMatching(/^USE TEMP B-TREE/u),
+          );
+        }
+        const recent = (text: string) => {
+          const found = keyed.filter(({ statement }) =>
+            statement.source.startsWith(text),
+          );
+          expect(found, text).toHaveLength(1);
+          return found[0]!.plan.map((row) => row.detail);
+        };
+        const top = recent(
+          "select d.itemID, d.libraryID, d.key, d.activity from itemIndexItems as d where",
+        );
+        expect(top[0]).toBe("SCAN d USING COVERING INDEX itemIndexActivity");
+        expect(top).not.toContainEqual(
+          expect.stringMatching(/^USE TEMP B-TREE/u),
+        );
+        expect(
+          recent(
+            "select d.itemID, d.libraryID, d.key, d.activity from json_each(",
+          ),
+        ).toEqual([
+          expect.stringMatching(/^SCAN j VIRTUAL TABLE/u),
+          "SEARCH d USING INDEX itemIndexItemKeys (key=?)",
+        ]);
+        const counted = recent("select count(*) from itemIndexItems as d");
+        expect(counted[0]).toBe(
+          "SCAN d USING COVERING INDEX itemIndexActivity",
+        );
+        expect(counted).not.toContainEqual(
+          expect.stringMatching(/^USE TEMP B-TREE/u),
+        );
         const local: { reader: string; sql: string; args: unknown[] }[] = [];
         let reader = "";
         const all = Object.getOwnPropertyDescriptor(
@@ -539,6 +609,16 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
           callKeyedReaders(pair.desktop.db, user, (next) => {
             reader = next;
           });
+          reader = "readActivitySignals";
+          yield* readActivitySignals(
+            pair.desktop.db
+              .all<{ itemID: number }>("select itemID from items limit 250")
+              .map((row) => Number(row.itemID)),
+          ).pipe(
+            Effect.provideService(ItemQueryDatabase, {
+              client: pair.desktop.db,
+            }),
+          );
         } finally {
           spy.mockRestore();
         }
@@ -552,6 +632,7 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             "getNoteByKey",
             "getIndexedItemIDsByCollection",
             "getNoteItemIDsByCollection",
+            "readActivitySignals",
           ]),
         );
         expect(

@@ -16,6 +16,7 @@ import type { CliData } from "obsidian";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { ItemQueryStatementObserver } from "@zotlit/db/item-query";
 import { PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import reports from "@zotlit/item-query/diagnostic-reports.json" with { type: "json" };
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
@@ -35,6 +36,7 @@ import { webApiReadsService } from "@zotlit/zotero-reads/__fixtures__/web-api-re
 import { fakeApiFetch } from "@zotlit/zotero-reads/__fixtures__/web-api.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
+import type { QueryJobRunner } from "@zotlit/zotero-reads/worker/handlers.ts";
 
 import { nodeExportFiles } from "./export-files-node.ts";
 import { queryJobRunner } from "./job.ts";
@@ -205,6 +207,52 @@ describe("ZotLit Query over the online library", () => {
     );
     expect(rowCount(outcomes.web)).toBeGreaterThan(1);
     expect(outcomes.web).toEqual(outcomes.file);
+  });
+
+  it("passes the current search rows of the replica to the library page, which reads the activity index", async () => {
+    const readers: string[] = [];
+    const observe = ItemQueryStatementObserver;
+    const runner = makeQueryJobRunner({ meter: {} });
+    const observed: QueryJobRunner = {
+      ...runner,
+      run: (job, read) =>
+        runner.run(job, read).pipe(
+          Effect.provideService(observe, (statement) => {
+            readers.push(statement.reader);
+          }),
+        ),
+      answer: (job, read) =>
+        runner.answer(job, read).pipe(
+          Stream.provideService(observe, (statement) => {
+            readers.push(statement.reader);
+          }),
+        ),
+    };
+    const webReads = stack.use(
+      webApiReadsService(
+        {
+          api: scenario.api,
+          key: scenario.key,
+          fetch: fakeApiFetch(scenario.api),
+        },
+        { queryJobs: observed },
+      ),
+    );
+    const fixture = await build(webReads.reads);
+    const request: QueryViewRequest = {
+      from: "items",
+      fields: ["title", "lastActivity", "lastActivitySource"],
+      sort: [{ field: "lastActivity", direction: "desc" }],
+      limit: 3,
+      libraries: { mode: "all" },
+    };
+    const outcome = await run(fixture, request);
+    expect(rowCount(outcome)).toBe(3);
+    expect(readers).toEqual(
+      expect.arrayContaining(["recent-top-rows", "recent-row-count"]),
+    );
+    expect(readers).not.toContain("scan-page");
+    expect(outcome).toEqual(await run(sources.file, request));
   });
 
   it("gives the annotations dataset of the local Zotero database", async () => {

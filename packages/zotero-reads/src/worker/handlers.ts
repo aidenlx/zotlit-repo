@@ -97,6 +97,7 @@ interface QueryRead {
   readonly budgetBytes?: number;
   readonly client: ZoteroDatabase;
   readonly libraryRevision?: (libraryID: number) => object;
+  readonly recentRows?: true;
   readonly identity: Effect.Effect<SourceIdentity, DbUnavailable>;
 }
 
@@ -340,13 +341,19 @@ export function handlersLayer(options: HandlersOptions) {
         if (snapshot !== undefined || borrowYielding === undefined)
           return Effect.scoped(
             Effect.flatMap(borrow(snapshot), (client) =>
-              queryJobRunner.run(job, queryRead(client)),
+              Effect.flatMap(queryRead(client), (read) =>
+                queryJobRunner.run(job, read),
+              ),
             ),
           );
         const once = Effect.scoped(
           Effect.flatMap(borrowYielding, ({ client, revoked }) =>
             Effect.raceFirst(
-              Effect.asSome(queryJobRunner.run(job, queryRead(client))),
+              Effect.asSome(
+                Effect.flatMap(queryRead(client), (read) =>
+                  queryJobRunner.run(job, read),
+                ),
+              ),
               Effect.as(revoked, Option.none()),
             ),
           ),
@@ -426,17 +433,22 @@ export function handlersLayer(options: HandlersOptions) {
           ),
         );
 
-      const queryRead = (client: ZoteroDatabase): QueryRead => {
-        const revision = connection.libraryRevision;
-        return {
-          client,
-          identity: connection.identity(client),
-          budgetBytes: options.budgetBytes,
-          ...(revision && {
-            libraryRevision: (id: number) => revision(client, id),
-          }),
-        };
-      };
+      const queryRead = (client: ZoteroDatabase) =>
+        Effect.gen(function* (): Effect.fn.Return<QueryRead> {
+          const revision = connection.libraryRevision;
+          const recentRows =
+            connection.recentRows !== undefined &&
+            (yield* connection.recentRows);
+          return {
+            client,
+            identity: connection.identity(client),
+            budgetBytes: options.budgetBytes,
+            ...(revision && {
+              libraryRevision: (id: number) => revision(client, id),
+            }),
+            ...(recentRows && { recentRows }),
+          };
+        });
 
       return ZoteroReads.of({
         CancelItemQuery: ({ id }) => FiberMap.remove(queryJobs, id),
@@ -463,7 +475,7 @@ export function handlersLayer(options: HandlersOptions) {
             Effect.gen(function* () {
               yield* querySlots.takeScoped(1);
               const client = yield* borrow(snapshot);
-              return queryJobRunner.answer(job, queryRead(client));
+              return queryJobRunner.answer(job, yield* queryRead(client));
             }),
           ).pipe(Stream.provideService(FileSystem.FileSystem, fs)),
         CitationLookup: citationLookup.lookup,

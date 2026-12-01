@@ -1,5 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
+import { it as effectIt } from "@effect/vitest";
 import { sql } from "drizzle-orm";
+import { Effect } from "effect";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -19,6 +21,7 @@ import {
 import type { WaveReport } from "./writer.ts";
 
 import { relations } from "#drizzle/relations.ts";
+import { ItemQueryDatabase, readActivitySignals } from "#item-query/index.ts";
 import { ITEM_QUERY_LAYOUT } from "#layout/index.ts";
 import { fetchNoteSource } from "#lib/context/note-context.ts";
 import { getZoteroIdentity } from "#queries/account.ts";
@@ -610,6 +613,32 @@ describe.each(CLIENTS)(
         );
       }
     });
+
+    effectIt.effect.each([
+      ["user", 37, 2] as const,
+      ["group:4815", 6, 1] as const,
+    ])(
+      "gives the same activity signals for each item of the %s library",
+      ([ref, count, withChildren]) =>
+        Effect.gen(function* () {
+          const signals = (side: Side) =>
+            readActivitySignals(idsOf(side, ref, "1")).pipe(
+              Effect.provideService(ItemQueryDatabase, { client: side.db }),
+            );
+          const expected = yield* signals(desktop);
+          const actual = yield* signals(replica);
+          expect(byKey(replica, actual)).toEqual(byKey(desktop, expected));
+          expect(expected.size).toBe(count);
+          expect(
+            [...expected.values()].filter(
+              (row) =>
+                row.read !== null ||
+                row.note !== null ||
+                row.annotation !== null,
+            ),
+          ).toHaveLength(withChildren);
+        }),
+    );
 
     it("gives the same relations", () => {
       expectSame(

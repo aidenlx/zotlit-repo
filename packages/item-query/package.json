@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
+    "./library-page": "./src/__fixtures__/library-page.ts",
     "./query.schema.json": "./generated/query.schema.json",
     "./diagnostic-reports.json": "./src/diagnostic-reports.json",
     "./package.json": "./package.json"

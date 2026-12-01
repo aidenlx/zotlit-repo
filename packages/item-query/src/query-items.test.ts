@@ -3411,6 +3411,66 @@ it("Last Activity follows child edits and additions and names its signal, with n
   expect(keys(added)).toEqual(["GRP2BK22g4815"]);
 });
 
+it("Last Activity reads the read time of link modes 0 to 3, leaves out trashed children, and breaks a tie by the order read, note, annotation, added", async () => {
+  using scenario = openScenarioDatabase(connectClient, { annotations: true });
+  scenario.sqlite
+    .exec(`UPDATE items SET dateAdded = '2024-01-01 00:00:00', dateModified = '2020-01-01 00:00:00';
+    UPDATE itemAttachments SET lastRead = NULL;`);
+  const source = async () =>
+    JSON.parse(
+      JSON.stringify(
+        (
+          await result(scenario, {
+            libraries: [personal],
+            fields: ["lastActivity", "lastActivitySource"],
+            filter: 'key == "ART2FULL"',
+          })
+        ).rows,
+      ),
+    )[0].values;
+  const set = (statement: string) => scenario.sqlite.exec(statement);
+  expect(await source()).toEqual({
+    lastActivity: "2024-01-01T00:00:00Z",
+    lastActivitySource: "added",
+  });
+
+  set(
+    "UPDATE items SET dateModified = '2024-01-01 00:00:00' WHERE key = 'NTE2CHLD'",
+  );
+  expect(await source()).toEqual({
+    lastActivity: "2024-01-01T00:00:00Z",
+    lastActivitySource: "note",
+  });
+  set(
+    "UPDATE items SET dateModified = '2024-01-01 00:00:00' WHERE key = 'ANN2HGHT'",
+  );
+  expect((await source()).lastActivitySource).toBe("note");
+  set(
+    "UPDATE items SET dateModified = '2024-01-02 00:00:00' WHERE key = 'ANN2HGHT'",
+  );
+  expect(await source()).toEqual({
+    lastActivity: "2024-01-02T00:00:00Z",
+    lastActivitySource: "annotation",
+  });
+
+  set(`UPDATE items SET dateModified = '2030-01-01 00:00:00' WHERE key IN ('NTE2TRSH', 'PDF2TRSH');
+    UPDATE itemAttachments SET lastRead = 1893456000 WHERE itemID = (SELECT itemID FROM items WHERE key = 'PDF2TRSH');
+    INSERT INTO deletedItems (itemID) SELECT itemID FROM items WHERE key = 'ANN2UNDR';
+    UPDATE items SET dateModified = '2030-01-01 00:00:00' WHERE key = 'ANN2UNDR';`);
+  expect(await source()).toEqual({
+    lastActivity: "2024-01-02T00:00:00Z",
+    lastActivitySource: "annotation",
+  });
+
+  set(`UPDATE itemAttachments SET parentItemID = (SELECT itemID FROM items WHERE key = 'ART2FULL' AND libraryID = 1), lastRead = 1893456000
+      WHERE itemID = (SELECT itemID FROM items WHERE key = 'IMG2EMBD');
+    UPDATE itemAttachments SET lastRead = 1704240000 WHERE itemID = (SELECT itemID FROM items WHERE key = 'URL2LIVE');`);
+  expect(await source()).toEqual({
+    lastActivity: "2024-01-03T00:00:00Z",
+    lastActivitySource: "read",
+  });
+});
+
 it("offers Last Activity on Item Query only", async () => {
   using scenario = openScenarioDatabase(connectClient, { annotations: true });
   for (const dataset of [ATTACHMENTS, ANNOTATIONS])

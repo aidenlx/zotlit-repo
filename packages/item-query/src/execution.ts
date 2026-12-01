@@ -3,12 +3,19 @@ import { Effect } from "effect";
 import {
   createSortedQueryPages,
   ItemQueryDatabase,
+  readRecentRowCount,
+  readRecentTopRows,
+  readRecentUsedRows,
   sortOperation,
   HYDRATE_CHUNK_SIZE,
   SCAN_PAGE_SIZE,
 } from "@zotlit/db/item-query";
-import type { ItemQueryReaderError, ScanRow } from "@zotlit/db/item-query";
-import { formatIndexedKey } from "@zotlit/zotero-types/keys";
+import type {
+  ItemQueryReaderError,
+  RecentRow,
+  ScanRow,
+} from "@zotlit/db/item-query";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { runCandidatePass } from "./candidate-pass.ts";
 import { compareScalars } from "./collation.ts";
@@ -27,6 +34,7 @@ import type {
   TargetLibrary,
   SortSpec,
 } from "./request.ts";
+import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
 
 interface GroupMatches<S> {
@@ -64,6 +72,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly formulaDiagnostics: QuerySummary["formulaDiagnostics"];
   readonly sort: readonly SortSpec[];
   readonly libraries: readonly TargetLibrary[];
+  readonly uses?: Readonly<Record<string, number>>;
   readonly readScanPage: (page: {
     libraryID: number;
     afterItemID: number;
@@ -169,6 +178,50 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           return page.length < scanPageSize ? null : page.at(-1)!.itemID;
         });
 
+      const deliver = (
+        consumer: QueryConsumer<A, E, R>,
+        chunk: readonly Match<I["scan"]>[],
+        groupIndex?: number,
+      ) =>
+        Effect.gen(function* () {
+          const items = yield* run.projection.load(
+            chunk.map((row) => row.scan),
+            (index) => libraries[chunk[index]!.library]!,
+          );
+          const rows = yield* Effect.sync(() => {
+            const rows: QueryRow[] = [];
+            for (const [index, { library, scan }] of chunk.entries()) {
+              const item = items[index]!;
+              rows.push(run.project(item, libraries[library]!, scan));
+            }
+            return rows;
+          });
+          yield* consumer.write(rows, groupIndex);
+        });
+      if (
+        !disk &&
+        limit !== null &&
+        takesRecentRows(run, (yield* ItemQueryDatabase).recentRows, tuning)
+      ) {
+        const page = yield* readRecentPage(run, limit, scanPageSize);
+        const consumer = yield* begin({
+          query,
+          warnings: run.warnings,
+          ...(run.formulaDiagnostics && {
+            formulaDiagnostics: run.formulaDiagnostics,
+          }),
+          matchedCount: page.matchedCount,
+          returnedCount: page.rows.length,
+          truncated: page.truncated,
+        });
+        for (let start = 0; start < page.rows.length; start += hydrateChunkSize)
+          yield* deliver(
+            consumer,
+            page.rows.slice(start, start + hydrateChunkSize),
+          );
+        return yield* consumer.end;
+      }
+
       for (const [index, library] of libraries.entries()) {
         const { libraryID } = library;
         const candidates = yield* runCandidatePass({
@@ -196,26 +249,6 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         }
       }
 
-      const deliver = (
-        consumer: QueryConsumer<A, E, R>,
-        chunk: readonly Match<I["scan"]>[],
-        groupIndex?: number,
-      ) =>
-        Effect.gen(function* () {
-          const items = yield* run.projection.load(
-            chunk.map((row) => row.scan),
-            (index) => libraries[chunk[index]!.library]!,
-          );
-          const rows = yield* Effect.sync(() => {
-            const rows: QueryRow[] = [];
-            for (const [index, { library, scan }] of chunk.entries()) {
-              const item = items[index]!;
-              rows.push(run.project(item, libraries[library]!, scan));
-            }
-            return rows;
-          });
-          yield* consumer.write(rows, groupIndex);
-        });
       if (disk) {
         const sorting = disk.sort();
         while (!(yield* sortOperation(() => sorting.next())).done)
@@ -393,7 +426,90 @@ function sizeWithin(size: number, limit: number): number {
   return Math.max(1, Math.min(Math.floor(size), limit));
 }
 
-function byKeysThenKey<S extends ScanRow>(
+function takesRecentRows<I extends { scan: ScanRow }>(
+  run: QueryRun<I>,
+  recentRows: true | undefined,
+  tuning: Tuning,
+): boolean {
+  const [order, ...more] = run.sort;
+  return (
+    recentRows === true &&
+    !tuning.forceScan &&
+    run.dataset.id === "items" &&
+    run.filter === undefined &&
+    run.query.group === undefined &&
+    run.query.limit !== null &&
+    more.length === 0 &&
+    order?.field === "lastActivity" &&
+    order.direction === "desc"
+  );
+}
+
+const readRecentPage = Effect.fnUntraced(function* <
+  I extends { scan: ScanRow },
+>(run: QueryRun<I>, limit: number, scanPageSize: number) {
+  const { libraries, uses } = run;
+  const compare = byKeysThenKey<RecentRow>(run.sort, libraries);
+  const libraryIDs = libraries.map((library) => library.libraryID);
+  const top = yield* readRecentTopRows({
+    libraryIDs,
+    limit: limit + libraries.length,
+  });
+  const usedKeys = Object.keys(uses ?? {}).flatMap((indexedKey) => {
+    const parsed = parseIndexedKey(indexedKey);
+    const library =
+      parsed && libraries.find((target) => target.groupID === parsed.groupID);
+    return library ? [{ libraryID: library.libraryID, key: parsed.key }] : [];
+  });
+  const candidates = [...top];
+  for (let start = 0; start < usedKeys.length; start += SCAN_PAGE_SIZE)
+    candidates.push(
+      ...(yield* readRecentUsedRows(
+        usedKeys.slice(start, start + SCAN_PAGE_SIZE),
+      )),
+    );
+  const ranked = yield* Effect.sync(() => {
+    const libraryAt = new Map(
+      libraries.map((library, index) => [library.libraryID, index]),
+    );
+    return [...new Map(candidates.map((row) => [row.itemID, row])).values()]
+      .map((row): Match<RecentRow> => {
+        const library = libraryAt.get(row.libraryID)!;
+        const use =
+          uses?.[formatIndexedKey(row.key, libraries[library]!.groupID)];
+        const newer =
+          use !== undefined && (row.activity === null || use >= row.activity);
+        return { scan: row, keys: [newer ? use : row.activity], library };
+      })
+      .sort(compare)
+      .slice(0, limit);
+  });
+  const matchedCount = yield* readRecentRowCount(libraryIDs);
+  const scans = new Map<number, I["scan"]>();
+  for (const [index, { libraryID }] of libraries.entries()) {
+    const itemIDs = ranked
+      .filter((match) => match.library === index)
+      .map((match) => match.scan.itemID)
+      .sort((a, b) => a - b);
+    for (let start = 0; start < itemIDs.length; start += scanPageSize)
+      for (const scan of yield* run.readUniverseRows({
+        libraryID,
+        itemIDs: itemIDs.slice(start, start + scanPageSize),
+      }))
+        scans.set(scan.itemID, scan);
+  }
+  return {
+    rows: ranked.map(({ scan, keys, library }): Match<I["scan"]> => ({
+      scan: scans.get(scan.itemID)!,
+      keys,
+      library,
+    })),
+    matchedCount,
+    truncated: top.length > limit,
+  };
+});
+
+function byKeysThenKey<S extends { readonly key: string }>(
   sorts: readonly SortSpec[],
   libraries: readonly TargetLibrary[],
 ): (a: Match<S>, b: Match<S>) => number {
