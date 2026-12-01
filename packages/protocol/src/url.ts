@@ -123,11 +123,9 @@ function appendPaneType(
   if (paneType) params.set("paneType", paneType);
 }
 
-function dedupedIDs() {
-  return Schema.mutable(Schema.Array(Schema.Finite)).check(
-    Schema.isMinLength(1),
-  );
-}
+const nonEmptyItemIDs = Schema.mutable(Schema.Array(Schema.Finite)).check(
+  Schema.isMinLength(1),
+);
 
 const dedupe = {
   decode: SchemaGetter.transform((ids: readonly number[]) => [...new Set(ids)]),
@@ -141,7 +139,7 @@ const batchItems = Schema.String.pipe(
     ),
     encode: SchemaGetter.transform((ids: readonly string[]) => ids.join(",")),
   }),
-  Schema.decodeTo(dedupedIDs(), dedupe),
+  Schema.decodeTo(nonEmptyItemIDs, dedupe),
 );
 
 export const protocolBatchQuerySchema = Schema.Struct({
@@ -160,7 +158,7 @@ export function parseProtocolBatchQuery(
 }
 
 const dedupedItemIDs = Schema.Array(Schema.Int).pipe(
-  Schema.decodeTo(dedupedIDs(), dedupe),
+  Schema.decodeTo(nonEmptyItemIDs, dedupe),
 );
 
 export const batchUpdateRequestSchema = Schema.Struct({
@@ -252,13 +250,13 @@ export function buildBatchProtocolUrl(
   return `obsidian://${batchProtocolActionId}?${params}`;
 }
 
-const itemKeyValue = Schema.optional(
+const zoteroKeyValue = Schema.optional(
   Schema.String.check(Schema.makeFilter(isItemKey)),
 );
 
 export const exploreProtocolQuerySchema = Schema.Struct({
   item: itemID,
-  annotation: itemKeyValue,
+  annotation: zoteroKeyValue,
   sourceId: sourceIdValue,
   paneType: paneTypeValue,
 }).pipe(Schema.encodeKeys({ sourceId: "source-id" }));
@@ -295,7 +293,7 @@ export function parseShowInLibraryProtocolQuery(
 const exactLibraryTargetQuerySchema = Schema.Struct({
   "source-id": sourceIdValue,
   library: Schema.optional(Schema.String.check(Schema.isPattern(/^\d+$/u))),
-  collection: itemKeyValue,
+  collection: zoteroKeyValue,
 }).pipe(
   Schema.decodeTo(
     Schema.Struct({
