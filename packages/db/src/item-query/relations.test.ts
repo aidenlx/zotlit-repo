@@ -54,7 +54,7 @@ it.effect(
       ).toEqual(marks);
       expect(
         (yield* run(readAttachmentAnnotations(ids))).map((row) => row.key),
-      ).toEqual(marks);
+      ).toEqual([...marks.slice(6), ...marks.slice(0, 6)]);
     }),
 );
 

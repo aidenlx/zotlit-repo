@@ -44,31 +44,33 @@ export interface AnnotationScanRow extends ScanRow {
   sortIndex: string;
 }
 
+const annotationFields = {
+  itemID: items.itemID,
+  key: items.key,
+  itemType: sql<string>`'annotation'`,
+  dateAdded: epochMilliseconds(items.dateAdded),
+  dateModified: epochMilliseconds(items.dateModified),
+  libraryID: items.libraryID,
+  attachmentID: attachment.itemID,
+  attachmentKey: attachment.key,
+  attachmentLastRead: sql<
+    number | null
+  >`${itemAttachments.lastRead} * 1000`.mapWith(Number),
+  attachmentDateAdded: epochMilliseconds(attachment.dateAdded),
+  attachmentDateModified: epochMilliseconds(attachment.dateModified),
+  parent: {
+    itemID: parent.itemID,
+    key: parent.key,
+    itemType: itemTypesCombined.typeName,
+    dateAdded: epochMilliseconds(parent.dateAdded),
+    dateModified: epochMilliseconds(parent.dateModified),
+  },
+  sortIndex: itemAnnotations.sortIndex,
+};
+
 function selectAnnotations(db: ZoteroDatabase) {
   return db
-    .select({
-      itemID: items.itemID,
-      key: items.key,
-      itemType: sql<string>`'annotation'`,
-      dateAdded: epochMilliseconds(items.dateAdded),
-      dateModified: epochMilliseconds(items.dateModified),
-      libraryID: items.libraryID,
-      attachmentID: attachment.itemID,
-      attachmentKey: attachment.key,
-      attachmentLastRead: sql<
-        number | null
-      >`${itemAttachments.lastRead} * 1000`.mapWith(Number),
-      attachmentDateAdded: epochMilliseconds(attachment.dateAdded),
-      attachmentDateModified: epochMilliseconds(attachment.dateModified),
-      parent: {
-        itemID: parent.itemID,
-        key: parent.key,
-        itemType: itemTypesCombined.typeName,
-        dateAdded: epochMilliseconds(parent.dateAdded),
-        dateModified: epochMilliseconds(parent.dateModified),
-      },
-      sortIndex: itemAnnotations.sortIndex,
-    })
+    .select(annotationFields)
     .from(items)
     .innerJoin(itemAnnotations, eq(itemAnnotations.itemID, items.itemID))
     .innerJoin(
@@ -151,6 +153,7 @@ export function readAnnotationUniverseRows(chunk: {
 
 const slots = idSlots(HYDRATE_CHUNK_SIZE);
 type RelationPageParams = Record<IdSlot, number | null> & {
+  afterOuterID: number;
   afterAttachmentKey: string;
   afterSortIndex: string;
   afterKey: string;
@@ -159,26 +162,49 @@ type RelationPageParams = Record<IdSlot, number | null> & {
 const relationStatement = (level: "item" | "attachment") =>
   defineStatement<RelationPageParams>(
     level === "item" ? "item-annotations" : "attachment-annotations",
-  )((db, { placeholder }) =>
-    selectAnnotations(db)
+  )((db, { placeholder }) => {
+    const outer = level === "item" ? parent : attachment;
+    const head =
+      level === "item"
+        ? db
+            .select(annotationFields)
+            .from(parent)
+            .crossJoin(itemTypesCombined)
+            .crossJoin(itemAttachments)
+            .crossJoin(attachment)
+        : db
+            .select(annotationFields)
+            .from(attachment)
+            .crossJoin(itemAttachments)
+            .crossJoin(parent)
+            .crossJoin(itemTypesCombined);
+    return head
+      .crossJoin(itemAnnotations)
+      .crossJoin(items)
       .where(
         and(
           inArray(
-            level === "item" ? parent.itemID : attachment.itemID,
+            outer.itemID,
             slots.names.map((name) => placeholder(name)),
           ),
-          sql`(${attachment.key}, ${itemAnnotations.sortIndex}, ${items.key}, ${items.itemID}) > (${placeholder("afterAttachmentKey")}, ${placeholder("afterSortIndex")}, ${placeholder("afterKey")}, ${placeholder("afterItemID")})`,
+          eq(itemTypesCombined.itemTypeID, parent.itemTypeID),
+          eq(itemAttachments.parentItemID, parent.itemID),
+          eq(attachment.itemID, itemAttachments.itemID),
+          eq(itemAnnotations.parentItemID, attachment.itemID),
+          eq(items.itemID, itemAnnotations.itemID),
+          sql`(${outer.itemID}, ${attachment.key}, ${itemAnnotations.sortIndex}, ${items.key}, ${items.itemID}) > (${placeholder("afterOuterID")}, ${placeholder("afterAttachmentKey")}, ${placeholder("afterSortIndex")}, ${placeholder("afterKey")}, ${placeholder("afterItemID")})`,
           ...universe(db),
         ),
       )
       .orderBy(
+        asc(outer.itemID),
         asc(attachment.key),
         asc(itemAnnotations.sortIndex),
         asc(items.key),
         asc(items.itemID),
       )
-      .limit(SCAN_PAGE_SIZE),
-  );
+      .limit(SCAN_PAGE_SIZE);
+  });
 const relationStatements = {
   item: relationStatement("item"),
   attachment: relationStatement("attachment"),
@@ -196,6 +222,8 @@ function readRelationAnnotations(
   if (!itemIDs.length) return Effect.succeed([] as AnnotationScanRow[]);
   return relationStatements[level].all({
     ...slots.bind(itemIDs),
+    afterOuterID:
+      (level === "item" ? after?.parent.itemID : after?.attachmentID) ?? 0,
     afterAttachmentKey: after?.attachmentKey ?? "",
     afterSortIndex: after?.sortIndex ?? "",
     afterKey: after?.key ?? "",

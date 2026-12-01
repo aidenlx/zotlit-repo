@@ -21,7 +21,11 @@ export interface NoteScanRow extends ScanRow {
 
 const slots = idSlots(HYDRATE_CHUNK_SIZE);
 const itemNotesStatement = defineStatement<
-  Record<IdSlot, number | null> & { afterKey: string; afterItemID: number }
+  Record<IdSlot, number | null> & {
+    afterParentID: number;
+    afterKey: string;
+    afterItemID: number;
+  }
 >("item-notes")((db, { placeholder }) =>
   db
     .select({
@@ -40,24 +44,24 @@ const itemNotesStatement = defineStatement<
         dateModified: epochMilliseconds(parent.dateModified),
       },
     })
-    .from(items)
-    .innerJoin(itemNotes, eq(itemNotes.itemID, items.itemID))
-    .innerJoin(parent, eq(parent.itemID, itemNotes.parentItemID))
-    .innerJoin(
-      itemTypesCombined,
-      eq(itemTypesCombined.itemTypeID, parent.itemTypeID),
-    )
+    .from(parent)
+    .crossJoin(itemTypesCombined)
+    .crossJoin(itemNotes)
+    .crossJoin(items)
     .where(
       and(
         inArray(
           parent.itemID,
           slots.names.map((name) => placeholder(name)),
         ),
-        sql`(${items.key}, ${items.itemID}) > (${placeholder("afterKey")}, ${placeholder("afterItemID")})`,
+        eq(itemTypesCombined.itemTypeID, parent.itemTypeID),
+        eq(itemNotes.parentItemID, parent.itemID),
+        eq(items.itemID, itemNotes.itemID),
+        sql`(${parent.itemID}, ${items.key}, ${items.itemID}) > (${placeholder("afterParentID")}, ${placeholder("afterKey")}, ${placeholder("afterItemID")})`,
         ...recordUniverse(db, [items, parent], false),
       ),
     )
-    .orderBy(asc(items.key), asc(items.itemID))
+    .orderBy(asc(parent.itemID), asc(items.key), asc(items.itemID))
     .limit(SCAN_PAGE_SIZE),
 );
 
@@ -69,6 +73,7 @@ export function readItemNotes(itemIDs: readonly number[], after?: NoteScanRow) {
   if (!itemIDs.length) return Effect.succeed([] as NoteScanRow[]);
   return itemNotesStatement.all({
     ...slots.bind(itemIDs),
+    afterParentID: after?.parent.itemID ?? 0,
     afterKey: after?.key ?? "",
     afterItemID: after?.itemID ?? 0,
   });

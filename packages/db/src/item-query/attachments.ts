@@ -35,26 +35,28 @@ export interface AttachmentScanRow extends ScanRow {
   parent: ScanRow;
 }
 
+const attachmentFields = {
+  itemID: items.itemID,
+  key: items.key,
+  itemType: sql<string>`'attachment'`,
+  dateAdded: epochMilliseconds(items.dateAdded),
+  dateModified: epochMilliseconds(items.dateModified),
+  lastRead: sql<number | null>`${itemAttachments.lastRead} * 1000`.mapWith(
+    Number,
+  ),
+  libraryID: items.libraryID,
+  parent: {
+    itemID: parent.itemID,
+    key: parent.key,
+    itemType: itemTypesCombined.typeName,
+    dateAdded: epochMilliseconds(parent.dateAdded),
+    dateModified: epochMilliseconds(parent.dateModified),
+  },
+};
+
 function selectAttachments(db: ZoteroDatabase) {
   return db
-    .select({
-      itemID: items.itemID,
-      key: items.key,
-      itemType: sql<string>`'attachment'`,
-      dateAdded: epochMilliseconds(items.dateAdded),
-      dateModified: epochMilliseconds(items.dateModified),
-      lastRead: sql<number | null>`${itemAttachments.lastRead} * 1000`.mapWith(
-        Number,
-      ),
-      libraryID: items.libraryID,
-      parent: {
-        itemID: parent.itemID,
-        key: parent.key,
-        itemType: itemTypesCombined.typeName,
-        dateAdded: epochMilliseconds(parent.dateAdded),
-        dateModified: epochMilliseconds(parent.dateModified),
-      },
-    })
+    .select(attachmentFields)
     .from(items)
     .innerJoin(itemAttachments, eq(itemAttachments.itemID, items.itemID))
     .innerJoin(parent, eq(parent.itemID, itemAttachments.parentItemID))
@@ -132,20 +134,32 @@ export function readAttachmentUniverseRows(chunk: {
 
 const slots = idSlots(HYDRATE_CHUNK_SIZE);
 const itemAttachmentsStatement = defineStatement<
-  Record<IdSlot, number | null> & { afterKey: string; afterItemID: number }
+  Record<IdSlot, number | null> & {
+    afterParentID: number;
+    afterKey: string;
+    afterItemID: number;
+  }
 >("item-attachments")((db, { placeholder }) =>
-  selectAttachments(db)
+  db
+    .select(attachmentFields)
+    .from(parent)
+    .crossJoin(itemTypesCombined)
+    .crossJoin(itemAttachments)
+    .crossJoin(items)
     .where(
       and(
         inArray(
           parent.itemID,
           slots.names.map((name) => placeholder(name)),
         ),
-        sql`(${items.key}, ${items.itemID}) > (${placeholder("afterKey")}, ${placeholder("afterItemID")})`,
+        eq(itemTypesCombined.itemTypeID, parent.itemTypeID),
+        eq(itemAttachments.parentItemID, parent.itemID),
+        eq(items.itemID, itemAttachments.itemID),
+        sql`(${parent.itemID}, ${items.key}, ${items.itemID}) > (${placeholder("afterParentID")}, ${placeholder("afterKey")}, ${placeholder("afterItemID")})`,
         ...universe(db),
       ),
     )
-    .orderBy(asc(items.key), asc(items.itemID))
+    .orderBy(asc(parent.itemID), asc(items.key), asc(items.itemID))
     .limit(SCAN_PAGE_SIZE),
 );
 
@@ -160,6 +174,7 @@ export function readItemAttachments(
   if (!itemIDs.length) return Effect.succeed([] as AttachmentScanRow[]);
   return itemAttachmentsStatement.all({
     ...slots.bind(itemIDs),
+    afterParentID: after?.parent.itemID ?? 0,
     afterKey: after?.key ?? "",
     afterItemID: after?.itemID ?? 0,
   });

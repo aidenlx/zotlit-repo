@@ -294,6 +294,7 @@ export interface ParityPair extends Disposable {
 export interface ParityPairOptions {
   readonly openReplica?: () => ReplicaClient;
   readonly withSentinels?: boolean;
+  readonly seed?: (sqlite: DatabaseSync) => void;
 }
 
 export function openNodeReplica({
@@ -310,11 +311,13 @@ export function openNodeReplica({
 export function openParityPair({
   openReplica = openNodeReplica,
   withSentinels = false,
+  seed,
 }: ParityPairOptions = {}): ParityPair {
   const desktop = openScenarioDatabase<ZoteroDatabase>(connectClient, {
     annotations: true,
   });
   prepareDesktop(desktop.sqlite);
+  seed?.(desktop.sqlite);
   const records = exportWebApiLibraries(desktop.sqlite, PARITY_USER);
   const replica = openReplica();
   const { db } = replica;
