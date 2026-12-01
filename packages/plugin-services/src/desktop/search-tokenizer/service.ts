@@ -76,8 +76,10 @@ const writeLibrary = Effect.fn("SearchTokenizer.writeLibrary")(function* (
   { bytes, sha256 }: { readonly bytes: Uint8Array; readonly sha256: string },
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const present = yield* fs.readFile(path).pipe(
-    Effect.map((current) => sha256Of(current)),
+  const onDisk = fs
+    .readFile(path)
+    .pipe(Effect.map((current) => sha256Of(current)));
+  const present = yield* onDisk.pipe(
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(null)),
   );
   if (present === sha256) return;
@@ -87,6 +89,14 @@ const writeLibrary = Effect.fn("SearchTokenizer.writeLibrary")(function* (
     Effect.andThen(fs.rename(temporary, path)),
     Effect.tapCause(() => fs.remove(temporary, { force: true })),
     Effect.uninterruptible,
+    Effect.catch((error) =>
+      onDisk.pipe(
+        Effect.orElseSucceed(() => null),
+        Effect.flatMap((written) =>
+          written === sha256 ? Effect.void : Effect.fail(error),
+        ),
+      ),
+    ),
   );
 });
 

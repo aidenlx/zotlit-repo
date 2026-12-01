@@ -9,6 +9,7 @@ import {
   Fiber,
   Layer,
   Option,
+  PlatformError,
   Stream,
 } from "effect";
 import {
@@ -109,6 +110,22 @@ const replicaConnectionTokenizes = (library: SearchTokenizerFile | null) => {
     handle.close();
   }
 };
+
+const renameRefusedOver = (held: Uint8Array) =>
+  layerNodeFileSystemWith((fs) => ({
+    rename: (_from, to) =>
+      fs.writeFile(to, held).pipe(
+        Effect.andThen(
+          PlatformError.systemError({
+            _tag: "PermissionDenied",
+            module: "FileSystem",
+            method: "rename",
+            pathOrDescriptor: to,
+            cause: new Error(`EPERM: operation not permitted, rename '${to}'`),
+          }),
+        ),
+      ),
+  }));
 
 const smokeFailures = (library: string) => {
   using sqlite = new DatabaseSync(":memory:", { allowExtension: true });
@@ -302,6 +319,55 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
         expect(readFileSync(join(device.folder, `${SHA256}${SUFFIX}`))).toEqual(
           Buffer.from(BYTES),
         );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "uses the library that another window wrote first when the system refuses to replace it",
+    () =>
+      Effect.gen(function* () {
+        const device = thisDevice();
+        const tokenizer = yield* startTokenizer(
+          yield* installed({ [ENTRY]: BYTES }),
+          device,
+          renameRefusedOver(BYTES),
+        );
+
+        expect(yield* tokenizer.check).toEqual({
+          kind: "ready",
+          version: "1.2.0",
+        });
+        expect((yield* tokenizer.library)?.library).toBe(
+          join(device.folder, `${SHA256}${SUFFIX}`),
+        );
+        expect(readdirSync(device.folder)).toEqual([`${SHA256}${SUFFIX}`]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "reports the refused write when the file in its place holds other bytes",
+    () =>
+      Effect.gen(function* () {
+        const device = thisDevice();
+        const tokenizer = yield* startTokenizer(
+          yield* installed({ [ENTRY]: BYTES }),
+          device,
+          renameRefusedOver(NOT_A_LIBRARY),
+        );
+
+        const status = yield* tokenizer.check;
+        const detail = status.kind === "failed" ? status.detail : "";
+        expect(
+          detail.startsWith(
+            m.settings_search_tokenizer_unwritable({
+              folder: device.folder,
+              error: "",
+            }),
+          ),
+        ).toBe(true);
+        expect(detail).toContain("EPERM");
+        expect(yield* tokenizer.library).toBeNull();
+        expect(readdirSync(device.folder)).toEqual([`${SHA256}${SUFFIX}`]);
       }).pipe(Effect.scoped),
   );
 
