@@ -1,0 +1,70 @@
+name: Probe native display
+
+on:
+  push:
+    branches: [probe/native-display]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - name: Set 1920 x 1080
+        shell: pwsh
+        run: |
+          $code = @"
+          using System;
+          using System.Runtime.InteropServices;
+          public class Display {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra; public int dmFields;
+              public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput;
+              public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight; public int dmDisplayFlags; public int dmDisplayFrequency;
+              public int dmICMMethod; public int dmICMIntent; public int dmMediaType; public int dmDitherType; public int dmReserved1; public int dmReserved2; public int dmPanningWidth; public int dmPanningHeight;
+            }
+            [DllImport("user32.dll")] public static extern bool EnumDisplaySettings(string d, int m, ref DEVMODE dm);
+            [DllImport("user32.dll")] public static extern int ChangeDisplaySettings(ref DEVMODE dm, int f);
+            public static string Set(int w, int h) {
+              DEVMODE dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              EnumDisplaySettings(null, -1, ref dm);
+              string before = dm.dmPelsWidth + "x" + dm.dmPelsHeight;
+              dm.dmPelsWidth = w; dm.dmPelsHeight = h; dm.dmFields = 0x80000 | 0x100000;
+              int r = ChangeDisplaySettings(ref dm, 1);
+              return before + " -> result " + r;
+            }
+            public static string List() {
+              DEVMODE dm = new DEVMODE(); dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              System.Text.StringBuilder s = new System.Text.StringBuilder();
+              for (int i = 0; EnumDisplaySettings(null, i, ref dm); i++) s.Append(dm.dmPelsWidth + "x" + dm.dmPelsHeight + " ");
+              return s.ToString();
+            }
+          }
+          "@
+          Add-Type -TypeDefinition $code
+          "modes: " + [Display]::List()
+          [Display]::Set(1920, 1080)
+          Add-Type -AssemblyName System.Windows.Forms
+          "after: " + [System.Windows.Forms.SystemInformation]::VirtualScreen
+  macos:
+    runs-on: macos-26
+    steps:
+      - name: Display before
+        run: system_profiler SPDisplaysDataType; osascript -e 'tell application "Finder" to get bounds of window of desktop' || true
+      - name: displayplacer
+        continue-on-error: true
+        run: |
+          brew install displayplacer
+          displayplacer list
+          id=$(displayplacer list | awk '/Persistent screen id:/ {print $4; exit}')
+          for res in 1920x1080 1680x1050 1600x1200 1440x900 1280x1024; do
+            echo "try $res"; displayplacer "id:$id res:$res" && break
+          done
+          displayplacer list | rg -n "Resolution:|current mode" || displayplacer list | grep -E "Resolution:|current mode"
+      - name: Display after
+        run: system_profiler SPDisplaysDataType; osascript -e 'tell application "Finder" to get bounds of window of desktop' || true
