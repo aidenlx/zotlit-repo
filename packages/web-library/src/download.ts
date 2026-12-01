@@ -410,13 +410,19 @@ const downloadObjects = Effect.fnUntraced(function* (
     if (listed.length === 0) break;
     after = listed.at(-1)!;
     const keys = listed.map((entry) => entry.key);
-    const fetched = yield* Effect.forEach(
+    yield* Effect.forEach(
       [...waves(keys, width)],
       (keys) => fetchBatch(run, objectType, { keys, anchor }),
       { concurrency: MAX_CONCURRENT_REQUESTS },
+    ).pipe(
+      Effect.flatMap((fetched) =>
+        Effect.forEach(
+          waves(fetched.flat(), run.waveSize),
+          (wave) => hold(run, objectType, wave),
+          { concurrency: 1, discard: true },
+        ),
+      ),
     );
-    for (const wave of waves(fetched.flat(), run.waveSize))
-      yield* hold(run, objectType, wave);
     done += listed.length;
     report();
   }
@@ -581,6 +587,49 @@ const compareInFull = Effect.fnUntraced(function* (
   return fetched;
 });
 
+const beginPass = Effect.fnUntraced(function* (
+  run: LibraryRun,
+  {
+    since,
+    path,
+    settings,
+  }: { since: number; path: string; settings: WebApiAnswer },
+) {
+  const { stage, library } = run;
+  if (settings.libraryVersion === null) {
+    return yield* protocol(
+      path,
+      "missingVersion",
+      `The answer to ${path} has no library version`,
+    );
+  }
+  const anchor = settings.libraryVersion;
+  yield* storage(stage, (db) =>
+    beginLibraryPass(db, {
+      library,
+      sinceVersion: since,
+      targetVersion: anchor,
+      notesAccess: run.notesAccess,
+    }),
+  );
+  if (library.type === "user") {
+    yield* decoded(SettingList, {
+      body: settings.body,
+      path,
+      what: "a list of settings",
+    }).pipe(
+      Effect.flatMap((changed) =>
+        run.mode === "incremental"
+          ? storage(stage, (db) =>
+              replaceStagedSettings(db, library, groupReadTimes(changed)),
+            )
+          : stageAllSettings(run, changed),
+      ),
+    );
+  }
+  return anchor;
+});
+
 const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
   const { stage, client, library, group, build } = run;
   run.inbox.records = 0;
@@ -598,12 +647,24 @@ const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
       ? ((yield* storage(stage, (db) => committedVersion(db, library))) ?? 0)
       : 0;
   const settingsPath = `${libraryPath(library)}/settings`;
-  const settings = yield* client.get(
-    since > 0
-      ? { path: settingsPath, query: { since }, ifModifiedSinceVersion: since }
-      : { path: settingsPath },
-  );
-  if (settings.status === 304) {
+  const anchor = yield* client
+    .get(
+      since > 0
+        ? {
+            path: settingsPath,
+            query: { since },
+            ifModifiedSinceVersion: since,
+          }
+        : { path: settingsPath },
+    )
+    .pipe(
+      Effect.flatMap((settings) =>
+        settings.status === 304
+          ? Effect.succeed(null)
+          : beginPass(run, { since, path: settingsPath, settings }),
+      ),
+    );
+  if (anchor === null) {
     run.onLibraryCount?.({ library, count: "known", total: 0 });
     if (group === undefined) {
       const now = yield* Clock.currentTimeMillis;
@@ -625,37 +686,6 @@ const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
       }),
     );
     return { outcome: "staged", version: since, fetched: 0 } as const;
-  }
-  if (settings.libraryVersion === null) {
-    return yield* protocol(
-      settingsPath,
-      "missingVersion",
-      `The answer to ${settingsPath} has no library version`,
-    );
-  }
-  const anchor = settings.libraryVersion;
-  yield* storage(stage, (db) =>
-    beginLibraryPass(db, {
-      library,
-      sinceVersion: since,
-      targetVersion: anchor,
-      notesAccess: run.notesAccess,
-    }),
-  );
-  if (library.type === "user") {
-    yield* decoded(SettingList, {
-      body: settings.body,
-      path: settingsPath,
-      what: "a list of settings",
-    }).pipe(
-      Effect.flatMap((changed) =>
-        run.mode === "incremental"
-          ? storage(stage, (db) =>
-              replaceStagedSettings(db, library, groupReadTimes(changed)),
-            )
-          : stageAllSettings(run, changed),
-      ),
-    );
   }
   const deleted = (lists: {
     items: readonly string[];

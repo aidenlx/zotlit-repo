@@ -24,7 +24,14 @@ import { startFakeZoteroServer } from "./fake-zotero-server.ts";
 import type { FakeZoteroServer } from "./fake-zotero-server.ts";
 import { openScenarioApi } from "./scenario.ts";
 
-import { closeSteps, deltaSteps, downloadReplica, stageOn } from "#index.ts";
+import type { WebApiAnswer, WebApiRequest } from "#api-client.ts";
+import {
+  closeSteps,
+  deltaSteps,
+  downloadReplica,
+  stageOn,
+  verifyKey,
+} from "#index.ts";
 import type {
   DownloadOptions,
   DownloadReport,
@@ -52,6 +59,7 @@ export interface SyncHarnessOptions {
   readonly waveSize?: number;
   readonly access?: WebApiKey["access"];
   readonly openReplica?: () => ReplicaClient;
+  readonly onAnswer?: (request: WebApiRequest, answer: WebApiAnswer) => void;
 }
 
 export function expectReplicaInvariants(
@@ -191,6 +199,7 @@ export function syncHarness({
   budgetBytes,
   waveSize,
   openReplica = openNodeReplica,
+  onAnswer,
 }: SyncHarnessOptions = {}) {
   return Effect.acquireRelease(
     Effect.promise(async (): Promise<SyncHarness> => {
@@ -218,18 +227,39 @@ export function syncHarness({
         download: (
           key = scenario.key,
           fetch: WebApiFetch = (url, init) => globalThis.fetch(url, init),
-        ) =>
-          downloadTo(replica.db, {
-            budgetBytes,
-            ...(waveSize !== undefined && { waveSize }),
+        ) => {
+          const client = {
             apiKey: Redacted.make(key),
             fetch,
             baseUrl: server.url,
-            onProgress: (event) => {
-              expectReplicaInvariants(replica.db, { inPass: true });
-              progress.push(event);
-            },
-          }).pipe(
+          };
+          const observed =
+            onAnswer === undefined
+              ? Effect.succeed({})
+              : Effect.map(verifyKey(client), (verified) => ({
+                  verified: {
+                    ...verified,
+                    client: {
+                      ...verified.client,
+                      get: (request: WebApiRequest) =>
+                        Effect.tap(verified.client.get(request), (answer) =>
+                          Effect.sync(() => onAnswer(request, answer)),
+                        ),
+                    },
+                  },
+                }));
+          return Effect.flatMap(observed, (observedKey) =>
+            downloadTo(replica.db, {
+              budgetBytes,
+              ...(waveSize !== undefined && { waveSize }),
+              ...client,
+              ...observedKey,
+              onProgress: (event) => {
+                expectReplicaInvariants(replica.db, { inPass: true });
+                progress.push(event);
+              },
+            }),
+          ).pipe(
             Effect.tap((report) =>
               Effect.sync(() => {
                 expectReplicaInvariants(replica.db, {
@@ -244,7 +274,8 @@ export function syncHarness({
                 expectReplicaInvariants(replica.db, { inPass: true }),
               ),
             ),
-          ),
+          );
+        },
         apply: () => applyDownloaded(replica.db),
       };
     }),
