@@ -1,9 +1,9 @@
 import { getDefaultSerovalPlugins } from "@tanstack/react-start";
+import { Schema } from "effect";
 import { Book } from "lucide-react";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { isValidElement } from "react";
-import * as v from "valibot";
 import { expect, it } from "vitest";
 
 import { renderSidebarTree, sidebarTreeData } from "./sidebar-tree.ts";
@@ -82,12 +82,18 @@ it("serializes sidebar icons on a page and a folder as names", async () => {
       {
         type: "meta",
         path: "guides/meta.json",
-        data: v.parse(metaSchema, { title: "Guides", icon: "Book" }),
+        data: Schema.decodeSync(metaSchema)({
+          title: "Guides",
+          icon: "Book",
+        }),
       },
       {
         type: "page",
         path: "guides/reading.mdx",
-        data: v.parse(docsSchema, { title: "Reading", icon: "Book" }),
+        data: Schema.decodeSync(docsSchema)({
+          title: "Reading",
+          icon: "Book",
+        }),
       },
     ],
   });
@@ -121,7 +127,9 @@ it("serializes sidebar icons on a page and a folder as names", async () => {
 it.each([docsSchema, metaSchema])(
   "accepts a supported sidebar icon and rejects an unknown name",
   (schema) => {
-    expect(v.is(schema, { title: "Reading", icon: "Book" })).toBe(true);
-    expect(v.is(schema, { title: "Reading", icon: "Unknown" })).toBe(false);
+    expect(Schema.is(schema)({ title: "Reading", icon: "Book" })).toBe(true);
+    expect(Schema.is(schema)({ title: "Reading", icon: "Unknown" })).toBe(
+      false,
+    );
   },
 );

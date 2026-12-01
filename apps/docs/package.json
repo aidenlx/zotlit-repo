@@ -48,6 +48,7 @@
     "arkregex": "catalog:",
     "class-variance-authority": "catalog:",
     "cn": "catalog:",
+    "effect": "catalog:",
     "feed": "^6.0.0",
     "fumadocs-core": "16.17.6",
     "fumadocs-mdx": "15.4.7",
@@ -62,8 +63,7 @@
     "remark-rehype": "11.1.2",
     "semver": "catalog:",
     "unified": "11.0.5",
-    "unpic": "^4.2.2",
-    "valibot": "catalog:"
+    "unpic": "^4.2.2"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.64.0",

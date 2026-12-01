@@ -1,4 +1,5 @@
 import { regex } from "arkregex";
+import { Schema } from "effect";
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
 import {
   globSync,
@@ -9,7 +10,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 
 import { chineseFile } from "./content-scan.ts";
@@ -26,7 +26,11 @@ const learnDir = resolve(import.meta.dirname, "../../content/learn");
 const readLesson = (file: string) => {
   const source = readFileSync(join(learnDir, file), "utf8");
   const { data, content } = frontmatter(source);
-  return { file, data: v.parse(learnSchema, data), body: content };
+  return {
+    file,
+    data: Schema.decodeUnknownSync(learnSchema)(data),
+    body: content,
+  };
 };
 const lessonFiles = globSync("*.mdx", { cwd: learnDir });
 const lessons = lessonFiles

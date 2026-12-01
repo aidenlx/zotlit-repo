@@ -1,109 +1,126 @@
+import { Effect, Schema } from "effect";
 import type { LLMsOptions } from "fumadocs-core/mdx-plugins";
 import { valid as isValidSemVer } from "semver";
-import * as v from "valibot";
 
 import { publishedOn } from "./src/lib/shared.ts";
 import { sidebarIconSchema } from "./src/lib/sidebar-tree.ts";
 
-export const metaSchema = v.object({
-  title: v.optional(v.string()),
-  pages: v.optional(v.array(v.string())),
-  pagesIndex: v.optional(v.string()),
-  description: v.optional(v.string()),
-  root: v.optional(v.boolean()),
-  defaultOpen: v.optional(v.boolean()),
-  collapsible: v.optional(v.boolean()),
-  icon: v.optional(sidebarIconSchema),
-});
+const positiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
-const pageSchema = v.object({
-  title: v.string(),
-  description: v.optional(v.string()),
-  icon: v.optional(sidebarIconSchema),
-  full: v.optional(v.boolean()),
-  _openapi: v.optional(v.record(v.string(), v.unknown())),
-});
+export const metaSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    title: Schema.optional(Schema.String),
+    pages: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
+    pagesIndex: Schema.optional(Schema.String),
+    description: Schema.optional(Schema.String),
+    root: Schema.optional(Schema.Boolean),
+    defaultOpen: Schema.optional(Schema.Boolean),
+    collapsible: Schema.optional(Schema.Boolean),
+    icon: Schema.optional(sidebarIconSchema),
+  }),
+);
 
-const semverSchema = v.pipe(
-  v.string(),
-  v.check((val) => isValidSemVer(val) !== null, "Invalid semver version"),
+const pageFields = {
+  title: Schema.String,
+  description: Schema.optional(Schema.String),
+  icon: Schema.optional(sidebarIconSchema),
+  full: Schema.optional(Schema.Boolean),
+  _openapi: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+};
+
+const semverSchema = Schema.String.check(
+  Schema.makeFilter(
+    (val: string) => isValidSemVer(val) !== null || "Invalid semver version",
+  ),
 );
 
 export const markdownEdition: LLMsOptions = { output: "function" };
 
-const faqEntrySchema = v.object({
-  question: v.string(),
-  answer: v.string(),
+const faqEntrySchema = Schema.Struct({
+  question: Schema.String,
+  answer: Schema.String,
 });
 
-export const docsSchema = v.object({
-  ...pageSchema.entries,
-  searchTitle: v.optional(v.string()),
-  faq: v.optional(v.array(faqEntrySchema)),
-});
-
-export const changelogSchema = v.object({
-  title: v.optional(v.string()),
-  description: v.optional(v.string()),
-  version: semverSchema,
-  companion: v.optional(semverSchema),
-  date: publishedOn,
-});
-
-export const learnSchema = v.object({
-  title: v.pipe(v.string(), v.maxLength(60)),
-  description: v.pipe(v.string(), v.maxLength(160)),
-  lesson: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  minutes: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  media: v.pipe(v.string(), v.regex(/^[a-z0-9-]+$/)),
-  chore: v.string(),
-  instead: v.string(),
-  lede: v.string(),
-  note: v.optional(v.string()),
-  needs: v.pipe(
-    v.array(v.object({ item: v.string(), detail: v.string() })),
-    v.minLength(1),
-  ),
-  steps: v.pipe(
-    v.array(
-      v.object({
-        title: v.string(),
-        alt: v.string(),
-      }),
-    ),
-    v.minLength(1),
-  ),
-  end: v.object({
-    title: v.string(),
-    caption: v.string(),
-    next: v.string(),
+export const docsSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    ...pageFields,
+    searchTitle: Schema.optional(Schema.String),
+    faq: Schema.optional(Schema.mutable(Schema.Array(faqEntrySchema))),
   }),
-  opening: v.optional(
-    v.object({
-      heading: v.string(),
-      job: v.string(),
-      audience: v.string(),
-      difference: v.pipe(v.array(v.string()), v.minLength(1)),
-      limits: v.string(),
-      next: v.string(),
-      shot: v.pipe(v.number(), v.integer(), v.minValue(1)),
+);
+
+export const changelogSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    title: Schema.optional(Schema.String),
+    description: Schema.optional(Schema.String),
+    version: semverSchema,
+    companion: Schema.optional(semverSchema),
+    date: publishedOn,
+  }),
+);
+
+export const learnSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    title: Schema.String.check(Schema.isMaxLength(60)),
+    description: Schema.String.check(Schema.isMaxLength(160)),
+    lesson: positiveInt,
+    minutes: positiveInt,
+    media: Schema.String.check(Schema.isPattern(/^[a-z0-9-]+$/)),
+    chore: Schema.String,
+    instead: Schema.String,
+    lede: Schema.String,
+    note: Schema.optional(Schema.String),
+    needs: Schema.mutable(
+      Schema.Array(
+        Schema.Struct({ item: Schema.String, detail: Schema.String }),
+      ),
+    ).check(Schema.isMinLength(1)),
+    steps: Schema.mutable(
+      Schema.Array(
+        Schema.Struct({
+          title: Schema.String,
+          alt: Schema.String,
+        }),
+      ),
+    ).check(Schema.isMinLength(1)),
+    end: Schema.Struct({
+      title: Schema.String,
+      caption: Schema.String,
+      next: Schema.String,
     }),
-  ),
-  further: v.pipe(
-    v.array(
-      v.object({
-        slug: v.pipe(v.string(), v.regex(/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/)),
-        when: v.string(),
+    opening: Schema.optional(
+      Schema.Struct({
+        heading: Schema.String,
+        job: Schema.String,
+        audience: Schema.String,
+        difference: Schema.mutable(Schema.Array(Schema.String)).check(
+          Schema.isMinLength(1),
+        ),
+        limits: Schema.String,
+        next: Schema.String,
+        shot: positiveInt,
       }),
     ),
-    v.minLength(2),
-    v.maxLength(5),
-  ),
-});
+    further: Schema.mutable(
+      Schema.Array(
+        Schema.Struct({
+          slug: Schema.String.check(
+            Schema.isPattern(/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/),
+          ),
+          when: Schema.String,
+        }),
+      ),
+    ).check(Schema.isMinLength(2), Schema.isMaxLength(5)),
+  }),
+);
 
-export const blogSchema = v.object({
-  title: v.string(),
-  description: v.optional(v.string()),
-  author: v.optional(v.string(), "aidenlx"),
-  date: publishedOn,
-});
+export const blogSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({
+    title: Schema.String,
+    description: Schema.optional(Schema.String),
+    author: Schema.String.pipe(
+      Schema.withDecodingDefault(Effect.succeed("aidenlx")),
+    ),
+    date: publishedOn,
+  }),
+);

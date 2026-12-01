@@ -19,6 +19,22 @@ import {
   getWorkspaceRoot,
 } from "@zotlit/scripts/package-roots";
 
+import { changelogSchema } from "#content-config";
+
+test("a changelog collection names each invalid frontmatter field", async () => {
+  expect(
+    await changelogSchema["~standard"].validate({
+      version: "next",
+      date: "2026-13-02",
+    }),
+  ).toEqual({
+    issues: [
+      { path: ["version"], message: "Invalid semver version" },
+      { path: ["date"], message: "Expected a date in YYYY-MM-DD form" },
+    ],
+  });
+});
+
 test("native collections load and watch content without generated entry files", async () => {
   const packageRoot = getPackageRoot(import.meta.filename);
   const workspaceRoot = await getWorkspaceRoot(packageRoot);
@@ -44,10 +60,10 @@ test("native collections load and watch content without generated entry files", 
     await mkdir(join(root, "content", directory), { recursive: true });
   }
   const optionsPath = join(root, "options.ts");
-  const options = `import * as v from "valibot";
+  const options = `import { Effect, Schema } from "effect";
 import { docsSchema as shippedDocsSchema } from ${JSON.stringify(join(packageRoot, "content.config.ts"))};
 export * from ${JSON.stringify(join(packageRoot, "content.config.ts"))};
-export const docsSchema = v.object({ ...shippedDocsSchema.entries, description: v.optional(v.string(), "Original description") });
+export const docsSchema = Schema.toStandardSchemaV1(Schema.Struct({ ...shippedDocsSchema.fields, description: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("Original description"))) }));
 `;
   await writeFile(optionsPath, options);
   const modulePath = join(root, "collections.ts");

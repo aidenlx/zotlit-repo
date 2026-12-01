@@ -1,10 +1,10 @@
+import { Schema } from "effect";
 import { zipSync } from "fflate";
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import * as v from "valibot";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -23,9 +23,9 @@ type AgentSkillName = (typeof SKILL_NAMES)[number];
 
 const AGENT_SKILLS_ROUTE = "/.well-known/agent-skills";
 
-const skillMetadata = v.object({
-  name: v.string(),
-  description: v.string(),
+const skillMetadata = Schema.Struct({
+  name: Schema.String,
+  description: Schema.String,
 });
 
 const ARCHIVE_LOCAL_MTIME = "2000-01-01T00:00:00";
@@ -82,8 +82,7 @@ export async function agentSkillAssets(
         ),
       ]);
       const archive = createArchive({ skill, openAiMetadata });
-      const { name, description } = v.parse(
-        skillMetadata,
+      const { name, description } = Schema.decodeUnknownSync(skillMetadata)(
         frontmatter(skill.toString("utf8")).data,
       );
       if (name !== directoryName) {

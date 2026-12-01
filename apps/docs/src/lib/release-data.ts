@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
+import { Option, Schema } from "effect";
 import { gt, rcompare, valid } from "semver";
-import * as v from "valibot";
 
 import type { ReleaseChannel } from "./github-releases.ts";
 import { assetUrl, tagUrl } from "./github-releases.ts";
@@ -14,59 +14,60 @@ const FETCH_TIMEOUT_MS = 5_000;
 
 const API_HOST = "api.github.com";
 
-const versionSchema = v.pipe(
-  v.string(),
-  v.check((version) => valid(version) !== null),
+const versionSchema = Schema.String.check(
+  Schema.makeFilter((version: string) => valid(version) !== null),
 );
 
-const releasesSchema = v.array(
-  v.object({
-    tag_name: v.string(),
-    draft: v.boolean(),
-    prerelease: v.boolean(),
-    published_at: v.nullable(v.string()),
+const releasesSchema = Schema.Array(
+  Schema.Struct({
+    tag_name: Schema.String,
+    draft: Schema.Boolean,
+    prerelease: Schema.Boolean,
+    published_at: Schema.NullOr(Schema.String),
   }),
 );
 
-type GhReleases = v.InferOutput<typeof releasesSchema>;
+type GhReleases = typeof releasesSchema.Type;
 
-const pluginManifestSchema = v.object({
+const pluginManifestSchema = Schema.Struct({
   version: versionSchema,
-  minAppVersion: v.string(),
-  isDesktopOnly: v.optional(v.boolean()),
+  minAppVersion: Schema.String,
+  isDesktopOnly: Schema.optional(Schema.Boolean),
 });
 
-const companionUpdateSchema = v.object({
+const companionUpdateSchema = Schema.Struct({
   version: versionSchema,
-  applications: v.object({
-    zotero: v.object({
-      strict_min_version: v.string(),
-      strict_max_version: v.optional(v.string()),
+  applications: Schema.Struct({
+    zotero: Schema.Struct({
+      strict_min_version: Schema.String,
+      strict_max_version: Schema.optional(Schema.String),
     }),
   }),
 });
 
-const companionManifestSchema = v.object({
-  addons: v.object({
-    [ZOTERO_ADDON_ID]: v.optional(
-      v.object({ updates: v.array(companionUpdateSchema) }),
+const companionManifestSchema = Schema.Struct({
+  addons: Schema.Struct({
+    [ZOTERO_ADDON_ID]: Schema.optional(
+      Schema.Struct({ updates: Schema.Array(companionUpdateSchema) }),
     ),
   }),
 });
 
-const repoSchema = v.object({ stargazers_count: v.number() });
-const pluginStatsSchema = v.object({
-  [gitConfig.repo]: v.optional(v.object({ downloads: v.number() })),
+const repoSchema = Schema.Struct({ stargazers_count: Schema.Finite });
+const pluginStatsSchema = Schema.Struct({
+  [gitConfig.repo]: Schema.optional(
+    Schema.Struct({ downloads: Schema.Finite }),
+  ),
 });
 
 function isApiRequest(url: string) {
   return new URL(url).host === API_HOST;
 }
 
-async function fetchJson<T>(
+async function fetchJson<S extends Schema.Decoder<unknown>>(
   url: string,
-  schema: v.BaseSchema<unknown, T, v.BaseIssue<unknown>>,
-): Promise<T | null> {
+  schema: S,
+): Promise<S["Type"] | null> {
   try {
     const response = await fetch(url, {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -80,8 +81,9 @@ async function fetchJson<T>(
       cf: { cacheTtl: CACHE_SECONDS, cacheEverything: true },
     });
     if (!response.ok) return null;
-    const parsed = v.safeParse(schema, await response.json());
-    return parsed.success ? parsed.output : null;
+    return Option.getOrNull(
+      Schema.decodeUnknownOption(schema)(await response.json()),
+    );
   } catch {
     return null;
   }
