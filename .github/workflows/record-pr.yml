@@ -52,9 +52,9 @@ jobs:
         run: |
           version=$(sed -n 's/.*OBSIDIAN_RUNTIME_VERSION = "\(.*\)".*/\1/p' packages/scripts/lib/obsidian-runtime.ts)
           mkdir -p ~/.config/obsidian
-          curl --fail --silent --show-error --location --retry 3 \
+          bash .github/scripts/download-gz.sh \
             "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/obsidian-$version.asar.gz" \
-            | gunzip > ~/.config/obsidian/obsidian-$version.asar
+            ~/.config/obsidian/obsidian-$version.asar
           echo "42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  $HOME/.config/obsidian/obsidian-$version.asar" | sha256sum -c -
 
       - name: Tokenizer Build of this run

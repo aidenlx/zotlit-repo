@@ -94,9 +94,9 @@ jobs:
           esac
           sha256=$(command -v sha256sum || echo "shasum -a 256")
           mkdir -p "$dir"
-          curl --fail --silent --show-error --location --retry 3 \
+          bash .github/scripts/download-gz.sh \
             "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/obsidian-$version.asar.gz" \
-            | gunzip > "$dir/obsidian-$version.asar"
+            "$dir/obsidian-$version.asar"
           echo "42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  $dir/obsidian-$version.asar" | $sha256 -c -
 
       - uses: ./.github/actions/setup-workspace
