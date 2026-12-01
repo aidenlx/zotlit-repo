@@ -71,6 +71,7 @@
   "command_open_citation_graph_name": "Open citation graph",
   "command_open_local_citation_graph_name": "Open local citation graph",
   "command_insert_citation_name": "Insert Markdown citation",
+  "command_start_citation_name": "Start Markdown citation",
   "command_customize_citation_text_name": "Customize citation text",
   "command_update_note_name": "Update literature note",
   "command_update_notes_name": "Update notes",

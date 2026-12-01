@@ -127,6 +127,14 @@ Insertion remains available independently of <UiLabel name={m.settings_citation_
 | Command palette  | Active when an editor is open                                                                                                                                              |
 | Editor suggester | Triggered by typing `[@` in the editor, or `@` at a word boundary when **`@` trigger** is on. Both settings are under <SettingsPath page={m.settings_page_citations()} />. |
 
+<Command name={m.command_start_citation_name()} />
+
+Types `[@]` at the cursor and opens the citation suggester between the brackets. On Obsidian Mobile, add it to the toolbar under **Settings → Mobile → Manage toolbar options** to start a citation without the `[` and `@` keys.
+
+| Entry point     | Details                       |
+| --------------- | ----------------------------- |
+| Command palette | Active when an editor is open |
+
 ### How the citation search orders papers [#citation-search-order]
 
 Both entry points search every library in your [library scope](/docs/reference/settings#library-scope) at once, in one relevance order. While more than one library can contribute results, each suggestion names the library its item comes from. With one library in scope, that label is left off.
@@ -594,6 +602,7 @@ triggers a different import path.
 | <UiLabel name={m.command_show_in_library_name()} />                 |   yes   |   no   |     yes      | Active on a literature note                         |
 | <UiLabel name={m.command_open_lit_note_name()} />                   |   yes   |   no   |      no      | Always                                              |
 | <UiLabel name={m.command_insert_citation_name()} />                 |   yes   |   no   |      no      | An editor is open                                   |
+| <UiLabel name={m.command_start_citation_name()} />                  |   yes   |   no   |      no      | An editor is open                                   |
 | <UiLabel name={m.command_open_citekey_name()} />                    |   yes   |   no   |      no      | Cursor on a recognized citation key                 |
 | <UiLabel name={m.command_open_citekey_new_tab_name()} />            |   yes   |   no   |      no      | Cursor on a recognized citation key                 |
 | <UiLabel name={m.command_open_citekey_right_name()} />              |   yes   |   no   |      no      | Cursor on a recognized citation key                 |

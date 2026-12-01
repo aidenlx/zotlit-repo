@@ -46,4 +46,14 @@ export function registerCitationSuggest(
       new InsertCitationModal(deps, editor, ctx.file).open();
     },
   });
+  plugin.addCommand({
+    id: "start-citation",
+    name: m.command_start_citation_name(),
+    icon: "quote",
+    editorCallback: (editor) => {
+      editor.replaceSelection("[@]", "input.type");
+      const cursor = editor.getCursor();
+      editor.setCursor({ line: cursor.line, ch: cursor.ch - 1 });
+    },
+  });
 }

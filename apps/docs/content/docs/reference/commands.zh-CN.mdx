@@ -127,6 +127,14 @@ Zotero 入口将导入范围限制在你右键点击的行（包含子分类）�
 | 命令面板     | 打开编辑器时处于活动状态                                                                                                                        |
 | 编辑器建议器 | 在编辑器中键入 `[@` 触发，或在开启 **`@` 触发** 时在单词边界键入 `@` 触发。两项设置均位于 <SettingsPath page={m.settings_page_citations()} />。 |
 
+<Command name={m.command_start_citation_name()} />
+
+在光标处键入 `[@]`，并在方括号之间打开引文建议器。在 Obsidian 移动端，可在 **设置 → 移动端 → 管理工具栏选项** 中将它添加到工具栏，无需 `[` 和 `@` 键即可开始引用。
+
+| 入口点   | 详情                     |
+| -------- | ------------------------ |
+| 命令面板 | 打开编辑器时处于活动状态 |
+
 ### 引文搜索如何对文献排序 [#citation-search-order]
 
 两个入口点均会同时搜索[文库范围](/docs/reference/settings#library-scope)内的所有文库，并按统一的相关度排序。当有多个文库提供结果时，每个建议项都会标明条目所属的文库。若范围内只有一个文库，则省略该标签。
@@ -583,6 +591,7 @@ ZotLit 会使用标注条目对应文献笔记的[配置方案](/docs/reference/
 | <UiLabel name={m.command_show_in_library_name()} />                 |    是    |   否   |    是    | 在文献笔记中活动                 |
 | <UiLabel name={m.command_open_lit_note_name()} />                   |    是    |   否   |    否    | 始终                             |
 | <UiLabel name={m.command_insert_citation_name()} />                 |    是    |   否   |    否    | 打开编辑器时                     |
+| <UiLabel name={m.command_start_citation_name()} />                  |    是    |   否   |    否    | 打开编辑器时                     |
 | <UiLabel name={m.command_open_citekey_name()} />                    |    是    |   否   |    否    | 光标位于已识别的文献引用标识上   |
 | <UiLabel name={m.command_open_citekey_new_tab_name()} />            |    是    |   否   |    否    | 光标位于已识别的文献引用标识上   |
 | <UiLabel name={m.command_open_citekey_right_name()} />              |    是    |   否   |    否    | 光标位于已识别的文献引用标识上   |

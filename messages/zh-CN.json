@@ -241,6 +241,7 @@
   "command_open_citation_graph_name": "打开引用关系图谱",
   "command_open_local_citation_graph_name": "打开局部引用关系图谱",
   "command_insert_citation_name": "插入 Markdown 引用",
+  "command_start_citation_name": "开始输入 Markdown 引用",
   "command_customize_citation_text_name": "自定义引文文本",
   "command_update_note_name": "更新文献笔记",
   "command_update_notes_name": "更新笔记",
