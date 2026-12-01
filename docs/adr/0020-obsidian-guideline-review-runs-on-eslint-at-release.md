@@ -80,7 +80,7 @@ Keep the rule blocks, severity translation, and ignore list aligned with the typ
 
 Read the selected app's minimum version from its package metadata for the unsupported-API rule. The root store manifest reflects stable ZotLit releases only. Run the scanner from the repository root and declare a separate JSON-language block for the manifest because the inherited JSON block targets `package.json`.
 
-The review checks the code that ships. It skips test support (`*.browser-test.ts`) and the development-only replica benchmark, which `__DEV__` gates and the bundle gate (`developmentOnly` in `packages/scripts/lib/shell/plugins.ts`) keeps out of `main.js`.
+The review checks the code that ships. It skips test support (`__fixtures__`, `*.browser-test.*`, `*.bench.*`) and the development-only replica benchmark, which `__DEV__` gates and the bundle gate (`developmentOnly` in `packages/scripts/lib/shell/plugins.ts`) keeps out of `main.js`.
 
 The copied bibliography keeps an inline `font-variant` because clipboard HTML carries no stylesheet. The review turns `obsidianmd/no-static-styles-assignment` off for that file, as `packages/citations/oxlint.config.ts` does.
 

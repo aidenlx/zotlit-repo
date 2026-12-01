@@ -28,7 +28,6 @@ function toWarns(config) {
   return { ...config, rules: Object.fromEntries(rules) };
 }
 
-const TEST_SUPPORT_SOURCES = ["**/*.browser-test.ts"];
 const DEVELOPMENT_ONLY_SOURCES = [
   "apps/obsidian/src/obsidian/replica-benchmark/**",
 ];
@@ -134,7 +133,7 @@ export default [
   },
 
   globalIgnores(SCANNER_IGNORES),
-  globalIgnores([...TEST_SUPPORT_SOURCES, ...DEVELOPMENT_ONLY_SOURCES]),
+  globalIgnores(DEVELOPMENT_ONLY_SOURCES),
 
   // The publish step ships a generated shell, so test-only files never reach the scanner.
   globalIgnores([
