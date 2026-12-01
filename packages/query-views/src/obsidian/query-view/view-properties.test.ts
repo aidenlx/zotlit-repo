@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { fieldSearchTerms } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { DATASETS } from "./datasets.ts";
@@ -36,6 +37,15 @@ const entryOf = (path: string, faults = {}) =>
   viewProperties(FILE, VIEW, { formulaIssues: faults }).entries.find(
     (entry) => entry.path === path,
   );
+
+describe("viewProperties search terms", () => {
+  it("gives a field the search terms that the Item Query builds for it", () => {
+    expect(entryOf("title")?.searchTerms).toBe(
+      fieldSearchTerms("items", "title"),
+    );
+    expect(entryOf("formula.pages")?.searchTerms).toEqual([]);
+  });
+});
 
 describe("viewProperties labels", () => {
   it("names a Property by its Display Name, else its field label, else its path", () => {

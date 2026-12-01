@@ -86,6 +86,8 @@ export interface KnownProperties {
   readonly vaultNames?: readonly string[];
 }
 
+const NO_TERMS: readonly string[] = [];
+
 const PARENT_PROPERTY_LABELS: Partial<Record<string, () => string>> = {
   "item.indexedKey": m.query_view_property_parent_item,
   "attachment.indexedKey": m.query_view_property_source_attachment,
@@ -169,10 +171,9 @@ export function viewProperties(
         path,
         label: named ?? fieldLabel(path),
         displayName: named,
-        searchTerms:
-          kind === "field"
-            ? fieldSearchTerms(view.from ?? "annotations", path)
-            : [],
+        get searchTerms() {
+          return kind === "field" ? fieldSearchTerms(dataset, path) : NO_TERMS;
+        },
         kind,
         nested: kind === "field" && path.includes("."),
         formula,

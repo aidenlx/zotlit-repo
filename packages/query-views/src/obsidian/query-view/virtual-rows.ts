@@ -97,6 +97,9 @@ export function useVirtualRows({
     () => new Map(),
   );
   const samples = useRef(new Map<string, Map<VirtualItem["key"], number>>());
+  const [initialHeight] = useState(
+    () => (own?.win ?? activeWindow).innerHeight,
+  );
   const enabled = !all && count > VIRTUAL_MIN_ENTRIES;
   const scroller = own;
   const [moved, setMoved] = useState(false);
@@ -183,7 +186,7 @@ export function useVirtualRows({
         entry?.borderBoxSize[0]?.blockSize ?? el.getBoundingClientRect().height;
       return size > 0 ? size : kept;
     },
-    initialRect: { width: 0, height: (own?.win ?? activeWindow).innerHeight },
+    initialRect: { width: 0, height: initialHeight },
   });
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false;
 
