@@ -124,7 +124,8 @@ function lazyBuiltins() {
         }
       };
       const parsed = parseSync("chunk.js", code);
-      if (parsed.errors.length > 0) throw new Error(parsed.errors[0].message);
+      const [error] = parsed.errors;
+      if (error !== undefined) throw new Error(error.message);
       visit(parsed.program, {}, "");
       edits.sort(([a], [b]) => a - b);
       let lazy = "";
