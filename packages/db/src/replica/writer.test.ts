@@ -614,10 +614,11 @@ describe("records of a real personal library", () => {
 describe("applying records", () => {
   it("changes no row when the same records arrive again", () => {
     const { sqlite, db } = openReplica();
-    applyScenario(db);
+    const now = Temporal.Instant.from("2001-02-03T04:05:06.700Z");
+    applyScenario(db, false, now);
     const first = dump(sqlite);
     expect((first.items as unknown[]).length).toBe(44);
-    applyScenario(db);
+    applyScenario(db, false, now);
     expect(dump(sqlite)).toEqual(first);
   });
 
