@@ -238,6 +238,7 @@ export function layerSource(
           error: current.lastError,
           readMode: current.readMode,
           moved: current.moved,
+          served: current.hasClient,
           missing: current.missingDbSignalled,
         };
       });
@@ -524,7 +525,12 @@ export function layerSource(
               ];
             });
             if (!after.hasClient) yield* closeWatcherScopes;
-            if (after.degraded) yield* publish({ _tag: "degraded", error });
+            if (after.degraded)
+              yield* publish({
+                _tag: "degraded",
+                error,
+                ...(after.hasClient && { served: true }),
+              });
             return error;
           }
           yield* rebindWatchers();

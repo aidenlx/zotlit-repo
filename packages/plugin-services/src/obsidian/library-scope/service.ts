@@ -197,7 +197,7 @@ export const layerLibraryScope = Layer.effect(
             yield* Effect.forkIn(readLibraries(), scope, {
               startImmediately: true,
             });
-          } else if (event._tag === "degraded") {
+          } else if (event._tag === "degraded" && !event.served) {
             queries.client.removeQueries({ queryKey: LIBRARIES_KEY });
             yield* recompute(null);
           }

@@ -14,7 +14,7 @@ import {
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { prepareRunWindow } from "./background-throttling.ts";
-import { obRun } from "./obsidian-cli.ts";
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { cli, waitFor } from "./obsidian-cli.ts";
 import { checkPerformanceBudgets } from "./performance-mode.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
@@ -618,22 +618,29 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
           WHERE name = 'integrity_probe';
       `);
     }
-    const answer = await obRun(
+    await obRun(
+      vaultId,
+      async ({ zotlit }) => {
+        const s = zotlit.services;
+        await s.bridge.runPromise(s.zoteroReads.refresh);
+      },
+      undefined,
+      { timeoutMs: 120000 },
+    );
+    const answer = await obRunUntil(
       vaultId,
       async ({ zotlit }, { itemKey }) => {
         const s = zotlit.services;
-        let rejected = false;
-        try {
-          await s.bridge.runPromise(s.zoteroReads.refresh);
-        } catch {
-          rejected = true;
-        }
+        const { state } = s.bridge.runSync(s.zoteroReads.current);
         const hits = await s.itemLookup.search(itemKey, { limit: 1 });
-        return { rejected, itemID: hits[0]?.item.itemID };
+        return { state, itemID: hits[0]?.item.itemID ?? null };
       },
       { itemKey: item.key },
-      { timeoutMs: 120000 },
+      {
+        ready: ({ state, itemID }) => state === "degraded" && itemID !== null,
+        what: "the reads to degrade after the served clone fails its check",
+      },
     );
-    expect(answer).toEqual({ rejected: true, itemID: item.itemID });
+    expect(answer).toEqual({ state: "degraded", itemID: item.itemID });
   }, 120_000);
 });

@@ -318,7 +318,11 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
               ...(event.readMode && { readMode: event.readMode }),
             });
           if (event.state === "degraded" && event.error)
-            return yield* publish({ _tag: "degraded", error: event.error });
+            return yield* publish({
+              _tag: "degraded",
+              error: event.error,
+              ...(event.served && { served: true }),
+            });
           return;
         }
         case "changed":

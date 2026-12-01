@@ -1761,6 +1761,9 @@ describe("ZoteroReads source", () => {
             "error.message",
             "SQLite rejected the database read snapshot",
           );
+          expect(
+            source.events.find((event) => event._tag === "degraded"),
+          ).toHaveProperty("served", true);
           expect(checks).toEqual(["quick", "quick"]);
           expect(ports.prepareRead).toHaveBeenCalledTimes(3);
         }),
