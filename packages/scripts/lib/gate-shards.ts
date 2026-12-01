@@ -58,7 +58,7 @@ export async function linuxOnlyWorkspaces(root: string): Promise<string[]> {
   const names = new Set(shipped.map(({ name }) => name));
   return all
     .filter(({ name }) => !names.has(name))
-    .map(({ name, path }) => (relative(root, path) === "" ? "//" : name));
+    .map(({ name, path }) => (relative(root, path) === "" ? "./" : name));
 }
 
 async function workspaces(

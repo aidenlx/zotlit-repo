@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { $ } from "zx";
 
 import {
   linuxOnlyWorkspaces,
@@ -29,11 +28,10 @@ describe("parseGateShard", () => {
 });
 
 async function scheduledTests(args: readonly string[]): Promise<string[]> {
-  const { stdout } = await promisify(execFile)(
-    "pnpm",
-    ["exec", "turbo", "run", ...args, "--dry=json"],
-    { cwd: root, maxBuffer: 256 * 1024 * 1024 },
-  );
+  const { stdout } = await $({
+    cwd: root,
+    quiet: true,
+  })`pnpm exec turbo run ${args} --dry=json`;
   const { tasks } = JSON.parse(stdout) as {
     tasks: { taskId: string; command: string }[];
   };
@@ -54,7 +52,7 @@ describe("the shards of the record PR", () => {
     { timeout: 30_000 },
     async () => {
       const [all, ...shards] = await Promise.all([
-        scheduledTests(["test", "//#test:eval-runtime"]),
+        scheduledTests(["test", "test:eval-runtime"]),
         ...jobs.shard.strategy.matrix.shard.map((index) =>
           scheduledTests(shardTestArgs({ index, total })),
         ),
@@ -91,7 +89,7 @@ describe("the shipped code", () => {
 
       expect(linuxOnly).toEqual(
         expect.arrayContaining([
-          "//",
+          "./",
           "@zotlit/docs",
           "@zotlit/e2e",
           "@zotlit/resources",
@@ -108,7 +106,11 @@ describe("the shipped code", () => {
         ]),
       );
       expect(
-        all.filter((id) => linuxOnly.some((name) => id.startsWith(`${name}#`))),
+        all.filter(
+          (id) =>
+            id.startsWith("//#") ||
+            linuxOnly.some((name) => id.startsWith(`${name}#`)),
+        ),
       ).toEqual([]);
       expect(shards.flat().toSorted()).toEqual(all.toSorted());
       expect(shards.filter((tests) => tests.length === 0)).toEqual([]);
