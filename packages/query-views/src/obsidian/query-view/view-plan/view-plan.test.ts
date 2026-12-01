@@ -2,7 +2,10 @@ import type {
   QueryFile,
   QueryFileDataset,
 } from "#core/query-view/query-file.ts";
-import type { VaultHost, VaultValue } from "#desktop/query-view/table-notes.ts";
+import type {
+  VaultHost,
+  VaultValue,
+} from "#obsidian/query-view/table-notes.ts";
 import type { QueryViewRow } from "#worker/item-query/query-view.ts";
 import { describe, expect, it } from "vitest";
 
@@ -20,7 +23,7 @@ import {
   newQueryFileText,
   parseQueryFile,
 } from "#core/query-view/query-file.ts";
-import { VAULT_SORT_CAP } from "#desktop/query-view/vault-sort.ts";
+import { VAULT_SORT_CAP } from "#obsidian/query-view/vault-sort.ts";
 
 function notes(byKey: Record<string, Record<string, unknown>>) {
   const reader = {

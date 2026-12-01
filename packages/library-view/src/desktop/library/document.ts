@@ -8,8 +8,8 @@ import {
   serializeQueryFile,
 } from "@zotlit/query-views/core/query-view/query-file.ts";
 import type { QueryFileSort } from "@zotlit/query-views/core/query-view/query-file.ts";
-import type { LiteratureNotes } from "@zotlit/query-views/desktop/query-view/table-notes.ts";
-import type { QueryRowPass } from "@zotlit/query-views/desktop/query-view/view.tsx";
+import type { LiteratureNotes } from "@zotlit/query-views/obsidian/query-view/table-notes.ts";
+import type { QueryRowPass } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type {
   QueryViewGroup,
   QueryViewRequest,

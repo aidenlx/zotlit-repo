@@ -1,4 +1,5 @@
-import { Effect, FiberSet, FileSystem, Layer, Scope } from "effect";
+import type { QueryViewDeps } from "#obsidian/query-view/view.tsx";
+import { Effect, FiberSet, FileSystem, Layer, Option, Scope } from "effect";
 import { isAbsolute } from "node:path";
 
 import { createCommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
@@ -14,6 +15,7 @@ import {
 } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { PdfAnnotationEditor } from "@zotlit/annotations/obsidian/pdf-annotation-editor/service.ts";
 import { ZotlitPdfReader } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
+import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { interactiveCreation } from "@zotlit/notes/desktop/profile/dialogs.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -44,38 +46,46 @@ import {
   annotationCardShown,
   registerAnnotView,
   revealAnnotationInView,
+  showItemInAnnotView,
 } from "./annot-view/register.ts";
 import { AnnotationView } from "./annot-view/view.tsx";
 import { registerAnnotationSuggest } from "./annotation-suggest/register.ts";
 import { layerQueryCli } from "./item-query/cli.ts";
 import { nodeExportFiles } from "./item-query/export-files-node.ts";
-import { bindQuery } from "./item-query/handle.ts";
 import { layerQueryMeasureCli } from "./item-query/measure.ts";
 import { registerPdfNote } from "./pdf-note/register.ts";
-import { registerQueryBlock } from "./query-view/block.ts";
-import { QueryFileView } from "./query-view/file-view.ts";
-import { whenNear } from "./query-view/note-host.ts";
 import {
-  queryFileFileMenu,
-  queryFileFolderMenu,
-  registerQueryFileView,
-} from "./query-view/register.ts";
-import { literatureNotes } from "./query-view/table-notes.ts";
-import type { QueryViewDeps } from "./query-view/view.tsx";
+  layerLiteratureNoteNavigation,
+  layerNoteReplacedKeys,
+} from "./query-view/note-ports.ts";
 
+import { AnnotationViewLink } from "#obsidian/annot-view/annotation-view-link.ts";
 import { queryViews as obsidianQueryViews } from "#obsidian/feature.ts";
+import { bindQuery } from "#obsidian/item-query/handle.ts";
 import {
   layerQueryService,
   QueryService,
 } from "#obsidian/item-query/service.ts";
+import { registerQueryBlock } from "#obsidian/query-view/block.ts";
 import { QueryCardFocus } from "#obsidian/query-view/card-focus.ts";
+import { QueryFileView } from "#obsidian/query-view/file-view.ts";
+import { whenNear } from "#obsidian/query-view/note-host.ts";
+import {
+  LiteratureNoteNavigation,
+  NoteReplacedKeys,
+} from "#obsidian/query-view/note-ports.ts";
+import {
+  queryFileFileMenu,
+  queryFileFolderMenu,
+  registerQueryFileView,
+} from "#obsidian/query-view/register.ts";
+import { literatureNotes } from "#obsidian/query-view/table-notes.ts";
 
 function queryViewDeps(
   ctx: FeatureContext,
 ): QueryViewDeps & { readonly cardFocus: QueryCardFocus } {
   const { app, runtime, read } = ctx;
   const registry = read(ViewRegistry);
-  const creation = interactiveCreation(app);
   return {
     registry,
     runtime,
@@ -85,7 +95,7 @@ function queryViewDeps(
     literatureNotes: literatureNotes({
       registry,
       app,
-      creation,
+      navigation: read(LiteratureNoteNavigation),
       bridge: ctx.bridge,
       vault: read(Vault),
       metadata: read(MetadataCache),
@@ -133,6 +143,37 @@ export const queryViews = extendFeature(obsidianQueryViews, {
             revealAnnotation: (annotationKey) =>
               void revealAnnotationInView(host, annotationKey),
           }),
+        ),
+      ),
+    ),
+    serviceGroup(
+      "LiteratureNoteNavigation",
+      { provides: [LiteratureNoteNavigation] },
+      Layer.unwrap(
+        Effect.map(PluginHost, (host) =>
+          layerLiteratureNoteNavigation(interactiveCreation(host.app)),
+        ),
+      ),
+    ),
+    serviceGroup(
+      "NoteReplacedKeys",
+      { provides: [NoteReplacedKeys], requires: [NoteFeature] },
+      layerNoteReplacedKeys,
+    ),
+    serviceGroup(
+      "AnnotationViewLink",
+      { provides: [AnnotationViewLink] },
+      Layer.unwrap(
+        Effect.map(PluginHost, (host) =>
+          Layer.succeed(
+            AnnotationViewLink,
+            AnnotationViewLink.of({
+              showItem: Option.some(
+                (indexedKey: string) =>
+                  void showItemInAnnotView(host.app, indexedKey),
+              ),
+            }),
+          ),
         ),
       ),
     ),

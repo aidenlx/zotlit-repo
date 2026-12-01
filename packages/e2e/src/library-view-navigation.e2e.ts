@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
 import type { AnnotationView as AnnotView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
-import type { QueryFileView } from "@zotlit/query-views/desktop/query-view/file-view.ts";
+import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import {
   ATTACHMENTS,
   COLLECTIONS,

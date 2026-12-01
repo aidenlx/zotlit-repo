@@ -42,12 +42,12 @@ import {
   LOADING_TEXT,
   ReaderLink,
   ZoteroNoteLink,
-} from "@zotlit/query-views/desktop/query-view/table-layout.tsx";
-import { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
+} from "@zotlit/query-views/obsidian/query-view/table-layout.tsx";
+import { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type {
   QueryViewDeps,
   QueryViewHost,
-} from "@zotlit/query-views/desktop/query-view/view.tsx";
+} from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import { useUniqueId } from "@zotlit/ui";
 
 import type { CardItem, Values } from "./card-data.ts";

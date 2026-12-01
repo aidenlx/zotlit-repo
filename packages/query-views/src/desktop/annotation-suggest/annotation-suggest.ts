@@ -1,4 +1,4 @@
-import type { QueryHandle } from "#desktop/item-query/handle.ts";
+import type { QueryHandle } from "#obsidian/item-query/handle.ts";
 import type {
   Editor,
   EditorPosition,

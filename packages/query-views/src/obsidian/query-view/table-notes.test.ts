@@ -1,5 +1,5 @@
 import type { NotesHostDeps as LiteratureNotesDeps } from "#__fixtures__/query-view/notes-host.ts";
-import type { LiteratureNotes } from "#desktop/query-view/table-notes.ts";
+import type { LiteratureNotes } from "#obsidian/query-view/table-notes.ts";
 import { Stream } from "effect";
 import { Effect } from "effect";
 import type { App, EventRef, TFile } from "obsidian";
@@ -21,6 +21,7 @@ import { stubbedReads } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
 import { makeNotesHost } from "#__fixtures__/query-view/notes-host.ts";
 import { openTextFileView } from "#__fixtures__/query-view/open-text-view.ts";
+import { noteCellState } from "#obsidian/query-view/table-layout.tsx";
 
 let owned = new AsyncDisposableStack();
 afterEach(async () => {
@@ -356,9 +357,13 @@ describe("literatureNotes vault property writes", () => {
     {
       replaced = {},
       cancelled = false,
+      canCreate = true,
+      openNote,
     }: {
       replaced?: Record<string, string[]>;
       cancelled?: boolean;
+      canCreate?: boolean;
+      openNote?: LiteratureNotesDeps["openNote"];
     } = {},
   ) {
     const host = createObsidianHost(files);
@@ -432,6 +437,8 @@ describe("literatureNotes vault property writes", () => {
         "NoteFeatureHandle",
         { createNoteInteractively: createNote, replacedKeys },
       ),
+      canCreate,
+      ...(openNote && { openNote }),
     });
     const notesHost = owned.use(await makeNotesHost(deps));
     return {
@@ -443,9 +450,46 @@ describe("literatureNotes vault property writes", () => {
       },
       notes: notesHost.notes,
       write: notesHost.write,
+      run: notesHost.run,
       createNote,
     };
   }
+
+  it("offers Create for an Item with no note while the host can create one, and No note while it cannot", async () => {
+    const files = { "A.md": "---\nzotero-key: ITEMAAAA\n---\n" };
+    const able = await vault(files);
+    const unable = await vault(files, { canCreate: false });
+
+    expect(noteCellState(able.notes, "ITEMAAAA")).toBe("note");
+    expect(noteCellState(able.notes, "ITEMBBBB")).toBe("create");
+    expect(noteCellState(unable.notes, "ITEMAAAA")).toBe("note");
+    expect(noteCellState(unable.notes, "ITEMBBBB")).toBe("no-note");
+    await expect(
+      unable.write({
+        itemKey: "ITEMBBBB",
+        name: "status",
+        value: "read",
+        host: null,
+      }),
+    ).resolves.toBe("cancelled");
+    expect(unable.createNote).not.toHaveBeenCalled();
+    expect(unable.host.vault.getFileByPath("ITEMBBBB.md")).toBeNull();
+  });
+
+  it("opens an Item's Literature Note through the host's navigation", async () => {
+    const openNote = vi.fn<LiteratureNotesDeps["openNote"] & {}>(
+      () => Effect.void,
+    );
+    const { notes, run } = await vault(
+      { "A.md": "---\nzotero-key: ITEMAAAA\n---\n" },
+      { openNote },
+    );
+    const note = notes.find("ITEMAAAA")!;
+
+    await run(notes.open(note, stubService<MouseEvent>("MouseEvent", {})));
+
+    expect(openNote).toHaveBeenCalledExactlyOnceWith(note, false);
+  });
 
   it("writes only the edited key of the Item's Literature Note", async () => {
     const { host, write } = await vault({

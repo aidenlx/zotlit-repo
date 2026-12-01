@@ -15,8 +15,8 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { LibraryScope as SavedLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import { nodeExportFiles } from "#desktop/item-query/export-files-node.ts";
-import { bindQuery } from "#desktop/item-query/handle.ts";
-import type { QueryHandle } from "#desktop/item-query/handle.ts";
+import { bindQuery } from "#obsidian/item-query/handle.ts";
+import type { QueryHandle } from "#obsidian/item-query/handle.ts";
 import { layerQueryService, QueryService } from "#obsidian/item-query/service.ts";
 
 export interface QuerySource {

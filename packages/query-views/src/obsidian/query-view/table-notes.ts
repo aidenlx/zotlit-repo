@@ -7,8 +7,6 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { App, TFile } from "obsidian";
 import { Keymap, parseLinktext } from "obsidian";
 
-import { createNoteInteractively } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
-import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
 import { profileRevisionAtom } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import type { ProfileOperationError } from "@zotlit/notes/obsidian/profile/service.ts";
 import { templateRevisionAtom } from "@zotlit/notes/obsidian/template/atoms.ts";
@@ -32,6 +30,7 @@ import type {
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { replacedKeysAtom } from "./note-atoms.ts";
+import type { LiteratureNoteNavigation } from "./note-ports.ts";
 
 import { LITERATURE_NOTE } from "#core/query-view/query-file.ts";
 import {
@@ -104,6 +103,7 @@ export type NoteCreationFailure =
   | TemplateFailure;
 
 export interface LiteratureNotes {
+  readonly canCreate: boolean;
   find(itemKey: string): LiteratureNoteLink | null;
   on(
     event: "changed" | "frontmatter-changed",
@@ -139,7 +139,7 @@ export interface LiteratureNotes {
 export interface LiteratureNotesDeps {
   registry: ViewRegistryHandle;
   app: App & LiveTextApp;
-  creation: InteractiveCreationPorts;
+  navigation: LiteratureNoteNavigation["Service"];
   bridge: Pick<EffectBridge, "runSync">;
   vault: Pick<Vault["Service"], "getFileByPath">;
   metadata: Pick<MetadataCache["Service"], "cache" | "firstLinkpathDest">;
@@ -253,16 +253,19 @@ export function literatureNotes(deps: LiteratureNotesDeps): LiteratureNotes {
       ? Effect.succeed(null)
       : vault.getFileByPath(path);
   };
+  const { navigation } = deps;
   const createNote = Effect.fn("QueryView.createNote")(function* (
     itemKey: string,
   ) {
+    if (Option.isNone(navigation.create)) return null;
     const { reads } = yield* ZoteroReads;
     const item = (yield* reads.ItemsByIndexedKeys({
       indexedKeys: [itemKey],
     })).get(itemKey);
-    return item ? yield* createNoteInteractively(deps.creation, item) : null;
+    return item ? yield* navigation.create.value(item) : null;
   });
   return {
+    canCreate: Option.isSome(navigation.create),
     find: (itemKey) => firstNote(itemKey) ?? null,
     on: (event, listener) => {
       const off = registry.subscribe(revisions[event], listener);
@@ -341,12 +344,7 @@ export function literatureNotes(deps: LiteratureNotesDeps): LiteratureNotes {
           newLeaf: Keymap.isModEvent(event),
         }),
       ),
-    open: (note, event) =>
-      Effect.flatMap(Workspace, (workspace) =>
-        workspace.openLinkText(note.path, "", {
-          newLeaf: Keymap.isModEvent(event),
-        }),
-      ),
+    open: (note, event) => navigation.open(note, Keymap.isModEvent(event)),
     create: (itemKey) => Effect.asVoid(createNote(itemKey)),
   };
 }

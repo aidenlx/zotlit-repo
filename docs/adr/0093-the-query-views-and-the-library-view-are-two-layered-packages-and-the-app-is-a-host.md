@@ -51,4 +51,4 @@ footer. Keep the property icon and name visible, size short selects
 to their text, and let the value wrap onto a new line. Use a divider
 before the operator. The Template Workbench supplies its own look.
 The view tests check its input to the shared dataset vocabulary.
-[Filter menu](../../packages/query-views/src/desktop/query-view/filter-popover.tsx)
+[Filter menu](../../packages/query-views/src/obsidian/query-view/filter-popover.tsx)

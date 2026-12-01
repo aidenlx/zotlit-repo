@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { QueryFileView } from "@zotlit/query-views/desktop/query-view/file-view.ts";
+import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import { LIBRARIES } from "@zotlit/scripts/fixture";
 
 import { reachable } from "./e2e-run-fixture.ts";

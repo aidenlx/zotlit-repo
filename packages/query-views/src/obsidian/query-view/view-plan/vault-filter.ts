@@ -4,8 +4,8 @@ import type {
   VaultCondition,
   VaultRead,
 } from "#core/query-view/view-plan/filter-split.ts";
-import type { VaultValue } from "#desktop/query-view/table-notes.ts";
 import type { ViewDiagnostic } from "#obsidian/query-view/reader-failure.ts";
+import type { VaultValue } from "#obsidian/query-view/table-notes.ts";
 
 import { planItemFilter } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";

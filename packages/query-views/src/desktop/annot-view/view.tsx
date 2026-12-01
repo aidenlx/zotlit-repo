@@ -1,7 +1,7 @@
 import type {
   QueryViewDeps,
   QueryViewHost,
-} from "#desktop/query-view/view.tsx";
+} from "#obsidian/query-view/view.tsx";
 import { Effect } from "effect";
 import type {
   Menu as ObsidianMenu,
@@ -98,8 +98,6 @@ import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { SidebarFilterModal } from "./filter-modal.tsx";
 import { annotationQueryState } from "./query-state.ts";
-import { saveSidebarAsQueryFile } from "./save-query-file.ts";
-import { addSidebarQueryMenu, sidebarQueryText } from "./sidebar-query.ts";
 import type { StagedLoadState } from "./staged-load.ts";
 import {
   attachmentQueryAction,
@@ -109,7 +107,12 @@ import {
   stageTimedOut,
 } from "./staged-load.ts";
 
-import { QueryView } from "#desktop/query-view/view.tsx";
+import { saveSidebarAsQueryFile } from "#obsidian/annot-view/save-query-file.ts";
+import {
+  addSidebarQueryMenu,
+  sidebarQueryText,
+} from "#obsidian/annot-view/sidebar-query.ts";
+import { QueryView } from "#obsidian/query-view/view.tsx";
 
 export const ANNOT_VIEW_TYPE = "zotero-annotation-view";
 

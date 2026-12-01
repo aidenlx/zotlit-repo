@@ -7,9 +7,12 @@ import type {
   ConditionFault,
   FilterSplit,
 } from "#core/query-view/view-plan/filter-split.ts";
-import type { LayoutRows } from "#desktop/query-view/rows.ts";
-import type { VaultHost, VaultValue } from "#desktop/query-view/table-notes.ts";
 import type { ViewDiagnostic } from "#obsidian/query-view/reader-failure.ts";
+import type { LayoutRows } from "#obsidian/query-view/rows.ts";
+import type {
+  VaultHost,
+  VaultValue,
+} from "#obsidian/query-view/table-notes.ts";
 import type {
   QueryViewRequest,
   QueryViewRow,
@@ -24,20 +27,20 @@ import { planVaultFilter } from "./vault-filter.ts";
 
 import { isVaultProperty } from "#core/query-view/query-file.ts";
 import { splitFilters } from "#core/query-view/view-plan/filter-split.ts";
-import { grouping } from "#desktop/query-view/datasets.ts";
-import { layoutOf } from "#desktop/query-view/layouts.ts";
-import { PAPERS_FIELDS } from "#desktop/query-view/papers-layout.tsx";
-import { layoutRows } from "#desktop/query-view/rows.ts";
-import { TABLE_FIELDS } from "#desktop/query-view/table-layout.tsx";
+import { grouping } from "#obsidian/query-view/datasets.ts";
+import { layoutOf } from "#obsidian/query-view/layouts.ts";
+import { PAPERS_FIELDS } from "#obsidian/query-view/papers-layout.tsx";
+import { layoutRows } from "#obsidian/query-view/rows.ts";
+import { TABLE_FIELDS } from "#obsidian/query-view/table-layout.tsx";
 import {
   vaultSortRequest,
   vaultSortedLayout,
-} from "#desktop/query-view/vault-sort.ts";
+} from "#obsidian/query-view/vault-sort.ts";
 import {
   unusedSettings,
   usedGroupBy,
   viewProperties,
-} from "#desktop/query-view/view-properties.ts";
+} from "#obsidian/query-view/view-properties.ts";
 
 export interface ViewPlanNotes {
   itemKeys(): Iterable<string>;

@@ -5,7 +5,7 @@ import type {
   QueryFileView,
   QueryFileViewEdit,
 } from "#core/query-view/query-file.ts";
-import type { PropertyOption } from "#desktop/query-view/properties.ts";
+import type { PropertyOption } from "#obsidian/query-view/properties.ts";
 import type { Menu } from "obsidian";
 
 import { annotationColorsForName, annotationColorToName } from "@zotlit/db";
@@ -21,7 +21,7 @@ import {
   directionLabel,
   groupOptions,
   sortOptions,
-} from "#desktop/query-view/properties.ts";
+} from "#obsidian/query-view/properties.ts";
 
 export const SIDEBAR_FILTER = "attachment == this.attachment";
 

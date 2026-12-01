@@ -2063,7 +2063,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
       vaultId,
       async ({ app }) => {
         const view = app.workspace.getLeavesOfType("zotlit-query-file")[0]
-          ?.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
+          ?.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
         if (!view) return [];
         await view.query.settled;
         const keys =

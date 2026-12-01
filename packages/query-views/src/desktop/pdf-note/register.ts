@@ -1,4 +1,4 @@
-import type { LiteratureNotes } from "#desktop/query-view/table-notes.ts";
+import type { LiteratureNotes } from "#obsidian/query-view/table-notes.ts";
 import type { App, Plugin, View, WorkspaceLeaf } from "obsidian";
 import { FileView, setIcon, setTooltip } from "obsidian";
 

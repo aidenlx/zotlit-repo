@@ -4,7 +4,7 @@ A key that more than one layer can claim — a completion list, a Signature Hint
 
 A key only the focused element handles — Escape clearing its own search box — stays an element `keydown` handler.
 
-An Obsidian `Menu` pushes its Scope as it loads, a `setTimeout(0)` after it shows, so a Scope pushed over a menu goes on as a child of the menu (`menu.addChild`), which loads after it and unloads as it hides. Follow `holdMenuKeys` in `packages/query-views/src/desktop/query-view/vault-editors.tsx`.
+An Obsidian `Menu` pushes its Scope as it loads, a `setTimeout(0)` after it shows, so a Scope pushed over a menu goes on as a child of the menu (`menu.addChild`), which loads after it and unloads as it hides. Follow `holdMenuKeys` in `packages/query-views/src/obsidian/query-view/vault-editors.tsx`.
 
 ## Tests
 

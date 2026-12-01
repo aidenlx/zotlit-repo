@@ -11,8 +11,8 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   SaveAsButton,
   SortButton,
-} from "@zotlit/query-views/desktop/query-view/view.tsx";
-import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
+} from "@zotlit/query-views/obsidian/query-view/view.tsx";
+import type { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import { useUniqueId } from "@zotlit/ui";
 
 import type { LibraryNode, ReadingStateFacet } from "./document.ts";

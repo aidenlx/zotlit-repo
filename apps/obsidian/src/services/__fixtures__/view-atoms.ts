@@ -18,6 +18,7 @@ import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service
 import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
+import { NoteReplacedKeys } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
@@ -87,6 +88,7 @@ export const layerUnreadViewServices = Layer.mergeAll(
   Layer.mock(Template, {}),
   Layer.mock(Notifier, {}),
   Layer.mock(QueryService, {}),
+  Layer.mock(NoteReplacedKeys, {}),
   Layer.mock(ItemMatchQuery, {}),
   Layer.mock(TemplateWorkbenchLauncher, {}),
   Layer.mock(LibraryScope, {}),

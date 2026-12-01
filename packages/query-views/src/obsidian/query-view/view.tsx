@@ -6,11 +6,11 @@ import type {
   QueryFileSort,
   QueryFileView,
 } from "#core/query-view/query-file.ts";
-import type { QueryHandle } from "#desktop/item-query/handle.ts";
-import type { ViewPlan } from "#desktop/query-view/view-plan/view-plan.ts";
+import type { QueryHandle } from "#obsidian/item-query/handle.ts";
 import type { QueryCardFocus } from "#obsidian/query-view/card-focus.ts";
 import type { ContextSource } from "#obsidian/query-view/context-hint.ts";
 import type { LibraryRead } from "#obsidian/query-view/reader-failure.ts";
+import type { ViewPlan } from "#obsidian/query-view/view-plan/view-plan.ts";
 import type { Diagnostic } from "#worker/item-query/contract.ts";
 import type {
   QueryViewOutcome,
@@ -127,8 +127,7 @@ import {
   sameSort,
   vaultName,
 } from "#core/query-view/query-file.ts";
-import { queryRevisionAtom } from "#desktop/item-query/atoms.ts";
-import { ViewPlanner } from "#desktop/query-view/view-plan/view-plan.ts";
+import { queryRevisionAtom } from "#obsidian/item-query/atoms.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import { contextHint } from "#obsidian/query-view/context-hint.ts";
 import {
@@ -138,6 +137,7 @@ import {
 } from "#obsidian/query-view/reader-failure.ts";
 import { ToolbarButton } from "#obsidian/query-view/toolbar-button.tsx";
 import { ToolbarPopover } from "#obsidian/query-view/toolbar-popover.tsx";
+import { ViewPlanner } from "#obsidian/query-view/view-plan/view-plan.ts";
 
 export interface QueryViewDeps extends AnnotationsLayoutDeps {
   registry: ViewRegistryHandle;

@@ -17,6 +17,7 @@ import {
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { GraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
 import { queryViews } from "@zotlit/query-views/desktop/feature.ts";
+import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 
 import { itemActions } from "./library/item-actions.ts";
 import {
@@ -102,6 +103,7 @@ export const libraryView = extendFeature(obsidianLibraryView, {
     });
     registerLibraryView(plugin, {
       ...ctx.handlesOf(queryViews).queryViewDeps,
+      annotationView: read(AnnotationViewLink),
       welcome: {
         registry,
         setupActions: createSetupActions({

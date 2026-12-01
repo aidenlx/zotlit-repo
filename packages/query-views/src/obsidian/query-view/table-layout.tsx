@@ -350,6 +350,14 @@ export function Expander({
   );
 }
 
+export function noteCellState(
+  notes: Pick<LiteratureNotes, "find" | "canCreate">,
+  itemKey: string,
+): "note" | "create" | "no-note" {
+  if (notes.find(itemKey)) return "note";
+  return notes.canCreate ? "create" : "no-note";
+}
+
 function NoteCell({
   notes,
   itemKey,
@@ -377,6 +385,12 @@ function NoteCell({
       >
         {note.basename}
       </a>
+    );
+  if (noteCellState(notes, itemKey) === "no-note")
+    return (
+      <span className="zt:text-(--text-faint)" data-query-no-note={itemKey}>
+        {m.query_view_vault_no_note()}
+      </span>
     );
   return (
     <button

@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import type { FileView, MarkdownView } from "obsidian";
 import { describe, expect, it, beforeAll } from "vitest";
 
-import type { QueryFileView } from "@zotlit/query-views/desktop/query-view/file-view.ts";
+import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
 
 import { verifyExternalAnnotationLock } from "./annotation-lock.ts";

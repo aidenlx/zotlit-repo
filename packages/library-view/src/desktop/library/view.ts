@@ -40,11 +40,11 @@ import type {
   ItemRowGestures,
   ShownRows,
 } from "@zotlit/query-views/core/query-view/item-rows.ts";
-import { showItemInAnnotView } from "@zotlit/query-views/desktop/annot-view/register.ts";
-import { saveAsQueryFile } from "@zotlit/query-views/desktop/annot-view/save-query-file.ts";
-import { holdsPdf } from "@zotlit/query-views/desktop/query-view/papers-layout.tsx";
-import { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
-import type { QueryViewDeps } from "@zotlit/query-views/desktop/query-view/view.tsx";
+import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
+import { saveAsQueryFile } from "@zotlit/query-views/obsidian/annot-view/save-query-file.ts";
+import { holdsPdf } from "@zotlit/query-views/obsidian/query-view/papers-layout.tsx";
+import { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
+import type { QueryViewDeps } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type { QueryViewValue } from "@zotlit/query-views/worker/item-query/query-view.ts";
 import { composing } from "@zotlit/ui";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
@@ -115,6 +115,7 @@ export interface LibraryViewDeps extends QueryViewDeps {
   registry: ViewRegistryHandle;
   items: ItemActions;
   welcome: Omit<WelcomeBannerDeps, "run">;
+  annotationView: AnnotationViewLink["Service"];
 }
 
 type RevealOutcome = "listed" | "not-listed" | "not-found" | "closed";
@@ -307,7 +308,10 @@ export class LibraryView extends ItemView {
     const parts = { ...deps, run: runner.run };
     this.card = new ReadingCard(parts, {
       menu: (item, button) => showMenuAtButton(menuOf(item), button),
-      openInSidebar: (key) => void showItemInAnnotView(deps.app, key),
+      openInSidebar: (key) => {
+        if (Option.isSome(deps.annotationView.showItem))
+          deps.annotationView.showItem.value(key);
+      },
       close: () => this.#setDetails(false),
       keepDisclosure: (name, open) => {
         this.#saveDocument(

@@ -1695,7 +1695,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       run.vaultId,
       async ({ app }, { savedPath }) => {
         const view = app.workspace.getMostRecentLeaf()?.view as
-          | import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          | import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           | undefined;
         if (
           view?.getViewType() !== "zotlit-query-file" ||

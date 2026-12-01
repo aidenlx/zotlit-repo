@@ -24,7 +24,7 @@ async function openQuery() {
     run.vaultId,
     async ({ app }) => {
       const view = app.workspace.getMostRecentLeaf()!
-        .view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
+        .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
       await view.query.drawn();
       return !!view.contentEl.querySelector("[data-query-create-note]");
     },
@@ -61,7 +61,7 @@ describe.skipIf(!reachable)("Query View lifecycle", () => {
         ) as typeof import("@zotlit/plugin-kernel/effect.ts");
         const leaf = app.workspace.getMostRecentLeaf()!;
         const view =
-          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
         const query = (await zotlit.services.runtime.context()).mapUnsafe.get(
           "zotlit/item-query/QueryService",
         ) as import("@zotlit/query-views/obsidian/item-query/service.ts").QueryService["Service"];
@@ -156,7 +156,7 @@ describe.skipIf(!reachable)("Query View lifecycle", () => {
           EFFECT_MODULE_PATH,
         ) as typeof import("@zotlit/plugin-kernel/effect.ts");
         const view = app.workspace.getMostRecentLeaf()!
-          .view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
+          .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
         const notes = view.query.tableDeps.literatureNotes;
         const original = notes.create.bind(notes);
         try {
@@ -196,7 +196,7 @@ describe.skipIf(!reachable)("Query View lifecycle", () => {
         ) as typeof import("@zotlit/plugin-kernel/effect.ts");
         const leaf = app.workspace.getMostRecentLeaf()!;
         const view =
-          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
         const query = (await zotlit.services.runtime.context()).mapUnsafe.get(
           "zotlit/item-query/QueryService",
         ) as import("@zotlit/query-views/obsidian/item-query/service.ts").QueryService["Service"];
@@ -244,7 +244,7 @@ describe.skipIf(!reachable)("Query View lifecycle", () => {
     cleanup.defer(await openQuery());
     const result = await obRun(run.vaultId, async ({ app, page }) => {
       const view = app.workspace.getMostRecentLeaf()!
-        .view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
+        .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
       const original = view.save.bind(view);
       const saving = Promise.withResolvers<void>();
       let started = false;

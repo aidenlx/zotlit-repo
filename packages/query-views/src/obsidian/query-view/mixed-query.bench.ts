@@ -37,7 +37,7 @@ import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts
 import type { VaultValue } from "./table-notes.ts";
 
 import { parseQueryFile } from "#core/query-view/query-file.ts";
-import { ViewPlanner } from "#desktop/query-view/view-plan/view-plan.ts";
+import { ViewPlanner } from "#obsidian/query-view/view-plan/view-plan.ts";
 import { answerView } from "#worker/item-query/answer.ts";
 import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
 

@@ -18,7 +18,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/item-lookup/atoms.ts";
 import { searchGuidance } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
 import type { SearchTarget } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
-import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
+import type { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import { useUniqueId } from "@zotlit/ui";
 import type {
   LibraryScope,

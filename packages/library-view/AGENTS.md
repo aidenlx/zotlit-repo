@@ -10,7 +10,7 @@ Each layer is one folder of `src/` and one runtime zone ([ADR 0117](../../docs/a
 
 - `core/` — host-free: the Library View's, the Welcome View's and the Release check's settings slices and their pure rules.
 - `obsidian/` — loads on Obsidian Mobile: the Release service and its notices, the Library View's storage and search state, the Welcome View's settings atom.
-- `desktop/` — Node and Electron: the Library View and the quick switcher, which run Query Jobs through the desktop layer of `@zotlit/query-views` and open attachments and notes through the desktop layers of `@zotlit/annotations` and `@zotlit/notes`; the Welcome View, which reads the Zotero data folder and the template migration on disk.
+- `desktop/` — Node and Electron: the Library View and the quick switcher, which show the Query View of `@zotlit/query-views` (the Annotation View link through its `AnnotationViewLink` port) and open attachments and notes through the desktop layers of `@zotlit/annotations` and `@zotlit/notes`; the Welcome View, which reads the Zotero data folder and the template migration on disk.
 - `__fixtures__/` — test support, one folder or file per unit. `settings.ts` and `view-atoms.ts` hold this package's slices and view services.
 
 Each unit registers itself: the settings slices (`core/library/settings.ts`, `core/welcome/settings.ts`, `core/release/settings.ts`) add their keys to `SettingsRegistry`, `Release` (`obsidian/release/service.ts`) and `QueryClients` (`desktop/welcome/connection.ts`) add themselves to `ViewServiceRegistry`, and `desktop/library/row-menu.ts` declares the `zotlit:item-menu` menu event. The host composes the slices into its settings definition.

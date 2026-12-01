@@ -7,7 +7,7 @@ import {
   raiseMenu,
 } from "@zotlit/obsidian-kit/menu-events.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { LiteratureNotes } from "@zotlit/query-views/desktop/query-view/table-notes.ts";
+import type { LiteratureNotes } from "@zotlit/query-views/obsidian/query-view/table-notes.ts";
 
 import type { ItemActions } from "./item-actions.ts";
 

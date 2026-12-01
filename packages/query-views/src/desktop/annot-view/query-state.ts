@@ -1,4 +1,4 @@
-import type { QueryViewState } from "#desktop/query-view/view.tsx";
+import type { QueryViewState } from "#obsidian/query-view/view.tsx";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 

@@ -121,7 +121,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           app.workspace.getLeavesOfType("zotlit-query-file")[0]?.view;
         if (!view) return false;
         await (
-          view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const root = (view as import("obsidian").ItemView).contentEl;
         return (
