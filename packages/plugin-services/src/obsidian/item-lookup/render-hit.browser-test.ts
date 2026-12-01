@@ -45,7 +45,9 @@ async function measure({
   target: string;
 }): Promise<PopupLayout> {
   doc.body.className = bodyClass;
-  doc.body.innerHTML = html;
+  doc.body.replaceChildren(
+    ...new DOMParser().parseFromString(html, "text/html").body.childNodes,
+  );
   await frame();
   await frame();
   const el = doc.body.querySelector(target)!;
@@ -83,9 +85,12 @@ export async function run(): Promise<RenderHitLayoutReport> {
     await loaded;
   };
   await style(document);
-  const phone = document.body.appendChild(document.createElement("iframe"));
-  phone.style.width = `${PHONE_WIDTH}px`;
-  phone.style.height = "700px";
+  const phone = document.body.appendChild(
+    Object.assign(document.createElement("iframe"), {
+      width: String(PHONE_WIDTH),
+      height: "700",
+    }),
+  );
   const phoneDoc = phone.contentDocument!;
   await style(phoneDoc);
   return {
