@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Option, Schema, SchemaGetter } from "effect";
 
 import type { FilterTree } from "@zotlit/filter-expression";
 import { searchTerms } from "@zotlit/plugin-services/core/item-lookup/search-text.ts";
@@ -95,29 +95,36 @@ const CLOSED_CARD: ReadingCardDisclosures = Object.freeze({
   annotations: false,
 });
 
-const nodeSchema = v.variant("kind", [
-  v.object({ kind: v.literal("recent") }),
-  v.object({ kind: v.literal("library"), library: librarySelectorSchema }),
-  v.object({
-    kind: v.literal("collection"),
+const nodeSchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("recent") }),
+  Schema.Struct({
+    kind: Schema.Literal("library"),
     library: librarySelectorSchema,
-    path: v.pipe(v.array(v.pipe(v.string(), v.nonEmpty())), v.minLength(1)),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("collection"),
+    library: librarySelectorSchema,
+    path: Schema.mutable(
+      Schema.Array(Schema.String.check(Schema.isNonEmpty())),
+    ).check(Schema.isMinLength(1)),
   }),
 ]);
 
-const sortSchema = v.array(
-  v.object({
-    property: v.pipe(v.string(), v.nonEmpty()),
-    direction: v.picklist(["ASC", "DESC"]),
-  }),
+const sortSchema = Schema.mutable(
+  Schema.Array(
+    Schema.Struct({
+      property: Schema.String.check(Schema.isNonEmpty()),
+      direction: Schema.Literals(["ASC", "DESC"]),
+    }),
+  ),
 );
 
 export type StoredLibraryViewDocument = {
-  node: v.InferOutput<typeof nodeSchema>;
+  node: typeof nodeSchema.Type;
   facets: ReadingStateFacet[];
   tags: string[];
   search: string;
-  sort: v.InferOutput<typeof sortSchema>;
+  sort: typeof sortSchema.Type;
   card: { allFields: boolean; annotations: boolean };
   expanded: string[];
   cardWidth?: number;
@@ -170,17 +177,18 @@ export function parseLibraryViewDocument(raw: unknown): LibraryViewDocument {
   const stored =
     raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const field = <T>(
-    schema: v.GenericSchema<unknown, T>,
+    schema: Schema.Decoder<T>,
     key: keyof LibraryViewDocument,
     fallback: T,
-  ): T => {
-    const result = v.safeParse(schema, stored[key]);
-    return result.success ? result.output : fallback;
-  };
+  ): T =>
+    Option.getOrElse(
+      Schema.decodeUnknownOption(schema)(stored[key]),
+      () => fallback,
+    );
   const defaults = DEFAULT_LIBRARY_VIEW_DOCUMENT;
-  const facets = field(v.array(v.unknown()), "facets", []);
-  const tags = field(v.array(v.unknown()), "tags", []);
-  const expanded = field(v.array(v.unknown()), "expanded", []);
+  const facets = field(Schema.Array(Schema.Unknown), "facets", []);
+  const tags = field(Schema.Array(Schema.Unknown), "tags", []);
+  const expanded = field(Schema.Array(Schema.Unknown), "expanded", []);
   const node = field(nodeSchema, "node", defaults.node);
   const cardWidth = stored.cardWidth;
   const cardHeight = stored.cardHeight;
@@ -193,7 +201,7 @@ export function parseLibraryViewDocument(raw: unknown): LibraryViewDocument {
         (tag): tag is string => typeof tag === "string" && tag !== "",
       ),
     ),
-    search: field(v.string(), "search", defaults.search),
+    search: field(Schema.String, "search", defaults.search),
     sort: field(sortSchema, "sort", defaults.sort),
     card: field(cardSchema, "card", defaults.card),
     expanded: openTo(
@@ -217,16 +225,23 @@ export function parseLibraryViewDocument(raw: unknown): LibraryViewDocument {
   };
 }
 
-const cardSchema = v.pipe(
-  v.unknown(),
-  v.transform((raw): ReadingCardDisclosures => {
-    const stored =
-      raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-    return {
-      allFields: stored.allFields === true,
-      annotations: stored.annotations === true,
-    };
-  }),
+const cardSchema = Schema.Unknown.pipe(
+  Schema.decodeTo(
+    Schema.Struct({ allFields: Schema.Boolean, annotations: Schema.Boolean }),
+    {
+      decode: SchemaGetter.transform((raw): ReadingCardDisclosures => {
+        const stored =
+          raw && typeof raw === "object"
+            ? (raw as Record<string, unknown>)
+            : {};
+        return {
+          allFields: stored.allFields === true,
+          annotations: stored.annotations === true,
+        };
+      }),
+      encode: SchemaGetter.transform((card) => card),
+    },
+  ),
 );
 
 export function withCardDisclosure(

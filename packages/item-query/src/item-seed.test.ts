@@ -1,5 +1,4 @@
-import { Effect, Exit } from "effect";
-import * as v from "valibot";
+import { Effect, Exit, Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -44,7 +43,7 @@ describe("readQueryItemSeed", () => {
       expect(seeds.length).toBeGreaterThan(0);
       expect(seeds.length).toBeLessThan(rows.length);
       for (const seed of seeds)
-        expect(v.parse(queryItemSeedSchema, seed)).toEqual(seed);
+        expect(Schema.decodeSync(queryItemSeedSchema)(seed)).toEqual(seed);
       for (const filter of FILTERS) {
         const planned = planItemFilter(filter);
         if (!("matches" in planned)) throw new Error(planned.message);
@@ -63,6 +62,38 @@ describe("readQueryItemSeed", () => {
       }
     },
   );
+});
+
+describe("queryItemSeedSchema", () => {
+  it("rejects a creator whose field mode is neither 0 nor 1", () => {
+    const seed = {
+      scan: {
+        itemID: 1,
+        key: "ABCD2345",
+        itemType: "book",
+        dateAdded: null,
+        dateModified: null,
+      },
+      groupID: null,
+      fields: {},
+      custom: {},
+      customFieldNames: [],
+      creators: [
+        {
+          firstName: "Ada",
+          lastName: "Lovelace",
+          fieldMode: 2,
+          creatorType: "author",
+          primary: true,
+        },
+      ],
+      tags: [],
+      collections: [],
+    };
+    expect(Schema.decodeUnknownOption(queryItemSeedSchema)(seed)).toEqual(
+      Option.none(),
+    );
+  });
 });
 
 const FILTERS = [

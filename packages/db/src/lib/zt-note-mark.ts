@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Option, Schema } from "effect";
 
 export interface ZoteroRef {
   libraryType: "user" | "group";
@@ -47,31 +47,31 @@ export function parseItemUri(uri: string): ZoteroRef | null {
   return { libraryType: "user", groupID: null, key };
 }
 
-const CitationItemSchema = v.object({
-  uris: v.array(v.string()),
-  locator: v.optional(v.string()),
-  label: v.optional(v.string()),
-  "suppress-author": v.optional(v.boolean()),
-  prefix: v.optional(v.string()),
-  suffix: v.optional(v.string()),
+const CitationItemSchema = Schema.Struct({
+  uris: Schema.mutable(Schema.Array(Schema.String)),
+  locator: Schema.optional(Schema.String),
+  label: Schema.optional(Schema.String),
+  "suppress-author": Schema.optional(Schema.Boolean),
+  prefix: Schema.optional(Schema.String),
+  suffix: Schema.optional(Schema.String),
 });
 
-const CitationSchema = v.object({
-  citationItems: v.array(CitationItemSchema),
+const CitationSchema = Schema.Struct({
+  citationItems: Schema.Array(CitationItemSchema),
 });
 
-const AnnotationSchema = v.object({
-  attachmentURI: v.string(),
-  annotationKey: v.string(),
-  color: v.optional(v.string()),
-  pageLabel: v.optional(v.string()),
-  citationItem: v.optional(CitationItemSchema),
+const AnnotationSchema = Schema.Struct({
+  attachmentURI: Schema.String,
+  annotationKey: Schema.String,
+  color: Schema.optional(Schema.String),
+  pageLabel: Schema.optional(Schema.String),
+  citationItem: Schema.optional(CitationItemSchema),
 });
 
-function parseDataAttribute<TSchema extends v.GenericSchema>(
+function parseDataAttribute<TSchema extends Schema.Decoder<unknown>>(
   schema: TSchema,
   encoded: string | null,
-): v.InferOutput<TSchema> | null {
+): TSchema["Type"] | null {
   if (encoded === null) return null;
   let json: unknown;
   try {
@@ -79,13 +79,10 @@ function parseDataAttribute<TSchema extends v.GenericSchema>(
   } catch {
     return null;
   }
-  const result = v.safeParse(schema, json);
-  return result.success ? result.output : null;
+  return Option.getOrNull(Schema.decodeUnknownOption(schema)(json));
 }
 
-function toCitationItem(
-  raw: v.InferOutput<typeof CitationItemSchema>,
-): CitationItem {
+function toCitationItem(raw: typeof CitationItemSchema.Type): CitationItem {
   let ref: ZoteroRef | null = null;
   for (const uri of raw.uris) {
     ref = parseItemUri(uri);
@@ -110,10 +107,13 @@ export function parseCitationData(encoded: string | null): CitationInfo | null {
   return { citationItems: data.citationItems.map(toCitationItem) };
 }
 
-const EmbeddedCitationItemSchema = v.object({
-  uris: v.array(v.string()),
-  itemData: v.optional(
-    v.looseObject({ "citation-key": v.optional(v.string()) }),
+const EmbeddedCitationItemSchema = Schema.Struct({
+  uris: Schema.Array(Schema.String),
+  itemData: Schema.optional(
+    Schema.StructWithRest(
+      Schema.Struct({ "citation-key": Schema.optional(Schema.String) }),
+      [Schema.Record(Schema.String, Schema.Unknown)],
+    ),
   ),
 });
 
@@ -121,7 +121,10 @@ export function parseEmbeddedCitationItems(
   encoded: string | null,
 ): Map<string, string> {
   const map = new Map<string, string>();
-  const data = parseDataAttribute(v.array(EmbeddedCitationItemSchema), encoded);
+  const data = parseDataAttribute(
+    Schema.Array(EmbeddedCitationItemSchema),
+    encoded,
+  );
   if (!data) return map;
   for (const entry of data) {
     const citationKey = entry.itemData?.["citation-key"];
@@ -137,7 +140,10 @@ export function parseEmbeddedCitationSnapshot(
   encoded: string | null,
 ): Map<string, Record<string, unknown>> {
   const map = new Map<string, Record<string, unknown>>();
-  const data = parseDataAttribute(v.array(EmbeddedCitationItemSchema), encoded);
+  const data = parseDataAttribute(
+    Schema.Array(EmbeddedCitationItemSchema),
+    encoded,
+  );
   if (!data) return map;
   for (const entry of data) {
     if (!entry.itemData) continue;

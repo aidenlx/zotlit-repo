@@ -1,34 +1,37 @@
 import { regex } from "arkregex";
 import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
-import * as v from "valibot";
 
 import type { Library } from "@zotlit/db";
 
-const groupID = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+const groupID = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
-export const librarySelectorSchema = v.variant("type", [
-  v.object({ type: v.literal("personal") }),
-  v.object({ type: v.literal("group"), groupID }),
+export const librarySelectorSchema = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("personal") }),
+  Schema.Struct({ type: Schema.Literal("group"), groupID }),
 ]);
 
-export type LibrarySelector = v.InferOutput<typeof librarySelectorSchema>;
+export type LibrarySelector = typeof librarySelectorSchema.Type;
 
-const selectedLibraries = v.pipe(
-  v.array(librarySelectorSchema),
-  v.minLength(1, "Selected libraries must name at least one library"),
-  v.check(
-    isCanonicalOrder,
-    "Selected libraries must be unique and in canonical order",
+const selectedLibraries = Schema.Array(librarySelectorSchema).check(
+  Schema.isMinLength(1, {
+    message: "Selected libraries must name at least one library",
+  }),
+  Schema.makeFilter(
+    (selectors: readonly LibrarySelector[]) =>
+      isCanonicalOrder(selectors) ||
+      "Selected libraries must be unique and in canonical order",
   ),
-  v.readonly(),
 );
 
-export const libraryScopeSchema = v.variant("mode", [
-  v.object({ mode: v.literal("all") }),
-  v.object({ mode: v.literal("selected"), libraries: selectedLibraries }),
+export const libraryScopeSchema = Schema.Union([
+  Schema.Struct({ mode: Schema.Literal("all") }),
+  Schema.Struct({
+    mode: Schema.Literal("selected"),
+    libraries: selectedLibraries,
+  }),
 ]);
 
-export type LibraryScope = v.InferOutput<typeof libraryScopeSchema>;
+export type LibraryScope = typeof libraryScopeSchema.Type;
 
 const librarySelectorWire = Schema.Union([
   Schema.Struct({ type: Schema.Literal("personal") }),
@@ -118,7 +121,7 @@ export function compareSelectors(
   return a.groupID - b.groupID;
 }
 
-function isCanonicalOrder(selectors: LibrarySelector[]): boolean {
+function isCanonicalOrder(selectors: readonly LibrarySelector[]): boolean {
   return selectors.every(
     (selector, index) =>
       index === 0 || compareSelectors(selectors[index - 1]!, selector) < 0,

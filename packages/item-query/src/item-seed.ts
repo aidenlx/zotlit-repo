@@ -1,50 +1,35 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import type { QueryItem } from "./fields.ts";
 
-const readonlyArray = <TItem extends v.GenericSchema>(item: TItem) =>
-  v.pipe(v.array(item), v.readonly());
-
-export const queryItemSeedSchema = v.pipe(
-  v.object({
-    scan: v.pipe(
-      v.object({
-        itemID: v.number(),
-        key: v.string(),
-        itemType: v.string(),
-        dateAdded: v.nullable(v.number()),
-        dateModified: v.nullable(v.number()),
-      }),
-      v.readonly(),
-    ),
-    groupID: v.nullable(v.number()),
-    fields: v.pipe(v.record(v.string(), v.string()), v.readonly()),
-    custom: v.pipe(v.record(v.string(), v.string()), v.readonly()),
-    customFieldNames: readonlyArray(v.string()),
-    creators: readonlyArray(
-      v.pipe(
-        v.object({
-          firstName: v.string(),
-          lastName: v.string(),
-          fieldMode: v.picklist([0, 1]),
-          creatorType: v.string(),
-          primary: v.boolean(),
-        }),
-        v.readonly(),
-      ),
-    ),
-    tags: readonlyArray(
-      v.pipe(
-        v.object({ name: v.string(), type: v.picklist([0, 1]) }),
-        v.readonly(),
-      ),
-    ),
-    collections: readonlyArray(readonlyArray(v.string())),
+export const queryItemSeedSchema = Schema.Struct({
+  scan: Schema.Struct({
+    itemID: Schema.Finite,
+    key: Schema.String,
+    itemType: Schema.String,
+    dateAdded: Schema.NullOr(Schema.Finite),
+    dateModified: Schema.NullOr(Schema.Finite),
   }),
-  v.readonly(),
-);
+  groupID: Schema.NullOr(Schema.Finite),
+  fields: Schema.Record(Schema.String, Schema.String),
+  custom: Schema.Record(Schema.String, Schema.String),
+  customFieldNames: Schema.Array(Schema.String),
+  creators: Schema.Array(
+    Schema.Struct({
+      firstName: Schema.String,
+      lastName: Schema.String,
+      fieldMode: Schema.Literals([0, 1]),
+      creatorType: Schema.String,
+      primary: Schema.Boolean,
+    }),
+  ),
+  tags: Schema.Array(
+    Schema.Struct({ name: Schema.String, type: Schema.Literals([0, 1]) }),
+  ),
+  collections: Schema.Array(Schema.Array(Schema.String)),
+});
 
-export type QueryItemSeed = v.InferOutput<typeof queryItemSeedSchema>;
+export type QueryItemSeed = typeof queryItemSeedSchema.Type;
 
 export function queryItemFrom(seed: QueryItemSeed): QueryItem {
   return {

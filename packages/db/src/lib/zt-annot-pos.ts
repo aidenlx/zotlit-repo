@@ -1,88 +1,180 @@
 import type { AnnotationPositionRaw } from "#drizzle/schema.ts";
-import * as v from "valibot";
+import { Option, Schema, SchemaGetter } from "effect";
 
-const RectSchema = v.tuple([v.number(), v.number(), v.number(), v.number()]);
-
-const PdfInkSchema = v.pipe(
-  v.object({
-    pageIndex: v.number(),
-    width: v.number(),
-    paths: v.array(v.array(v.number())),
-  }),
-  v.transform((o) => ({ kind: "pdf-ink" as const, ...o })),
+const RectSchema = Schema.mutable(
+  Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite, Schema.Finite]),
 );
-export type PdfInkPosition = v.InferOutput<typeof PdfInkSchema>;
+const RectsSchema = Schema.mutable(Schema.Array(RectSchema));
 
-const PdfTextSchema = v.pipe(
-  v.object({
-    pageIndex: v.number(),
-    rects: v.array(RectSchema),
-    fontSize: v.number(),
-    rotation: v.number(),
-  }),
-  v.transform((o) => ({ kind: "pdf-text" as const, ...o })),
+const pdfInkFields = {
+  pageIndex: Schema.Finite,
+  width: Schema.Finite,
+  paths: Schema.mutable(
+    Schema.Array(Schema.mutable(Schema.Array(Schema.Finite))),
+  ),
+};
+const PdfInkSchema = Schema.Struct(pdfInkFields).pipe(
+  Schema.decodeTo(
+    Schema.Struct({ kind: Schema.Literal("pdf-ink"), ...pdfInkFields }),
+    {
+      decode: SchemaGetter.transform((o) => ({
+        kind: "pdf-ink" as const,
+        ...o,
+      })),
+      encode: SchemaGetter.transform(({ pageIndex, width, paths }) => ({
+        pageIndex,
+        width,
+        paths,
+      })),
+    },
+  ),
 );
-export type PdfTextPosition = v.InferOutput<typeof PdfTextSchema>;
+export type PdfInkPosition = typeof PdfInkSchema.Type;
 
-const PdfRectsSchema = v.pipe(
-  v.object({
-    pageIndex: v.number(),
-    rects: v.array(RectSchema),
-    nextPageRects: v.optional(v.array(RectSchema)),
-  }),
-  v.transform((o) => ({ kind: "pdf-rects" as const, ...o })),
+const pdfTextFields = {
+  pageIndex: Schema.Finite,
+  rects: RectsSchema,
+  fontSize: Schema.Finite,
+  rotation: Schema.Finite,
+};
+const PdfTextSchema = Schema.Struct(pdfTextFields).pipe(
+  Schema.decodeTo(
+    Schema.Struct({ kind: Schema.Literal("pdf-text"), ...pdfTextFields }),
+    {
+      decode: SchemaGetter.transform((o) => ({
+        kind: "pdf-text" as const,
+        ...o,
+      })),
+      encode: SchemaGetter.transform(
+        ({ pageIndex, rects, fontSize, rotation }) => ({
+          pageIndex,
+          rects,
+          fontSize,
+          rotation,
+        }),
+      ),
+    },
+  ),
 );
-export type PdfRectsPosition = v.InferOutput<typeof PdfRectsSchema>;
+export type PdfTextPosition = typeof PdfTextSchema.Type;
 
-const EpubCfiSchema = v.pipe(
-  v.object({
-    type: v.literal("FragmentSelector"),
-    value: v.string(),
-  }),
-  v.transform(({ value }) => ({ kind: "epub-cfi" as const, value })),
+const pdfRectsFields = {
+  pageIndex: Schema.Finite,
+  rects: RectsSchema,
+  nextPageRects: Schema.optional(RectsSchema),
+};
+const PdfRectsSchema = Schema.Struct(pdfRectsFields).pipe(
+  Schema.decodeTo(
+    Schema.Struct({ kind: Schema.Literal("pdf-rects"), ...pdfRectsFields }),
+    {
+      decode: SchemaGetter.transform((o) => ({
+        kind: "pdf-rects" as const,
+        ...o,
+      })),
+      encode: SchemaGetter.transform(({ pageIndex, rects, nextPageRects }) => ({
+        pageIndex,
+        rects,
+        nextPageRects,
+      })),
+    },
+  ),
 );
-export type EpubCfiPosition = v.InferOutput<typeof EpubCfiSchema>;
+export type PdfRectsPosition = typeof PdfRectsSchema.Type;
 
-const SnapshotCssSchema = v.pipe(
-  v.object({
-    type: v.literal("CssSelector"),
-    value: v.string(),
-    refinedBy: v.optional(v.object({ start: v.number(), end: v.number() })),
-  }),
-  v.transform(({ value, refinedBy }) => ({
-    kind: "snapshot-css" as const,
-    value,
-    ...(refinedBy && { refinedBy }),
-  })),
+const EpubCfiSchema = Schema.Struct({
+  type: Schema.Literal("FragmentSelector"),
+  value: Schema.String,
+}).pipe(
+  Schema.decodeTo(
+    Schema.Struct({ kind: Schema.Literal("epub-cfi"), value: Schema.String }),
+    {
+      decode: SchemaGetter.transform(({ value }) => ({
+        kind: "epub-cfi" as const,
+        value,
+      })),
+      encode: SchemaGetter.transform(({ value }) => ({
+        type: "FragmentSelector" as const,
+        value,
+      })),
+    },
+  ),
 );
-export type SnapshotCssPosition = v.InferOutput<typeof SnapshotCssSchema>;
+export type EpubCfiPosition = typeof EpubCfiSchema.Type;
 
-const SnapshotTextSchema = v.pipe(
-  v.object({
-    type: v.literal("TextPositionSelector"),
-    start: v.number(),
-    end: v.number(),
-  }),
-  v.transform(({ start, end }) => ({
-    kind: "snapshot-text" as const,
-    start,
-    end,
-  })),
+const TextRangeSchema = Schema.Struct({
+  start: Schema.Finite,
+  end: Schema.Finite,
+});
+
+const SnapshotCssSchema = Schema.Struct({
+  type: Schema.Literal("CssSelector"),
+  value: Schema.String,
+  refinedBy: Schema.optional(TextRangeSchema),
+}).pipe(
+  Schema.decodeTo(
+    Schema.Struct({
+      kind: Schema.Literal("snapshot-css"),
+      value: Schema.String,
+      refinedBy: Schema.optionalKey(TextRangeSchema),
+    }),
+    {
+      decode: SchemaGetter.transform(({ value, refinedBy }) => ({
+        kind: "snapshot-css" as const,
+        value,
+        ...(refinedBy && { refinedBy }),
+      })),
+      encode: SchemaGetter.transform(({ value, refinedBy }) => ({
+        type: "CssSelector" as const,
+        value,
+        ...(refinedBy && { refinedBy }),
+      })),
+    },
+  ),
 );
-export type SnapshotTextPosition = v.InferOutput<typeof SnapshotTextSchema>;
+export type SnapshotCssPosition = typeof SnapshotCssSchema.Type;
+
+const SnapshotTextSchema = Schema.Struct({
+  type: Schema.Literal("TextPositionSelector"),
+  start: Schema.Finite,
+  end: Schema.Finite,
+}).pipe(
+  Schema.decodeTo(
+    Schema.Struct({
+      kind: Schema.Literal("snapshot-text"),
+      start: Schema.Finite,
+      end: Schema.Finite,
+    }),
+    {
+      decode: SchemaGetter.transform(({ start, end }) => ({
+        kind: "snapshot-text" as const,
+        start,
+        end,
+      })),
+      encode: SchemaGetter.transform(({ start, end }) => ({
+        type: "TextPositionSelector" as const,
+        start,
+        end,
+      })),
+    },
+  ),
+);
+export type SnapshotTextPosition = typeof SnapshotTextSchema.Type;
 
 export interface UnknownPosition {
   kind: "unknown";
   raw: unknown;
 }
 
-const PdfPositionSchema = v.union([
+const PdfPositionSchema = Schema.Union([
   PdfTextSchema,
   PdfInkSchema,
   PdfRectsSchema,
 ]);
 
-const SnapshotPositionSchema = v.union([SnapshotCssSchema, SnapshotTextSchema]);
+const SnapshotPositionSchema = Schema.Union([
+  SnapshotCssSchema,
+  SnapshotTextSchema,
+]);
 
 export type AnnotationPosition =
   | PdfRectsPosition
@@ -100,8 +192,12 @@ export function parseAnnotationPosition(
   const schema = schemaForContentType(contentType);
   if (!schema) return { kind: "unknown", raw: rawPos };
 
-  const result = v.safeParse(schema, rawPos);
-  return result.success ? result.output : { kind: "unknown", raw: rawPos };
+  return Option.getOrElse(
+    Schema.decodeUnknownOption<Schema.Decoder<AnnotationPosition>>(schema)(
+      rawPos,
+    ),
+    (): AnnotationPosition => ({ kind: "unknown", raw: rawPos }),
+  );
 }
 
 function schemaForContentType(contentType: string) {

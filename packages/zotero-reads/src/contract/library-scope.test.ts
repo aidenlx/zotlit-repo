@@ -1,6 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
-import * as v from "valibot";
+import { Effect, Option, Schema } from "effect";
 import { describe, expect } from "vitest";
 
 import type { Library } from "@zotlit/db";
@@ -41,8 +40,9 @@ const GROUP_100: Library = {
 const ALL_LIBRARIES = [GROUP_200, MY_LIBRARY, GROUP_100];
 
 function parse(value: unknown): LibraryScope | null {
-  const result = v.safeParse(libraryScopeSchema, value);
-  return result.success ? result.output : null;
+  return Option.getOrNull(
+    Schema.decodeUnknownOption(libraryScopeSchema)(value),
+  );
 }
 
 describe("library scope validity", () => {
