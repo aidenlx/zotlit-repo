@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import type { Plugin } from "vite";
+import { normalizePath } from "vite";
 
 import { obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
 
@@ -23,7 +24,7 @@ export function obsidianSetup(entry: string): Plugin {
   return {
     name: "pdf-reader-obsidian-setup",
     transform: (code, id) =>
-      id === entry
+      id === normalizePath(entry)
         ? `import ${JSON.stringify(obsidianSetupFile)};\n${code}`
         : null,
   };
