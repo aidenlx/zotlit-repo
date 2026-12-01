@@ -98,6 +98,7 @@ it.effect(
           { key: REMEMBERED_KEY },
         ),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
       yield* service.editTextField("comment", "PUPR5FG5", "First database");
@@ -402,6 +403,7 @@ it.effect(
           { key: REMEMBERED_KEY },
         ),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
       yield* service.editTextField("comment", "PUPR5FG5", "Keep this draft");
@@ -1816,6 +1818,7 @@ it.effect(
     insert into tags (tagID, name) values (991, 'review'), (992, 'nlp'), (993, 'todo');
     insert into itemTags (itemID, tagID, type) values (48, 991, 0), (48, 992, 1), (48, 993, 0);
   `);
+      stack.use(yield* service.hold(["RGRPDF24"]));
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe("zotero-db");
       expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
         kind: "writable",
@@ -1864,6 +1867,7 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         setup(stack, zotero.answers, { key: REMEMBERED_KEY }),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe("zotero-db");
       expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
         kind: "writable",
@@ -1895,6 +1899,7 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         setup(stack, zotero.answers, { key: REMEMBERED_KEY }),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe("zotero-db");
       yield* service.editTextField("comment", "PUPR5FG5", "My draft");
       zotero.changeInZotero({ comment: "Zotero note" });
@@ -1925,6 +1930,7 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         setup(stack, zotero.answers, { key: REMEMBERED_KEY }),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe("zotero-db");
       yield* service.editTextField("comment", "PUPR5FG5", "My draft");
 

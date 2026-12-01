@@ -636,6 +636,7 @@ const groupWritable = Effect.fnUntraced(function* (
       { key: REMEMBERED_KEY, group },
     ),
   );
+  stack.use(yield* harness.service.hold([GROUP_ATTACHMENT]));
   yield* switchServiceToLocalApi(harness.service, GROUP_ATTACHMENT);
   expect((yield* harness.service.read(GROUP_ATTACHMENT))?.source.kind).toBe(
     "zotero-local-api",
@@ -717,6 +718,7 @@ it.effect(
           { key: REMEMBERED_KEY, group: SYNCED },
         ),
       );
+      stack.use(yield* service.hold([GROUP_ATTACHMENT]));
       const announced = yield* nextChangeOf(service);
       yield* service.read(GROUP_ATTACHMENT);
       yield* announced;
@@ -860,6 +862,7 @@ it.effect(
             group: SYNCED,
           }),
       );
+      stack.use(yield* service.hold([GROUP_ATTACHMENT]));
       yield* switchServiceToLocalApi(service, GROUP_ATTACHMENT);
       expect((yield* service.read(GROUP_ATTACHMENT))?.source.kind).toBe(
         "zotero-local-api",
@@ -920,6 +923,7 @@ const groupHistory = Effect.fnUntraced(function* (stack: AsyncDisposableStack) {
       group: SYNCED,
     }),
   );
+  stack.use(yield* service.hold([GROUP_ATTACHMENT]));
   yield* switchServiceToLocalApi(service, GROUP_ATTACHMENT);
   expect((yield* service.read(GROUP_ATTACHMENT))?.source.kind).toBe(
     "zotero-local-api",

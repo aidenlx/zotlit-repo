@@ -64,6 +64,7 @@ it.effect(
           { key: REMEMBERED_KEY },
         ),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* service.read("RGRPDF24");
       yield* service.probe;
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
@@ -130,6 +131,7 @@ it.effect.each([
         );
         await repository.read("RGRPDF24");
       };
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* service.read("RGRPDF24");
       yield* service.probe;
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
@@ -434,6 +436,7 @@ it.effect("refuses a write under the Zotero DB source before any request", () =>
       setup(stack),
     );
     const rows = annotationRows(client);
+    stack.use(yield* service.hold(["RGRPDF24"]));
     const list = yield* service.read("RGRPDF24");
 
     const outcome = yield* service.patchColor("PUPR5FG5", "#ff6666");

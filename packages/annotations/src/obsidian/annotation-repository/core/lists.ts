@@ -2,7 +2,6 @@ import type { EditingCapability } from "#obsidian/annotation-repository/capabili
 import type { QueryFunction, QueryKey } from "@tanstack/query-core";
 import {
   DateTime,
-  Duration,
   Effect,
   Fiber,
   FiberMap,
@@ -63,8 +62,6 @@ import {
 import { isTextField } from "#obsidian/annotation-repository/write.ts";
 import { excerptFingerprint } from "#obsidian/excerpt-image/contract.ts";
 
-export const UNHELD_RETENTION = Duration.minutes(5);
-
 const ZOTERO_DB = "zotero-db";
 
 const ZOTERO_LOCAL_API = "zotero-local-api";
@@ -99,15 +96,12 @@ export class AnnotationLibraryUnresolved extends Schema.TaggedError<
   }
 }
 
-const read = Effect.fnUntraced(function* (
-  core: CoreState,
-  attachmentKey: string,
-) {
-  core.lastAsked.set(attachmentKey, yield* DateTime.now);
-  return yield* readUnasked(core, attachmentKey);
-});
+const read = (core: CoreState, attachmentKey: string) =>
+  readList(core, attachmentKey).pipe(
+    Effect.ensuring(letGo(core, attachmentKey)),
+  );
 
-const readUnasked = Effect.fnUntraced(function* (
+const readList = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string,
 ): Effect.fn.Return<
@@ -193,8 +187,7 @@ const letGo = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string,
 ) {
-  if (core.holds.has(attachmentKey) || inUse(core, attachmentKey)) return false;
-  core.lastAsked.delete(attachmentKey);
+  if (kept(core, attachmentKey)) return false;
   const reading = (yield* attachmentsHeld(core, [ANNOTATIONS])).includes(
     attachmentKey,
   );
@@ -218,20 +211,9 @@ const letGo = Effect.fnUntraced(function* (
   return published || reading;
 });
 
-const wanted = Effect.fnUntraced(function* (
-  core: CoreState,
-  attachmentKey: string,
-) {
-  if (core.holds.has(attachmentKey) || inUse(core, attachmentKey)) return true;
-  const asked = core.lastAsked.get(attachmentKey);
-  return (
-    asked !== undefined &&
-    DateTime.isLessThan(
-      yield* DateTime.now,
-      DateTime.addDuration(asked, UNHELD_RETENTION),
-    )
-  );
-});
+function kept(core: CoreState, attachmentKey: string): boolean {
+  return core.holds.has(attachmentKey) || inUse(core, attachmentKey);
+}
 
 function inUse(core: CoreState, attachmentKey: string): boolean {
   if (
@@ -252,7 +234,12 @@ function inUse(core: CoreState, attachmentKey: string): boolean {
   );
 }
 
-const refresh = Effect.fnUntraced(function* (
+const refresh = (core: CoreState, attachmentKey: string) =>
+  joinRefresh(core, attachmentKey).pipe(
+    Effect.ensuring(letGo(core, attachmentKey)),
+  );
+
+const joinRefresh = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string,
 ) {
@@ -297,7 +284,7 @@ const revalidate = Effect.fnUntraced(function* (
   const { queryKey } = yield* activePartition(core, attachmentKey);
   core.publish({ _tag: "annotations-changed", attachmentKey });
   yield* core.queries.invalidate(queryKey);
-  const value = yield* read(core, attachmentKey);
+  const value = yield* readList(core, attachmentKey);
   const status = (yield* core.queries.peek<AnnotationList>(queryKey))?.status;
   if (value && status === "failed") {
     core.publishedStatuses.set(attachmentKey, status);
@@ -451,7 +438,7 @@ const prepareCollection = Effect.fnUntraced(function* (
   if (
     core.publishedLists.get(attachmentKey)?.source.kind !== "zotero-local-api"
   ) {
-    yield* read(core, attachmentKey);
+    yield* readList(core, attachmentKey);
   }
   const list = core.publishedLists.get(attachmentKey);
   return (
@@ -493,7 +480,7 @@ const writeHolding = Effect.fnUntraced(function* (
     if (
       core.publishedLists.get(attachmentKey)?.source.kind !== "zotero-local-api"
     ) {
-      yield* read(core, attachmentKey);
+      yield* readList(core, attachmentKey);
     }
   }
   return yield* holding(core, annotationKey);
@@ -748,13 +735,13 @@ const rereadSuperseded = Effect.fnUntraced(function* (
     ...announced,
     ...core.publishedLists.keys(),
   ])) {
-    if (!(yield* wanted(core, attachmentKey))) {
+    if (!kept(core, attachmentKey)) {
       yield* letGo(core, attachmentKey);
       continue;
     }
     yield* FiberSet.run(
       core.fibers,
-      readUnasked(core, attachmentKey).pipe(
+      readList(core, attachmentKey).pipe(
         recover(
           (cause) =>
             Effect.logDebug(

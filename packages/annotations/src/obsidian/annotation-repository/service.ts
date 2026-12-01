@@ -100,10 +100,7 @@ export type {
   WriteReadError,
 } from "#obsidian/annotation-repository/core/writes.ts";
 export { WriteRunFailed } from "#obsidian/annotation-repository/core/writes.ts";
-export {
-  UNHELD_RETENTION,
-  AnnotationLibraryUnresolved,
-} from "#obsidian/annotation-repository/core/lists.ts";
+export { AnnotationLibraryUnresolved } from "#obsidian/annotation-repository/core/lists.ts";
 export type {
   DatabaseAnnotationSource,
   AnnotationSource,

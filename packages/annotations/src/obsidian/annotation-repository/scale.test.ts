@@ -1,6 +1,4 @@
 import type { RepositoryClient } from "#__fixtures__/annotation-repository.ts";
-import { Duration } from "effect";
-import { TestClock } from "effect/testing";
 import { expect, it } from "vitest";
 
 import {
@@ -8,8 +6,6 @@ import {
   rootOk,
   ROUGIER_ANNOTATIONS,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
-
-import { UNHELD_RETENTION } from "./service.ts";
 
 import {
   nextChange,
@@ -62,8 +58,9 @@ it("tells a reader with no hold that the list it showed was let go, so it reads 
   const announced = nextChange(repository);
   reader[Symbol.dispose]();
   expect(await announced).toEqual(["RGRPDF24"]);
-  await repository.read("RGRPDF24");
-  expect(repository.peek("RGRPDF24")?.value.annotations).toHaveLength(7);
+  const again = await repository.read("RGRPDF24");
+  expect(again?.annotations).toHaveLength(7);
+  expect(repository.peek("RGRPDF24")).toBeNull();
 });
 
 it("tells the readers of a first read still running when its last hold ends", async () => {
@@ -179,40 +176,40 @@ it("reads again on a database change only the lists that surfaces hold", async (
   expect(published(repository, [shown, closed])).toEqual([shown]);
 });
 
-it("lets go at a database change a list read with no hold and not asked for a while", async () => {
+it("keeps nothing of a list read with no hold once the read answers", async () => {
   await using stack = new AsyncDisposableStack();
-  const { repository, acquireRead, dbEvents, runtime, databaseChangesHandled } =
+  const { repository, acquireRead, dbEvents, databaseChangesHandled } =
     await setup(stack);
-  const tick = Duration.millis(1);
 
-  await repository.read("RGRPDF24");
-  await runtime.runPromise(
-    TestClock.adjust(Duration.sum(UNHELD_RETENTION, UNHELD_RETENTION)),
-  );
-  expect(repository.peek("RGRPDF24")).not.toBeNull();
+  const list = await repository.read("RGRPDF24");
+  expect(list?.annotations).toHaveLength(7);
+  expect(repository.peek("RGRPDF24")).toBeNull();
 
-  await repository.read("RGRPDF24");
-  await runtime.runPromise(
-    TestClock.adjust(Duration.subtract(UNHELD_RETENTION, tick)),
-  );
   acquireRead.mockClear();
-  const reread = Promise.withResolvers<void>();
-  const acquire = acquireRead.getMockImplementation()!;
-  acquireRead.mockImplementationOnce(() => {
-    reread.resolve();
-    return acquire();
-  });
   dbEvents.emit("changed");
   await databaseChangesHandled(1);
-  await reread.promise;
-  expect(acquireRead).toHaveBeenCalledTimes(1);
-  expect(repository.peek("RGRPDF24")).not.toBeNull();
-
-  await runtime.runPromise(TestClock.adjust(tick));
-  acquireRead.mockClear();
-  dbEvents.emit("changed");
-  await databaseChangesHandled(2);
   expect(acquireRead).not.toHaveBeenCalled();
+});
+
+it("answers each of two reads with no hold that run together", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { repository } = await setup(stack);
+
+  const [first, second] = await Promise.all([
+    repository.read("RGRPDF24"),
+    repository.read("RGRPDF24"),
+  ]);
+  expect(first?.annotations).toHaveLength(7);
+  expect(second?.annotations).toHaveLength(7);
+  expect(repository.peek("RGRPDF24")).toBeNull();
+});
+
+it("keeps nothing of a list refreshed with no hold once the refresh answers", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { repository } = await setup(stack);
+
+  const list = await repository.refresh("RGRPDF24");
+  expect(list?.annotations).toHaveLength(7);
   expect(repository.peek("RGRPDF24")).toBeNull();
 });
 

@@ -176,6 +176,7 @@ it.effect("carries each tag's type from both Annotation Sources", () =>
       { name: "translator", type: 1 },
     ];
 
+    stack.use(yield* service.hold(["RGRPDF24"]));
     const announced = yield* nextChangeOf(service);
     const fromDatabase = yield* service.read("RGRPDF24");
     yield* announced;
@@ -200,6 +201,7 @@ it.effect(
       const reads = yield* Effect.promise(() => setup(stack));
       const { service } = reads;
 
+      stack.use(yield* service.hold(["RGRPDF24"]));
       const [overlay, view] = yield* Effect.all(
         [service.read("RGRPDF24"), service.read("RGRPDF24")],
         { concurrency: "unbounded" },
@@ -216,6 +218,7 @@ it.effect("shares one refresh and publishes the canonical held result", () =>
     const stack = yield* scopedStack;
     const reads = yield* Effect.promise(() => setup(stack));
     const { service, acquireRead } = reads;
+    stack.use(yield* service.hold(["RGRPDF24"]));
     const first = yield* service.read("RGRPDF24");
     const gate = Promise.withResolvers<void>();
     const readSnapshot = acquireRead.getMockImplementation()!;
@@ -247,6 +250,7 @@ it.effect("keeps the published collection when a refresh fails", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
     const { service, acquireRead } = yield* Effect.promise(() => setup(stack));
+    stack.use(yield* service.hold(["RGRPDF24"]));
     const first = yield* service.read("RGRPDF24");
     acquireRead.mockRejectedValueOnce(new Error("snapshot unavailable"));
 
@@ -271,6 +275,7 @@ it.effect(
         Effect.sync(() => changed.push(key)),
       );
 
+      stack.use(yield* service.hold(["RGRPDF24", "EPUBBKS2"]));
       yield* service.read("RGRPDF24");
       yield* service.read("EPUBBKS2");
       client.$client.exec(
@@ -332,6 +337,7 @@ it.effect(
         }),
       );
 
+      stack.use(yield* service.hold(["RGRPDF24"]));
       const announced = yield* nextChangeOf(service);
       const first = yield* service.read("RGRPDF24");
       const switched = yield* announced;
@@ -360,6 +366,7 @@ it.effect(
         }),
       );
 
+      stack.use(yield* service.hold(["RGRPDF24"]));
       const announced = yield* nextChangeOf(service);
       const fromDatabase = yield* service.read("RGRPDF24");
       yield* announced;
@@ -399,6 +406,7 @@ it.effect(
           children: () => annotationPage(ROUGIER_ANNOTATIONS),
         }),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
       const sent = requests.length;
@@ -432,6 +440,7 @@ it.effect(
           { key: REMEMBERED_KEY },
         ),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* switchServiceToLocalApi(service);
       const live = yield* service.read("RGRPDF24");
       yield* service.editTextField(
@@ -634,6 +643,7 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         setup(stack, { children: () => unreachable() }),
       );
+      stack.use(yield* service.hold(["EPUBBKS2"]));
       yield* switchServiceToLocalApi(service);
 
       const announced = yield* nextChangeOf(service);
@@ -665,6 +675,7 @@ it.effect(
             ),
         }),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* switchServiceToLocalApi(service);
       const first = yield* service.read("RGRPDF24");
 
@@ -738,6 +749,7 @@ it.effect(
       client.$client.exec(
         "delete from settings where setting = 'localAPI' and key = 'serverID'",
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       const standalone = yield* service.read("RGRPDF24");
       expect(standalone?.source).toMatchObject({
         kind: "zotero-db",
@@ -780,6 +792,7 @@ it.effect(
           },
         }),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* switchServiceToLocalApi(service);
 
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
@@ -851,6 +864,7 @@ it.effect(
             },
           }),
         );
+      stack.use(yield* service.hold(["RGRPDF24", "EPUBBKS2"]));
       yield* switchServiceToLocalApi(service);
 
       answering = false;
@@ -937,6 +951,7 @@ it.effect(
         yield* Effect.promise(() =>
           setup(stack, { root: () => (answering ? rootOk() : unreachable()) }),
         );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* service.read("RGRPDF24");
 
       const oldClient = createClient(":memory:");
@@ -1020,6 +1035,7 @@ it.effect(
         }),
       );
 
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* switchServiceToLocalApi(service);
       const list = yield* service.read("RGRPDF24");
 
@@ -1077,6 +1093,7 @@ it.effect(
           announced.push([record.key, record.color, source.kind]),
         ),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
 
@@ -1134,6 +1151,7 @@ it.effect(
           Effect.andThen(Deferred.succeed(firstPixels, undefined)),
         ),
       );
+      stack.use(yield* service.hold(["RGRPDF24"]));
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
 
@@ -1181,6 +1199,7 @@ it.effect(
         "update itemAnnotations set color = '#2ea8e5' where itemID = 55",
       );
 
+      stack.use(yield* service.hold(["RGRPDF24"]));
       const list = yield* service.read("RGRPDF24");
 
       expect(colorOf(list, "TYY6Z6ZF")).toBe("#2ea8e5");

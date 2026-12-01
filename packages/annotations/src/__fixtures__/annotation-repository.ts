@@ -152,9 +152,10 @@ export async function writable(
     },
     { key, writeToken, external },
   );
+  const held = stack.use(harness.repository.hold(["RGRPDF24"]));
   await switchToLocalApi(harness.repository);
   await harness.repository.read("RGRPDF24");
-  return harness;
+  return { ...harness, held };
 }
 
 export function afterWrite(

@@ -872,9 +872,11 @@ export async function repositoryOver(
     localApiService,
     runtime,
     adjustLayerClock,
+    held,
   } = await writable(stack, zotero.answers, { external });
   const list = await repository.read("RGRPDF24");
   return {
+    held,
     repository,
     service,
     bridge,
@@ -915,7 +917,7 @@ export async function readerOverZotero(
   const zoteroSide = await repositoryOver(stack, options.records, {
     external,
   });
-  const { repository, service, bridge, list } = zoteroSide;
+  const { repository, service, bridge, list, held } = zoteroSide;
   const reader = stack.use(
     readerSurfaces({
       ...options,
@@ -924,6 +926,7 @@ export async function readerOverZotero(
       bridge,
     }),
   );
+  held[Symbol.dispose]();
   let open = true;
   stack.defer(() => {
     open = false;
