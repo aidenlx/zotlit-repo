@@ -543,6 +543,28 @@ describe("statements", () => {
     });
   });
 
+  it("reads each column type as the object API of SQLite reads it", () => {
+    using database = openNotes([]);
+    expect(
+      database.db.values(
+        sql`select null, 7, 9007199254740993, -1.5, 'é漢字', '', x'0102'`,
+      ),
+    ).toEqual([
+      [null, 7, 9007199254740993n, -1.5, "é漢字", "", new Uint8Array([1, 2])],
+    ]);
+    expect(
+      database.db.all(sql`select 7 as small, 9007199254740993 as big`),
+    ).toEqual([{ small: 7, big: 9007199254740993n }]);
+  });
+
+  it("reads an integer column of a table through its Drizzle column", () => {
+    using database = openNotes([]);
+    database.db.insert(note).values({ id: 7, body: "seventh" }).run();
+    expect(database.db.select().from(note).all()).toEqual([
+      { id: 7, body: "seventh" },
+    ]);
+  });
+
   it("reads a blob as bytes", () => {
     using database = openNotes();
     const row = database.db.get<{ b: Uint8Array }>(sql`select x'00ff' as b`);

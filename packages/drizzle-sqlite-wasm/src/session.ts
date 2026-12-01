@@ -51,6 +51,17 @@ type PreparedQueryConfig = Omit<
 
 type Row = unknown[] | Record<string, unknown>;
 
+interface ColumnExports {
+  sqlite3_column_type(statement: number, index: number): number;
+  sqlite3_column_int64(statement: number, index: number): bigint;
+  sqlite3_column_double(statement: number, index: number): number;
+  sqlite3_column_text(statement: number, index: number): number;
+}
+
+function columnExports(exports: unknown): ColumnExports {
+  return exports as ColumnExports;
+}
+
 function runKeepingError(rollback: () => unknown): void {
   try {
     rollback();
@@ -93,7 +104,8 @@ export class SqliteWasmSession<
     mapper?: (rows: unknown[]) => unknown,
   ): SQLiteAsyncPreparedQuery<T & { run: SqliteWasmRunResult }> {
     const connection = this.#connection;
-    const { capi } = connection.sqlite3;
+    const { capi, wasm } = connection.sqlite3;
+    const engine = columnExports(wasm.exports);
     const readBigInts = mapper !== undefined;
 
     const use = <R>(
@@ -113,11 +125,23 @@ export class SqliteWasmSession<
       }
     };
 
-    const column = (statement: PreparedStatement, index: number) =>
-      readBigInts &&
-      capi.sqlite3_column_type(statement, index) === capi.SQLITE_INTEGER
-        ? capi.sqlite3_column_int64(statement, index)
-        : statement.get(index);
+    const column = (statement: PreparedStatement, index: number) => {
+      const pointer = statement.pointer as number;
+      switch (engine.sqlite3_column_type(pointer, index)) {
+        case capi.SQLITE_NULL:
+          return null;
+        case capi.SQLITE_INTEGER: {
+          const value = engine.sqlite3_column_int64(pointer, index);
+          return readBigInts ? value : safeInteger(value);
+        }
+        case capi.SQLITE_FLOAT:
+          return engine.sqlite3_column_double(pointer, index);
+        case capi.SQLITE_TEXT:
+          return wasm.cstrToJs(engine.sqlite3_column_text(pointer, index));
+        default:
+          return statement.get(index);
+      }
+    };
 
     const row = (statement: PreparedStatement, names: string[]): Row => {
       if (mode === "arrays") {
