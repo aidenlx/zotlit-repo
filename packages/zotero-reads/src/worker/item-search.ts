@@ -76,17 +76,17 @@ export const searchItemHits = Effect.fnUntraced(function* <E>(
   readWith: ReadWith<E>,
   request: FullTextRequest,
 ) {
-  const hits = yield* readWith((c) => fullTextSearch(c, request));
+  const turn: ReadWith<E> = (f) => Effect.andThen(Effect.yieldNow, readWith(f));
+  const hits = yield* fullTextSearch(turn, request);
   const found: SearchHit[] = [];
-  for (const turn of Arr.chunksOf(hits, ITEM_READ_HITS)) {
-    yield* Effect.yieldNow;
-    found.push(...(yield* readWith((c) => hitsWithItems(c, turn))));
-  }
+  for (const chunk of Arr.chunksOf(hits, ITEM_READ_HITS))
+    found.push(...(yield* turn((c) => hitsWithItems(c, chunk))));
   return found;
 });
 
 export interface FullTextOptions {
   readonly slipTerms: number;
+  readonly rankWindow?: number;
 }
 
 export const unanswered = (state: SearchIndexState) => {
@@ -133,7 +133,7 @@ export const layerFullTextItemSearch = (
               if (refused !== null) return yield* refused;
               return yield* searchItemHits((f) => read(client, f), {
                 ...request,
-                slipTerms: options.slipTerms,
+                ...options,
               });
             }),
           ).pipe(withItemQueryScheduler);

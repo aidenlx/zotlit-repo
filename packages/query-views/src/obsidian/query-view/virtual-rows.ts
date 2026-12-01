@@ -1,7 +1,14 @@
 import type { Range, VirtualItem } from "@tanstack/react-virtual";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { defaultRangeExtractor } from "@tanstack/react-virtual";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 
@@ -44,6 +51,33 @@ export function withPinned(range: Range, pinned: readonly number[]): number[] {
   for (const index of pinned)
     if (index >= 0 && index < range.count) indexes.add(index);
   return [...indexes].toSorted((a, b) => a - b);
+}
+
+export function screenRows(
+  count: number,
+  estimate: (index: number) => number,
+  height: number,
+): number {
+  let filled = 0;
+  for (let index = 0; index < count; index++) {
+    filled += estimate(index);
+    if (filled >= height) return index + 1;
+  }
+  return Math.max(1, count);
+}
+
+export function drawnRows({
+  count,
+  drawn,
+  step,
+  all,
+}: {
+  count: number;
+  drawn: number;
+  step: number;
+  all: boolean;
+}): number {
+  return all ? count : Math.min(count, Math.max(drawn, step));
 }
 
 const LEARN_SAMPLES = 5;
@@ -127,6 +161,7 @@ export function useVirtualRows({
     [pinned, focusedIndex],
   );
   const deferred = useRef(false);
+  const settling = useRef(false);
   const revealing = useRef(false);
   const rangeExtractor = useCallback(
     (range: Range) => withPinned(range, kept),
@@ -158,7 +193,9 @@ export function useVirtualRows({
         if (deferred.current) {
           deferred.current = false;
           queueMicrotask(() => {
+            settling.current = true;
             for (const el of v.elementsCache.values()) v.measureElement(el);
+            settling.current = false;
           });
         }
       }
@@ -168,9 +205,9 @@ export function useVirtualRows({
     observeElementRect: (instance, cb) => {
       const el = instance.scrollElement;
       if (!el) return;
-      const read = () => cb({ width: el.clientWidth, height: el.clientHeight });
-      read();
-      const observing = observeResize(el, [el], read);
+      const observing = observeResize(el, [el], () =>
+        cb({ width: el.clientWidth, height: el.clientHeight }),
+      );
       return () => observing[Symbol.dispose]();
     },
     measureElement: (el, entry, instance) => {
@@ -183,7 +220,10 @@ export function useVirtualRows({
         return kept;
       }
       const size =
-        entry?.borderBoxSize[0]?.blockSize ?? el.getBoundingClientRect().height;
+        entry?.borderBoxSize[0]?.blockSize ??
+        (revealing.current || settling.current
+          ? el.getBoundingClientRect().height
+          : kept);
       return size > 0 ? size : kept;
     },
     initialRect: { width: 0, height: initialHeight },
@@ -193,7 +233,6 @@ export function useVirtualRows({
   useLayoutEffect(() => {
     if (!enabled || !scroller || !list) return;
     const read = () => setMargin(marginOf(scroller, list));
-    read();
     const observing = observeResize(scroller, [scroller], read);
     scroller.addEventListener("scroll", read, { passive: true });
     return () => {
@@ -254,6 +293,16 @@ export function useVirtualRows({
     [count, keyOf],
   );
 
+  const [drawn, setDrawn] = useState(0);
+  const step = screenRows(count, estimateSize, initialHeight);
+  const shown = enabled ? count : drawnRows({ count, drawn, step, all });
+  useEffect(() => {
+    if (shown >= count) return;
+    const win = own?.win ?? activeWindow;
+    const later = win.setTimeout(() => setDrawn(shown + step), 0);
+    return () => win.clearTimeout(later);
+  }, [shown, count, step, own]);
+
   const scrollTo = useCallback(
     (index: number) => {
       if (!enabled) return false;
@@ -268,13 +317,16 @@ export function useVirtualRows({
   );
 
   if (!enabled) {
-    const entries = Array.from({ length: count }, (_, index) => ({
+    const entries = Array.from({ length: shown }, (_, index) => ({
       index,
       before: 0,
     }));
+    let after = 0;
+    for (let index = shown; index < count; index++)
+      after += estimateSize(index);
     return {
       entries,
-      after: 0,
+      after,
       measure: noMeasure,
       list: setList,
       scrollTo,

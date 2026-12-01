@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { flow, learn, withPinned } from "./virtual-rows.ts";
+import {
+  drawnRows,
+  flow,
+  learn,
+  screenRows,
+  withPinned,
+} from "./virtual-rows.ts";
 
 describe("flow", () => {
   it("leaves the room of the entries before, between and after the drawn ones", () => {
@@ -46,5 +52,42 @@ describe("learn", () => {
     const rows = [31, 31, 30, 52, 31].map((size) => ({ kind: "row", size }));
     const headings = [38, 38].map((size) => ({ kind: "heading", size }));
     expect(learn([...rows, ...headings])).toEqual(new Map([["row", 31]]));
+  });
+});
+
+describe("screenRows", () => {
+  it("counts the entries whose estimated heights fill the window", () => {
+    expect(screenRows(100, () => 30, 600)).toBe(20);
+    expect(screenRows(100, (index) => (index === 0 ? 300 : 30), 600)).toBe(11);
+  });
+
+  it("counts every entry of a list shorter than the window, and at least one", () => {
+    expect(screenRows(5, () => 30, 600)).toBe(5);
+    expect(screenRows(0, () => 30, 600)).toBe(1);
+    expect(screenRows(100, () => 900, 600)).toBe(1);
+  });
+});
+
+describe("drawnRows", () => {
+  it("draws one screen of entries first, then one more screen in each later task", () => {
+    const step = 20;
+    let drawn = 0;
+    const seen: number[] = [];
+    for (;;) {
+      const shown = drawnRows({ count: 70, drawn, step, all: false });
+      seen.push(shown);
+      if (shown >= 70) break;
+      drawn = shown + step;
+    }
+    expect(seen).toEqual([20, 40, 60, 70]);
+  });
+
+  it("draws every entry at once for printing", () => {
+    expect(drawnRows({ count: 70, drawn: 0, step: 20, all: true })).toBe(70);
+  });
+
+  it("keeps the drawn entries when new results come in, and draws the rest later", () => {
+    expect(drawnRows({ count: 90, drawn: 60, step: 20, all: false })).toBe(60);
+    expect(drawnRows({ count: 30, drawn: 60, step: 20, all: false })).toBe(30);
   });
 });

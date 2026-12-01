@@ -48,15 +48,14 @@ export const layerFixtureItemSearch: Layer.Layer<
       search: (request: ItemSearchRequest) =>
         Effect.scoped(
           Effect.flatMap(connection.borrow, (client) =>
-            read(client, (c) =>
-              hitsWithItems(
-                c,
-                fullTextSearch(indexed(c), {
-                  ...request,
-                  slipTerms: SLIP_TERMS,
-                }),
-              ),
-            ),
+            Effect.gen(function* () {
+              const index = yield* read(client, indexed);
+              const hits = yield* fullTextSearch((f) => read(index, f), {
+                ...request,
+                slipTerms: SLIP_TERMS,
+              });
+              return yield* read(client, (c) => hitsWithItems(c, hits));
+            }),
           ),
         ),
       configure: () => Effect.void,

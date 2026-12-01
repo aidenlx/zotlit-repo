@@ -1,4 +1,5 @@
 import { regex } from "arkregex";
+import { Effect } from "effect";
 
 import { resolveIndexedKeyLibraryIn } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
@@ -10,6 +11,7 @@ import {
   searchLibraryGroups,
   searchNewest,
   searchRanked,
+  searchRankedWindow,
   searchRecent,
   searchRecentByKey,
   searchTokens,
@@ -23,6 +25,7 @@ import type {
 } from "@zotlit/db/search";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
+import type { ReadWith } from "./item-scan.ts";
 import type { SearchMatches, SearchOptions } from "./query.ts";
 import { cleanQuery, pickRecent, zoteroKeyOf } from "./query.ts";
 
@@ -30,12 +33,14 @@ export interface FullTextRequest extends SearchOptions {
   readonly libraryIDs: readonly number[];
   readonly query: string;
   readonly slipTerms: number;
+  readonly rankWindow?: number;
 }
 
 export interface FullTextHit extends SearchRow {
   readonly matches: SearchMatches;
 }
 
+const RANK_WINDOW = 300;
 const PHRASE_TOKENS = 12;
 const SHORT_WORD = 3;
 const SLIP_MIN = 4;
@@ -105,50 +110,69 @@ interface Corrected {
   readonly words: readonly string[];
 }
 
-function corrected(
-  db: ZoteroDatabase,
+const corrected = Effect.fnUntraced(function* <E>(
+  readWith: ReadWith<E>,
   words: readonly string[],
   { libraryIDs, slipTerms }: FullTextRequest,
-): Corrected | null {
+) {
   let changed = false;
   const marked: string[] = [];
-  const clauses = words.map((word) => {
-    const tokens = searchTokens(db, word);
-    const [term] = tokens.map(([text]) => text);
-    const length = term === undefined ? 0 : Array.from(term).length;
+  const clauses: string[] = [];
+  for (const word of words) {
+    const {
+      term,
+      length,
+      single,
+      clause: exact,
+    } = yield* readWith((db) => {
+      const tokens = searchTokens(db, word);
+      const [first] = tokens.map(([text]) => text);
+      return {
+        term: first,
+        length: first === undefined ? 0 : Array.from(first).length,
+        single: tokens.length === 1,
+        clause: wordClause(db, word),
+      };
+    });
     if (
       term === undefined ||
-      tokens.length !== 1 ||
+      !single ||
       length < SLIP_MIN ||
       !LATIN_START.test(term) ||
-      hasTermWithPrefix(db, term, libraryIDs)
+      (yield* readWith((db) => hasTermWithPrefix(db, term, libraryIDs)))
     ) {
       marked.push(word);
-      return wordClause(db, word);
+      clauses.push(exact);
+      continue;
     }
-    const near = nearTerms(db, {
-      term,
-      edits: length >= TWO_SLIPS_FROM ? 2 : 1,
-      libraryIDs,
-      limit: slipTerms,
-    });
+    const near = yield* readWith((db) =>
+      nearTerms(db, {
+        term,
+        edits: length >= TWO_SLIPS_FROM ? 2 : 1,
+        libraryIDs,
+        limit: slipTerms,
+      }),
+    );
     if (near.length === 0) {
       marked.push(word);
-      return wordClause(db, word);
+      clauses.push(exact);
+      continue;
     }
     changed = true;
     marked.push(...near);
-    return `(${near.map(clause).join(" OR ")})`;
-  });
-  return changed ? { match: clauses.join(" AND "), words: marked } : null;
-}
+    clauses.push(`(${near.map(clause).join(" OR ")})`);
+  }
+  return changed
+    ? ({ match: clauses.join(" AND "), words: marked } satisfies Corrected)
+    : null;
+});
 
-function recentHits(
-  db: ZoteroDatabase,
+const recentHits = Effect.fnUntraced(function* <E>(
+  readWith: ReadWith<E>,
   request: FullTextRequest,
-): FullTextHit[] {
+) {
   const { libraryIDs, limit } = request;
-  const groups = searchLibraryGroups(db);
+  const groups = yield* readWith(searchLibraryGroups);
   const groupOf = new Map(
     groups.map((library) => [library.libraryID, library.groupID]),
   );
@@ -163,61 +187,75 @@ function recentHits(
         found !== null && libraryIDs.includes(found.libraryID),
     );
   const byKey = new Map(
-    searchRecentByKey(db, named)
+    (yield* readWith((db) => searchRecentByKey(db, named)))
       .map(recent)
       .map((row) => [row.indexedKey, row]),
   );
-  return pickRecent(
-    searchRecent(db, { libraryIDs, limit }).map(recent),
-    (key) => byKey.get(key),
-    request,
-  ).map(({ itemID, libraryID, key }) => ({
-    itemID,
-    libraryID,
-    key,
-    matches: [],
-  }));
-}
+  const latest = yield* readWith((db) =>
+    searchRecent(db, { libraryIDs, limit }),
+  );
+  return pickRecent(latest.map(recent), (key) => byKey.get(key), request).map(
+    ({ itemID, libraryID, key }) => ({
+      itemID,
+      libraryID,
+      key,
+      matches: [] as SearchMatches,
+    }),
+  );
+});
 
-export function fullTextSearch(
-  db: ZoteroDatabase,
+export const fullTextSearch = Effect.fnUntraced(function* <E>(
+  readWith: ReadWith<E>,
   request: FullTextRequest,
-): FullTextHit[] {
-  const { libraryIDs, query, limit } = request;
+) {
+  const { libraryIDs, query, limit, rankWindow = RANK_WINDOW } = request;
   if (limit <= 0) return [];
-  if (query.trim().length === 0) return recentHits(db, request);
+  if (query.trim().length === 0) return yield* recentHits(readWith, request);
   const typed = query.replaceAll("\0", "");
   const pasted = typed.trim().replace(LEADING_AT, "").normalize("NFC");
   const cleaned = cleanQuery(typed).normalize("NFC");
   const scope: SearchScope = { libraryIDs, limit };
   const key = zoteroKeyOf(cleaned);
   if (key !== null) {
-    const found = searchByZoteroKey(db, key, scope);
-    if (found.length > 0) return found.map((row) => ({ ...row, matches: [] }));
+    const found = yield* readWith((db) => searchByZoteroKey(db, key, scope));
+    if (found.length > 0)
+      return found.map((row): FullTextHit => ({ ...row, matches: [] }));
   }
-  const words = queryWords(db, cleaned);
+  const { words, broad, match } = yield* readWith((db) => {
+    const parsed = queryWords(db, cleaned);
+    return {
+      words: parsed,
+      broad: parsed.length > 0 && isBroad(db, parsed),
+      match: parsed.map((word) => wordClause(db, word)).join(" AND "),
+    };
+  });
   if (words.length === 0) return [];
-  const broad = isBroad(db, words);
-  const keyed = broad
-    ? []
-    : [...new Set([pasted, cleaned])]
-        .filter((prefix) => prefix.length > 0 && !WHITESPACE.test(prefix))
-        .flatMap((prefix) => searchByCitationKeyPrefix(db, prefix, scope));
-  const read = broad ? searchNewest : searchRanked;
+  const keyed: SearchRow[] = [];
+  if (!broad)
+    for (const prefix of new Set([pasted, cleaned]))
+      if (prefix.length > 0 && !WHITESPACE.test(prefix))
+        keyed.push(
+          ...(yield* readWith((db) =>
+            searchByCitationKeyPrefix(db, prefix, scope),
+          )),
+        );
+  const read = (text: string, within: SearchScope) =>
+    broad
+      ? readWith((db) => searchNewest(db, text, within))
+      : Effect.filterOrElse(
+          readWith((db) =>
+            searchRankedWindow(db, text, { ...within, window: rankWindow }),
+          ),
+          (rows) => rows !== null,
+          () => readWith((db) => searchRanked(db, text, within)),
+        );
   let used: readonly string[] = words;
-  let ranked = read(
-    db,
-    words.map((word) => wordClause(db, word)).join(" AND "),
-    {
-      libraryIDs,
-      limit: limit + keyed.length,
-    },
-  );
+  let ranked = yield* read(match, { libraryIDs, limit: limit + keyed.length });
   if (ranked.length === 0 && keyed.length === 0) {
-    const fixed = corrected(db, words, request);
+    const fixed = yield* corrected(readWith, words, request);
     if (fixed) {
       used = fixed.words;
-      ranked = read(db, fixed.match, scope);
+      ranked = yield* read(fixed.match, scope);
     }
   }
   const seen = new Set<number>();
@@ -227,10 +265,15 @@ export function fullTextSearch(
     seen.add(row.itemID);
     rows.push(row);
   }
-  const marks = titleHighlights(
-    db,
-    rows.map((row) => row.itemID),
-    used,
+  const marks = yield* readWith((db) =>
+    titleHighlights(
+      db,
+      rows.map((row) => row.itemID),
+      used,
+    ),
   );
-  return rows.map((row) => ({ ...row, matches: marks.get(row.itemID) ?? [] }));
-}
+  return rows.map((row): FullTextHit => ({
+    ...row,
+    matches: marks.get(row.itemID) ?? [],
+  }));
+});

@@ -20,12 +20,15 @@ const requested = (libraryIDs: readonly number[]) =>
 
 const TIES = sql.raw("d.modified desc, d.key, l.key");
 
-const rowsOf = (db: ZoteroDatabase, query: SQL): SearchRow[] =>
-  db.all<SearchRow>(query).map((row) => ({
+const searchRows = (rows: readonly SearchRow[]): SearchRow[] =>
+  rows.map((row) => ({
     itemID: Number(row.itemID),
     libraryID: Number(row.libraryID),
     key: row.key,
   }));
+
+const rowsOf = (db: ZoteroDatabase, query: SQL): SearchRow[] =>
+  searchRows(db.all<SearchRow>(query));
 
 export function searchByZoteroKey(
   db: ZoteroDatabase,
@@ -56,6 +59,8 @@ export function searchByCitationKeyPrefix(
   );
 }
 
+const BM25 = sql.raw(`bm25(itemIndex, ${SEARCH_FIELD_WEIGHTS.join(", ")})`);
+
 export function searchRanked(
   db: ZoteroDatabase,
   match: string,
@@ -66,9 +71,37 @@ export function searchRanked(
     sql`select d.itemID, d.libraryID, d.key from itemIndex as s
       join itemIndexItems as d on d.itemID = s.rowid ${requested(libraryIDs)}
       where itemIndex match ${match}
-      order by bm25(itemIndex, ${sql.raw(SEARCH_FIELD_WEIGHTS.join(", "))}), ${TIES}
+      order by ${BM25}, d.itemID desc, l.key
       limit ${limit}`,
   );
+}
+
+export interface RankWindow extends SearchScope {
+  readonly window: number;
+}
+
+export function searchRankedWindow(
+  db: ZoteroDatabase,
+  match: string,
+  { libraryIDs, limit, window }: RankWindow,
+): SearchRow[] | null {
+  const rows = db.all<SearchRow & { readonly windowRows: number }>(
+    sql`with t as materialized (
+        select rowid, ${BM25} as score from itemIndex
+        where itemIndex match ${match}
+        order by score, rowid desc limit ${window})
+      select d.itemID, d.libraryID, d.key, (select count(*) from t) as windowRows
+      from t join itemIndexItems as d on d.itemID = t.rowid ${requested(libraryIDs)}
+      order by t.score, t.rowid desc, l.key
+      limit ${limit}`,
+  );
+  const [first] = rows;
+  if (
+    rows.length < limit &&
+    (first === undefined || Number(first.windowRows) >= window)
+  )
+    return null;
+  return searchRows(rows);
 }
 
 export function searchNewest(

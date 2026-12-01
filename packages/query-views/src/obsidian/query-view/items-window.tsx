@@ -107,9 +107,10 @@ export function ItemsWindow({
   const header = head ? measuredHeader : 0;
   useLayoutEffect(() => {
     if (!head) return;
-    const read = () => setMeasuredHeader(head.offsetHeight);
-    read();
-    const observing = observeResize(head, [head], read);
+    const observing = observeResize(head, [head], (sizes) => {
+      const height = sizes.at(-1)?.borderBoxSize[0]?.blockSize;
+      if (height !== undefined) setMeasuredHeader(height);
+    });
     return () => observing[Symbol.dispose]();
   }, [head]);
   const {

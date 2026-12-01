@@ -1,3 +1,4 @@
+import type { SearchHit } from "#contract/rpc.ts";
 import { it } from "@effect/vitest";
 import { Context, Effect, Layer, Scheduler } from "effect";
 import { expect } from "vitest";
@@ -13,9 +14,21 @@ import { mobileWebApiSource, seededApi } from "#__fixtures__/web-api.ts";
 
 const REQUEST = { libraryIDs: [1], query: "", limit: 50, slipTerms: 8 };
 
-it.live(
-  "reads the Items of a search ten hits at a time, with a pause before each read",
-  () =>
+const hasItem = (rows: unknown): rows is readonly SearchHit[] =>
+  Array.isArray(rows) &&
+  rows.length > 0 &&
+  typeof rows[0] === "object" &&
+  rows[0] !== null &&
+  "item" in rows[0];
+
+it.live.each([
+  { name: "no text", query: "" },
+  { name: "a ranked word", query: "kahneman" },
+  { name: "a short prefix", query: "ka" },
+  { name: "a misspelt word", query: "kahnemann" },
+])(
+  "runs each statement of a search for $name in its own turn, and reads the Items ten hits at a time",
+  ({ query }) =>
     Effect.gen(function* () {
       const context = yield* Layer.build(
         mobileWebApiSource(
@@ -28,7 +41,8 @@ it.live(
       const connection = Context.get(context, Connection);
       yield* connection.refresh;
       const client = yield* connection.borrow;
-      const events: (number | "pause")[] = [];
+      const events: ("pause" | "read")[] = [];
+      const itemReads: number[] = [];
       const scheduler = new ItemQueryScheduler({
         budgetMs: Number.POSITIVE_INFINITY,
         pause: (resume) => {
@@ -41,21 +55,32 @@ it.live(
       const hits = yield* searchItemHits(
         (f) =>
           Effect.tap(read(client, f), (rows) =>
-            Effect.sync(() => events.push((rows as unknown[]).length)),
+            Effect.sync(() => {
+              events.push("read");
+              if (hasItem(rows)) itemReads.push(rows.length);
+            }),
           ),
-        REQUEST,
+        { ...REQUEST, query },
       ).pipe(Effect.provideService(Scheduler.Scheduler, scheduler));
 
-      const expected = hitsWithItems(client, fullTextSearch(client, REQUEST));
-      expect(expected.length).toBeGreaterThan(20);
+      const plain = yield* fullTextSearch((f) => read(client, f), {
+        ...REQUEST,
+        query,
+      });
+      const expected = hitsWithItems(client, plain);
+      expect(expected.length).toBeGreaterThan(0);
       expect(hits).toEqual(expected);
-      const chunks = Math.ceil(expected.length / 10);
-      expect(events).toEqual([
-        expected.length,
-        ...Array.from({ length: chunks }, (_, chunk) => [
+      expect(events.length).toBeGreaterThan(2 * itemReads.length + 2);
+      expect(events).toEqual(
+        Array.from({ length: events.length / 2 }, () => [
           "pause",
-          Math.min(10, expected.length - chunk * 10),
+          "read",
         ]).flat(),
-      ]);
+      );
+      expect(itemReads).toEqual(
+        Array.from({ length: Math.ceil(expected.length / 10) }, (_, chunk) =>
+          Math.min(10, expected.length - chunk * 10),
+        ),
+      );
     }).pipe(Effect.scoped),
 );

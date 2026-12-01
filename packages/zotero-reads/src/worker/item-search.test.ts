@@ -126,6 +126,16 @@ const ENGINES: readonly Engine[] = [
     },
     skip: null,
   },
+  {
+    name: "the full-text index on the SQLite Engine, ranked in full",
+    sources: {
+      "web-api on the SQLite Engine": layerFullTextItemSearch({
+        slipTerms: 8,
+        rankWindow: 0,
+      }),
+    },
+    skip: null,
+  },
 ];
 
 class MatchRuleReads extends Context.Service<

@@ -1,5 +1,6 @@
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
 import type { Connection } from "#worker/connection.ts";
+import type { FullTextRequest } from "#worker/full-text.ts";
 import type { ItemSearch } from "#worker/item-search.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { layer } from "@effect/vitest";
@@ -19,6 +20,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 
+import type { ZoteroDatabase } from "@zotlit/db";
 import { getIndexedItemsByID } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { connectClient } from "@zotlit/db/client/node";
@@ -49,6 +51,9 @@ import { fullTextSearch } from "#worker/full-text.ts";
 import { makeInProcessClient } from "#worker/in-process.ts";
 import { layerFullTextItemSearch } from "#worker/item-search.ts";
 import { layerAbsentFileSystem } from "#worker/serve-web-api.ts";
+
+const searchNow = (db: ZoteroDatabase, request: FullTextRequest) =>
+  Effect.runSync(fullTextSearch((f) => Effect.sync(() => f(db)), request));
 
 const GROUP_IDS = [501, 502, 503];
 const ITEMS_PER_GROUP = 15;
@@ -101,7 +106,7 @@ function recentSearch(usedPerGroup: number) {
     ),
   );
   groupReads = 0;
-  const hits = fullTextSearch(db, {
+  const hits = searchNow(db, {
     libraryIDs: [1, 2, 3, 4],
     query: "",
     limit: 50,
@@ -419,7 +424,7 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       followLocalSearchIndex(db, searchSource(db));
       while (writePendingSearchRecords(db, 500) > 0);
       statements.length = 0;
-      fullTextSearch(db, {
+      searchNow(db, {
         libraryIDs: [1],
         query: "",
         limit: 50,

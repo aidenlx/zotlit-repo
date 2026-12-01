@@ -373,15 +373,17 @@ export const layerLocalItemSearch = (
             if (building === STALE) return STALE;
             if (building === FAILED) return yield* incomplete();
             if (building !== null) return yield* building;
+            const index = yield* Effect.try({
+              try: () => attach(open, copy),
+              catch: toDbUnavailable,
+            });
+            const hits = yield* fullTextSearch(
+              (f) =>
+                Effect.try({ try: () => f(index), catch: toDbUnavailable }),
+              { ...request, slipTerms: SIZES.slipTerms },
+            );
             return yield* Effect.try({
-              try: () =>
-                hitsWithItems(
-                  client,
-                  fullTextSearch(attach(open, copy), {
-                    ...request,
-                    slipTerms: SIZES.slipTerms,
-                  }),
-                ),
+              try: () => hitsWithItems(client, hits),
               catch: toDbUnavailable,
             });
           }),
