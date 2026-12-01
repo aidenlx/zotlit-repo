@@ -1,5 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { and, count, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, count, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
@@ -7,6 +7,7 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { TagCandidateLeaf, KeysCandidateLeaf } from "./candidate-leaf.ts";
 import { candidateTag, candidateKeys } from "./candidate-predicates.ts";
+import { countInWindows } from "./candidate-set.ts";
 import type {
   IdSlot,
   ItemQueryDatabase,
@@ -16,7 +17,11 @@ import { defineStatement, idSlots, unindexed } from "./database.ts";
 import { HYDRATE_CHUNK_SIZE } from "./hydrate-chunk.ts";
 import { recordUniverse } from "./record-universe.ts";
 import type { ScanRow } from "./scan-page.ts";
-import { epochMilliseconds, SCAN_PAGE_SIZE } from "./scan-page.ts";
+import {
+  epochMilliseconds,
+  itemIdWindow,
+  SCAN_PAGE_SIZE,
+} from "./scan-page.ts";
 
 import {
   itemData,
@@ -75,6 +80,7 @@ function universe(db: ZoteroDatabase) {
 const scan = defineStatement<{
   libraryID: number;
   afterItemID: number;
+  throughItemID: number;
   limit: number;
 }>("attachment-scan-page")((db, { placeholder }) =>
   selectAttachments(db)
@@ -82,6 +88,7 @@ const scan = defineStatement<{
       and(
         eq(unindexed(items.libraryID), placeholder("libraryID")),
         gt(items.itemID, placeholder("afterItemID")),
+        lte(items.itemID, placeholder("throughItemID")),
         ...universe(db),
       ),
     )
@@ -96,7 +103,7 @@ export function readAttachmentScanPage(page: {
 }) {
   return scan.all({
     libraryID: page.libraryID,
-    afterItemID: page.afterItemID ?? 0,
+    ...itemIdWindow(page.afterItemID ?? 0),
     limit: Math.min(page.size ?? SCAN_PAGE_SIZE, SCAN_PAGE_SIZE),
   });
 }
@@ -299,19 +306,31 @@ export function readAttachmentHydrateChunk(chunk: {
     return result;
   });
 }
-const attachmentCount = defineStatement<{ libraryID: number }>(
-  "attachment-row-count",
-)((db, { placeholder }) =>
+const attachmentCount = defineStatement<{
+  libraryID: number;
+  afterItemID: number;
+  throughItemID: number;
+}>("attachment-row-count")((db, { placeholder }) =>
   db.select({ rows: count() }).from(
     selectAttachments(db)
       .where(
-        and(eq(items.libraryID, placeholder("libraryID")), ...universe(db)),
+        and(
+          gt(items.itemID, placeholder("afterItemID")),
+          lte(items.itemID, placeholder("throughItemID")),
+          eq(unindexed(items.libraryID), placeholder("libraryID")),
+          ...universe(db),
+        ),
       )
       .as("attachmentUniverse"),
   ),
 );
-export const readAttachmentRowCount = (libraryID: number) =>
-  Effect.map(attachmentCount.all({ libraryID }), (rows) => rows[0]?.rows ?? 0);
+export const readAttachmentRowCount = countInWindows(
+  ({ libraryID, afterItemID }) =>
+    Effect.map(
+      attachmentCount.all({ libraryID, ...itemIdWindow(afterItemID) }),
+      (rows) => rows[0]?.rows ?? 0,
+    ),
+);
 
 export type AttachmentCandidateLeaf =
   | KeysCandidateLeaf

@@ -8,6 +8,8 @@ import {
   readRecentUsedRows,
   sortOperation,
   HYDRATE_CHUNK_SIZE,
+  ITEM_ID_WINDOW_SIZE,
+  readMaxItemID,
   SCAN_PAGE_SIZE,
 } from "@zotlit/db/item-query";
 import type {
@@ -167,7 +169,11 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             yield* takeChunk(library, page.slice(start, start + chunkSize));
           }
         });
-      const takeScanPage = (library: number, afterItemID: number) =>
+      const takeScanPage = (
+        library: number,
+        afterItemID: number,
+        maxItemID: number,
+      ) =>
         Effect.gen(function* () {
           const page = yield* run.readScanPage({
             libraryID: libraries[library]!.libraryID,
@@ -175,7 +181,9 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             size: scanPageSize,
           });
           yield* takePage(library, page);
-          return page.length < scanPageSize ? null : page.at(-1)!.itemID;
+          if (page.length >= scanPageSize) return page.at(-1)!.itemID;
+          const next = afterItemID + ITEM_ID_WINDOW_SIZE;
+          return next < maxItemID ? next : null;
         });
 
       const deliver = (
@@ -242,8 +250,9 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
               .pipe(Effect.flatMap((rows) => takePage(index, rows)));
           }
         } else {
+          const maxItemID = yield* readMaxItemID;
           let afterItemID: number | null = 0;
-          do afterItemID = yield* takeScanPage(index, afterItemID);
+          do afterItemID = yield* takeScanPage(index, afterItemID, maxItemID);
           while (afterItemID !== null);
         }
       }

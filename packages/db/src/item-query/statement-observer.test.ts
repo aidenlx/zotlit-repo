@@ -98,6 +98,7 @@ describe("ItemQueryStatementObserver", () => {
         "layout",
         "layout",
         "scan-page",
+        "max-item-id",
         "library-row-count",
         "candidate-set",
         "universe-rows",

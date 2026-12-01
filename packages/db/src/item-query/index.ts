@@ -2,7 +2,6 @@ export {
   type CandidateLeaf,
   type SeekCandidateLeaf,
   type TextSweepCandidateLeaf,
-  TEXT_SWEEP_WINDOW_SIZE,
   readMaxItemID,
   readTextSweepWindow,
   readCandidateSet,
@@ -47,6 +46,7 @@ export {
 } from "./layout.ts";
 export { readLibraries } from "./libraries.ts";
 export {
+  ITEM_ID_WINDOW_SIZE,
   readScanPage,
   readUniverseRows,
   SCAN_PAGE_SIZE,

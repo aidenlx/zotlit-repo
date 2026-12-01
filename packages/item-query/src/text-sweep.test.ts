@@ -403,7 +403,7 @@ describe("seek branches before text sweeps", () => {
     ).toEqual(["candidate-set", "text-sweep-window", "text-sweep-window"]);
     expect(
       statements(run).filter((s) => s.reader === "max-item-id"),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
   });
 });
 
@@ -460,7 +460,6 @@ it.each([
     expect(statements(run).map((s) => s.reader)).not.toContain(
       "text-sweep-window",
     );
-    expect(statements(run).map((s) => s.reader)).not.toContain("max-item-id");
   },
 );
 
@@ -532,6 +531,5 @@ it.each([
     expect(statements(run).map((s) => s.reader)).not.toContain(
       "text-sweep-window",
     );
-    expect(statements(run).map((s) => s.reader)).not.toContain("max-item-id");
   },
 );

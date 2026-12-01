@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 
 import {
+  ITEM_ID_WINDOW_SIZE,
   ItemQueryDatabase,
   readTextSweepWindow,
-  TEXT_SWEEP_WINDOW_SIZE,
 } from "@zotlit/db/item-query";
 import type { TextSweepCandidateLeaf } from "@zotlit/db/item-query";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
@@ -136,13 +136,13 @@ const scan = Effect.fnUntraced(function* ({
 }: SweepRequest) {
   if (maxItemID > sparseRatio * libraryRows)
     return "sparse-library" satisfies CandidateFallback;
-  const windows = Math.ceil(maxItemID / TEXT_SWEEP_WINDOW_SIZE);
+  const windows = Math.ceil(maxItemID / ITEM_ID_WINDOW_SIZE);
   const candidates: number[] = [];
   for (let window = 0; window < windows; window++) {
     const ids = yield* readTextSweepWindow({
       libraryID,
       leaf,
-      afterItemID: window * TEXT_SWEEP_WINDOW_SIZE,
+      afterItemID: window * ITEM_ID_WINDOW_SIZE,
       limit: limit - candidates.length,
     });
     candidates.push(...ids);

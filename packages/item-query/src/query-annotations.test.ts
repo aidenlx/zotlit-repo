@@ -573,7 +573,12 @@ async function passReaders(
       onEvent: (event) => {
         if (event.type !== "statement") return;
         const { reader } = event.statement;
-        if (reader === "layout" || reader === "field-vocabulary") return;
+        if (
+          reader === "layout" ||
+          reader === "field-vocabulary" ||
+          reader === "max-item-id"
+        )
+          return;
         (projecting ? projection : scan).push(reader);
       },
     },

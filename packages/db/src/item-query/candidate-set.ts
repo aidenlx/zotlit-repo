@@ -6,6 +6,7 @@ import type { TagCandidateLeaf, KeysCandidateLeaf } from "./candidate-leaf.ts";
 import { candidateTag } from "./candidate-predicates.ts";
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { defineStatement, unindexed } from "./database.ts";
+import { ITEM_ID_WINDOW_SIZE, itemIdWindow } from "./scan-page.ts";
 
 import {
   collectionItems,
@@ -15,23 +16,55 @@ import {
   itemTags,
 } from "#drizzle/schema.ts";
 
-const libraryRowCountStatement = defineStatement<{ libraryID: number }>(
-  "library-row-count",
-)((db, { placeholder }) =>
+const libraryRowCountStatement = defineStatement<{
+  libraryID: number;
+  afterItemID: number;
+  throughItemID: number;
+}>("library-row-count")((db, { placeholder }) =>
   db
     .select({ rows: count() })
     .from(items)
-    .where(eq(items.libraryID, placeholder("libraryID"))),
+    .where(
+      and(
+        gt(items.itemID, placeholder("afterItemID")),
+        lte(items.itemID, placeholder("throughItemID")),
+        eq(unindexed(items.libraryID), placeholder("libraryID")),
+      ),
+    ),
 );
 
-export function readLibraryRowCount(
-  libraryID: number,
-): Effect.Effect<number, ItemQueryReaderError, ItemQueryDatabase> {
-  return Effect.map(
-    libraryRowCountStatement.all({ libraryID }),
-    (rows) => rows[0]?.rows ?? 0,
-  );
+export interface RowCountWindow {
+  readonly libraryID: number;
+  readonly afterItemID: number;
 }
+
+export function countInWindows(
+  countWindow: (
+    window: RowCountWindow,
+  ) => Effect.Effect<number, ItemQueryReaderError, ItemQueryDatabase>,
+): (
+  libraryID: number,
+) => Effect.Effect<number, ItemQueryReaderError, ItemQueryDatabase> {
+  return Effect.fnUntraced(function* (libraryID) {
+    const maxItemID = yield* readMaxItemID;
+    let rows = 0;
+    for (
+      let afterItemID = 0;
+      afterItemID < maxItemID;
+      afterItemID += ITEM_ID_WINDOW_SIZE
+    )
+      rows += yield* countWindow({ libraryID, afterItemID });
+    return rows;
+  });
+}
+
+export const readLibraryRowCount = countInWindows(
+  ({ libraryID, afterItemID }) =>
+    Effect.map(
+      libraryRowCountStatement.all({ libraryID, ...itemIdWindow(afterItemID) }),
+      (rows) => rows[0]?.rows ?? 0,
+    ),
+);
 
 export type CandidateLeaf = SeekCandidateLeaf | TextSweepCandidateLeaf;
 
@@ -260,8 +293,6 @@ export function readBoundedCandidateSet(candidates: {
   );
 }
 
-export const TEXT_SWEEP_WINDOW_SIZE = 2_000;
-
 const maxItemIDStatement = defineStatement<Record<string, never>>(
   "max-item-id",
 )((db) => db.select({ itemID: max(items.itemID) }).from(items));
@@ -311,7 +342,7 @@ export function readTextSweepWindow({
   return Effect.map(
     textSweepStatement.all({
       ...page,
-      throughItemID: page.afterItemID + TEXT_SWEEP_WINDOW_SIZE,
+      ...itemIdWindow(page.afterItemID),
       fieldIDs: JSON.stringify(leaf.fieldIDs),
       pattern: leaf.pattern,
     }),

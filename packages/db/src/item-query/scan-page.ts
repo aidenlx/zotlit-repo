@@ -6,6 +6,7 @@ import {
   eq,
   gt,
   inArray,
+  lte,
   notExists,
   notInArray,
   sql,
@@ -25,6 +26,17 @@ import { deletedItems, items, itemTypesCombined } from "#drizzle/schema.ts";
 import { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
 export const SCAN_PAGE_SIZE = 500;
+export const ITEM_ID_WINDOW_SIZE = 2_000;
+
+export interface ItemIdWindow {
+  readonly afterItemID: number;
+  readonly throughItemID: number;
+}
+
+export const itemIdWindow = (afterItemID: number): ItemIdWindow => ({
+  afterItemID,
+  throughItemID: afterItemID + ITEM_ID_WINDOW_SIZE,
+});
 
 export interface ScanRow {
   itemID: number;
@@ -69,6 +81,7 @@ function universeTerms(db: ZoteroDatabase): SQL[] {
 const scanPageStatement = defineStatement<{
   libraryID: number;
   afterItemID: number;
+  throughItemID: number;
   limit: number;
 }>("scan-page")((db, { placeholder }) =>
   selectScanRows(db)
@@ -76,6 +89,7 @@ const scanPageStatement = defineStatement<{
       and(
         eq(unindexed(items.libraryID), placeholder("libraryID")),
         gt(items.itemID, placeholder("afterItemID")),
+        lte(items.itemID, placeholder("throughItemID")),
         ...universeTerms(db),
       ),
     )
@@ -90,7 +104,7 @@ export function readScanPage(page: {
 }): Effect.Effect<ScanRow[], ItemQueryReaderError, ItemQueryDatabase> {
   return scanPageStatement.all({
     libraryID: page.libraryID,
-    afterItemID: page.afterItemID ?? 0,
+    ...itemIdWindow(page.afterItemID ?? 0),
     limit: Math.min(page.size ?? SCAN_PAGE_SIZE, SCAN_PAGE_SIZE),
   });
 }

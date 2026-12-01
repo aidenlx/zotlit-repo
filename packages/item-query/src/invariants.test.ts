@@ -291,7 +291,7 @@ const PLAN_PATHS: readonly {
     },
     reads: {
       "text-sweep-window": [397, 123, 0, 0, 0],
-      "scan-page": [500, 500, 500, 500, 500, 100],
+      "scan-page": [500, 500, 500, 500, 500, 100, 0, 0, 0, 0, 0, 0, 0, 0],
       "hydrate-chunk": [250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 100],
     },
   },
@@ -307,7 +307,7 @@ const PLAN_PATHS: readonly {
       limit: 10,
     },
     result: { returnedCount: 1, truncated: false },
-    reads: { "scan-page": [10], "hydrate-chunk": [9] },
+    reads: { "scan-page": [10, 0], "hydrate-chunk": [9] },
   },
   {
     name: "Item lastRead sort",
@@ -319,7 +319,7 @@ const PLAN_PATHS: readonly {
       limit: 10,
     },
     reads: {
-      "scan-page": [500, 500, 500, 500, 500, 100],
+      "scan-page": [500, 500, 500, 500, 500, 100, 0],
       "item-attachments": [...Array<number>(10).fill(250), 100, 10],
     },
   },
@@ -337,7 +337,7 @@ const PLAN_PATHS: readonly {
     reads: {
       "annotation-candidate-set": [501, 501, 501, 501, 501, 501, 501, 501],
       "relation-candidate-set": [1, 1, 1, 1, 1, 1, 1, 1],
-      "scan-page": [500, 500, 500, 500, 500, 500, 500, 500, 500, 1],
+      "scan-page": [500, 500, 500, 500, 500, 500, 500, 500, 500, 1, 0, 0, 0],
       "item-annotations": [
         ...Array<number>(12).fill(500),
         1,
@@ -359,7 +359,7 @@ const PLAN_PATHS: readonly {
     result: { returnedCount: 1, truncated: false },
     reads: {
       "parent-leaf-candidate-set": [4001],
-      "attachment-scan-page": [1],
+      "attachment-scan-page": [0, 0, 1, 0, 0, 0],
       "hydrate-chunk": [1],
       "attachment-details": [1],
     },
@@ -428,7 +428,7 @@ const PLAN_PATHS: readonly {
     attachment: true,
     request: { fields: ["title"], limit: 10 },
     reads: {
-      "attachment-scan-page": [500, 500, 500, 500, 500, 100],
+      "attachment-scan-page": [0, 500, 500, 500, 500, 500, 100],
       "attachment-details": [10],
     },
   },
@@ -484,7 +484,7 @@ const PLAN_PATHS: readonly {
     },
     reads: {
       "attachment-candidate-set": [651],
-      "attachment-scan-page": [500, 500, 500, 500, 500, 100],
+      "attachment-scan-page": [0, 500, 500, 500, 500, 500, 100],
       "attachment-details": [
         250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 100, 10,
       ],
@@ -525,7 +525,7 @@ const PLAN_PATHS: readonly {
     reads: {
       "parent-leaf-candidate-set": [1],
       "parent-child-candidate-set": [BULK_CAP + 1],
-      "annotation-scan-page": [500, 500, 500, 500, 500, 100],
+      "annotation-scan-page": [0, 500, 500, 500, 500, 500, 100],
       "annotation-details": [10],
     },
   })),
@@ -672,7 +672,7 @@ const PLAN_PATHS: readonly {
     libraries: [SCENARIO_LIBRARIES.personal, BULK_LIBRARY],
     request: { fields: ["title"], limit: 10 },
     reads: {
-      "scan-page": [10, 500, 500, 500, 500, 500, 100],
+      "scan-page": [10, 0, 500, 500, 500, 500, 500, 100],
       "hydrate-chunk": [9],
     },
   },
@@ -698,7 +698,7 @@ const PLAN_PATHS: readonly {
     annotation: true,
     request: { fields: ["text"], limit: 10 },
     reads: {
-      "annotation-scan-page": [500, 500, 500, 500, 500, 100],
+      "annotation-scan-page": [0, 500, 500, 500, 500, 500, 100],
       "annotation-details": [10],
     },
   },
@@ -718,7 +718,7 @@ const PLAN_PATHS: readonly {
     request: { filter: 'type == "highlight"', fields: ["text"], limit: 10 },
     reads: {
       "annotation-candidate-set": [BULK_CAP + 1],
-      "annotation-scan-page": [500, 500, 500, 500, 500, 100],
+      "annotation-scan-page": [0, 500, 500, 500, 500, 500, 100],
       "annotation-details": [
         250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 100, 10,
       ],
@@ -781,6 +781,51 @@ describe("the Items one statement reads", () => {
           ),
         ),
       ).toBeLessThanOrEqual(BULK_CAP + 1);
+    },
+  );
+});
+
+const WINDOWED_READER = /(?:scan-page|row-count)$/;
+
+describe("the Item IDs one statement covers", () => {
+  it.each(PLAN_PATHS)(
+    "reads at most 2,000 Item IDs in each scan page and row count of $name",
+    async ({
+      request,
+      libraries,
+      annotation,
+      attachment,
+      relation,
+      bound,
+      sweep,
+    }) => {
+      const { events, exit } = await run(request, {
+        libraries,
+        annotation,
+        attachment,
+        relation,
+        bound,
+        sweep,
+      });
+      expect(Exit.isSuccess(exit)).toBe(true);
+
+      const windows = events.flatMap((event) =>
+        event.type === "statement" &&
+        WINDOWED_READER.test(event.statement.reader)
+          ? [event.statement]
+          : [],
+      );
+      for (const { reader, params } of windows) {
+        const { afterItemID, throughItemID } = params as {
+          afterItemID?: number;
+          throughItemID?: number;
+        };
+        expect(typeof afterItemID, reader).toBe("number");
+        expect(typeof throughItemID, reader).toBe("number");
+        expect(throughItemID! - afterItemID!, reader).toBeLessThanOrEqual(
+          2_000,
+        );
+      }
     },
   );
 });
@@ -1391,7 +1436,7 @@ describe("Relation List candidate bounds", () => {
     });
     expect(resultOf(actual)).toEqual(resultOf(scan));
     expect(itemsRead(actual.events, "scan-page")).toEqual([
-      500, 500, 500, 500, 500, 100,
+      500, 500, 500, 500, 500, 100, 0,
     ]);
     expect(itemsRead(actual.events, "universe-rows")).toEqual([]);
   });
