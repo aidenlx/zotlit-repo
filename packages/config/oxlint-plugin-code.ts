@@ -313,7 +313,7 @@ export function pluginCodeOverrides({
         "obsidianmd/prefer-abstract-input-suggest": "error",
         "obsidianmd/prefer-window-timers": "error",
         "obsidianmd/prefer-active-doc": "off",
-        "obsidianmd/regex-lookbehind": "error",
+        "obsidianmd/regex-lookbehind": ["error", { isDesktopOnly: false }],
         "obsidianmd/sample-names": "error",
       },
     },
