@@ -6,6 +6,13 @@ import { RUNTIMES } from "@zotlit/scripts/runtime-table";
 
 import { PACK_PINS } from "./__fixtures__/pack-pins.ts";
 import { pluginBuildBase } from "./build-base.ts";
+import { fullContractIRPath } from "./contract-ir.ts";
+import { webWorkerRoots } from "./web-worker.ts";
+
+const SERIALIZE = resolve(
+  import.meta.dirname,
+  "../../../packages/db/src/template-data/serialize.ts",
+);
 
 const PLATFORM = resolve(
   import.meta.dirname,
@@ -49,4 +56,40 @@ describe("pluginBuildBase", () => {
       expect(strings).toContain(sha256);
     }
   });
+
+  it.each([
+    [
+      "renderer",
+      pluginBuildBase("production", RUNTIMES.desktopRenderer).resolve,
+    ],
+    ["Web Worker", webWorkerRoots("production")[0]!.config.resolve],
+  ])(
+    "gives the template data serializer of the %s build the full contract IR that the template features read",
+    async (_build, resolveConfig) => {
+      const result = await build({
+        configFile: false,
+        logLevel: "silent",
+        resolve: resolveConfig,
+        build: {
+          write: false,
+          minify: false,
+          lib: { entry: SERIALIZE, formats: ["es"], fileName: () => "main.js" },
+          rolldownOptions: {
+            external: (id) => id !== SERIALIZE && !id.endsWith(".json"),
+          },
+        },
+      });
+      const moduleIds = (Array.isArray(result) ? result : [result]).flatMap(
+        (output) =>
+          "output" in output
+            ? output.output.flatMap((item) =>
+                item.type === "chunk" ? item.moduleIds : [],
+              )
+            : [],
+      );
+      expect(moduleIds.filter((id) => id.endsWith(".json"))).toEqual([
+        fullContractIRPath,
+      ]);
+    },
+  );
 });

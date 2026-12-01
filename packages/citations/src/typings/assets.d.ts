@@ -8,12 +8,7 @@ declare module "*.css?raw" {
   export default source;
 }
 
-declare module "*.lua?variant=cli" {
-  const source: string;
-  export default source;
-}
-
-declare module "*.lua?variant=sandbox" {
+declare module "*.lua?raw" {
   const source: string;
   export default source;
 }

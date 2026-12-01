@@ -30,7 +30,7 @@ export type PandocIntegrationHandlers = Record<
 
 export function pandocIntegrationFiles(): Record<string, string> {
   return {
-    [PANDOC_FILTER_FILENAME]: pandocCliFilter,
+    [PANDOC_FILTER_FILENAME]: pandocCliFilter(),
     [PANDOC_DEFAULTS_FILENAME]: pandocDefaults,
   };
 }

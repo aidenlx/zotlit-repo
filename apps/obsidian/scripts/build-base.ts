@@ -1,10 +1,8 @@
 import preact from "@preact/preset-vite";
 import tailwindcss from "@tailwindcss/vite";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { PluginOption } from "vite";
 
-import { pandocFilterVariants } from "@zotlit/citations/vite";
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { parseMinElectronVersion } from "@zotlit/scripts/obsidian-manifest";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
@@ -13,6 +11,7 @@ import { HOST_MODULES } from "@zotlit/scripts/shell/build";
 
 import packageJson from "../package.json" with { type: "json" };
 import { acceptedBinaries } from "./accepted-binaries.ts";
+import { contractIRAlias } from "./contract-ir.ts";
 import { rendererSqlCheck } from "./renderer-sql-check.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
@@ -25,15 +24,11 @@ export const pluginCode = [
     .map(({ root }) => join(root, "src")),
 ];
 
-export const fullContractIRPath = fileURLToPath(
-  import.meta.resolve("@zotlit/db/contract/ir.json"),
-);
-
 export function pluginBuildBase(mode: string, runtime: Runtime) {
   return {
     resolve: {
       alias: {
-        "@zotlit/db/contract/ir.runtime.json": fullContractIRPath,
+        ...contractIRAlias,
         fflate: "fflate/browser",
       },
       conditions: [...runtime.conditions],
@@ -60,7 +55,6 @@ export function pluginBuildBase(mode: string, runtime: Runtime) {
       rendererSqlCheck(packageRoot),
       preact(),
       tailwindcss(),
-      pandocFilterVariants(),
     ] satisfies PluginOption[],
   };
 }

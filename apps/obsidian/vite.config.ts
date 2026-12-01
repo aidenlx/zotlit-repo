@@ -19,11 +19,8 @@ import {
   PUBLISHED_PLUGINS,
 } from "@zotlit/scripts/shell/plugins";
 
-import {
-  fullContractIRPath,
-  pluginBuildBase,
-  pluginCode,
-} from "./scripts/build-base.ts";
+import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
+import { fullContractIRPath } from "./scripts/contract-ir.ts";
 import { embeddedWorker } from "./scripts/embedded-worker.ts";
 import { floorSyntax } from "./scripts/floor-syntax.ts";
 import { MOBILE_FLOOR_TARGETS } from "./scripts/floor-targets.ts";

@@ -20,16 +20,6 @@ declare module "*.lua?raw" {
   export default source;
 }
 
-declare module "*.lua?variant=cli" {
-  const source: string;
-  export default source;
-}
-
-declare module "*.lua?variant=sandbox" {
-  const source: string;
-  export default source;
-}
-
 declare module "virtual:zotero-reads-web-worker" {
   const source: () => string;
   export default source;

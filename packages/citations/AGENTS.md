@@ -24,7 +24,7 @@ Each unit registers itself: a service tag adds itself to `ViewServiceRegistry`, 
 
 ## Build integration
 
-The build-only `@zotlit/citations/vite` entry (`scripts/lua-filter.ts`) serves the Lua filter variants.
+`core/pandoc/filter/index.ts` bundles `zotlit-cite.lua` once; each call of `pandocCliFilter` or `pandocSandboxFilter` cuts its variant from it (`variant.ts`).
 
 ## Tests
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildFilterVariant } from "./lua-filter.ts";
+import { buildFilterVariant } from "./variant.ts";
 
 const source = [
   "shared before",

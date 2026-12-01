@@ -8,7 +8,6 @@
     "#*": "./src/*"
   },
   "exports": {
-    "./vite": "./scripts/lua-filter.ts",
     "./*": "./src/*",
     "./package.json": "./package.json"
   },

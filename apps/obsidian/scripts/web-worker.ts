@@ -5,6 +5,7 @@ import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
 import { FLOOR_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-worker.ts";
 
+import { contractIRAlias } from "./contract-ir.ts";
 import type { EmbeddedWorkerOptions } from "./embedded-worker.ts";
 import { MOBILE_FLOOR_TARGETS } from "./floor-targets.ts";
 
@@ -64,6 +65,7 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
       scriptUrlGlobal: FLOOR_PIECE_URL_GLOBAL,
       config: {
         ...config,
+        resolve: { alias: contractIRAlias },
         plugins: [
           wasmGlueUrls(),
           effectEntry("worker", { scopes: WEB_SOURCES }),

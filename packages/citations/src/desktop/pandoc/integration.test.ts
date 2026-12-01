@@ -35,7 +35,7 @@ describe("Pandoc integration CLI", () => {
           command: PANDOC_FILES_COMMAND,
           pluginVersion: PLUGIN_VERSION,
           files: {
-            [PANDOC_FILTER_FILENAME]: pandocCliFilter,
+            [PANDOC_FILTER_FILENAME]: pandocCliFilter(),
             [PANDOC_DEFAULTS_FILENAME]: pandocDefaults,
           },
         });

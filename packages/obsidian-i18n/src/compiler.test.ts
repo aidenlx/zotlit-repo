@@ -253,13 +253,16 @@ describe("generateLanguagePacks", () => {
     const pack = parsePack(packText);
 
     expect(facade).toContain("export const hello = (): string");
-    expect(facade).toContain('import { translate } from "./runtime.js";');
+    expect(facade).toContain(
+      'import { translateAt as translate } from "./runtime.js";',
+    );
     expect(facade).toContain(
       "export const creator_summary = (inputs: { count: number; first: string | number; second: string | number }): string",
     );
     expect(facade).not.toContain("Temporal");
     expect(runtime).toContain("createLanguagePackRuntime(basePack)");
     expect(runtime).toContain("runtime.translate.bind(runtime)");
+    expect(facade).not.toContain('"hello"');
     expect(pack).toMatchObject({
       schemaVersion: 1,
       locale: "en",
@@ -390,13 +393,13 @@ describe("generateLanguagePacks", () => {
       },
     });
     expect(facade).toContain(
-      'export const notice_pack_offer = (inputs: { language: string | number }): string => translateTarget("notice_pack_offer", inputs);',
+      "export const notice_pack_offer = (inputs: { language: string | number }): string => translateTarget(0, inputs);",
     );
     expect(facade).toContain(
-      'export const plugin_example = (): string => translate("plugin_example");',
+      "export const plugin_example = (): string => translate(1);",
     );
     expect(facade).toContain(
-      'import { translate, translateTarget } from "./runtime.js";',
+      'import { translateAt as translate, translateTargetAt as translateTarget } from "./runtime.js";',
     );
     expect(runtime).toContain(
       "createLanguagePackRuntime(basePack, { targetLocaleMessages })",
@@ -513,7 +516,9 @@ describe("generateLanguagePacks", () => {
     expect(await readdir(outputDirectory)).not.toContain(
       "target-locale-messages.ts",
     );
-    expect(facade).toContain('import { translate } from "./runtime.js";');
+    expect(facade).toContain(
+      'import { translateAt as translate } from "./runtime.js";',
+    );
     expect(facade).not.toContain("translateTarget");
     expect(runtime).toContain("createLanguagePackRuntime(basePack)");
     expect(runtime).not.toContain("translateTarget");
@@ -1384,13 +1389,13 @@ describe("message data", () => {
 
     const facade = await readFile(join(outputDirectory, "messages.ts"), "utf8");
     expect(facade).toContain(
-      'const zotero_menu_item_open_label = (): string => translate("zotero.menu_item_open.label");',
+      "const zotero_menu_item_open_label = (): string => translate(1);",
     );
     expect(facade).toContain(
       'export { zotero_menu_item_open_label as "zotero.menu_item_open.label" };',
     );
     expect(facade).toContain(
-      'const zotero_menu_item_update_label = (inputs: { count: number }): string => translate("zotero.menu_item_update.label", inputs);',
+      "const zotero_menu_item_update_label = (inputs: { count: number }): string => translate(2, inputs);",
     );
     expect(facade).not.toContain("prefs_pane_label");
     const englishPack = await readPack(join(outputDirectory, "en.json"));

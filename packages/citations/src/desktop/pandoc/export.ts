@@ -111,7 +111,7 @@ export const exportCitedDocument = Effect.fn("exportCitedDocument")(function* (
   const preparing = yield* engineCall(() =>
     ports.engine.prepareDocument({
       markdown: input.markdown,
-      luaFilters: [pandocSandboxFilter],
+      luaFilters: [pandocSandboxFilter()],
       files: {
         [PANDOC_RESOLVE_MAP_FILENAME]: JSON.stringify({
           citations: Object.fromEntries(wikilinked),

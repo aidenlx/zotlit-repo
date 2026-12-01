@@ -103,8 +103,12 @@ describe("runCli", () => {
       join(root, "generated", "messages.ts"),
       "utf8",
     );
-    expect(facade).toContain('translateTarget("notice_pack_offer")');
-    expect(facade).toContain('translate("plugin_message")');
+    expect(facade).toContain(
+      "export const notice_pack_offer = (): string => translateTarget(0);",
+    );
+    expect(facade).toContain(
+      "export const plugin_message = (): string => translate(1);",
+    );
   });
 
   test("rejects on an unknown option without compiling", async () => {

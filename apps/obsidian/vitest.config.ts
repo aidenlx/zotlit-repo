@@ -3,7 +3,6 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-import { pandocFilterVariants } from "@zotlit/citations/vite";
 import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import { obsidianMock, obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
@@ -62,7 +61,6 @@ export default defineConfig({
       ],
     }),
     preact(),
-    pandocFilterVariants(),
   ],
   test: {
     ...testDefaults,

@@ -388,7 +388,7 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
     await writeFile(join(workspace, PANDOC_DEFAULTS_FILENAME), pandocDefaults);
     await writeFile(
       join(workspace, PANDOC_FILTER_FILENAME),
-      pandocSandboxFilter,
+      pandocSandboxFilter(),
     );
   });
 
@@ -515,7 +515,7 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
     await chmod(stub, 0o755);
 
     await writeFile(join(notes, "input.md"), "[[Doe 2020#cite:locator=33]]\n");
-    await writeFile(join(notes, PANDOC_FILTER_FILENAME), pandocCliFilter);
+    await writeFile(join(notes, PANDOC_FILTER_FILENAME), pandocCliFilter());
     await writeFile(join(notes, PANDOC_DEFAULTS_FILENAME), pandocDefaults);
 
     await writeFile(join(styles, "hidden", "journal.csl"), CSL_PARENT_STYLE);

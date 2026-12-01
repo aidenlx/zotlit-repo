@@ -136,7 +136,7 @@ describe("savePandocIntegrationFiles", () => {
       expect(closing.pollUnsafe()).toBeUndefined();
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(closing);
-      expect(fileSystem.files.get(FILTER_PATH)).toBe(pandocCliFilter);
+      expect(fileSystem.files.get(FILTER_PATH)).toBe(pandocCliFilter());
       expect(fileSystem.files.get(DEFAULTS_PATH)).toBe(pandocDefaults);
       expect([...fileSystem.files.keys()].sort()).toEqual(
         [DEFAULTS_PATH, FILTER_PATH].sort(),
@@ -171,7 +171,7 @@ describe("savePandocIntegrationFiles", () => {
           folder: FOLDER,
         });
         expect(confirmReplacement).not.toHaveBeenCalled();
-        expect(fileSystem.files.get(FILTER_PATH)).toBe(pandocCliFilter);
+        expect(fileSystem.files.get(FILTER_PATH)).toBe(pandocCliFilter());
         expect(fileSystem.files.get(DEFAULTS_PATH)).toBe(pandocDefaults);
       }),
   );
@@ -190,7 +190,7 @@ describe("savePandocIntegrationFiles", () => {
         expect(confirmReplacement).toHaveBeenCalledExactlyOnceWith([
           PANDOC_DEFAULTS_FILENAME,
         ]);
-        expect(fileSystem.files.get(FILTER_PATH)).toBe(pandocCliFilter);
+        expect(fileSystem.files.get(FILTER_PATH)).toBe(pandocCliFilter());
         expect(fileSystem.files.get(DEFAULTS_PATH)).toBe(pandocDefaults);
       }),
   );

@@ -65,7 +65,7 @@ describe("obsidianI18n", () => {
     expect(warnings).toEqual([]);
     expect(
       await readFile(join(root, "generated", "messages.ts"), "utf8"),
-    ).toContain('translateTarget("notice_pack_offer")');
+    ).toMatch(/notice_pack_offer = \(\): string => translateTarget\(\d+\);/);
 
     await writeCatalog(join(root, "messages", "en.json"), {
       plugin_message: "Updated",

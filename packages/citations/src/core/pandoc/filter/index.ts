@@ -1,5 +1,10 @@
-export { default as pandocCliFilter } from "./zotlit-cite.lua?variant=cli";
-export { default as pandocSandboxFilter } from "./zotlit-cite.lua?variant=sandbox";
+import { buildFilterVariant } from "./variant.ts";
+import filterSource from "./zotlit-cite.lua?raw";
+
+export const pandocCliFilter = (): string =>
+  buildFilterVariant(filterSource, "cli");
+export const pandocSandboxFilter = (): string =>
+  buildFilterVariant(filterSource, "sandbox");
 export { default as pandocDefaults } from "./zotlit.yaml?raw";
 
 export {
