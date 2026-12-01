@@ -61,6 +61,7 @@ import {
   dropAttachment,
   editingCapability,
   handOff,
+  letGo,
   read,
   refresh,
   rememberAcknowledgedRevision,
@@ -770,7 +771,10 @@ const uncount = Effect.fnUntraced(function* (
     return;
   }
   core.writesInFlight.delete(attachmentKey);
-  if (yield* core.localApi.demandSource) return;
+  if (yield* core.localApi.demandSource) {
+    yield* letGo(core, attachmentKey);
+    return;
+  }
   yield* FiberSet.run(
     core.fibers,
     read(core, attachmentKey).pipe(

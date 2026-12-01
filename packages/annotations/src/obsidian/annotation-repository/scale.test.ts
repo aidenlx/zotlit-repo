@@ -8,12 +8,14 @@ import {
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
 import {
+  DRAFT,
   nextChange,
   REMEMBERED_KEY,
   setup,
   switchToLocalApi,
   batchReads,
   clearReads,
+  zoteroLibrary,
 } from "#__fixtures__/annotation-repository.ts";
 
 it("reads the Annotations of several Attachments in one batch read", async () => {
@@ -212,6 +214,49 @@ it("keeps nothing of a list refreshed with no hold once the refresh answers", as
   expect(list?.annotations).toHaveLength(7);
   expect(repository.peek("RGRPDF24")).toBeNull();
 });
+
+it.each([
+  {
+    write: "create",
+    run: (repository: RepositoryClient) =>
+      repository.createAnnotation("RGRPDF24", DRAFT),
+    outcome: { kind: "created", annotationKey: "MADE2345" },
+  },
+  {
+    write: "color",
+    run: (repository: RepositoryClient) =>
+      repository.patchColor("PUPR5FG5", "#5fb236"),
+    outcome: { kind: "idle" },
+  },
+])(
+  "keeps nothing of a list whose surface let it go while a $write write ran, once the write settles",
+  async ({ run, outcome }) => {
+    await using stack = new AsyncDisposableStack();
+    const library = zoteroLibrary();
+    const { repository } = await setup(stack, library.answers, {
+      key: REMEMBERED_KEY,
+    });
+    const view = repository.hold(["RGRPDF24"]);
+    await switchToLocalApi(repository);
+    await repository.read("RGRPDF24");
+    const sent = Promise.withResolvers<void>();
+    const answered = Promise.withResolvers<void>();
+    library.answerNextWrite(async (request) => {
+      sent.resolve();
+      await answered.promise;
+      return await library.answers.write(request);
+    });
+
+    const writing = run(repository);
+    await sent.promise;
+    view[Symbol.dispose]();
+    expect(repository.peek("RGRPDF24")).not.toBeNull();
+    answered.resolve();
+
+    expect(await writing).toEqual(outcome);
+    expect(repository.peek("RGRPDF24")).toBeNull();
+  },
+);
 
 it("keeps the list an Annotation Draft stands on after its surface lets it go", async () => {
   await using stack = new AsyncDisposableStack();

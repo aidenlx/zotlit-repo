@@ -1123,6 +1123,7 @@ export {
   sessionHolding,
   writeHolding,
   handOff,
+  letGo,
   attachmentHolding,
   dropAttachment,
   refreshLocks,
