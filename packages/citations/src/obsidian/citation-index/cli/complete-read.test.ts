@@ -12,6 +12,7 @@ import {
   annotationRows,
   annotationUri,
 } from "#__fixtures__/citation-index/annotations.ts";
+import { jsonAt } from "#__fixtures__/citation-index/json-at.ts";
 import { effectTestParse } from "#__fixtures__/citation-index/parse-client.ts";
 import { createCitationIndexHarness } from "#__fixtures__/citation-index/test-harness.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
@@ -35,12 +36,13 @@ it.effect.each(["annotation-uses", "cited-by"])(
   "waits for an edited note before answering %s as complete",
   (command) =>
     Effect.gen(function* () {
-      const run = Effect.runPromiseWith(yield* Effect.context<never>());
+      const context = yield* Effect.context<never>();
+      const run = Effect.runPromiseWith(context);
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       let held = false;
       const h = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           createCitationIndexHarness(
             { "draft.md": `[](${annotationUri})` },
             {
@@ -79,9 +81,10 @@ it.effect.each(["annotation-uses", "cited-by"])(
         .pipe(Effect.forkChild);
       yield* TestClock.adjust(100);
       release.resolve();
-      const answer = JSON.parse(yield* Fiber.join(fiber));
-      expect(answer.coverage).toBe("complete");
-      expect(answer.groups[0].occurrences).toHaveLength(2);
+      const fiberResult = yield* Fiber.join(fiber);
+      const answer: unknown = JSON.parse(fiberResult);
+      expect(jsonAt(answer, "coverage")).toBe("complete");
+      expect(jsonAt(answer, "groups", 0, "occurrences")).toHaveLength(2);
     }),
 );
 
@@ -90,7 +93,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const h = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           createCitationIndexHarness(
             { "draft.md": `[](${annotationUri})` },
             {
@@ -118,13 +121,17 @@ it.effect(
         h.index.bridge.runPromise(h.index.getFileScan(h.draft)),
       );
       held.release();
-      const answer = JSON.parse(yield* Fiber.join(fiber));
-      expect(answer.ok).toBe(true);
-      expect(answer.groups[0].occurrences).toHaveLength(1);
-      const next = JSON.parse(
-        yield* cli("zotlit:cited-by").handler({ key: "NCKEY234" }),
+      const fiberResult = yield* Fiber.join(fiber);
+      const answer: unknown = JSON.parse(fiberResult);
+      expect(jsonAt(answer, "ok")).toBe(true);
+      expect(jsonAt(answer, "groups", 0, "occurrences")).toHaveLength(1);
+      const handler = yield* cli("zotlit:cited-by").handler({
+        key: "NCKEY234",
+      });
+      const next: unknown = JSON.parse(handler);
+      expect(jsonAt(next, "groups", 0, "occurrences", 0, "raw")).toBe(
+        "ANNNCKEY",
       );
-      expect(next.groups[0].occurrences[0].raw).toBe("ANNNCKEY");
     }),
 );
 
@@ -133,7 +140,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const h = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           createCitationIndexHarness(
             { "draft.md": `[](${annotationUri})` },
             {
@@ -157,18 +164,20 @@ it.effect(
         h.settings.update({ "citation.annotation-citations": false }),
       );
       held.release();
-      const answer = JSON.parse(yield* Fiber.join(fiber));
-      expect(answer.entries).toMatchObject([
+      const fiberResult = yield* Fiber.join(fiber);
+      const answer: unknown = JSON.parse(fiberResult);
+      expect(jsonAt(answer, "entries")).toMatchObject([
         { kind: "resolved", key: "ABCD2345" },
       ]);
-      expect(answer.omittedSyntaxes).toEqual([]);
-      expect(answer.syntaxes.annotation).toBe("included");
-      const next = JSON.parse(
-        yield* cli("zotlit:references").handler({ file: "draft.md" }),
-      );
-      expect(next.entries).toEqual([]);
-      expect(next.omittedSyntaxes).toEqual(["annotation"]);
-      expect(next.syntaxes.annotation).toBe("excluded");
+      expect(jsonAt(answer, "omittedSyntaxes")).toEqual([]);
+      expect(jsonAt(answer, "syntaxes", "annotation")).toBe("included");
+      const handler = yield* cli("zotlit:references").handler({
+        file: "draft.md",
+      });
+      const next: unknown = JSON.parse(handler);
+      expect(jsonAt(next, "entries")).toEqual([]);
+      expect(jsonAt(next, "omittedSyntaxes")).toEqual(["annotation"]);
+      expect(jsonAt(next, "syntaxes", "annotation")).toBe("excluded");
     }),
 );
 
@@ -176,12 +185,13 @@ it.effect(
   "reports incomplete coverage when a pending edit exceeds the bounded wait",
   () =>
     Effect.gen(function* () {
-      const run = Effect.runPromiseWith(yield* Effect.context<never>());
+      const context = yield* Effect.context<never>();
+      const run = Effect.runPromiseWith(context);
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       let held = false;
       const h = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           createCitationIndexHarness(
             { "draft.md": "@doe2024" },
             {
@@ -211,7 +221,8 @@ it.effect(
         .handler({ key: "ABCD2345" })
         .pipe(Effect.forkChild);
       yield* TestClock.adjust(5_001);
-      const answer = JSON.parse(yield* Fiber.join(fiber));
+      const fiberResult = yield* Fiber.join(fiber);
+      const answer: unknown = JSON.parse(fiberResult);
       release.resolve();
       expect(answer).toMatchObject({
         ok: false,
@@ -226,7 +237,7 @@ it.effect.each(["references", "cited-by", "annotation-uses"])(
   (command) =>
     Effect.gen(function* () {
       const h = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           createCitationIndexHarness(
             { "draft.md": `[@doe2024] [](${annotationUri})` },
             {
@@ -241,15 +252,14 @@ it.effect.each(["references", "cited-by", "annotation-uses"])(
         h.index.bridge.runPromise(h.index.whenIndexed),
       );
       h.vault.write(h.draft, "[@roe2025]");
-      const answer = JSON.parse(
-        yield* commands(h)(`zotlit:${command}`).handler(
-          command === "references"
-            ? { file: "draft.md" }
-            : { key: command === "cited-by" ? "ABCD2345" : "ANN23456" },
-        ),
+      const handler = yield* commands(h)(`zotlit:${command}`).handler(
+        command === "references"
+          ? { file: "draft.md" }
+          : { key: command === "cited-by" ? "ABCD2345" : "ANN23456" },
       );
-      expect(answer.ok).toBe(true);
-      expect(answer.coverage).toBe("complete");
+      const answer: unknown = JSON.parse(handler);
+      expect(jsonAt(answer, "ok")).toBe(true);
+      expect(jsonAt(answer, "coverage")).toBe("complete");
       expect(answer).toMatchObject(
         command === "references"
           ? { entries: [{ kind: "resolved", key: "ZZZ99999g7" }] }
@@ -263,7 +273,7 @@ it.effect.each(["references", "cited-by", "annotation-uses"])(
   (command) =>
     Effect.gen(function* () {
       const h = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           createCitationIndexHarness(
             { "draft.md": `[@doe2024] [](${annotationUri})` },
             {
@@ -288,7 +298,8 @@ it.effect.each(["references", "cited-by", "annotation-uses"])(
         )
         .pipe(Effect.forkChild);
       yield* TestClock.adjust(5_001);
-      expect(JSON.parse(yield* Fiber.join(fiber))).toMatchObject({
+      const fiberResult = yield* Fiber.join(fiber);
+      expect(JSON.parse(fiberResult)).toMatchObject({
         ok: false,
         coverage: "indexing",
         diagnostic: { code: "INDEX_NOT_READY" },

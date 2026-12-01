@@ -1,7 +1,7 @@
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { builtinModules, createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { build, parseAst } from "vite";
+import { build, parseSync } from "vite";
 
 export const HOST_MODULES = [
   "obsidian",
@@ -123,7 +123,9 @@ function lazyBuiltins() {
             if (typeof item?.type === "string") visit(item, node, childKey);
         }
       };
-      visit(parseAst(code), {}, "");
+      const parsed = parseSync("chunk.js", code);
+      if (parsed.errors.length > 0) throw new Error(parsed.errors[0].message);
+      visit(parsed.program, {}, "");
       edits.sort(([a], [b]) => a - b);
       let lazy = "";
       let at = 0;

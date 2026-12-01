@@ -14,7 +14,13 @@ async function inWorker(
   const worker = new RebuildWorker();
   try {
     return await new Promise((resolve, reject) => {
-      worker.onmessage = ({ data }) => {
+      worker.onmessage = ({
+        data,
+      }: MessageEvent<{
+        readonly error?: string;
+        readonly stopped?: boolean;
+        readonly result?: unknown;
+      }>) => {
         if (data.error) reject(new Error(data.error));
         else if (data.stopped && stops) resolve(null);
         else if (!data.stopped) resolve(data.result);

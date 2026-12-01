@@ -104,10 +104,9 @@ function renderEditingRow(
         checking = true;
         yield* apply;
         yield* repository.probe;
-        const result = editingCapabilityCopy(
-          yield* repository.capability,
-          yield* DateTime.now,
-        );
+        const capability = yield* repository.capability;
+        const now = yield* DateTime.now;
+        const result = editingCapabilityCopy(capability, now);
         new BaseNotice({
           title: result.label,
           ...(result.detail ? { lines: [result.detail] } : {}),

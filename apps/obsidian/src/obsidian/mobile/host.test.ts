@@ -27,6 +27,7 @@ import type {
   FeatureContext,
   ShellPluginInstance,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import { shellProvided } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { runFeatureHooks } from "@zotlit/plugin-shell/obsidian/runtime.ts";
 import { QUERY_FILE_EXTENSION } from "@zotlit/query-views/core/query-view/query-file.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
@@ -147,11 +148,11 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
         isExtensionRegistered: () => false,
       },
     ),
-    workspace: Object.assign(new Events(), {
+    workspace: Object.assign(new Events() as App["workspace"], {
       onLayoutReady: (callback: () => void) => callback(),
       iterateAllLeaves: () => {},
       layoutReady: true,
-    }) as unknown as App["workspace"],
+    }),
   });
   const plugin = stubService<ShellPluginInstance>("ShellPluginInstance", {
     app,
@@ -184,7 +185,7 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
     stack,
     runtime,
     bridge,
-    read: (effect) => runtime.runSync(effect),
+    read: (effect) => runtime.runSync(shellProvided(effect)),
     handlesOf: (feature) => handles.get(feature) as never,
   };
   for (const feature of mobileHost.features)

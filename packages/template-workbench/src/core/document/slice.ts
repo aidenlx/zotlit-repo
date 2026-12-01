@@ -277,9 +277,13 @@ class SliceSync implements PluginValue {
     const { codec } = this;
     const source = this.controller.sliceText(this.id);
     const draft = this.json
-      ? transaction.effects.findLast(
-          (effect) => effect.is(jsonSliceEdit) && effect.value.id === this.id,
-        )?.value.after
+      ? transaction.effects
+          .flatMap((effect) =>
+            effect.is(jsonSliceEdit) && effect.value.id === this.id
+              ? [effect.value]
+              : [],
+          )
+          .at(-1)?.after
       : undefined;
     const text =
       draft?.text ?? codec.show(source, this.controller.slicePrefix(this.id));

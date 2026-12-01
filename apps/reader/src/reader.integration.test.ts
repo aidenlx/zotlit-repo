@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { Layer, Logger, References } from "effect";
-import type { App, PluginManifest, SettingDefinitionItem } from "obsidian";
+import type {
+  App,
+  PluginManifest,
+  SettingDefinitionItem,
+  WorkspaceLeaf,
+} from "obsidian";
 import { Events, Plugin } from "obsidian";
 import { expect, it } from "vitest";
 
@@ -13,6 +18,7 @@ import {
   layerPluginSettings,
   PluginSettings,
 } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { shellProvided } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import type { ShellPluginInstance } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import {
   settingDefinitions,
@@ -71,9 +77,9 @@ type MaybeRegistries = {
 };
 
 function readerWorkspace(): App["workspace"] {
-  return Object.assign(new Events(), {
-    getLeavesOfType: () => [],
-  }) as unknown as App["workspace"];
+  return Object.assign(new Events() as App["workspace"], {
+    getLeavesOfType: (_viewType: string): WorkspaceLeaf[] => [],
+  });
 }
 
 async function startReader(options: {
@@ -127,7 +133,7 @@ async function startReader(options: {
     stack,
     runtime,
     bridge,
-    read: (effect) => runtime.runSync(effect),
+    read: (effect) => runtime.runSync(shellProvided(effect)),
     handlesOf: () => {
       throw new Error("The reader reads no other feature's handles");
     },

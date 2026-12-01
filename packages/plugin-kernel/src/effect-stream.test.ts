@@ -193,7 +193,8 @@ it.effect("forkEach attaches before returning and isolates failures", () =>
     );
     yield* PubSub.publish(bus, 1);
     yield* PubSub.publish(bus, 2);
-    expect(yield* Queue.take(delivered)).toBe(2);
+    const item = yield* Queue.take(delivered);
+    expect(item).toBe(2);
     expect(logs.some((cause) => Cause.hasDies(cause))).toBe(true);
   }),
 );
@@ -212,11 +213,13 @@ it.effect("forkEach stops when its Scope closes", () =>
           (value) => Queue.offer(delivered, value),
         );
         yield* PubSub.publish(bus, 1);
-        expect(yield* Queue.take(delivered)).toBe(1);
+        const item = yield* Queue.take(delivered);
+        expect(item).toBe(1);
       }),
     );
     yield* Deferred.await(finished);
     yield* PubSub.publish(bus, 2);
-    expect(yield* Queue.size(delivered)).toBe(0);
+    const size = yield* Queue.size(delivered);
+    expect(size).toBe(0);
   }),
 );

@@ -32,7 +32,7 @@ export const openLogFileInSystem = Effect.fnUntraced(function* (path: string) {
     requireElectron().shell.openPath(fullPath),
   );
   if (refused)
-    return yield* new LegacyPortError({
+    return yield* LegacyPortError.make({
       step: "open-log-file",
       cause: new Error(refused),
     });

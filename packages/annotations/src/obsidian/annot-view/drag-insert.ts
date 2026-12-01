@@ -66,7 +66,9 @@ export function insertOutcomeMessage(
       return outcome.landed ? m.annot_view_drag_unavailable() : null;
     case "inserted": {
       const { summary } = outcome;
-      return summary.zotero || summary.unchecked || summary.unavailable
+      return summary.zotero !== 0 ||
+        summary.unchecked !== 0 ||
+        summary.unavailable !== 0
         ? m.excerpt_image_summary({
             ...summary,
             notRefreshed: summary.notRefreshed ?? 0,

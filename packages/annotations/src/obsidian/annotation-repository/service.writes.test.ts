@@ -20,6 +20,7 @@ import {
   unreachable,
   writeAccepted,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import type { ZoteroReadLease } from "@zotlit/zotero-reads/client/service.ts";
 
 import {
@@ -64,7 +65,8 @@ it.effect(
           { key: REMEMBERED_KEY },
         ),
       );
-      stack.use(yield* service.hold(["RGRPDF24"]));
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* service.read("RGRPDF24");
       yield* service.probe;
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
@@ -77,7 +79,8 @@ it.effect(
       );
       children.resolve(annotationPage(ROUGIER_ANNOTATIONS));
       yield* Fiber.join(reading);
-      expect(yield* Fiber.join(running)).toEqual({ kind: "idle" });
+      const runningResult = yield* Fiber.join(running);
+      expect(runningResult).toEqual({ kind: "idle" });
     }),
 );
 
@@ -85,7 +88,7 @@ const settledDelete = { settled: { kind: "idle" }, record: undefined };
 
 const settledColour = {
   settled: { kind: "failed", failure: { kind: "unreachable" } },
-  record: expect.objectContaining({ color: "#2ea8e5", version: 11 }),
+  record: objectContaining({ color: "#2ea8e5", version: 11 }),
 };
 
 it.effect.each([
@@ -131,7 +134,8 @@ it.effect.each([
         );
         await repository.read("RGRPDF24");
       };
-      stack.use(yield* service.hold(["RGRPDF24"]));
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* service.read("RGRPDF24");
       yield* service.probe;
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
@@ -150,7 +154,8 @@ it.effect.each([
       );
       children.resolve(annotationPage(ROUGIER_ANNOTATIONS));
       yield* Fiber.join(reading);
-      expect(yield* Fiber.join(running)).toEqual(settled);
+      const runningResult = yield* Fiber.join(running);
+      expect(runningResult).toEqual(settled);
       const record = (yield* service.peek("RGRPDF24"))?.value.annotations.find(
         ({ key }) => key === "PUPR5FG5",
       );
@@ -192,11 +197,13 @@ it.effect(
       yield* service.probe;
       first.resolve(writeAccepted());
 
-      expect(yield* Fiber.join(running)).toEqual({
+      const runningResult = yield* Fiber.join(running);
+      expect(runningResult).toEqual({
         kind: "failed",
         failure: { kind: "server-changed" },
       });
-      expect(yield* Fiber.join(queued)).toEqual({
+      const queuedResult = yield* Fiber.join(queued);
+      expect(queuedResult).toEqual({
         kind: "failed",
         failure: { kind: "server-changed" },
       });
@@ -417,7 +424,8 @@ it.effect(
       const list = yield* service.read("RGRPDF24");
 
       expect(outcome).toEqual({ kind: "idle" });
-      expect(yield* Effect.promise(() => announced)).toEqual(["RGRPDF24"]);
+      const announcedResult = yield* Effect.promise(() => announced);
+      expect(announcedResult).toEqual(["RGRPDF24"]);
       const [erase] = requests.slice(sent);
       expect([erase?.method, erase?.url.pathname]).toEqual([
         "DELETE",
@@ -436,14 +444,16 @@ it.effect("refuses a write under the Zotero DB source before any request", () =>
       setup(stack),
     );
     const rows = annotationRows(client);
-    stack.use(yield* service.hold(["RGRPDF24"]));
+    const holdResult = yield* service.hold(["RGRPDF24"]);
+    stack.use(holdResult);
     const list = yield* service.read("RGRPDF24");
 
     const outcome = yield* service.patchColor("PUPR5FG5", "#ff6666");
 
     expect(list?.source).toEqual(DATABASE_SOURCE);
     expect(outcome).toEqual({ kind: "failed", failure: { kind: "db-source" } });
-    expect(yield* service.mutationFor("PUPR5FG5")).toEqual(outcome);
+    const mutation = yield* service.mutationFor("PUPR5FG5");
+    expect(mutation).toEqual(outcome);
     expect(requests.filter(({ method }) => method !== "GET")).toEqual([]);
     expect(annotationRows(client)).toEqual(rows);
   }),
@@ -483,7 +493,11 @@ it.effect("classifies each 412 body by what it says, not by its status", () =>
     const other = yield* Effect.promise(() =>
       writable(swapped, { write: () => serverChanged() }),
     );
-    expect(yield* other.service.patchColor("PUPR5FG5", "#ff6666")).toEqual({
+    const patchColorResult = yield* other.service.patchColor(
+      "PUPR5FG5",
+      "#ff6666",
+    );
+    expect(patchColorResult).toEqual({
       kind: "failed",
       failure: { kind: "server-changed" },
     });
@@ -517,7 +531,8 @@ it.effect(
         kind: "conflict",
         conflict: { write: "color", attempted: "#ff6666", fresh: "#5fb236" },
       });
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual(outcome);
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual(outcome);
       expect(conflicted).toEqual(["PUPR5FG5 on RGRPDF24"]);
     }),
 );
@@ -542,7 +557,8 @@ it.effect(
       const outcome = yield* service.patchColor("PUPR5FG5", "#FF6666");
 
       expect(outcome).toEqual({ kind: "idle" });
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({ kind: "idle" });
       expect(conflicted).toEqual([]);
     }),
 );
@@ -567,10 +583,10 @@ it.effect(
       const announced = nextChange(repository);
       yield* service.patchColor("PUPR5FG5", "#ff6666");
 
-      expect(yield* Effect.promise(() => announced)).toEqual(["RGRPDF24"]);
-      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
-        "#5fb236",
-      );
+      const announcedResult = yield* Effect.promise(() => announced);
+      expect(announcedResult).toEqual(["RGRPDF24"]);
+      const readResult = yield* service.read("RGRPDF24");
+      expect(colorOf(readResult, "PUPR5FG5")).toBe("#5fb236");
     }),
 );
 
@@ -662,7 +678,8 @@ it.effect("leaves Zotero's copy standing when the conflict is discarded", () =>
 
     yield* service.discardConflict("PUPR5FG5");
 
-    expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
+    const mutation = yield* service.mutationFor("PUPR5FG5");
+    expect(mutation).toEqual({ kind: "idle" });
     expect(requests.slice(sent)).toEqual([]);
   }),
 );
@@ -693,7 +710,8 @@ it.effect(
         kind: "failed",
         failure: { kind: "not-found" },
       });
-      expect(yield* Effect.promise(() => announced)).toEqual(["RGRPDF24"]);
+      const announcedResult = yield* Effect.promise(() => announced);
+      expect(announcedResult).toEqual(["RGRPDF24"]);
       const list = yield* service.read("RGRPDF24");
       expect(list?.annotations.map(({ key }) => key)).not.toContain("PUPR5FG5");
     }),
@@ -818,22 +836,21 @@ it.effect(
 
       expect(announced).toEqual(["#5fb236"]);
       expect(states).toEqual(["pending"]);
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({
         kind: "pending",
         write: "color",
       });
       expect(
         colorOf((yield* service.peek("RGRPDF24"))?.value ?? null, "PUPR5FG5"),
       ).toBe("#5fb236");
-      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
-        "#5fb236",
-      );
+      const readResult = yield* service.read("RGRPDF24");
+      expect(colorOf(readResult, "PUPR5FG5")).toBe("#5fb236");
       answer(writeAccepted());
       yield* Fiber.join(running);
       expect(states).toEqual(["pending", "idle"]);
-      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
-        "#5fb236",
-      );
+      const readResult2 = yield* service.read("RGRPDF24");
+      expect(colorOf(readResult2, "PUPR5FG5")).toBe("#5fb236");
     }),
 );
 
@@ -908,9 +925,8 @@ it.effect.each([
       expect(outcome.kind).not.toBe("idle");
       expect(drawn[0]).toBe("#ff6666");
       expect(drawn.at(-1)).not.toBe("#ff6666");
-      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
-        "#2ea8e5",
-      );
+      const readResult = yield* service.read("RGRPDF24");
+      expect(colorOf(readResult, "PUPR5FG5")).toBe("#2ea8e5");
     }),
 );
 
@@ -1112,8 +1128,10 @@ it.effect("runs a color and delete on one Annotation one at a time", () =>
     ).toHaveLength(1);
     deleteAnswer.resolve(writeAccepted());
 
-    expect(yield* Fiber.join(color)).toEqual({ kind: "idle" });
-    expect(yield* Fiber.join(deletion)).toEqual({ kind: "idle" });
+    const colorResult = yield* Fiber.join(color);
+    expect(colorResult).toEqual({ kind: "idle" });
+    const deletionResult = yield* Fiber.join(deletion);
+    expect(deletionResult).toEqual({ kind: "idle" });
   }),
 );
 
@@ -1153,11 +1171,13 @@ it.effect(
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
       first.resolve(writeAccepted());
 
-      expect(yield* Fiber.join(color)).toEqual({
+      const colorResult = yield* Fiber.join(color);
+      expect(colorResult).toEqual({
         kind: "failed",
         failure: { kind: "unknown-outcome" },
       });
-      expect(yield* Fiber.join(queued)).toEqual({
+      const queuedResult = yield* Fiber.join(queued);
+      expect(queuedResult).toEqual({
         kind: "failed",
         failure: { kind: "unknown-outcome" },
       });
@@ -1205,7 +1225,8 @@ it.effect(
         ),
       );
 
-      expect(yield* Fiber.join(color)).toEqual({ kind: "idle" });
+      const colorResult = yield* Fiber.join(color);
+      expect(colorResult).toEqual({ kind: "idle" });
     }),
 );
 
@@ -1245,7 +1266,8 @@ it.effect(
         annotationItem(afterWrite("PUPR5FG5", { color: "#5fb236" })),
       );
 
-      expect(yield* Fiber.join(color)).toEqual({
+      const colorResult = yield* Fiber.join(color);
+      expect(colorResult).toEqual({
         kind: "failed",
         failure: { kind: "conflict" },
       });
@@ -1291,10 +1313,14 @@ it.effect(
         Effect.promise(() => repository[Symbol.asyncDispose]()),
         { startImmediately: true },
       );
-      lease.resolve(yield* Effect.promise(() => leaseOver(stack, client)));
+      const leaseOverResult = yield* Effect.promise(() =>
+        leaseOver(stack, client),
+      );
+      lease.resolve(leaseOverResult);
       yield* Fiber.join(unload);
 
-      expect(yield* Fiber.join(color)).toEqual({ kind: "idle" });
+      const colorResult = yield* Fiber.join(color);
+      expect(colorResult).toEqual({ kind: "idle" });
     }),
 );
 
@@ -1333,10 +1359,14 @@ it.effect(
         Effect.promise(() => repository[Symbol.asyncDispose]()),
         { startImmediately: true },
       );
-      lease.resolve(yield* Effect.promise(() => leaseOver(stack, client)));
+      const leaseOverResult = yield* Effect.promise(() =>
+        leaseOver(stack, client),
+      );
+      lease.resolve(leaseOverResult);
       yield* Fiber.join(unload);
 
-      expect(yield* Fiber.join(creating)).toEqual({
+      const creatingResult = yield* Fiber.join(creating);
+      expect(creatingResult).toEqual({
         kind: "created",
         annotationKey: "MADE2345",
       });
@@ -1367,7 +1397,8 @@ it.effect(
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
       reply.resolve(createAccepted(MADE));
 
-      expect(yield* Fiber.join(creating)).toEqual({
+      const creatingResult = yield* Fiber.join(creating);
+      expect(creatingResult).toEqual({
         kind: "failed",
         failure: { kind: "unknown-outcome" },
       });
@@ -1460,10 +1491,10 @@ it.effect("accepts a write completion after the same database refreshes", () =>
     dbEvents.emit("changed");
     reply.resolve(writeAccepted(20));
 
-    expect(yield* Fiber.join(running)).toEqual({ kind: "idle" });
-    expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
-      "#5fb236",
-    );
+    const runningResult = yield* Fiber.join(running);
+    expect(runningResult).toEqual({ kind: "idle" });
+    const readResult = yield* service.read("RGRPDF24");
+    expect(colorOf(readResult, "PUPR5FG5")).toBe("#5fb236");
   }),
 );
 
@@ -1508,9 +1539,13 @@ it.effect.each(["patch", "create"] as const)(
       yield* Effect.promise(() => verifying.promise);
       dbEvents.emit("changed");
       yield* service.read("RGRPDF24");
-      lease.resolve(yield* Effect.promise(() => leaseOver(stack, client)));
+      const leaseOverResult = yield* Effect.promise(() =>
+        leaseOver(stack, client),
+      );
+      lease.resolve(leaseOverResult);
 
-      expect(yield* Fiber.join(running)).toEqual(
+      const runningResult = yield* Fiber.join(running);
+      expect(runningResult).toEqual(
         operation === "patch"
           ? { kind: "idle" }
           : { kind: "created", annotationKey: "MADE2345" },
@@ -1569,7 +1604,8 @@ it.effect.each([
       } finally {
         resume.resolve();
       }
-      expect(yield* Fiber.join(running)).toEqual(
+      const runningResult = yield* Fiber.join(running);
+      expect(runningResult).toEqual(
         switched
           ? { kind: "failed", failure: { kind: "server-changed" } }
           : operation === "patch"
@@ -1624,9 +1660,13 @@ it.effect("rejects verification from an old database generation", () =>
     );
     dbEvents.emit("changed");
     const current = yield* service.read("RGRPDF24");
-    oldLease.resolve(yield* Effect.promise(() => leaseOver(stack, oldClient)));
+    const leaseOverResult = yield* Effect.promise(() =>
+      leaseOver(stack, oldClient),
+    );
+    oldLease.resolve(leaseOverResult);
 
-    expect(yield* Fiber.join(running)).toEqual({
+    const runningResult = yield* Fiber.join(running);
+    expect(runningResult).toEqual({
       kind: "failed",
       failure: { kind: "server-changed" },
     });
@@ -1634,7 +1674,8 @@ it.effect("rejects verification from an old database generation", () =>
       kind: "zotero-db",
       database: { serverID: "Zzzz11119999" },
     });
-    expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
+    const mutation = yield* service.mutationFor("PUPR5FG5");
+    expect(mutation).toEqual({ kind: "idle" });
   }),
 );
 
@@ -1667,11 +1708,13 @@ it.effect(
       yield* service.probe;
       reply.resolve(writeAccepted(20));
 
-      expect(yield* Fiber.join(running)).toEqual({
+      const runningResult = yield* Fiber.join(running);
+      expect(runningResult).toEqual({
         kind: "failed",
         failure: { kind: "server-changed" },
       });
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({
         kind: "failed",
         failure: { kind: "server-changed" },
       });
@@ -1709,7 +1752,8 @@ it.effect(
         );
         await repository.read("RGRPDF24");
       };
-      expect(yield* service.createAnnotation("RGRPDF24", DRAFT)).toEqual({
+      const annotation = yield* service.createAnnotation("RGRPDF24", DRAFT);
+      expect(annotation).toEqual({
         kind: "created",
         annotationKey: MADE.key,
       });
@@ -1772,7 +1816,8 @@ it.effect.each([false, true])(
             },
           }),
         );
-      expect(yield* service.createAnnotation("RGRPDF24", DRAFT)).toEqual({
+      const annotation = yield* service.createAnnotation("RGRPDF24", DRAFT);
+      expect(annotation).toEqual({
         kind: "created",
         annotationKey: MADE.key,
       });
@@ -1958,13 +2003,15 @@ it.effect(
         { startImmediately: true },
       );
 
-      expect(yield* drawn).toMatchObject({
+      const drawnResult = yield* drawn;
+      expect(drawnResult).toMatchObject({
         position: { kind: "pdf-rects", ...WIDER_IMAGE.position },
         sortIndex: WIDER_IMAGE.sortIndex,
       });
       expect(pixels).toEqual([]);
       answer.resolve(writeAccepted());
-      expect(yield* Fiber.join(saving)).toEqual({ kind: "idle" });
+      const savingResult = yield* Fiber.join(saving);
+      expect(savingResult).toEqual({ kind: "idle" });
       expect(pixels).toEqual(["FDRFQ7C2"]);
     }),
 );

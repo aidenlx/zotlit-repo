@@ -76,10 +76,13 @@ describe("fieldForm", () => {
         if (creators?.kind !== "value") throw new Error("shape");
         return creators.children!.find((child) => child.label === "family")!;
       };
-      const render = async (snippet: string) =>
-        engine === "liquid"
-          ? createLiquidEngine().parseAndRender(snippet, { zt })
-          : new EtaEngine().renderString(snippet, zt);
+      const render = async (snippet: string): Promise<string> => {
+        const rendered: unknown =
+          engine === "liquid"
+            ? await createLiquidEngine().parseAndRender(snippet, { zt })
+            : new EtaEngine().renderString(snippet, zt);
+        return String(rendered);
+      };
 
       it.each([
         { kind: "joined", note: "Personal, Editor" },

@@ -20,12 +20,14 @@ it.effect("saves a value and loads it back", () =>
     const storage = yield* DeviceStorage.pipe(
       Effect.provide(layerDeviceStorageFrom(source)),
     );
-    expect(yield* storage.load("key")).toBeNull();
+    const loadResult = yield* storage.load("key");
+    expect(loadResult).toBeNull();
     const saved = { count: 1 };
     yield* storage.save("key", saved);
     saved.count = 2;
     expect(source.values.get("key")).toBe('{"count":1}');
-    expect(yield* storage.load("key")).toEqual({ count: 1 });
+    const loadResult2 = yield* storage.load("key");
+    expect(loadResult2).toEqual({ count: 1 });
     yield* storage.save("key", null);
     expect(source.values.has("key")).toBe(false);
   }),
@@ -48,7 +50,8 @@ it.effect("lists only this vault's keys without the vault prefix", () =>
         layerDeviceStorage.pipe(Layer.provide(Layer.succeed(ObsidianApp, app))),
       ),
     );
-    expect(yield* storage.keys).toEqual(["pack", "consent"]);
+    const keys = yield* storage.keys;
+    expect(keys).toEqual(["pack", "consent"]);
   }),
 );
 
@@ -72,7 +75,7 @@ it.effect(
           ),
         ),
       );
-      const load = yield* Effect.flip(storage.load("key"));
+      const load = yield* Effect.flip(Effect.asVoid(storage.load("key")));
       const save = yield* Effect.flip(storage.save("key", 1));
       expect([load.operation, load.key, load.message]).toEqual([
         "loadLocalStorage",

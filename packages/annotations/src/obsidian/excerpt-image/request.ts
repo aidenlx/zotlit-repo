@@ -3,7 +3,7 @@ import type {
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
 import type { Scope } from "effect";
-import { Cause, Data, Effect } from "effect";
+import { Cause, Effect, Schema } from "effect";
 
 import {
   annotationTypeToName,
@@ -45,13 +45,14 @@ export function savedExcerptRequestFor(input: {
     if (!source) return null;
     const reads = yield* ZoteroReads;
     const paths = yield* libraryFilePaths;
+    const zoteroPref = yield* ZoteroPref;
     return yield* readSavedExcerptRequest({
       annotation,
       source,
       paths,
       snapshot: reads.snapshot,
       dataDir: Effect.map(libraryFilePaths, (current) => current.dataDir).pipe(
-        Effect.provideService(ZoteroPref, yield* ZoteroPref),
+        Effect.provideService(ZoteroPref, zoteroPref),
       ),
     });
   });
@@ -198,9 +199,10 @@ export interface ExcerptFilesUnavailable {
   readonly annotation: AnnotationRecord;
 }
 
-export class ExcerptSourceUnavailable extends Data.TaggedError(
-  "ExcerptSourceUnavailable",
-)<{ readonly message: string }> {}
+export class ExcerptSourceUnavailable extends Schema.TaggedError<
+  ExcerptSourceUnavailable,
+  { readonly brand: unique symbol }
+>()("ExcerptSourceUnavailable", { message: Schema.String }) {}
 
 export function excerptRequestForKey(options: {
   reads: ExcerptKeyReads;
@@ -252,14 +254,13 @@ export function excerptRequestForKey(options: {
         : null;
     return excerptRequestFrom({ ...input, paths });
   }).pipe(
-    Effect.mapError(
-      (error) =>
-        new ExcerptSourceUnavailable({
-          message:
-            error instanceof Error && error.message
-              ? error.message
-              : String(error),
-        }),
+    Effect.mapError((error) =>
+      ExcerptSourceUnavailable.make({
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : String(error),
+      }),
     ),
   );
 }

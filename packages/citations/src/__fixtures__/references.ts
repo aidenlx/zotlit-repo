@@ -135,7 +135,7 @@ export async function makeReferencesHost(options: ReferencesHostOptions = {}) {
         render:
           options.render ??
           (() =>
-            Effect.tryPromise((signal) => {
+            Effect.promise((signal) => {
               const render = Promise.withResolvers<BibliographyRenderOutcome>();
               const number = renders.push(render);
               changed.notify();

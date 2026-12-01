@@ -11,6 +11,7 @@ import type {
   InlangProject,
   Match,
   Pattern,
+  ProjectSettings,
 } from "@inlang/sdk";
 import {
   loadProjectInMemory,
@@ -286,15 +287,28 @@ function watchPaths(projectPath: string, sourcePaths: string[]): string[] {
   return [join(projectPath, "settings.json"), ...sourcePaths];
 }
 
+function isProjectSettings(value: unknown): value is ProjectSettings {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "baseLocale" in value &&
+    typeof value.baseLocale === "string" &&
+    "locales" in value &&
+    Array.isArray(value.locales)
+  );
+}
+
 async function withProject<T>(
   projectPath: string,
   run: (input: CompileProjectInput) => Promise<T>,
 ): Promise<T> {
   let project: InlangProject;
   try {
-    const settings = JSON.parse(
+    const settings: unknown = JSON.parse(
       await readFile(join(projectPath, "settings.json"), "utf8"),
     );
+    if (!isProjectSettings(settings))
+      throw new Error("settings.json must declare baseLocale and locales");
     project = await loadProjectInMemory({
       blob: await newProject({ settings: { ...settings, modules: [] } }),
       providePlugins: INLANG_PLUGINS,

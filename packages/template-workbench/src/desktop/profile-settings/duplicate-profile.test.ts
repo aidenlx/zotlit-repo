@@ -41,25 +41,23 @@ describe("Duplicate Profile workbench handoff", () => {
         const duplicate = vi.fn(() => Effect.succeed(COPY));
 
         yield* duplicateProfileToWorkbench(id as ProfileSelector).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              Layer.mock(Customize, {
-                open: (request) => Effect.sync(() => customize(request)),
+          Effect.provide([
+            Layer.mock(Customize, {
+              open: (request) => Effect.sync(() => customize(request)),
+            }),
+            Layer.mock(Profile, {
+              resolveProfile: () =>
+                Effect.succeed(profileReader().resolveProfile("default")!),
+              duplicate,
+            }),
+            Layer.succeed(
+              PluginHost,
+              stubService<PluginHost["Service"]>("PluginHost", {
+                closeSettings: Effect.sync(close),
               }),
-              Layer.mock(Profile, {
-                resolveProfile: () =>
-                  Effect.succeed(profileReader().resolveProfile("default")!),
-                duplicate,
-              }),
-              Layer.succeed(
-                PluginHost,
-                stubService<PluginHost["Service"]>("PluginHost", {
-                  closeSettings: Effect.sync(close),
-                }),
-              ),
-              testNotifier().layer,
             ),
-          ),
+            testNotifier().layer,
+          ]),
         );
 
         expect(duplicate).toHaveBeenCalledWith(id, {});

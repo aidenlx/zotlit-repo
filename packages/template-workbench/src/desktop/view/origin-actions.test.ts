@@ -15,6 +15,7 @@ import { originatingNoteActions } from "./origin-actions.ts";
 import type { OriginatingNoteHost } from "./origin-update.ts";
 import { updateOriginatingNote } from "./origin-update.ts";
 
+import { matching } from "#__fixtures__/matching.ts";
 import { makeWorkbenchHost } from "#__fixtures__/view.ts";
 
 const fixture = Effect.fnUntraced(function* () {
@@ -54,7 +55,7 @@ const fixture = Effect.fnUntraced(function* () {
     releaseOrigin();
     releaseBusy();
   });
-  const write = vi.fn<OriginatingNoteHost<never>["updateNote"]>(() =>
+  const write = vi.fn<OriginatingNoteHost<never, never>["updateNote"]>(() =>
     Effect.succeed({ bodyUpdated: true, duplicateRegionCount: 0 }),
   );
   const save = vi.fn(() => Effect.void);
@@ -120,7 +121,8 @@ it.effect(
       });
       yield* h.actions.bind(later);
       release.resolve();
-      expect(yield* Fiber.join(earlier)).toBeNull();
+      const earlierResult = yield* Fiber.join(earlier);
+      expect(earlierResult).toBeNull();
       expect(h.origin()?.file).toBe(later);
     }),
 );
@@ -154,13 +156,14 @@ it.effect(
         name: "Original",
         result: { bodyUpdated: true },
       });
-      expect(yield* Fiber.join(second)).toBe(result);
+      const secondResult = yield* Fiber.join(second);
+      expect(secondResult).toBe(result);
       expect(h.registry.get(h.model.updating)).toBe(false);
       expect(h.write).toHaveBeenCalledExactlyOnceWith(h.file, {
         indexedKey: "AAAAAAAA",
         scope: "full",
         profile: "default",
-        beforeWrite: expect.any(Function),
+        beforeWrite: matching(expect.any(Function)),
       });
     }),
 );
@@ -198,7 +201,8 @@ it.effect(
           return { bodyUpdated: true, duplicateRegionCount: 0 };
         }),
       );
-      expect(yield* h.actions.updates.join).toMatchObject({
+      const joinResult = yield* h.actions.updates.join;
+      expect(joinResult).toMatchObject({
         outcome: "updated",
         name: "Original",
       });
@@ -210,13 +214,15 @@ it.effect(
     Effect.gen(function* () {
       const h = yield* fixture();
       h.getFileCache.mockReturnValueOnce(null);
-      expect(yield* h.actions.bind(h.file)).toBe("Original");
+      const bindResult = yield* h.actions.bind(h.file);
+      expect(bindResult).toBe("Original");
       expect(h.origin()).toBeNull();
       yield* h.actions.bind(h.file);
       expect(h.origin()?.file).toBe(h.file);
       yield* h.actions.bind(null);
       expect(h.origin()).toBeNull();
-      expect(yield* h.actions.updates.join).toEqual({ outcome: "no-target" });
+      const joinResult = yield* h.actions.updates.join;
+      expect(joinResult).toEqual({ outcome: "no-target" });
       expect(h.write).not.toHaveBeenCalled();
     }),
 );

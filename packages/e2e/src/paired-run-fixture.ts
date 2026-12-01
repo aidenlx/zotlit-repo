@@ -105,10 +105,10 @@ export const prepareAuthorizationFixture = async (): Promise<void> => {
   await obRun(
     vaultId!,
     async (
-      { app },
+      { app, page },
       { secret, keyName }: { secret: string; keyName: string },
     ) => {
-      const record = JSON.parse(secret);
+      const record = page.json<Record<string, unknown>>(secret);
       record.key = keyName;
       app.secretStorage.setSecret(
         "zotlit-zotero-write-authorization",

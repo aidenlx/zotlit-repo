@@ -2976,8 +2976,12 @@ describe("a Vault Case", () => {
 
   it("saves a Citation Graph with author and title labels in the graph vault", async () => {
     const graph = await buildVaultCase("graph");
-    const readJson = async (path: string): Promise<Record<string, unknown>> =>
-      JSON.parse(await readFile(join(graph.vaultDir, path), "utf8"));
+    const readJson = async (path: string): Promise<unknown> => {
+      const data: unknown = JSON.parse(
+        await readFile(join(graph.vaultDir, path), "utf8"),
+      );
+      return data;
+    };
 
     expect(await readJson(".obsidian/graph.json")).toEqual(GRAPH_VIEW_OPTIONS);
     expect(await readJson(".obsidian/graph.json")).toMatchObject({

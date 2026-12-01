@@ -1,3 +1,4 @@
+import type { OpenExcerptFile } from "#__fixtures__/excerpt-image/files.ts";
 import type { GatedRender } from "#__fixtures__/excerpt-image/render-gate.ts";
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type {
@@ -15,15 +16,13 @@ import type {
   ExcerptRequest,
 } from "#obsidian/excerpt-image/service.ts";
 import { Effect } from "effect";
-import type { FileHandle } from "node:fs/promises";
-import { open } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 
-import type { HeadlessDocument } from "@zotlit/pdf-reader";
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 
 import { excerptKey } from "./key.ts";
 
+import { fakeCanvas } from "#__fixtures__/excerpt-image/canvas.ts";
 import { settledDisplay } from "#__fixtures__/excerpt-image/display-state.ts";
 import { ExcerptDisplayFixture } from "#__fixtures__/excerpt-image/display.ts";
 import { layerExcerptFiles } from "#__fixtures__/excerpt-image/files.ts";
@@ -34,6 +33,7 @@ import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
 import {
   fakePdfEngine,
   fakeReaderEngine,
+  headlessDocument,
   layerReaderLoading,
 } from "#__fixtures__/pdf-engine.ts";
 import { PNG_FORMAT, WEBP_FORMAT } from "#core/excerpt-image/format.ts";
@@ -43,10 +43,7 @@ import {
   excerptFingerprint,
 } from "#obsidian/excerpt-image/service.ts";
 
-vi.mock("node:fs/promises", async (original) => ({
-  ...(await original<typeof import("node:fs/promises")>()),
-  open: vi.fn(),
-}));
+const open = vi.fn<OpenExcerptFile>();
 
 const SOURCE: AnnotationSource = {
   kind: "zotero-db",
@@ -217,25 +214,22 @@ function resident(): Resident {
   const painting = Promise.withResolvers<void>();
   const painted = Promise.withResolvers<void>();
   const bytes = new Uint8Array([1, 2, 3, 4]);
-  vi.mocked(open).mockImplementation(
-    async () =>
-      ({
-        stat: async () => ({ size: bytes.length, mtimeMs: 1 }),
-        read: async (
-          ...[target, offset, length, position]: [
-            Uint8Array,
-            number,
-            number,
-            number,
-          ]
-        ) => {
-          const part = bytes.subarray(position, position + length);
-          target.set(part, offset);
-          return { bytesRead: part.length, buffer: target };
-        },
-        close: async () => {},
-      }) as unknown as FileHandle,
-  );
+  open.mockImplementation(async () => ({
+    stat: async () => ({ size: bytes.length, mtimeMs: 1 }),
+    read: async (
+      ...[target, offset, length, position]: [
+        Uint8Array,
+        number,
+        number,
+        number,
+      ]
+    ) => {
+      const part = bytes.subarray(position, position + length);
+      target.set(part, offset);
+      return { bytesRead: part.length, buffer: target };
+    },
+    close: async () => {},
+  }));
   const task = { promise: painted.promise, cancel: () => {} };
   const page = {
     view: [0, 0, 100, 50],
@@ -265,12 +259,11 @@ function resident(): Resident {
       return task;
     },
   };
-  const engine = fakePdfEngine(
-    async () =>
-      ({
-        page: async () => page,
-        [Symbol.asyncDispose]: async () => {},
-      }) as unknown as HeadlessDocument,
+  const engine = fakePdfEngine(async () =>
+    headlessDocument(
+      async () => page,
+      async () => {},
+    ),
   );
   const canvas = {
     width: 0,
@@ -284,14 +277,10 @@ function resident(): Resident {
       fill: () => {},
     }),
     toBlob: (callback: (blob: Blob) => void) =>
-      callback(
-        new Blob([
-          sizedWebp(canvas.width, canvas.height) as unknown as BlobPart,
-        ]),
-      ),
+      callback(new Blob([sizedWebp(canvas.width, canvas.height) as BlobPart])),
   };
   vi.stubGlobal("document", {
-    createElement: () => canvas as unknown as HTMLCanvasElement,
+    createElement: () => fakeCanvas(canvas),
   });
 
   const stack = new AsyncDisposableStack();

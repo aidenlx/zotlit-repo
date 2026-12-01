@@ -199,13 +199,11 @@ export async function within<A>(
   promise: Promise<A>,
   milliseconds = 10_000,
 ): Promise<A> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`${label} did not finish in ${milliseconds} ms`)),
-      milliseconds,
-    );
-  });
+  const { promise: timeout, reject } = Promise.withResolvers<never>();
+  const timer = setTimeout(
+    () => reject(new Error(`${label} did not finish in ${milliseconds} ms`)),
+    milliseconds,
+  );
   try {
     return await Promise.race([promise, timeout]);
   } finally {

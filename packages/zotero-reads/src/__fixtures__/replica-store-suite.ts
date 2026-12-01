@@ -16,7 +16,9 @@ import { describe, expect, expectTypeOf } from "vitest";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { beginLibraryPass, recordUnchanged } from "@zotlit/db/replica";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import {
   CLOSE,
   inserts,
@@ -28,6 +30,7 @@ import {
   stageWaves,
   WAVES,
 } from "#__fixtures__/replica-rebuild.ts";
+import type { DbUnavailable } from "#contract/rpc.ts";
 import { REPLICA_FILES } from "#contract/web-worker.ts";
 import type { ReplicaDriver, ReplicaHandle } from "#worker/replica-driver.ts";
 import { makeReplicaStore } from "#worker/replica-store.ts";
@@ -81,7 +84,9 @@ function withFailingRollback(
           return written;
         };
       const value: unknown = Reflect.get(target, key, target);
-      return typeof value === "function" ? value.bind(target) : value;
+      const bound: unknown =
+        typeof value === "function" ? value.bind(target) : value;
+      return bound;
     },
   });
 }
@@ -165,7 +170,7 @@ export function describeReplicaStore(
         );
         yield* store.apply({ steps: inserts([]), visible: () => false });
       }),
-    ).pipe(Effect.orDie);
+    ).pipe(cannotFail("The suite prepares its replica on a healthy driver"));
 
   const openStore = (
     options: Partial<ReplicaStoreOptions> & {
@@ -204,13 +209,17 @@ export function describeReplicaStore(
       return { store, driver, place, file: FILE, read };
     });
 
-  const closedReplica = (prepare: (store: ReplicaStore) => Effect.Effect<void, unknown>) =>
+  const closedReplica = <E>(
+    prepare: (store: ReplicaStore) => Effect.Effect<void, E>,
+  ) =>
     Effect.gen(function* () {
       const place = yield* Effect.promise(() => suite.place());
       yield* Effect.scoped(
         Effect.gen(function* () {
           const { store } = yield* openStore({ place });
-          yield* Effect.orDie(prepare(store));
+          yield* prepare(store).pipe(
+            cannotFail("The test prepares the closed replica on a healthy driver"),
+          );
         }),
       );
       return place;
@@ -251,7 +260,7 @@ export function describeReplicaStore(
       () =>
         Effect.gen(function* () {
           let slices = 0;
-          let reader: Fiber.Fiber<string[], unknown> | undefined;
+          let reader: Fiber.Fiber<string[], DbUnavailable> | undefined;
           const pending: boolean[] = [];
           let probe: Effect.Effect<void> = Effect.void;
           const { store, read } = yield* openStore({
@@ -271,7 +280,8 @@ export function describeReplicaStore(
           });
           expect(pending.length).toBeGreaterThan(0);
           expect(pending.every(Boolean)).toBe(true);
-          expect(yield* Fiber.join(reader!)).toEqual(["old", "a", "b", "c"]);
+          const readerResult = yield* Fiber.join(reader!);
+          expect(readerResult).toEqual(["old", "a", "b", "c"]);
         }).pipe(Effect.scoped),
     );
 
@@ -308,7 +318,8 @@ export function describeReplicaStore(
           yield* Scope.close(pin, Exit.void);
           yield* Fiber.join(applying);
           expect(began).toBe(true);
-          expect(yield* Fiber.join(held)).toEqual(["late"]);
+          const heldResult = yield* Fiber.join(held);
+          expect(heldResult).toEqual(["late"]);
         }).pipe(Effect.scoped),
     );
 
@@ -341,7 +352,8 @@ export function describeReplicaStore(
           yield* Scope.close(pin, Exit.void);
           yield* Fiber.join(applying);
           expect(began).toBe(true);
-          expect(yield* read(notes)).toEqual(["late"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["late"]);
           yield* Fiber.join(held);
         }).pipe(Effect.scoped),
     );
@@ -367,7 +379,8 @@ export function describeReplicaStore(
           yield* Deferred.await(second);
           yield* Fiber.interrupt(applying);
           expect(store.report().state).toBe("open");
-          expect(yield* read(notes)).toEqual(["old"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["old"]);
           expect(store.stage(notes)).toEqual(["old"]);
         }).pipe(Effect.scoped),
     );
@@ -387,7 +400,7 @@ export function describeReplicaStore(
           faults.failing = false;
           expect(failure).toMatchObject({
             _tag: "storage",
-            message: expect.stringContaining("could not commit the apply"),
+            message: stringContaining("could not commit the apply"),
           });
           expect(faults.opens).toBe(2);
           expect(store.report().state).toBe("open");
@@ -397,7 +410,8 @@ export function describeReplicaStore(
           }));
           expect(after).toEqual({ same: false, notes: ["good"] });
           yield* store.apply({ steps: inserts(["next"]), visible: () => true });
-          expect(yield* read(notes)).toEqual(["good", "next"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["good", "next"]);
         }).pipe(Effect.scoped),
     );
 
@@ -414,13 +428,15 @@ export function describeReplicaStore(
             store.apply({ steps: inserts(["lost"]), visible: () => true }),
           );
           expect(store.report().state).toBe("unavailable");
-          expect(yield* Effect.flip(read(notes))).toMatchObject({
+          const error = yield* Effect.flip(read(notes));
+          expect(error).toMatchObject({
             _tag: "DbUnavailable",
           });
           faults.failing = false;
           faults.refusing = false;
           yield* store.open;
-          expect(yield* read(notes)).toEqual(["good"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["good"]);
         }).pipe(Effect.scoped),
     );
 
@@ -451,10 +467,11 @@ export function describeReplicaStore(
           );
           yield* store.open;
           expect(store.report().state).toBe("open");
-          expect(
-            yield* read((db) =>
+          const getResult = yield* read((db) =>
               db.get("select 1 from sqlite_master where name = 'settings'"),
-            ),
+            );
+          expect(
+            getResult,
           ).toBeDefined();
         }).pipe(Effect.scoped),
     );
@@ -480,8 +497,9 @@ export function describeReplicaStore(
           expect(store.report().state).toBe("open");
           expect(faults.opens).toBe(1);
           expect(faults.closes ?? 0).toBe(0);
+          const getResult = yield* read((db) => db.get("select 1 from sqlite_master limit 1"));
           expect(
-            yield* read((db) => db.get("select 1 from sqlite_master limit 1")),
+            getResult,
           ).toBeDefined();
         }).pipe(Effect.scoped),
     );
@@ -512,7 +530,8 @@ export function describeReplicaStore(
           faults.stageRollbackFails = false;
           expect(store.report().waitingForReaders).toBe(true);
           expect(notes(pinned)).toContain("kept");
-          expect(yield* store.libraries).toEqual(before);
+          const libraries = yield* store.libraries;
+          expect(libraries).toEqual(before);
           expect(() => store.stage(notes)).toThrow();
           const opening = yield* Effect.forkChild(store.open, {
             startImmediately: true,
@@ -522,12 +541,14 @@ export function describeReplicaStore(
           yield* Fiber.join(opening);
           faults.failing = false;
           expect(faults.opens).toBe(2);
-          expect(yield* read(notes)).toEqual(["kept"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["kept"]);
           expect((yield* store.libraries).zoteroLocale).toBeNull();
           store.stage((db) =>
             db.run("insert into storeNotes (body) values ('whole')"),
           );
-          expect(yield* read(notes)).toEqual(["kept", "whole"]);
+          const result2 = yield* read(notes);
+          expect(result2).toEqual(["kept", "whole"]);
         }).pipe(Effect.scoped),
     );
 
@@ -550,8 +571,9 @@ export function describeReplicaStore(
           expect(changed).toBe(true);
           expect(commits).toBe(1);
           expect(faults.opens).toBe(2);
+          const result = yield* read((db) => ({ same: db === before, notes: notes(db) }));
           expect(
-            yield* read((db) => ({ same: db === before, notes: notes(db) })),
+            result,
           ).toEqual({ same: false, notes: ["old", "new"] });
         }).pipe(Effect.scoped),
     );
@@ -571,26 +593,29 @@ export function describeReplicaStore(
           yield* store.apply({ steps: inserts(["old"]), visible: () => true });
           faults.renewFails = true;
           faults.refusing = true;
-          expect(
-            yield* Effect.flip(
+          const error = yield* Effect.flip(
               store.apply({
                 steps: inserts(["new"]),
                 visible: () => true,
                 onCommit: Effect.sync(() => void commits++),
               }),
-            ),
+            );
+          expect(
+            error,
           ).toMatchObject({ _tag: "storage" });
           expect(commits).toBe(0);
           expect(unavailable).toEqual([
             expect.objectContaining({ _tag: "storage" }),
           ]);
-          expect(yield* Effect.flip(read(notes))).toMatchObject({
+          const error2 = yield* Effect.flip(read(notes));
+          expect(error2).toMatchObject({
             _tag: "DbUnavailable",
           });
           faults.renewFails = false;
           faults.refusing = false;
           yield* store.open;
-          expect(yield* read(notes)).toEqual(["old", "new"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["old", "new"]);
         }).pipe(Effect.scoped),
     );
 
@@ -621,7 +646,8 @@ export function describeReplicaStore(
           yield* TestClock.adjust("1 second");
           expect(late.pollUnsafe()).toBeUndefined();
           yield* Scope.close(pin, Exit.void);
-          expect(yield* Fiber.join(late)).toEqual(["kept"]);
+          const lateResult = yield* Fiber.join(late);
+          expect(lateResult).toEqual(["kept"]);
           faults.failing = false;
         }).pipe(Effect.scoped),
     );
@@ -646,7 +672,8 @@ export function describeReplicaStore(
               throw new Error("the second write failed");
             }),
           ).toThrow("the second write failed");
-          expect(yield* Effect.flip(read(notes))).toMatchObject({
+          const error = yield* Effect.flip(read(notes));
+          expect(error).toMatchObject({
             _tag: "DbUnavailable",
           });
           expect(unavailable).toEqual([
@@ -743,12 +770,14 @@ export function describeReplicaStore(
                 steps: inserts(["seen"]),
                 visible: () => true,
               });
-              expect(yield* committedList(store)).toEqual(["group:8"]);
+              const committedListResult = yield* committedList(store);
+              expect(committedListResult).toEqual(["group:8"]);
             }),
           );
           const { store } = yield* openStore({ place, opened: false });
           yield* store.open;
-          expect(yield* committedList(store)).toEqual(["group:8"]);
+          const committedListResult = yield* committedList(store);
+          expect(committedListResult).toEqual(["group:8"]);
         }).pipe(Effect.scoped),
     );
 
@@ -835,16 +864,19 @@ export function describeReplicaStore(
               place,
               opened: false,
             });
-            expect(yield* Effect.flip(store.open)).toMatchObject({
+            const error = yield* Effect.flip(store.open);
+            expect(error).toMatchObject({
               _tag: "storage",
             });
-            expect(yield* Effect.flip(store.libraries)).toMatchObject({
+            const error2 = yield* Effect.flip(store.libraries);
+            expect(error2).toMatchObject({
               _tag: "storage",
             });
-            expect(
-              yield* Effect.flip(
+            const error3 = yield* Effect.flip(
                 store.apply({ steps: inserts(["never"]), visible: () => true }),
-              ),
+              );
+            expect(
+              error3,
             ).toMatchObject({ _tag: "storage" });
             yield* Effect.acquireUseRelease(
               Effect.sync(() => driver.open(FILE)),
@@ -856,7 +888,8 @@ export function describeReplicaStore(
               (repair) => Effect.sync(() => repair.close()),
             );
             yield* store.open;
-            expect(yield* read(notes)).toEqual([]);
+            const result = yield* read(notes);
+            expect(result).toEqual([]);
             expect((yield* store.libraries).identity).toMatchObject({
               kind: "web-api",
             });
@@ -876,10 +909,10 @@ export function describeReplicaStore(
           const before = yield* store.libraries;
           expect(before.zoteroLocale).toBeNull();
           expect(before.identity).toMatchObject({ kind: "web-api" });
-          probe = Effect.orDie(
-            Effect.map(store.libraries, (committed) => {
-              seen.push(committed);
-            }),
+          probe = Effect.map(store.libraries, (committed) => {
+            seen.push(committed);
+          }).pipe(
+            cannotFail("The store answers its libraries from the last commit during an apply"),
           );
           yield* store.apply({
             steps: inserts(["a", "b"], (db) => {
@@ -940,7 +973,8 @@ export function describeReplicaStore(
           });
           expect(quiet).toBe(false);
           expect(commits).toBe(0);
-          expect(yield* read((db) => db === before)).toBe(true);
+          const result = yield* read((db) => db === before);
+          expect(result).toBe(true);
           const seen = yield* store.apply({
             steps: inserts(["seen"]),
             visible: () => true,
@@ -948,7 +982,8 @@ export function describeReplicaStore(
           });
           expect(seen).toBe(true);
           expect(commits).toBe(1);
-          expect(yield* read((db) => db === before)).toBe(false);
+          const result2 = yield* read((db) => db === before);
+          expect(result2).toBe(false);
         }).pipe(Effect.scoped),
     );
 
@@ -980,7 +1015,8 @@ export function describeReplicaStore(
           expect(reader.pollUnsafe()).toBeUndefined();
           yield* store.apply({ steps: inserts(["closed"]), visible: () => true });
           expect(store.report().committed.complete).toBe(true);
-          expect(yield* Fiber.join(reader)).toEqual(["staged", "closed"]);
+          const readerResult = yield* Fiber.join(reader);
+          expect(readerResult).toEqual(["staged", "closed"]);
         }).pipe(Effect.scoped),
     );
 
@@ -1038,7 +1074,10 @@ export function describeReplicaStore(
               },
               betweenSlices: Effect.suspend(() =>
                 closeStops
-                  ? Effect.die("the app stops inside the close")
+                  ? cannotFail(
+                      "The test stops the app inside the close",
+                      "the app stops inside the close",
+                    )
                   : Effect.void,
               ),
             });
@@ -1101,15 +1140,18 @@ export function describeReplicaStore(
           const { store, read } = yield* openStore({ place, opened: false });
           yield* store.open;
           const swapped = stop >= 6;
-          expect(yield* read((db) => db.get("pragma integrity_check"))).toEqual({
+          const getResult = yield* read((db) => db.get("pragma integrity_check"));
+          expect(getResult).toEqual({
             integrity_check: "ok",
           });
-          expect(yield* read(notes)).toEqual(swapped ? REBUILT : ["old"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(swapped ? REBUILT : ["old"]);
           expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual(
             swapped ? [BUILD_FILE] : stop === 1 ? [FILE] : [FILE, BUILD_FILE],
           );
           if (swapped) {
-            expect(yield* read(rebuildRows)).toEqual(reference);
+            const result = yield* read(rebuildRows);
+            expect(result).toEqual(reference);
             return;
           }
           yield* store.rebuild.begin(REBUILD);
@@ -1117,9 +1159,11 @@ export function describeReplicaStore(
           expect(stageWaves(store)).toEqual(
             stop === 3 ? WAVES.slice(1) : stop >= 4 ? [] : WAVES,
           );
-          expect(yield* read(notes)).toEqual(["old"]);
+          const result2 = yield* read(notes);
+          expect(result2).toEqual(["old"]);
           yield* store.rebuild.close(CLOSE);
-          expect(yield* read(rebuildRows)).toEqual(reference);
+          const result3 = yield* read(rebuildRows);
+          expect(result3).toEqual(reference);
           expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual([
             BUILD_FILE,
           ]);
@@ -1159,13 +1203,15 @@ export function describeReplicaStore(
           ]);
           const { store, read } = yield* openStore({ place, opened: false });
           yield* store.open;
-          expect(yield* read(notes)).toEqual([...WAVES, "second rebuild"]);
-          expect(
-            yield* read((db) =>
+          const result = yield* read(notes);
+          expect(result).toEqual([...WAVES, "second rebuild"]);
+          const getResult = yield* read((db) =>
               db.get(
                 "select value from replicaSyncMeta where key = 'generation'",
               ),
-            ),
+            );
+          expect(
+            getResult,
           ).toEqual({ value: "3" });
           expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual([
             FILE,
@@ -1185,7 +1231,8 @@ export function describeReplicaStore(
           const pin = yield* Scope.make();
           const held = yield* Scope.provide(store.borrow, pin);
           expect(notes(held)).toEqual(["old"]);
-          expect(yield* read(notes)).toEqual(["old"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["old"]);
           const before = store.databaseGeneration(held);
           const closing = yield* Effect.forkChild(store.rebuild.close(CLOSE), {
             startImmediately: true,
@@ -1193,7 +1240,8 @@ export function describeReplicaStore(
           while (!store.report().waitingForReaders) yield* Effect.yieldNow;
           expect(notes(held)).toEqual(["old"]);
           yield* Scope.close(pin, Exit.void);
-          expect(yield* Fiber.join(closing)).toBe(true);
+          const closingResult = yield* Fiber.join(closing);
+          expect(closingResult).toBe(true);
           const after = yield* read((db) => ({
             notes: notes(db),
             generation: store.databaseGeneration(db),
@@ -1232,7 +1280,8 @@ export function describeReplicaStore(
           stageHead(store);
           stageWaves(store);
           closing = true;
-          expect(yield* store.rebuild.close(CLOSE)).toBe(true);
+          const closeResult = yield* store.rebuild.close(CLOSE);
+          expect(closeResult).toBe(true);
           closing = false;
           expect(reads.length).toBeGreaterThan(1);
           expect(new Set(reads.map((read) => JSON.stringify(read)))).toEqual(
@@ -1259,12 +1308,14 @@ export function describeReplicaStore(
           while (!store.report().waitingForReaders) yield* Effect.yieldNow;
           yield* Fiber.interrupt(closing);
           yield* Scope.close(pin, Exit.void);
-          expect(yield* read(notes)).toEqual(["old"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["old"]);
           expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual([
             FILE,
             BUILD_FILE,
           ]);
-          expect(yield* store.open).toBe(true);
+          const openResult = yield* store.open;
+          expect(openResult).toBe(true);
           const after = yield* read((db) => ({
             notes: notes(db),
             generation: store.databaseGeneration(db),
@@ -1274,7 +1325,8 @@ export function describeReplicaStore(
           expect(REPLICA_FILES.filter((file) => place.exists(file))).toEqual([
             BUILD_FILE,
           ]);
-          expect(yield* store.open).toBe(false);
+          const openResult2 = yield* store.open;
+          expect(openResult2).toBe(false);
         }).pipe(Effect.scoped),
     );
 
@@ -1293,13 +1345,15 @@ export function describeReplicaStore(
               throw new Error("database or disk is full");
             }),
           ).toThrow("database or disk is full");
-          expect(yield* read(notes)).toEqual(["old"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["old"]);
           expect(store.report().committed.complete).toBe(true);
           yield* store.rebuild.begin(REBUILD);
           stageHead(store);
           expect(stageWaves(store)).toEqual(WAVES.slice(1));
           yield* store.rebuild.close(CLOSE);
-          expect(yield* read(notes)).toEqual(REBUILT);
+          const result2 = yield* read(notes);
+          expect(result2).toEqual(REBUILT);
         }).pipe(Effect.scoped),
     );
 
@@ -1318,7 +1372,8 @@ export function describeReplicaStore(
             FILE,
           ]);
           yield* store.apply({ steps: inserts(["new"]), visible: () => true });
-          expect(yield* read(notes)).toEqual(["old", "new"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["old", "new"]);
         }).pipe(Effect.scoped),
     );
 
@@ -1342,10 +1397,11 @@ export function describeReplicaStore(
           expect(announced).toBe(true);
           expect(store.report().committed.complete).toBe(false);
           yield* store.apply({ steps: inserts([]), visible: () => true });
-          expect(
-            yield* read((db) =>
+          const getResult = yield* read((db) =>
               db.get("select 1 from sqlite_master where name = 'storeNotes'"),
-            ),
+            );
+          expect(
+            getResult,
           ).toBeUndefined();
         }).pipe(Effect.scoped),
     );
@@ -1468,8 +1524,10 @@ export function describeReplicaStore(
               yield* Fiber.join(applying);
               return store.report().lastApply!.closedMillis;
             });
-          expect(yield* pinnedApply("15 millis")).toBe(25);
-          expect(yield* pinnedApply("35 millis")).toBe(10);
+          const pinnedApplyResult = yield* pinnedApply("15 millis");
+          expect(pinnedApplyResult).toBe(25);
+          const pinnedApplyResult2 = yield* pinnedApply("35 millis");
+          expect(pinnedApplyResult2).toBe(10);
         }).pipe(Effect.scoped),
     );
 
@@ -1524,7 +1582,8 @@ export function describeReplicaStore(
           );
           expect(Exit.isFailure(exit)).toBe(true);
           expect(announced).toBe(true);
-          expect(yield* read(notes)).toEqual(["kept"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["kept"]);
         }).pipe(Effect.scoped),
     );
     it.effect(
@@ -1544,10 +1603,11 @@ export function describeReplicaStore(
           });
           expect(changed).toBe(true);
           expect(atCommit).toBeNull();
-          expect(yield* read(notes)).toEqual(["published"]);
+          const result = yield* read(notes);
+          expect(result).toEqual(["published"]);
           expect(store.report().fileProblem).toMatchObject({
             _tag: "storage",
-            message: expect.stringContaining("checkpoint"),
+            message: stringContaining("checkpoint"),
           });
           faults.checkpointFails = false;
           yield* store.downloadEnded;

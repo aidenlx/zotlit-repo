@@ -27,9 +27,7 @@ export class MockVault implements VaultSource {
   readonly files = new Map<string, TFile>();
   readonly folders = new Map<string, TFolder>([["", this.root]]);
   readonly contents = new Map<string, string>();
-  readonly cachedRead = vi.fn(async (file: TFile) => {
-    return this.contents.get(file.path) ?? "";
-  });
+  readonly cachedRead = vi.fn(async (file: TFile) => this.contents.get(file.path) ?? "");
 
   #mtime = 1;
   readonly #listeners: Record<VaultEvent, Set<VaultCallback>> = {
@@ -58,7 +56,7 @@ export class MockVault implements VaultSource {
   }
 
   offref(ref: EventRef): void {
-    const eventRef = ref as unknown as {
+    const eventRef = ref as {
       name: VaultEvent;
       callback: VaultCallback;
     };
@@ -396,7 +394,7 @@ this.vault = vault;
 
   offref(ref: EventRef): void {
     this.#listeners.delete(
-      (ref as unknown as { callback: MetadataCallback }).callback,
+      (ref as { callback: MetadataCallback }).callback,
     );
   }
 

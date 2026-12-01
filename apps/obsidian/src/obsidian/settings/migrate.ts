@@ -1,3 +1,5 @@
+import { Array as Arr } from "effect";
+
 import type { LogLevel } from "@zotlit/plugin-services/core/log/settings.ts";
 import { isPlainObject } from "@zotlit/plugin-services/core/settings/classify.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -183,7 +185,7 @@ export function migrateV2ToV3(raw: unknown): Record<string, unknown> {
   };
   const fields = out["note.frontmatter-fields"];
   if (
-    Array.isArray(fields) &&
+    Arr.isArray(fields) &&
     !fields.some((field) => isPlainObject(field) && field.key === "citekey")
   ) {
     out["note.frontmatter-fields"] = [...fields, DEFAULT_CITEKEY_FIELD];

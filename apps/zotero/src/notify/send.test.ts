@@ -2,6 +2,8 @@ import type { LogRecord } from "@logtape/logtape";
 import { configure, reset } from "@logtape/logtape";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 const dirError = new Error("Zotero data directory unavailable");
 const readDataDir = vi.fn(() => {
   throw dirError;
@@ -63,7 +65,7 @@ it("logs a preparation failure and resolves without sending", async () => {
   expect(records).toContainEqual(
     expect.objectContaining({
       level: "warning",
-      properties: expect.objectContaining({ error: dirError }),
+      properties: objectContaining({ error: dirError }),
     }),
   );
 });

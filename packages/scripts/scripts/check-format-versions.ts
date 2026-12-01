@@ -53,7 +53,7 @@ try {
     const error = compareFormatVersion(entry, head, releasedVersion);
     if (error) errors.push(error);
   }
-  if (errors.length)
+  if (errors.length > 0)
     throw new Error(`Released baseline: ${release}\n${errors.join("\n")}`);
   console.log(
     `check-format-versions: ${formatVersions.length} formats checked against ${release}.`,

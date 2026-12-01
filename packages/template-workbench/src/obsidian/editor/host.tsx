@@ -81,19 +81,19 @@ class MatchInputSuggest extends AbstractInputSuggest<WorkbenchSuggesterOption> {
 export const hostEffect = <A, E>(
   effect: Effect.Effect<A, E>,
 ): Effect.Effect<A, WorkbenchHostError> =>
-  Effect.mapError(effect, (cause) => new WorkbenchHostError({ cause }));
+  Effect.mapError(effect, (cause) => WorkbenchHostError.make({ cause }));
 
 export const refuseRender =
   (reason: string): WorkbenchHost["render"] =>
   () =>
-    Effect.fail(new WorkbenchHostError({ cause: new Error(reason) }));
+    Effect.fail(WorkbenchHostError.make({ cause: new Error(reason) }));
 
 export const copyToClipboard = (
   text: string,
 ): Effect.Effect<void, WorkbenchClipboardError> =>
   Effect.tryPromise({
     try: () => navigator.clipboard.writeText(text),
-    catch: (cause) => new WorkbenchClipboardError({ cause }),
+    catch: (cause) => WorkbenchClipboardError.make({ cause }),
   });
 
 const templateCompletionPresentation = nativeCompletion((completion) => {

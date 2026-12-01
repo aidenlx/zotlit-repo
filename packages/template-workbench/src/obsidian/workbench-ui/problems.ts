@@ -342,6 +342,8 @@ function diagnosticObject(diagnostic: RenderDiagnostic): string {
           return m.workbench_tab_note();
         case "partial":
           return m.workbench_tab_partial();
+        case undefined:
+          break;
       }
       return diagnostic.position !== undefined
         ? m.workbench_tab_properties()

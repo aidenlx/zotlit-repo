@@ -17,26 +17,54 @@ const startRequire = createRequire(
 const serverRequire = createRequire(
   startRequire.resolve("@tanstack/start-server-core/package.json"),
 );
-const { createRawStreamRPCPlugin } = await import(
+interface RouterCore {
+  createRawStreamRPCPlugin: (onStream: () => void) => unknown;
+}
+interface Seroval {
+  toCrossJSONStream: (
+    value: unknown,
+    options: {
+      refs: Map<unknown, unknown>;
+      plugins: readonly unknown[];
+      onParse(value: unknown): void;
+      onError(error: unknown): void;
+    },
+  ) => void;
+  fromCrossJSON: (
+    value: unknown,
+    options: { plugins: readonly unknown[] },
+  ) => { result: unknown };
+}
+interface StartStorageContext {
+  runWithStartContext: (
+    context: object,
+    run: () => unknown,
+  ) => Promise<unknown>;
+}
+
+const { createRawStreamRPCPlugin } = (await import(
   join(
     dirname(serverRequire.resolve("@tanstack/router-core/package.json")),
     "dist/esm/index.js",
   )
-);
-const { toCrossJSONStream, fromCrossJSON } = await import(
+)) as RouterCore;
+const { toCrossJSONStream, fromCrossJSON } = (await import(
   serverRequire.resolve("seroval")
-);
-const { runWithStartContext } = await import(
+)) as Seroval;
+const { runWithStartContext } = (await import(
   join(
     dirname(
       serverRequire.resolve("@tanstack/start-storage-context/package.json"),
     ),
     "dist/esm/index.js",
   )
-);
+)) as StartStorageContext;
 
-function roundTrip<T>(tree: T): Promise<T> {
-  return runWithStartContext(
+const arrayContaining = (items: readonly unknown[]): unknown =>
+  expect.arrayContaining([...items]);
+
+async function roundTrip<T>(tree: T): Promise<T> {
+  return (await runWithStartContext(
     {
       request: new Request("https://zotlit.aidenlx.site"),
       startOptions: {},
@@ -68,7 +96,7 @@ function roundTrip<T>(tree: T): Promise<T> {
       );
       return fromCrossJSON(serialized, { plugins }).result;
     },
-  );
+  )) as T;
 }
 
 it("serializes a sidebar with plain page labels", async () => {
@@ -99,7 +127,7 @@ it("serializes sidebar icons on a page and a folder as names", async () => {
   });
   const tree = await roundTrip(sidebarTreeData(fixture.getPageTree("en")));
   expect(tree).toMatchObject({
-    children: expect.arrayContaining([
+    children: arrayContaining([
       expect.objectContaining({
         type: "folder",
         name: "Guides",

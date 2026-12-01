@@ -54,7 +54,8 @@ export function useReorder(
       ),
       onDragStart: (event: DragEvent) => {
         event.dataTransfer?.setData(DRAG_TYPE, String(index));
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+        if (event.dataTransfer != null)
+          event.dataTransfer.effectAllowed = "move";
         setDragging(index);
       },
       onDragEnd: () => {

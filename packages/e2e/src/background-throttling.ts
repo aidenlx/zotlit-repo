@@ -108,7 +108,7 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
       raised.set(win, { focus, shown, osFocus: shown?.focus, strayFocus });
       if (win !== window) win.addEventListener("focus", strayFocus);
       win.focus = () => void emulateFocus(win);
-      if (shown) shown.focus = () => void emulateFocus(win);
+      if (shown != null) shown.focus = () => void emulateFocus(win);
       win.document.hasFocus = () => win === appliedWin;
     };
     const refs = [
@@ -116,7 +116,7 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
         apply();
         followFocus(win as RunWindow);
         const shown = (win as RunWindow).electronWindow;
-        if (shown)
+        if (shown != null)
           shown.show = () => {
             page.showBehind(shown);
           };
@@ -142,7 +142,7 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
       for (const ref of refs) app.workspace.offref(ref);
       for (const [win, { focus, shown, osFocus, strayFocus }] of raised) {
         win.focus = focus;
-        if (shown) shown.focus = osFocus;
+        if (shown != null) shown.focus = osFocus;
         win.removeEventListener("focus", strayFocus);
         Reflect.deleteProperty(win.document, "hasFocus");
       }

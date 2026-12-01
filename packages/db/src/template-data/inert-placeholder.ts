@@ -13,7 +13,6 @@ export function markInertPlaceholder<T extends (...args: never[]) => unknown>(
 
 export function inertPlaceholderReason(value: unknown): string | undefined {
   if (typeof value !== "function") return undefined;
-  return (value as unknown as Record<symbol, unknown>)[INERT_PLACEHOLDER] as
-    | string
-    | undefined;
+  const reason: unknown = Reflect.get(value, INERT_PLACEHOLDER);
+  return typeof reason === "string" ? reason : undefined;
 }

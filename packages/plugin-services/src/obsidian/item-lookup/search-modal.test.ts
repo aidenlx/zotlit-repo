@@ -19,7 +19,9 @@ const figures = hit("DMRGRART");
 const rules = hit("RUGIER24");
 
 function hit(indexedKey: string): SearchHit {
-  return { item: { indexedKey } } as unknown as SearchHit;
+  return Object.assign({} satisfies Partial<SearchHit> as SearchHit, {
+    item: { indexedKey },
+  });
 }
 
 const enterEvent = {
@@ -87,7 +89,7 @@ function driver(
       await shown.get(query);
     },
     enter: () => {
-      const { handlers } = modal.scope as unknown as {
+      const { handlers } = modal.scope as typeof modal.scope & {
         handlers: {
           modifiers: string[] | null;
           key: string | null;
@@ -263,7 +265,7 @@ describe("pickItem", () => {
     vi.spyOn(SuggestModal.prototype, "open").mockImplementation(function (
       this: SuggestModal<SearchHit>,
     ) {
-      opened = this as unknown as ItemSearchModal;
+      opened = this as ItemSearchModal;
       opened.onOpen();
     });
     const picked = pickItem(deps, "Pick an Item");

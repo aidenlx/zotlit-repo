@@ -97,7 +97,8 @@ it.effect("revalidates the edited Annotation's Excerpt Image", () =>
 
     yield* PubSub.publish(edits, { record, source });
 
-    expect(yield* Queue.take(revalidated)).toMatchObject({
+    const item = yield* Queue.take(revalidated);
+    expect(item).toMatchObject({
       annotation: { key: record.key },
       attachmentKey: attachment.indexedKey,
       sourceScope: "/zotero",
@@ -127,7 +128,8 @@ it.effect("interrupts an older read of the same Annotation", () =>
     yield* PubSub.publish(edits, { record, source });
     yield* Deferred.await(olderStopped);
 
-    expect(yield* Queue.take(revalidated)).toMatchObject({
+    const item = yield* Queue.take(revalidated);
+    expect(item).toMatchObject({
       annotation: { key: record.key },
     });
     expect(count).toBe(2);

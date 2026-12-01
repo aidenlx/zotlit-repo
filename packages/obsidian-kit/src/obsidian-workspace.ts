@@ -1,5 +1,5 @@
 import type { ObsidianEventEmitter } from "#obsidian-event-source.ts";
-import type { Cause, Scope, Stream } from "effect";
+import type { Scope, Stream } from "effect";
 import { Context, Effect, Layer, Schema } from "effect";
 import type {
   Editor,
@@ -35,10 +35,28 @@ export class OpenLinkFailed extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+export class WorkspaceFileReadFailed extends Schema.TaggedError<
+  WorkspaceFileReadFailed,
+  { readonly brand: unique symbol }
+>()("WorkspaceFileReadFailed", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+export class RevealLeafFailed extends Schema.TaggedError<
+  RevealLeafFailed,
+  { readonly brand: unique symbol }
+>()("RevealLeafFailed", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+const causeMessage = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
+
 export type WorkspaceSource = Pick<
   ObsidianWorkspace,
   | "activeEditor"
-  | "activeLeaf"
   | "leftSplit"
   | "rightSplit"
   | "getLastOpenFiles"
@@ -121,7 +139,7 @@ export interface WorkspaceShape {
     file: TFile,
     exclude?: TextFileView,
   ): Effect.Effect<TextFileView | null>;
-  readonly readWorkspaceFile: Effect.Effect<unknown, Cause.UnknownError>;
+  readonly readWorkspaceFile: Effect.Effect<unknown, WorkspaceFileReadFailed>;
   readonly updateOptions: Effect.Effect<void>;
   readonly requestActiveLeafEvents: Effect.Effect<void>;
   openLinkText(
@@ -148,7 +166,7 @@ export interface WorkspaceShape {
     size: { readonly width: number; readonly height: number },
   ): Effect.Effect<void>;
   readonly rootSplit: Effect.Effect<WorkspaceRoot>;
-  revealLeaf(leaf: WorkspaceLeaf): Effect.Effect<void, Cause.UnknownError>;
+  revealLeaf(leaf: WorkspaceLeaf): Effect.Effect<void, RevealLeafFailed>;
   setActiveLeaf(
     leaf: WorkspaceLeaf,
     options?: { readonly focus?: boolean },
@@ -207,7 +225,8 @@ export const makeWorkspace = Effect.fnUntraced(function* (
     toEffect: (...args: Args) => Effect.Effect<void, never, R>,
   ) =>
     Effect.gen(function* () {
-      const run = Effect.runSyncWith(yield* Effect.context<R>());
+      const context = yield* Effect.context<R>();
+      const run = Effect.runSyncWith(context);
       yield* obsidianListener(source, name, (...args) => {
         run(
           toEffect(...(args as Args)).pipe(
@@ -231,9 +250,9 @@ export const makeWorkspace = Effect.fnUntraced(function* (
     activeView: Effect.sync(() => source.getActiveViewOfType(View)).pipe(
       Effect.withSpan("Workspace.activeView"),
     ),
-    activeLeaf: Effect.sync(() => source.activeLeaf).pipe(
-      Effect.withSpan("Workspace.activeLeaf"),
-    ),
+    activeLeaf: Effect.sync(
+      () => source.getActiveViewOfType(View)?.leaf ?? null,
+    ).pipe(Effect.withSpan("Workspace.activeLeaf")),
     activeEditor: Effect.sync(() => source.activeEditor).pipe(
       Effect.withSpan("Workspace.activeEditor"),
     ),
@@ -282,7 +301,14 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       const read = source.readWorkspaceFile?.bind(source);
       return read === undefined
         ? Effect.succeed(null)
-        : Effect.tryPromise(() => read());
+        : Effect.tryPromise({
+            try: () => read(),
+            catch: (cause) =>
+              WorkspaceFileReadFailed.make({
+                message: causeMessage(cause),
+                cause,
+              }),
+          });
     }).pipe(Effect.withSpan("Workspace.readWorkspaceFile")),
     updateOptions: Effect.sync(() => source.updateOptions()).pipe(
       Effect.withSpan("Workspace.updateOptions"),
@@ -301,9 +327,9 @@ export const makeWorkspace = Effect.fnUntraced(function* (
               options.state,
             ),
           catch: (cause) =>
-            new OpenLinkFailed({
+            OpenLinkFailed.make({
               linktext,
-              message: cause instanceof Error ? cause.message : String(cause),
+              message: causeMessage(cause),
               cause,
             }),
         }),
@@ -328,7 +354,11 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       Effect.withSpan("Workspace.rootSplit"),
     ),
     revealLeaf: Effect.fn("Workspace.revealLeaf")((leaf) =>
-      Effect.tryPromise((_signal) => source.revealLeaf(leaf)),
+      Effect.tryPromise({
+        try: () => source.revealLeaf(leaf),
+        catch: (cause) =>
+          RevealLeafFailed.make({ message: causeMessage(cause), cause }),
+      }),
     ),
     setActiveLeaf: Effect.fn("Workspace.setActiveLeaf")((leaf, options = {}) =>
       Effect.sync(() => source.setActiveLeaf(leaf, options)),

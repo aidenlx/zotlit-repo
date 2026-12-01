@@ -1,10 +1,12 @@
 import type { SuggestModal } from "obsidian";
 import { Scope } from "obsidian";
 
+import { composing } from "@zotlit/ui/ime.ts";
+
 export function takeEnter(modal: SuggestModal<unknown>): void {
   modal.scope = new Scope(modal.scope);
   modal.scope.register([], "Enter", (evt) => {
-    if (evt.isComposing) return;
+    if (composing(evt)) return;
     modal.selectActiveSuggestion(evt);
     return false;
   });

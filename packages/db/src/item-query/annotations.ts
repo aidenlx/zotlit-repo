@@ -3,6 +3,8 @@ import { and, count, or, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import type { TagCandidateLeaf, KeysCandidateLeaf } from "./candidate-leaf.ts";
 import { candidateTag, candidateKeys } from "./candidate-predicates.ts";
 import type {
@@ -141,10 +143,12 @@ export function readAnnotationUniverseRows(chunk: {
   itemIDs: readonly number[];
 }) {
   if (chunk.itemIDs.length > SCAN_PAGE_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query reads an Annotation universe in chunks of at most ${SCAN_PAGE_SIZE} IDs`,
       new RangeError("An Annotation universe chunk holds at most 500 IDs."),
     );
-  if (!chunk.itemIDs.length) return Effect.succeed([] as AnnotationScanRow[]);
+  if (chunk.itemIDs.length === 0)
+    return Effect.succeed([] as AnnotationScanRow[]);
   return universeRows.all({
     libraryID: chunk.libraryID,
     ...universeSlots.bind(chunk.itemIDs),
@@ -216,10 +220,11 @@ function readRelationAnnotations(
   after: AnnotationScanRow | undefined,
 ) {
   if (itemIDs.length > HYDRATE_CHUNK_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query reads Annotations in relation chunks of at most ${HYDRATE_CHUNK_SIZE} parent IDs`,
       new RangeError("A relation chunk holds at most 250 parent IDs."),
     );
-  if (!itemIDs.length) return Effect.succeed([] as AnnotationScanRow[]);
+  if (itemIDs.length === 0) return Effect.succeed([] as AnnotationScanRow[]);
   return relationStatements[level].all({
     ...slots.bind(itemIDs),
     afterOuterID:
@@ -340,7 +345,8 @@ export function readAnnotationHydrateChunk(chunk: {
 > {
   const { rows } = chunk;
   if (rows.length > HYDRATE_CHUNK_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query hydrates Annotations in chunks of at most ${HYDRATE_CHUNK_SIZE} rows`,
       new RangeError(
         `An Annotation hydrate chunk holds at most ${HYDRATE_CHUNK_SIZE} rows.`,
       ),
@@ -360,7 +366,7 @@ export function readAnnotationHydrateChunk(chunk: {
         ...(chunk.attachmentTitle ? { attachmentTitle: null } : {}),
       });
     }
-    if (!rows.length) return result;
+    if (rows.length === 0) return result;
     const bound = slots.bind(rows.map((row) => row.itemID));
     if (chunk.details) {
       const found = yield* details.all(bound);

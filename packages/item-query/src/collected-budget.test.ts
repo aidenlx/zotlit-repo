@@ -6,6 +6,15 @@ import { ItemQueryDatabase } from "@zotlit/db/item-query";
 
 import { admitCollectedQuery } from "./query.ts";
 
+function unreadDatabase(budgetBytes?: number) {
+  return {
+    get client(): never {
+      throw Error("unexpected read");
+    },
+    ...(budgetBytes === undefined ? {} : { budgetBytes }),
+  };
+}
+
 it.effect(
   "measures the projected pages before building a complete view",
   () => {
@@ -34,16 +43,12 @@ it.effect(
       yield* small.write([
         { indexedKey: "AAAA2222", values: { title: "sample" } },
       ]);
-      expect(yield* small.end).toBe("complete");
+      const end = yield* small.end;
+      expect(end).toBe("complete");
       expect(opened).toBe(1);
     });
     return verify.pipe(
-      Effect.provideService(ItemQueryDatabase, {
-        get client(): never {
-          throw Error("unexpected read");
-        },
-        budgetBytes: 32768,
-      }),
+      Effect.provideService(ItemQueryDatabase, unreadDatabase(32768)),
     );
   },
 );
@@ -66,22 +71,15 @@ it.effect("collects a complete local rich view with no replica budget", () => {
       }),
     );
     yield* view.write(rows);
-    expect(yield* view.end).toBe(5493);
+    const end = yield* view.end;
+    expect(end).toBe(5493);
   });
-  const database = {
-    get client(): never {
-      throw Error("unexpected read");
-    },
-  };
   return Effect.gen(function* () {
-    yield* verify.pipe(Effect.provideService(ItemQueryDatabase, database));
+    yield* verify.pipe(
+      Effect.provideService(ItemQueryDatabase, unreadDatabase()),
+    );
     const refusal = yield* Effect.flip(verify).pipe(
-      Effect.provideService(ItemQueryDatabase, {
-        get client(): never {
-          throw Error("unexpected read");
-        },
-        budgetBytes: 32 * 1024 ** 2,
-      }),
+      Effect.provideService(ItemQueryDatabase, unreadDatabase(32 * 1024 ** 2)),
     );
     expect(refusal._tag).toBe("ItemQueryResultTooLarge");
   });

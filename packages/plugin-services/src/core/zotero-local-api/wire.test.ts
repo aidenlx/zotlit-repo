@@ -13,6 +13,8 @@ import {
   writeTokenUsed,
 } from "#obsidian/zotero-local-api/__fixtures__.ts";
 
+const containing = (text: string): unknown => expect.stringContaining(text);
+
 const EXPECTED = { parentKey: "RGRPDF24", type: "highlight" } as const;
 
 const MADE = {
@@ -97,7 +99,7 @@ it("refuses an answer that hangs the Annotation from another Attachment", async 
   expect(result).toMatchObject({
     failure: {
       kind: "invalid-response",
-      issue: expect.stringContaining("OTHERPDF"),
+      issue: containing("OTHERPDF"),
     },
   });
 });
@@ -111,7 +113,7 @@ it("refuses an answer of another type than the one asked for", async () => {
   expect(result).toMatchObject({
     failure: {
       kind: "invalid-response",
-      issue: expect.stringContaining("underline"),
+      issue: containing("underline"),
     },
   });
 });
@@ -128,7 +130,7 @@ it("names the field when the answer is not the shape this client reads", () => {
   expect(readCreateResult("{}", EXPECTED)).toMatchObject({
     failure: {
       kind: "invalid-response",
-      issue: expect.stringContaining("create result:"),
+      issue: containing("create result:"),
     },
   });
 });

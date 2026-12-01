@@ -57,7 +57,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ended: new WeakSet(),
         };
         window.Worker = new Proxy(Original, {
-          construct(Target, args) {
+          construct(Target, args: ConstructorParameters<typeof Worker>) {
             const [url, options] = args;
             const worker = new Target(url, options);
             record.spawned.push({ worker, name: options?.name });
@@ -65,7 +65,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           },
         });
         Original.prototype.terminate = new Proxy(record.terminate, {
-          apply(target, receiver, args) {
+          apply(
+            target,
+            receiver: Worker,
+            args: Parameters<Worker["terminate"]>,
+          ) {
             record.ended.add(receiver);
             return Reflect.apply(target, receiver, args);
           },
@@ -332,12 +336,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const post = entry!.worker.postMessage;
             record!.held = { worker: entry!.worker, post: post, pending: [] };
             entry!.worker.postMessage = new Proxy(post, {
-              apply(target, receiver, args) {
-                if (args[0]?.[1]?.tag === "CitationLookup") {
+              apply(
+                target,
+                receiver,
+                args: [unknown, StructuredSerializeOptions?],
+              ) {
+                if (
+                  (args[0] as [unknown, { tag?: unknown }?] | undefined)?.[1]
+                    ?.tag === "CitationLookup"
+                ) {
                   record!.heldSnapshot = true;
-                  record!.held!.pending.push(
-                    args as [unknown, StructuredSerializeOptions?],
-                  );
+                  record!.held!.pending.push(args);
                   return;
                 }
                 return Reflect.apply(target, receiver, args);

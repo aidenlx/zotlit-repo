@@ -433,7 +433,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }, { notePath }) => {
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(notePath)!,
-          (fm) => {
+          (fm: Record<string, unknown>) => {
             delete fm.collections;
           },
         );
@@ -648,7 +648,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         run.vaultId,
         async ({ app }, { createdNotePath, seeded }) => {
           const created = app.vault.getFileByPath(createdNotePath)!;
-          if (created) await app.vault.delete(created);
+          if (created != null) await app.vault.delete(created);
           for (const { path, text } of seeded)
             await app.vault.create(path, text);
         },
@@ -1017,15 +1017,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       run.vaultId,
       async ({ app }, { booksNotePath }) => {
         const file = app.vault.getFileByPath(booksNotePath)!;
-        if (!file || file.extension !== "md") {
+        if (file == null || file.extension !== "md") {
           return "missing";
         }
-        await app.fileManager.processFrontMatter(file, function (frontmatter) {
-          frontmatter["fixture-obsolete"] = "stale";
-          frontmatter["fixture-spread-title"] = "stale";
-          frontmatter["fixture-spread-kind"] = "stale";
-          frontmatter["fixture-manual"] = "mine";
-        });
+        await app.fileManager.processFrontMatter(
+          file,
+          function (frontmatter: Record<string, unknown>) {
+            frontmatter["fixture-obsolete"] = "stale";
+            frontmatter["fixture-spread-title"] = "stale";
+            frontmatter["fixture-spread-kind"] = "stale";
+            frontmatter["fixture-manual"] = "mine";
+          },
+        );
         return "seeded";
       },
       { booksNotePath: run.booksNotePath },
@@ -1140,8 +1143,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         run.vaultId,
         async ({ app }, { booksNotePath }) => {
           const file = app.vault.getFileByPath(booksNotePath)!;
-          const frontmatter =
-            file && app.metadataCache.getFileCache(file)?.frontmatter;
+          const frontmatter: Record<string, unknown> | undefined =
+            file != null
+              ? app.metadataCache.getFileCache(file)?.frontmatter
+              : undefined;
           return JSON.stringify({
             title: frontmatter?.["fixture-title"],
             kind: frontmatter?.["fixture-kind"],
@@ -2065,9 +2070,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }, { movedPath }) => {
         app.setting.close();
         const file = app.vault.getFileByPath(movedPath)!;
-        await app.fileManager.processFrontMatter(file, (frontmatter) => {
-          frontmatter.title = "Not the Zotero title";
-        });
+        await app.fileManager.processFrontMatter(
+          file,
+          (frontmatter: Record<string, unknown>) => {
+            frontmatter.title = "Not the Zotero title";
+          },
+        );
         await app.workspace.getLeaf(false).openFile(file);
       },
       { movedPath },

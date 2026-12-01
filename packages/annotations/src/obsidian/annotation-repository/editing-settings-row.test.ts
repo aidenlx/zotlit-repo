@@ -11,6 +11,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { EditingCapability } from "./capability.ts";
 import { editingRowModel } from "./editing-settings-model.ts";
@@ -22,6 +23,12 @@ import { deadlineAfter } from "#__fixtures__/annotation-repository/capability.ts
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 
 const NOW = DateTime.makeUnsafe("2026-09-16T15:52:21Z");
+
+function descriptionOf({ desc }: { desc: unknown }): DocumentFragment {
+  if (!(desc instanceof DocumentFragment))
+    throw new Error("The row describes itself with plain text");
+  return desc;
+}
 
 it("shows a manual connection check while the service retains its last result", () => {
   const model = editingRowModel({
@@ -85,9 +92,10 @@ it.effect(
   "counts a cooldown down each second on the Effect clock and stops when it ends",
   () =>
     Effect.gen(function* () {
+      const now = yield* DateTime.now;
       let capability: EditingCapability = {
         kind: "cooldown",
-        retryAfter: deadlineAfter(yield* DateTime.now, 3),
+        retryAfter: deadlineAfter(now, 3),
       };
       let reads = 0;
       const probed = yield* Deferred.make<void>();
@@ -120,8 +128,7 @@ it.effect(
       );
       const setting = renderRow(item);
       yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-      const desc = () =>
-        (setting.desc as unknown as DocumentFragment).textContent;
+      const desc = () => descriptionOf(setting).textContent;
 
       yield* Deferred.await(probed);
       expect(desc()).toContain(m.capability_cooldown_detail({ seconds: 3 }));
@@ -161,7 +168,10 @@ it.effect(
                 return Queue.offer(remembered, reads).pipe(
                   Effect.andThen(
                     reads === 1
-                      ? Effect.die(new Error("The keychain is locked"))
+                      ? cannotFail(
+                          "The test makes one keystore read fail",
+                          new Error("The keychain is locked"),
+                        )
                       : Effect.succeed(true),
                   ),
                 );
@@ -180,10 +190,12 @@ it.effect(
         ),
       );
       yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-      expect(yield* Queue.take(remembered)).toBe(1);
+      const item = yield* Queue.take(remembered);
+      expect(item).toBe(1);
 
       yield* Queue.offer(changes, undefined);
-      expect(yield* Queue.take(remembered)).toBe(2);
+      const item2 = yield* Queue.take(remembered);
+      expect(item2).toBe(2);
     }),
 );
 
@@ -239,9 +251,7 @@ it.effect("keeps the check running when it is pressed again", () =>
         control.text === m.settings_zotero_editing_check(),
     )!;
     const status = () =>
-      (setting.desc as unknown as DocumentFragment).querySelector(
-        '[role="status"]',
-      )?.textContent;
+      descriptionOf(setting).querySelector('[role="status"]')?.textContent;
     yield* Queue.take(probes);
 
     check.click();
@@ -250,7 +260,8 @@ it.effect("keeps the check running when it is pressed again", () =>
     check.click();
     yield* Queue.take(ran);
     expect(status()).toBe(m.capability_probing());
-    expect(yield* Queue.size(probes)).toBe(0);
+    const size = yield* Queue.size(probes);
+    expect(size).toBe(0);
   }),
 );
 

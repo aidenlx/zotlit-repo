@@ -14,7 +14,7 @@ export const SnapshotIntegrity = RpcGroup.make(
 );
 
 export function snapshotFailure(error: unknown): DbUnavailable {
-  return new DbUnavailable({
+  return DbUnavailable.make({
     message: error instanceof Error ? error.message : String(error),
   });
 }
@@ -39,7 +39,7 @@ export const verifySnapshotInProcess = Effect.fnUntraced(function* (
     catch: snapshotFailure,
   });
   if (result !== "ok")
-    return yield* new DbUnavailable({
+    return yield* DbUnavailable.make({
       message: "SQLite rejected the database read snapshot",
     });
 });

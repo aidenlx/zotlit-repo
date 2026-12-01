@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Context, Effect, Exit } from "effect";
+import { Context, Effect, Exit } from "effect";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -8,6 +8,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { clearExcerptCache, reportClearExcerptCache } from "./clear-cache.ts";
 
+import { ExcerptImageError } from "#core/excerpt-image/error.ts";
 import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
@@ -34,9 +35,15 @@ describe("clearExcerptCache", () => {
               Context.add(
                 ExcerptImageService,
                 stubService<ExcerptImageService["Service"]>("ExcerptImages", {
-                  clear: Effect.tryPromise(async () => {
+                  clear: Effect.suspend(() => {
                     calls.push("images");
-                    if (mode === "failure") throw new Error("storage blocked");
+                    return mode === "failure"
+                      ? Effect.fail(
+                          ExcerptImageError.make({
+                            message: "storage blocked",
+                          }),
+                        )
+                      : Effect.void;
                   }),
                 }),
               ),
@@ -73,7 +80,7 @@ describe("recovery notices", () => {
               clear:
                 mode === "failure"
                   ? Effect.fail(
-                      new Cause.UnknownError(new Error("storage blocked")),
+                      ExcerptImageError.make({ message: "storage blocked" }),
                     )
                   : Effect.void,
             }),

@@ -10,6 +10,7 @@ import { cli, cliCommand } from "./obsidian-cli.ts";
 import type { LinkMarkdownView } from "./page-library-types.ts";
 import type {} from "./page-library-types.ts";
 import type { FileExplorerView } from "./page-notes-types.ts";
+import { parseJson } from "./parse-json.ts";
 import { turnZotlitOff } from "./zotlit-restart.ts";
 
 const target = "AAAAAAAA";
@@ -28,13 +29,18 @@ export async function verifyRecentUses(
   const saved = await obRun(
     vaultId,
     async ({ app, zotlit }) => {
-      return JSON.stringify({
-        layout: app.workspace.getLayout(),
-        settings: zotlit.services.bridge.runSync(
-          zotlit.services.settings.current,
+      const settings = zotlit.services.bridge.runSync(
+        zotlit.services.settings.current,
+      );
+      return {
+        layout: JSON.stringify(app.workspace.getLayout()),
+        document: settings["library.document"] ?? null,
+        pandocCitations: settings["citation.pandoc-citations"],
+        openAsLinks: settings["citation.open-as-links"],
+        ledger: JSON.stringify(
+          app.loadLocalStorage("zotlit-use-ledger") ?? null,
         ),
-        ledger: app.loadLocalStorage("zotlit-use-ledger") ?? null,
-      });
+      };
     },
     undefined,
   );
@@ -51,7 +57,7 @@ export async function verifyRecentUses(
     const restored = await obRun(
       vaultId,
       async ({ app, zotlit }, { saved }) => {
-        app.saveLocalStorage("zotlit-use-ledger", JSON.parse(saved).ledger);
+        app.saveLocalStorage("zotlit-use-ledger", JSON.parse(saved.ledger));
         await app.plugins.enablePlugin("zotlit");
         return JSON.stringify(
           Object.fromEntries(
@@ -71,38 +77,36 @@ export async function verifyRecentUses(
       },
       { saved: saved },
     );
-    expect(JSON.parse(restored)).toEqual(JSON.parse(saved).ledger ?? {});
+    expect(JSON.parse(restored)).toEqual(JSON.parse(saved.ledger) ?? {});
   });
   cleanup.defer(async () => {
     await obRun(
       vaultId,
       async (
         { app, zotlit },
-        { targetpath, originalnote, savedInput, sourcepath },
+        { targetpath, originalnote, saved, sourcepath },
       ) => {
         const s = zotlit.services;
         await app.vault.modify(
           app.vault.getFileByPath(`${targetpath}`)!,
           originalnote,
         );
-        const saved = JSON.parse(savedInput);
         s.bridge.runSync(
           s.settings.update({
-            "library.document": saved.settings["library.document"] ?? null,
-            "citation.pandoc-citations":
-              saved.settings["citation.pandoc-citations"],
-            "citation.open-as-links": saved.settings["citation.open-as-links"],
+            "library.document": saved.document,
+            "citation.pandoc-citations": saved.pandocCitations,
+            "citation.open-as-links": saved.openAsLinks,
           }),
         );
         await s.bridge.runPromise(s.settings.flush);
-        await app.workspace.changeLayout(saved.layout);
+        await app.workspace.changeLayout(JSON.parse(saved.layout));
         const file = app.vault.getFileByPath(sourcepath);
         if (file) await app.vault.delete(file);
       },
       {
         targetpath: targetPath,
         originalnote: originalNote,
-        savedInput: saved,
+        saved,
         sourcepath: sourcePath,
       },
     );
@@ -214,7 +218,7 @@ export async function verifyRecentUses(
   const quick = async (choose: boolean, alt = false) => {
     await obRun(
       vaultId,
-      async ({ app, page }, { choose, choice, choiceInput, alt }) => {
+      async ({ app, page }, { choose, choice, alt }) => {
         const { until } = page;
 
         app.commands.executeCommandById("zotlit:note-quick-switcher");
@@ -247,16 +251,7 @@ export async function verifyRecentUses(
           )
             throw Error("Empty quick switcher did not put Alpha first");
         }
-        input.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: `${choice}`,
-            code: `${choice}`,
-            keyCode: choiceInput,
-            which: choiceInput,
-            altKey: alt,
-            bubbles: true,
-          }),
-        );
+        page.input.legacyKeydown(input, choice, { altKey: alt });
         await until(
           "switcher closes",
           () => !activeDocument.querySelector<HTMLElement>(".prompt"),
@@ -265,7 +260,6 @@ export async function verifyRecentUses(
       {
         choose: choose,
         choice: choose ? "Enter" : "Escape",
-        choiceInput: choose ? 13 : 27,
         alt: alt,
       },
     );
@@ -430,23 +424,25 @@ export async function verifyRecentUses(
   const local = await obRun(
     vaultId,
     async ({ app }) => {
-      return app.loadLocalStorage("zotlit-use-ledger");
+      return JSON.stringify(app.loadLocalStorage("zotlit-use-ledger"));
     },
     undefined,
   );
-  expect(local).toMatchObject({ AAAAAAAA: { kind: "opened" } });
+  expect(JSON.parse(local)).toMatchObject({ AAAAAAAA: { kind: "opened" } });
   const pluginData = await readFile(
     join(vaultPath, ".obsidian/plugins/zotlit/data.json"),
     "utf8",
   );
   expect(pluginData).not.toContain("zotlit-use-ledger");
-  for (const use of Object.values<{ instant: string }>(JSON.parse(ledger)))
+  for (const use of Object.values(
+    parseJson<Record<string, { instant: string }>>(ledger),
+  ))
     expect(pluginData).not.toContain(use.instant);
   await cli([`vault=${vaultId}`, "plugin:reload", "id=zotlit"]);
   await obRunUntil(
     vaultId,
     async ({ zotlit }) => {
-      return !!zotlit.services;
+      return zotlit.services != null;
     },
     undefined,
     { what: "the zotlit plugin services to be available" },
@@ -757,7 +753,7 @@ export async function verifyRecentUses(
         10000,
       );
       const popover = (leaf!.view as LinkMarkdownView).hoverPopover;
-      if (popover)
+      if (popover != null)
         if (typeof popover.hide === "function") popover.hide();
         else popover.unload();
     },
@@ -898,15 +894,7 @@ async function expectEmptyCitationFirst(
         ].some((el) => el.checkVisibility() && el.textContent === citedLabel)
       )
         throw Error("Cited paper has no visible label");
-      activeWindow.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "Escape",
-          code: "Escape",
-          keyCode: 27,
-          which: 27,
-          bubbles: true,
-        }),
-      );
+      page.input.legacyKeydown(activeWindow, "Escape");
       await until("Citation Suggester closes", () => !popup.isConnected);
     },
     {

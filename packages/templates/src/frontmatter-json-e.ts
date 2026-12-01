@@ -6,10 +6,12 @@ import { FRONTMATTER_ABSENT } from "./frontmatter-merge.ts";
 
 const ENVELOPE_KEY = "value";
 const MAX_OUTPUT_DEPTH = 32;
-const renderJsonE = jsonE as unknown as (
-  template: unknown,
+function renderJsonE(
+  template: Record<string, unknown>,
   context: Record<string, unknown>,
-) => unknown;
+): unknown {
+  return jsonE(template, context);
+}
 
 export type FrontmatterJsonValue =
   | null
@@ -218,7 +220,7 @@ function projectJsonEData(
     if (typeof key !== "string") continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
     if (!descriptor.enumerable) continue;
-    const source =
+    const source: unknown =
       "value" in descriptor ? descriptor.value : descriptor.get?.call(value);
     const item = projectJsonEData(source, projectedBySource);
     if (item === undefined) continue;
@@ -390,7 +392,7 @@ function isPlainMapping(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
-  const prototype = Object.getPrototypeOf(value);
+  const prototype: unknown = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
 

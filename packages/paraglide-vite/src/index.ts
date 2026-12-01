@@ -19,7 +19,9 @@ export async function generateParaglide(
   });
 }
 
-export function paraglideVitePlugin(options: CompilerOptions): Plugin {
+export function paraglideVitePlugin(
+  options: Omit<CompilerOptions, "fs"> & { fs?: typeof fs },
+): Plugin {
   let previous: Awaited<ReturnType<typeof compile>> | undefined;
   let compilation: Promise<void> = Promise.resolve();
   let inputs = new Set<string>();

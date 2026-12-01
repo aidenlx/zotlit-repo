@@ -4,6 +4,7 @@ import { assert, describe, expect, it } from "vitest";
 import { SCENARIO_LIBRARIES } from "@zotlit/db-testing/scenario";
 
 import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { isItemQueryError } from "./error.ts";
 import type {
   ItemQueryErrorCode,
   ItemQueryRequest,
@@ -231,7 +232,7 @@ describe("grouped Item Query", () => {
     async (group) => {
       const error = await failure({ libraries: [personal], group });
       expect(error).toBeInstanceOf(ItemQueryError);
-      if (!(error instanceof ItemQueryError)) throw error;
+      if (!isItemQueryError(error)) throw error;
       expect(error.diagnostic).toMatchObject({
         code: "invalid-group",
         location: { argument: "group" },

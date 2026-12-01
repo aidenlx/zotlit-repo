@@ -5,7 +5,7 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import type { QueryDataset } from "./dataset.ts";
 import type { Diagnostic } from "./diagnose.ts";
 import type { ItemQueryErrorCode } from "./error.ts";
-import { ItemQueryError } from "./error.ts";
+import { isItemQueryError, ItemQueryError } from "./error.ts";
 import type { ItemQueryFault } from "./fault.ts";
 import type { FieldNeeds, QueryItem, SortKey } from "./fields.ts";
 import type { FilterPlan } from "./filter-plan.ts";
@@ -18,7 +18,12 @@ import type {
 import { formulaOrderFault, planFormulas } from "./formulas.ts";
 import type { NameDictionary } from "./name-dictionary.ts";
 import type { PlannedPath } from "./projection.ts";
-import { canGroup, planPath, readPath } from "./projection.ts";
+import {
+  canGroup,
+  isProjectionList,
+  planPath,
+  readPath,
+} from "./projection.ts";
 import type { QueryClock } from "./query-clock.ts";
 
 export interface TargetLibrary {
@@ -115,7 +120,7 @@ export interface QueryMetadata {
   readonly truncated: boolean;
 }
 
-export interface ItemQueryPlan<Item = any, Needs = any> {
+export interface ItemQueryPlan<Item = never, Needs = unknown> {
   readonly dataset: QueryDataset;
   readonly query: ItemQuery;
   readonly filter: FilterPlan<Item, Needs> | null;
@@ -146,7 +151,7 @@ function groupValues<Item, Needs>(
   return (item) => {
     const elements = readPath(path, item);
     const values = new Set<GroupValue>();
-    if (Array.isArray(elements))
+    if (isProjectionList(elements))
       for (const element of elements) {
         const value = wire(element);
         if (value !== null) values.add(value);
@@ -175,7 +180,7 @@ export function planRequest(
       (libraryID, index) => libraryIDs.indexOf(libraryID) !== index,
     );
     if (repeated !== -1) {
-      return yield* new ItemQueryError({
+      return yield* ItemQueryError.make({
         dataset,
         location: { argument: "libraries", index: repeated },
         fault: {
@@ -193,7 +198,7 @@ export function planRequest(
       if (key === undefined) continue;
       const parsed = parseIndexedKey(key);
       if (!parsed || (parsed.groupID !== null && parsed.groupID <= 0)) {
-        return yield* new ItemQueryError({
+        return yield* ItemQueryError.make({
           dataset,
           location: { argument: "context", path: `context.${member}` },
           fault: {
@@ -217,9 +222,9 @@ export function planRequest(
       policy: request.onFormulaFault ?? "fail",
       sourceCheck,
     });
-    if (formulas instanceof ItemQueryError) return yield* formulas;
+    if (isItemQueryError(formulas)) return yield* formulas;
 
-    let filter: FilterPlan | null = null;
+    let filter: FilterPlan<never, unknown> | null = null;
     if (request.filter !== undefined) {
       const planned = dataset.planFilter(
         request.filter,
@@ -229,7 +234,7 @@ export function planRequest(
       if ("kind" in planned) {
         if (planned.kind === "reads-faulted-formula")
           return yield* formulas.filterFailure(planned);
-        return yield* new ItemQueryError({
+        return yield* ItemQueryError.make({
           dataset,
           context,
           fault: planned,
@@ -246,11 +251,11 @@ export function planRequest(
       filter = planned;
     }
 
-    const paths: PlannedPath[] = [];
+    const paths: PlannedPath<never, unknown>[] = [];
     const columns: PlannedColumn[] = [];
     for (const [index, text] of fields.entries()) {
       const formula = formulas.column(index);
-      if (formula instanceof ItemQueryError) return yield* formula;
+      if (isItemQueryError(formula)) return yield* formula;
       if (formula === "left-out") continue;
       if (formula !== null) {
         columns.push(formula);
@@ -258,7 +263,7 @@ export function planRequest(
       }
       const path = planPath(text, dataset.resolvePath);
       if ("kind" in path) {
-        return yield* new ItemQueryError({
+        return yield* ItemQueryError.make({
           dataset,
           fault: path,
           location: { argument: "fields", index, path: `fields[${index}]` },
@@ -269,11 +274,11 @@ export function planRequest(
       columns.push({ kind: "path", path });
     }
 
-    let group: PlannedGroup | null = null;
+    let group: PlannedGroup<never, unknown> | null = null;
     if (request.group !== undefined) {
       const text = request.group;
       const fail = (fault: ItemQueryFault) =>
-        new ItemQueryError({
+        ItemQueryError.make({
           dataset,
           fault,
           location: { argument: "group" },
@@ -299,11 +304,11 @@ export function planRequest(
     }
 
     const sort = request.sort ?? dataset.defaultSort;
-    const sorts: PlannedSort<any, any>[] = [];
+    const sorts: PlannedSort<never, unknown>[] = [];
     for (const [index, { field, direction }] of sort.entries()) {
       const byFormula = formulaOrderFault("unsortable-field", field);
       if (byFormula) {
-        return yield* new ItemQueryError({
+        return yield* ItemQueryError.make({
           dataset,
           location: { argument: "sort", index, path: `sort[${index}].field` },
           argumentText: JSON.stringify(sort),
@@ -312,7 +317,7 @@ export function planRequest(
       }
       const sortable = dataset.sortable(field);
       if (!sortable) {
-        return yield* new ItemQueryError({
+        return yield* ItemQueryError.make({
           dataset,
           location: { argument: "sort", index, path: `sort[${index}].field` },
           argumentText: JSON.stringify(sort),
@@ -335,7 +340,7 @@ export function planRequest(
 
     const limit = request.limit ?? null;
     if (limit !== null && !(Number.isSafeInteger(limit) && limit > 0)) {
-      return yield* new ItemQueryError({
+      return yield* ItemQueryError.make({
         dataset,
         location: { argument: "limit" },
         fault: {

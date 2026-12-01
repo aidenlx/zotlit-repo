@@ -37,7 +37,7 @@ async function promiseToast<T>(
 
   using notice = new LazyNotice();
 
-  if (loading) {
+  if (loading !== undefined && loading !== "") {
     try {
       const loadingTimeout =
         loadingDelay > 0 ? sleep(loadingDelay) : Promise.resolve();
@@ -62,7 +62,7 @@ async function promiseToast<T>(
       typeof options.success === "function"
         ? options.success(result)
         : options.success;
-    if (!successMessage) return;
+    if (successMessage === undefined || successMessage === "") return;
     notice.setMessage(successMessage);
     await sleep(successDuration);
   } catch (error) {
@@ -85,7 +85,7 @@ async function promiseToast<T>(
         withLogCategory("toast"),
       ),
     );
-    if (!errorMessage) return;
+    if (errorMessage === undefined || errorMessage === "") return;
     notice.setMessage(errorMessage);
     await sleep(errorDuration);
   }

@@ -49,7 +49,7 @@ async function attributionProblems(
       }
     }
   }
-  if (problems.length) {
+  if (problems.length > 0) {
     problems.push(
       "Rewrite those commits without the attribution, and keep agent branches local.",
     );
@@ -63,11 +63,11 @@ const problems = pushProblems(refs, {
   agent: isAgentEnvironment(process.env),
   land: await isLandTurn(process.env[LAND_TURN_ENV]),
 });
-if (!problems.length) {
+if (problems.length === 0) {
   problems.push(...(await attributionProblems(remote, refs)));
 }
 
-if (problems.length) {
+if (problems.length > 0) {
   console.error(`\n${problems.join("\n")}\n`);
   process.exitCode = 1;
 }

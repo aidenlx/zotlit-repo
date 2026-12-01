@@ -1,3 +1,4 @@
+import type { ClientFailure } from "#contract/rpc.ts";
 import type { Scope } from "effect";
 import { Deferred, Effect, Fiber, Schema, Stream } from "effect";
 import { RpcClientError, RpcSchema } from "effect/rpc";
@@ -14,8 +15,8 @@ interface Group {
 }
 
 export function noWorker(reason: DbUnavailable): RpcClientError.RpcClientError {
-  return new RpcClientError.RpcClientError({
-    reason: new RpcClientError.RpcClientDefect({
+  return RpcClientError.RpcClientError.make({
+    reason: RpcClientError.RpcClientDefect.make({
       message: reason.message,
       cause: reason,
     }),
@@ -35,7 +36,7 @@ export function stoppedErrors(
           RpcSchema.isStreamSchema(rpc.successSchema)
             ? rpc.successSchema.error
             : rpc.errorSchema,
-        )(new DbUnavailable({ message: "" })),
+        )(DbUnavailable.make({ message: "" })),
       )
       .map(([tag]) => tag),
   );
@@ -57,7 +58,7 @@ const stopBefore = (
       ? Deferred.await(stopped)
       : Effect.succeed(
           isScopeClosed(scope)
-            ? new DbUnavailable({ message: "The database worker stopped" })
+            ? DbUnavailable.make({ message: "The database worker stopped" })
             : null,
         ),
   );
@@ -128,13 +129,16 @@ export function settledRequests<Client extends object, E>(
 ): Client {
   const settled: Record<string, unknown> = {};
   for (const [tag, rpc] of group.requests) {
-    const call = (client: Client, payload: unknown, options: unknown) =>
-      (
-        client as unknown as Record<
-          string,
-          (payload: unknown, options: unknown) => unknown
-        >
-      )[tag]!(payload, options);
+    const call = (
+      client: Client,
+      payload: unknown,
+      options: unknown,
+    ): unknown => {
+      const method: unknown = Reflect.get(client, tag);
+      if (typeof method !== "function")
+        throw new TypeError(`${tag} is not a function`);
+      return Reflect.apply(method, client, [payload, options]);
+    };
     settled[tag] = RpcSchema.isStreamSchema(rpc.successSchema)
       ? (payload: unknown, options?: StreamOptions) => {
           const stream = ({ client, stop }: Settled<Client, E>) =>
@@ -142,7 +146,7 @@ export function settledRequests<Client extends object, E>(
               call(client, payload, {
                 ...options,
                 asQueue: false,
-              }) as Stream.Stream<unknown, unknown>,
+              }) as Stream.Stream<unknown, ClientFailure<Client>>,
               stop,
             );
           return options?.asQueue
@@ -158,7 +162,10 @@ export function settledRequests<Client extends object, E>(
       : (payload: unknown, options: unknown) =>
           Effect.flatMap(connect(tag), ({ client, stop }) =>
             untilStopped(
-              call(client, payload, options) as Effect.Effect<unknown, unknown>,
+              call(client, payload, options) as Effect.Effect<
+                unknown,
+                ClientFailure<Client>
+              >,
               stop,
             ),
           );

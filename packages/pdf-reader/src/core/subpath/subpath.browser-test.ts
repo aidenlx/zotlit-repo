@@ -317,8 +317,9 @@ async function ordered(
     order.push("ready");
   });
   const outcomes: Promise<NavigateOutcome>[] = [];
-  if (options.early) outcomes.push(reader.navigate(options.early));
-  if (options.afterReady) {
+  if (options.early !== undefined && options.early !== "")
+    outcomes.push(reader.navigate(options.early));
+  if (options.afterReady !== undefined && options.afterReady !== "") {
     gate.resolve();
     await within("ordered ready", reader.whenReady());
     await within("ordered settled", reader.settled());

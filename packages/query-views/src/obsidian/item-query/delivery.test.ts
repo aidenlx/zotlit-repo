@@ -130,17 +130,17 @@ describe("inline delivery", () => {
     () =>
       Effect.gen(function* () {
         const euro = bytesOf("a€b");
-        expect(
-          yield* deliver(
-            answerOf(euro.slice(0, 2), euro.slice(2, 3), euro.slice(3)),
-          ),
-        ).toBe("a€b");
+        const deliverResult = yield* deliver(
+          answerOf(euro.slice(0, 2), euro.slice(2, 3), euro.slice(3)),
+        );
+        expect(deliverResult).toBe("a€b");
       }),
   );
 
   it.effect("keeps a leading byte order mark of the document", () =>
     Effect.gen(function* () {
-      expect(yield* deliver(answerOf(bytesOf(`${BOM}{}`)))).toBe(`${BOM}{}`);
+      const deliverResult = yield* deliver(answerOf(bytesOf(`${BOM}{}`)));
+      expect(deliverResult).toBe(`${BOM}{}`);
     }),
   );
 
@@ -149,8 +149,9 @@ describe("inline delivery", () => {
     () =>
       Effect.gen(function* () {
         const { read, answer } = counted(100);
-        expect(yield* Effect.flip(deliver(answer))).toEqual(
-          new DeliveryFailure({
+        const error = yield* Effect.flip(deliver(answer));
+        expect(error).toEqual(
+          DeliveryFailure.make({
             code: "result-too-large",
             message: `The JSON response exceeds the inline limit of ${INLINE_MAX_BYTES} bytes.`,
           }),
@@ -176,13 +177,12 @@ describe("inline delivery", () => {
 
   it.effect("gives the failure of the document as its own", () =>
     Effect.gen(function* () {
-      expect(
-        yield* Effect.flip(
-          deliver(
-            Stream.concat(answerOf(bytesOf("{")), Stream.fail("query failed")),
-          ),
+      const error = yield* Effect.flip(
+        deliver(
+          Stream.concat(answerOf(bytesOf("{")), Stream.fail("query failed")),
         ),
-      ).toBe("query failed");
+      );
+      expect(error).toBe("query failed");
     }),
   );
 
@@ -220,14 +220,14 @@ describe("the answer stream", () => {
   it.effect("reads the head, the chunks and the trace in their order", () =>
     Effect.gen(function* () {
       const { measurements, observer } = observed();
-      expect(
-        yield* deliver(
-          Stream.make(head, chunk(bytesOf("{")), chunk(bytesOf("}")), trace),
-          { observer },
-        ),
-      ).toBe("{}");
+      const deliverResult = yield* deliver(
+        Stream.make(head, chunk(bytesOf("{")), chunk(bytesOf("}")), trace),
+        { observer },
+      );
+      expect(deliverResult).toBe("{}");
       expect(measurements).toEqual([MEASUREMENT]);
-      expect(yield* deliver(Stream.make(head), { observer })).toBe("");
+      const deliverResult2 = yield* deliver(Stream.make(head), { observer });
+      expect(deliverResult2).toBe("");
       expect(measurements).toEqual([MEASUREMENT]);
     }),
   );
@@ -249,13 +249,14 @@ describe("the answer stream", () => {
     () =>
       Effect.gen(function* () {
         const { measurements, observer } = observed();
-        const failure = new QueryFailed({
+        const failure = QueryFailed.make({
           diagnostic: diagnostic("database-error", "The query failed."),
           measurement: MEASUREMENT,
         });
-        expect(
-          yield* Effect.flip(deliver(Stream.fail(failure), { observer })),
-        ).toBe(failure);
+        const error = yield* Effect.flip(
+          deliver(Stream.fail(failure), { observer }),
+        );
+        expect(error).toBe(failure);
         expect(measurements).toEqual([MEASUREMENT]);
       }),
   );
@@ -273,8 +274,9 @@ describe("file delivery", () => {
             return answerOf(bytesOf("a,b"));
           }),
         );
-        expect(yield* Effect.flip(deliver(answer, { target: FILE }))).toEqual(
-          new DeliveryFailure({
+        const error = yield* Effect.flip(deliver(answer, { target: FILE }));
+        expect(error).toEqual(
+          DeliveryFailure.make({
             code: "export-unavailable",
             message: "This device cannot write an export file.",
           }),
@@ -322,28 +324,26 @@ describe("file delivery", () => {
         const refusing: ExportFiles = {
           write: () =>
             Effect.fail(
-              new ExportFileError({ message: "EEXIST: file already exists" }),
+              ExportFileError.make({ message: "EEXIST: file already exists" }),
             ),
         };
-        expect(
-          yield* Effect.flip(
-            deliver(answerOf(), { target: FILE, files: refusing }),
-          ),
-        ).toEqual(
-          new DeliveryFailure({
+        const error = yield* Effect.flip(
+          deliver(answerOf(), { target: FILE, files: refusing }),
+        );
+        expect(error).toEqual(
+          DeliveryFailure.make({
             code: "output-error",
             message: "EEXIST: file already exists",
           }),
         );
         const { files } = collecting();
-        expect(
-          yield* Effect.flip(
-            deliver(Stream.concat(answerOf(), Stream.fail("query failed")), {
-              target: FILE,
-              files,
-            }),
-          ),
-        ).toBe("query failed");
+        const error2 = yield* Effect.flip(
+          deliver(Stream.concat(answerOf(), Stream.fail("query failed")), {
+            target: FILE,
+            files,
+          }),
+        );
+        expect(error2).toBe("query failed");
       }),
   );
 
@@ -454,7 +454,8 @@ describe("file delivery", () => {
       yield* Deferred.succeed(linked, undefined);
 
       yield* Fiber.join(interrupting);
-      expect(yield* Fiber.await(delivery)).toEqual(
+      const deliveryResult = yield* Fiber.await(delivery);
+      expect(deliveryResult).toEqual(
         Exit.succeed(
           fileReceipt(QUERY_COMMAND, SUMMARY, {
             path: "/exports/items.csv",

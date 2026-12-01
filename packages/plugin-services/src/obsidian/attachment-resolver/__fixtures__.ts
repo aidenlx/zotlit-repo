@@ -91,7 +91,7 @@ export async function openResolver(
           if (failing) {
             failures += 1;
             return Stream.fail(
-              new DbUnavailable({ message: "the read failed" }),
+              DbUnavailable.make({ message: "the read failed" }),
             );
           }
           return client.AttachmentPathIndex(...args) as Stream.Stream<

@@ -15,6 +15,7 @@ import { describe, expect, onTestFinished, test } from "vitest";
 import {
   addLocale,
   createFixtureProject,
+  readPack,
   writeCatalog,
 } from "./test-fixtures.ts";
 import { obsidianI18n } from "./vite.ts";
@@ -75,10 +76,8 @@ describe("obsidianI18n", () => {
       addWatchFile: () => {},
       warn: () => {},
     });
-    const regenerated = JSON.parse(
-      await readFile(join(root, "generated", "en.json"), "utf8"),
-    );
-    expect(regenerated.messages.plugin_message).toBe("Updated");
+    const regenerated = await readPack(join(root, "generated", "en.json"));
+    expect(regenerated.messages["plugin_message"]).toBe("Updated");
   });
 
   test("injects the dev-server define only when servePacks is configured", async () => {
@@ -136,7 +135,7 @@ describe("obsidianI18n", () => {
       ],
       build: {
         write: false,
-        rollupOptions: { input: "virtual:entry" },
+        rolldownOptions: { input: "virtual:entry" },
       },
     });
     if ("on" in result) throw new Error("Expected a completed Vite build");
@@ -302,9 +301,13 @@ async function callHook(hook: unknown): Promise<void> {
 }
 
 function devServerPort(config: UserConfig | null | void): number {
-  const defined = config?.define?.__LANGUAGE_PACK_DEV_SERVER__;
+  const defined: unknown = config?.define?.__LANGUAGE_PACK_DEV_SERVER__;
   if (typeof defined !== "string") {
     throw new Error("Expected the Language Pack dev-server define");
   }
-  return Number(new URL(JSON.parse(defined)).port);
+  const address: unknown = JSON.parse(defined);
+  if (typeof address !== "string") {
+    throw new Error("Expected the Language Pack dev-server address");
+  }
+  return Number(new URL(address).port);
 }

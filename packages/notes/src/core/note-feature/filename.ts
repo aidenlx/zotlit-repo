@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { customAlphabet } from "nanoid";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -16,12 +17,12 @@ export function randomFilenameId(size: number): string {
   return suffixNanoid(size);
 }
 
-export class EmptyFilenameError extends Error {
-  constructor() {
-    super(m.notice_empty_filename());
-    this.name = "EmptyFilenameError";
-  }
-}
+export class EmptyFilenameError extends Schema.TaggedError<
+  EmptyFilenameError,
+  { readonly brand: unique symbol }
+>()("EmptyFilenameError", {
+  message: Schema.String,
+}) {}
 
 export const MAX_SUFFIX_ATTEMPTS = 5;
 
@@ -73,6 +74,7 @@ function resolvedName(
   resolveName: (rendered: string) => string | null,
 ): string {
   const rel = resolveName(filled);
-  if (rel === null) throw new EmptyFilenameError();
+  if (rel === null)
+    throw EmptyFilenameError.make({ message: m.notice_empty_filename() });
   return rel;
 }

@@ -54,7 +54,8 @@ describe("Library Scope CLI registration", () => {
         unavailable: [],
       });
 
-      expect(JSON.parse(yield* handler({}))).toEqual({
+      const handlerResult = yield* handler({});
+      expect(JSON.parse(handlerResult)).toEqual({
         contractVersion: 1,
         command: LIBRARY_SCOPE_COMMAND,
         ok: true,
@@ -86,7 +87,8 @@ describe("Library Scope CLI registration", () => {
           unavailable: [{ type: "group", groupID: 9 }],
         });
 
-        expect(JSON.parse(yield* handler({}))).toEqual({
+        const handlerResult = yield* handler({});
+        expect(JSON.parse(handlerResult)).toEqual({
           contractVersion: 1,
           command: LIBRARY_SCOPE_COMMAND,
           ok: true,
@@ -118,9 +120,9 @@ describe("Library Scope CLI registration", () => {
           unavailable: [],
         });
 
-        const output = JSON.parse(yield* handler({}));
-        expect(output.ok).toBe(true);
-        expect(output.invalid).toBe(true);
+        const handlerResult = yield* handler({});
+        const output: unknown = JSON.parse(handlerResult);
+        expect(output).toMatchObject({ ok: true, invalid: true });
       }),
   );
 
@@ -128,7 +130,8 @@ describe("Library Scope CLI registration", () => {
     Effect.gen(function* () {
       const { handler } = setup(null);
 
-      expect(JSON.parse(yield* handler({}))).toEqual({
+      const handlerResult = yield* handler({});
+      expect(JSON.parse(handlerResult)).toEqual({
         contractVersion: 1,
         command: LIBRARY_SCOPE_COMMAND,
         ok: false,
@@ -150,7 +153,8 @@ describe("Library Scope CLI registration", () => {
         unavailable: [],
       });
 
-      const output = JSON.parse(yield* handler({ bogus: "1" }));
+      const handlerResult = yield* handler({ bogus: "1" });
+      const output: unknown = JSON.parse(handlerResult);
       expect(output).toMatchObject({
         contractVersion: 1,
         command: LIBRARY_SCOPE_COMMAND,
@@ -173,7 +177,8 @@ describe("Library Scope CLI registration", () => {
         expect(guide).toContain("zotlit:library-scope");
         expect(guide).toContain("zotlit:library-scope-guide");
 
-        const rejected = JSON.parse(yield* guideHandler({ bogus: "1" }));
+        const guideHandlerResult = yield* guideHandler({ bogus: "1" });
+        const rejected: unknown = JSON.parse(guideHandlerResult);
         expect(rejected).toMatchObject({
           contractVersion: 1,
           command: LIBRARY_SCOPE_GUIDE_COMMAND,

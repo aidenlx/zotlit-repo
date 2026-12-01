@@ -28,7 +28,7 @@ export function cleanISBN(input: string, dontValidate = false): string | false {
 
 export function hyphenateISBN(input: string, dontValidate = false): string {
   const isbn = cleanISBN(input, dontValidate);
-  if (!isbn) return "";
+  if (isbn === false || isbn === "") return "";
 
   const parts: string[] = [];
   let prefix: string;

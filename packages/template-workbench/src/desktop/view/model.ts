@@ -41,6 +41,7 @@ import {
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
 import { readChosenItem } from "./atoms.ts";
+import type { PreviewPartialFailure } from "./preview/render.ts";
 
 import { CITATION_EXAMPLE_IDS, PARTIAL_CONTEXTS } from "#core/render/index.ts";
 import {
@@ -103,7 +104,7 @@ export const setPresentation = (
 export type PartialRender = (
   request: RenderRequest,
   partial: PartialPreviewSelection,
-) => Effect.Effect<string, unknown, ViewServices>;
+) => Effect.Effect<string, PreviewPartialFailure, ViewServices>;
 
 export function makeTemplateWorkbenchModel() {
   const editor = Atom.make<{
@@ -255,14 +256,14 @@ export function makePartialPreviews({
       const { example } = get(workbench.examples);
       const data = get(workbench.snapshot);
       return get.result(model.chosen, { suspendOnWaiting: true }).pipe(
-        Effect.mapError((cause) => new PartialPreviewFailed({ cause })),
+        Effect.mapError((cause) => PartialPreviewFailed.make({ cause })),
         Effect.flatMap(
           (): Effect.Effect<
             string,
             PartialPreviewFailed | PreviewItemMissing,
             ViewServices
           > => {
-            if (!data) return Effect.fail(new PreviewItemMissing());
+            if (!data) return Effect.fail(PreviewItemMissing.make());
             return renderPartial(
               {
                 source: source(),
@@ -274,7 +275,7 @@ export function makePartialPreviews({
               },
               { name, context, profile: partialProfile },
             ).pipe(
-              Effect.mapError((cause) => new PartialPreviewFailed({ cause })),
+              Effect.mapError((cause) => PartialPreviewFailed.make({ cause })),
             );
           },
         ),

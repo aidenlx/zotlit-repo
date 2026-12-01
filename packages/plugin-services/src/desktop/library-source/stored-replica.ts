@@ -87,7 +87,8 @@ const typeIn = (
 const replicaStore = Effect.fn("LibrarySource.replicaStore")(function* (
   userData: string,
 ) {
-  const store = typeIn(yield* entriesOf(userData), "zotlit");
+  const entries = yield* entriesOf(userData);
+  const store = typeIn(entries, "zotlit");
   return {
     type: store,
     entries:
@@ -112,11 +113,10 @@ export const removeVaultReplica = Effect.fn("LibrarySource.removeVaultReplica")(
         Effect.logWarning(
           "ZotLit did not remove the online library data of this vault: its folder is not a real folder of the replica store",
         ).pipe(Effect.annotateLogs({ reason, id, path: store })),
-        Effect.failSync(
-          () =>
-            new ReplicaFolderRefused({
-              message: m.settings_online_data_this_remove_refused({ id }),
-            }),
+        Effect.failSync(() =>
+          ReplicaFolderRefused.make({
+            message: m.settings_online_data_this_remove_refused({ id }),
+          }),
         ),
       );
     if (!isVaultId(id)) return yield* refused("not a vault ID");
@@ -258,7 +258,7 @@ export const removeGoneVaultReplica = Effect.fn(
     entry,
   }).pipe(Effect.catchTag("PlatformError", (error) => unreadableData(error)));
   if (eligible === null)
-    return yield* new OtherDataRefused({
+    return yield* OtherDataRefused.make({
       id,
       message: m.settings_online_data_remove_refused({ id }),
     });

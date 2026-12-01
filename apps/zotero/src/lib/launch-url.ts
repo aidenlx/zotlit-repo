@@ -11,11 +11,6 @@ function isMissingPrincipalFailure(error: unknown): boolean {
   );
 }
 
-interface LaunchServices {
-  io: nsIIOService;
-  scriptSecurityManager: nsIScriptSecurityManager;
-}
-
 export function launchExternalUrl(url: string): void {
   try {
     Zotero.launchURL(url);
@@ -25,7 +20,7 @@ export function launchExternalUrl(url: string): void {
     logger.warn("retrying external launch with a system principal", { url });
   }
 
-  const { io, scriptSecurityManager } = Services as unknown as LaunchServices;
+  const { io, scriptSecurityManager } = Services;
   Cc["@mozilla.org/uriloader/external-protocol-service;1"]!.getService(
     Ci.nsIExternalProtocolService,
   ).loadURI(io.newURI(url), scriptSecurityManager.getSystemPrincipal());

@@ -48,7 +48,7 @@ export const noComputedMessage: Rule = {
         if (object.type !== "Identifier") return;
         for (
           let scope = context.sourceCode.getScope(node);
-          scope;
+          scope != null;
           scope = scope.upper!
         ) {
           const variable = scope.set.get(object.name);

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { pluginsOption } from "@zotlit/scripts/vault-plugins";
+import { anyNumber } from "@zotlit/shared/__fixtures__/matchers";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 import {
   changeSeededItems,
@@ -695,7 +696,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         ),
       ).toMatchObject({
         problem: null,
-        lastApply: { sequence: expect.any(Number) },
+        lastApply: { sequence: anyNumber },
       });
       expect(await revisions()).toEqual({
         [`3 ${fixtureDate("3")}`]: CHANGED_ITEMS,

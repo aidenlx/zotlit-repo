@@ -53,14 +53,22 @@ const surfaces = [
     themes: ["packages/obsidian-kit/src/theme.css"],
   },
 ];
+
+function isMerger(value: unknown): value is (classes: string) => string {
+  return typeof value === "function";
+}
+
 const token = new RegExp(
   `^\\s*--(${Object.keys(utilities).join("|")})-([a-z0-9-]+):`,
   "gm",
 );
 for (const { merger, name, prefix, themes } of surfaces) {
-  const merge = (await import(pathToFileURL(join(root, merger)).href))[
-    name
-  ] as (classes: string) => string;
+  const loaded: unknown = await import(pathToFileURL(join(root, merger)).href);
+  const merge: unknown =
+    typeof loaded === "object" && loaded !== null
+      ? Reflect.get(loaded, name)
+      : undefined;
+  if (!isMerger(merge)) throw new Error(`${merger} exports no ${name}()`);
   for (const theme of themes)
     for (const [, namespace, value] of read(theme).matchAll(token)) {
       const [utility, probe] = utilities[namespace as keyof typeof utilities];

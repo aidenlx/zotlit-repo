@@ -142,7 +142,8 @@ describe("Language Pack startup notices", () => {
       const started = yield* Deferred.make<void>();
       let interrupted = false;
       const notifier = testNotifier();
-      const scope = yield* Scope.fork(yield* Scope.Scope);
+      const scopeResult = yield* Scope.Scope;
+      const scope = yield* Scope.fork(scopeResult);
       yield* Layer.buildWithScope(
         layerLanguagePackNotices.pipe(
           Layer.provide(

@@ -123,14 +123,14 @@ it.effect("reads every database input before it reads the previous note", () =>
     const logged: ZoteroReadsApi = new Proxy(
       stubService<ZoteroReadsApi>("ZoteroReadsApi", {}),
       {
-        get(_target, key) {
-          const value = Reflect.get(reads, key, reads);
+        get(_target, key): unknown {
+          const value: unknown = Reflect.get(reads, key, reads);
           if (
             typeof value !== "function" ||
             !READ_OPERATIONS.includes(key as (typeof READ_OPERATIONS)[number])
           )
             return typeof value === "function" ? value.bind(reads) : value;
-          return (...args: unknown[]) => {
+          return (...args: unknown[]): unknown => {
             log.push(String(key));
             return Reflect.apply(value, reads, args);
           };

@@ -55,7 +55,7 @@ function withSourceIdentity(
   source: () => SourceIdentity,
 ): ZoteroReads["Service"] {
   const SourceIdentity = (() =>
-    Effect.sync(source)) as unknown as ZoteroReads["Service"]["reads"]["SourceIdentity"];
+    Effect.sync(source)) as ZoteroReads["Service"]["reads"]["SourceIdentity"];
   return reads === undefined
     ? stubService<ZoteroReads["Service"]>("ZoteroReads", {
         reads: stubService<ZoteroReads["Service"]["reads"]>(

@@ -216,11 +216,11 @@ export const layerAnnotationLinkReading = Layer.effectDiscard(
     const citationText = yield* CitationText;
     const editor = yield* CitekeyEditor;
     const bridge = yield* scopedBridge;
-    const run = Effect.runSyncWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const run = Effect.runSyncWith(context);
 
-    let showCitations = citekeyTreatment(
-      yield* settings.current,
-    ).annotationCitations;
+    const current = yield* settings.current;
+    let showCitations = citekeyTreatment(current).annotationCitations;
     const core = yield* Effect.acquireDisposable(
       Effect.sync(
         () =>

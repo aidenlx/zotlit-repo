@@ -1,7 +1,11 @@
 import { defineConfig } from "oxlint";
 
 import { baseImports } from "@zotlit/config/oxlint";
-import baseConfig, { nodeAllowed } from "@zotlit/config/oxlint";
+import {
+  nodeAllowed,
+  nonEffectConfig,
+  promiseBridge,
+} from "@zotlit/config/oxlint";
 
 const buildFiles = [
   "bin.mjs",
@@ -14,6 +18,8 @@ const buildFiles = [
 
 export default defineConfig({
   overrides: [
+    // The Vite plugin runs in Node and awaits the listen callback of its server.
+    promiseBridge(["src/vite.ts"]),
     // The build-time files, which run in Node.
     nodeAllowed(buildFiles),
     {
@@ -38,5 +44,5 @@ export default defineConfig({
       },
     },
   ],
-  extends: [baseConfig],
+  extends: [nonEffectConfig],
 });

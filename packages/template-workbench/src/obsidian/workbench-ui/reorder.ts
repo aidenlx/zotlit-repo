@@ -89,7 +89,7 @@ export function useReorder({
         return;
       }
       event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      if (event.dataTransfer != null) event.dataTransfer.dropEffect = "move";
       setOver(next);
     };
   }
@@ -123,7 +123,7 @@ export function useReorder({
         if (disabled) return;
         event.stopPropagation();
         event.dataTransfer?.setData(DRAG_TYPE, pathKey(path));
-        if (event.dataTransfer) {
+        if (event.dataTransfer != null) {
           event.dataTransfer.effectAllowed = "move";
           const row =
             event.currentTarget.closest<HTMLElement>("[data-reorder-row]");

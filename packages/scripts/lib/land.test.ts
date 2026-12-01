@@ -8,6 +8,8 @@ import { text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import type { GitRepos } from "./__fixtures__/git-repos.ts";
 import { git, makeGitRepos } from "./__fixtures__/git-repos.ts";
 import type { LandWaitRecord } from "./land-queue.ts";
@@ -752,7 +754,9 @@ describe("the record PR", () => {
       },
     );
     const stderr = await text(child.stderr);
-    const [code] = await once(child, "close");
+    const code = await new Promise<number | null>((resolve) =>
+      child.once("close", resolve),
+    );
     return { code, stderr };
   }
 
@@ -1579,7 +1583,7 @@ process.stdin.on("end", () => { held.release(); process.exit(0); });`,
         ok: false,
         step: "rebase",
         exitCode: 1,
-        message: expect.stringContaining("README.md"),
+        message: stringContaining("README.md"),
       });
       expect(await git(cwd, "rev-parse", "HEAD")).toBe(original);
       expect(await git(cwd, "symbolic-ref", "--short", "HEAD")).toBe("feat/a");

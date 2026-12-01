@@ -42,7 +42,7 @@ describe("resetLanguagePacks", () => {
 
   it.effect("fails with the storage failure, for the tab to report", () =>
     Effect.gen(function* () {
-      const failure = new LanguagePackStorageFailed({
+      const failure = LanguagePackStorageFailed.make({
         message: "Storage is full",
         cause: null,
       });

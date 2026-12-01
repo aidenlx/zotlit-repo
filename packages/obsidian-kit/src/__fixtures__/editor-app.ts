@@ -20,17 +20,9 @@ export function editorApp(): App & { scopes: Scope[] } {
 }
 
 export function pressSubmit(app: { scopes: Scope[] }): void {
-  const scope = app.scopes.at(-1) as unknown as
-    | {
-        handlers: {
-          modifiers: string[] | null;
-          key: string | null;
-          func: (event: KeyboardEvent) => unknown;
-        }[];
-      }
-    | undefined;
-  scope?.handlers
-    .find(
+  app.scopes
+    .at(-1)
+    ?.handlers?.find(
       ({ modifiers, key }) => modifiers?.join() === "Mod" && key === "Enter",
     )
     ?.func(new KeyboardEvent("keydown"));

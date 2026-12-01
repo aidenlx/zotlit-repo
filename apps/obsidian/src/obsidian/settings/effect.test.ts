@@ -29,7 +29,8 @@ it.effect("scope close flushes a pending edit and waits for its write", () =>
     const write = Promise.withResolvers<void>();
     const started = Promise.withResolvers<void>();
     const writes: unknown[] = [];
-    const scope = yield* Scope.fork(yield* Effect.scope);
+    const scopeResult = yield* Effect.scope;
+    const scope = yield* Scope.fork(scopeResult);
     const context = yield* Layer.buildWithScope(
       layerSettings({
         loadData: async () => null,
@@ -171,7 +172,8 @@ it.effect(
 
 it.effect("scope close stops change subscriptions", () =>
   Effect.gen(function* () {
-    const scope = yield* Scope.fork(yield* Effect.scope);
+    const scopeResult = yield* Effect.scope;
+    const scope = yield* Scope.fork(scopeResult);
     const context = yield* Layer.buildWithScope(
       layerSettings({
         loadData: async () => null,
@@ -185,7 +187,8 @@ it.effect("scope close stops change subscriptions", () =>
       { startImmediately: true },
     );
     yield* Scope.close(scope, Exit.void);
-    expect(yield* Fiber.join(changes)).toEqual([yield* settings.current]);
+    const changesResult = yield* Fiber.join(changes);
+    expect(changesResult).toEqual([yield* settings.current]);
   }),
 );
 
@@ -364,11 +367,13 @@ it.effect("bridge calls are safe after whole-runtime disposal", () =>
     const snapshot = bridge.runSync(settings.current);
     const loading = bridge.runPromise(settings.loaded);
     yield* Effect.promise(() => close());
-    expect(yield* Effect.promise(() => loading)).toEqual(snapshot);
+    const loadingResult = yield* Effect.promise(() => loading);
+    expect(loadingResult).toEqual(snapshot);
     expect(bridge.runSync(settings.current)).toEqual(snapshot);
-    expect(
-      yield* Effect.promise(() => bridge.runPromise(settings.loaded)),
-    ).toEqual(snapshot);
+    const loaded = yield* Effect.promise(() =>
+      bridge.runPromise(settings.loaded),
+    );
+    expect(loaded).toEqual(snapshot);
     expect(bridge.runSync(settings.diagnostics)).toEqual([]);
     expect(bridge.runSync(settings.hydrationOrigin)).toBe("current");
     expect(
@@ -416,7 +421,8 @@ it.effect("reads and writes the settings through PluginData", () =>
       __VERSION__: 11,
       "server.hostname": "/saved",
     });
-    const scope = yield* Scope.fork(yield* Effect.scope);
+    const scopeResult = yield* Effect.scope;
+    const scope = yield* Scope.fork(scopeResult);
     const context = yield* Layer.buildWithScope(
       layerSettingsOf().pipe(Layer.provide(data.layer)),
       scope,

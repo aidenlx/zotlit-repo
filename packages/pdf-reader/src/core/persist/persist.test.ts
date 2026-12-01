@@ -31,6 +31,7 @@ it.skipIf(!testElectron)(
       themed: true,
     });
     expect(report.before.pageIndex).toBeGreaterThanOrEqual(4);
+    const anyNumber: unknown = expect.any(Number);
     expect(report.reopened).toEqual({
       pageIndex: report.before.pageIndex,
       spread: "odd",
@@ -38,7 +39,7 @@ it.skipIf(!testElectron)(
       zoom: "page-width",
       themed: true,
       rootThemed: true,
-      top: expect.any(Number),
+      top: anyNumber,
     });
     expect(Math.abs(report.reopened.top - report.before.top)).toBeLessThan(2);
     expect(report.stored).toMatchObject({

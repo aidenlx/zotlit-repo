@@ -39,13 +39,15 @@ if (missing.length > 0) {
 passDiskGate("pnpm test:linux", workspaceRoot);
 const image = runImage(workspaceRoot);
 ensureImage(image);
+const hostUid = process.getuid?.() ?? 0;
+const hostGid = process.getgid?.() ?? 0;
 const child = spawn(
   "docker",
   linuxTestDockerArgs({
     image: image.tag,
     arch: process.arch,
-    uid: process.getuid?.() || 1000,
-    gid: process.getgid?.() || 1000,
+    uid: hostUid !== 0 ? hostUid : 1000,
+    gid: hostGid !== 0 ? hostGid : 1000,
     workspaceRoot,
     pkg: args.pkg,
     files: args.files,

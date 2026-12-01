@@ -11,7 +11,7 @@ export function identityForObject(
   object: KeyedObject,
 ): ParsedIndexedKey | null {
   const library = Zotero.Libraries.get(object.libraryID);
-  if (!library) {
+  if (library === false) {
     logger.error("library not found for object", {
       key: object.key,
       libraryID: object.libraryID,

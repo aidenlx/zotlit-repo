@@ -28,19 +28,19 @@ const identity = {
 
 it.effect("decodes the required kind and query defaults as plain JSON", () =>
   Effect.gen(function* () {
-    expect(yield* decodeValues({ kind: "collections" })).toEqual({
+    const values = yield* decodeValues({ kind: "collections" });
+    expect(values).toEqual({
       kind: "collections",
       libraries: null,
       limit: 100,
     });
-    expect(
-      yield* decodeValues({
-        kind: "tags",
-        library: "group:4815",
-        match: "READ",
-        limit: "all",
-      }),
-    ).toEqual({
+    const values2 = yield* decodeValues({
+      kind: "tags",
+      library: "group:4815",
+      match: "READ",
+      limit: "all",
+    });
+    expect(values2).toEqual({
       kind: "tags",
       libraries: {
         scope: {
@@ -66,11 +66,19 @@ it.effect.each<CliData>([
   { kind: "tags", fields: "title" },
 ])("rejects invalid listing arguments: %j", (params) =>
   Effect.gen(function* () {
-    expect(yield* Effect.flip(decodeValues(params))).toBeInstanceOf(
-      CliRejection,
-    );
+    const error = yield* Effect.flip(decodeValues(params));
+    expect(error).toBeInstanceOf(CliRejection);
   }),
 );
+
+interface Listing {
+  readonly diagnostic: { readonly hint: string; readonly report: string[] };
+}
+
+const parseListing = (text: string): Listing => {
+  const parsed: unknown = JSON.parse(text);
+  return parsed as Listing;
+};
 
 const listingOf = (
   scenario: ScenarioDatabase<NodeDatabaseClient>,
@@ -86,7 +94,7 @@ const listingOf = (
     ),
     Effect.scoped,
     Effect.provideService(ItemQueryDatabase, { client: scenario.db }),
-    Effect.map((text) => JSON.parse(text)),
+    Effect.map((text) => parseListing(text)),
   );
 
 const scenarioOf = Effect.acquireDisposable(
@@ -103,9 +111,11 @@ it.effect(
           "insert into collections (collectionName, libraryID, key) values ('Empty', 1, 'EMPTYCL2')",
         )
         .run();
-      expect(
-        yield* listingOf(scenario, { kind: "collections", library: "all" }),
-      ).toEqual({
+      const listing = yield* listingOf(scenario, {
+        kind: "collections",
+        library: "all",
+      });
+      expect(listing).toEqual({
         contractVersion: 4,
         command: "zotlit:query-values",
         ok: true,
@@ -154,14 +164,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const scenario = yield* scenarioOf;
-      expect(
-        yield* listingOf(scenario, {
-          kind: "tags",
-          library: "all",
-          match: "READ",
-          limit: "1",
-        }),
-      ).toMatchObject({
+      const listing = yield* listingOf(scenario, {
+        kind: "tags",
+        library: "all",
+        match: "READ",
+        limit: "1",
+      });
+      expect(listing).toMatchObject({
         request: { kind: "tags", match: "READ", limit: 1 },
         returnedCount: 2,
         truncated: true,
@@ -223,7 +232,8 @@ it.effect.each([
 ] as const)("filters and limits values: %j", ([params, expected]) =>
   Effect.gen(function* () {
     const scenario = yield* scenarioOf;
-    expect(yield* listingOf(scenario, params)).toMatchObject({
+    const listing = yield* listingOf(scenario, params);
+    expect(listing).toMatchObject({
       ok: true,
       libraries: [{ type: "personal" }],
       values: [{ library: "personal", ...expected }],

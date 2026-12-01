@@ -90,6 +90,7 @@ describe("ink excerpt geometry", () => {
       arc: vi.fn(),
       fill: vi.fn(),
     };
+    const canvasContext: Partial<CanvasRenderingContext2D> = context;
     paintInk({
       annotation: {
         ...ink,
@@ -105,7 +106,7 @@ describe("ink excerpt geometry", () => {
         },
       },
       viewport: { convertToViewportPoint: (x, y) => [2 * y - 10, 2 * x - 20] },
-      context: context as unknown as CanvasRenderingContext2D,
+      context: canvasContext as CanvasRenderingContext2D,
     });
     expect(context).toMatchObject({
       strokeStyle: "#ff0000",

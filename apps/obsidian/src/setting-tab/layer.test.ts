@@ -182,7 +182,7 @@ it.effect(
         ) =>
           SubscriptionRef.update(settings, (current) => ({
             ...current,
-            [key]: !current[key],
+            [key]: current[key] !== true,
           }));
 
         yield* SubscriptionRef.update(settings, (current) => ({

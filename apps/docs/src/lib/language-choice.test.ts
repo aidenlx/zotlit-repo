@@ -26,11 +26,17 @@ function runHeadScript(
 ) {
   const root = pageRoot();
   // oxlint-disable-next-line typescript/no-implied-eval -- the script ships as an inline <script> string; this runs that exact string.
-  new Function("localStorage", "navigator", "document", chineseReaderScript)(
+  const headScript = new Function(
+    "localStorage",
+    "navigator",
+    "document",
+    chineseReaderScript,
+  );
+  Reflect.apply(headScript, undefined, [
     { getItem },
     { languages },
     { documentElement: root },
-  );
+  ]);
   return root.hasAttribute(CHINESE_READER_ATTR);
 }
 

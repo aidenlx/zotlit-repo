@@ -340,7 +340,10 @@ async function writeDirection(
     const [quote = "", link = ""] = host.copied.slice(copied);
     const written = SELECTION.exec(link)?.groups.range;
     if (!written) continue;
-    const indexes = written.split(",").map(Number) as unknown as Range;
+    const [startItem = 0, startOffset = 0, endItem = 0, endOffset = 0] = written
+      .split(",")
+      .map(Number);
+    const indexes: Range = [startItem, startOffset, endItem, endOffset];
     if (stripped(slice(legacy, indexes)) === stripped(selected)) sameText++;
     if (indexes.join(",") !== range.join(",")) differentIndexes++;
     if (quote.endsWith(link)) quotesWithLink++;

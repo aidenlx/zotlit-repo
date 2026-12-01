@@ -81,7 +81,8 @@ export function graphCitationAdditions(
         (citationLinks[path] ??= {})[id] = 1;
         continue;
       }
-      const note = notes.find((candidate) => linked[candidate]) ?? notes[0]!;
+      const note =
+        notes.find((candidate) => (linked[candidate] ?? 0) !== 0) ?? notes[0]!;
       (citationLinks[path] ??= {})[note] = 1;
       const drawn = (linked[note] ?? 0) - (hiddenLinks[path]?.[note] ?? 0);
       if (drawn > 0) continue;

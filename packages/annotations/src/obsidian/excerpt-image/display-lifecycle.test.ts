@@ -66,7 +66,8 @@ it.effect.each(["visible", "stored"] as const)(
           }),
         ),
       );
-      const scope = yield* Scope.fork(yield* Scope.Scope);
+      const scopeResult = yield* Scope.Scope;
+      const scope = yield* Scope.fork(scopeResult);
       const context = yield* Layer.buildWithScope(
         layerExcerptDisplays.pipe(
           Layer.provide(layerQueryClients),

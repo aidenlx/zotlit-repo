@@ -16,6 +16,7 @@ import {
 
 import { REPLICA_FILES } from "#contract/web-worker.ts";
 import { wasmReplicaDriver } from "#worker/replica-driver-wasm.ts";
+import type { ReplicaDriver } from "#worker/replica-driver.ts";
 import { makeReplicaStore } from "#worker/replica-store.ts";
 import type { Readable } from "#worker/replica-store.ts";
 
@@ -32,6 +33,17 @@ const stopHere = (): never => {
   for (;;);
 };
 
+function removeFailing(base: ReplicaDriver, fails: boolean): ReplicaDriver {
+  return {
+    ...base,
+    remove: (file) => {
+      if (fails && file === FILE)
+        throw new Error("the served file could not be removed");
+      base.remove(file);
+    },
+  };
+}
+
 const run = ({ wasm, stop, phase }: RebuildStop) =>
   Effect.gen(function* () {
     const engine = yield* Effect.promise(() =>
@@ -44,14 +56,9 @@ const run = ({ wasm, stop, phase }: RebuildStop) =>
     yield* Effect.addFinalizer(() => Effect.sync(() => engine.close()));
     const base = wasmReplicaDriver(engine);
     const store = yield* makeReplicaStore({
-      driver: Effect.succeed({
-        ...base,
-        remove: (file) => {
-          if (stop === 7 && phase === "stop" && file === FILE)
-            throw new Error("the served file could not be removed");
-          base.remove(file);
-        },
-      }),
+      driver: Effect.succeed(
+        removeFailing(base, stop === 7 && phase === "stop"),
+      ),
       readable: yield* SubscriptionRef.make<Readable>({
         state: "ready",
         error: null,

@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import type { WebWorkerPack } from "@zotlit/zotero-reads/client/web-worker.ts";
 
@@ -78,12 +79,15 @@ describe("ZoteroReadsWebWorker", () => {
     const libraries = await run(
       Effect.gen(function* () {
         const service = yield* ZoteroReadsWebWorker;
-        const read = yield* service.readWasm(
-          yield* Effect.promise(async () =>
-            packWithEngine(SQLITE_ENGINE_PIN, await floorWasm()),
-          ),
+        const packWithEngineResult = yield* Effect.promise(async () =>
+          packWithEngine(SQLITE_ENGINE_PIN, await floorWasm()),
         );
-        if (read.kind !== "ready") return yield* Effect.die(read.kind);
+        const read = yield* service.readWasm(packWithEngineResult);
+        if (read.kind !== "ready")
+          return yield* cannotFail(
+            "The pack carries the pinned engine, so its wasm reads",
+            read.kind,
+          );
         const reads = yield* service.start(read, {
           config: floorConfig(scenario.key, "https://api.zotero.test"),
           storage: "memory",
@@ -100,11 +104,10 @@ describe("ZoteroReadsWebWorker", () => {
     const read = await run(
       Effect.gen(function* () {
         const service = yield* ZoteroReadsWebWorker;
-        return yield* service.readWasm(
-          yield* Effect.promise(async () =>
-            packWithEngine("0.9.0", (await floorWasm()).slice(1)),
-          ),
+        const packWithEngineResult = yield* Effect.promise(async () =>
+          packWithEngine("0.9.0", (await floorWasm()).slice(1)),
         );
+        return yield* service.readWasm(packWithEngineResult);
       }),
     );
     expect(read).toEqual({ kind: "pack-outdated" });

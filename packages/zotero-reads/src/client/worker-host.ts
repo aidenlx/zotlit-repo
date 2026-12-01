@@ -17,6 +17,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { RpcClient, RpcWorker } from "effect/rpc";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -111,7 +112,7 @@ interface ReadsRuntimeState {
 export type ReapWorkerSnapshots = (gone: {
   readonly owner: string;
   readonly databasePaths: readonly string[];
-}) => Effect.Effect<unknown, unknown, FileSystem.FileSystem>;
+}) => Effect.Effect<unknown, never, FileSystem.FileSystem>;
 
 export interface ConnectWorkerOptions {
   readonly reapSnapshots?: ReapWorkerSnapshots;
@@ -137,7 +138,9 @@ export const connectWorker = Effect.fnUntraced(function* (
   const workers: ClosingWorkers = new Map();
   const logScope = yield* Ref.make<Scope.Closeable | null>(null);
   const died = yield* Deferred.make<DbUnavailable>();
-  const snapshotOwner = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+  const snapshotOwner = SecureRandom.uuidV4Unsafe()
+    .replaceAll("-", "")
+    .slice(0, 12);
   const databasePaths = yield* Ref.make<ReadonlySet<string>>(new Set());
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
@@ -174,7 +177,7 @@ export const connectWorker = Effect.fnUntraced(function* (
       Deferred.doneUnsafe(
         died,
         Exit.succeed(
-          new DbUnavailable({
+          DbUnavailable.make({
             message: `The database worker failed: ${event.message || "unknown error"}`,
           }),
         ),
@@ -224,11 +227,10 @@ export const connectWorker = Effect.fnUntraced(function* (
       ),
     ),
   ).pipe(
-    Effect.mapError(
-      (error) =>
-        new DbUnavailable({
-          message: `The database worker did not start: ${error.message}`,
-        }),
+    Effect.mapError((error) =>
+      DbUnavailable.make({
+        message: `The database worker did not start: ${error.message}`,
+      }),
     ),
   );
   const client = yield* RpcClient.make(ZoteroReads).pipe(
@@ -297,8 +299,8 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       }),
     );
 
-  const relay = (event: ChangeEvent): Effect.Effect<void> => {
-    return Effect.gen(function* () {
+  const relay = (event: ChangeEvent): Effect.Effect<void> =>
+    Effect.gen(function* () {
       switch (event._tag) {
         case "state": {
           yield* Ref.update(runtime, (before) => ({
@@ -353,10 +355,12 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
           if (!first) return;
           break;
         }
+        case "refreshing":
+        case "search-index":
+          break;
       }
       return yield* publish(event);
     });
-  };
 
   const connectNew = Effect.gen(function* () {
     const scope = yield* Scope.fork(hostScope);
@@ -365,7 +369,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
         duration: WORKER_START_TIMEOUT,
         orElse: () =>
           Effect.fail(
-            new DbUnavailable({
+            DbUnavailable.make({
               message: "The database worker did not start in time",
             }),
           ),
@@ -379,7 +383,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       const reason =
         error._tag === "Some"
           ? error.value
-          : new DbUnavailable({ message: Cause.pretty(result.cause) });
+          : DbUnavailable.make({ message: Cause.pretty(result.cause) });
       yield* Ref.update(runtime, (before) => ({
         ...before,
         state: "degraded" as const,
@@ -404,7 +408,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
     }));
     const lost = (message: string, transportGone = false) =>
       Effect.forkIn(
-        die(connection, new DbUnavailable({ message }), transportGone),
+        die(connection, DbUnavailable.make({ message }), transportGone),
         hostScope,
       );
     yield* Effect.forkIn(
@@ -457,7 +461,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
     .withPermits(1)(
       Effect.gen(function* () {
         if (isScopeClosed(hostScope))
-          return yield* new DbUnavailable({
+          return yield* DbUnavailable.make({
             message: "The database worker stopped",
           });
         const current = yield* Ref.get(runtime);
@@ -484,7 +488,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       return yield* stoppedError(
         tag,
         current.lastError ??
-          new DbUnavailable({ message: "No database worker" }),
+          DbUnavailable.make({ message: "No database worker" }),
       );
     });
 

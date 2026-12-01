@@ -73,7 +73,11 @@ export const openWorkbenchSearch = Effect.fnUntraced(function* (
   let notice: SearchGuidance | null = null;
   const items = Effect.fnUntraced(function* (query: string) {
     const hits = yield* session.search(query, { limit: DEFAULT_LIMIT });
-    notice = hits.length ? null : searchGuidance(yield* lookup.state);
+    if (hits.length > 0) notice = null;
+    else {
+      const state = yield* lookup.state;
+      notice = searchGuidance(state);
+    }
     if (notice) {
       const guidance: WorkbenchSuggesterOption = {
         id: SEARCH_NOTICE,

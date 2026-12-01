@@ -81,6 +81,7 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ManagedBinaryError } from "@zotlit/plugin-services/obsidian/managed-binary/pack-binary.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -245,7 +246,7 @@ function openVault({
           (): Effect.Effect<unknown, ManagedBinaryError> => {
             if (engineStarts) return Effect.promise(() => getEngine());
             return Effect.fail(
-              new ManagedBinaryError({
+              ManagedBinaryError.make({
                 message: "The Resource Pack gave no Pandoc engine",
                 status: { kind: "pack-damaged" },
               }),
@@ -438,7 +439,8 @@ describe("the Export note with citations command", () => {
       expect(Modal.instances.at(-1)?.isOpen).toBe(true);
       yield* Effect.promise(() => vault.close());
       expect(Modal.instances.at(-1)?.isOpen).toBe(false);
-      expect(yield* Effect.promise(() => dialog.outcome!)).toEqual({
+      const outcome = yield* Effect.promise(() => dialog.outcome!);
+      expect(outcome).toEqual({
         kind: "stopped",
       });
       expect(vault.converted()).toBe(false);
@@ -475,9 +477,10 @@ describe("the Export note with citations command", () => {
       expect(closed).toBe(false);
       writing.resolve();
       yield* Effect.promise(() => closing);
-      expect(
-        yield* Effect.promise(() => readFile(join(basePath, "draft.docx"))),
-      ).toHaveLength(0);
+      const file = yield* Effect.promise(() =>
+        readFile(join(basePath, "draft.docx")),
+      );
+      expect(file).toHaveLength(0);
     }),
   );
 
@@ -494,7 +497,7 @@ describe("the Export note with citations command", () => {
       kind: "failed",
       problem: {
         kind: "destination-unwritable",
-        detail: expect.any(String),
+        detail: anyOf(String),
       },
     });
     expect(await readdir(root)).toEqual([]);

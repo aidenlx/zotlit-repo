@@ -42,7 +42,8 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
     const citationPopover = yield* CitationPopover;
     const annotationPopover = yield* AnnotationPopover;
     const bridge = yield* scopedBridge;
-    const run = Effect.runSyncWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const run = Effect.runSyncWith(context);
 
     let treatment: CitekeyTreatment = {
       navigationEnabled: false,
@@ -77,8 +78,9 @@ export const layerCitekeyEditorExtension = Layer.effectDiscard(
     const decorateAgain = (path?: string) =>
       Effect.gen(function* () {
         if (!treatment.active && !treatment.annotationCitations) return;
+        const markdownViews = yield* workspace.markdownViews;
         const editors = dispatchToMarkdownEditors(
-          yield* workspace.markdownViews,
+          markdownViews,
           citekeyDecorationsChanged.of(undefined),
           { path },
         );

@@ -36,14 +36,19 @@ export function Callout({
 }: { title?: ReactNode } & Omit<CalloutContainerProps, "title">) {
   if (asMarkdown()) {
     const type = obsidianTypes[resolveAlias(props.type ?? "info")];
-    const header = title ? md`[!${type}] ${title}` : `[!${type}]`;
+    const header =
+      title != null && title !== false && title !== ""
+        ? md`[!${type}] ${title}`
+        : `[!${type}]`;
 
     return md.linePrefix("> ")`${header}\n${children}`;
   }
 
   return (
     <CalloutContainer {...props}>
-      {title && <CalloutTitle>{title}</CalloutTitle>}
+      {title != null && title !== false && title !== "" && (
+        <CalloutTitle>{title}</CalloutTitle>
+      )}
       <CalloutDescription>{children}</CalloutDescription>
     </CalloutContainer>
   );

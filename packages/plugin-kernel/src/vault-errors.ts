@@ -43,7 +43,7 @@ export class VaultFolderBlockedError extends Schema.TaggedError<
 export const vaultError =
   (operation: string, path: string) =>
   (cause: unknown): VaultError =>
-    new VaultError({
+    VaultError.make({
       operation,
       path,
       message: cause instanceof Error ? cause.message : String(cause),

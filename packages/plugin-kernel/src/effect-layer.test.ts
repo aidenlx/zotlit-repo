@@ -1,8 +1,10 @@
 import { it } from "@effect/vitest";
-import { Context, Deferred, Effect, Fiber, Layer } from "effect";
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { Scheduler } from "effect/Scheduler";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
+
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { browserScheduler } from "./browser-scheduler.ts";
 import { buildRuntime } from "./effect-layer.ts";
@@ -14,7 +16,7 @@ class Probe extends Context.Service<Probe, { value: number }>()(
 it.effect("runs its fibers on the browser scheduler", () =>
   Effect.gen(function* () {
     const stack = yield* Effect.acquireDisposable(
-      Effect.tryPromise(async () => new AsyncDisposableStack()),
+      Effect.promise(async () => new AsyncDisposableStack()),
     );
     const runtime = buildRuntime(Layer.succeed(Probe, { value: 1 }), stack);
 
@@ -54,7 +56,8 @@ it.effect("reads the loaded value synchronously after the graph builds", () =>
     expect(probe.value).toBe(0);
     yield* TestClock.adjust("1 second");
 
-    expect(yield* Fiber.join(pending)).toBe(42);
+    const pendingResult = yield* Fiber.join(pending);
+    expect(pendingResult).toBe(42);
   }),
 );
 
@@ -71,12 +74,12 @@ it.effect("unwinds the startup stack before rejecting a failed graph", () =>
           }),
         );
         yield* Effect.promise(() => Promise.resolve());
-        return yield* Effect.die(error);
+        return yield* cannotFail("The test layer dies on purpose", error);
       }),
     );
 
-    const rejected = yield* Effect.flip(
-      Effect.tryPromise(async () => {
+    const exit = yield* Effect.exit(
+      Effect.promise(async () => {
         await using stack = new AsyncDisposableStack();
         stack.defer(() => {
           released.push("startup");
@@ -86,7 +89,9 @@ it.effect("unwinds the startup stack before rejecting a failed graph", () =>
       }),
     );
 
-    expect(rejected.cause).toBe(error);
+    expect(
+      Exit.isFailure(exit) && (Cause.squash(exit.cause) as Error).cause,
+    ).toBe(error);
     expect(released).toEqual(["layer", "startup"]);
   }),
 );

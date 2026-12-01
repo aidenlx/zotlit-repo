@@ -19,9 +19,8 @@ it.effect("answers single reads through the unbound interface", () =>
   Effect.gen(function* () {
     const { open } = memoryOpener(versioned);
     const { service } = yield* readsFixture(inProcessClient(layerRcRef(open)));
-    expect(yield* service.reads.Libraries({})).toMatchObject([
-      { libraryID: 1, type: "user" },
-    ]);
+    const libraries = yield* service.reads.Libraries({});
+    expect(libraries).toMatchObject([{ libraryID: 1, type: "user" }]);
     yield* Stream.runHead(
       Stream.filter(service.changes, (state) => state.state === "ready"),
     );
@@ -69,8 +68,10 @@ it.effect(
           (event) => event._tag === "refresh-failed",
         ),
       ).pipe(Effect.forkChild({ startImmediately: true }));
-      expect(Exit.isFailure(yield* Effect.exit(service.refresh))).toBe(true);
-      expect(yield* Fiber.join(failure)).toMatchObject({
+      const exit = yield* Effect.exit(service.refresh);
+      expect(Exit.isFailure(exit)).toBe(true);
+      const failureResult = yield* Fiber.join(failure);
+      expect(failureResult).toMatchObject({
         value: { _tag: "refresh-failed", error: { _tag: "DbUnavailable" } },
       });
       expect((yield* service.current).state).toBe("ready");
@@ -95,9 +96,8 @@ it.effect(
       expect((yield* service.current).error?.message).toBe(
         "source #1 is not readable",
       );
-      expect(
-        Exit.isFailure(yield* Effect.exit(Effect.scoped(service.snapshot))),
-      ).toBe(true);
+      const exit = yield* Effect.exit(Effect.scoped(service.snapshot));
+      expect(Exit.isFailure(exit)).toBe(true);
     }),
 );
 
@@ -147,7 +147,8 @@ it.effect("reports the Read Mode of each serving connection", () =>
     );
     mode = "immutable";
     yield* service.refresh;
-    expect(yield* Queue.take(changes)).toBe("immutable");
+    const item = yield* Queue.take(changes);
+    expect(item).toBe("immutable");
   }),
 );
 

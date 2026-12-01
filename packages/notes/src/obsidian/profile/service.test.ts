@@ -43,7 +43,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         f.bridge.runSync(
           updateDefaultLiteratureNoteProfileBindings(f.settings, {
@@ -79,11 +79,14 @@ describe("Profile", () => {
             "note.literature-folder": "Later",
           }),
         );
-        expect(yield* plan.render(options)).toBe(output);
+        const renderResult = yield* plan.render(options);
+        expect(renderResult).toBe(output);
+        const renderResult2 = yield* plan.render({
+          ...options,
+          includeFolders: true,
+        });
         expect(
-          parseLiteratureNoteTemplate(
-            yield* plan.render({ ...options, includeFolders: true }),
-          ).manifest,
+          parseLiteratureNoteTemplate(renderResult2).manifest,
         ).toMatchObject({
           id: exported.manifest.id,
           folder: "Reading",
@@ -107,7 +110,7 @@ describe("Profile", () => {
           '{% render "summary" %}',
         );
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.default.md": defaultSource,
@@ -136,15 +139,16 @@ describe("Profile", () => {
           },
           body: parseLiteratureNoteTemplate(booksSource).body,
         });
-        expect(
-          parseLiteratureNoteTemplate(
-            yield* (yield* f.profileService.prepareShare("default")).render({
-              version: "1.0.0",
-              author: "",
-              description: "",
-            }),
-          ).body,
-        ).toBe(parseLiteratureNoteTemplate(defaultSource).body);
+        const renderResult = yield* (yield* f.profileService.prepareShare(
+          "default",
+        )).render({
+          version: "1.0.0",
+          author: "",
+          description: "",
+        });
+        expect(parseLiteratureNoteTemplate(renderResult).body).toBe(
+          parseLiteratureNoteTemplate(defaultSource).body,
+        );
         expect(f.vault.contents).toEqual(before);
       }),
   );
@@ -155,7 +159,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.books.md": document(BOOKS).replace(
@@ -175,14 +179,13 @@ describe("Profile", () => {
         expect(plan.partials).toEqual(["scripted"]);
         expect(plan.missing).toEqual([]);
         expect(plan.reachable).toEqual(["scripted"]);
+        const renderResult = yield* plan.render({
+          version: "2.0.0",
+          author: "",
+          description: "",
+        });
         expect(
-          parseLiteratureNoteTemplate(
-            yield* plan.render({
-              version: "2.0.0",
-              author: "",
-              description: "",
-            }),
-          ).manifest.partials,
+          parseLiteratureNoteTemplate(renderResult).manifest.partials,
         ).toEqual([
           { name: "scripted", language: "eta", source: "Scripted partial" },
         ]);
@@ -195,7 +198,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.books.md": document(
@@ -246,7 +249,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.books.md": document(),
@@ -274,7 +277,8 @@ describe("Profile", () => {
           profile.bridge.runSync(profile.resolveProfile(BOOKS)),
         ).toBeUndefined();
         expect(update).not.toHaveBeenCalled();
-        expect(yield* fixture.profileService.diagnostics).toEqual([
+        const diagnostics = yield* fixture.profileService.diagnostics;
+        expect(diagnostics).toEqual([
           expect.objectContaining({
             code: "duplicate-profile-id",
             path: "templates/zotlit-profile.copy.md",
@@ -308,7 +312,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         const write = yield* Effect.acquireDisposable(
           Effect.sync(() => vi.spyOn(f.vault, "process")),
@@ -367,7 +371,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-partial.summary.md":
@@ -436,7 +440,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-partial.authors.md": "Mine",
@@ -459,15 +463,19 @@ describe("Profile", () => {
           ].join("\n"),
         ).replace("Managed", '{% render "summary" %} {% render "authors" %}');
         const plan = yield* f.profileService.prepareImport(source);
+        const previewSource = yield* plan.previewSource();
         expect(
-          parseLiteratureNoteTemplate(
-            yield* plan.previewSource(),
-          ).manifest.partials?.map(({ name }) => name),
+          parseLiteratureNoteTemplate(previewSource).manifest.partials?.map(
+            ({ name }) => name,
+          ),
         ).toEqual(["summary"]);
+        const previewSource2 = yield* plan.previewSource({
+          replacePartials: ["authors"],
+        });
         expect(
-          parseLiteratureNoteTemplate(
-            yield* plan.previewSource({ replacePartials: ["authors"] }),
-          ).manifest.partials?.map(({ name }) => name),
+          parseLiteratureNoteTemplate(previewSource2).manifest.partials?.map(
+            ({ name }) => name,
+          ),
         ).toEqual(["summary", "authors"]);
       }),
   );
@@ -478,7 +486,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-partial.authors.md": "Mine",
@@ -532,7 +540,7 @@ describe("Profile", () => {
           "Note",
         );
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.renamed.md": document(),
@@ -550,7 +558,7 @@ describe("Profile", () => {
         );
         const plan = yield* f.profileService.prepareImport(source);
         expect(plan.kind).toBe("replace");
-        if (plan.kind !== "replace") throw new Error("Expected replacement");
+        if (plan.kind !== "replace") return;
         expect(plan.held).toMatchObject({
           label: "Books",
           version: "1.0.0",
@@ -576,7 +584,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         const source = document(
           BOOKS,
@@ -621,7 +629,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.books.md": document(),
@@ -651,7 +659,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         const plan = yield* f.profileService.prepareImport(document());
         f.vault.createFile(plan.path, "User file");
@@ -670,7 +678,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         yield* Effect.promise(() =>
           f.vault.createFolder("templates/zotlit-profile.default.md"),
@@ -684,7 +692,8 @@ describe("Profile", () => {
           }),
         );
         yield* TestClock.adjust(500);
-        expect(yield* Effect.promise(() => saving)).toEqual({
+        const savingResult = yield* Effect.promise(() => saving);
+        expect(savingResult).toEqual({
           state: "refused",
           reason: "document-exists",
         });
@@ -697,7 +706,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         const plan = yield* f.profileService.prepareImport(document());
         f.vault.createFile("templates/zotlit-profile.arrived.md", document());
@@ -718,7 +727,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         const { profile, vault } = fixture;
         const created = profile.bridge.runPromise(
@@ -761,7 +770,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 [`templates/zotlit-profile.${name}.md`]: document(),
@@ -796,7 +805,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.books.md": document(),
@@ -833,7 +842,7 @@ describe("Profile", () => {
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const fixture = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() => harness(undefined, undefined, context)),
+        Effect.promise(() => harness(undefined, undefined, context)),
       );
       const unnamed = yield* fixture.profileService.prepareCreate({
         label: "",
@@ -852,7 +861,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.default.md": document(
@@ -896,7 +905,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.default.md": document("default"),
@@ -932,7 +941,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.default.md": document("default"),
@@ -965,15 +974,12 @@ describe("Profile", () => {
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const fixture = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() => harness(undefined, undefined, context)),
+        Effect.promise(() => harness(undefined, undefined, context)),
       );
-      const document = parseLiteratureNoteTemplate(
-        yield* Effect.promise(() =>
-          fixture.profile.bridge.runPromise(
-            fixture.profile.getSource("default"),
-          ),
-        ),
+      const source = yield* Effect.promise(() =>
+        fixture.profile.bridge.runPromise(fixture.profile.getSource("default")),
       );
+      const document = parseLiteratureNoteTemplate(source);
       const { body } = document;
 
       expect(document.managedBlock).toBeNull();
@@ -988,7 +994,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         const source = yield* Effect.promise(() =>
           fixture.profile.bridge.runPromise(
@@ -1019,7 +1025,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         const { profile, vault } = fixture;
         const pending = profile.bridge.runPromise(
@@ -1053,7 +1059,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.books.md": document(),
@@ -1075,7 +1081,8 @@ describe("Profile", () => {
           },
         );
         yield* TestClock.adjust(500);
-        expect(yield* Fiber.join(pending)).toMatchObject({
+        const pendingResult = yield* Fiber.join(pending);
+        expect(pendingResult).toMatchObject({
           label: "Books copy 2",
           document: "zotlit-profile.books-copy-2.md",
         });
@@ -1088,7 +1095,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.one.md": document(),
@@ -1104,7 +1111,8 @@ describe("Profile", () => {
         expect(
           profile.bridge.runSync(profile.profiles).map(({ id }) => id),
         ).toEqual([BOOKS, "Rz9Wm4YfH6Kd"]);
-        expect(yield* fixture.profileService.diagnostics).toEqual([
+        const diagnostics = yield* fixture.profileService.diagnostics;
+        expect(diagnostics).toEqual([
           expect.objectContaining({
             code: "invalid-profile-document",
             path: "templates/zotlit-profile.broken.md",
@@ -1119,7 +1127,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.books.md": document(
@@ -1169,7 +1177,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         const { bridge, profile, profileService, vault, settings } = fixture;
         expect(
@@ -1207,7 +1215,7 @@ describe("Profile", () => {
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const fixture = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() => harness(undefined, undefined, context)),
+        Effect.promise(() => harness(undefined, undefined, context)),
       );
       const { profile, vault } = fixture;
       const source = yield* Effect.promise(() =>
@@ -1235,7 +1243,8 @@ describe("Profile", () => {
       vault.contents.set("templates/zotlit-profile.default.md", edited);
       const second = profile.bridge.runPromise(profile.materializeDefault);
       yield* TestClock.adjust(500);
-      expect(yield* Effect.promise(() => second)).toMatchObject({
+      const secondResult = yield* Effect.promise(() => second);
+      expect(secondResult).toMatchObject({
         created: false,
       });
       expect(vault.contents.get("templates/zotlit-profile.default.md")).toBe(
@@ -1248,7 +1257,7 @@ describe("Profile", () => {
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const f = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() => harness(undefined, undefined, context)),
+        Effect.promise(() => harness(undefined, undefined, context)),
       );
       f.vault.addFile("templates/ZOTLIT-PROFILE.DEFAULT.md", "Held");
       const source = yield* Effect.promise(() =>
@@ -1258,7 +1267,8 @@ describe("Profile", () => {
         f.profile.saveSource("default", source, { state: "absent" }),
       );
       yield* TestClock.adjust(500);
-      expect(yield* Effect.promise(() => saving)).toEqual({
+      const savingResult = yield* Effect.promise(() => saving);
+      expect(savingResult).toEqual({
         state: "refused",
         reason: "document-exists",
         currentRevision: profileRevision("Held"),
@@ -1270,13 +1280,14 @@ describe("Profile", () => {
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const fixture = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() => harness(undefined, undefined, context)),
+        Effect.promise(() => harness(undefined, undefined, context)),
       );
       const { profile, vault } = fixture;
       const held = vault.addFile("templates/ZOTLIT-PROFILE.DEFAULT.md", "Held");
       const pending = profile.bridge.runPromise(profile.materializeDefault);
       yield* TestClock.adjust(500);
-      expect(yield* Effect.promise(() => pending)).toMatchObject({
+      const pendingResult = yield* Effect.promise(() => pending);
+      expect(pendingResult).toMatchObject({
         file: held,
         created: false,
       });
@@ -1289,7 +1300,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => harness(undefined, undefined, context)),
+          Effect.promise(() => harness(undefined, undefined, context)),
         );
         const { bridge, profileService, vault, settings } = fixture;
         bridge.runSync(
@@ -1324,7 +1335,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.default.md": document("default"),
@@ -1350,7 +1361,8 @@ describe("Profile", () => {
         expect((yield* Fiber.join(eject)).path).toBe(
           "templates/zotlit-profile.custom.md",
         );
-        expect(yield* fixture.profileService.diagnostics).toEqual([]);
+        const diagnostics = yield* fixture.profileService.diagnostics;
+        expect(diagnostics).toEqual([]);
         const restore = profile.bridge.runPromise(profile.restoreDefault);
         yield* TestClock.adjust(500);
         yield* Effect.promise(() => restore);
@@ -1370,7 +1382,7 @@ describe("Profile", () => {
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const fixture = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           harness(
             {
               "templates/zotlit-profile.custom.md": source,
@@ -1388,7 +1400,8 @@ describe("Profile", () => {
       expect(
         fixture.profile.bridge.runSync(fixture.profile.defaultDocumentPath),
       ).toBe("templates/zotlit-profile.custom.md");
-      expect(yield* fixture.profileService.diagnostics).toEqual([
+      const diagnostics = yield* fixture.profileService.diagnostics;
+      expect(diagnostics).toEqual([
         expect.objectContaining({
           code: "invalid-profile-document",
           path: "templates/zotlit-profile.custom.md",
@@ -1401,7 +1414,7 @@ describe("Profile", () => {
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const fixture = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           harness(
             {
               "templates/zotlit-profile.default.md": document("default"),
@@ -1428,7 +1441,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.books.md": document(),
@@ -1475,7 +1488,7 @@ describe("Profile", () => {
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const fixture = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           harness(
             {
               "templates/zotlit-profile.books.md": document(),
@@ -1513,7 +1526,7 @@ describe("Profile", () => {
         const context = yield* Effect.context<never>();
         const papers = "Rz9Wm4YfH6Kd" as ProfileId;
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.books.md": document(
@@ -1620,7 +1633,7 @@ describe("Profile", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const fixture = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 "templates/zotlit-profile.books.md": document(),
@@ -1647,7 +1660,7 @@ describe("Profile", () => {
         "User text",
       );
       const fixture = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           harness(
             {
               "templates/zotlit-profile.books.md": document(),
@@ -1690,9 +1703,7 @@ describe("Profile Match document writes", () => {
           .replace("name: Books", "name :  Books  # Keep spacing")
           .replaceAll("\n", eol);
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
-            harness({ [path]: source }, undefined, context),
-          ),
+          Effect.promise(() => harness({ [path]: source }, undefined, context)),
         );
         const save = f.profile.bridge.runPromise(
           f.profile.setMatch(BOOKS, { or: [] }),
@@ -1743,7 +1754,7 @@ describe("Profile Match document writes", () => {
         const context = yield* Effect.context<never>();
         const path = "templates/zotlit-profile.books.md";
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness(
               {
                 [path]: document(BOOKS, "match: 'title ==' "),
@@ -1792,7 +1803,7 @@ describe("Profile Match document writes", () => {
         const context = yield* Effect.context<never>();
         const path = "templates/zotlit-profile.books.md";
         const f = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             harness({ [path]: document() }, undefined, context),
           ),
         );

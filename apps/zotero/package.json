@@ -20,7 +20,6 @@
   },
   "dependencies": {
     "@logtape/logtape": "catalog:",
-    "@std/async": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/protocol": "workspace:*",
     "@zotlit/shared": "workspace:*",
@@ -44,7 +43,6 @@
     "semver": "^7.8.0",
     "tinyglobby": "^0.2.16",
     "typescript": "catalog:",
-    "valibot": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "zotero-types": "4.1.2"

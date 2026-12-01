@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig from "@zotlit/config/oxlint";
+import baseConfig, { jsonWireText, promiseBridge } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -30,6 +30,13 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [
+    // the Query View answer encodes each row with JSON.stringify, about twice as fast per row as a Schema encode (200k rows: 65 ms against 125 ms), and the page filter embeds a JSON array of Indexed Keys
+    jsonWireText([
+      "src/worker/item-query/answer.ts",
+      "src/obsidian/query-view/atoms.ts",
+    ]),
+    // The draw latch hands a Promise to the DOM paint check.
+    promiseBridge(["src/core/query-view/draw-latch.ts"]),
     ...pluginCodeOverrides({
       testImports: pluginTestImports,
       services: SERVICES,

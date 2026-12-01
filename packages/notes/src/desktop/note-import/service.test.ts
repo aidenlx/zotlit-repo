@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type { ProfileFixtureSettings as Settings } from "#__fixtures__/profile/reader.ts";
 import type { ChildNoteLinkDeps } from "#obsidian/note-import/child-note-link.ts";
 import type { ResolvedLiteratureNoteProfileBindings } from "#obsidian/profile/bindings.ts";
@@ -26,6 +25,11 @@ import type {
   AttachmentSource,
   SourceOrigin,
 } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+// @vitest-environment happy-dom
+import {
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import {
   inProcessReadsService,
   memoryOpener,
@@ -34,6 +38,7 @@ import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { NoteImportMintError, NoteImportParseError } from "./service.ts";
 
+import { returned } from "#__fixtures__/mock-results.ts";
 import { noteImporterOver } from "#__fixtures__/note-import/importer.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
@@ -337,12 +342,11 @@ describe("NoteImporter", () => {
           noteText({ [FIELD_LITERATURE_NOTE_PROFILE]: PROFILE_B }),
         );
 
-        expect(
-          yield* prepared.import(makeNote(), {
-            reads,
-            settings: profileSettings(),
-          }),
-        ).toBe("skipped");
+        const importResult = yield* prepared.import(makeNote(), {
+          reads,
+          settings: profileSettings(),
+        });
+        expect(importResult).toBe("skipped");
         expect(process).not.toHaveBeenCalled();
       }),
   );
@@ -352,14 +356,13 @@ describe("NoteImporter", () => {
     () =>
       Effect.gen(function* () {
         const { app, create, createFolder } = makeApp();
-        expect(
-          yield* Effect.flip(
-            (yield* makeService(app)).prepareExplicitImport(makeNote(), {
-              reads,
-              orphanProfile: "Qt5Nb8ZcV3Jm" as ProfileId,
-            }),
-          ),
-        ).toMatchObject({
+        const error = yield* Effect.flip(
+          (yield* makeService(app)).prepareExplicitImport(makeNote(), {
+            reads,
+            orphanProfile: "Qt5Nb8ZcV3Jm" as ProfileId,
+          }),
+        );
+        expect(error).toMatchObject({
           name: "NoteImportProfileError",
           diagnostic: { stamp: "Qt5Nb8ZcV3Jm", indexedKey: "NOTE1234" },
         });
@@ -382,12 +385,11 @@ describe("NoteImporter", () => {
         });
         host.vault.createFile(prepared.path, "Arrived after preview");
 
-        expect(
-          yield* prepared.import(makeNote(), {
-            reads,
-            settings: profileSettings(),
-          }),
-        ).toBe("skipped");
+        const importResult = yield* prepared.import(makeNote(), {
+          reads,
+          settings: profileSettings(),
+        });
+        expect(importResult).toBe("skipped");
         expect(create).not.toHaveBeenCalled();
         expect(host.vault.contents.get(prepared.path)).toBe(
           "Arrived after preview",
@@ -414,12 +416,11 @@ describe("NoteImporter", () => {
           host.vault.createFile("Arrived.md", ""),
         );
 
-        expect(
-          yield* prepared.import(note, {
-            reads,
-            settings: profileSettings(),
-          }),
-        ).toBe("skipped");
+        const importResult = yield* prepared.import(note, {
+          reads,
+          settings: profileSettings(),
+        });
+        expect(importResult).toBe("skipped");
         expect(create).not.toHaveBeenCalled();
         expect(process).not.toHaveBeenCalled();
       }),
@@ -491,12 +492,11 @@ describe("NoteImporter", () => {
         expect(create).not.toHaveBeenCalled();
         expect(createFolder).not.toHaveBeenCalled();
 
-        expect(
-          yield* prepared.import(note, {
-            reads,
-            settings: profileSettings(),
-          }),
-        ).toBe("created");
+        const importResult = yield* prepared.import(note, {
+          reads,
+          settings: profileSettings(),
+        });
+        expect(importResult).toBe("created");
         expect(create.mock.calls[0]![0]).toBe(prepared.path);
         expect(create.mock.calls[0]![1]).toContain(
           `${FIELD_LITERATURE_NOTE_PROFILE}: Law (Bk3Qn7XvT2Lp)`,
@@ -511,15 +511,13 @@ describe("NoteImporter", () => {
         const { app, create, createFolder } = makeApp();
         const attachmentImport = makeAttachmentImport();
 
-        expect(
-          yield* (yield* makeService(app, { attachmentImport })).importNote(
-            makeNote(),
-            {
-              reads,
-              settings: importSettings(),
-            },
-          ),
-        ).toBe("created");
+        const importNoteResult = yield* (yield* makeService(app, {
+          attachmentImport,
+        })).importNote(makeNote(), {
+          reads,
+          settings: importSettings(),
+        });
+        expect(importNoteResult).toBe("created");
 
         expect(createFolder).toHaveBeenCalledExactlyOnceWith("Imported");
         const [path, content] = create.mock.calls[0]!;
@@ -609,14 +607,13 @@ describe("NoteImporter", () => {
           (path) => (path.endsWith(".md") ? occupied : null),
         );
 
-        expect(
-          yield* Effect.flip(
-            (yield* makeService(app)).importNote(makeNote(), {
-              reads,
-              settings: importSettings(),
-            }),
-          ),
-        ).toBeInstanceOf(NoteImportMintError);
+        const error = yield* Effect.flip(
+          (yield* makeService(app)).importNote(makeNote(), {
+            reads,
+            settings: importSettings(),
+          }),
+        );
+        expect(error).toBeInstanceOf(NoteImportMintError);
       }),
   );
 
@@ -682,7 +679,7 @@ describe("NoteImporter", () => {
           "storage",
         );
         expect(attachmentImport.resolveLink).toHaveBeenCalledExactlyOnceWith({
-          source: attachmentImport.decide.mock.results[0]!.value,
+          source: returned(attachmentImport.decide.mock.results[0]),
           vaultName: "MGST2345-image.png",
         });
       }),
@@ -723,7 +720,7 @@ describe("NoteImporter", () => {
         expect(renderProfileAnnotation).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({ text: "personal" }),
           {
-            profile: expect.objectContaining({
+            profile: objectContaining({
               selector: PROFILE_B,
               label: "History",
               stamp: "History (Rz9Wm4YfH6Kd)",
@@ -795,17 +792,18 @@ describe("NoteImporter", () => {
         const { app, create } = makeApp();
         const attachmentImport = yield* makeBlockingAttachmentImport();
 
-        expect(
-          yield* (yield* makeService(app, { attachmentImport })).importNote(
-            makeNote({
-              note: schemaNote(image("MGNE2345") + image("MGTW2345")),
-            }),
-            {
-              reads,
-              settings: importSettings(),
-            },
-          ),
-        ).toBe("created");
+        const importNoteResult = yield* (yield* makeService(app, {
+          attachmentImport,
+        })).importNote(
+          makeNote({
+            note: schemaNote(image("MGNE2345") + image("MGTW2345")),
+          }),
+          {
+            reads,
+            settings: importSettings(),
+          },
+        );
+        expect(importNoteResult).toBe("created");
 
         const content = create.mock.calls[0]![1];
         expect(content).toContain(
@@ -931,18 +929,21 @@ describe("NoteImporter", () => {
       const service = yield* makeService(app);
       const settings = profileSettings();
 
-      yield* Effect.all([
-        service.importNote(makeNote({ key: "NOTE0001", note: MIXED_NOTE }), {
-          reads,
-          settings,
-          targetFile: first,
-        }),
-        service.importNote(makeNote({ key: "NOTE0002", note: MIXED_NOTE }), {
-          reads,
-          settings,
-          targetFile: second,
-        }),
-      ]);
+      yield* Effect.all(
+        [
+          service.importNote(makeNote({ key: "NOTE0001", note: MIXED_NOTE }), {
+            reads,
+            settings,
+            targetFile: first,
+          }),
+          service.importNote(makeNote({ key: "NOTE0002", note: MIXED_NOTE }), {
+            reads,
+            settings,
+            targetFile: second,
+          }),
+        ],
+        { concurrency: 1 },
+      );
 
       const law = host.text(first.path);
       expect(law).toContain(
@@ -968,15 +969,14 @@ describe("NoteImporter", () => {
         const target = host.file("Imported/Unknown.md");
         const service = yield* makeService(app);
 
-        expect(
-          yield* Effect.flip(
-            service.importNote(makeNote(), {
-              reads,
-              settings: profileSettings(),
-              targetFile: target,
-            }),
-          ),
-        ).toMatchObject({
+        const error = yield* Effect.flip(
+          service.importNote(makeNote(), {
+            reads,
+            settings: profileSettings(),
+            targetFile: target,
+          }),
+        );
+        expect(error).toMatchObject({
           name: "NoteImportProfileError",
           message: m.notice_imported_note_profile_unknown({
             stamp: unknown,
@@ -984,7 +984,7 @@ describe("NoteImporter", () => {
           }),
           diagnostic: {
             code: "unknown-literature-note-profile",
-            hint: expect.stringContaining("Switch profile..."),
+            hint: stringContaining("Switch profile..."),
             recovery: { action: "switch-profile" },
             stamp: unknown,
             path: target.path,
@@ -1005,14 +1005,13 @@ describe("NoteImporter", () => {
         });
         const parent = host.file("Literature/Parent.md");
         const service = yield* makeService(app, { literatureNotes: [parent] });
-        expect(
-          yield* Effect.flip(
-            service.importNote(makeNote(), {
-              reads,
-              settings: profileSettings(),
-            }),
-          ),
-        ).toMatchObject({
+        const error = yield* Effect.flip(
+          service.importNote(makeNote(), {
+            reads,
+            settings: profileSettings(),
+          }),
+        );
+        expect(error).toMatchObject({
           imported: false,
           message: m.notice_literature_note_profile_unknown({
             stamp: "Missing",
@@ -1161,13 +1160,16 @@ describe("NoteImporter", () => {
               settings: importSettings(),
             }),
           ),
+        { concurrency: 1 },
       );
 
       yield* Effect.promise(() => full.promise);
       expect(started).toBe(16);
       gate.resolve();
-      for (const write of writes)
-        expect(yield* Fiber.join(write)).toBe("created");
+      for (const write of writes) {
+        const writeResult = yield* Fiber.join(write);
+        expect(writeResult).toBe("created");
+      }
       expect(started).toBe(17);
       expect(create).toHaveBeenCalledTimes(17);
     }),
@@ -1177,7 +1179,7 @@ describe("NoteImporter", () => {
     Effect.gen(function* () {
       const { app } = makeApp();
       const { batch } = makeAttachmentImport();
-      const copyFailed = new AttachmentCopyError({
+      const copyFailed = AttachmentCopyError.make({
         message: "EACCES: permission denied",
         cause: new Error("EACCES: permission denied"),
       });

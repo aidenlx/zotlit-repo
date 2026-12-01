@@ -2,6 +2,8 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import type { IdSlot } from "./database.ts";
 import { defineStatement, idSlots } from "./database.ts";
 import { HYDRATE_CHUNK_SIZE } from "./hydrate-chunk.ts";
@@ -67,10 +69,11 @@ const itemNotesStatement = defineStatement<
 
 export function readItemNotes(itemIDs: readonly number[], after?: NoteScanRow) {
   if (itemIDs.length > HYDRATE_CHUNK_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query reads child notes in relation chunks of at most ${HYDRATE_CHUNK_SIZE} parent IDs`,
       new RangeError("A relation chunk holds at most 250 parent IDs."),
     );
-  if (!itemIDs.length) return Effect.succeed([] as NoteScanRow[]);
+  if (itemIDs.length === 0) return Effect.succeed([] as NoteScanRow[]);
   return itemNotesStatement.all({
     ...slots.bind(itemIDs),
     afterParentID: after?.parent.itemID ?? 0,

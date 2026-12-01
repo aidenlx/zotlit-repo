@@ -61,7 +61,7 @@ function checkPaperCounts(rows, groups, required = true) {
     ];
     const expected = groups.find((g) => g.value === row.indexedKey)?.count;
     if (
-      (required && !counts.length) ||
+      (required && counts.length === 0) ||
       counts.some((count) => count !== expected)
     )
       errors.push(`wrong mark count for ${row.indexedKey}`);
@@ -125,9 +125,10 @@ function schemaFor(value) {
   if (Array.isArray(value))
     return {
       type: "array",
-      items: value.length
-        ? unionSchemas(value.map(schemaFor))
-        : { type: "string" },
+      items:
+        value.length > 0
+          ? unionSchemas(value.map(schemaFor))
+          : { type: "string" },
     };
   if (typeof value === "object")
     return {
@@ -372,7 +373,7 @@ export function parseCsv(text) {
     } else value += char;
   }
   if (quoted) throw new Error("CSV has an unclosed quoted value");
-  if (value || row.length) {
+  if (value || row.length > 0) {
     row.push(value);
     rows.push(row);
   }

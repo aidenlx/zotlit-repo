@@ -1,6 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
+import {
+  notStringMatching,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
+
 import { reachable } from "./e2e-run-fixture.ts";
 import {
   BYTE_ORDER_MARK,
@@ -34,7 +39,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -260,10 +265,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const create = URL.createObjectURL;
         // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
         const click = HTMLAnchorElement.prototype.click;
-        let blob: Blob | null = null,
-          name: string | null = null;
+        const captured: { blob: Blob | null } = { blob: null };
+        let name: string | null = null;
         URL.createObjectURL = (b) => {
-          blob = b as Blob;
+          captured.blob = b as Blob;
           return create.call(URL, b);
         };
         HTMLAnchorElement.prototype.click = new Proxy(click, {
@@ -282,14 +287,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           URL.createObjectURL = create;
           HTMLAnchorElement.prototype.click = click;
         }
+        const { blob } = captured;
         return {
           name,
-          type: (blob as Blob | null)?.type ?? null,
-          text: blob
-            ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                await (blob as Blob).arrayBuffer(),
-              )
-            : null,
+          type: blob?.type ?? null,
+          text:
+            blob !== null
+              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+                  await blob.arrayBuffer(),
+                )
+              : null,
         };
       },
       undefined,
@@ -338,7 +345,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ({ app, page }, { button, popup: selector, ready }) => {
         const popup = activeDocument.querySelector<HTMLElement>(selector)!;
         if (popup?.querySelector<HTMLElement>(ready)) return true;
-        if (!popup)
+        if (popup == null)
           page.press(
             (
               app.workspace.getMostRecentLeaf()!
@@ -451,7 +458,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.workspace.changeLayout(JSON.parse(layout));
           for (const path of notePaths) {
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           }
         },
         { layout, notePaths: [path, notePath] },
@@ -643,7 +650,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               page
                 .querySelector<HTMLElement>("[data-query-formula-syntax]")
                 ?.getAttribute("data-query-formula-syntax") ?? null,
-            save: save ? !save.disabled : null,
+            save: save != null ? !save.disabled : null,
           };
         },
         { popupSelector: `${"[data-query-properties-popup]"}` },
@@ -659,7 +666,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const save = popup.querySelector<HTMLButtonElement>(
             "[data-chooser-page] [data-query-formula-save]",
           )!;
-          if (save) {
+          if (save != null) {
             press(save, "Save");
             await until("page of the Formula", () =>
               popup.querySelector<HTMLElement>("[data-query-property-page]")!,
@@ -693,9 +700,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             expected === "[]"
               ? content.getAttribute("aria-invalid") === "false"
               : texts() === expected,
-          ).catch((error) => {
+          ).catch((error: unknown) => {
             throw new Error(
-              `${error.message}: ${texts()}, aria-invalid ${content.getAttribute("aria-invalid")}`,
+              `${error instanceof Error ? error.message : String(error)}: ${texts()}, aria-invalid ${content.getAttribute("aria-invalid")}`,
             );
           });
           return {
@@ -1000,9 +1007,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async (_context, { popupSelector }) => {
         const popup = activeDocument.querySelector<HTMLElement>(popupSelector)!;
         return (
-          !!popup &&
-          !popup.querySelector<HTMLElement>("[data-chooser-page]")! &&
-          !!popup.querySelector<HTMLElement>("[data-query-property]")!
+          popup != null &&
+          popup.querySelector<HTMLElement>("[data-chooser-page]") == null &&
+          popup.querySelector<HTMLElement>("[data-query-property]") != null
         );
       },
       { popupSelector: `${"[data-query-properties-popup]"}` },
@@ -1041,7 +1048,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1126,7 +1133,7 @@ views:
                       "[data-query-table] thead [data-query-column]",
                     ),
                   ].map((n) => [
-                    n.getAttribute("data-query-column"),
+                    String(n.getAttribute("data-query-column")),
                     n.getAttribute("data-query-formula-issue"),
                   ]),
                 ),
@@ -1350,7 +1357,7 @@ views:
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1441,7 +1448,7 @@ views:
                   ].map((n) => [
                     n.getAttribute("data-query-error"),
                     n.getAttribute("aria-label"),
-                    !!n.querySelector<SVGSVGElement>("svg")!,
+                    n.querySelector<SVGSVGElement>("svg") != null,
                   ]),
                 })),
               );
@@ -1456,11 +1463,11 @@ views:
     };
     const marked = {
       errors: [["unparseable-text", message, true]],
-      text: expect.not.stringContaining("Error"),
+      text: notStringMatching("Error"),
     };
     const unmarked = {
       errors: [],
-      text: expect.stringContaining(positionDocumentItem.date.slice(0, 4)),
+      text: stringContaining(positionDocumentItem.date.slice(0, 4)),
     };
     const expectMarks = (shown: Shown[]) => {
       expect(shown).toEqual(
@@ -1544,10 +1551,10 @@ views:
         const create = URL.createObjectURL;
         // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
         const click = HTMLAnchorElement.prototype.click;
-        let blob: Blob | null = null,
-          name: string | null = null;
+        const captured: { blob: Blob | null } = { blob: null };
+        let name: string | null = null;
         URL.createObjectURL = (b) => {
-          blob = b as Blob;
+          captured.blob = b as Blob;
           return create.call(URL, b);
         };
         HTMLAnchorElement.prototype.click = new Proxy(click, {
@@ -1566,14 +1573,16 @@ views:
           URL.createObjectURL = create;
           HTMLAnchorElement.prototype.click = click;
         }
+        const { blob } = captured;
         return {
           name,
-          type: (blob as Blob | null)?.type ?? null,
-          text: blob
-            ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                await (blob as Blob).arrayBuffer(),
-              )
-            : null,
+          type: blob?.type ?? null,
+          text:
+            blob !== null
+              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+                  await blob.arrayBuffer(),
+                )
+              : null,
         };
       },
       {
@@ -1612,7 +1621,7 @@ views:
           pageHelpers.closePopovers(activeDocument);
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1669,7 +1678,7 @@ views:
               ]);
               const popup =
                 activeDocument.querySelector<HTMLElement>(popupSelector)!;
-              if (!popup) return "null";
+              if (popup == null) return "null";
               const names = ["title", "formula.year"]
                 .map((property) =>
                   popup.querySelector<HTMLElement>(
@@ -1743,8 +1752,8 @@ views:
       async (_context, { popupSelector }) => {
         const popup = activeDocument.querySelector<HTMLElement>(popupSelector)!;
         return (
-          !!popup &&
-          !popup.querySelector<HTMLElement>("[data-chooser-page]")! &&
+          popup != null &&
+          popup.querySelector<HTMLElement>("[data-chooser-page]") == null &&
           popup.ownerDocument.activeElement?.getAttribute("role") === "combobox"
         );
       },
@@ -1868,9 +1877,9 @@ views:
         const create = URL.createObjectURL;
         // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
         const click = HTMLAnchorElement.prototype.click;
-        let blob: Blob | null = null;
+        const captured: { blob: Blob | null } = { blob: null };
         URL.createObjectURL = (b) => {
-          blob = b as Blob;
+          captured.blob = b as Blob;
           return create.call(URL, b);
         };
         HTMLAnchorElement.prototype.click = function () {};
@@ -1885,12 +1894,14 @@ views:
           URL.createObjectURL = create;
           HTMLAnchorElement.prototype.click = click;
         }
+        const { blob } = captured;
         return {
-          text: blob
-            ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                await (blob as Blob).arrayBuffer(),
-              )
-            : null,
+          text:
+            blob !== null
+              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+                  await blob.arrayBuffer(),
+                )
+              : null,
         };
       },
       {
@@ -1908,9 +1919,9 @@ views:
       async (_context, { popupSelector }) => {
         const popup = activeDocument.querySelector<HTMLElement>(popupSelector)!;
         return (
-          !!popup &&
-          !popup.querySelector<HTMLElement>("[data-chooser-page]")! &&
-          !!popup.querySelector<HTMLElement>("[data-query-property]")!
+          popup != null &&
+          popup.querySelector<HTMLElement>("[data-chooser-page]") == null &&
+          popup.querySelector<HTMLElement>("[data-query-property]") != null
         );
       },
       { popupSelector: `${"[data-query-properties-popup]"}` },
@@ -1952,7 +1963,7 @@ views:
           );
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1996,10 +2007,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -2031,10 +2042,12 @@ views:
                 const line = el.querySelector<HTMLElement>(
                   ".table-drag-target.mod-col",
                 )!;
-                const at = line
-                  ? Math.round(line.getBoundingClientRect().left)
-                  : null;
-                const layer = line ? getComputedStyle(line).zIndex : null;
+                const at =
+                  line != null
+                    ? Math.round(line.getBoundingClientRect().left)
+                    : null;
+                const layer =
+                  line != null ? getComputedStyle(line).zIndex : null;
                 const header = getComputedStyle(th("title")).zIndex;
                 fire(th("date"), "drop", date.left + 5);
                 fire(th("title"), "dragend", 0);
@@ -2106,10 +2119,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -2154,7 +2167,7 @@ views:
                 );
                 await frame();
                 const menu =
-                  !!activeDocument.querySelector<HTMLElement>(".menu")!;
+                  activeDocument.querySelector<HTMLElement>(".menu") != null;
                 return {
                   before,
                   live,
@@ -2229,10 +2242,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -2337,10 +2350,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -2417,10 +2430,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -2543,10 +2556,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -2592,7 +2605,8 @@ views:
                 );
                 await until(
                   "first menu closes",
-                  () => !activeDocument.querySelector<HTMLElement>(".menu")!,
+                  () =>
+                    activeDocument.querySelector<HTMLElement>(".menu") == null,
                 );
                 await open("firstAuthor");
                 const sized = read();
@@ -2608,7 +2622,8 @@ views:
                 );
                 await until(
                   "second menu closes",
-                  () => !activeDocument.querySelector<HTMLElement>(".menu")!,
+                  () =>
+                    activeDocument.querySelector<HTMLElement>(".menu") == null,
                 );
                 return { auto, sized, after: width("firstAuthor") };
               })();
@@ -2685,10 +2700,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -2795,10 +2810,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -2830,9 +2845,10 @@ views:
                 fire(away, "drop", away.getBoundingClientRect().left + 5);
                 fire(th("title"), "dragend", 0);
                 return {
-                  line: !!activeDocument.querySelector<HTMLElement>(
-                    ".table-drag-target",
-                  )!,
+                  line:
+                    activeDocument.querySelector<HTMLElement>(
+                      ".table-drag-target",
+                    ) != null,
                   grabbing:
                     activeDocument.body.classList.contains("is-grabbing"),
                 };
@@ -2894,10 +2910,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -3021,25 +3037,25 @@ views:
         );
         fire(th("date"), "dragover", date.left + 5);
         const during = {
-          line: !!activeDocument.querySelector<HTMLElement>(
-            ".table-drag-target",
-          )!,
+          line:
+            activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
+            null,
           grabbing: activeDocument.body.classList.contains("is-grabbing"),
         };
         const layout = (
           view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.layout;
         const left = () =>
-          !activeDocument.querySelector<HTMLElement>(".table-drag-target")! &&
-          !activeDocument.body.classList.contains("is-grabbing");
+          activeDocument.querySelector<HTMLElement>(".table-drag-target") ==
+            null && !activeDocument.body.classList.contains("is-grabbing");
         leaf.detach();
         if ((layout as typeof layout & { _loaded: boolean })._loaded)
           throw new Error("the Table stays mounted");
         await until("drag ends", left).catch(() => {});
         const after = {
-          line: !!activeDocument.querySelector<HTMLElement>(
-            ".table-drag-target",
-          )!,
+          line:
+            activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
+            null,
           grabbing: activeDocument.body.classList.contains("is-grabbing"),
         };
         fire(activeDocument.body, "dragover", 10);
@@ -3071,7 +3087,7 @@ views:
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path);
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -3142,7 +3158,7 @@ views:
           document.body.classList.remove("is-grabbing");
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -3189,10 +3205,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -3236,9 +3252,9 @@ views:
                     ),
                   ].map(
                     (row) =>
-                      !!row.cells[at]!.querySelector<HTMLElement>(
+                      row.cells[at]!.querySelector<HTMLElement>(
                         "[data-query-note],[data-query-create-note]",
-                      )!,
+                      ) != null,
                   ),
                 };
               })();
@@ -3295,10 +3311,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -3397,10 +3413,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -3416,7 +3432,7 @@ views:
                 ].map((n) => n.getAttribute("data-query-column"));
 
               const out = await (async () => {
-                if (!popup())
+                if (popup() == null)
                   press(
                     el.querySelector<HTMLElement>("[data-query-properties]"),
                     "Properties",
@@ -3502,10 +3518,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -3526,9 +3542,10 @@ views:
                 await (
                   view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
                 ).query.settled;
-                const card = !!el.querySelector<HTMLElement>(
-                  "[data-query-row] [data-query-note],[data-query-row] [data-query-create-note]",
-                )!;
+                const card =
+                  el.querySelector<HTMLElement>(
+                    "[data-query-row] [data-query-note],[data-query-row] [data-query-create-note]",
+                  ) != null;
                 const unused =
                   el.querySelector<HTMLElement>("[data-query-unused]")
                     ?.textContent ?? null;

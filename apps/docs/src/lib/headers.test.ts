@@ -8,6 +8,26 @@ import { buildHeaderRules, renderHeadersFile } from "./headers.ts";
 import { chinesePrefix, unlocalizedPath } from "./i18n.ts";
 import { prerenderPages } from "./prerender-pages.ts";
 
+function isStringArray(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && value.every((item) => typeof item === "string")
+  );
+}
+
+function workerFirstPatterns(wranglerConfig: unknown): string[] {
+  if (
+    typeof wranglerConfig === "object" &&
+    wranglerConfig !== null &&
+    "assets" in wranglerConfig &&
+    typeof wranglerConfig.assets === "object" &&
+    wranglerConfig.assets !== null &&
+    "run_worker_first" in wranglerConfig.assets &&
+    isStringArray(wranglerConfig.assets.run_worker_first)
+  )
+    return wranglerConfig.assets.run_worker_first;
+  throw new Error("Expected the Worker's route patterns");
+}
+
 function matchesPath(
   pattern: string,
   path: string,
@@ -30,13 +50,11 @@ describe("prerendered Chinese assets", () => {
   it.each(["production", "beta"] as const)(
     "sets the content language on every Chinese asset on the %s line",
     (docsLine) => {
-      const workerFirst = unstable_readConfig({
+      const wranglerConfig: unknown = unstable_readConfig({
         config,
         env: docsLine === "beta" ? "beta" : undefined,
-      }).assets?.run_worker_first;
-      if (!Array.isArray(workerFirst)) {
-        throw new Error("Expected the Worker's route patterns");
-      }
+      });
+      const workerFirst = workerFirstPatterns(wranglerConfig);
       const workerPatterns = workerFirst.filter(
         (path) => !path.startsWith("!"),
       );

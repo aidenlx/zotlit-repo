@@ -257,7 +257,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
             }>;
           };
         };
-        const host = window as unknown as { pdfjsLib?: PdfJs };
+        const host = window as typeof window & { pdfjsLib?: PdfJs };
         if (!host.pdfjsLib) {
           const script = document.head.createEl("script", {
             attr: { type: "module", src: libUrl },

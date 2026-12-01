@@ -30,7 +30,7 @@ describe("createNoteToast", () => {
   it("reports a create that failed", () => {
     expect(
       createNoteToast({}).error(
-        new NotePathUnavailable({
+        NotePathUnavailable.make({
           message: "The filename template rendered nothing",
           cause: new Error("The filename template rendered nothing"),
         }),
@@ -127,7 +127,7 @@ describe("updateNoteToast", () => {
     "surfaces an InertTemplateError's own message for the %s scope",
     (scope) => {
       const { error } = updateNoteToast(scope);
-      expect(error(new InertTemplateError("Inert message"))).toBe(
+      expect(error(InertTemplateError.make({ message: "Inert message" }))).toBe(
         "Inert message",
       );
     },

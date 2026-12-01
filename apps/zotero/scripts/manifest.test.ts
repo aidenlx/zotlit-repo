@@ -30,6 +30,24 @@ describe("parseManifest", () => {
     );
   });
 
+  it.each([
+    ["id", { id: undefined }],
+    ["strict_min_version", { strict_min_version: 9 }],
+  ])("refuses a bad %s", (_name, patch) => {
+    expect(() =>
+      parseManifest(
+        { ...pkg, zotero: { ...pkg.zotero, ...patch } },
+        UPDATE_URL,
+      ),
+    ).toThrow();
+  });
+
+  it("refuses a package without a version", () => {
+    expect(() =>
+      parseManifest({ ...pkg, version: undefined }, UPDATE_URL),
+    ).toThrow();
+  });
+
   it.each([undefined, ""])("refuses the icon %o", (icon) => {
     expect(() =>
       parseManifest({ ...pkg, zotero: { ...pkg.zotero, icon } }, UPDATE_URL),

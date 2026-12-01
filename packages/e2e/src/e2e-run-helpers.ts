@@ -163,9 +163,9 @@ export async function activeTab(vaultId: string): Promise<ActiveTab> {
         type: view?.getViewType() ?? null,
         path: file?.path ?? null,
         key: file
-          ? (app.metadataCache.getFileCache(file)?.frontmatter?.[
+          ? ((app.metadataCache.getFileCache(file)?.frontmatter?.[
               "zotero-key"
-            ] ?? null)
+            ] as string | undefined) ?? null)
           : null,
         opening: !!(app.workspace.activeLeaf as { working?: boolean } | null)
           ?.working,

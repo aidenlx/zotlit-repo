@@ -17,10 +17,9 @@ export const layerLibrarySourceActions: Layer.Layer<
     const source = yield* LibrarySource;
     if (source.active !== "web-api") return;
     const host = yield* PluginHost;
-    const run = exitOver(
-      yield* scopedBridge,
-      yield* Effect.context<Notifier>(),
-    );
+    const scopedBridgeResult = yield* scopedBridge;
+    const context = yield* Effect.context<Notifier>();
+    const run = exitOver(scopedBridgeResult, context);
     const sync = withOutcome(source.syncNow, {
       success: () => m.notice_online_synced(),
       error: () => m.notice_online_sync_failed(),

@@ -3,6 +3,12 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
+import {
+  anything,
+  arrayContaining,
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 
 it.skipIf(!testElectron)(
   "keeps OPFS data usable across slot exhaustion, failed reservation, and a capacity upgrade",
@@ -27,19 +33,16 @@ it.skipIf(!testElectron)(
       },
     });
     const capacity = (slots: number) =>
-      expect.arrayContaining([
-        expect.objectContaining({
+      arrayContaining([
+        objectContaining({
           name: "StorageError",
           reason: "capacity",
-          message: expect.stringContaining(`capacity ${slots}`),
+          message: stringContaining(`capacity ${slots}`),
         }),
       ]);
     expect(result).toEqual({
       errors: [capacity(6), capacity(6)],
-      syntax: [
-        expect.objectContaining({ name: "SqliteError" }),
-        expect.anything(),
-      ],
+      syntax: [objectContaining({ name: "SqliteError" }), anything()],
       before: { x: 1 },
       after: { x: 2 },
       retained: { row: { x: 2 }, written: { x: 3 }, overflow: capacity(6) },

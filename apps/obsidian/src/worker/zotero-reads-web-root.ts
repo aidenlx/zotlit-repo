@@ -4,11 +4,20 @@ import type { FLOOR_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-w
 
 const webQueryMeter: QueryMeter = {};
 
-const workerScope = self as unknown as {
+interface FloorWorkerScope {
   importScripts(...urls: string[]): void;
   close(): void;
   readonly [FLOOR_PIECE_URL_GLOBAL]: string;
-};
+}
+
+const isFloorWorkerScope = (scope: object): scope is FloorWorkerScope =>
+  "importScripts" in scope &&
+  typeof scope.importScripts === "function" &&
+  "close" in scope &&
+  typeof scope.close === "function";
+
+if (!isFloorWorkerScope(self)) throw new Error("Not a worker scope");
+const workerScope = self;
 
 void fillMissing(self, {
   floor: () => workerScope.importScripts(workerScope.zotlitFloorPiece),

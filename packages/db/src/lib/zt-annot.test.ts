@@ -130,10 +130,10 @@ describe("parseAnnotationPosition", () => {
   });
 
   it("returns unknown for malformed shapes", () => {
-    const raw = {
+    const raw: AnnotationPositionRaw = {
       pageIndex: 1,
       rects: [[1, 2, 3]],
-    } as unknown as AnnotationPositionRaw;
+    };
 
     expect(parseAnnotationPosition(raw, "application/pdf")).toEqual({
       kind: "unknown",

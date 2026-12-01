@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import type { GitRepos } from "./__fixtures__/git-repos.ts";
 import { git, makeGitRepos } from "./__fixtures__/git-repos.ts";
 import type { Git } from "./site-release.ts";
@@ -260,9 +262,7 @@ describe("release commits", () => {
           await deployVerdict(g, { tag: "site-1", live: "site-2" }),
         ).toMatchObject({
           ok: false,
-          reason: expect.stringContaining(
-            "does not descend from the live site-2",
-          ),
+          reason: stringContaining("does not descend from the live site-2"),
         });
         expect(
           await deployVerdict(g, { tag: "site-2", live: "site-2" }),

@@ -46,6 +46,8 @@ declare global {
     };
     wm: nsIWindowMediator;
     focus: nsIFocusManager;
+    io: nsIIOService;
+    scriptSecurityManager: nsIScriptSecurityManager;
     scriptloader: {
       loadSubScript(url: string, targetObj?: object, charset?: string): void;
     };

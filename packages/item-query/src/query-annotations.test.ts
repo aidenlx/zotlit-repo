@@ -12,7 +12,7 @@ import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ANNOTATION_SCENARIO_QUERIES } from "./__fixtures__/annotation-scenario-queries.ts";
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
-import { ItemQueryError } from "./error.ts";
+import { isItemQueryError } from "./error.ts";
 import type { ItemQueryRequest } from "./index.ts";
 import {
   ANNOTATIONS,
@@ -22,6 +22,8 @@ import {
   consumeQuery,
 } from "./index.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
+
+const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 let scenario: ScenarioDatabase<NodeDatabaseClient>;
 beforeAll(() => {
@@ -364,17 +366,14 @@ it("reads parent custom fields, relations, timestamps and identities through the
               scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
             },
           );
-          if (exit._tag === "Success")
-            return JSON.parse(JSON.stringify({ result: exit.value }));
+          if (exit._tag === "Success") return wire({ result: exit.value });
           const failure = Cause.findErrorOption(exit.cause);
           if (failure._tag === "None") throw new Error(String(exit.cause));
-          return JSON.parse(
-            JSON.stringify({
-              failure: Object.assign({}, failure.value, {
-                message: failure.value.message,
-              }),
+          return wire({
+            failure: Object.assign({}, failure.value, {
+              message: failure.value.message,
             }),
-          );
+          });
         };
         const expected = await run({ forceScan: true });
         for (const tuning of [
@@ -512,7 +511,7 @@ it("corrects a dotted parent custom field with the source spelling and item pref
   );
   if (exit._tag !== "Failure") throw new Error("Expected failure");
   const error = Cause.squash(exit.cause);
-  if (!(error instanceof ItemQueryError)) throw error;
+  if (!isItemQueryError(error)) throw error;
   expect(error.fault).toMatchObject({
     kind: "unknown",
     role: "custom-field",
@@ -834,7 +833,7 @@ it.each(["tags", "item.tags[]", "item.tags", "attachment"])(
     );
     if (exit._tag !== "Failure") throw new Error("Expected a request Fault");
     const error = Cause.findErrorOption(exit.cause);
-    if (error._tag !== "Some" || !(error.value instanceof ItemQueryError))
+    if (error._tag !== "Some" || !isItemQueryError(error.value))
       throw new Error(String(exit.cause));
     expect(error.value).toMatchObject({
       code: "invalid-group",

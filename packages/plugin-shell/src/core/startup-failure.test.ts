@@ -3,8 +3,13 @@ import { Context, Effect, Layer } from "effect";
 import { expect } from "vitest";
 
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import { ServiceStartupFailed, startingAs } from "./startup-failure.ts";
+import {
+  ServiceStartupFailed,
+  startingAs,
+  startupFailureOf,
+} from "./startup-failure.ts";
 
 class Base extends Context.Service<Base, { readonly value: number }>()(
   "zotlit/test/Base",
@@ -26,7 +31,10 @@ const dying = Layer.effect(
   Dependent,
   Effect.gen(function* () {
     yield* Base;
-    return yield* Effect.die(new Error("bug in acquisition"));
+    return yield* cannotFail(
+      "The test layer dies on purpose",
+      new Error("bug in acquisition"),
+    );
   }),
 ).pipe(startingAs("Dependent"));
 
@@ -41,8 +49,8 @@ it.effect(
         stack,
       );
       const error = await runtime.context().catch((error: unknown) => error);
-      expect(error).toBeInstanceOf(ServiceStartupFailed);
-      expect((error as ServiceStartupFailed).service).toBe("Dependent");
+      expect(startupFailureOf(error)).toBeInstanceOf(ServiceStartupFailed);
+      expect(startupFailureOf(error)?.service).toBe("Dependent");
       await stack.disposeAsync();
       expect(released).toEqual(["Base"]);
     }),

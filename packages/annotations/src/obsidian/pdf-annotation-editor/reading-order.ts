@@ -12,8 +12,12 @@ export function readingOrder(
 ): string[] {
   return annotations
     .flatMap((annotation) => seatOf(annotation) ?? [])
-    .sort(
-      (a, b) => a.pageIndex - b.pageIndex || b.top - a.top || a.left - b.left,
+    .sort((a, b) =>
+      a.pageIndex - b.pageIndex !== 0
+        ? a.pageIndex - b.pageIndex
+        : b.top - a.top !== 0
+          ? b.top - a.top
+          : a.left - b.left,
     )
     .map(({ key }) => key);
 }

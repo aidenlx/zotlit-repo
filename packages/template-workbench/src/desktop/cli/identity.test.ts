@@ -56,7 +56,7 @@ function identityOf(
               "ZoteroReadsApi",
               {
                 SourceIdentity: (() =>
-                  sourceIdentity) as unknown as ZoteroReads["Service"]["reads"]["SourceIdentity"],
+                  sourceIdentity) as ZoteroReads["Service"]["reads"]["SourceIdentity"],
               },
             ),
           }),
@@ -75,7 +75,8 @@ describe("readWorkbenchIdentity", () => {
         userID: 42,
         username: "researcher",
       };
-      expect(yield* identityOf(Effect.succeed(online))).toEqual({
+      const identity = yield* identityOf(Effect.succeed(online));
+      expect(identity).toEqual({
         vault: VAULT,
         source: online,
       });
@@ -84,7 +85,8 @@ describe("readWorkbenchIdentity", () => {
         id: "a1b2c3d4",
         databasePath: "/Zotero/zotero.sqlite",
       };
-      expect(yield* identityOf(Effect.succeed(file))).toEqual({
+      const identity2 = yield* identityOf(Effect.succeed(file));
+      expect(identity2).toEqual({
         vault: VAULT,
         source: file,
       });
@@ -95,7 +97,7 @@ describe("readWorkbenchIdentity", () => {
     "names the Zotero database file of the preferences when the file source cannot be read, as before",
     () =>
       Effect.gen(function* () {
-        const missing = Effect.fail(new DbUnavailable({ message: "missing" }));
+        const missing = Effect.fail(DbUnavailable.make({ message: "missing" }));
         const fromPrefs = {
           vault: VAULT,
           source: {
@@ -104,19 +106,20 @@ describe("readWorkbenchIdentity", () => {
             databasePath: "/Zotero/zotero.sqlite",
           },
         };
-        expect(yield* identityOf(missing)).toEqual(fromPrefs);
-        expect(yield* identityOf(missing, "file")).toEqual(fromPrefs);
+        const identity = yield* identityOf(missing);
+        expect(identity).toEqual(fromPrefs);
+        const identity2 = yield* identityOf(missing, "file");
+        expect(identity2).toEqual(fromPrefs);
       }),
   );
 
   it.effect("answers no source when the online library cannot be read", () =>
     Effect.gen(function* () {
-      expect(
-        yield* identityOf(
-          Effect.fail(new DbUnavailable({ message: "missing" })),
-          "web-api",
-        ),
-      ).toEqual({ vault: VAULT, source: null });
+      const identity = yield* identityOf(
+        Effect.fail(DbUnavailable.make({ message: "missing" })),
+        "web-api",
+      );
+      expect(identity).toEqual({ vault: VAULT, source: null });
     }),
   );
 });

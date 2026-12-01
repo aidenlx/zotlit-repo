@@ -66,7 +66,8 @@ export function answerParts(
 ): Stream.Stream<QueryAnswerPart, QueryFailed> {
   return Stream.unwrap(
     Effect.gen(function* () {
-      const now = monotonicMillis(yield* Clock.Clock);
+      const clock = yield* Clock.Clock;
+      const now = monotonicMillis(clock);
       const startedAt = now();
       const trace = job.measure
         ? createTrace(env.meter, job.heap ?? false, now)
@@ -93,7 +94,7 @@ export function answerParts(
             queryFailed(job),
             Effect.mapError((failed) =>
               measured
-                ? new QueryFailed({
+                ? QueryFailed.make({
                     diagnostic: failed.diagnostic,
                     measurement: measured(),
                   })

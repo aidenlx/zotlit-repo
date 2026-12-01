@@ -61,8 +61,10 @@ describe("the write-ahead log of the node:sqlite replica", () => {
         );
         expect(statSync(wal).size).toBeGreaterThan(0);
         const { syncId } = yield* sync.status;
-        expect(yield* sync.stopSync(syncId!)).toBe(true);
-        expect(Exit.isFailure(yield* Fiber.join(refreshing))).toBe(true);
+        const syncResult = yield* sync.stopSync(syncId!);
+        expect(syncResult).toBe(true);
+        const refreshingResult = yield* Fiber.join(refreshing);
+        expect(Exit.isFailure(refreshingResult)).toBe(true);
         expect(statSync(wal).size).toBe(0);
       }).pipe(Effect.scoped),
     30_000,

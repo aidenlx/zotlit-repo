@@ -55,7 +55,7 @@ const LIBRARIES_SECTION = `LIBRARIES
 
 ${LIBRARIES.map((library) => {
   const selector = library.groupID ?? PERSONAL_SELECTOR;
-  const membership = library.editable ? "editable" : "read-only";
+  const membership = library.editable === 1 ? "editable" : "read-only";
   return `  ${String(selector).padEnd(10)} libraryID ${library.libraryID}  ${membership}  ${library.name ?? "My Library"}`;
 }).join("\n")}
   unavailable selectors: ${UNAVAILABLE_GROUP_IDS.join(", ")}

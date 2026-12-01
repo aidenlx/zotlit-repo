@@ -201,6 +201,9 @@ function pressKey(scope: unknown, key: string): unknown {
     }[];
   };
   return handlers
-    .find((handler) => handler.key === key && !handler.modifiers?.length)
+    .find(
+      (handler) =>
+        handler.key === key && (handler.modifiers?.length ?? 0) === 0,
+    )
     ?.func(new KeyboardEvent("keydown", { key }));
 }

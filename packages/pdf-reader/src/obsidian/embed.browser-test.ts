@@ -38,15 +38,16 @@ function staticEmbed(
     name: "paper.pdf",
     basename: "paper",
   });
-  const app = {
+  const app = Object.assign({} satisfies Partial<App> as App, {
     vault: {
       readBinary: async () => pagesPdf(2).slice().buffer,
       on: () => ({}),
       offref: () => {},
     },
-  } as unknown as App;
+  });
   const layer = {
     engine: {
+      [Symbol.dispose]: () => {},
       load: async (...args: Parameters<PdfEngine["load"]>) => {
         const document = await engine.load(...args);
         queueMicrotask(loaded);
@@ -62,7 +63,7 @@ function staticEmbed(
     report: (_error: unknown, where: { readonly phase: string }) => {
       reports.push(where.phase);
     },
-  } as unknown as ReaderLayer;
+  } satisfies Partial<ReaderLayer> as ReaderLayer;
   const embed = new PdfEmbed({
     layer,
     context: {

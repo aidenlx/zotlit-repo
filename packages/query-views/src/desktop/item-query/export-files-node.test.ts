@@ -1,21 +1,16 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { layer } from "@effect/vitest";
-import {
-  Deferred,
-  Duration,
-  Effect,
-  FileSystem,
-  Fiber,
-  PlatformError,
-  Stream,
-} from "effect";
+import { Deferred, Duration, Effect, FileSystem, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { randomUUID } from "node:crypto";
+import { closeSync } from "node:fs";
 import { mkdir, readFile, readdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "vitest";
 
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { nodeExportFiles } from "./export-files-node.ts";
 
@@ -27,7 +22,10 @@ const files = Effect.map(FileSystem.FileSystem, (fs) =>
 
 const newFolder = Effect.flatMap(FileSystem.FileSystem, (fs) =>
   fs.makeTempDirectoryScoped({ prefix: "zotlit-export-files-" }),
-).pipe(Effect.orDie, Effect.provide(NodeFileSystem.layer));
+).pipe(
+  cannotFail("The test makes a temporary folder"),
+  Effect.provide(NodeFileSystem.layer),
+);
 
 const names = (folder: string) =>
   Effect.promise(async () => (await readdir(folder)).sort());
@@ -84,7 +82,8 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
         (yield* files).write(join(folder, "answer.json"), open),
       );
       yield* Deferred.await(written);
-      expect(yield* names(folder)).toEqual([
+      const namesResult = yield* names(folder);
+      expect(namesResult).toEqual([
         expect.stringMatching(
           new RegExp(
             `^answer\\.json\\.${process.pid}-[0-9a-f-]{36}\\.zotlit-partial$`,
@@ -92,7 +91,8 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
         ),
       ]);
       yield* Fiber.interrupt(fiber);
-      expect(yield* names(folder)).toEqual([]);
+      const namesResult2 = yield* names(folder);
+      expect(namesResult2).toEqual([]);
     }),
   );
 
@@ -101,27 +101,22 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
     () =>
       Effect.gen(function* () {
         const folder = yield* newFolder;
-        const closeFailure = PlatformError.systemError({
-          _tag: "Unknown",
-          module: "FileSystem",
-          method: "close",
-          cause: Object.assign(new Error("EIO: i/o error, close"), {
-            code: "EIO",
-          }),
-        });
         const failingClose = Effect.map(FileSystem.FileSystem, (fs) =>
           nodeExportFiles(fs),
         ).pipe(
           Effect.provide(
             layerNodeFileSystemWith((fs) => ({
               open: (path, options) =>
-                fs
-                  .open(path, options)
-                  .pipe(
-                    Effect.tap(() =>
-                      Effect.addFinalizer(() => Effect.die(closeFailure)),
+                fs.open(path, options).pipe(
+                  Effect.tap((file) =>
+                    Effect.addFinalizer(() =>
+                      Effect.sync(() => {
+                        if ("fd" in file && typeof file.fd === "number")
+                          closeSync(file.fd);
+                      }),
                     ),
                   ),
+                ),
             })),
           ),
         );
@@ -132,9 +127,29 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
 
         expect(error).toMatchObject({
           _tag: "ExportFileError",
-          message: "EIO: i/o error, close",
+          message: stringContaining("EBADF"),
         });
-        expect(yield* names(folder)).toEqual([]);
+        const namesResult = yield* names(folder);
+        expect(namesResult).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "fails with the message of the system when the export path holds a null character, and publishes no file",
+    () =>
+      Effect.gen(function* () {
+        const folder = yield* newFolder;
+
+        const error = yield* Effect.flip(
+          (yield* files).write(join(folder, "answer\0.json"), document),
+        );
+
+        expect(error).toMatchObject({
+          _tag: "ExportFileError",
+          message: stringContaining("null bytes"),
+        });
+        const namesResult = yield* names(folder);
+        expect(namesResult).toEqual([]);
       }),
   );
 
@@ -145,7 +160,8 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
         const folder = yield* newFolder;
         yield* leave(folder, staging("old.json", DEAD_PID));
         yield* exportAtAge(folder, Duration.hours(2));
-        expect(yield* names(folder)).toEqual(["new.json"]);
+        const namesResult = yield* names(folder);
+        expect(namesResult).toEqual(["new.json"]);
       }),
   );
 
@@ -161,8 +177,10 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
           await utimes(join(folder, directory), STAMP, STAMP);
         });
         yield* exportAtAge(folder, Duration.hours(2));
-        expect(yield* names(folder)).toEqual(["new.json", directory]);
-        expect(yield* names(join(folder, directory))).toEqual(["notes.md"]);
+        const namesResult = yield* names(folder);
+        expect(namesResult).toEqual(["new.json", directory]);
+        const namesResult2 = yield* names(join(folder, directory));
+        expect(namesResult2).toEqual(["notes.md"]);
       }),
   );
 
@@ -172,7 +190,8 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
       const young = staging("old.json", DEAD_PID);
       yield* leave(folder, young);
       yield* exportAtAge(folder, Duration.minutes(30));
-      expect(yield* names(folder)).toEqual(["new.json", young]);
+      const namesResult = yield* names(folder);
+      expect(namesResult).toEqual(["new.json", young]);
     }),
   );
 
@@ -185,7 +204,8 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
       ].sort();
       for (const name of live) yield* leave(folder, name);
       yield* exportAtAge(folder, Duration.hours(2));
-      expect(yield* names(folder)).toEqual(["new.json", ...live]);
+      const namesResult = yield* names(folder);
+      expect(namesResult).toEqual(["new.json", ...live]);
     }),
   );
 
@@ -202,7 +222,8 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
       ];
       for (const name of others) yield* leave(folder, name);
       yield* exportAtAge(folder, Duration.hours(2));
-      expect(yield* names(folder)).toEqual(["new.json", ...others].sort());
+      const namesResult = yield* names(folder);
+      expect(namesResult).toEqual(["new.json", ...others].sort());
     }),
   );
 });

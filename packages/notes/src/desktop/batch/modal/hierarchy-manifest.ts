@@ -82,7 +82,12 @@ export class HierarchyManifest implements BatchManifest {
 
   #renderUpToDate(parent: HTMLElement): void {
     const items = this.options.upToDate;
-    if (!items?.length || !this.options.upToDateHeader) return;
+    if (
+      items === undefined ||
+      items.length === 0 ||
+      !this.options.upToDateHeader
+    )
+      return;
     listGroup(parent, {
       header: this.options.upToDateHeader({ count: items.length }),
       items,

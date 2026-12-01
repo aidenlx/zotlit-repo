@@ -140,6 +140,9 @@ export function checkLoads(
             return scriptsFailure();
           onGlobal(url.object, resolve, { ifOther: scriptsFailure });
         }
+        break;
+      default:
+        break;
     }
   });
   for (const { binding, ifAlias, ifOther } of pending) {

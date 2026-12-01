@@ -13,6 +13,20 @@ const WATCHED = new Map<string, File>(
   ]),
 );
 
+function slotOf(struct: object, name: string): number {
+  const slot: unknown = Reflect.get(struct, name);
+  if (typeof slot !== "number")
+    throw new TypeError(`The SQLite struct has no ${name} slot`);
+  return slot;
+}
+
+function nativeOf<Args extends unknown[]>(
+  wasm: Sqlite3Static["wasm"],
+  slot: number,
+) {
+  return wasm.functionEntry(slot)! as (...args: Args) => number;
+}
+
 function watchFiles({ capi, wasm }: Sqlite3Static) {
   const sizes = { ...ZERO_SIZES };
   const each = new Map<string, number>();
@@ -39,17 +53,19 @@ function watchFiles({ capi, wasm }: Sqlite3Static) {
   const files = { open: 0, peak: 0 };
   const bytes = wasm.alloc(8);
   const vfs = new capi.sqlite3_vfs(capi.sqlite3_vfs_find("unix"));
-  const open = wasm.functionEntry(
-    (vfs as unknown as { $xOpen: number }).$xOpen,
-  )!;
+  const open = nativeOf<[number, number, number, number, number]>(
+    wasm,
+    slotOf(vfs, "$xOpen"),
+  );
   for (const removing of new Set([
     capi.sqlite3_vfs_find("unix"),
     capi.sqlite3_vfs_find(null),
   ])) {
     const deletes = new capi.sqlite3_vfs(removing);
-    const unlink = wasm.functionEntry(
-      (deletes as unknown as { $xDelete: number }).$xDelete,
-    )!;
+    const unlink = nativeOf<[number, number, number]>(
+      wasm,
+      slotOf(deletes, "$xDelete"),
+    );
     deletes.installMethod(
       "xDelete",
       (v: number, name: number, sync: number) => {
@@ -73,13 +89,10 @@ function watchFiles({ capi, wasm }: Sqlite3Static) {
       if (file) tracked.set(handle, file);
       const pointer = new capi.sqlite3_file(handle).$pMethods;
       const methods = new capi.sqlite3_io_methods(pointer);
-      const slots = methods as unknown as {
-        $xWrite: number;
-        $xTruncate: number;
-        $xFileSize: number;
-        $xClose: number;
-      };
-      const fileSize = wasm.functionEntry(slots.$xFileSize)!;
+      const fileSize = nativeOf<[number, number]>(
+        wasm,
+        slotOf(methods, "$xFileSize"),
+      );
       const sample = (fd: number) => {
         const path = tracked.get(fd);
         if (!path || fileSize(fd, bytes) !== 0) return;
@@ -88,9 +101,15 @@ function watchFiles({ capi, wasm }: Sqlite3Static) {
       sample(handle);
       if (!hooked.has(pointer)) {
         hooked.add(pointer);
-        const write = wasm.functionEntry(slots.$xWrite)!;
-        const truncate = wasm.functionEntry(slots.$xTruncate)!;
-        const close = wasm.functionEntry(slots.$xClose)!;
+        const write = nativeOf<[number, number, number, bigint]>(
+          wasm,
+          slotOf(methods, "$xWrite"),
+        );
+        const truncate = nativeOf<[number, bigint]>(
+          wasm,
+          slotOf(methods, "$xTruncate"),
+        );
+        const close = nativeOf<[number]>(wasm, slotOf(methods, "$xClose"));
         methods.installMethod("xClose", (fd: number) => {
           const status = close(fd);
           if (status === 0) files.open--;
@@ -141,7 +160,7 @@ export function wasmCountProbe(sqlite: Sqlite3Static) {
   const open = capi.sqlite3_open_v2;
   capi.sqlite3_open_v2 = (...args) => {
     const rc = open(...args);
-    if (!rc) live.push(wasm.peekPtr(args[1]));
+    if (rc === 0) live.push(wasm.peekPtr(args[1]));
     return rc;
   };
   const close = capi.sqlite3_close_v2;
@@ -159,16 +178,16 @@ export function wasmCountProbe(sqlite: Sqlite3Static) {
   const prepare = capi.sqlite3_prepare_v3.bind(capi);
   capi.sqlite3_prepare_v3 = ((...args: Parameters<typeof prepare>) => {
     const rc = prepare(...args);
-    if (!rc && wasm.peekPtr(args[4])) compiled++;
+    if (rc === 0 && wasm.peekPtr(args[4]) !== 0) compiled++;
     return rc;
   }) as typeof prepare;
   const step = capi.sqlite3_step;
   capi.sqlite3_step = (stmt) => {
-    if (!capi.sqlite3_stmt_busy(stmt)) statements++;
+    if (capi.sqlite3_stmt_busy(stmt) === 0) statements++;
     return step(stmt);
   };
   const status = (db: number, op: 8 | 9) => {
-    if (capi.sqlite3_db_status(db, op, slot, slot + 4, 0))
+    if (capi.sqlite3_db_status(db, op, slot, slot + 4, 0) !== 0)
       throw new Error("Could not read SQLite cache status");
     return wasm.peek32(slot);
   };
@@ -185,7 +204,7 @@ export function wasmCountProbe(sqlite: Sqlite3Static) {
       capi.sqlite3_exec(latest(), text, (row: unknown[]) => {
         value = Number(row[0]);
         return 0;
-      }, 0, 0)
+      }, 0, 0) !== 0
     )
       throw new Error(`Could not read ${text}`);
     return value;
@@ -194,7 +213,7 @@ export function wasmCountProbe(sqlite: Sqlite3Static) {
     storage,
     openFiles,
     cache: () => {
-      if (!latest()) return NO_CACHE;
+      if (latest() === 0) return NO_CACHE;
       const pageSize = pragma("pragma page_size");
       return {
         pageSize,

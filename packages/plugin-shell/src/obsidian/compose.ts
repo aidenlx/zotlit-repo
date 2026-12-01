@@ -29,6 +29,7 @@ import type {
   ProvidesOf,
   ServiceGroup,
 } from "./feature.ts";
+import { shellProvided } from "./feature.ts";
 import type { GraphBuilt } from "./graph-built.ts";
 import { layerProtocolHandlers } from "./protocol.ts";
 import { layerSettingTab } from "./setting-tab/layer.ts";
@@ -41,7 +42,7 @@ export type ShellProvides = ViewRegistry;
 
 type ShellReads = ViewServices | Exclude<SettingTabEnv, SettingTab>;
 
-export type MissingServices<F extends readonly Feature<any, any, any>[]> =
+export type MissingServices<F extends readonly Feature[]> =
   | OpenPorts<F, ShellProvides>
   | Exclude<ShellReads, ProvidesOf<F> | ShellBase | ShellProvides>;
 
@@ -58,7 +59,7 @@ export type LinkActionsCheck<Registered, Given> = ([
         readonly unregisteredLinkActions: Listed<Exclude<Given, Registered>>;
       });
 
-export interface HostDeclaration<F extends readonly Feature<any, any, any>[]> {
+export interface HostDeclaration<F extends readonly Feature[]> {
   readonly features: F;
   readonly settings: PluginSettingsOptions;
   readonly languagePack: LanguagePackIdentity;
@@ -68,7 +69,7 @@ export interface HostDeclaration<F extends readonly Feature<any, any, any>[]> {
 }
 
 export function defineHost<
-  const F extends readonly Feature<any, any, any>[],
+  const F extends readonly Feature[],
   M = MissingServices<F>,
 >(
   host: HostDeclaration<F> &
@@ -77,8 +78,15 @@ export function defineHost<
   return host;
 }
 
+function settingsSchemaOf(
+  entries: Record<string, Schema.Top>,
+): SettingsDefinition["schema"];
+function settingsSchemaOf(entries: Record<string, Schema.Top>): unknown {
+  return Schema.Struct(entries);
+}
+
 export function settingsDefinitionOf(
-  features: readonly Feature<any, any, any>[],
+  features: readonly Feature[],
 ): SettingsDefinition {
   const entries: Record<string, Schema.Top> = {};
   const defaults: Record<string, unknown> = {};
@@ -93,12 +101,12 @@ export function settingsDefinitionOf(
         defaults[key] = (slice.defaults as Record<string, unknown>)[key];
       }
   return {
-    schema: Schema.Struct(entries) as unknown as SettingsDefinition["schema"],
-    defaults: Object.freeze(defaults) as unknown as Readonly<Settings>,
+    schema: settingsSchemaOf(entries),
+    defaults: Object.freeze(defaults) as Readonly<Settings>,
   };
 }
 
-export function pluginGraph<F extends readonly Feature<any, any, any>[]>(
+export function pluginGraph<F extends readonly Feature[]>(
   plugin: Plugin & CliHost,
   host: HostDeclaration<F>,
   options: {
@@ -114,34 +122,34 @@ export function pluginGraph<F extends readonly Feature<any, any, any>[]>(
       built: options.built,
     }),
   );
-  return stackGroups(services, [pluginRegistrations(host)]) as Layer.Layer<
-    ProvidesOf<F> | ShellBase | ShellProvides
-  >;
-}
-
-export function pluginRegistrations<
-  F extends readonly Feature<any, any, any>[],
->(
-  host: HostDeclaration<F>,
-): Layer.Layer<ShellProvides, never, ProvidesOf<F> | ShellBase> {
-  return Layer.mergeAll(
-    layerProtocolHandlers(
-      host.features.flatMap((feature) => feature.protocol),
-    ).pipe(startingAs("ProtocolHandlers")),
-    ...host.features.flatMap((feature) =>
-      feature.registrations.map((entry) =>
-        entry.layer.pipe(startingAs(entry.name)),
-      ),
-    ),
-    layerSettingTab(host.features, host.settingTab).pipe(
-      startingAs("SettingTab"),
-    ),
-  ).pipe(
-    Layer.provideMerge(layerViewRegistry.pipe(startingAs("ViewRegistry"))),
+  return shellProvided(
+    pluginRegistrations(host).pipe(Layer.provideMerge(services)),
   );
 }
 
-export function featureServices<F extends readonly Feature<any, any, any>[]>(
+export function pluginRegistrations<F extends readonly Feature[]>(
+  host: HostDeclaration<F>,
+): Layer.Layer<ShellProvides, never, ProvidesOf<F> | ShellBase> {
+  return shellProvided(
+    Layer.mergeAll(
+      layerProtocolHandlers(
+        host.features.flatMap((feature) => feature.protocol),
+      ).pipe(startingAs("ProtocolHandlers")),
+      ...host.features.flatMap((feature) =>
+        feature.registrations.map((entry) =>
+          entry.layer.pipe(startingAs(entry.name)),
+        ),
+      ),
+      layerSettingTab(host.features, host.settingTab).pipe(
+        startingAs("SettingTab"),
+      ),
+    ).pipe(
+      Layer.provideMerge(layerViewRegistry.pipe(startingAs("ViewRegistry"))),
+    ),
+  );
+}
+
+export function featureServices<F extends readonly Feature[]>(
   features: F,
   base: Layer.Layer<ShellBase>,
 ): Layer.Layer<ProvidesOf<F> | ShellBase> {
@@ -153,9 +161,7 @@ export function featureServices<F extends readonly Feature<any, any, any>[]>(
   ) as Layer.Layer<ProvidesOf<F> | ShellBase>;
 }
 
-export function serviceOrder(
-  features: readonly Feature<any, any, any>[],
-): string[] {
+export function serviceOrder(features: readonly Feature[]): string[] {
   return buildOrder(
     features.flatMap((feature) => feature.services).map(groupNode),
     shellBaseKeys,

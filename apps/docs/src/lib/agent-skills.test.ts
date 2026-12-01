@@ -111,7 +111,7 @@ describe("agentSkillAssets", () => {
         },
       );
 
-    const utc = JSON.parse(build("UTC"));
+    const utc: unknown = JSON.parse(build("UTC"));
     for (const timeZone of ["Asia/Shanghai", "America/Los_Angeles"]) {
       expect.soft(JSON.parse(build(timeZone)), timeZone).toEqual(utc);
     }

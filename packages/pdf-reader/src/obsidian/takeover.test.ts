@@ -1,13 +1,24 @@
-import type { EmbedContext, EmbedCreator } from "#/obsidian/private.ts";
+import type {
+  EmbedComponent,
+  EmbedContext,
+  EmbedCreator,
+} from "#/obsidian/private.ts";
 import type { TFile } from "obsidian";
 import { expect, it } from "vitest";
 
 import { registryApp } from "#/obsidian/__fixtures__/registry-app.ts";
 import { makeTakeover } from "#/obsidian/takeover.ts";
 
+function embedBy(by: string): EmbedCreator {
+  return () =>
+    Object.assign({} satisfies Partial<EmbedComponent> as EmbedComponent, {
+      by,
+    });
+}
+
 function registries() {
   const typeByExtension: Record<string, string> = { pdf: "pdf" };
-  const native = (() => ({ by: "obsidian" })) as unknown as EmbedCreator;
+  const native = embedBy("obsidian");
   const embedByExtension: Record<string, EmbedCreator> = { pdf: native };
   const app = registryApp({
     viewRegistry: {
@@ -36,12 +47,12 @@ function registries() {
         {} as EmbedContext,
         { path } satisfies Partial<TFile> as TFile,
         "",
-      ) as unknown as { by: string } | null
+      ) as (EmbedComponent & { by: string }) | null | undefined
     )?.by ?? null;
   return { app, typeByExtension, embedByExtension, native, shown };
 }
 
-const reader = (() => ({ by: "reader" })) as unknown as EmbedCreator;
+const reader = embedBy("reader");
 
 it("shows the embeds that a route chooses in the reader while the takeover is off, and gives the rest to Obsidian", () => {
   const host = registries();

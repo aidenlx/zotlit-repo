@@ -201,7 +201,7 @@ function replaceItem(ctx: SettingTabContext): SettingGroupItem<SettingsKey> {
       setting.addButton((b) =>
         b
           .setButtonText(m.settings_online_replace_action())
-          .setWarning()
+          .setDestructive()
           .onClick(
             () =>
               void ctx.tab.run(

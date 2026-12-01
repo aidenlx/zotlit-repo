@@ -171,7 +171,8 @@ describe("AnnotationLinkReading", () => {
           { containerEl: container, hoverPopover: null },
         ),
       );
-      const scope = yield* Scope.fork(yield* Scope.Scope);
+      const scopeResult = yield* Scope.Scope;
+      const scope = yield* Scope.fork(scopeResult);
       yield* Layer.buildWithScope(
         layerAnnotationLinkReading.pipe(
           Layer.provide(

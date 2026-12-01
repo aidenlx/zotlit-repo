@@ -16,7 +16,6 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import type { App } from "obsidian";
 import {
   FileSystemAdapter,
   getFrontMatterInfo,
@@ -65,12 +64,19 @@ import {
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { AttachmentCopyError } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import type {
   AttachmentSource,
   SourceOrigin,
 } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import {
+  anyOf,
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { filenameSuffix, TemplateEngine } from "@zotlit/templates";
 import { MissingTemplateError, TemplateFacade } from "@zotlit/templates/facade";
 import { compileFrontmatterFields } from "@zotlit/templates/frontmatter";
@@ -99,6 +105,7 @@ import type { NoteFeatureHandle, UpdateScope } from "./operations.ts";
 import { eventPayloads, NoteFeature } from "./service.ts";
 import type { NoteFeaturePayloads, WriteNoteUpdateOptions } from "./types.ts";
 
+import { hostAppParts } from "#__fixtures__/host-app.ts";
 import { noteFeatureHandle } from "#__fixtures__/note-feature/note-feature.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults as settingsDefaults } from "#__fixtures__/settings.ts";
@@ -195,11 +202,15 @@ function createNoteFeature(deps: TestDeps) {
         ),
       ),
     writeNoteUpdate: (file: TFile, options: WriteNoteUpdateOptions) =>
-      runtime.runPromise(
-        Effect.flatMap(NoteFeature, (service) =>
-          service.writeNoteUpdate(file, options),
-        ).pipe(Effect.mapError((error) => plainNoteError(error))),
-      ),
+      runtime
+        .runPromise(
+          Effect.flatMap(NoteFeature, (service) =>
+            service.writeNoteUpdate(file, options),
+          ),
+        )
+        .catch((error: unknown) => {
+          throw plainNoteError(error);
+        }),
     writeNoteUpdateExit: (file: TFile, options: WriteNoteUpdateOptions) =>
       runtime.runPromiseExit(
         Effect.flatMap(NoteFeature, (service) =>
@@ -294,8 +305,10 @@ describe("Profile source selection", () => {
         expect(first.path).toBe("Reading/Paper.md");
         expect(second.path).not.toBe(first.path);
         expect(app.vault.create).not.toHaveBeenCalled();
-        expect(createdFile(yield* first.create()).path).toBe(first.path);
-        expect(createdFile(yield* second.create()).path).toBe(second.path);
+        const createResult = yield* first.create();
+        expect(createdFile(createResult).path).toBe(first.path);
+        const createResult2 = yield* second.create();
+        expect(createdFile(createResult2).path).toBe(second.path);
       }),
   );
 
@@ -357,14 +370,15 @@ describe("Profile source selection", () => {
         expect(preview.body).toBe("# A Study");
         expect(prepareImages).not.toHaveBeenCalled();
         expect(app.vault.create).toHaveBeenCalledTimes(1);
-        const file = createdFile(yield* preview.create);
+        const createResult = yield* preview.create;
+        const file = createdFile(createResult);
         expect(file.path).toBe(preview.path);
         expect(app.vault.contents.get("Reading/Paper.md")).toBe("Occupied");
       }),
   );
 
   describe("with inert global Managed Frontmatter fields", () => {
-    const inert = new InertTemplateError("Inert global fields");
+    const inert = InertTemplateError.make({ message: "Inert global fields" });
     const previewWith = (
       frontmatter: CompiledManagedFrontmatter | undefined,
     ) => {
@@ -436,7 +450,8 @@ describe("Profile source selection", () => {
           item.indexedKey,
         ])).get(item.indexedKey)!.previews;
         expect(preview!.path).not.toBe("Literature/Root.md");
-        const created = createdFile(yield* preview!.create());
+        const createResult = yield* preview!.create();
+        const created = createdFile(createResult);
         expect(created.path).toBe(preview!.path);
         expect(app.vault.contents.get("Literature/Root.md")).toBe("Occupied");
 
@@ -452,7 +467,8 @@ describe("Profile source selection", () => {
         yield* Effect.promise(() =>
           app.vault.create(second!.path!, "Arrived after preview"),
         );
-        expect(yield* Effect.flip(second!.create())).toMatchObject({
+        const error = yield* Effect.flip(second!.create());
+        expect(error).toMatchObject({
           _tag: "FileExists",
           path: second!.path,
         });
@@ -562,11 +578,13 @@ describe("Profile source selection", () => {
           file: { path: "Reading/Shelf/Root.md" },
         });
         expect(update).not.toHaveBeenCalled();
-        expect(yield* profiles[1]!.create()).toMatchObject({
+        const createResult = yield* profiles[1]!.create();
+        expect(createResult).toMatchObject({
           outcome: "refused",
           diagnostic: { code: "literature-note-exists" },
         });
-        expect(yield* feature.service.resolveCreationProfile()).toEqual({
+        const creationProfile = yield* feature.service.resolveCreationProfile();
+        expect(creationProfile).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
@@ -662,7 +680,7 @@ describe("createNote", () => {
       },
     );
     Object.assign(app.vault, {
-      adapter: Object.assign(Object.create(FileSystemAdapter.prototype), {
+      adapter: Object.assign(new FileSystemAdapter(), {
         getFullPath: (path: string) => `${root}/${path}`,
         reconcileInternalFile: async (path: string) => {
           if (!app.vault.getFileByPath(path)) app.vault.addFile(path, "");
@@ -878,7 +896,7 @@ describe("createNote", () => {
           corruptPng(mode === "reject-idat" ? "idat" : "truncated"),
         );
     if (mode === "retain-write")
-      Object.assign((app as unknown as App).vault.adapter, {
+      Object.assign(hostAppParts(app).vault.adapter, {
         getFullPath: (path: string) => {
           if (
             path.endsWith(".png") &&
@@ -1494,7 +1512,7 @@ describe("createNote", () => {
       releaseCreate = resolve;
     });
     const create = app.vault.create;
-    const gatedCreate = vi.fn(async (path, content) => {
+    const gatedCreate = vi.fn(async (path: string, content: string) => {
       await createGate;
       return create(path, content);
     });
@@ -1612,7 +1630,12 @@ describe("createNote", () => {
             decide: blockedDecide,
             resolveLink: () => () => "",
             discard: Effect.void,
-            flush: Effect.die(new Error("File already exists.")),
+            flush: Effect.fail(
+              AttachmentCopyError.make({
+                message: "File already exists.",
+                cause: undefined,
+              }),
+            ),
           }),
       },
     });
@@ -1771,7 +1794,7 @@ describe("createNote", () => {
       outcome: "refused",
       diagnostic: {
         code: "literature-note-template-conversion-required",
-        hint: expect.stringContaining("Convert"),
+        hint: stringContaining("Convert"),
         profileId,
         indexedKey: "RTKEY234",
       },
@@ -2002,8 +2025,8 @@ describe("createNote", () => {
           failures: [
             {
               field,
-              message: expect.stringContaining(field),
-              hint: expect.any(String),
+              message: stringContaining(field),
+              hint: anyOf(String),
             },
           ],
         },
@@ -2050,7 +2073,7 @@ describe("createNote", () => {
       outcome: "refused",
       diagnostic: {
         code: "missing-literature-note-template",
-        hint: expect.stringContaining("Restore"),
+        hint: stringContaining("Restore"),
         document: "missing.md",
         indexedKey: "RTKEY234",
       },
@@ -2093,7 +2116,7 @@ describe("createNote", () => {
       outcome: "refused",
       diagnostic: {
         code: "literature-note-profile-conflict",
-        hint: expect.stringContaining("Keep"),
+        hint: stringContaining("Keep"),
         indexedKey: "RTKEY234",
         path: "Books/Root.md",
         existingProfile: existingProfileId,
@@ -2335,7 +2358,7 @@ function updateContext(
     title: "A Study",
     relatedItems: [],
     ...overrides,
-  } as unknown as NoteTemplateContext;
+  } satisfies Partial<NoteTemplateContext> as NoteTemplateContext;
 }
 
 describe("updateNote", () => {
@@ -2429,7 +2452,7 @@ describe("updateNote", () => {
         duplicateRegionCount: 0,
         diagnostic: {
           code: "literature-note-key-changed",
-          hint: expect.any(String),
+          hint: anyOf(String),
           indexedKey: "ABC23456",
           path: "Literature/Original.md",
         },
@@ -2463,7 +2486,7 @@ describe("updateNote", () => {
       duplicateRegionCount: 0,
       diagnostic: {
         code: "literature-note-template-conversion-required",
-        hint: expect.stringContaining("Convert"),
+        hint: stringContaining("Convert"),
         profileId,
         path: "Books/Root.md",
       },
@@ -2492,7 +2515,7 @@ describe("updateNote", () => {
       duplicateRegionCount: 0,
       diagnostic: {
         code: "literature-note-profile-conflict",
-        hint: expect.stringContaining("Follow"),
+        hint: stringContaining("Follow"),
         indexedKey: "ABC23456",
         path: "Books/Root.md",
         existingProfile: stampedId,
@@ -2641,7 +2664,7 @@ describe("updateNote", () => {
       diagnostic: {
         code: "unknown-literature-note-profile",
         recovery: { action: "switch-profile" },
-        hint: expect.stringContaining("Switch profile..."),
+        hint: stringContaining("Switch profile..."),
         stamp: "Reading notes",
         path: "Literature/Root.md",
       },
@@ -2753,7 +2776,7 @@ describe("updateNote", () => {
 
     expect(prepare).toHaveBeenCalledWith(
       expect.objectContaining({
-        settings: expect.objectContaining({
+        settings: objectContaining({
           "note.literature-folder": "Books",
           "citation.references-style": "apa",
         }),
@@ -2970,13 +2993,13 @@ describe("updateNote", () => {
       failures: [
         {
           field: "broken-expr",
-          message: expect.any(String),
-          hint: expect.any(String),
+          message: anyOf(String),
+          hint: anyOf(String),
         },
         {
           field: "scripted",
-          message: expect.any(String),
-          hint: expect.any(String),
+          message: anyOf(String),
+          hint: anyOf(String),
         },
       ],
     });
@@ -3026,28 +3049,28 @@ describe("updateNote", () => {
       failures: [
         {
           field: "broken-expr",
-          message: expect.any(String),
-          hint: expect.any(String),
+          message: anyOf(String),
+          hint: anyOf(String),
         },
         {
           field: "broken-value",
-          message: expect.any(String),
-          hint: expect.any(String),
+          message: anyOf(String),
+          hint: anyOf(String),
         },
         {
           field: "'zotero-key' (entry #4)",
-          message: expect.stringContaining("'zotero-key' (entry #4)"),
-          hint: expect.any(String),
+          message: stringContaining("'zotero-key' (entry #4)"),
+          hint: anyOf(String),
         },
         {
           field: "entry #5",
-          message: expect.stringContaining("entry #5"),
-          hint: expect.any(String),
+          message: stringContaining("entry #5"),
+          hint: anyOf(String),
         },
         {
           field: "'invalid' (entry #6)",
-          message: expect.stringContaining("'invalid' (entry #6)"),
-          hint: expect.any(String),
+          message: stringContaining("'invalid' (entry #6)"),
+          hint: anyOf(String),
         },
       ],
     });
@@ -3166,7 +3189,7 @@ describe("updateNote", () => {
       duplicateRegionCount: 0,
       diagnostic: {
         code: "missing-literature-note-template",
-        hint: expect.stringContaining("clear"),
+        hint: stringContaining("clear"),
         document: "missing.md",
         path: "Books/Root.md",
       },
@@ -3192,7 +3215,7 @@ describe("updateNote", () => {
       diagnostic: {
         code: "unknown-literature-note-profile",
         recovery: { action: "switch-profile" },
-        hint: expect.stringContaining("Switch profile..."),
+        hint: stringContaining("Switch profile..."),
         stamp: profileId,
         path: "Literature/Root.md",
       },
@@ -3217,7 +3240,7 @@ describe("updateNote", () => {
       diagnostic: {
         code: "unknown-literature-note-profile",
         recovery: { action: "switch-profile" },
-        hint: expect.stringContaining("Switch profile..."),
+        hint: stringContaining("Switch profile..."),
         stamp: "default",
         path: "Literature/Root.md",
       },
@@ -3588,7 +3611,7 @@ describe("updateNote", () => {
           harness.deps.zoteroReads = {
             ...harness.deps.zoteroReads,
             snapshot: Effect.fail(
-              new DbUnavailable({ message: "Database unavailable" }),
+              DbUnavailable.make({ message: "Database unavailable" }),
             ),
           };
         const file = harness.file("Literature/Paper.md");
@@ -3672,8 +3695,9 @@ describe("updateNote", () => {
         });
         harness.deps.zoteroReads = {
           ...harness.deps.zoteroReads,
-          snapshot: Effect.die(
-            new Error("Recovery must not need a parent lookup"),
+          snapshot: cannotFail(
+            "Recovery must not need a parent lookup",
+            "snapshot was read",
           ),
         };
         const file = harness.file("Imports/Child.md");
@@ -4386,7 +4410,7 @@ describe("writeNoteUpdate", () => {
 
   it("fails with the excerpt preparation's typed error", async () => {
     const harness = makeUpdateHarness({ content: formatManagedRegion("OLD") });
-    const failure = new VaultError({
+    const failure = VaultError.make({
       operation: "cachedRead",
       path: "Literature/Root.md",
       message: "note unreadable",
@@ -4639,7 +4663,7 @@ function makeDb(): TestDeps["db"] {
 }
 
 function seedItem(client: NodeDatabaseClient, item: Item): void {
-  const fields = item.fields as unknown as Record<string, string | null>;
+  const { fields } = item;
   const held = `select itemID from items where itemID = ${item.itemID} or (libraryID = ${item.libraryID} and key = '${item.key}')`;
   client.$client.exec(`
     delete from itemDataValues where valueID in (select valueID from itemData where itemID in (${held}));
@@ -4650,8 +4674,9 @@ function seedItem(client: NodeDatabaseClient, item: Item): void {
         itemID: item.itemID,
         key: item.key,
         libraryID: item.libraryID,
-        title: fields.title ?? undefined,
-        citationKey: fields.citationKey ?? undefined,
+        title: ("title" in fields ? fields.title : null) ?? undefined,
+        citationKey:
+          ("citationKey" in fields ? fields.citationKey : null) ?? undefined,
       },
     ])}
   `);

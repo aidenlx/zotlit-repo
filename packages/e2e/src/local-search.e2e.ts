@@ -144,20 +144,9 @@ describe("Search of the Zotero database file", () => {
       obRun(
         run.vaultId,
         async ({ page }) => {
-          activeDocument
-            .querySelector<HTMLElement>(".prompt-input")
-            ?.dispatchEvent(
-              new (activeWindow as Window & typeof globalThis).KeyboardEvent(
-                "keydown",
-                {
-                  key: "Escape",
-                  code: "Escape",
-                  keyCode: 27,
-                  which: 27,
-                  bubbles: true,
-                },
-              ),
-            );
+          const prompt =
+            activeDocument.querySelector<HTMLElement>(".prompt-input");
+          if (prompt !== null) page.input.legacyKeydown(prompt, "Escape");
           await page.scratch.localSearchPreparing?.stop();
           delete page.scratch.localSearchPreparing;
         },

@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { openPristineDatabase } from "@zotlit/db-testing/scenario";
+import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { openNodeReplica } from "./__fixtures__/parity.ts";
 import { createReplica, writeReplicaAccount } from "./create.ts";
@@ -81,7 +82,7 @@ describe("the replica layout", () => {
     const identity = getZoteroDatabaseIdentity(db);
     expect(identity).toEqual({
       userID: 7654321,
-      localUserKey: expect.stringMatching(/^replica-[0-9a-z]{16}$/),
+      localUserKey: stringMatching(/^replica-[0-9a-z]{16}$/),
       serverID: null,
     });
     writeReplicaAccount(db, { userID: 7654321, username: "renamed" });

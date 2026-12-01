@@ -65,14 +65,13 @@ function fixture(options: { bytes?: number; failWrites?: boolean } = {}) {
     cache: {
       get: async (key) => entries.get(key),
       put: (key, entry) =>
-        Effect.tryPromise(async () => {
-          if (options.failWrites) throw new Error("store write failed");
-          entries.set(key, entry);
-        }).pipe(
-          Effect.mapError(
-            (error) => new ExcerptCacheWriteError({ cause: error.cause }),
-          ),
-        ),
+        Effect.tryPromise({
+          try: async () => {
+            if (options.failWrites) throw new Error("store write failed");
+            entries.set(key, entry);
+          },
+          catch: (cause) => ExcerptCacheWriteError.make({ cause }),
+        }),
     },
     stamp: async () => pdf,
     render,
@@ -347,7 +346,8 @@ describe("Excerpt outcome scope", () => {
           expect(service.queueDiagnostics.queued).toBe(1);
         }
         yield* TestClock.adjust(5_000);
-        expect(Exit.isFailure(yield* Fiber.join(first))).toBe(true);
+        const firstResult = yield* Fiber.join(first);
+        expect(Exit.isFailure(firstResult)).toBe(true);
         expect(
           next
             ? yield* Fiber.join(next)

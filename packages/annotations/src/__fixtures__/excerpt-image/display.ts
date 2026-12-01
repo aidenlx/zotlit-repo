@@ -27,7 +27,7 @@ export class ExcerptDisplayFixture implements AsyncDisposable {
       Layer.mock(ExcerptImageService, {
         rendererDiagnostics: undefined,
         queueDiagnostics: { admitted: 0, rendering: 0, queued: 0, checking: 0, awaiting: 0 },
-        resolve: (request) => Effect.tryPromise((signal) => deps.resolve(request, signal)),
+        resolve: (request) => Effect.promise((signal) => deps.resolve(request, signal)),
         stored: (request) => Effect.promise(() => deps.stored(request)),
         key: (request) => Effect.sync(() => excerptKey(request, fakeReaderEngine)),
       }),

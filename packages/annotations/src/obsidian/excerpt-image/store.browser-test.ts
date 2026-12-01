@@ -1,6 +1,8 @@
 import { Cause, Effect, Exit } from "effect";
 import { MaxOpsBeforeYield } from "effect/Scheduler";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import { openExcerptStore } from "./store.ts";
 
 import { check } from "#__fixtures__/excerpt-image/check.ts";
@@ -304,10 +306,12 @@ export async function run(): Promise<string[]> {
     await store.putLatest("first-annotation", reference);
     await store.putLatest("second-annotation", reference);
     await Effect.runPromise(
-      store.put("newest", entry(10)).pipe(
-        Effect.provideService(MaxOpsBeforeYield, 10),
-        Effect.catchCause((cause) => Effect.die(new Error(String(cause)))),
-      ),
+      store
+        .put("newest", entry(10))
+        .pipe(
+          Effect.provideService(MaxOpsBeforeYield, 10),
+          cannotFail("A put within the store budget succeeds"),
+        ),
     );
     check(
       (await store.get("oldest")) === undefined &&

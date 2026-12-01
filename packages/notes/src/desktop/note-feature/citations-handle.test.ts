@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Schema, Stream } from "effect";
 import { expect, vi } from "vitest";
 
 import { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
@@ -11,6 +11,7 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessClient,
   memoryOpener,
@@ -67,7 +68,9 @@ async function openHandle(
   ),
 ) {
   const stack = new AsyncDisposableStack();
-  const forCard = vi.fn(() => Effect.die("This test prepares no excerpt."));
+  const forCard = vi.fn(() =>
+    cannotFail("This test prepares no excerpt", "forCard was called"),
+  );
   const runtime = buildRuntime(
     Layer.mergeAll(
       reads,
@@ -78,9 +81,9 @@ async function openHandle(
           Effect.try({
             try: () => render(refs),
             catch: (cause) =>
-              cause instanceof InertTemplateError
+              Schema.is(InertTemplateError)(cause)
                 ? cause
-                : new TemplateRenderError({ message: String(cause), cause }),
+                : TemplateRenderError.make({ message: String(cause), cause }),
           }),
       }),
       Layer.mock(Profile, { loaded: Effect.succeed(true) }),
@@ -105,7 +108,9 @@ it.effect(
   "renders a citation synchronously and throws what the Template threw",
   () =>
     Effect.promise(async () => {
-      const inert = new InertTemplateError("The Citation Template is inert");
+      const inert = InertTemplateError.make({
+        message: "The Citation Template is inert",
+      });
       const broken = new Error("engine failed");
       let fault: Error | null = null;
       const handle = await openHandle((refs) => {
@@ -150,7 +155,9 @@ it.effect("resolves the annotation reads with their results", () =>
 
 it.effect("rejects Copy citation with what the Citation Template threw", () =>
   Effect.promise(async () => {
-    const inert = new InertTemplateError("The Citation Template is inert");
+    const inert = InertTemplateError.make({
+      message: "The Citation Template is inert",
+    });
     const handle = await openHandle(() => {
       throw inert;
     });

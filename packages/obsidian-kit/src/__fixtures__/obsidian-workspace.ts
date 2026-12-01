@@ -23,7 +23,6 @@ type Callback = (...args: unknown[]) => unknown;
 export class MemoryWorkspace implements WorkspaceSource {
   activeFile: TFile | null = null;
   activeEditor: MarkdownFileInfo | null = null;
-  activeLeaf: WorkspaceLeaf | null = null;
   mostRecentLeaf: WorkspaceLeaf | null = null;
 
   getMostRecentLeaf(): WorkspaceLeaf | null {
@@ -177,7 +176,7 @@ export class MemoryWorkspace implements WorkspaceSource {
   }
 
   offref(ref: EventRef): void {
-    const { name, fn } = ref as unknown as { name: string; fn: Callback };
+    const { name, fn } = ref as { name: string; fn: Callback };
     this.#listeners.get(name)?.delete(fn);
   }
 

@@ -39,7 +39,7 @@ export function jsonLayout(source: string, pretty: boolean) {
           edits.push({
             offset: scanner.getTokenOffset(),
             length: scanner.getTokenLength(),
-            content: errors.length ? " " : "",
+            content: errors.length > 0 ? " " : "",
           });
       }
     }

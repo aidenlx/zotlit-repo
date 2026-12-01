@@ -2,7 +2,7 @@ import { fillMissing } from "@zotlit/plugin-kernel/worker/fills.ts";
 
 import type { PassJob } from "./pass.ts";
 
-const scope = self as unknown as {
+interface PassScope {
   importScripts(...urls: string[]): void;
   postMessage(message: unknown): void;
   addEventListener(
@@ -10,7 +10,18 @@ const scope = self as unknown as {
     listener: (event: { data: PassJob }) => void,
   ): void;
   readonly zotlitFloorPiece: string;
-};
+}
+
+const isPassScope = (value: object): value is PassScope =>
+  "importScripts" in value &&
+  typeof value.importScripts === "function" &&
+  "postMessage" in value &&
+  typeof value.postMessage === "function" &&
+  "addEventListener" in value &&
+  typeof value.addEventListener === "function";
+
+if (!isPassScope(self)) throw new Error("Not a worker scope");
+const scope = self;
 
 let memory: WebAssembly.Memory | undefined;
 let engine: Record<string, (...args: number[]) => number> | undefined;

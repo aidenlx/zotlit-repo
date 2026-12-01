@@ -1,5 +1,5 @@
 import type { Scope } from "effect";
-import { Cause, Effect, Exit, Latch, PubSub, Stream } from "effect";
+import { Cause, Effect, Exit, Latch, PubSub, Schema, Stream } from "effect";
 import { RpcSchema } from "effect/rpc";
 
 import { streamOrQueue } from "@zotlit/zotero-reads/client/settle-on-stop.ts";
@@ -27,6 +27,18 @@ export interface ReadsFacade {
   restart<A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E>;
 }
 
+type ClientFailure = {
+  [K in keyof ZoteroReadsClient]: ReturnType<
+    ZoteroReadsClient[K]
+  > extends infer R
+    ? R extends Effect.Effect<unknown, infer E, unknown>
+      ? E
+      : R extends Stream.Stream<unknown, infer E, unknown>
+        ? E
+        : never
+    : never;
+}[keyof ZoteroReadsClient];
+
 const answerWithoutWorker: Partial<
   Record<keyof ZoteroReadsClient, (error: DbUnavailable) => unknown>
 > = {
@@ -52,7 +64,7 @@ function replayed(before: ChangeEvent, event: ChangeEvent): ChangeEvent {
 }
 
 export const makeReadsFacade = Effect.fnUntraced(function* (
-  starting: DbUnavailable = new DbUnavailable({
+  starting: DbUnavailable = DbUnavailable.make({
     message: "The online library is starting",
   }),
   onReadRefused?: (error: ReadTooLarge) => Effect.Effect<void>,
@@ -88,10 +100,10 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
       if (!stream) return Effect.fail(error);
       return streamOrQueue(Stream.fail(error), options);
     };
-    const explain = (error: unknown) =>
+    const explain = (error: ClientFailure) =>
       name !== "ItemQuery" &&
       name !== "QueryAnswer" &&
-      error instanceof ReadTooLarge &&
+      Schema.is(ReadTooLarge)(error) &&
       onReadRefused
         ? Effect.flatMap(ReadRefusalNotice, (requested) =>
             requested ? onReadRefused(error) : Effect.void,
@@ -100,12 +112,15 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
     const answer = (
       payload?: object,
       options?: StreamOptions,
-    ): Effect.Effect<unknown, unknown> =>
+    ): Effect.Effect<unknown, ClientFailure> =>
       Effect.andThen(
         decided.await,
         Effect.suspend(() => {
           if (held) return answer(payload, options);
-          const asked = call(payload, options) as Effect.Effect<unknown>;
+          const asked = call(payload, options) as Effect.Effect<
+            unknown,
+            ClientFailure
+          >;
           const begun = restarts;
           return stream
             ? asked
@@ -127,7 +142,7 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
                     call(payload, {
                       ...options,
                       asQueue: false,
-                    }) as Stream.Stream<unknown, unknown>,
+                    }) as Stream.Stream<unknown, ClientFailure>,
                 ),
               ),
             ).pipe(Stream.tapError((error) => explain(error))),
@@ -191,7 +206,7 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
     });
 
   return {
-    client: client as unknown as ZoteroReadsClient,
+    client: client as ZoteroReadsClient,
     attach,
     absent,
     restart: (effect) =>
@@ -214,5 +229,5 @@ export const makeReadsFacade = Effect.fnUntraced(function* (
 });
 
 export function unavailable(message: string): DbUnavailable {
-  return new DbUnavailable({ message });
+  return DbUnavailable.make({ message });
 }

@@ -18,10 +18,10 @@ export function tooltipAttrs(
   if (options?.placement && options.placement !== "bottom") {
     attrs["data-tooltip-position"] = options.placement;
   }
-  if (options?.classes?.length) {
+  if (options?.classes !== undefined && options.classes.length > 0) {
     attrs["data-tooltip-classes"] = options.classes.join(" ");
   }
-  if (options?.delay) {
+  if (options?.delay !== undefined && options?.delay !== 0) {
     attrs["data-tooltip-delay"] = options.delay;
   }
   return attrs;

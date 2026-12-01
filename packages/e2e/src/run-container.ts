@@ -153,9 +153,12 @@ publishE2eResultsDir(results);
 console.log(`E2E evidence: ${results}`);
 
 const uid = process.getuid?.() ?? 1000;
-const runtimeUid = uid || statSync(results).uid || 1000;
+const gid = process.getgid?.() ?? 1000;
+const resultsOwner = statSync(results);
+const runtimeUid =
+  uid !== 0 ? uid : resultsOwner.uid !== 0 ? resultsOwner.uid : 1000;
 const runtimeGid =
-  (process.getgid?.() ?? 1000) || statSync(results).gid || 1000;
+  gid !== 0 ? gid : resultsOwner.gid !== 0 ? resultsOwner.gid : 1000;
 if (uid === 0 && createdResults) chownSync(results, runtimeUid, runtimeGid);
 if (liveRuns > 0)
   console.log(

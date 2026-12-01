@@ -489,7 +489,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
   };
 
   const notOpen = (message: string) =>
-    SubscriptionRef.getUnsafe(readable).error ?? new DbUnavailable({ message });
+    SubscriptionRef.getUnsafe(readable).error ??
+    DbUnavailable.make({ message });
 
   const wrap = (db: ZoteroDatabase) =>
     Effect.sync((): OpenClient => {
@@ -671,12 +672,12 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     if (source.state === "degraded")
       return (
         source.error ??
-        new DbUnavailable({ message: "The replica is not available" })
+        DbUnavailable.make({ message: "The replica is not available" })
       );
     if (source.state === "loading") return "wait";
     const { phase } = state;
     if (phase._tag === "Unavailable")
-      return new DbUnavailable({ message: phase.problem.message });
+      return DbUnavailable.make({ message: phase.problem.message });
     if (phase._tag === "Closed") return notOpen("The replica is not open");
     if (phase._tag === "Recovering" || !state.committed.complete) return "wait";
     return "admit";
@@ -897,7 +898,8 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
           const prior = revisions.get(previous);
           if (
             prior &&
-            touched?.length &&
+            touched !== undefined &&
+            touched.length > 0 &&
             touched.every(({ library }) => library.type === "group")
           ) {
             const groups = new Set(touched.map(({ library }) => library.id));
@@ -1195,7 +1197,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
     databaseGeneration: (client) => {
       const generation = clientGenerations.get(client);
       if (generation === undefined)
-        throw new DbUnavailable({
+        throw DbUnavailable.make({
           message: "The client was not opened by this connection",
         });
       return generation;

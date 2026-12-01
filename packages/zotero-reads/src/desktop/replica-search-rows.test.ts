@@ -43,7 +43,7 @@ const item = (
   version: number,
   data: Partial<WebApiItemData>,
 ): WebApiItem =>
-  ({
+  Object.assign({} satisfies Partial<WebApiItem> as WebApiItem, {
     key,
     version,
     library: { type: "user", id: 7, name: "user" },
@@ -54,7 +54,7 @@ const item = (
       title: `Search row ${key}`,
       ...data,
     },
-  }) as unknown as WebApiItem;
+  });
 
 const WAVE = [
   item("NOCREAT1", 1, { creators: [] }),
@@ -93,7 +93,7 @@ function writtenRows(later: readonly WebApiItem[]) {
     build.wave(db, { libraryID: 1, items: WAVE }, { report: emptyReport() }),
   );
   drain(closeBuild(db));
-  if (later.length) {
+  if (later.length > 0) {
     const delta = new ReplicaWriter(db, "delta");
     const report = emptyReport();
     drain(delta.wave(db, { libraryID: 1, items: later }, { report }));

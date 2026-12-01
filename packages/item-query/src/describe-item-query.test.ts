@@ -13,6 +13,7 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryLayoutError } from "@zotlit/db/item-query";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { faultCode, runEffect } from "./__fixtures__/test-helpers.ts";
 import type {
@@ -220,7 +221,7 @@ describe("describeItemQuery fields", () => {
       filter: "date",
       projection: true,
       sort: true,
-      description: expect.stringContaining("this device's Uses"),
+      description: stringContaining("this device's Uses"),
     });
     expect(entry("lastActivitySource")).toMatchObject({
       type: "string",

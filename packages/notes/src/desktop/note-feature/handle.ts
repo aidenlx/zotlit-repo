@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import type { Effect } from "effect";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
@@ -15,9 +15,9 @@ export function bindNoteFeature(
   edges: NoteCitations & NoteCreation,
 ): NoteFeatureHandle {
   const run = <A, E>(effect: Effect.Effect<A, E>) =>
-    bridge.runPromise(
-      Effect.mapError(effect, (error) => plainNoteError(error)),
-    );
+    bridge.runPromise(effect).catch((error: unknown) => {
+      throw plainNoteError(error);
+    });
   return {
     ...edges,
     createNote: (item, options) => run(service.createNote(item, options)),

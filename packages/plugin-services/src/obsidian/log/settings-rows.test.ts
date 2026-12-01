@@ -23,7 +23,7 @@ describe("log file actions", () => {
     Effect.gen(function* () {
       const failure = yield* failureOf(saveLogArchive(LOG), {
         readPath: (path) =>
-          Effect.fail(new FileNotFound({ path, cause: null })),
+          Effect.fail(FileNotFound.make({ path, cause: null })),
       });
       expect(failure).toBeInstanceOf(FileNotFound);
       expect(failure).toMatchObject({ path: LOG });

@@ -36,6 +36,7 @@ import type {
   QueryJob,
   QueryTypedJob,
 } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import {
   WorkerInitSchema,
@@ -63,7 +64,8 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
   let configuring = 0;
   const holdConfigure = yield* Ref.make<Deferred.Deferred<void> | null>(null);
   const changesEnd = yield* Deferred.make<void>();
-  const run = Effect.runSyncWith(yield* Effect.context<never>());
+  const context = yield* Effect.context<never>();
+  const run = Effect.runSyncWith(context);
   const group = RpcGroup.make(
     ...Array.from(ZoteroReads.requests.values()).filter(
       (rpc) =>
@@ -106,7 +108,7 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
           Layer.provide(
             Layer.unwrap(
               RpcWorker.initialMessage(WorkerInitSchema).pipe(
-                Effect.orDie,
+                cannotFail("The test client sends a valid init message"),
                 Effect.tap((config) => Queue.offer(initial, config)),
                 Effect.as(
                   group.toLayer({
@@ -175,15 +177,11 @@ const workerFixture = Effect.fn("workerFixture")(function* () {
     plugin: { loadData: async () => null, saveData: async () => undefined },
   });
   const device = packDevice(null, "1.2.0", {});
-  const pack = Context.get(
-    yield* Layer.build(layerPackDevice(device)),
-    ResourcePackPlatform,
-  );
+  const context2 = yield* Layer.build(layerPackDevice(device));
+  const pack = Context.get(context2, ResourcePackPlatform);
   const host = new MemoryWorkspace();
-  const workspace = Context.get(
-    yield* Layer.build(layerWorkspaceFrom(host)),
-    Workspace,
-  );
+  const context3 = yield* Layer.build(layerWorkspaceFrom(host));
+  const workspace = Context.get(context3, Workspace);
   return {
     spawned,
     configured,
@@ -234,7 +232,8 @@ it.effect("starts the worker with the loaded profile data directory", () =>
     yield* TestClock.adjust("1 second");
     (yield* Queue.take(worker.spawned)).launch();
     yield* Fiber.join(opening);
-    expect(yield* Queue.take(worker.initial)).toMatchObject({
+    const item = yield* Queue.take(worker.initial);
+    expect(item).toMatchObject({
       databasePath: dbPath("/research-data"),
       deferOpen: true,
     });
@@ -420,7 +419,8 @@ it.effect(
       );
       (yield* Queue.take(worker.spawned)).launch();
       const reads = yield* Fiber.join(opening);
-      yield* Ref.set(worker.holdConfigure, yield* Deferred.make<void>());
+      const deferred = yield* Deferred.make<void>();
+      yield* Ref.set(worker.holdConfigure, deferred);
       yield* f.pref.setDataDir("/library-b");
       yield* Queue.take(worker.configured);
       const asked = yield* Effect.forkChild(reads.SourceIdentity({}), {

@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import { reachable } from "./e2e-run-fixture.ts";
 import {
   annotationAttachment,
@@ -121,7 +123,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       } catch (error) {
         const state = await obRun(
           run.vaultId,
-          async ({ app, zotlit }) => {
+          async ({ app, zotlit, require }) => {
             return JSON.stringify(
               (() => {
                 const services = zotlit.services;
@@ -737,7 +739,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.workspace.changeLayout(JSON.parse(layout));
           for (const path of paths) {
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           }
         },
         { layout, paths },
@@ -842,7 +844,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }, { deferredPath, itemKey }) => {
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(deferredPath)!,
-          (frontmatter) => {
+          (frontmatter: Record<string, unknown>) => {
             frontmatter["zotero-key"] = itemKey;
           },
         );
@@ -1104,7 +1106,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const modal = document.querySelector<HTMLElement>(
           ".modal.zt-annot-filter-modal",
         )!;
-        return modal
+        return modal != null
           ? {
               title:
                 modal.querySelector<HTMLElement>(".modal-title")?.textContent ??
@@ -1141,9 +1143,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ) => {
         const { press, until } = page;
         await using cleanup = new AsyncDisposableStack();
-        const contents = (
-          require("@electron/remote") as typeof import("@electron/remote")
-        ).getCurrentWebContents();
         const key = async (keyCode: string) => {
           const up = new Promise<Event>((r) =>
             window.addEventListener("keyup", r, {
@@ -1151,10 +1150,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               capture: true,
             }),
           );
-          contents.sendInputEvent({ type: "keyDown", keyCode });
-          if (keyCode.length === 1)
-            contents.sendInputEvent({ type: "char", keyCode });
-          contents.sendInputEvent({ type: "keyUp", keyCode });
+          page.input.sendKey(keyCode, { char: keyCode.length === 1 });
           await up;
         };
         const modal = () =>
@@ -1214,7 +1210,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           editor.dispatch({
             selection: { anchor: 0, head: editor.state.doc.length },
           });
-          document.execCommand("insertText", false, text);
+          page.input.insertText(document, text);
         };
         type("te");
         await until("list opens", () =>
@@ -1224,29 +1220,35 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until(
           "Escape closes the list",
           () =>
-            !document.querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+            document.querySelector<HTMLElement>(".cm-tooltip-autocomplete") ==
+            null,
         );
-        const list = { dialog: !!modal() };
-        if (!modal()) return { list };
+        const list = { dialog: modal() != null };
+        if (modal() == null) return { list };
         type("text.slice(1, ");
         await until("Signature Hint", () =>
           document.querySelector<HTMLElement>(".zt-signature-hint")!,
         );
         await new Promise((r) => setTimeout(r, 200));
-        if (document.querySelector<HTMLElement>(".cm-tooltip-autocomplete")!) {
+        if (
+          document.querySelector<HTMLElement>(".cm-tooltip-autocomplete") !=
+          null
+        ) {
           await key("Escape");
           await until(
             "Escape closes the list over the hint",
             () =>
-              !document.querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+              document.querySelector<HTMLElement>(".cm-tooltip-autocomplete") ==
+              null,
           );
         }
         await key("Escape");
         await until(
           "Escape closes the hint",
-          () => !document.querySelector<HTMLElement>(".zt-signature-hint")!,
+          () =>
+            document.querySelector<HTMLElement>(".zt-signature-hint") == null,
         );
-        const hint = { dialog: !!modal() };
+        const hint = { dialog: modal() != null };
         type("text.sli");
         await until("list opens", () =>
           document.querySelector<HTMLElement>(
@@ -1258,12 +1260,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until(
           "Tab closes the list",
           () =>
-            !document.querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+            document.querySelector<HTMLElement>(".cm-tooltip-autocomplete") ==
+            null,
         );
         const tab = {
           hintClosed: false,
           doc: editor.state.doc.toString(),
-          dialog: !!modal(),
+          dialog: modal() != null,
           focus: document.activeElement === content,
         };
         await until("Signature Hint of the method", () =>
@@ -1272,9 +1275,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await key("Escape");
         await until(
           "Escape closes the hint",
-          () => !document.querySelector<HTMLElement>(".zt-signature-hint")!,
+          () =>
+            document.querySelector<HTMLElement>(".zt-signature-hint") == null,
         );
-        tab.hintClosed = !!modal();
+        tab.hintClosed = modal() != null;
         const saved = () =>
           ((
             app.workspace.getLeavesOfType(
@@ -1309,13 +1313,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           typed[name] = {
             doc: editor.state.doc.toString(),
             focus: document.activeElement === content,
-            dialog: !!modal(),
+            dialog: modal() != null,
           };
           for (
             let left = 5;
             document.querySelector<HTMLElement>(
               ".cm-tooltip-autocomplete, .zt-signature-hint",
-            )!;
+            ) != null;
             left--
           ) {
             if (left === 0)
@@ -1466,7 +1470,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.workspace.changeLayout(JSON.parse(layout));
           await app.vault.modify(app.vault.getFileByPath(notePath)!, noteText);
           const saved = app.vault.getFileByPath(savedPath)!;
-          if (saved) await app.vault.delete(saved);
+          if (saved != null) await app.vault.delete(saved);
         },
         { layout, notePath, noteText, savedPath },
       );
@@ -1615,7 +1619,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const modal = document.querySelector<HTMLElement>(
           ".modal.zt-save-query-file-modal",
         )!;
-        return modal
+        return modal != null
           ? {
               title:
                 modal.querySelector<HTMLElement>(".modal-title")?.textContent ??
@@ -1652,9 +1656,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         {
           value: "note-item",
-          label: expect.stringContaining(
-            run.m.annot_view_save_records_note_item(),
-          ),
+          label: stringContaining(run.m.annot_view_save_records_note_item()),
           checked: false,
         },
       ],

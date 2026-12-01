@@ -152,6 +152,12 @@ export function indexedKeyWarnings<Item>(
         visit(node.subject);
         visit(node.index);
         break;
+      case "binding":
+      case "custom-field":
+      case "field":
+      case "formula":
+      case "literal":
+        break;
     }
   };
   visit(root);

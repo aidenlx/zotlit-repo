@@ -40,6 +40,37 @@ export default defineConfig({
   ],
   overrides: [
     {
+      files: [
+        "packages/config/**",
+        "packages/e2e/**",
+        "packages/pdfjs/**",
+        "packages/scripts/**",
+        "packages/ui/**",
+      ],
+      rules: {
+        // these packages hold no Effect program: their errors are thrown and caught as plain exceptions
+        "effecttsgo/any-unknown-in-error-context": "off",
+        "effecttsgo/effect-try-without-catch": "off",
+        "effecttsgo/extends-native-error": "off",
+        "effecttsgo/instance-of-schema": "off",
+        "effecttsgo/prefer-schema-tagged-error": "off",
+      },
+    },
+    {
+      files: [
+        "packages/scripts/lib/shell/templates/**",
+        "packages/scripts/lib/shell/scanner-eslint.config.js",
+      ],
+      rules: {
+        // the shell templates and the scanner config are plain JavaScript that generation copies into other files
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/no-unsafe-argument": "off",
+      },
+    },
+    {
       // The startup probe evaluates its report script on purpose.
       files: ["packages/e2e/src/startup-probe.ts"],
       rules: { "no-eval": "off" },
@@ -52,6 +83,24 @@ export default defineConfig({
       "packages/scripts/**",
       "skills/**",
     ]),
+    {
+      // The e2e journeys and the Node scripts are not Effect programs; their Promise bridges and decodeSync calls run in Node.
+      files: ["packages/e2e/**", "packages/scripts/**"],
+      rules: {
+        "effecttsgo/new-promise": "off",
+        "effecttsgo/schema-sync": "off",
+      },
+    },
+    {
+      // The skill scripts are Node CLIs and eval runners, not Effect programs; they wrap callback APIs in Promises.
+      files: ["skills/**"],
+      rules: { "effecttsgo/new-promise": "off" },
+    },
+    {
+      // 542 of the 557 hits sit in the e2e journeys, which are not an Effect program; the arrows read the same with a block.
+      files: ["packages/e2e/**"],
+      rules: { "effecttsgo/unnecessary-arrow-block": "off" },
+    },
     {
       files: ["packages/e2e/src/**/*.ts"],
       jsPlugins: ["./packages/config/oxlint-plugin-tests.ts"],

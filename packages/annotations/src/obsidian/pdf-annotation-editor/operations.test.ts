@@ -30,7 +30,7 @@ it.effect(
         Pick<AnnotationRepository["Service"], "undo" | "redo">
       >("AnnotationRepository", {
         undo: () =>
-          Effect.fail(new WriteRunFailed({ cause: new Error("Reply lost") })),
+          Effect.fail(WriteRunFailed.make({ cause: new Error("Reply lost") })),
       });
 
       const outcome = yield* stepMarkHistory(annotations, notifier.service, {

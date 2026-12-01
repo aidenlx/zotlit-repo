@@ -302,7 +302,7 @@ async function main(): Promise<void> {
               identity,
             })),
           ];
-          if (failures.length) failCaptures(failures);
+          if (failures.length > 0) failCaptures(failures);
         }
         const result = await diffCaptures(
           outDir("base"),
@@ -378,7 +378,7 @@ async function main(): Promise<void> {
           identity,
           pick: { groups: groupsOf(argv.group), themes: themesOf(argv.theme) },
         });
-        if (failures.length) failCaptures(failures);
+        if (failures.length > 0) failCaptures(failures);
         console.log(`captured ${bundle.label} to ${out}`);
       }),
     )
@@ -436,7 +436,7 @@ async function main(): Promise<void> {
     .version(false)
     .wrap(null)
     .fail((message, error, y) => {
-      if (error) throw error;
+      if (error != null) throw error;
       y.showHelp();
       say(`\n${message}`);
       process.exit(EXIT.usage);

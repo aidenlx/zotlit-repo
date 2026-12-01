@@ -16,6 +16,7 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { MissingTemplateError } from "@zotlit/templates/facade";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -58,7 +59,7 @@ it.each([
   [
     "an overwrite's render",
     () => overwriteNoteToast({ app: appStub() }).error,
-    new NoteWriteAborted({
+    NoteWriteAborted.make({
       path: "Books/Paper.md",
       cause: new MissingTemplateError("venue-line"),
     }),
@@ -159,7 +160,7 @@ it("names the loading database that stopped an update all", () => {
 
 it.effect("logs and shows an update all that failed", () =>
   Effect.gen(function* () {
-    const failure = new DbUnavailable({ message: "the read failed" });
+    const failure = DbUnavailable.make({ message: "the read failed" });
     const harness = actions(
       {},
       {
@@ -173,7 +174,7 @@ it.effect("logs and shows an update all that failed", () =>
     expect(errors).toEqual([
       {
         message: "Toast reported error",
-        annotations: expect.objectContaining({ error: failure }),
+        annotations: objectContaining({ error: failure }),
       },
     ]);
     expect(harness.notices.map((notice) => notice.messages)).toEqual([
@@ -219,7 +220,7 @@ it.effect("updates the full active note from the Update notes dialog", () =>
 
 it.effect("runs the library-wide update from the Update notes dialog", () =>
   Effect.gen(function* () {
-    const failure = new DbUnavailable({ message: "the read failed" });
+    const failure = DbUnavailable.make({ message: "the read failed" });
     const harness = actions(
       {},
       {
@@ -274,7 +275,7 @@ it.effect(
       const file = new TFile();
       const overwrite = vi.fn<NoteFeature["Service"]["overwriteNote"]>(() =>
         Effect.fail(
-          new NoteWriteAborted({
+          NoteWriteAborted.make({
             path: "Books/Paper.md",
             cause: new MissingTemplateError("venue-line"),
           }),

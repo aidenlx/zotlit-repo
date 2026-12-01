@@ -39,9 +39,9 @@ function editManifestKey(source: string, key: string, value: unknown): string {
   if (pair) {
     if (
       !isNode(pair.value) ||
-      !pair.value.range ||
+      pair.value.range == null ||
       !isNode(pair.key) ||
-      !pair.key.range
+      pair.key.range == null
     )
       throw new Error("Expected manifest source ranges");
     const [start, end] = pair.value.range;
@@ -82,7 +82,7 @@ function editManifestKey(source: string, key: string, value: unknown): string {
       edits.push({
         from: end,
         to: end,
-        text: `${pairs.length && !trailingComma ? ", " : ""}${key}: ${JSON.stringify(value)}`,
+        text: `${pairs.length > 0 && !trailingComma ? ", " : ""}${key}: ${JSON.stringify(value)}`,
       });
     } else {
       const eol = source.startsWith("---\r\n") ? "\r\n" : "\n";

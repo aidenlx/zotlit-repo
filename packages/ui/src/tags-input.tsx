@@ -1,9 +1,4 @@
-import type {
-  ComponentPropsWithoutRef,
-  KeyboardEvent,
-  Ref,
-  RefObject,
-} from "react";
+import type { ComponentPropsWithoutRef, Ref, RefObject } from "react";
 import {
   createContext,
   useCallback,
@@ -11,6 +6,8 @@ import {
   useRef,
   useState,
 } from "react";
+
+import { composing } from "./ime.ts";
 
 const DEFAULT_COMMIT_KEYS: readonly string[] = ["Enter"];
 
@@ -192,10 +189,6 @@ function prevented<
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   if (typeof ref === "function") ref(value);
   else if (ref) ref.current = value;
-}
-
-function composing(event: KeyboardEvent<HTMLInputElement>): boolean {
-  return event.nativeEvent.isComposing || event.keyCode === 229;
 }
 
 function Input({

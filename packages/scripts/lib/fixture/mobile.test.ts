@@ -444,7 +444,14 @@ it("binds to the LAN by default and advertises a LAN address, an emulator addres
         .strict()
         .parseAsync();
       try {
-        const address = new URL(JSON.parse(lines[0] ?? "").address);
+        const announced: unknown = JSON.parse(lines[0] ?? "");
+        const address = new URL(
+          typeof announced === "object" &&
+            announced !== null &&
+            "address" in announced
+            ? String(announced.address)
+            : "",
+        );
         port = Number(address.port);
         expect(boundAddress).toHaveReturnedWith({
           address: "0.0.0.0",

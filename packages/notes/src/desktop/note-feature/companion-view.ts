@@ -23,7 +23,8 @@ export const openCompanionNote = Effect.fn("openCompanionNote")(function* (
 ) {
   const outcome = yield* followCompanionLink(deps, ref, options);
   const notice = companionLinkNotice(deps.app, outcome);
-  if (notice) yield* (yield* Notifier).show(notice);
+  if (notice !== undefined && notice !== "")
+    yield* (yield* Notifier).show(notice);
 });
 
 export interface CompanionLinkOptions {

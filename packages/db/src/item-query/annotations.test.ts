@@ -63,17 +63,16 @@ it.effect(
           "select itemID from items where key in ('ANN2TRSH', 'ANN2DEAD', 'ANN2GONE', 'ANN2SOLO', 'ANN2GRUP')",
         )
         .all() as { itemID: number }[];
-      expect(
-        yield* run(
-          readAnnotationUniverseRows({
-            libraryID: 1,
-            itemIDs: [
-              ...rows.map((row) => row.itemID),
-              ...excluded.map((row) => row.itemID),
-            ],
-          }),
-        ),
-      ).toEqual(rows);
+      const annotationUniverseRows = yield* run(
+        readAnnotationUniverseRows({
+          libraryID: 1,
+          itemIDs: [
+            ...rows.map((row) => row.itemID),
+            ...excluded.map((row) => row.itemID),
+          ],
+        }),
+      );
+      expect(annotationUniverseRows).toEqual(rows);
       const hydrated = yield* run(
         readAnnotationHydrateChunk({
           rows,
@@ -152,10 +151,12 @@ it.effect(
         Effect.provideService(effect, ItemQueryDatabase, {
           client: scenario.db,
         });
-      expect(yield* run(readAnnotationRowCount(1))).toBe(12);
-      expect(
-        yield* run(readAnnotationRowCount(SCENARIO_LIBRARIES.group.libraryID)),
-      ).toBe(1);
+      const annotationRowCount = yield* run(readAnnotationRowCount(1));
+      expect(annotationRowCount).toBe(12);
+      const annotationRowCount2 = yield* run(
+        readAnnotationRowCount(SCENARIO_LIBRARIES.group.libraryID),
+      );
+      expect(annotationRowCount2).toBe(1);
       const candidates = yield* run(
         readParentCandidateSet({
           relation: "annotation-item",
@@ -223,13 +224,15 @@ it.effect.each([
             );
       };
       const ids = yield* run(read(1, 100));
-      expect(
-        yield* run(readAnnotationUniverseRows({ libraryID: 1, itemIDs: ids })),
-      ).toHaveLength(count);
-      expect(
-        yield* run(read(SCENARIO_LIBRARIES.group.libraryID, 100)),
-      ).toHaveLength(1);
-      expect(yield* run(read(1, 1))).toHaveLength(1);
-      expect(yield* run(read(1, 100, []))).toEqual([]);
+      const annotationUniverseRows = yield* run(
+        readAnnotationUniverseRows({ libraryID: 1, itemIDs: ids }),
+      );
+      expect(annotationUniverseRows).toHaveLength(count);
+      const result = yield* run(read(SCENARIO_LIBRARIES.group.libraryID, 100));
+      expect(result).toHaveLength(1);
+      const result2 = yield* run(read(1, 1));
+      expect(result2).toHaveLength(1);
+      const result3 = yield* run(read(1, 100, []));
+      expect(result3).toEqual([]);
     }),
 );

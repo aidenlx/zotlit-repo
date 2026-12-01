@@ -20,9 +20,16 @@ it("offers every file control in a full Query View and only Results, Sort and Sa
   );
   expect(
     queryToolbarControls(
-      Object.fromEntries(
-        Object.keys(all).map((key) => [key, false]),
-      ) as unknown as QueryViewCapabilities,
+      {
+        views: false,
+        group: false,
+        filter: false,
+        limit: false,
+        properties: false,
+        columnWidth: false,
+        propertyPages: false,
+        search: false,
+      },
       { openFile: false, saveAs: true },
     ),
   ).toEqual(["results", "sort", "save-as"]);

@@ -126,14 +126,14 @@ export function runPandocExport(
               if (outcome.kind === "engine-missing")
                 return Effect.flatMap(packReaderId, (readerId) =>
                   Effect.fail(
-                    new PandocExportError({
+                    PandocExportError.make({
                       notice: engineMissingMessage(outcome.status, readerId),
                     }),
                   ),
                 );
               if (outcome.kind === "failed")
                 return Effect.fail(
-                  new PandocExportError({
+                  PandocExportError.make({
                     notice: exportFailureMessage(outcome.problem),
                   }),
                 );
@@ -148,7 +148,7 @@ export function runPandocExport(
                 style: outcome.styleTitle,
               }),
             error: (error) => {
-              if (!(error instanceof PandocExportError))
+              if (!Schema.is(PandocExportError)(error))
                 return exportFailureMessage({
                   kind: "engine",
                   detail: describeError(error),
@@ -194,7 +194,8 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
   const db = yield* ZoteroReads;
   const vault = yield* Vault;
   const pref = yield* zoteroPref.current;
-  const refusal = engineRefusal(yield* pandocEngine.current);
+  const current = yield* pandocEngine.current;
+  const refusal = engineRefusal(current);
   if (refusal)
     return {
       run: Effect.succeed({ kind: "engine-missing", status: refusal }),
@@ -202,13 +203,11 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
   const profiles = yield* ProfileStyles;
   const metadata = yield* MetadataCache;
   const cache = yield* metadata.fileCache(file);
+  const context = yield* Effect.context<never>();
   const declared = documentPresentation(
     { getFileCache: () => cache },
     file,
-    profileReaderOf(
-      profiles,
-      Effect.runSyncWith(yield* Effect.context<never>()),
-    ),
+    profileReaderOf(profiles, Effect.runSyncWith(context)),
   );
   if (declared.kind === "unusable") {
     return {
@@ -231,9 +230,10 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
       }),
     };
   }
+  const current2 = yield* settings.current;
   const effective = effectivePresentation(
     declared.presentation,
-    vaultPresentation(yield* settings.current, profiles),
+    vaultPresentation(current2, profiles),
   );
 
   const choices = yield* awaitModal<PandocExportChoices | null>((resolve) =>
@@ -286,26 +286,25 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
         const markdown = yield* vault.cachedRead(file);
         const localApiEnabled =
           (yield* zoteroPref.get(LOCAL_API_PREF)) === true;
-        return yield* exportCitedDocument(
-          {
-            document: {
-              sourcePath: file.path,
-              links: (yield* metadata.fileCache(file))?.links ?? [],
-            },
-            markdown,
-            format: choices.format,
-            ...engineStyle,
+        const request = {
+          document: {
+            sourcePath: file.path,
+            links: (yield* metadata.fileCache(file))?.links ?? [],
           },
+          markdown,
+          format: choices.format,
+          ...engineStyle,
+        };
+        const service = yield* Effect.serviceOption(LibrarySource);
+        return yield* exportCitedDocument(
+          request,
           exportPorts(metadata, engine, {
             ...pref,
             localApiEnabled,
-            localLibraryIDs: Option.match(
-              yield* Effect.serviceOption(LibrarySource),
-              {
-                onNone: () => true,
-                onSome: (source) => source.active === "file",
-              },
-            ),
+            localLibraryIDs: Option.match(service, {
+              onNone: () => true,
+              onSome: (source) => source.active === "file",
+            }),
             citationLookup,
             db,
             zoteroHttp,

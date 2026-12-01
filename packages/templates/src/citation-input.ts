@@ -62,7 +62,8 @@ export function withCitationInputProvenance(
           const fromCaller =
             entry !== undefined && context.getSync(["zt"]) === entry.root;
           try {
-            return yield* render.call(this, value, context);
+            const rendered: unknown = yield* render.call(this, value, context);
+            return rendered;
           } catch (error) {
             if (
               fromCaller &&

@@ -65,6 +65,19 @@ interface PlanRow {
   readonly detail: string;
 }
 
+const isPlanRow = (row: unknown): row is PlanRow =>
+  typeof row === "object" &&
+  row !== null &&
+  "id" in row &&
+  typeof row.id === "number" &&
+  "parent" in row &&
+  typeof row.parent === "number" &&
+  "detail" in row &&
+  typeof row.detail === "string";
+
+const planRows = (rows: readonly unknown[]): PlanRow[] =>
+  rows.filter(isPlanRow);
+
 const SKIPPED =
   /^\s*(create|drop|pragma|begin|commit|rollback|savepoint|release|analyze|vacuum|explain|--)/iu;
 
@@ -96,9 +109,11 @@ function recordStatements() {
               ran.set(`${phase}\n${source}`, {
                 source,
                 phase,
-                plan: prepare(`explain query plan ${source}`).all(
-                  ...(args as never[]),
-                ) as unknown as PlanRow[],
+                plan: planRows(
+                  prepare(`explain query plan ${source}`).all(
+                    ...(args as never[]),
+                  ),
+                ),
               });
             return call(...args);
           }) as never;
@@ -309,11 +324,18 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
         const user = pair.records.find((record) => record.group === null)!;
         const children = new Set(
           user.items
-            .filter((item) => item.data.parentItem)
+            .filter(
+              (item) =>
+                typeof item.data.parentItem === "string" &&
+                item.data.parentItem !== "",
+            )
             .map((item) => item.key),
         );
         const [, , , rewritten, dropped] = user.items.filter(
-          (item) => !item.data.parentItem,
+          (item) =>
+            item.data.parentItem === undefined ||
+            item.data.parentItem === false ||
+            item.data.parentItem === "",
         );
         const served = fakeApiFetch(api);
         let changedDuringSync = false;
@@ -358,10 +380,16 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
 
         recorder.phase("later sync");
         const [parent, edited, removed] = user.items.filter(
-          (item) => !item.data.parentItem,
+          (item) =>
+            item.data.parentItem === undefined ||
+            item.data.parentItem === false ||
+            item.data.parentItem === "",
         );
         const child = user.items.find(
-          (item) => item.data.parentItem && item.data.itemType === "note",
+          (item) =>
+            typeof item.data.parentItem === "string" &&
+            item.data.parentItem !== "" &&
+            item.data.itemType === "note",
         )!;
         api.user.updateItem(edited!.key, {
           title: "Edited for the plans",
@@ -698,10 +726,10 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
         );
         expect(
           local.flatMap(({ sql, args }) =>
-            (
+            planRows(
               pair.desktop.sqlite
                 .prepare(`explain query plan ${sql}`)
-                .all(...(args as never[])) as unknown as PlanRow[]
+                .all(...(args as never[])),
             )
               .filter((row) => scansChildTable(row.detail, sql))
               .map((row) => `${row.detail} in ${sql}`),

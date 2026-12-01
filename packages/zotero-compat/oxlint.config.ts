@@ -1,9 +1,9 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { baseImports } from "@zotlit/config/oxlint";
+import { baseImports, nonEffectConfig } from "@zotlit/config/oxlint";
 
 export default defineConfig({
-  extends: [baseConfig],
+  extends: [nonEffectConfig],
   plugins: ["node"],
   // Upstream Zotero files, copied as written (provenance.json).
   ignorePatterns: ["zotero-client/**"],

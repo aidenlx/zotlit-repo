@@ -1,7 +1,7 @@
 import type { DummyRuleMap } from "oxlint";
 import { defineConfig } from "oxlint";
 
-import baseConfig from "@zotlit/config/oxlint";
+import baseConfig, { jsonWireText, promiseBridge } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -36,6 +36,19 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [
+    // the worker bootstrap embeds strings as JS literals, and the lookup scope and connection keys are JSON text of plain ids
+    jsonWireText([
+      "src/client/web-worker.ts",
+      "src/worker/citation-lookup.ts",
+      "src/worker/connection.ts",
+    ]),
+    // The Node scripts of this package run outside the Effect programs.
+    promiseBridge(["scripts/**"]),
+    {
+      // thrown inside worker reads and wrapped by toDbUnavailable, never an Effect failure
+      files: ["src/contract/snapshot/types.ts"],
+      rules: { "effecttsgo/extends-native-error": "off" },
+    },
     {
       files: ["src/contract/**"],
       excludeFiles: NOT_TESTS,

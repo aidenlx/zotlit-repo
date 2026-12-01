@@ -40,9 +40,10 @@ export const listQueryValues = Effect.fnUntraced(function* (
         ].sort(compareStrings)
       : (yield* readTagValues(library))
           .map((tag) => ({ name: tag.name, type: tagTypeToName(tag.type) }))
-          .sort(
-            (a, b) =>
-              compareStrings(a.name, b.name) || compareStrings(a.type, b.type),
+          .sort((a, b) =>
+            compareStrings(a.name, b.name) !== 0
+              ? compareStrings(a.name, b.name)
+              : compareStrings(a.type, b.type),
           );
   const match = request.match?.toLowerCase() ?? "";
   const matching = values.filter((value) =>

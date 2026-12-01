@@ -12,6 +12,8 @@ import {
 } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import type {
   IdSlot,
   ItemQueryDatabase,
@@ -118,7 +120,8 @@ export function readUniverseRows(chunk: {
 }): Effect.Effect<ScanRow[], ItemQueryReaderError, ItemQueryDatabase> {
   const { libraryID, itemIDs } = chunk;
   if (itemIDs.length > SCAN_PAGE_SIZE) {
-    return Effect.die(
+    return cannotFail(
+      `Item Query reads a universe in chunks of at most ${SCAN_PAGE_SIZE} Item IDs`,
       new RangeError(
         `A universe chunk holds at most ${SCAN_PAGE_SIZE} Item IDs, not ${itemIDs.length}.`,
       ),

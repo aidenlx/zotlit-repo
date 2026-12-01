@@ -101,7 +101,7 @@ function instantiate(wasm: SqliteWasmBinary): Promise<Sqlite3Static> {
 async function instantiateAlone(
   wasm: SqliteWasmBinary,
 ): Promise<Sqlite3Static> {
-  const init = sqlite3InitModule as unknown as InitModule;
+  const init: InitModule = sqlite3InitModule;
   const scope = globalThis as { sqlite3ApiConfig?: unknown };
   scope.sqlite3ApiConfig = API_CONFIG;
   return new Promise<Sqlite3Static>((resolve, reject) => {
@@ -146,8 +146,8 @@ function memoryStorage(sqlite3: Sqlite3Static): Storage {
         sqlite3.capi.sqlite3_vfs_find("unix"),
       );
       const access = sqlite3.wasm.functionEntry(
-        (vfs as unknown as { $xAccess: number }).$xAccess,
-      )!;
+        (vfs as typeof vfs & { $xAccess: number }).$xAccess,
+      )! as (typeof vfs)["xAccess"];
       const stack = sqlite3.wasm.scopedAllocPush();
       try {
         const out = sqlite3.wasm.scopedAlloc(4);
@@ -287,7 +287,7 @@ function fileName(sqlite3: Sqlite3Static, file: string): string {
 function jitMappers(jit: boolean | undefined): boolean {
   if (jit !== true) return false;
   try {
-    return new Function("return true")() === true;
+    return Reflect.apply(new Function("return true"), undefined, []) === true;
   } catch {
     return false;
   }
@@ -299,7 +299,11 @@ function databaseBytes(
 ): Uint8Array {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const header = DATABASE_HEADER.every((byte, index) => data[index] === byte);
-  if (!header || data.byteLength < PAGE_UNIT || data.byteLength % PAGE_UNIT) {
+  if (
+    !header ||
+    data.byteLength < PAGE_UNIT ||
+    data.byteLength % PAGE_UNIT !== 0
+  ) {
     throw sqliteError(
       sqlite3,
       sqlite3.capi.SQLITE_NOTADB,
@@ -443,7 +447,7 @@ class Connection implements SqliteWasmConnection {
 interface Engine {
   readonly sqlite3: Sqlite3Static;
   readonly storage: Storage;
-  readonly onClose: (database: SqliteWasmDatabase<any>) => void;
+  readonly onClose: (database: SqliteWasmDatabase<AnyRelations>) => void;
 }
 
 function openDatabase<TRelations extends AnyRelations>(
@@ -518,7 +522,7 @@ export async function loadSqliteWasm(
     options.storage === "memory"
       ? memoryStorage(sqlite3)
       : await sahPoolStorage(sqlite3, options);
-  const open = new Set<SqliteWasmDatabase<any>>();
+  const open = new Set<SqliteWasmDatabase<AnyRelations>>();
   let closed = false;
   const engine: Engine = {
     sqlite3,

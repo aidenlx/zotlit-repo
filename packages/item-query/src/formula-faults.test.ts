@@ -10,6 +10,7 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 
 import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { isItemQueryError } from "./error.ts";
 import type { FormulaResolver } from "./filter-plan.ts";
 import type { ItemQueryRequest } from "./index.ts";
 import {
@@ -105,7 +106,7 @@ function ownFaults(
   text: string,
   defined: Readonly<Record<string, string>>,
 ): OwnFaults {
-  const stub: FormulaResolver<any, any> = (read, at) =>
+  const stub: FormulaResolver<never, unknown> = (read, at) =>
     Object.hasOwn(defined, read)
       ? STUB
       : {
@@ -119,7 +120,7 @@ function ownFaults(
   if ("kind" in plan) {
     if (plan.kind === "reads-faulted-formula")
       throw new Error("A stubbed read has no mistake.");
-    const error = new ItemQueryError({
+    const error = ItemQueryError.make({
       dataset: ITEMS,
       fault: plan,
       location: { argument: "formulas", path: name },
@@ -247,7 +248,8 @@ function leaveOutOracle(request: Request) {
       const earlyAt = own.early?.from ?? Infinity;
       const faultedRead = (from: number, to: number) =>
         reads.some(
-          (read) => read.from >= from && read.from < to && code(read.name),
+          (read) =>
+            read.from >= from && read.from < to && code(read.name) !== null,
         );
       if (faultedRead(0, earlyAt)) found = "reads-faulted-formula";
       else if (own.early) found = own.early.code;
@@ -391,7 +393,7 @@ async function answer(request: Request, onFormulaFault: "fail" | "leave-out") {
   if (exit._tag === "Success")
     return { kind: "result", result: exit.value } as const;
   const error = Cause.squash(exit.cause);
-  if (!(error instanceof ItemQueryError)) throw error;
+  if (!isItemQueryError(error)) throw error;
   return { kind: "error", error } as const;
 }
 

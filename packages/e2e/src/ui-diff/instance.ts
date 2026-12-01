@@ -60,7 +60,7 @@ async function settleLoad(
   for (let i = 0; i < 40; i++) {
     await delay(1500);
     const now = await read();
-    if (now && now === last) return;
+    if (now !== 0 && now === last) return;
     last = now;
   }
   throw new Error("the window kept reloading after the start-up");

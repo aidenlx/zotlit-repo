@@ -90,7 +90,7 @@ export function createSortedQueryPages<T, G>(
     }
   }
   function* flush() {
-    if (!current.length) return;
+    if (current.length === 0) return;
     yield* sortCurrent();
     let out: string[] = [],
       length = 0,
@@ -98,7 +98,7 @@ export function createSortedQueryPages<T, G>(
     for (const value of current) {
       const encoded = JSON.stringify(value);
       if (
-        out.length &&
+        out.length > 0 &&
         (out.length >= rowLimit || length + encoded.length > pageChars)
       ) {
         write(nextRun, page++, out);
@@ -109,7 +109,7 @@ export function createSortedQueryPages<T, G>(
       out.push(encoded);
       length += encoded.length + 1;
     }
-    if (out.length) write(nextRun, page, out);
+    if (out.length > 0) write(nextRun, page, out);
     nextRun++;
     current = [];
     chars = 0;
@@ -138,7 +138,7 @@ export function createSortedQueryPages<T, G>(
       }
       const encoded = JSON.stringify(row);
       if (
-        out.length &&
+        out.length > 0 &&
         (out.length >= rowLimit || length + encoded.length > pageChars)
       ) {
         write(target, page++, out);
@@ -153,7 +153,7 @@ export function createSortedQueryPages<T, G>(
         yield;
       }
     }
-    if (out.length) write(target, page, out);
+    if (out.length > 0) write(target, page, out);
     yield;
   }
   function* sortRange(start: number, end: number) {
@@ -182,7 +182,7 @@ export function createSortedQueryPages<T, G>(
     return result!;
   }
   function* orderedRows() {
-    if (current.length) {
+    if (current.length > 0) {
       for (const value of current)
         yield { value, encoded: JSON.stringify(value) };
       return;
@@ -215,7 +215,7 @@ export function createSortedQueryPages<T, G>(
       chars = 0;
     for (const row of orderedRows()) {
       if (
-        page.length &&
+        page.length > 0 &&
         (page.length >= rowLimit || chars + row.encoded.length > pageChars)
       ) {
         yield page;
@@ -225,7 +225,7 @@ export function createSortedQueryPages<T, G>(
       page.push(row.value);
       chars += row.encoded.length + 1;
     }
-    if (page.length) yield page;
+    if (page.length > 0) yield page;
   }
   const groupAt = (idx: number) => {
     const row = db.get<{ data: string; n: number }>(
@@ -244,7 +244,7 @@ export function createSortedQueryPages<T, G>(
         throw new ItemQuerySortRecordTooLarge();
       const encoded = JSON.stringify(value);
       if (
-        current.length &&
+        current.length > 0 &&
         (current.length >= runRows || chars + encoded.length > runChars)
       )
         yield* flush();
@@ -252,7 +252,7 @@ export function createSortedQueryPages<T, G>(
       chars += encoded.length + 1;
     },
     *sort() {
-      if (!nextRun) {
+      if (nextRun === 0) {
         yield* sortCurrent();
         yield;
         return;

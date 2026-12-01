@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { nodeGlobalNames } from "@zotlit/config/oxlint";
+import { nodeGlobalNames, nonEffectConfig } from "@zotlit/config/oxlint";
 
 const companionNodeFix =
   "The Companion runs in Zotero, where Node is absent. Take the value from the Zotero API or a parameter.";
@@ -14,7 +14,7 @@ const companionNodeGlobals = {
 };
 
 export default defineConfig({
-  extends: [baseConfig],
+  extends: [nonEffectConfig],
   rules: {
     "zotlit-runtime/no-node-builtin": ["error", { message: companionNodeFix }],
     "no-restricted-properties": [
@@ -42,6 +42,11 @@ export default defineConfig({
       // Tests run in Node, not in Zotero.
       files: ["src/**/*.test.ts"],
       rules: { "no-restricted-globals": "off" },
+    },
+    {
+      // The Companion holds no Effect program: these plain functions decode a response and the build manifest and throw on bad input.
+      files: ["src/note-status/index.ts", "scripts/manifest.ts"],
+      rules: { "effecttsgo/schema-sync": "off" },
     },
     {
       // The typed prefs wrapper itself calls Zotero.Prefs.

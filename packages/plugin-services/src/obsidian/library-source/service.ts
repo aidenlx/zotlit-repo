@@ -11,6 +11,7 @@ import {
   Queue,
   Redacted,
   Ref,
+  Schema,
   Scope,
   Stream,
   SubscriptionRef,
@@ -79,6 +80,21 @@ export type WebReadsClient = RpcClient.FromGroup<
   RpcClientError.RpcClientError
 >;
 
+class KeychainUnreadable extends Schema.TaggedError<
+  KeychainUnreadable,
+  { readonly brand: unique symbol }
+>()("KeychainUnreadable", {
+  cause: Schema.Defect(),
+}) {}
+
+export class SchemaVersionUnread extends Schema.TaggedError<
+  SchemaVersionUnread,
+  { readonly brand: unique symbol }
+>()("SchemaVersionUnread", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
 export type WebStart =
   | { readonly kind: "ready"; readonly client: WebReadsClient }
   | PackBinaryRefusal
@@ -92,7 +108,7 @@ export interface LibrarySourcePorts {
   readonly webApiUrlOverride?: Effect.Effect<unknown>;
   readonly serverSchemaVersion?: (
     baseUrl: string,
-  ) => Effect.Effect<number | null, unknown>;
+  ) => Effect.Effect<number | null, SchemaVersionUnread>;
   readonly reload: Effect.Effect<void>;
 }
 
@@ -164,9 +180,9 @@ const asUnavailable = <A, R>(
   effect: Effect.Effect<A, DbUnavailable | RpcClientError.RpcClientError, R>,
 ): Effect.Effect<A, DbUnavailable, R> =>
   Effect.mapError(effect, (error) =>
-    error instanceof DbUnavailable
+    Schema.is(DbUnavailable)(error)
       ? error
-      : new DbUnavailable({ message: error.message }),
+      : DbUnavailable.make({ message: error.message }),
   );
 
 function sameConfig(a: WebApiReadsConfig, b: WebApiReadsConfig): boolean {
@@ -216,7 +232,8 @@ const makeLibrarySource = (
     const kindOf = (raw: unknown): LibrarySourceKind =>
       fileSource && raw !== "web-api" ? "file" : "web-api";
 
-    const active = kindOf(yield* load(LIBRARY_SOURCE_KEY));
+    const loadResult = yield* load(LIBRARY_SOURCE_KEY);
+    const active = kindOf(loadResult);
     let selected = active;
     let running: Running | null = null;
     let shown: OnlineLibraryStatus =
@@ -333,9 +350,10 @@ const makeLibrarySource = (
     const readKey = Effect.gen(function* () {
       const name = yield* keySecret;
       if (!name) return null;
-      return yield* Effect.try(
-        () => ports.secrets.getSecret(name)?.trim() || null,
-      ).pipe(
+      return yield* Effect.try({
+        try: () => ports.secrets.getSecret(name)?.trim() || null,
+        catch: (cause) => KeychainUnreadable.make({ cause }),
+      }).pipe(
         Effect.catch((error) =>
           Effect.as(
             Effect.logWarning("Obsidian's keychain refused to answer").pipe(
@@ -349,10 +367,8 @@ const makeLibrarySource = (
 
     const language = Effect.gen(function* () {
       const setting = (yield* settings.current)["zotero.language"];
-      const automatic = effectiveZoteroLanguage(
-        "auto",
-        yield* ports.systemLanguage,
-      );
+      const systemLanguage = yield* ports.systemLanguage;
+      const automatic = effectiveZoteroLanguage("auto", systemLanguage);
       return {
         setting,
         automatic,
@@ -460,9 +476,8 @@ const makeLibrarySource = (
           { startImmediately: true },
         );
         for (;;) {
-          const polled = Exit.getSuccess(
-            yield* Effect.exit(client.SyncStatus()),
-          );
+          const exit = yield* Effect.exit(client.SyncStatus());
+          const polled = Exit.getSuccess(exit);
           const progress = yield* Ref.get(pushed);
           const sync =
             polled._tag === "Some" &&
@@ -606,7 +621,8 @@ const makeLibrarySource = (
         yield* Effect.exit(asUnavailable(now.worker.RemoveReplica()));
       }
       yield* stop;
-      yield* ports.removeStoredReplica(yield* ports.poolDirectory);
+      const poolDirectory = yield* ports.poolDirectory;
+      yield* ports.removeStoredReplica(poolDirectory);
     });
 
     const removalSteps = {
@@ -713,7 +729,9 @@ const makeLibrarySource = (
       if (!reads || running) return Effect.succeed(false);
       return Effect.gen(function* () {
         const recorded = yield* Effect.exit(
-          Effect.all([consent.removalPending, consent.current]),
+          Effect.all([consent.removalPending, consent.current], {
+            concurrency: 1,
+          }),
         );
         if (Exit.isFailure(recorded))
           return yield* Effect.as(deviceRecord(recorded.cause), false);
@@ -726,7 +744,9 @@ const makeLibrarySource = (
         }
         const key = yield* readKey;
         if (!key) return yield* Effect.as(noKey, false);
-        const config = yield* configOf(Redacted.make(key), yield* baseUrl);
+        const redacted = Redacted.make(key);
+        const baseUrlResult = yield* baseUrl;
+        const config = yield* configOf(redacted, baseUrlResult);
         const scope = yield* Scope.fork(lifetime);
         return yield* launch(reads, scope, config).pipe(
           Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
@@ -792,7 +812,10 @@ const makeLibrarySource = (
               (refusal === "pack" || refusal === "code-unreadable");
             if (!(scheduled && waitsForEvent)) yield* followKey;
             const now = running;
-            if (!now) return yield* unavailable(textOf(yield* status.get));
+            if (!now) {
+              const getResult = yield* status.get;
+              return yield* unavailable(textOf(getResult));
+            }
             return yield* beginSync(now);
           }),
         );
@@ -807,15 +830,20 @@ const makeLibrarySource = (
           before.kind === "pack" ||
           before.kind === "code-unreadable" ||
           before.kind === "stopped"
-        )
-          yield* firstSync(yield* start);
+        ) {
+          const startResult = yield* start;
+          yield* firstSync(startResult);
+        }
         return;
       }
       if (facade && ports.searchArrived && (yield* ports.searchArrived)) {
         yield* Effect.logInfo(
           "The online library starts again with the Search Tokenizer",
         );
-        yield* firstSync(yield* facade.restart(Effect.andThen(stop, start)));
+        const restartResult = yield* facade.restart(
+          Effect.andThen(stop, start),
+        );
+        yield* firstSync(restartResult);
         return;
       }
       yield* configureNow(now);
@@ -868,7 +896,10 @@ const makeLibrarySource = (
         yield* enqueue(
           Effect.gen(function* () {
             yield* strictSave(WEB_API_KEY_SECRET_KEY, name || null);
-            if (facade) yield* firstSync(yield* followKey);
+            if (facade) {
+              const followKeyResult = yield* followKey;
+              yield* firstSync(followKeyResult);
+            }
           }),
         ).pipe(
           Effect.catch((error) =>
@@ -928,7 +959,10 @@ const makeLibrarySource = (
       keyUserID: number,
     ) {
       const now = running;
-      if (!now) return yield* unavailable(textOf(yield* status.get));
+      if (!now) {
+        const getResult = yield* status.get;
+        return yield* unavailable(textOf(getResult));
+      }
       return yield* enqueue(
         Effect.gen(function* () {
           if (replaceTargetOf(now) !== keyUserID)
@@ -1013,7 +1047,8 @@ export const layerLibrarySource = (
   Layer.effect(
     LibrarySource,
     Effect.gen(function* () {
-      return yield* makeLibrarySource(ports, yield* ZoteroFileSource);
+      const zoteroFileSource = yield* ZoteroFileSource;
+      return yield* makeLibrarySource(ports, zoteroFileSource);
     }),
   );
 

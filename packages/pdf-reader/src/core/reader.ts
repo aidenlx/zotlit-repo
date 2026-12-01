@@ -638,13 +638,12 @@ class Reader<H> {
 
   #loadOutline(held: Held): void {
     const { outlineAtom } = this.#atoms;
-    const load = Effect.tryPromise(() => held.headless.proxy.getOutline()).pipe(
-      Effect.map((items) =>
-        items?.length
-          ? outlineOf(items as unknown as readonly RawOutline[])
-          : null,
+    const load = Effect.promise(() =>
+      held.headless.proxy.getOutline().catch(() => null),
+    ).pipe(
+      Effect.map((items: readonly RawOutline[] | null) =>
+        items !== null && items.length > 0 ? outlineOf(items) : null,
       ),
-      Effect.orElseSucceed(() => null),
       Effect.flatMap((outline) =>
         Effect.sync(() => this.#atoms.write(outlineAtom, outline)),
       ),

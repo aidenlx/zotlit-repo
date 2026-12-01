@@ -10,7 +10,11 @@
       {
         "name": "@effect/language-service",
         "effectFn": ["inferred-span"],
-        "allowedUnstableApis": ["effect/rpc", "effect/workers"]
+        "allowedUnstableApis": [
+          "effect/crypto/SecureRandom#uuidV4Unsafe",
+          "effect/rpc",
+          "effect/workers"
+        ]
       }
     ],
     "types": ["node"]

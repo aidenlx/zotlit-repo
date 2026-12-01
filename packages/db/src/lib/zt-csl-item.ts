@@ -121,7 +121,7 @@ function nameVariables(item: Item): Record<string, CslName[]> {
     const variable =
       CREATOR_TYPE_TO_CSL_NAME[creator.creatorType] ??
       (creator.creatorType === item.primaryCreatorType ? "author" : null);
-    const name = variable && toCslName(creator);
+    const name = variable ? toCslName(creator) : null;
     if (!variable || !name) continue;
     (variables[variable] ??= []).push(name);
   }

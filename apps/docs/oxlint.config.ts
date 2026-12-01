@@ -1,9 +1,10 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
-  nodeAllowed,
   datePattern,
   itemQuerySchemaPaths,
+  nodeAllowed,
+  nonEffectConfig,
   parentImportPattern,
 } from "@zotlit/config/oxlint";
 import { shadcnLintPlugin } from "@zotlit/config/oxlint-plugin-code";
@@ -15,7 +16,7 @@ const drawings = [
 ];
 
 export default defineConfig({
-  extends: [baseConfig],
+  extends: [nonEffectConfig],
   plugins: [...(baseConfig.plugins ?? []), "nextjs"],
   jsPlugins: [...(baseConfig.jsPlugins ?? []), shadcnLintPlugin],
   settings: {
@@ -100,6 +101,11 @@ export default defineConfig({
         "src/components/language-banner.tsx",
       ],
       rules: { "shadcn/no-inline-styles": "off" },
+    },
+    {
+      // The build-time card and skill readers are plain synchronous Node code that throws on bad frontmatter.
+      files: ["src/lib/agent-skills.ts", "src/lib/og-cards.ts"],
+      rules: { "effecttsgo/schema-sync": "off" },
     },
     {
       // TanStack Router signals notFound() and redirect() by throwing non-Error objects.

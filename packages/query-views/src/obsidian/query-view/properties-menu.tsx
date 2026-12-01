@@ -305,7 +305,8 @@ function PropertyList({
             onDragStart={(event) => {
               setDragging(row.value);
               event.dataTransfer?.setData("text/plain", row.value);
-              if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+              if (event.dataTransfer != null)
+                event.dataTransfer.effectAllowed = "move";
             }}
             onDragOver={(event) => {
               if (dragging !== null && order.includes(row.value))

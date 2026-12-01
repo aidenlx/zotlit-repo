@@ -1,5 +1,6 @@
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
 import type { App, Workspace } from "obsidian";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Keymap, Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -28,24 +29,18 @@ const APP = stubService<App>("App", {
 });
 
 function fakeReactMouseEvent(
-  overrides: Partial<{
-    detail: number;
-    nativeEvent: MouseEvent;
-    currentTarget: {
-      getBoundingClientRect: () => DOMRect;
-      hasClass: () => boolean;
-    };
-  }> = {},
-) {
-  return {
+  overrides: Partial<ReactMouseEvent> = {},
+): AttachmentOpenClickEvent {
+  return stubService<ReactMouseEvent>("ReactMouseEvent", {
     detail: 1,
     nativeEvent: {} as MouseEvent,
-    currentTarget: {
+    currentTarget: stubService<ReactMouseEvent["currentTarget"]>("Element", {
       getBoundingClientRect: () => ({ left: 0, bottom: 0 }) as DOMRect,
       hasClass: () => false,
-    },
+      doc: stubService<Document>("Document", {}),
+    }),
     ...overrides,
-  } as unknown as AttachmentOpenClickEvent;
+  });
 }
 
 function fakeReader(): AttachmentReader<Row> & {

@@ -80,6 +80,7 @@ import { applyCitationPresentation } from "@zotlit/citations/obsidian/citation-p
 import type { CitationPresentationChoice } from "@zotlit/citations/obsidian/citation-presentation/presentation.ts";
 import { runPandocExport } from "@zotlit/citations/desktop/pandoc-export/register.ts";
 import type { PandocExportDeps } from "@zotlit/citations/desktop/pandoc-export/register.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 
 import { settleOn } from "./settle.ts";
@@ -416,7 +417,7 @@ export async function openCitationVault({
     let stopRead: (() => void) | undefined;
     const refresh = () => {
       stopRead?.();
-      stopRead = subscribe(viewRuntime, Stream.fromEffect(readCitationPopover(request).pipe(Effect.orDie)), ({note, blocks}) => {
+      stopRead = subscribe(viewRuntime, Stream.fromEffect(readCitationPopover(request).pipe(cannotFail("The fixture reads each popover from seeded data"))), ({note, blocks}) => {
         shown = [inlineText(note ?? []), ...blocks.flatMap(block => block.kind === "entry" ? [inlineText(block.marker ?? []), block.content ? inlineText(block.content) : block.summary] : [])].join(" ").trim();
         notify();
       });
@@ -498,7 +499,7 @@ export async function openCitationVault({
       };
     },
     vaultStyleMissing: () => vaultStyleMissing,
-    noteStyle: (path) =>
+    noteStyle: (path): unknown =>
       harness.metadataCache.fileCache.get(path)?.frontmatter?.["zotlit-csl"],
     noteBody: (path) => harness.vault.bodies.get(path),
     async setNoteStyle(style) {

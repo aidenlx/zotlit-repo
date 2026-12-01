@@ -47,20 +47,22 @@ describe("the search component of the online library", () => {
           status: { kind: "pack", refusal },
           actions: { syncNow: false, replace: null, remove: false },
         };
+        const layerZoteroReadsResult = layerZoteroReads(
+          Effect.succeed(facade.client),
+        );
+        const subscriptionRef = yield* SubscriptionRef.make(
+          scopeState([
+            {
+              selector: { type: "personal" },
+              libraryID: USER_LIBRARY_ID,
+              name: null,
+            },
+          ]),
+        );
         const context = yield* Layer.build(
           layerTestItemLookup(
-            layerZoteroReads(Effect.succeed(facade.client)),
-            layerLibraryScopeOf(
-              yield* SubscriptionRef.make(
-                scopeState([
-                  {
-                    selector: { type: "personal" },
-                    libraryID: USER_LIBRARY_ID,
-                    name: null,
-                  },
-                ]),
-              ),
-            ),
+            layerZoteroReadsResult,
+            layerLibraryScopeOf(subscriptionRef),
             {
               component: layerLibrarySourceSearchComponent.pipe(
                 Layer.provide(
@@ -78,7 +80,8 @@ describe("the search component of the online library", () => {
         );
         const lookup = Context.get(context, ItemLookup);
 
-        expect(yield* lookup.search("Alpha")).toEqual([]);
+        const searchResult = yield* lookup.search("Alpha");
+        expect(searchResult).toEqual([]);
         const state = yield* lookup.state;
         expect(state).toEqual({
           _tag: "ComponentMissing",

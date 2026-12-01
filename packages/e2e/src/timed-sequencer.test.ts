@@ -9,8 +9,8 @@ const root = "/repo/packages/e2e";
 
 function shardOf(index: number, ids: readonly string[]) {
   const ctx = {
-    config: { root, shard: { index, count: 2 } },
-  } as unknown as Vitest;
+    config: { root, shard: { index, count: 2 } } as Vitest["config"],
+  } as Vitest;
   const files = ids.map(
     (id) => ({ moduleId: `${root}/${id}` }) as TestSpecification,
   );

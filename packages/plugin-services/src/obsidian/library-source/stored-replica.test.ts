@@ -46,12 +46,11 @@ describe("the replica pools of other folders in the origin private file system",
     "lists each other pool folder of a vault ID with the sum of its slot files and their newest change, and skips this vault and every folder that is not a pool",
     () =>
       Effect.gen(function* () {
-        expect(
-          yield* listOtherPools({
-            open: originPools(device()),
-            thisVault: THIS_VAULT,
-          }),
-        ).toEqual([
+        const otherPools = yield* listOtherPools({
+          open: originPools(device()),
+          thisVault: THIS_VAULT,
+        });
+        expect(otherPools).toEqual([
           {
             id: OTHER_VAULT,
             holds: "library",
@@ -64,9 +63,11 @@ describe("the replica pools of other folders in the origin private file system",
 
   it.effect("lists nothing before any vault stores data", () =>
     Effect.gen(function* () {
-      expect(
-        yield* listOtherPools({ open: originPools({}), thisVault: THIS_VAULT }),
-      ).toEqual([]);
+      const otherPools = yield* listOtherPools({
+        open: originPools({}),
+        thisVault: THIS_VAULT,
+      });
+      expect(otherPools).toEqual([]);
     }),
   );
 
@@ -76,15 +77,15 @@ describe("the replica pools of other folders in the origin private file system",
       Effect.gen(function* () {
         const tree = device();
         const open = originPools(tree);
-        for (const id of [THIS_VAULT, BROKEN_POOL, NO_POOL, "backups"])
-          expect(
-            yield* Effect.flip(
-              removeOtherPool({ open, thisVault: THIS_VAULT, target: id }),
-            ),
-          ).toMatchObject({
+        for (const id of [THIS_VAULT, BROKEN_POOL, NO_POOL, "backups"]) {
+          const error = yield* Effect.flip(
+            removeOtherPool({ open, thisVault: THIS_VAULT, target: id }),
+          );
+          expect(error).toMatchObject({
             _tag: "OtherDataRefused",
             message: m.settings_online_data_remove_refused({ id }),
           });
+        }
         yield* removeOtherPool({
           open,
           thisVault: THIS_VAULT,

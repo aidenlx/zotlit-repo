@@ -19,7 +19,9 @@ export function planShards(
   const fallback = median(known);
   const weighted = files
     .map(({ id, ms }) => ({ id, ms: ms ?? fallback }))
-    .sort((a, b) => b.ms - a.ms || a.id.localeCompare(b.id));
+    .sort((a, b) =>
+      b.ms - a.ms !== 0 ? b.ms - a.ms : a.id.localeCompare(b.id),
+    );
   const shards = Array.from({ length: count }, () => ({
     ms: 0,
     ids: [] as string[],

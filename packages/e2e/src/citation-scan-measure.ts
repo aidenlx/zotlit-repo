@@ -102,11 +102,12 @@ export async function measureCitationScan(vaultId: string) {
           previousScan = scan;
           const persisted = await new Promise<FileScan | undefined>(
             (resolve, reject) => {
-              const request = db
+              const request: IDBRequest<unknown> = db
                 .transaction("scans", "readonly")
                 .objectStore("scans")
                 .get(file.path);
-              request.onsuccess = () => resolve(request.result);
+              request.onsuccess = () =>
+                resolve(request.result as FileScan | undefined);
               request.onerror = () => reject(request.error!);
             },
           );

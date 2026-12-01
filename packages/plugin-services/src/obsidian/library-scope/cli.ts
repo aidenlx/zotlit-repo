@@ -68,7 +68,8 @@ export const layerLibraryScopeCli: Layer.Layer<
 > = __DEV__
   ? Layer.effectDiscard(
       Effect.gen(function* () {
-        registerLibraryScopeCli(yield* PluginHost, {
+        const pluginHost = yield* PluginHost;
+        registerLibraryScopeCli(pluginHost, {
           libraryScope: yield* LibraryScope,
         });
       }),

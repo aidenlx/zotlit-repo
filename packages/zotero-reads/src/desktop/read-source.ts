@@ -35,6 +35,8 @@ import type { VerifySnapshot } from "./snapshot-integrity.ts";
 
 import { DbUnavailable } from "#contract/rpc.ts";
 
+const isReflinkUnsupported = Schema.is(ReflinkUnsupportedError);
+
 const CLONE_ATTEMPTS = 3;
 const RETRY_BACKOFF_MS = 25;
 const WAL_HEADER_BYTES = 32;
@@ -138,6 +140,8 @@ class UnstableSnapshotError extends Schema.TaggedError<
   }
 }
 
+const isUnstableSnapshotError = Schema.is(UnstableSnapshotError);
+
 class ReadSnapshotError extends Schema.TaggedError<
   ReadSnapshotError,
   { readonly brand: unique symbol }
@@ -148,7 +152,7 @@ function toDbUnavailable(cause: unknown): DbUnavailable {
   while (error instanceof Error && error.cause instanceof Error) {
     error = error.cause;
   }
-  return new DbUnavailable({
+  return DbUnavailable.make({
     message: error instanceof Error ? error.message : String(error),
   });
 }
@@ -263,7 +267,7 @@ function acquireRead(
 
     return yield* prepareTempRead("reflink", sourcePath, snapshot).pipe(
       Effect.catchIf(
-        (error) => error instanceof ReflinkUnsupportedError,
+        (error) => isReflinkUnsupported(error),
         () =>
           prepareTempRead("copy", sourcePath, snapshot).pipe(
             Effect.map((acquired) => ({
@@ -299,7 +303,7 @@ const prepareImmutableRead = Effect.fnUntraced(function* (
     immutable: true,
   }).pipe(
     Effect.catchIf(
-      (error) => error instanceof ReflinkUnsupportedError,
+      (error) => isReflinkUnsupported(error),
       () =>
         prepareTempRead("copy", sourcePath, {
           ...snapshot,
@@ -322,7 +326,7 @@ const prepareTempRead = Effect.fnUntraced(function* (
     const parent = plan.parents[index];
     if (parent === undefined)
       return Effect.fail(
-        new ReadSnapshotError({
+        ReadSnapshotError.make({
           message: "No database read snapshot parent was available",
         }),
       );
@@ -337,8 +341,7 @@ const prepareTempRead = Effect.fnUntraced(function* (
       ),
       Effect.catchIf(
         (error) =>
-          index < plan.parents.length - 1 &&
-          error instanceof SnapshotParentError,
+          index < plan.parents.length - 1 && isSnapshotParentError(error),
         (error) =>
           logDebug("Database read snapshot parent unusable, falling back", {
             error,
@@ -360,6 +363,8 @@ class SnapshotParentError extends Schema.TaggedError<
   }
 }
 
+const isSnapshotParentError = Schema.is(SnapshotParentError);
+
 type PrepareReadError =
   | DbUnavailable
   | ReadSnapshotError
@@ -368,10 +373,10 @@ type PrepareReadError =
   | PlatformError.PlatformError;
 
 const planParents = Effect.fnUntraced(function* (sourcePath: string) {
-  const [tempDevice, databaseDevice] = yield* Effect.all([
-    deviceId(tmpdir()),
-    deviceId(dirname(sourcePath)),
-  ]);
+  const [tempDevice, databaseDevice] = yield* Effect.all(
+    [deviceId(tmpdir()), deviceId(dirname(sourcePath))],
+    { concurrency: 1 },
+  );
   return planReadParents({
     databasePath: sourcePath,
     tempDevice,
@@ -413,7 +418,7 @@ const cloneInto = Effect.fnUntraced(function* (
     (!includeWal || fingerprint.wal.state !== "unstable")
       ? fingerprint
       : null;
-  const isUnstable = (error: unknown) => error instanceof UnstableSnapshotError;
+  const isUnstable = (error: unknown) => isUnstableSnapshotError(error);
   const attempt = (known: SourceFingerprint | null) =>
     Effect.gen(function* () {
       const dir = yield* createSnapshotDir(parent, owner);
@@ -437,9 +442,9 @@ const cloneInto = Effect.fnUntraced(function* (
               cloneUnsupported,
             });
             if (cloneUnsupported)
-              return yield* new ReflinkUnsupportedError({ cause: error });
+              return yield* ReflinkUnsupportedError.make({ cause: error });
             if (isParentWriteFailure(error))
-              return yield* new SnapshotParentError({ parent, cause: error });
+              return yield* SnapshotParentError.make({ parent, cause: error });
             return yield* error;
           }),
         ),
@@ -460,7 +465,7 @@ const cloneInto = Effect.fnUntraced(function* (
     ),
     Effect.catchIf(isUnstable, () =>
       Effect.fail(
-        new ReadSnapshotError({
+        ReadSnapshotError.make({
           message: "Zotero database changed while preparing a read snapshot",
         }),
       ),
@@ -501,7 +506,7 @@ const cloneAttempt = Effect.fnUntraced(function* (
         journalPath,
         includeWal,
       });
-  const observed = yield* Effect.gen(function* () {
+  const observedEffect = Effect.gen(function* () {
     if (!journalIsSafe(before.journal)) return {};
     yield* Effect.all(
       [
@@ -524,6 +529,7 @@ const cloneAttempt = Effect.fnUntraced(function* (
     });
     return { acquired, after };
   });
+  const observed = yield* observedEffect;
   const matches =
     observed.after !== undefined &&
     observed.acquired !== undefined &&
@@ -540,7 +546,7 @@ const cloneAttempt = Effect.fnUntraced(function* (
     afterWalState: observed.after?.wal.state,
     afterWalSize: walGenerationSize(observed.after?.wal),
   });
-  if (!matches) return yield* new UnstableSnapshotError();
+  if (!matches) return yield* UnstableSnapshotError.make();
   if (mode === "reflink") yield* readThrough(path);
   yield* verifySnapshot(path, "quick");
   const uriOptions: SqliteUriOptions = immutable
@@ -572,7 +578,7 @@ const createSnapshotDir = Effect.fnUntraced(function* (
         prefix: `${ZOTERO_DB_READ_TEMP_PREFIX}${process.pid}-${owner ? `${owner}-` : ""}`,
       }),
     ),
-    Effect.mapError((cause) => new SnapshotParentError({ parent, cause })),
+    Effect.mapError((cause) => SnapshotParentError.make({ parent, cause })),
   );
 });
 
@@ -595,7 +601,7 @@ const copySource = Effect.fnUntraced(function* (
     reflink(sourcePath, targetPath),
   ).pipe(
     Effect.mapError((error) =>
-      error.cause instanceof ReflinkUnsupportedError ? error.cause : error,
+      isReflinkUnsupported(error.cause) ? error.cause : error,
     ),
   );
 });
@@ -629,12 +635,15 @@ function observePair<Main extends MainState, E>(
 ) {
   return Effect.gen(function* () {
     const journalBefore = yield* journalGeneration(journalPath);
-    const [main, wal] = yield* Effect.all([
-      observeMain(sourcePath),
-      includeWal
-        ? walGeneration(walPath)
-        : Effect.succeed({ state: "absent" } as const),
-    ]);
+    const [main, wal] = yield* Effect.all(
+      [
+        observeMain(sourcePath),
+        includeWal
+          ? walGeneration(walPath)
+          : Effect.succeed({ state: "absent" } as const),
+      ],
+      { concurrency: 1 },
+    );
     const journalAfter = yield* journalGeneration(journalPath);
     const journal = bracketedJournal(journalBefore, journalAfter);
     return { main, wal, journal };
@@ -715,7 +724,7 @@ const mainIdentity = Effect.fnUntraced(function* (path: string) {
       const digest = yield* fileDigest(file);
       const stats = yield* fileStat(file);
       if (!sameFileState(before, stats))
-        return yield* new ReadSnapshotError({
+        return yield* ReadSnapshotError.make({
           message: "SQLite database changed while it was fingerprinted",
         });
       return {
@@ -961,7 +970,7 @@ export function walGenerationSize(
 }
 
 function isNativeCloneCapabilityError(error: unknown): boolean {
-  if (error instanceof ReflinkUnsupportedError) return true;
+  if (isReflinkUnsupported(error)) return true;
   if (process.platform !== "darwin" && process.platform !== "linux") {
     return true;
   }

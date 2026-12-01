@@ -70,7 +70,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const set = (note: string, properties: Record<string, unknown>) =>
           app.fileManager.processFrontMatter(
             app.vault.getFileByPath(note)!,
-            (frontmatter) => Object.assign(frontmatter, properties),
+            (frontmatter: Record<string, unknown>) =>
+              Object.assign(frontmatter, properties),
           );
         await set(normalNotes[0]!, {
           "zt-projects": [longProject],
@@ -154,7 +155,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     await obRunUntil(
       run.vaultId,
-      (_context) => {
+      ({ require }) => {
         const input = activeDocument.querySelector<HTMLInputElement>(
           "[data-query-vault-input]",
         );
@@ -210,16 +211,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { what: "the clicked suggestion to land as a list chip" },
     );
 
-    const key = (keyCode: string, modifiers: string[] = []) =>
+    const key = (name: string, modifiers: string[] = []) =>
       obRun(
         run.vaultId,
-        (_context, { keyCode, modifiers }) => {
-          const contents = require("@electron/remote").getCurrentWebContents();
-          contents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
-          contents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+        ({ page }, { name, modifiers }) => {
+          page.input.sendKey(name, { modifiers });
           return true;
         },
-        { keyCode, modifiers },
+        { name, modifiers },
       );
     const managedCell = async () =>
       obRun(
@@ -264,7 +263,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
       await obRunUntil(
         run.vaultId,
-        () => require("electron").clipboard.readText(),
+        ({ require }) => require("electron").clipboard.readText(),
         undefined,
         {
           ready: (text) => text === expected,

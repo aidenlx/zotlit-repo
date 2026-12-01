@@ -7,5 +7,5 @@ export function registryApp(registries: {
   readonly viewRegistry: ViewRegistry;
   readonly embedRegistry: EmbedRegistry;
 }): App {
-  return registries as unknown as App;
+  return Object.assign({} satisfies Partial<App> as App, registries);
 }

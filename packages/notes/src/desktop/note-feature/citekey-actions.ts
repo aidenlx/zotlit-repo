@@ -1,6 +1,9 @@
 import { Effect, Layer } from "effect";
 
-import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
+import {
+  CitekeyNoteActions,
+  CitekeyNoteCreateError,
+} from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 
 import type { NoteCreationServices } from "./creation-handle.ts";
 import type { InteractiveCreationPorts } from "./creation-view.ts";
@@ -19,6 +22,12 @@ export const layerCitekeyNoteActions = (
         create: Effect.fn("CitekeyNoteActions.create")((item) =>
           createNoteInteractively(creation, item, { direct: true }).pipe(
             Effect.provideContext(context),
+            Effect.mapError((cause) =>
+              CitekeyNoteCreateError.make({
+                indexedKey: item.indexedKey,
+                cause,
+              }),
+            ),
           ),
         ),
       });

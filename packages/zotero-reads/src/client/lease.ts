@@ -16,7 +16,7 @@ export async function acquireReadLease(
   bridge: Pick<EffectBridge, "runPromiseExit" | "closed">,
 ): Promise<ZoteroReadLease> {
   if (bridge.closed())
-    throw new DbUnavailable({ message: "ZoteroReads is closed" });
+    throw DbUnavailable.make({ message: "ZoteroReads is closed" });
   const { scope, close } = openScope();
   try {
     const exit = await bridge.runPromiseExit(
@@ -24,7 +24,7 @@ export async function acquireReadLease(
     );
     if (Exit.isFailure(exit)) {
       if (bridge.closed())
-        throw new DbUnavailable({ message: "ZoteroReads is closed" });
+        throw DbUnavailable.make({ message: "ZoteroReads is closed" });
       throw Cause.squash(exit.cause);
     }
     const snapshot = exit.value;

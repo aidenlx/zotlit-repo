@@ -1,3 +1,4 @@
+import { SecureRandom } from "effect/crypto";
 import "fake-indexeddb/auto";
 import { openDB, deleteDB } from "idb";
 import { expect, it } from "vitest";
@@ -11,7 +12,7 @@ import {
 import { openCitekeyStore } from "#core/citation-index/store.ts";
 
 it("discards schema v1 once, then restores current records without a read", async () => {
-  const appId = crypto.randomUUID();
+  const appId = SecureRandom.uuidV4Unsafe();
   const name = `${appId}-zotlit-citation-index`;
   const body = "@doe2024";
   const legacy = await openDB(name, 1, {

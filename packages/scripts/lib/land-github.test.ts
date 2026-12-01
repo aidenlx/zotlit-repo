@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import type { GhRun } from "./land-github.ts";
 import { ghLandGitHub, githubRepository } from "./land-github.ts";
 
@@ -51,7 +53,7 @@ describe("advanceMain", () => {
         );
       expect(calls).toMatchObject([
         {
-          args: expect.arrayContaining([
+          args: arrayContaining([
             `repos/${REPO}/actions/workflows/land.yml/dispatches`,
           ]),
           input: {
@@ -72,7 +74,14 @@ describe("advanceMain", () => {
   it("asks the landing workflow to skip the CI check only when the land skips it", async () => {
     const inputs: unknown[] = [];
     const github = ghLandGitHub(REPO, async (_args, input) => {
-      if (input) inputs.push(JSON.parse(input).inputs);
+      if (input) {
+        const body: unknown = JSON.parse(input);
+        inputs.push(
+          typeof body === "object" && body !== null && "inputs" in body
+            ? body.inputs
+            : undefined,
+        );
+      }
       return JSON.stringify(
         input
           ? { workflow_run_id: 12 }

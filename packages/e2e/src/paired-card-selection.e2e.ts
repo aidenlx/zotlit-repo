@@ -3,6 +3,10 @@ import type { FileView } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
+import {
+  anyString,
+  arrayContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 
 import { clearNotices, obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
 import type { LibraryWorkerMessage } from "./page-library-types.ts";
@@ -49,7 +53,7 @@ import { raiseWindow, reopenPdfView } from "./reader-gestures.ts";
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
 
-  describe.skipIf(!debuggerPort || !vaultId)(
+  describe.skipIf(debuggerPort === null || debuggerPort === 0 || !vaultId)(
     "ZotLit and Zotero on one Fixture",
     () => {
       registerPairedReaderSession();
@@ -127,7 +131,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               }: { attachmentPath: string; markKey: "PUPR5FG5" },
             ) => {
               const view = pageHelpers.pdfView(attachmentPath)!;
-              if (!view) return "no view";
+              if (view == null) return "no view";
               void view.reader!.navigate({ pageIndex: 0 });
               const rect = view.containerEl
                 .querySelector<SVGGraphicsElement>(
@@ -643,11 +647,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           expect(
             await obRun(
               vaultId!,
-              async (_context) => {
-                const contents =
-                  require("@electron/remote").getCurrentWebContents();
-                contents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
-                contents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+              async ({ page }) => {
+                page.input.sendKey("Escape");
                 return "pressed";
               },
               undefined,
@@ -757,8 +758,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           const typed = "Saved through the comment field";
           const key = await obRun(
             vaultId!,
-            async ({ app }) => {
-              return JSON.parse(
+            async ({ app, page }) => {
+              return page.json<{ key: string }>(
                 app.secretStorage.getSecret(
                   "zotlit-zotero-write-authorization",
                 )!,
@@ -867,7 +868,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             await obRun(
               vaultId!,
               async (
-                { app },
+                { app, page },
                 {
                   typed,
                   cardKey,
@@ -882,8 +883,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                     `.zt-annot-card[data-zotero-annotation-key=${JSON.stringify(cardKey)}]`,
                   )
                   ?.querySelector<HTMLElement>(".cm-content");
-                editor!.doc.execCommand("selectAll");
-                editor!.doc.execCommand("insertText", false, typed);
+                page.input.replaceText(editor!.doc, typed);
               },
               { typed, cardKey },
             );
@@ -1280,11 +1280,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           expect(
             await obRun(
               vaultId!,
-              async (_context) => {
-                const contents =
-                  require("@electron/remote").getCurrentWebContents();
-                contents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
-                contents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+              async ({ page }) => {
+                page.input.sendKey("Escape");
                 return "pressed";
               },
               undefined,
@@ -1459,8 +1456,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               );
               await obRun(
                 vaultId!,
-                async (_context) => {
-                  require("@electron/remote")
+                async ({ require }) => {
+                  await require("@electron/remote")
                     .getCurrentWebContents()
                     .insertText(" Checked.");
                 },
@@ -1536,8 +1533,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
             const apiKey = await obRun(
               vaultId!,
-              async ({ app }) => {
-                return JSON.parse(
+              async ({ app, page }) => {
+                return page.json<{ key: string }>(
                   app.secretStorage.getSecret(
                     "zotlit-zotero-write-authorization",
                   )!,
@@ -1588,8 +1585,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             );
             await obRun(
               vaultId!,
-              async (_context) => {
-                require("@electron/remote")
+              async ({ require }) => {
+                await require("@electron/remote")
                   .getCurrentWebContents()
                   .insertText(" Mine.");
               },
@@ -1810,8 +1807,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             const type = (text: string) =>
               obRun(
                 vaultId!,
-                async (_context, { text }: { text: string }) => {
-                  require("@electron/remote")
+                async ({ require }, { text }: { text: string }) => {
+                  await require("@electron/remote")
                     .getCurrentWebContents()
                     .insertText(text);
                   return String(true);
@@ -1991,24 +1988,15 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           }, 120000);
         });
 
-        async function press(keyCode: string): Promise<void> {
+        async function press(name: string): Promise<void> {
           expect(
             await obRun(
               vaultId!,
-              async (_context, { keyCode }: { keyCode: string }) => {
-                const contents =
-                  require("@electron/remote").getCurrentWebContents();
-                contents.sendInputEvent({
-                  type: "keyDown",
-                  keyCode: keyCode,
-                });
-                contents.sendInputEvent({
-                  type: "keyUp",
-                  keyCode: keyCode,
-                });
+              async ({ page }, { name }: { name: string }) => {
+                page.input.sendKey(name);
                 return "pressed";
               },
-              { keyCode },
+              { name },
             ),
           ).toBe("pressed");
         }
@@ -2349,8 +2337,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               { drafts, attachmentKey: attachment.key },
             );
             expect(outcomes).toEqual([
-              { kind: "created", annotationKey: expect.any(String) },
-              { kind: "created", annotationKey: expect.any(String) },
+              { kind: "created", annotationKey: anyString },
+              { kind: "created", annotationKey: anyString },
             ]);
             const made = outcomes.map(({ annotationKey }) => annotationKey!);
             const [first, second] = made as [string, string];
@@ -2625,7 +2613,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ] as const;
           const mod = await obRun(
             vaultId!,
-            async (_context) => {
+            async (_context): Promise<"meta" | "control"> => {
               return process.platform === "darwin" ? "meta" : "control";
             },
             undefined,
@@ -2922,19 +2910,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           expect(
             await obRun(
               vaultId!,
-              async (_context, { mod }: { mod: string }) => {
-                const contents =
-                  require("@electron/remote").getCurrentWebContents();
-                contents.sendInputEvent({
-                  type: "keyDown",
-                  keyCode: "A",
-                  modifiers: [`${mod}`],
-                });
-                contents.sendInputEvent({
-                  type: "keyUp",
-                  keyCode: "A",
-                  modifiers: [mod],
-                });
+              async ({ page }, { mod }: { mod: string }) => {
+                page.input.sendKey("A", { modifiers: [mod] });
                 return "pressed";
               },
               { mod },
@@ -3363,8 +3340,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               },
             );
             await expect.poll(shown, poll).toMatchObject({
-              cards: expect.arrayContaining(made),
-              marks: expect.arrayContaining(made),
+              cards: arrayContaining(made),
+              marks: arrayContaining(made),
             });
             expect((await shown()).cards).toHaveLength(2);
 
@@ -3557,8 +3534,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               { drafts, attachmentKey: attachment.key },
             );
             expect(outcomes).toEqual([
-              { kind: "created", annotationKey: expect.any(String) },
-              { kind: "created", annotationKey: expect.any(String) },
+              { kind: "created", annotationKey: anyString },
+              { kind: "created", annotationKey: anyString },
             ]);
             const made = outcomes.map(({ annotationKey }) => annotationKey!);
             const [first, second] = made as [string, string];
@@ -3594,8 +3571,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               },
             );
             await expect.poll(shown, poll).toMatchObject({
-              cards: expect.arrayContaining(made),
-              marks: expect.arrayContaining(made),
+              cards: arrayContaining(made),
+              marks: arrayContaining(made),
             });
             await run([first, second]);
           } finally {

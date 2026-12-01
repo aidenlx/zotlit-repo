@@ -1,3 +1,4 @@
+import type { AnnotationLock } from "#core/annotation-repository/lock.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { QueryFunction, QueryKey } from "@tanstack/query-core";
 import {
@@ -314,16 +315,19 @@ const editingCapability = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string | null,
 ): Effect.fn.Return<EditingCapability> {
-  const capability =
+  const serverChanged =
     attachmentKey !== null &&
     (yield* core.localApi.demandSource) &&
-    !(yield* compatibleApiSource(core, attachmentKey))
-      ? ({ kind: "read-only", reason: "server-changed" } as const)
-      : editingCapabilityOf(
-          yield* core.localApi.state,
-          yield* core.localApi.writeStateFor(attachmentKey),
-          yield* DateTime.now,
-        );
+    !(yield* compatibleApiSource(core, attachmentKey));
+  let capability: EditingCapability;
+  if (serverChanged) {
+    capability = { kind: "read-only", reason: "server-changed" };
+  } else {
+    const state = yield* core.localApi.state;
+    const writeState = yield* core.localApi.writeStateFor(attachmentKey);
+    const now = yield* DateTime.now;
+    capability = editingCapabilityOf(state, writeState, now);
+  }
   const described = describeCapability(capability);
   if (core.lastCapability.get(attachmentKey) === described) {
     yield* Effect.logTrace("Editing capability read").pipe(
@@ -513,7 +517,7 @@ const activePartition = Effect.fnUntraced(function* (
           )
           .then((exit) =>
             settleAtEdge(exit, signal, () => {
-              throw new LocalApiReadFailed({
+              throw LocalApiReadFailed.make({
                 failure: { kind: "unknown-outcome" },
               });
             }),
@@ -544,7 +548,7 @@ const readFromLocalApi = Effect.fnUntraced(function* (
     { concurrency: "unbounded" },
   );
   if ("failure" in result)
-    return yield* new LocalApiReadFailed({ failure: result.failure });
+    return yield* LocalApiReadFailed.make({ failure: result.failure });
   return { source, annotations: result.value.map(fromLocalApi) };
 });
 
@@ -580,7 +584,8 @@ function keepLocks(
       lock ? [[key, lock] as const] : [],
     ),
   );
-  const held = core.locks.get(attachmentKey) ?? new Map();
+  const held =
+    core.locks.get(attachmentKey) ?? new Map<string, AnnotationLock>();
   core.locks.set(attachmentKey, locks);
   return (
     held.size !== locks.size ||
@@ -1065,7 +1070,7 @@ function databaseAnnotationSource(
   database: ZoteroDatabaseIdentity,
 ): Effect.Effect<DatabaseAnnotationSource, AnnotationLibraryUnresolved> {
   const target = resolveIndexedKeyLibraryIn(libraries, attachmentKey);
-  if (!target) return new AnnotationLibraryUnresolved({ attachmentKey });
+  if (!target) return AnnotationLibraryUnresolved.make({ attachmentKey });
   const library = libraries.find(
     ({ libraryID }) => libraryID === target.libraryID,
   );

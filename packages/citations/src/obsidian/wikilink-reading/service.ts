@@ -82,7 +82,8 @@ export const layerWikilinkReading = Layer.effectDiscard(
     const citationPopover = yield* CitationPopover;
     const citekeyEditor = yield* CitekeyEditor;
     const bridge = yield* scopedBridge;
-    const run = Effect.runSyncWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const run = Effect.runSyncWith(context);
 
     const display = new WikilinkDisplaySettings();
     const sections = new LiveSections();
@@ -108,13 +109,15 @@ export const layerWikilinkReading = Layer.effectDiscard(
       for (const linktext of sectionLinktexts(el, renderedAnchors)) {
         const target = citationTarget(linktext);
         if (target === null || targets.has(target.linkpath)) continue;
-        targets.set(
+        const literatureNoteTargetInResult = yield* literatureNoteTargetIn(
+          metadata,
           target.linkpath,
-          yield* literatureNoteTargetIn(metadata, target.linkpath, {
+          {
             sourcePath,
             lookup,
-          }),
+          },
         );
+        targets.set(target.linkpath, literatureNoteTargetInResult);
       }
       return targets;
     });
@@ -324,7 +327,7 @@ export const layerWikilinkReading = Layer.effectDiscard(
 
 function documentOrder(a: Node, b: Node): number {
   if (a === b) return 0;
-  return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+  return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
     ? -1
     : 1;
 }

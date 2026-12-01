@@ -4,6 +4,8 @@ import type { RpcMessage } from "effect/rpc";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import { ParseWorkerDied } from "./client.ts";
 import { makeRecoveringParseClient } from "./recovering-client.ts";
 import { connectParseWorker } from "./worker-host.ts";
@@ -129,21 +131,23 @@ it.effect(
       const first = yield* call(1).pipe(Effect.forkChild);
       const request1 = yield* Queue.take(worker.sent);
       expect(request1._tag).toBe("Request");
-      if (request1._tag !== "Request")
-        throw new Error("Expected parse request");
+      if (request1._tag !== "Request") return;
       const second = yield* call(2).pipe(Effect.forkChild);
       const request2 = yield* Queue.take(worker.sent);
-      if (request2._tag !== "Request")
-        throw new Error("Expected parse request");
+      expect(request2._tag).toBe("Request");
+      if (request2._tag !== "Request") return;
       yield* Fiber.interrupt(first);
-      expect(Exit.isFailure(yield* Fiber.await(first))).toBe(true);
-      expect(yield* Queue.take(worker.sent)).toMatchObject({
+      const firstResult = yield* Fiber.await(first);
+      expect(Exit.isFailure(firstResult)).toBe(true);
+      const item = yield* Queue.take(worker.sent);
+      expect(item).toMatchObject({
         _tag: "Interrupt",
         requestId: request1.id,
       });
       worker.reply(request1.id, "draft.md", 1);
       worker.reply(request2.id, "draft.md", 2);
-      expect(yield* Fiber.join(second)).toMatchObject({
+      const secondResult = yield* Fiber.join(second);
+      expect(secondResult).toMatchObject({
         path: "draft.md",
         generation: 2,
       });
@@ -164,8 +168,8 @@ it.effect(
         const first = yield* Queue.take(spawned);
         first.dispatchEvent(new MessageEvent("message", { data: [0] }));
         const request1 = yield* Queue.take(first.sent);
-        if (request1._tag !== "Request")
-          throw new Error("Expected parse request");
+        expect(request1._tag).toBe("Request");
+        if (request1._tag !== "Request") return;
         first.dispatchEvent(
           Object.assign(new Event("error"), { message: "Worker crashed" }),
         );
@@ -194,7 +198,10 @@ it.effect(
         first.dispatchEvent(new MessageEvent("message", { data: [0] }));
         const request1 = yield* Queue.take(first.sent);
         if (request1._tag !== "Request")
-          throw new Error("Expected parse request");
+          return yield* cannotFail(
+            "A started Worker receives the parse request first",
+            request1,
+          );
         first.dispatchEvent(
           Object.assign(new Event("error"), { message: "Worker crashed" }),
         );
@@ -207,7 +214,8 @@ it.effect(
           request2 = yield* Queue.take(second.sent);
         first.reply(request1.id, "stale.md", 2);
         second.reply(request2.id, "draft.md", 3);
-        expect(yield* Fiber.join(pending)).toMatchObject({
+        const pendingResult = yield* Fiber.join(pending);
+        expect(pendingResult).toMatchObject({
           path: "draft.md",
           generation: 3,
         });
@@ -226,7 +234,8 @@ it.effect.each([false, true])(
       const { spawned } = yield* fakeWorkers;
       const { runtime, parser, layoutReady } = yield* makeParseHarness(ready);
       if (!ready) {
-        expect(yield* Queue.size(spawned)).toBe(0);
+        const size = yield* Queue.size(spawned);
+        expect(size).toBe(0);
         layoutReady();
       }
       const worker = yield* Queue.take(spawned);
@@ -237,16 +246,19 @@ it.effect.each([false, true])(
         text: "",
       });
       const request = yield* Queue.take(worker.sent);
-      if (request._tag !== "Request") throw new Error("Expected parse request");
+      expect(request._tag).toBe("Request");
+      if (request._tag !== "Request") return;
       worker.reply(request.id, "draft.md", 1);
-      expect(yield* Fiber.join(pending)).toMatchObject({
+      const pendingResult = yield* Fiber.join(pending);
+      expect(pendingResult).toMatchObject({
         path: "draft.md",
         generation: 1,
       });
       yield* runtime.disposeEffect;
       expect(worker.terminated).toBe(true);
       layoutReady();
-      expect(yield* Queue.size(spawned)).toBe(0);
+      const size = yield* Queue.size(spawned);
+      expect(size).toBe(0);
     }),
 );
 
@@ -291,9 +303,11 @@ it.effect(
       const worker = yield* Queue.take(spawned);
       worker.dispatchEvent(new MessageEvent("message", { data: [0] }));
       const request = yield* Queue.take(sent);
-      if (request._tag !== "Request") throw new Error("Expected parse request");
+      expect(request._tag).toBe("Request");
+      if (request._tag !== "Request") return;
       worker.reply(request.id, "draft.md", 1);
-      expect(yield* Fiber.join(pending)).toMatchObject({
+      const pendingResult = yield* Fiber.join(pending);
+      expect(pendingResult).toMatchObject({
         path: "draft.md",
         generation: 1,
       });

@@ -113,19 +113,21 @@ interface Entry {
 
 function entriesOf(container: object): Entry[] {
   return Array.isArray(container)
-    ? container.map((value, i) => ({
+    ? container.map((value: unknown, i): Entry => ({
         segment: i,
         isGetter: false,
         read: () => value,
       }))
     : Object.keys(container)
         .sort((a, b) => a.localeCompare(b))
-        .map((key) => {
+        .map((key): Entry => {
           const desc = Object.getOwnPropertyDescriptor(container, key)!;
           return {
             segment: key,
             isGetter: !!desc.get,
-            read: desc.get ? () => desc.get!.call(container) : () => desc.value,
+            read: desc.get
+              ? (): unknown => desc.get!.call(container)
+              : (): unknown => desc.value,
           };
         });
 }
@@ -344,7 +346,7 @@ function stringifyContainer(value: unknown): string {
     const seen = new WeakSet<object>();
     return JSON.stringify(
       value,
-      (_key, v) => {
+      (_key, v: unknown) => {
         if (typeof v !== "object" || v === null) return v;
         if (seen.has(v)) return undefined;
         seen.add(v);

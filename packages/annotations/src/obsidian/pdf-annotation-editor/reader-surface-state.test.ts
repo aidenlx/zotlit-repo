@@ -1324,9 +1324,11 @@ it("stores a box as wide as each line the fit measured, once Zotero rounds it", 
   update(surface, refitTextDraft("ab\ncd", { ...FIT, measure }));
 
   const { box } = selectTextDraft(current(surface))!;
-  const [stored] = JSON.parse(
-    writePosition({ pageIndex: 0, fontSize: 14, rotation: 0, rects: [box] }),
-  ).rects as number[][];
+  const [stored] = (
+    JSON.parse(
+      writePosition({ pageIndex: 0, fontSize: 14, rotation: 0, rects: [box] }),
+    ) as { rects: number[][] }
+  ).rects;
 
   expect(
     freeTextLines("ab\ncd", stored![2]! - stored![0]!, {

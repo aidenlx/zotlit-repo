@@ -87,7 +87,7 @@ export function computeSortIndex(
   position: PdfPosition,
 ): string {
   const rect = sortIndexRect(position);
-  const offset = page.chars.length ? closestOffset(page.chars, rect) : 0;
+  const offset = page.chars.length > 0 ? closestOffset(page.chars, rect) : 0;
   const pageHeight = page.viewBox[3] - page.viewBox[1];
   const top = Math.max(pageHeight - rect[3], 0);
 

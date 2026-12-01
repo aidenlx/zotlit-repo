@@ -10,7 +10,7 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { ReadTooLarge } from "#contract/db-unavailable.ts";
 
 const smallerPage = (maximumItemKeys: number) =>
-  new ReadTooLarge({
+  ReadTooLarge.make({
     reason: maximumItemKeys === 0 ? "record" : "request",
     maximumItemKeys,
   });

@@ -115,7 +115,8 @@ it.effect(
       expect(registry.get(activeCitedByAtom)).toBeNull();
 
       const paper = openNote("paper.md", "ABCD2345");
-      expect(yield* Queue.take(starts)).toBe("ABCD2345");
+      const item = yield* Queue.take(starts);
+      expect(item).toBe("ABCD2345");
       const first = snapshot("complete");
       publish.get("ABCD2345")?.(first);
       yield* until(registry, activeCitedByAtom, (value) => value === first);
@@ -129,14 +130,17 @@ it.effect(
       );
 
       openNote("second.md", "ZZZ99999g7");
-      expect(yield* Queue.take(starts)).toBe("ZZZ99999g7");
-      expect(yield* Queue.take(stopped)).toBe("ABCD2345");
+      const item2 = yield* Queue.take(starts);
+      expect(item2).toBe("ZZZ99999g7");
+      const item3 = yield* Queue.take(stopped);
+      expect(item3).toBe("ABCD2345");
       expect(started).toEqual(["ABCD2345", "ZZZ99999g7"]);
 
       const plain = vault.add("plain.md");
       plain.extension = "md";
       workspace.open(plain);
-      expect(yield* Queue.take(stopped)).toBe("ZZZ99999g7");
+      const item4 = yield* Queue.take(stopped);
+      expect(item4).toBe("ZZZ99999g7");
       expect(registry.get(activeCitedByAtom)).toBeNull();
     }).pipe(Effect.scoped),
 );

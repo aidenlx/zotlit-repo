@@ -17,7 +17,7 @@ export const duplicateProfileToWorkbench = Effect.fn(
   const profile = yield* Profile;
   const source = yield* profile.resolveProfile(selector);
   if (!source)
-    return yield* new ProfileOperationError({
+    return yield* ProfileOperationError.make({
       message: `Unknown Profile: ${selector}`,
       cause: undefined,
     });

@@ -79,7 +79,7 @@ export function profileReaderOf(
   profile: Pick<ProfileStyles["Service"], "loaded" | "profileOf">,
   run: <A, E>(effect: Effect.Effect<A, E>) => A,
 ): ProfileStyleReader {
-  const read = <A>(effect: Effect.Effect<A, unknown>): A => {
+  const read = <A, E>(effect: Effect.Effect<A, E>): A => {
     const exit = run(Effect.exit(effect));
     if (Exit.isSuccess(exit)) return exit.value;
     throw Cause.squash(exit.cause);

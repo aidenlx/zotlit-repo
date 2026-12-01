@@ -34,8 +34,10 @@ describe("readQueryItemSeed", () => {
         .prepare("select itemID from items where libraryID = ?")
         .all(library.libraryID) as { itemID: number }[];
       const seeded = await run(
-        Effect.forEach(rows, ({ itemID }) =>
-          readQueryItemSeed({ itemID, ...library }),
+        Effect.forEach(
+          rows,
+          ({ itemID }) => readQueryItemSeed({ itemID, ...library }),
+          { concurrency: 1 },
         ),
         scenario.db,
       );

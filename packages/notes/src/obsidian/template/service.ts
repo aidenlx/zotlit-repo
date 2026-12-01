@@ -9,6 +9,7 @@ import {
   Layer,
   PubSub,
   Result,
+  Schema,
   Scope,
   Stream,
   SubscriptionRef,
@@ -46,6 +47,7 @@ import { dirname, join } from "@zotlit/plugin-kernel/vault-path.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { inlineCitation } from "@zotlit/templates";
 import type {
   AutoTrim,
@@ -177,22 +179,34 @@ export type ProfileAnnotationDiagnostic =
       readonly hint: string;
     };
 
-export class ProfileAnnotationError extends Error {
-  readonly _tag = "ProfileAnnotationError";
-  readonly diagnostic: ProfileAnnotationDiagnostic;
-
-  constructor(diagnostic: ProfileAnnotationDiagnostic) {
-    super(
-      diagnostic.code === "unknown-literature-note-profile"
-        ? m.notice_literature_note_profile_unknown({
-            stamp: diagnostic.stamp,
-          })
-        : m.notice_literature_note_template_missing({
-            document: diagnostic.document,
-          }),
-    );
-    this.name = "ProfileAnnotationError";
-    this.diagnostic = diagnostic;
+export class ProfileAnnotationError extends Schema.TaggedError<
+  ProfileAnnotationError,
+  { readonly brand: unique symbol }
+>()("ProfileAnnotationError", {
+  diagnostic: Schema.Union([
+    Schema.Struct({
+      code: Schema.Literal("unknown-literature-note-profile"),
+      hint: Schema.String,
+      recovery: Schema.Struct({ action: Schema.Literal("switch-profile") }),
+      stamp: Schema.String,
+      path: Schema.optional(Schema.String),
+      indexedKey: Schema.optional(Schema.String),
+    }),
+    Schema.Struct({
+      code: Schema.Literal("missing-literature-note-template"),
+      document: Schema.String,
+      hint: Schema.String,
+    }),
+  ]),
+}) {
+  override get message(): string {
+    return this.diagnostic.code === "unknown-literature-note-profile"
+      ? m.notice_literature_note_profile_unknown({
+          stamp: this.diagnostic.stamp,
+        })
+      : m.notice_literature_note_template_missing({
+          document: this.diagnostic.document,
+        });
   }
 }
 
@@ -456,7 +470,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   }
   function getTemplateFileStatuses(): readonly TemplateFileStatus[] {
     coreRequireLoaded("getTemplateFileStatuses");
-    return state.settings.current?.["note.template-conversion-pending"]
+    return state.settings.current?.["note.template-conversion-pending"] === true
       ? coreGetTemplateFileStatuses(TEMPLATE_NAMES)
       : [];
   }
@@ -556,7 +570,9 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
         )) &&
       !state.javascriptTemplatesEnabled
     ) {
-      throw new InertTemplateError(m.settings_template_inert_eta({ path }));
+      throw InertTemplateError.make({
+        message: m.settings_template_inert_eta({ path }),
+      });
     }
     const facade = document.manifest.partials
       ? new TemplateFacade({
@@ -621,17 +637,19 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     options: { profile: ResolvedProfile },
   ): string {
     const { profile } = options;
-    if (profile.settings["note.template-conversion-pending"]) {
+    if (profile.settings["note.template-conversion-pending"] === true) {
       return render("annotation", data);
     }
 
     if (profile.document) {
       const document = getLiteratureNoteTemplate(profile.document);
       if (!document) {
-        throw new ProfileAnnotationError({
-          code: "missing-literature-note-template",
-          document: profile.document,
-          hint: "Restore the document in the template folder or clear the Profile document reference.",
+        throw ProfileAnnotationError.make({
+          diagnostic: {
+            code: "missing-literature-note-template",
+            document: profile.document,
+            hint: "Restore the document in the template folder or clear the Profile document reference.",
+          },
         });
       }
       return document.renderAnnotation(data);
@@ -729,10 +747,8 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
         ),
       );
     }
-    return yield* exportLiteratureNotePackSource(
-      yield* (yield* Vault).cachedRead(documentFile),
-      options,
-    );
+    const cachedRead = yield* (yield* Vault).cachedRead(documentFile);
+    return yield* exportLiteratureNotePackSource(cachedRead, options);
   });
   const exportLiteratureNotePackSource = Effect.fn(
     "Template.core.exportLiteratureNotePackSource",
@@ -810,11 +826,11 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   );
   function readFrontmatterFields(): readonly CompiledFrontmatterField[] {
     if (state.inertFrontmatterKeys.length > 0) {
-      throw new InertTemplateError(
-        m.notice_frontmatter_js_inert({
+      throw InertTemplateError.make({
+        message: m.notice_frontmatter_js_inert({
           fields: state.inertFrontmatterKeys.join(", "),
         }),
-      );
+      });
     }
     return state.compiledFrontmatterFields;
   }
@@ -847,10 +863,10 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     coreRequireLoaded("render");
     const inertPath = state.inertEta.get(name);
     if (inertPath !== undefined) {
-      throw new InertTemplateError(
-        m.settings_template_inert_eta({ path: inertPath }),
-        name,
-      );
+      throw InertTemplateError.make({
+        message: m.settings_template_inert_eta({ path: inertPath }),
+        templateName: name,
+      });
     }
     const compileError = state.compileErrors.get(name);
     if (compileError !== undefined) {
@@ -1055,7 +1071,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     const refusal = partialNameRefusal(name, state.partialNames);
     if (refusal)
       return yield* Effect.fail(
-        templateFailure(new PartialNameError(name, refusal)),
+        templateFailure(PartialNameError.make({ partialName: name, refusal })),
       );
     const folder = coreCurrentTemplateFolder();
     yield* ensureVaultFolder(folder || "/");
@@ -1100,10 +1116,10 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     const parsed = parsePlainTemplateDocument(source);
     const { language } = parsed.manifest;
     if (language === "eta" && !state.javascriptTemplatesEnabled) {
-      throw new InertTemplateError(
-        m.settings_template_inert_eta({ path: options.path }),
-        options.name,
-      );
+      throw InertTemplateError.make({
+        message: m.settings_template_inert_eta({ path: options.path }),
+        templateName: options.name,
+      });
     }
     return coreClassifyRender(() =>
       state.facade.render(options.name, data, {
@@ -1247,10 +1263,13 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     }
 
     for (const file of partials) {
+      const partialPathResult = partialPath(folder, file.name);
+      const coreReadLegacyTemplateFileResult =
+        yield* coreReadLegacyTemplateFile(file.path);
       documents.push({
-        path: partialPath(folder, file.name),
+        path: partialPathResult,
         source: formatPlainTemplateDocument(
-          yield* coreReadLegacyTemplateFile(file.path),
+          coreReadLegacyTemplateFileResult,
           file.language,
         ),
       });
@@ -1347,11 +1366,10 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
         language: status.winner.language,
       };
     });
-    const [note, content, filename] = yield* Effect.all([
-      source("note"),
-      source("content"),
-      source("filename"),
-    ]);
+    const [note, content, filename] = yield* Effect.all(
+      [source("note"), source("content"), source("filename")],
+      { concurrency: 1 },
+    );
     const annotationStatus = statuses.find(
       (candidate) => candidate.name === "annotation",
     )!;
@@ -1439,7 +1457,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     if (!(held instanceof TFolder) || held.path === folder) return false;
     yield* (yield* PluginSettings)
       .update({ "template.folder": held.path })
-      .pipe(Effect.orDie);
+      .pipe(cannotFail("The template folder setting accepts any vault path"));
     state.log("info", "Adopted the vault's case for the template folder", {
       folder: held.path,
     });
@@ -1635,16 +1653,21 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
           state.unrecognizedFiles.delete(path);
         }
       }
-      yield* Effect.all([
-        ...[...work.names].map((name) => coreReconcileName(name, generation)),
-        ...[...work.documentReferences].map((reference) =>
-          coreReconcileDocument(reference, generation),
-        ),
-        ...[...work.partialNames].map((name) =>
-          coreReconcilePartial(name, generation),
-        ),
-        ...(work.citation.size > 0 ? [coreReconcileCitation(generation)] : []),
-      ]);
+      yield* Effect.all(
+        [
+          ...[...work.names].map((name) => coreReconcileName(name, generation)),
+          ...[...work.documentReferences].map((reference) =>
+            coreReconcileDocument(reference, generation),
+          ),
+          ...[...work.partialNames].map((name) =>
+            coreReconcilePartial(name, generation),
+          ),
+          ...(work.citation.size > 0
+            ? [coreReconcileCitation(generation)]
+            : []),
+        ],
+        { concurrency: 1 },
+      );
     },
   );
   const coreReconcileName = Effect.fn("Template.core.coreReconcileName")(
@@ -2183,9 +2206,7 @@ function classifyRenderFailure(
   inertTemplates: ReadonlyMap<string, string>,
 ): Error {
   const chain = errorChain(error);
-  const inertFailure = chain.find(
-    (candidate) => candidate instanceof InertTemplateError,
-  );
+  const inertFailure = chain.find(Schema.is(InertTemplateError));
   if (inertFailure) return inertFailure;
 
   const namedFailure = chain.find(
@@ -2199,11 +2220,11 @@ function classifyRenderFailure(
   const name = namedFailure.templateName;
   const inertPath = inertTemplates.get(name);
   if (inertPath !== undefined) {
-    return new InertTemplateError(
-      m.settings_template_inert_eta({ path: inertPath }),
-      name,
-      { cause: error },
-    );
+    return InertTemplateError.make({
+      message: m.settings_template_inert_eta({ path: inertPath }),
+      templateName: name,
+      cause: error,
+    });
   }
 
   const compileError = compileErrors.get(name);
@@ -2525,7 +2546,8 @@ export const layerTemplate = Layer.effect(
     const app = yield* ObsidianApp;
     const vault = yield* Vault;
     const settings = yield* PluginSettings;
-    const scope = yield* Scope.fork(yield* Scope.Scope);
+    const scopeResult = yield* Scope.Scope;
+    const scope = yield* Scope.fork(scopeResult);
     const context = yield* Effect.context<
       Vault | FileManager | Workspace | PluginSettings
     >();
@@ -2940,22 +2962,22 @@ export const layerTemplate = Layer.effect(
 
 export function templateFailure(cause: unknown): TemplateFailure {
   if (
-    cause instanceof VaultError ||
-    cause instanceof FileExists ||
-    cause instanceof VaultFolderBlockedError ||
+    Schema.is(VaultError)(cause) ||
+    Schema.is(FileExists)(cause) ||
+    Schema.is(VaultFolderBlockedError)(cause) ||
     cause instanceof TemplateError ||
     cause instanceof LegacyTemplateConversionError ||
     cause instanceof LiteratureNoteTemplateError ||
     cause instanceof PlainTemplateDocumentError ||
     cause instanceof LiteratureNotePackError ||
-    cause instanceof ProfileAnnotationError ||
-    cause instanceof InertTemplateError ||
-    cause instanceof PartialNameError ||
-    cause instanceof TemplateOperationError ||
-    cause instanceof TemplateRenderError
+    Schema.is(ProfileAnnotationError)(cause) ||
+    Schema.is(InertTemplateError)(cause) ||
+    Schema.is(PartialNameError)(cause) ||
+    Schema.is(TemplateOperationError)(cause) ||
+    Schema.is(TemplateRenderError)(cause)
   )
     return cause;
-  return new TemplateOperationError({
+  return TemplateOperationError.make({
     message: cause instanceof Error ? cause.message : String(cause),
     cause,
   });
@@ -2971,8 +2993,8 @@ function attemptRender<A>(
     try: evaluate,
     catch: (cause) => {
       const error = templateFailure(cause);
-      return error instanceof TemplateOperationError
-        ? new TemplateRenderError({ message: error.message, cause })
+      return Schema.is(TemplateOperationError)(error)
+        ? TemplateRenderError.make({ message: error.message, cause })
         : error;
     },
   });

@@ -1,11 +1,12 @@
 import { readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
-import type { MarkdownView } from "obsidian";
+import type { ItemView, MarkdownView } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { anyString } from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { EFFECT_MODULE_PATH } from "./effect-module.ts";
@@ -16,6 +17,7 @@ import type {
   WalkthroughCitationSuggest,
   WalkthroughRemote,
 } from "./page-walkthrough-types.ts";
+import { parseJson } from "./parse-json.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import {
   clearVault,
@@ -162,7 +164,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           const app = host as WalkthroughApp;
 
           const file = app.vault.getFileByPath(note)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { note },
       );
@@ -176,22 +178,23 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       },
       { note, fileContent: `---\nzotlit-csl: ${styleId}\n---\nA draft.\n` },
     );
-    const selected = JSON.parse(
+    const selected = parseJson<{ path: string }>(
       await cliCommand(vaultId, "zotlit:csl", { args: { style: styleId } }),
     );
     expect(selected).toMatchObject({
       command: "zotlit:csl",
       styleId,
-      path: expect.any(String),
+      path: anyString,
     });
     await obRunUntil(
       vaultId,
       async ({ app: host }, { note }) => {
         const app = host as WalkthroughApp;
 
-        return await app.metadataCache.getFileCache(
+        const csl: unknown = await app.metadataCache.getFileCache(
           app.vault.getFileByPath(note)!,
         )?.frontmatter?.["zotlit-csl"];
+        return typeof csl === "string" ? csl : null;
       },
       { note },
       {
@@ -199,7 +202,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         what: "the zotlit-csl frontmatter of the note to match the selected CSL style",
       },
     );
-    const document = JSON.parse(
+    const document = parseJson<{ path: string }>(
       await cliCommand(vaultId, "zotlit:csl", {
         args: { file: join(path, note) },
       }),
@@ -213,7 +216,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     expect(await readFile(document.path, "utf8")).toContain(
       `<id>${styleId}</id>`,
     );
-    const missing = JSON.parse(
+    const missing: unknown = JSON.parse(
       await cliCommand(vaultId, "zotlit:csl", {
         args: { style: "https://example.invalid/missing-style" },
       }),
@@ -366,7 +369,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           const leaf = app.workspace.getLeafById(noteId);
           leaf?.detach();
           const file = app.vault.getFileByPath(notePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { noteId, notePath },
       );
@@ -476,7 +479,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           for (const leaf of page.leavesOfType("markdown"))
             if (leaf.view.file?.path === notePath) leaf.detach();
           const file = app.vault.getFileByPath(notePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { notePath },
       );
@@ -602,7 +605,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         const first = await services.bridge.runPromise(
           services.citationText.read(file.path),
         );
-        if (!first?.formatted.size)
+        if ((first?.formatted.size ?? 0) === 0)
           throw new Error("Initial citations were not formatted");
         const engine = await services.pandocEngine.runPromise(
           Effect.scoped(services.pandocEngine.binary.getEngine),
@@ -1289,7 +1292,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
             await tab.setControlValue(controls[i]![1], previous[i]);
           app.vault.setConfig("settingsPopoutWindow", popout);
         });
-        console.error = (...args) => {
+        console.error = (...args: unknown[]) => {
           errors.push(
             args
               .map((value) =>
@@ -1603,8 +1606,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         active: true,
         state: { itemIndexedKey: "DMRGRART", root: "note" },
       });
-      const element = (leaf.view as unknown as { contentEl: HTMLElement })
-        .contentEl;
+      const element = (leaf.view as ItemView).contentEl;
       const button = () =>
         element.querySelector<HTMLElement>('[aria-label="Template actions"]');
       await waitFor(() => !!button(), true, "Explorer field actions");
@@ -1750,11 +1752,12 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
               accepted,
               ready: ready(),
               mainSamples,
-              customized: !!app.vault.getFileByPath(
-                zotlit.services.bridge.runSync(
-                  zotlit.services.profile.defaultDocumentPath,
-                ),
-              )!,
+              customized:
+                app.vault.getFileByPath(
+                  zotlit.services.bridge.runSync(
+                    zotlit.services.profile.defaultDocumentPath,
+                  ),
+                ) != null,
             };
           },
           undefined,
@@ -1863,11 +1866,12 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         const doc = view?.contentEl?.ownerDocument;
         const ready = doc && doc !== document && !!page.previewPanel(view);
         const trigger =
-          ready &&
-          Array.from(page.itemRow(view)?.querySelectorAll("button") ?? []).find(
-            (button) => button.textContent.trim() === label,
-          );
-        if (!trigger) return false;
+          ready === true
+            ? Array.from(
+                page.itemRow(view)?.querySelectorAll("button") ?? [],
+              ).find((button) => button.textContent.trim() === label)
+            : undefined;
+        if (trigger == null) return false;
         press(trigger, "Choose item");
         return true;
       },
@@ -2302,7 +2306,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           for (const leaf of page.leavesOfType("markdown"))
             if (leaf.view.file?.path === path) leaf.detach();
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         });
         return { previewed: preview(), created: path };
       },
@@ -2909,10 +2913,10 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       async ({ app: host }, { target }) => {
         const app = host as WalkthroughApp;
 
-        return (
-          app.metadataCache.getFileCache(app.vault.getFileByPath(target)!)
-            ?.frontmatter?.["zotlit-profile"] ?? ""
-        );
+        const profile: unknown = app.metadataCache.getFileCache(
+          app.vault.getFileByPath(target)!,
+        )?.frontmatter?.["zotlit-profile"];
+        return typeof profile === "string" ? profile : "";
       },
       { target },
       {

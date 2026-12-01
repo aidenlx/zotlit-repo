@@ -21,6 +21,8 @@ import type {
 } from "@zotlit/obsidian-kit/cli-params.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { decodeJson, encodeJson } from "@zotlit/shared/json";
 
 import { queryFlags } from "#obsidian/item-query/contract.ts";
 import { queryDecoder } from "#obsidian/item-query/decode.ts";
@@ -119,7 +121,9 @@ export const layerQueryMeasureCli: Layer.Layer<
   PluginHost | QueryService
 > = Layer.effectDiscard(
   Effect.gen(function* () {
-    registerQueryMeasureCli(yield* PluginHost, yield* QueryService);
+    const pluginHost = yield* PluginHost;
+    const queryService = yield* QueryService;
+    registerQueryMeasureCli(pluginHost, queryService);
   }),
 );
 
@@ -163,7 +167,8 @@ const measureRun = Effect.fn("QueryCli.measureRun")(function* ({
   query: CliData;
   measured: CliOutput<typeof measureParams>;
 }) {
-  const now = monotonicMillis(yield* Clock.Clock);
+  const clock = yield* Clock.Clock;
+  const now = monotonicMillis(clock);
   let measurement: WorkerMeasurement | undefined;
   const cancellationEvents: CancellationEvent[] = [];
   const uiGaps: number[] = [];
@@ -236,7 +241,9 @@ const measureRun = Effect.fn("QueryCli.measureRun")(function* ({
   const envelope =
     answer === undefined
       ? undefined
-      : (JSON.parse(answer) as {
+      : ((yield* decodeJson(answer).pipe(
+          cannotFail("the query answer is JSON text"),
+        )) as {
           ok: boolean;
           returnedCount?: number;
           truncated?: boolean;
@@ -285,5 +292,7 @@ const measureRun = Effect.fn("QueryCli.measureRun")(function* ({
     },
     startedAtEpochMs,
   };
-  return JSON.stringify(report);
+  return yield* encodeJson(report).pipe(
+    cannotFail("a measurement report is plain data"),
+  );
 });

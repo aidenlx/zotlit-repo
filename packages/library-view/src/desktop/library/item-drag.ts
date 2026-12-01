@@ -16,7 +16,10 @@ export interface ItemDragDeps {
 
 export function createItemDrag(deps: ItemDragDeps) {
   let active: (() => void) | null = null;
-  const drag = (indexedKey: string, event: DragEvent<HTMLElement>): void => {
+  const drag = (
+    indexedKey: string,
+    event: Pick<DragEvent<HTMLElement>, "dataTransfer" | "currentTarget">,
+  ): void => {
     active?.();
     const request = nanoid();
     const parsed = parseIndexedKey(indexedKey);
@@ -51,7 +54,9 @@ export function createItemDrag(deps: ItemDragDeps) {
   return Object.assign(drag, { cancel: () => active?.() });
 }
 
-export function refuseItemDrop(event: globalThis.DragEvent): void {
+export function refuseItemDrop(
+  event: Pick<globalThis.DragEvent, "dataTransfer" | "preventDefault">,
+): void {
   if (!event.dataTransfer?.types.includes(ITEM_DRAG_TYPE)) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = "none";

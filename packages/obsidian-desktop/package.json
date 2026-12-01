@@ -29,6 +29,7 @@
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
     "@zotlit/config": "workspace:*",
+    "@zotlit/shared": "workspace:*",
     "electron": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",

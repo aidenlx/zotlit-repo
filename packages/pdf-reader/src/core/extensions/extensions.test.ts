@@ -39,6 +39,8 @@ it.skipIf(!testElectron)(
       document: false,
       disposed: 0,
     };
+    const anyString: unknown = expect.any(String);
+    const anyNumber: unknown = expect.any(Number);
     expect(report.status).toEqual({
       encrypted: {
         ...attached,
@@ -51,7 +53,7 @@ it.skipIf(!testElectron)(
         ...attached,
         final: {
           status: "failed",
-          failure: { reason: "invalid", message: expect.any(String) },
+          failure: { reason: "invalid", message: anyString },
           passwordRetry: false,
         },
         queued: "no-document",
@@ -62,7 +64,7 @@ it.skipIf(!testElectron)(
         ...attached,
         final: {
           status: "failed",
-          failure: { reason: "invalid", message: expect.any(String) },
+          failure: { reason: "invalid", message: anyString },
           passwordRetry: false,
         },
         queued: "no-document",
@@ -77,8 +79,8 @@ it.skipIf(!testElectron)(
       embedOnly: 0,
       whileLive: {
         slot: 1,
-        drawn: expect.any(Number),
-        marks: expect.any(Number),
+        drawn: anyNumber,
+        marks: anyNumber,
       },
       removed: { slot: 0, drawn: 0, marks: 0 },
       disposedOnRemove: 1,

@@ -72,7 +72,7 @@ class StatementSetSession extends NodeSQLiteSession<typeof relations> {
     mode: "arrays" | "objects" | "raw",
     _prepare: boolean,
     executeMethod?: SQLiteExecuteMethod,
-    mapper?: (rows: any[]) => any,
+    mapper?: (rows: unknown[]) => unknown,
   ): SQLiteAsyncPreparedQuery<T & { run: NodeSQLiteRunResult }> {
     const statement = this.#statement(query);
     const ready = (arrays: boolean) => {

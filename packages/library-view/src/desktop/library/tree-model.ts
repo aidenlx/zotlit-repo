@@ -256,8 +256,11 @@ const readTree = (shown: readonly AvailableLibrary[]) =>
     const query = yield* QueryService;
     const paths = yield* Effect.gen(function* () {
       const snapshot = yield* reads.snapshot;
-      return yield* Effect.forEach(shown, ({ libraryID }) =>
-        snapshot.CollectionPaths({ libraryIDs: [libraryID] }),
+      return yield* Effect.forEach(
+        shown,
+        ({ libraryID }) =>
+          snapshot.CollectionPaths({ libraryIDs: [libraryID] }),
+        { concurrency: 1 },
       );
     }).pipe(
       Effect.scoped,

@@ -64,7 +64,8 @@ export function makeSearchModel() {
     const read = librariesOf(
       request.node,
       request.node.kind === "recent"
-        ? libraryScope.current?.available.length
+        ? libraryScope.current !== null &&
+          libraryScope.current.available.length > 0
           ? {
               mode: "selected",
               libraries: libraryScope.current.available.map(

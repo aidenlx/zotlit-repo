@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig from "@zotlit/config/oxlint";
+import baseConfig, { promiseBridge } from "@zotlit/config/oxlint";
 import {
   commonImports,
   pluginCodeJsPlugins,
@@ -32,6 +32,8 @@ export default defineConfig({
     ]),
   ),
   overrides: [
+    // A MessageChannel message resolves the macrotask yield that non-Effect callers await.
+    promiseBridge(["src/yield-to-main.ts"]),
     ...pluginCodeOverrides({
       testImports: withPatterns(pluginTestImports, [
         {

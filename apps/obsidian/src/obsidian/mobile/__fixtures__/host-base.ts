@@ -16,7 +16,7 @@ import { makeGraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
 import type { mobileFeatures } from "#obsidian/mobile/features.ts";
 
 const pluginApp = stubService<App>("App", {
-  workspace: new Events() as unknown as App["workspace"],
+  workspace: new Events() as App["workspace"],
 });
 
 export const mobileHostBase = (

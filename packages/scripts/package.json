@@ -118,6 +118,7 @@
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/search-tokenizer": "workspace:*",
+    "@zotlit/shared": "workspace:*",
     "@zotlit/templates": "workspace:*",
     "@zotlit/web-library": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",

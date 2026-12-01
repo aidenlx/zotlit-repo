@@ -88,10 +88,11 @@ const handleOpenAttachmentProtocol = Effect.fn(
     zoteroPref: yield* libraryFilePaths,
   });
 
+  const targetOpener = yield* TargetOpener;
   openAttachments(pdfs.attachments, {
     reader: withPaneOverride(
       pdfPickerReader(
-        openGesture(yield* TargetOpener, deps.bridge.runAndForget),
+        openGesture(targetOpener, deps.bridge.runAndForget),
         pdfs,
       ),
       query.paneType,

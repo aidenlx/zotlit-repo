@@ -1,6 +1,5 @@
 import type { CitationLookupState } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
-import type { Extension } from "@codemirror/state";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, Scope, Stream } from "effect";
 import type { HoverLinkSource } from "obsidian";
@@ -26,7 +25,7 @@ const openExtension = Effect.fnUntraced(function* (
   overrides: Partial<Settings> = {},
 ) {
   const settings = settingsFeed(overrides);
-  const extensions: Extension[][] = [];
+  const extensions: unknown[][] = [];
   const sources: Record<string, HoverLinkSource> = {};
   const host = testPluginHost({
     registerEditorExtension: (extension) => {
@@ -41,7 +40,8 @@ const openExtension = Effect.fnUntraced(function* (
   workspace.openMarkdownEditor("other.md");
   const text = testEvent<CitationTextEvent>();
   const lookup = testEvent<CitationLookupState>();
-  const scope = yield* Scope.fork(yield* Scope.Scope);
+  const scopeResult = yield* Scope.Scope;
+  const scope = yield* Scope.fork(scopeResult);
   yield* Layer.buildWithScope(
     layerCitekeyEditorExtension.pipe(
       Layer.provide(

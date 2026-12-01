@@ -70,7 +70,7 @@ export function openProfileDeletion(
   let move = false;
   modal.setContent(
     paragraphs(
-      count
+      count !== 0
         ? [
             m.settings_profile_delete_literature_count({
               count: plan.literatureNotes.length,
@@ -86,7 +86,7 @@ export function openProfileDeletion(
           ],
     ),
   );
-  if (count) {
+  if (count !== 0) {
     const group = modal.contentEl.createEl("fieldset", {
       cls: cn("zt:flex zt:flex-col zt:gap-2"),
     });
@@ -156,7 +156,7 @@ export function openProfileDeletion(
   modal.addButton((button) =>
     button
       .setButtonText(
-        count
+        count !== 0
           ? m.settings_profile_delete_move_confirm({ count })
           : m.settings_profile_delete(),
       )

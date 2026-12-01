@@ -282,7 +282,7 @@ export const annotationFilterRegistry: FilterRegistry<
 > = {
   prefix: itemParent.name,
   equalityField: (name, value) =>
-    name === "color" && annotationColorsForName(value).length
+    name === "color" && annotationColorsForName(value).length > 0
       ? "colorName"
       : name,
   field(name) {

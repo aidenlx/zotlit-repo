@@ -177,16 +177,20 @@ export function viewport({
   };
 }
 
+type FakeTextContent = typeof GLYPH_CONTENT;
+
 export interface FakePageView {
   div: HTMLElement;
   viewport: FakeViewport;
   pdfPage: {
     view: number[];
-    getTextContent: Mock;
+    getTextContent: Mock<() => Promise<FakeTextContent>>;
   };
 }
 
-export function pageView(content: unknown = GLYPH_CONTENT): FakePageView {
+export function pageView(
+  content: FakeTextContent = GLYPH_CONTENT,
+): FakePageView {
   return {
     div: createDiv(),
     viewport: viewport({ scale: 1.5 }),
@@ -204,7 +208,9 @@ export function readerDocument(
   let live = true;
   const whileLive = <A>(value: () => A) =>
     vi.fn(async (pageIndex?: number) =>
-      live && (pageIndex === undefined || pageIndex === 0) ? value() : null,
+      live && (pageIndex === undefined || pageIndex === 0)
+        ? await value()
+        : null,
     );
   const document_ = stubService<ReaderDocument>("ReaderDocument", {
     proxy: stubService<ReaderDocument["proxy"]>("PDFDocumentProxy", {
@@ -215,8 +221,10 @@ export function readerDocument(
     key: "attachments/rougier-2014.pdf",
     current: () => live,
     bytes: whileLive(() => bytes),
-    page: whileLive(() => page.pdfPage) as unknown as ReaderDocument["page"],
-    textContent: whileLive(() => page.pdfPage.getTextContent()),
+    page: whileLive(() => page.pdfPage) as ReaderDocument["page"],
+    textContent: whileLive(() =>
+      page.pdfPage.getTextContent(),
+    ) as ReaderDocument["textContent"],
   });
   return {
     document: document_,

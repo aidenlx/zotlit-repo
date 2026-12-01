@@ -50,6 +50,9 @@ import { newApiKey, READ_ALL_ACCESS } from "./__fixtures__/scenario.ts";
 import type { WebApiFetch } from "./index.ts";
 import { listKeyLibraries, verifyKey } from "./index.ts";
 
+const isParentKey = (parent: string | false | undefined): parent is string =>
+  typeof parent === "string" && parent !== "";
+
 installStatementMeter({ runs: false });
 const USER = `/users/${PARITY_USER.userID}`;
 const GROUP_ID = 4815;
@@ -282,7 +285,8 @@ function firstItem(harness: SyncHarness, library: "user" | "group") {
     library === "user" ? record.group === null : record.group?.id === GROUP_ID,
   )!;
   return records.items.find(
-    (item) => !item.data.parentItem && item.data.itemType !== "note",
+    (item) =>
+      !isParentKey(item.data.parentItem) && item.data.itemType !== "note",
   )!;
 }
 
@@ -396,7 +400,7 @@ describe("downloadReplica", () => {
             .find((record) => record.group === null)!
             .items.find(
               (item) =>
-                !item.data.parentItem &&
+                !isParentKey(item.data.parentItem) &&
                 item.data.itemType !== "note" &&
                 item.key !== changed.key,
             )!;
@@ -1418,7 +1422,7 @@ describe("downloadReplica", () => {
           const burst = Effect.fnUntraced(function* (
             succeeded: number,
             refusals: number,
-            last = false,
+            last: boolean = false,
           ) {
             yield* held(succeeded);
             harness.api.inject({
@@ -1450,17 +1454,18 @@ describe("downloadReplica", () => {
           });
 
           const first = yield* burst(0, 4);
-          expect(yield* retriesAfter(first, 30)).toEqual([30, 30, 30, 30]);
+          const firstRetries = yield* retriesAfter(first, 30);
+          expect(firstRetries).toEqual([30, 30, 30, 30]);
 
           const second = yield* burst(0, 8);
-          expect(yield* retriesAfter(second, 60)).toEqual([60, 60, 60, 60]);
+          const secondRetries = yield* retriesAfter(second, 60);
+          expect(secondRetries).toEqual([60, 60, 60, 60]);
 
           yield* held(0);
           releaseRound(false);
           const afterSuccess = yield* burst(4, 12, true);
-          expect(yield* retriesAfter(afterSuccess, 30)).toEqual([
-            30, 30, 30, 30,
-          ]);
+          const retriesAfterSuccess = yield* retriesAfter(afterSuccess, 30);
+          expect(retriesAfterSuccess).toEqual([30, 30, 30, 30]);
 
           const report = yield* driven(Fiber.join(fiber));
           expect(report.libraries.map((library) => library.outcome)).toEqual([
@@ -1728,12 +1733,12 @@ describe("downloadReplica", () => {
           )!.items;
           const parent = records.find(
             (item) =>
-              !item.data.parentItem &&
+              !isParentKey(item.data.parentItem) &&
               records.some((child) => child.data.parentItem === item.key),
           )!;
           const others = records.filter(
             (item) =>
-              !item.data.parentItem &&
+              !isParentKey(item.data.parentItem) &&
               item.key !== parent.key &&
               item.data.itemType !== "note" &&
               item.data.itemType !== "attachment",
@@ -2423,7 +2428,9 @@ describe("downloadReplica at the edges of a pass", () => {
             (record) => record.group === null,
           )!;
           const tops = records.items.filter(
-            (item) => !item.data.parentItem && item.data.itemType !== "note",
+            (item) =>
+              !isParentKey(item.data.parentItem) &&
+              item.data.itemType !== "note",
           );
           const [changed, gone, trashed] = [tops[0]!, tops[1]!, tops[2]!];
           const committed = String(libraryVersions(harness.replica.db).user);
@@ -2445,7 +2452,10 @@ describe("downloadReplica at the edges of a pass", () => {
                   request.query.format === "versions",
               )
               .map((request) => request.query.since),
-          ).toEqual([...Array(5).fill(committed), ...Array(5).fill("0")]);
+          ).toEqual([
+            ...Array<string>(5).fill(committed),
+            ...Array<string>(5).fill("0"),
+          ]);
           expect(
             harness.api.requests.some(
               (request) =>
@@ -2801,7 +2811,7 @@ describe("downloadReplica at the edges of a pass", () => {
               const parent = harness.api.user.items.get(key)?.data.parentItem;
               if (
                 !before.has(key) &&
-                parent &&
+                isParentKey(parent) &&
                 !listed.has(parent) &&
                 !keys.includes(parent)
               )
@@ -3089,15 +3099,14 @@ describe("a first sync that stops and resumes", () => {
             Effect.gen(function* () {
               const harness = yield* syncHarness();
               bulkLibrary(harness);
-              expect(Exit.isFailure(yield* stopAfter(harness, events))).toBe(
-                true,
-              );
+              const after = yield* stopAfter(harness, events);
+              expect(Exit.isFailure(after)).toBe(true);
               expect(isBuilding(harness.replica.db)).toBe(true);
               yield* resume(harness);
               expect(isBuilding(harness.replica.db)).toBe(false);
-              expect(data(readerView(harness.replica.db))).toEqual(
-                yield* freshView(harness),
-              );
+              const expectResult = expect(data(readerView(harness.replica.db)));
+              const freshViewResult = yield* freshView(harness);
+              expectResult.toEqual(freshViewResult);
             }),
           );
         for (let commits = 1; ; commits++) {
@@ -3117,9 +3126,9 @@ describe("a first sync that stops and resumes", () => {
               expect(isBuilding(harness.replica.db)).toBe(true);
               yield* resume(harness);
               expect(isBuilding(harness.replica.db)).toBe(false);
-              expect(data(readerView(harness.replica.db))).toEqual(
-                yield* freshView(harness),
-              );
+              const expectResult = expect(data(readerView(harness.replica.db)));
+              const freshViewResult = yield* freshView(harness);
+              expectResult.toEqual(freshViewResult);
               return true;
             }),
           );
@@ -3211,7 +3220,9 @@ describe("a first sync that stops and resumes", () => {
                 union all select key from replicaSkipped where key = ${removed!}`,
             ),
           ).toEqual([]);
-          expect(data(readerView(db))).toEqual(yield* freshView(harness));
+          const expectResult = expect(data(readerView(db)));
+          const freshViewResult = yield* freshView(harness);
+          expectResult.toEqual(freshViewResult);
         }),
       ),
   );
@@ -3254,12 +3265,13 @@ describe("a first sync that stops and resumes", () => {
           );
           const edited = [...written].find(
             (key) =>
-              !user.items.get(key)!.data.parentItem && !parents.includes(key),
+              !isParentKey(user.items.get(key)!.data.parentItem) &&
+              !parents.includes(key),
           )!;
           const child = [...written].find(
             (key) =>
               user.items.get(key)?.data.itemType === "note" &&
-              user.items.get(key)?.data.parentItem,
+              isParentKey(user.items.get(key)?.data.parentItem),
           )!;
           const removed = parents.find(
             (key) => key !== user.items.get(child)!.data.parentItem,
@@ -3268,7 +3280,7 @@ describe("a first sync that stops and resumes", () => {
             (key) =>
               key !== edited &&
               key !== removed &&
-              !user.items.get(key)!.data.parentItem &&
+              !isParentKey(user.items.get(key)!.data.parentItem) &&
               user.items.get(key)!.data.itemType === "book",
           )!;
           user.updateItem(edited, {
@@ -3290,7 +3302,9 @@ describe("a first sync that stops and resumes", () => {
 
           yield* harness.download();
           harness.apply();
-          expect(data(readerView(db))).toEqual(yield* freshView(harness));
+          const expectResult = expect(data(readerView(db)));
+          const freshViewResult = yield* freshView(harness);
+          expectResult.toEqual(freshViewResult);
           expect(leftovers(db)).toEqual({
             values_: 0,
             creators: 0,

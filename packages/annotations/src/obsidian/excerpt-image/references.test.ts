@@ -43,7 +43,8 @@ it.effect("reads the links of an open note's unsaved text", () =>
     const { host } = vaultWith("![[Images/saved.png]]");
     host.openInEditor(host.file(PATH)).edit("![[Images/typed.png]]");
 
-    expect(yield* referenced(host)).toEqual(["Images/typed.png"]);
+    const referencedResult = yield* referenced(host);
+    expect(referencedResult).toEqual(["Images/typed.png"]);
   }),
 );
 

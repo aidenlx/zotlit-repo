@@ -8,6 +8,7 @@ import { fetchRange } from "@zotlit/resource-pack/fetch-range.ts";
 import type { AcceptedEntry, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import type { PackRead, ReadRange } from "@zotlit/resource-pack/reader.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { RESOURCE_PACK_ID } from "#core/managed-binary/resource-pack.ts";
 
@@ -47,7 +48,10 @@ export function resourcePackPorts(
     const pin = pins[name];
     return pin
       ? Effect.succeed({ name, ...pin })
-      : Effect.die(`ZotLit states no accepted hash for "${name}"`);
+      : cannotFail(
+          "A caller reads the accepted hash only of an entry that ZotLit pins",
+          name,
+        );
   };
   return {
     locate: host.locate,

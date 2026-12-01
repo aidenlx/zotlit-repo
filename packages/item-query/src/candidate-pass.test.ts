@@ -1,6 +1,8 @@
 import { Effect, Exit } from "effect";
 import { beforeEach, expect, it } from "vitest";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import type { CapturedLog } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import { runCandidatePass } from "./candidate-pass.ts";
@@ -20,7 +22,7 @@ function fake(
 ) {
   const reads: number[] = [];
   const limits: number[] = [];
-  const dataset: CandidateDataset<string> = {
+  const dataset: CandidateDataset = {
     id,
     lowerCandidate: (node) =>
       node.kind === "method" &&
@@ -29,7 +31,7 @@ function fake(
       node.subject.name === "tags" &&
       node.args[0]?.kind === "literal" &&
       typeof node.args[0].value === "string"
-        ? node.args[0].value
+        ? { kind: "key", value: node.args[0].value }
         : null,
     readCandidate: ({ libraryID, limit, afterItemID = 0 }) =>
       Effect.sync(() => {
@@ -211,10 +213,18 @@ it.each([
       candidateRelations: {
         attachments: {
           dataset: () => dataset,
-          readParents: () => Effect.die("Unexpected relation read"),
+          readParents: () =>
+            cannotFail(
+              "A scan without candidate reads reads no relation parents",
+              "Unexpected relation read",
+            ),
         },
       },
-      readRowCount: () => Effect.die("Unexpected count"),
+      readRowCount: () =>
+        cannotFail(
+          "A scan without candidate reads counts no rows",
+          "Unexpected count",
+        ),
     };
     expect(await choose(root, text, { forceScan })).toBeNull();
     expect(reads).toEqual([]);
@@ -255,10 +265,15 @@ it.each([
   "caps composed candidate sets for $operator",
   async ({ operator, left, right, expected }) => {
     const { dataset } = fake(12, []);
-    const composed: CandidateDataset<string> = {
+    const composed: CandidateDataset = {
       ...dataset,
       readCandidate: ({ leaf, limit }) =>
-        Effect.succeed([...(leaf === "left" ? left : right)].slice(0, limit)),
+        Effect.succeed(
+          [...("value" in leaf && leaf.value === "left" ? left : right)].slice(
+            0,
+            limit,
+          ),
+        ),
     };
     expect(
       await choose(

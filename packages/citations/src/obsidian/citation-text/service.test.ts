@@ -218,7 +218,7 @@ async function makeHarness({
     {
       wrap: (client) =>
         new Proxy(client, {
-          get(target, key, receiver) {
+          get(target, key, receiver): unknown {
             if (key !== "ItemsByIndexedKeys")
               return Reflect.get(target, key, receiver);
             return (
@@ -230,7 +230,7 @@ async function makeHarness({
                   return target.ItemsByIndexedKeys(...args);
                 failNextItemRead = false;
                 return Effect.fail(
-                  new DbUnavailable({ message: "database is locked" }),
+                  DbUnavailable.make({ message: "database is locked" }),
                 );
               });
           },
@@ -2031,7 +2031,7 @@ it.effect(
           entered.resolve(signal!);
           try {
             return await Effect.runPromise(
-              Effect.tryPromise(() => render.promise),
+              Effect.promise(() => render.promise),
               { signal },
             );
           } finally {
@@ -2086,16 +2086,14 @@ it.effect("retries a failed document render after the TestClock cooldown", () =>
       ),
       (h) => Effect.promise(() => h.dispose()),
     );
-    expect(
-      yield* Effect.promise(() =>
-        h.service.bridge.runPromise(h.service.read(NOTE.path)),
-      ),
-    ).toBeNull();
-    expect(
-      yield* Effect.promise(() =>
-        h.service.bridge.runPromise(h.service.read(NOTE.path)),
-      ),
-    ).toBeNull();
+    const readResult = yield* Effect.promise(() =>
+      h.service.bridge.runPromise(h.service.read(NOTE.path)),
+    );
+    expect(readResult).toBeNull();
+    const readResult2 = yield* Effect.promise(() =>
+      h.service.bridge.runPromise(h.service.read(NOTE.path)),
+    );
+    expect(readResult2).toBeNull();
     expect(reads).toBe(1);
     yield* TestClock.adjust(5001);
     const text = yield* Effect.promise(() =>
@@ -2153,8 +2151,7 @@ it.effect(
         (h) => Effect.promise(() => h.dispose()),
       );
       yield* Effect.promise(() => h.service.runtime.dispose());
-      expect(yield* Stream.runCollect(h.service.changes)).toEqual([
-        { startup: "ready", stopped: true },
-      ]);
+      const items = yield* Stream.runCollect(h.service.changes);
+      expect(items).toEqual([{ startup: "ready", stopped: true }]);
     }),
 );

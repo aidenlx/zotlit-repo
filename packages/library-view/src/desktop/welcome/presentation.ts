@@ -235,7 +235,7 @@ export function bannerSections(state: WelcomeState): BannerSections | null {
   const result = state.templateConversionResult;
   const conversion = state.templateConversionPending
     ? "offer"
-    : result &&
+    : result != null &&
         (underway || state.converted || result.pendingCleanup.length > 0)
       ? "result"
       : null;

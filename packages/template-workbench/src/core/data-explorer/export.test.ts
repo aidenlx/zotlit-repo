@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { buildTemplateDataExport } from "./export.ts";
 
+import { parseJsonObject } from "#__fixtures__/json-object.ts";
+import { matching } from "#__fixtures__/matching.ts";
+
+interface ExportedData {
+  request: { key: string; root: string };
+  zt: Record<string, unknown>;
+}
+
 const BASE = {
   indexedKey: "ABCD2345",
   pluginVersion: "2.1.0-beta.3",
@@ -36,8 +44,8 @@ describe("buildTemplateDataExport", () => {
       root: { title: "On the Origin of Species" },
       contractRoot: "note",
     });
-    expect(JSON.parse(json)).toEqual({
-      templateContractVersion: expect.any(Number),
+    expect(parseJsonObject<ExportedData>(json)).toEqual({
+      templateContractVersion: matching(expect.any(Number)),
       pluginVersion: "2.1.0-beta.3",
       request: { key: "ABCD2345", root: "note" },
       zt: { title: "On the Origin of Species" },
@@ -51,7 +59,7 @@ describe("buildTemplateDataExport", () => {
       root: { text: "natural selection" },
       contractRoot: "annotation",
     });
-    expect(JSON.parse(json).request).toEqual({
+    expect(parseJsonObject<ExportedData>(json).request).toEqual({
       key: "WXYZ6789",
       root: "annotation",
     });
@@ -63,7 +71,7 @@ describe("buildTemplateDataExport", () => {
       root: { tags: ["evolution", "biology"], citekey: "darwin1859origin" },
       contractRoot: "note",
     });
-    expect(JSON.parse(json).zt).toEqual({
+    expect(parseJsonObject<ExportedData>(json).zt).toEqual({
       tags: ["evolution", "biology"],
       citekey: "darwin1859origin",
     });

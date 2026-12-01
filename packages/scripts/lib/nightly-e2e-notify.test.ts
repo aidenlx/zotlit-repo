@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import {
   NIGHTLY_E2E_NOTIFY_WORKFLOW,
   nightlyE2eNotifyProblems,
@@ -245,9 +247,7 @@ describe("nightly e2e notify transport", () => {
     });
     expect(ok).toEqual({
       exitCode: 0,
-      stdout: expect.stringContaining(
-        "Posted the Nightly End-to-end Run event.",
-      ),
+      stdout: stringContaining("Posted the Nightly End-to-end Run event."),
       stderr: "",
     });
     expect(hits).toEqual([

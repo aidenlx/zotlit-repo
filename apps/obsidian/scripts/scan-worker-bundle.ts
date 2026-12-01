@@ -40,7 +40,7 @@ export async function connect(spawn, onEncode) {
 }
 `;
 
-export async function scanWorkerBundle<Reply>(): Promise<{
+interface ScanWorkerBundle<Reply> {
   default: string;
   connect(
     spawn: () => Pick<
@@ -49,7 +49,24 @@ export async function scanWorkerBundle<Reply>(): Promise<{
     >,
     onEncode?: (milliseconds: number) => void,
   ): Promise<BenchmarkParseClient<Reply>>;
-}> {
+}
+
+function isScanWorkerBundle<Reply>(
+  value: unknown,
+): value is ScanWorkerBundle<Reply> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "default" in value &&
+    typeof value.default === "string" &&
+    "connect" in value &&
+    typeof value.connect === "function"
+  );
+}
+
+export async function scanWorkerBundle<Reply>(): Promise<
+  ScanWorkerBundle<Reply>
+> {
   const packageRoot = resolve(import.meta.dirname, "..");
   const resolveConfig = { alias: { "@": resolve(packageRoot, "src") } };
   const define = { __PLUGIN_ID__: JSON.stringify(packageJson.obsidian.id) };
@@ -104,7 +121,10 @@ export async function scanWorkerBundle<Reply>(): Promise<{
     .flatMap((output) => ("output" in output ? output.output : []))
     .find((output) => output.type === "chunk");
   if (!chunk) throw new Error("Scanner worker bundle emitted no JavaScript");
-  return import(
+  const loaded: unknown = await import(
     `data:text/javascript;base64,${Buffer.from(chunk.code).toString("base64")}`
   );
+  if (!isScanWorkerBundle<Reply>(loaded))
+    throw new Error("Scanner worker bundle exports no connect function");
+  return loaded;
 }

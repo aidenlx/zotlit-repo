@@ -11,7 +11,8 @@ import type {
   PandocRuntime,
   VirtualFiles,
 } from "#core/pandoc/runtime.ts";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { getFrontMatterInfo } from "obsidian";
 
 import type { CslItemData } from "@zotlit/db";
@@ -91,13 +92,15 @@ export interface CitationEngine extends AsyncDisposable {
   renderPrepared(request: RenderRequest): Promise<Uint8Array>;
 }
 
-export class CitationEngineError extends Error {
-  override name = "CitationEngineError";
-}
+export class CitationEngineError extends Schema.TaggedError<
+  CitationEngineError,
+  { readonly brand: unique symbol }
+>()("CitationEngineError", { message: Schema.String }) {}
 
-export class CitationRequestSupersededError extends Error {
-  override name = "CitationRequestSupersededError";
-}
+export class CitationRequestSupersededError extends Schema.TaggedError<
+  CitationRequestSupersededError,
+  { readonly brand: unique symbol }
+>()("CitationRequestSupersededError", { message: Schema.String }) {}
 
 const MARKDOWN_READER =
   "markdown+wikilinks_title_after_pipe-blank_before_blockquote-pandoc_title_block-yaml_metadata_block-simple_tables-multiline_tables";
@@ -273,7 +276,9 @@ class PandocCitationEngine implements CitationEngine {
       supersedes,
     });
     if (!outputFile) {
-      throw new CitationEngineError(`Pandoc wrote no ${format} output`);
+      throw CitationEngineError.make({
+        message: `Pandoc wrote no ${format} output`,
+      });
     }
     return outputFile;
   }
@@ -311,19 +316,20 @@ class PandocCitationEngine implements CitationEngine {
               withLogCategory("pandoc"),
             ),
           );
-          throw new CitationRequestSupersededError(
-            "A newer request superseded this one",
-          );
+          throw CitationRequestSupersededError.make({
+            message: "A newer request superseded this one",
+          });
         }
         this.#claims.delete(supersedes);
       }
       this.#onConvertStart();
       const runtime = this.#runtime;
-      if (!runtime) throw new CitationEngineError("The engine is disposed");
+      if (!runtime)
+        throw CitationEngineError.make({ message: "The engine is disposed" });
 
       const converted = runtime.convert(options, stdin, files);
       if (converted.stderr)
-        throw new CitationEngineError(converted.stderr.trim());
+        throw CitationEngineError.make({ message: converted.stderr.trim() });
       Effect.runSyncWith(logServices)(
         Effect.logDebug("Pandoc conversion finished").pipe(
           Effect.annotateLogs({
@@ -368,7 +374,9 @@ class PandocPreparedDocument implements PreparedDocument {
 
 function documentJson(document: PreparedDocument): string {
   if (!(document instanceof PandocPreparedDocument)) {
-    throw new CitationEngineError("The document was prepared by no engine");
+    throw CitationEngineError.make({
+      message: "The document was prepared by no engine",
+    });
   }
   return document.toJson();
 }
@@ -417,7 +425,7 @@ const LOCALE_FILTER_FILE = "citation-locale.lua";
 const HEADING_FILTER_FILE = "bibliography-heading.lua";
 
 function citationLocaleFilter(locale: string): string {
-  const marker = `zotlit-citation-locale-${crypto.randomUUID()}`;
+  const marker = `zotlit-citation-locale-${SecureRandom.uuidV4Unsafe()}`;
   return `local MARKER = ${JSON.stringify(marker)}
 
 function Meta(meta)
@@ -464,9 +472,9 @@ function extractCitations(
     block.t === "Para" || block.t === "Plain" ? [block.c] : [],
   );
   if (paragraphs.length !== expected) {
-    throw new CitationEngineError(
-      `Pandoc formatted ${paragraphs.length} of ${expected} citations`,
-    );
+    throw CitationEngineError.make({
+      message: `Pandoc formatted ${paragraphs.length} of ${expected} citations`,
+    });
   }
   return paragraphs.map((content) => ({
     content,

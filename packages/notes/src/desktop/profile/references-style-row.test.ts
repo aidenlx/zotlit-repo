@@ -312,7 +312,8 @@ describe("References style row", () => {
         yield* row.eventually(() => expect(row.titles()).toEqual(["Chicago"]));
 
         yield* Deferred.succeed(held, undefined);
-        expect(Exit.hasInterrupts(yield* Deferred.await(ended))).toBe(true);
+        const value = yield* Deferred.await(ended);
+        expect(Exit.hasInterrupts(value)).toBe(true);
         expect(row.titles()).toEqual(["Chicago"]);
       }),
   );
@@ -356,7 +357,7 @@ describe("References style row", () => {
   it.live("fails the style save under its label when the save fails", () =>
     Effect.gen(function* () {
       const dir = yield* dataFolder;
-      const failure = new SettingsMutationError({
+      const failure = SettingsMutationError.make({
         message: "disk full",
         cause: null,
       });

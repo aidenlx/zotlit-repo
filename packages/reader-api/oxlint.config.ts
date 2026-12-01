@@ -1,7 +1,8 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, {
+import {
   fileSystemAdapterPath,
+  nonEffectConfig,
   parentImportPattern,
 } from "@zotlit/config/oxlint";
 
@@ -9,7 +10,7 @@ const contractOnly =
   "The reader contract crosses between two plugins: it takes Obsidian types only, so no Effect, Node, Zotero or ZotLit value reaches the other side.";
 
 export default defineConfig({
-  extends: [baseConfig],
+  extends: [nonEffectConfig],
   rules: {
     "no-restricted-imports": [
       "error",

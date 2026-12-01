@@ -15,6 +15,7 @@ import {
   packFile,
 } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { pandocEngineDefinition } from "./engine-settings-row.ts";
 import { layerPandocEngine } from "./service.ts";
@@ -45,7 +46,12 @@ const engineRow = Effect.fnUntraced(function* (file: Uint8Array | null) {
   );
   const setting = renderRow(row);
   yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-  const desc = setting.desc as unknown as DocumentFragment;
+  const desc: unknown = Reflect.get(setting, "desc");
+  if (!(desc instanceof DocumentFragment))
+    return yield* cannotFail(
+      "The Pandoc engine row renders its description as a fragment",
+      desc,
+    );
   const status = () => desc.querySelector("[role=status]")?.textContent;
   const painted = changeSignal();
   const statusEl = desc.querySelector<HTMLElement>("[role=status]")!;

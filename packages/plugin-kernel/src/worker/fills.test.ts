@@ -8,7 +8,8 @@ function scopeWithout(api: string): object {
     new Proxy(
       {},
       {
-        get: (_, key) => (key === name ? undefined : Reflect.get(target, key)),
+        get: (_, key): unknown =>
+          key === name ? undefined : Reflect.get(target, key),
       },
     );
   return new Proxy(globalThis, {

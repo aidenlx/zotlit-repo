@@ -184,8 +184,10 @@ const openPass = Effect.fnUntraced(function* <
         keyof Links,
         (index: number) => Links[keyof Links] | undefined
       >();
-      for (const [name, loader] of related)
-        links.set(name, yield* loader.load(chunk, libraryAt, relations));
+      for (const [name, loader] of related) {
+        const loadResult = yield* loader.load(chunk, libraryAt, relations);
+        links.set(name, loadResult);
+      }
       return chunk.map((scan, index) => {
         const related: Partial<Links> = {};
         for (const [name, at] of links) related[name] = at(index);

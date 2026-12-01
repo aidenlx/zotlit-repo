@@ -369,7 +369,10 @@ describe("QueryClients", () => {
           const composed = queries.bridge.runPromise(
             queries.readFresh(KEY, read),
           );
-          const rejected = expect(composed).rejects.toBe(error);
+          const rejected = expect(composed).rejects.toMatchObject({
+            _tag: "HeldReadFailed",
+            cause: error,
+          });
           const displayed = queries.bridge.runPromise(queries.read(KEY, read));
           gate.reject(error);
 
@@ -377,7 +380,7 @@ describe("QueryClients", () => {
           expect(await displayed).toBe("old");
           await expect(
             queries.bridge.runPromise(queries.readFresh(KEY, read)),
-          ).rejects.toBe(error);
+          ).rejects.toMatchObject({ _tag: "HeldReadFailed", cause: error });
           expect(read).toHaveBeenCalledOnce();
           await queries.passCooldown();
           expect(

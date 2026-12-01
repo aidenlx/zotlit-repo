@@ -312,7 +312,9 @@ const exactLibraryTargetQuerySchema = Schema.Struct({
       encode: SchemaGetter.transform(
         ({ sourceId, groupID, collectionKey }) => ({
           "source-id": sourceId,
-          ...(groupID ? { library: String(groupID) } : {}),
+          ...(groupID === 0 || Number.isNaN(groupID)
+            ? {}
+            : { library: String(groupID) }),
           ...(collectionKey === undefined ? {} : { collection: collectionKey }),
         }),
       ),
@@ -369,7 +371,8 @@ function buildExactLibraryTargetUrl(
   scope: { groupID?: number; collectionKey?: string },
 ): string {
   const params = protocolUrlParams({}, sourceId);
-  if (scope.groupID) params.set("library", String(scope.groupID));
+  if (scope.groupID !== undefined && scope.groupID !== 0)
+    params.set("library", String(scope.groupID));
   if (scope.collectionKey) params.set("collection", scope.collectionKey);
   return `obsidian://${actionId}?${params}`;
 }

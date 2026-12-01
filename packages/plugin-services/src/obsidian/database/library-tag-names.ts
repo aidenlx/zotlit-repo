@@ -18,10 +18,8 @@ export const libraryTagNames = (
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const snapshot = yield* reads.snapshot;
-        const library = resolveIndexedKeyLibraryIn(
-          yield* snapshot.Libraries({}),
-          annotationKey,
-        );
+        const libraries = yield* snapshot.Libraries({});
+        const library = resolveIndexedKeyLibraryIn(libraries, annotationKey);
         return library
           ? yield* snapshot.TagNames({ libraryID: library.libraryID })
           : [];

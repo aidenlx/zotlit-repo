@@ -173,26 +173,28 @@ const openAnchored = Effect.fnUntraced(function* () {
 it.effect("reports each connection round once its body has run", () =>
   Effect.gen(function* () {
     const reader = fakeSource();
-    const connection = Context.get(
-      yield* Layer.build(layerReaderConnection(reader.source)),
-      ReaderConnection,
-    );
+    const context = yield* Layer.build(layerReaderConnection(reader.source));
+    const connection = Context.get(context, ReaderConnection);
     const rounds = yield* Queue.unbounded<ReaderConnectionState["status"]>();
     const bodies: string[] = [];
-    yield* whileConnected(connection, yield* Effect.scope, (api) =>
+    const scope = yield* Effect.scope;
+    yield* whileConnected(connection, scope, (api) =>
       Effect.sync(() => bodies.push(api.viewType)),
     ).pipe(
       Effect.provideService(ConnectionRounds, {
         settled: (state) => Queue.offerUnsafe(rounds, state.status),
       }),
     );
-    expect(yield* Queue.take(rounds)).toBe("absent");
+    const item = yield* Queue.take(rounds);
+    expect(item).toBe("absent");
     const { api, close } = fakeApi("reader-view");
     reader.handlers!.onAccept(api);
-    expect(yield* Queue.take(rounds)).toBe("connected");
+    const item2 = yield* Queue.take(rounds);
+    expect(item2).toBe("connected");
     expect(bodies).toEqual(["reader-view"]);
     close();
-    expect(yield* Queue.take(rounds)).toBe("absent");
+    const item3 = yield* Queue.take(rounds);
+    expect(item3).toBe("absent");
   }),
 );
 
@@ -201,7 +203,8 @@ it.effect("is absent when the source answers absent", () =>
     const reader = fakeSource();
     const { connection } = yield* buildWith(reader.source);
     reader.handlers!.onAbsent();
-    expect(yield* connection.current).toEqual({ status: "absent" });
+    const current = yield* connection.current;
+    expect(current).toEqual({ status: "absent" });
   }),
 );
 
@@ -210,7 +213,8 @@ it.effect("is incompatible with the reason the source gives", () =>
     const reader = fakeSource();
     const { connection } = yield* buildWith(reader.source);
     reader.handlers!.onRefuse({ supported: [2], readerVersion: "2.0.0" });
-    expect(yield* connection.current).toEqual({
+    const current = yield* connection.current;
+    expect(current).toEqual({
       status: "incompatible",
       reason: { supported: [2], readerVersion: "2.0.0" },
     });
@@ -224,7 +228,8 @@ it.effect("connects after accept: adds the editor extension", () =>
     const { api, addExtension, extended } = fakeApi("reader-view");
     reader.handlers!.onAccept(api);
     yield* extended;
-    expect(yield* connection.current).toEqual({ status: "connected", api });
+    const current = yield* connection.current;
+    expect(current).toEqual({ status: "connected", api });
     expect(addExtension).toHaveBeenCalledOnce();
     expect(addExtension.mock.calls[0]![0].id).toBe("zotlit-annotation-editor");
   }),
@@ -239,7 +244,8 @@ it.effect("goes absent on the api's close: retires the extension handle", () =>
     yield* first.extended;
     first.close();
     yield* first.retired;
-    expect(yield* connection.current).toEqual({ status: "absent" });
+    const current = yield* connection.current;
+    expect(current).toEqual({ status: "absent" });
     expect(first.removals).toHaveLength(1);
     expect(first.removals[0]).toHaveBeenCalledOnce();
   }),
@@ -257,7 +263,8 @@ it.effect("connects again on a second accept", () =>
     const second = fakeApi();
     reader.handlers!.onAccept(second.api);
     yield* second.extended;
-    expect(yield* connection.current).toEqual({
+    const current = yield* connection.current;
+    expect(current).toEqual({
       status: "connected",
       api: second.api,
     });
@@ -423,9 +430,11 @@ it.effect(
       const { workspace, connection, reader } = yield* handshakeReader(
         (events) => answerConnect(events, new Map([[READER_API.major, api]])),
       );
-      expect(yield* connection.current).toEqual({ status: "connected", api });
+      const current = yield* connection.current;
+      expect(current).toEqual({ status: "connected", api });
       const file = paper();
-      expect(yield* reader.open(file, "#page=2", "tab")).toBe("opened");
+      const openResult = yield* reader.open(file, "#page=2", "tab");
+      expect(openResult).toBe("opened");
       expect(open).toHaveBeenCalledExactlyOnceWith(file, {
         subpath: "#page=2",
         pane: "tab",
@@ -439,14 +448,17 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { events, settled } = yield* handshakeReader();
-      expect(yield* openAnchored()).toBe("pdf");
+      const anchored = yield* openAnchored();
+      expect(anchored).toBe("pdf");
       const reader = fakeApi("reader-view");
       answerConnect(events, new Map([[READER_API.major, reader.api]]));
       yield* settled("connected");
-      expect(yield* openAnchored()).toBe("reader-view");
+      const anchored2 = yield* openAnchored();
+      expect(anchored2).toBe("reader-view");
       reader.close();
       yield* settled("absent");
-      expect(yield* openAnchored()).toBe("pdf");
+      const anchored3 = yield* openAnchored();
+      expect(anchored3).toBe("pdf");
     }),
 );
 
@@ -456,9 +468,11 @@ it.effect(
     Effect.gen(function* () {
       const { events, workspace, connection, reader } =
         yield* handshakeReader();
-      expect(yield* connection.current).toEqual({ status: "absent" });
+      const current = yield* connection.current;
+      expect(current).toEqual({ status: "absent" });
       const file = paper();
-      expect(yield* reader.open(file, "#page=2", "tab")).toBe("opened");
+      const openResult = yield* reader.open(file, "#page=2", "tab");
+      expect(openResult).toBe("opened");
       expect(workspace.leafRequests).toEqual(["tab"]);
       expect(workspace.setViewState).toHaveBeenCalledExactlyOnceWith(
         obsidianView(file),
@@ -466,8 +480,10 @@ it.effect(
       );
       const { api, open } = fakeApi();
       answerConnect(events, new Map([[READER_API.major, api]]));
-      expect(yield* connection.current).toEqual({ status: "connected", api });
-      expect(yield* reader.open(file, "", false)).toBe("opened");
+      const current2 = yield* connection.current;
+      expect(current2).toEqual({ status: "connected", api });
+      const openResult2 = yield* reader.open(file, "", false);
+      expect(openResult2).toBe("opened");
       expect(open).toHaveBeenCalledOnce();
       expect(workspace.setViewState).toHaveBeenCalledOnce();
     }),
@@ -481,7 +497,8 @@ it.effect(
         yield* handshakeReader();
       const { api } = fakeApi();
       answerConnect(events, new Map([[READER_API.major + 1, api]]));
-      expect(yield* connection.current).toEqual({
+      const current = yield* connection.current;
+      expect(current).toEqual({
         status: "incompatible",
         reason: {
           supported: [READER_API.major + 1],
@@ -489,7 +506,8 @@ it.effect(
         },
       });
       const file = paper();
-      expect(yield* reader.open(file, "", true)).toBe("opened");
+      const openResult = yield* reader.open(file, "", true);
+      expect(openResult).toBe("opened");
       expect(workspace.setViewState).toHaveBeenCalledExactlyOnceWith(
         obsidianView(file),
         undefined,

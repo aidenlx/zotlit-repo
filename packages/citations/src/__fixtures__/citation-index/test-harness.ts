@@ -122,7 +122,7 @@ export class MockMetadataCache implements MetadataCacheSource {
   }
 
   offref(ref: EventRef): void {
-    const { name, callback } = ref as unknown as {
+    const { name, callback } = ref as {
       name: string;
       callback: Callback;
     };
@@ -276,7 +276,7 @@ export class MockVault implements VaultSource {
   }
 
   offref(ref: EventRef): void {
-    const { name, callback } = ref as unknown as {
+    const { name, callback } = ref as {
       name: VaultEventName;
       callback: Callback;
     };
@@ -429,7 +429,7 @@ export class DatabaseStub implements AsyncDisposable {
                 yield* Effect.promise(() => barrier.release.promise);
               }
               if (this.state === "degraded" || this.citekeys.error)
-                return yield* new DbUnavailable({
+                return yield* DbUnavailable.make({
                   message:
                     this.citekeys.error instanceof Error
                       ? this.citekeys.error.message
@@ -504,7 +504,7 @@ export class DatabaseStub implements AsyncDisposable {
 
   degrade(): void {
     this.state = "degraded";
-    const error = new DbUnavailable({ message: "Database unavailable" });
+    const error = DbUnavailable.make({ message: "Database unavailable" });
     this.#degraded.emit(error);
   }
 

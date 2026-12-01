@@ -11,10 +11,11 @@ import { FakeZoteroApi } from "./fake-zotero-api.ts";
 import { startFakeZoteroServer } from "./fake-zotero-server.ts";
 import { selectedApiKey } from "./library-control-page.ts";
 import { newApiKey } from "./scenario.ts";
+import { arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
 
-const GROUP = publicGroup.group as unknown as WebApiGroup;
-const ITEMS = publicGroup.items as unknown as WebApiItem[];
-const COLLECTIONS = publicGroup.collections as unknown as WebApiCollection[];
+const GROUP = publicGroup.group as WebApiGroup;
+const ITEMS = publicGroup.items as WebApiItem[];
+const COLLECTIONS = publicGroup.collections as WebApiCollection[];
 const BASE = "https://api.zotero.org";
 const DATASERVER = "zotero/dataserver@f1df956a7abf48fd6447ad3814a5249b8376afe7";
 
@@ -231,7 +232,7 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect(await listed()).toEqual({
       versions: ["BOOK0001"],
       keyed: ["BOOK0001"],
-      group: expect.arrayContaining(["NOTE0002"]),
+      group: arrayContaining(["NOTE0002"]),
     });
     api.addKey(key, { user: { library: true, notes: true }, groups: { all: { library: true, write: false } } });
     expect(await listed()).toMatchObject({ versions: ["BOOK0001", "NOTE0001"], keyed: ["BOOK0001", "NOTE0001"] });
@@ -660,9 +661,10 @@ it(`serves each library change once through since and deleted (${DATASERVER}, te
       headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
     });
     expect(response.status).toBe(200);
+    const body: unknown = await response.json();
     return {
       version: Number(response.headers.get("Last-Modified-Version")),
-      body: await response.json(),
+      body,
     };
   };
   let version = 0;
@@ -872,9 +874,10 @@ it("changes the selected group or account only and reports invalid changes witho
     const response = await fetch(`${server.url}${path}`, {
       headers: { "Zotero-API-Version": "3", "Zotero-API-Key": credential },
     });
+    const body: unknown = await response.json();
     return {
       version: response.headers.get("Last-Modified-Version"),
-      body: await response.json(),
+      body,
     };
   };
   const group = { type: "group", id: GROUP.id };
@@ -1026,7 +1029,8 @@ describe(`on-demand Fixture pauses and keys against ${DATASERVER} and the Web AP
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("Backoff")).toBeNull();
-    expect((await response.json()).key).toBe(key);
+    const current: unknown = await response.json();
+    expect(current).toMatchObject({ key });
   });
 
   it("revokes a key and adds a key for another account (controllers/KeysController.php, tests/remote/tests/3/keys.test.js)", async () => {

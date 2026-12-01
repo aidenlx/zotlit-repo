@@ -235,10 +235,10 @@ function searchProperties(
         await pointer.park(b.right + 30, b.top + 20);
         await pointer.keys(
           search,
-          (ch) => document.execCommand("insertText", false, ch),
+          (ch) => page.input.insertText(document, ch),
           { speed: 3 },
         );
-      } else document.execCommand("insertText", false, search);
+      } else page.input.insertText(document, search);
       const selector = path
         ? `[data-query-property="${path}"]`
         : action
@@ -404,9 +404,9 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
             const b = folder.getBoundingClientRect();
             await pointer.park(b.right - 20, b.top - 16);
             await pointer.keys(folderName, (ch) =>
-              document.execCommand("insertText", false, ch),
+              page.input.insertText(document, ch),
             );
-          } else document.execCommand("insertText", false, folderName);
+          } else page.input.insertText(document, folderName);
           const created = await page.until("file path", () => {
             const t = modal.querySelector("[role=status]")!.textContent;
             return t.includes(file) && t;
@@ -428,7 +428,8 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
             await new Promise((r) => setTimeout(r, 500));
             const opened = app.workspace.getMostRecentLeaf()!;
             await pointer.look([
-              (opened as unknown as { tabHeaderEl: HTMLElement }).tabHeaderEl,
+              (opened as typeof opened & { tabHeaderEl: HTMLElement })
+                .tabHeaderEl,
               ...opened.view.containerEl.querySelectorAll(
                 "[data-query-papers-row]",
               ),

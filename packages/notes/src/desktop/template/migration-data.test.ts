@@ -14,6 +14,7 @@ import {
   inProcessClient,
   memoryOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
+import { overridingClient } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import {
   MY_LIBRARY_SCOPE,
@@ -91,42 +92,32 @@ it.effect.each([
         ),
         { sliceSize: 1 },
       ).pipe(
-        Effect.map(
-          (client): ZoteroReadsClient =>
-            new Proxy(
-              {
-                ...client,
-                ItemsByIndexedKeys: ((payload: {
-                  readonly indexedKeys: readonly string[];
-                }) => {
-                  events.push(`read ${payload.indexedKeys.join()}`);
-                  return client.ItemsByIndexedKeys(payload);
-                }) as unknown as ZoteroReadsClient["ItemsByIndexedKeys"],
-                NoteSource: ((payload: { readonly itemID: number }) => {
-                  events.push(`render ${KEYS[payload.itemID]}`);
-                  return payload.itemID === 1
-                    ? Effect.succeed(null)
-                    : client.NoteSource(payload);
-                }) as unknown as ZoteroReadsClient["NoteSource"],
-              },
-              {
-                get(target, key, receiver) {
-                  if (key !== "DisplayRefs")
-                    return Reflect.get(target, key, receiver);
-                  return (
-                    payload: Parameters<ZoteroReadsClient["DisplayRefs"]>[0],
-                  ) =>
-                    target.DisplayRefs(payload).pipe(
-                      Stream.tap((slice) =>
-                        Effect.sync(() => {
-                          for (const { ref } of slice)
-                            if (ref) events.push(`candidate ${ref.indexedKey}`);
-                        }),
-                      ),
-                    );
-                },
-              },
-            ),
+        Effect.map((client): ZoteroReadsClient =>
+          overridingClient(client, {
+            ItemsByIndexedKeys: (payload: {
+              readonly indexedKeys: readonly string[];
+            }) => {
+              events.push(`read ${payload.indexedKeys.join()}`);
+              return client.ItemsByIndexedKeys(payload);
+            },
+            NoteSource: (payload: { readonly itemID: number }) => {
+              events.push(`render ${KEYS[payload.itemID]}`);
+              return payload.itemID === 1
+                ? Effect.succeed(null)
+                : client.NoteSource(payload);
+            },
+            DisplayRefs: (
+              payload: Parameters<ZoteroReadsClient["DisplayRefs"]>[0],
+            ) =>
+              client.DisplayRefs(payload).pipe(
+                Stream.tap((slice) =>
+                  Effect.sync(() => {
+                    for (const { ref } of slice)
+                      if (ref) events.push(`candidate ${ref.indexedKey}`);
+                  }),
+                ),
+              ),
+          }),
         ),
       );
       const reads = yield* Layer.build(layerZoteroReads(client));

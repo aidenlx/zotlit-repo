@@ -151,7 +151,10 @@ describe("readFilterValues", () => {
       );
 
       return Effect.gen(function* () {
-        expect(yield* readFilterValues.pipe(Effect.provide(layer))).toEqual({
+        const readFilterValuesResult = yield* readFilterValues.pipe(
+          Effect.provide(layer),
+        );
+        expect(readFilterValuesResult).toEqual({
           tags: ["figure", "group", "method"],
           collections: ["Thesis/Methods"],
           libraries: [

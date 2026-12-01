@@ -1,4 +1,13 @@
-import { Deferred, Effect, Exit, Fiber, Ref, Schedule, Scope } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Ref,
+  Schedule,
+  Schema,
+  Scope,
+} from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
@@ -28,7 +37,8 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
     const connectionScope = yield* Scope.fork(attemptScope);
     const connection = yield* Scope.provide(connect, connectionScope);
     const replaced = yield* Deferred.make<void>();
-    yield* Deferred.succeed(yield* Ref.get(available), {
+    const availableValue = yield* Ref.get(available);
+    yield* Deferred.succeed(availableValue, {
       connection,
       replaced,
       scope: connectionScope,
@@ -51,16 +61,17 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
   const parse = Effect.fnUntraced(
     function* (request: ParseRequest) {
       if (isScopeClosed(lifetimeScope)) {
-        return yield* new ParseFailed({
+        return yield* ParseFailed.make({
           message: "Parse worker unavailable",
         });
       }
-      const live = yield* Deferred.await(yield* Ref.get(available)).pipe(
+      const availableValue = yield* Ref.get(available);
+      const live = yield* Deferred.await(availableValue).pipe(
         Effect.timeoutOrElse({
           duration: "15 seconds",
           orElse: () =>
             Effect.fail(
-              new ParseFailed({ message: "Parse worker unavailable" }),
+              ParseFailed.make({ message: "Parse worker unavailable" }),
             ),
         }),
       );
@@ -72,7 +83,7 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
               Effect.andThen(Deferred.await(live.replaced)),
               Effect.andThen(
                 Effect.fail(
-                  new ParseFailed({ message: "Citation parse timed out" }),
+                  ParseFailed.make({ message: "Citation parse timed out" }),
                 ),
               ),
             ),
@@ -88,7 +99,7 @@ export const makeRecoveringParseClient = Effect.fnUntraced(function* (
     },
     Effect.retry({
       times: 2,
-      while: (error) => error instanceof ParseWorkerDied,
+      while: (error) => Schema.is(ParseWorkerDied)(error),
     }),
   );
 

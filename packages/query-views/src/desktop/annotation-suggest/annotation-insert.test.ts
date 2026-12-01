@@ -94,7 +94,7 @@ async function harness(
     execute: (request) =>
       annotationAction(
         request,
-        Effect.tryPromise((signal) => {
+        Effect.promise((signal) => {
           signal.throwIfAborted();
           return prepare(signal);
         }),

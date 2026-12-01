@@ -536,12 +536,19 @@ const count = (value: number) => value.toLocaleString("en-US");
 
 const REGULAR_EXCLUDED = new Set(["note", "attachment", "annotation"]);
 
+const isTrashed = (data: { readonly deleted?: boolean | 0 | 1 }) =>
+  data.deleted === true || data.deleted === 1;
+
+const isParentKey = (parent: string | false | undefined): parent is string =>
+  typeof parent === "string" && parent !== "";
+
 function topItems(library: FakeLibrary, { trashed = false } = {}): string[] {
   const keys: string[] = [];
   for (const [key, stored] of library.items) {
     const { data } = stored;
-    if (data.parentItem || REGULAR_EXCLUDED.has(data.itemType)) continue;
-    if (!!data.deleted !== trashed) continue;
+    if (isParentKey(data.parentItem) || REGULAR_EXCLUDED.has(data.itemType))
+      continue;
+    if (isTrashed(data) !== trashed) continue;
     keys.push(key);
   }
   return keys;
@@ -628,11 +635,13 @@ function pdfAttachments(library: FakeLibrary): string[] {
     if (
       data.itemType !== "attachment" ||
       data.contentType !== "application/pdf" ||
-      data.deleted
+      isTrashed(data)
     )
       continue;
-    if (!data.parentItem || !library.items.get(data.parentItem)?.data.deleted)
-      keys.push(key);
+    const parent = isParentKey(data.parentItem)
+      ? library.items.get(data.parentItem)
+      : undefined;
+    if (parent === undefined || !isTrashed(parent.data)) keys.push(key);
   }
   return keys;
 }
@@ -720,7 +729,7 @@ function readingSession(
     for (const [index, key] of attachments.entries())
       library.updateItem(key, { lastRead: 1_790_000_000 + index * 600 });
   const parent = library.items.get(attachments[0]!)!.data.parentItem;
-  if (parent)
+  if (isParentKey(parent))
     library.putItem({
       key: made.newKey(),
       itemType: "note",
@@ -779,7 +788,7 @@ export const CHANGE_SETS: Readonly<Record<ChangeSetName, ChangeSet>> = {
       "The third most used tag renamed: every item, note and annotation that carries it changes.",
     apply: ({ api }) => {
       const [, , third] = [...tagCounts(api.user)].sort(
-        (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1),
+        (a, b) => b[1] - a[1] !== 0 ? b[1] - a[1] : (a[0] < b[0] ? -1 : 1),
       );
       if (!third) throw new Error("The library has fewer than three tags");
       const [name] = third;
@@ -800,10 +809,13 @@ export const CHANGE_SETS: Readonly<Record<ChangeSetName, ChangeSet>> = {
       "Up to 300 items (at most 30% of its members) moved from the fullest collection to another collection.",
     apply: ({ api, random }) => {
       const members = [...collectionMembers(api.user)].filter(
-        ([key]) => !api.user.collections.get(key)?.data.deleted,
+        ([key]) => {
+          const collection = api.user.collections.get(key);
+          return collection === undefined || !isTrashed(collection.data);
+        },
       );
       members.sort(
-        (a, b) => b[1].length - a[1].length || (a[0] < b[0] ? -1 : 1),
+        (a, b) => b[1].length - a[1].length !== 0 ? b[1].length - a[1].length : (a[0] < b[0] ? -1 : 1),
       );
       const [from, target] = [
         members[0],
@@ -843,7 +855,7 @@ export const CHANGE_SETS: Readonly<Record<ChangeSetName, ChangeSet>> = {
             (children.get(stored.data.parentCollection) ?? 0) + 1,
           );
       const ranked = [...children].sort(
-        (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1),
+        (a, b) => b[1] - a[1] !== 0 ? b[1] - a[1] : (a[0] < b[0] ? -1 : 1),
       );
       const chosen =
         ranked[Math.floor(ranked.length / 2)]?.[0] ??
@@ -947,7 +959,7 @@ export const CHANGE_SETS: Readonly<Record<ChangeSetName, ChangeSet>> = {
             (counts.get(creatorId(creator)) ?? 0) + 1,
           );
       const [top] = [...counts].sort(
-        (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1),
+        (a, b) => b[1] - a[1] !== 0 ? b[1] - a[1] : (a[0] < b[0] ? -1 : 1),
       );
       if (!top) throw new Error("The library has no creator");
       for (const [key, stored] of api.user.items) {

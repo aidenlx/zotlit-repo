@@ -1,3 +1,5 @@
+import { Array as Arr } from "effect";
+
 import type {
   RenderCaller,
   RenderDiagnostic,
@@ -55,7 +57,7 @@ export function errorChain(error: unknown): readonly Error[] {
       originalError,
       errors: batch,
     } = link as Record<string, unknown>;
-    pending.push(cause, originalError, ...(Array.isArray(batch) ? batch : []));
+    pending.push(cause, originalError, ...(Arr.isArray(batch) ? batch : []));
   }
   return found;
 }

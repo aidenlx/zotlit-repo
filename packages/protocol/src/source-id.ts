@@ -23,9 +23,10 @@ export function normalizeFileUri(uri: string): string {
   return uri
     .normalize("NFC")
     .replace(/\/+$/, "")
-    .replace(/^(file:\/\/\/)([a-z]):/i, (_, prefix, drive) => {
-      return `${prefix}${(drive as string).toUpperCase()}:`;
-    });
+    .replace(
+      /^(file:\/\/\/)([a-z]):/i,
+      (_, prefix, drive) => `${prefix}${(drive as string).toUpperCase()}:`,
+    );
 }
 
 export function sourceIdFromUris(profileUri: string, dataUri: string): string {

@@ -26,6 +26,7 @@ import {
 } from "@zotlit/scripts/fixture/mobile";
 import { LIBRARIES, SEEDED_CITATION_KEYS } from "@zotlit/scripts/fixture/spec";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
   requestLibraryChange,
@@ -133,7 +134,7 @@ describe("the Web Worker root of main.js", () => {
       "(?<scope>[\\w$]+)\\.importScripts\\(\\k<scope>\\.zotlitFloorPiece\\)",
     );
     expect(source).toMatch(call);
-    const SCRIPTS = expect.stringContaining(
+    const SCRIPTS = stringContaining(
       "worker.js calls importScripts with another URL",
     );
     expect(
@@ -373,10 +374,10 @@ describe("the Web Worker root of main.js", () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const scratch = join(
-            yield* Effect.promise(() => getWorkspaceRoot(import.meta.dirname)),
-            ".scratch",
+          const workspaceRoot = yield* Effect.promise(() =>
+            getWorkspaceRoot(import.meta.dirname),
           );
+          const scratch = join(workspaceRoot, ".scratch");
           yield* Effect.promise(() => mkdir(scratch, { recursive: true }));
           const root = yield* Effect.acquireRelease(
             Effect.promise(() =>
@@ -406,7 +407,8 @@ describe("the Web Worker root of main.js", () => {
             },
           );
           yield* reads.Refresh();
-          expect(yield* reads.SyncStatus()).toMatchObject({
+          const syncStatus = yield* reads.SyncStatus();
+          expect(syncStatus).toMatchObject({
             state: "ready",
             problem: null,
           });
@@ -456,7 +458,8 @@ describe("the Web Worker root of main.js", () => {
             }),
           );
           yield* reads.Refresh();
-          expect(yield* reads.SyncStatus()).toMatchObject({
+          const syncStatus2 = yield* reads.SyncStatus();
+          expect(syncStatus2).toMatchObject({
             state: "ready",
             problem: null,
           });
@@ -560,8 +563,10 @@ describe("the Web Worker root of main.js", () => {
     () =>
       Effect.gen(function* () {
         const code = yield* Effect.promise(() => built);
-        const [worker, piece] = yield* Effect.promise(() =>
-          Promise.all(ROOTS.map((root) => builtRoot(root))),
+        const [worker, piece] = yield* Effect.forEach(
+          ROOTS,
+          (root) => Effect.promise(() => builtRoot(root)),
+          { concurrency: "unbounded" },
         );
         for (const name of [
           "temporal-polyfill",

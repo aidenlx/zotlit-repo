@@ -347,7 +347,8 @@ function renderReadModeRow(
         reads.current,
         (state) => state.activeReadMode,
       );
-      applyActiveMode(yield* activeReadMode);
+      const activeReadModeResult = yield* activeReadMode;
+      applyActiveMode(activeReadModeResult);
       yield* paintEach(
         reads.events.pipe(
           Stream.filter(
@@ -462,7 +463,8 @@ function renderProfileDirRow(
       const pref = yield* ZoteroPref;
       const loadProfiles = Effect.gen(function* () {
         profiles = yield* pref.listProfiles;
-        repopulate(selectedValue(yield* pref.current));
+        const current = yield* pref.current;
+        repopulate(selectedValue(current));
       });
       const prefsChanges = paintEach(
         pref.changes.pipe(

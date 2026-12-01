@@ -28,11 +28,13 @@ it.effect(
       ).pipe(Effect.provide(layerDeviceStorageFrom(device)));
       yield* consent.grantFirst(A);
       yield* consent.grantFirst(B);
-      expect(yield* consent.current).toBe(A);
+      const current = yield* consent.current;
+      expect(current).toBe(A);
       device.saveLocalStorage(CONSENTED_ACCOUNT_KEY, null);
       device.saveLocalStorage(PENDING_REMOVAL_KEY, true);
       yield* consent.grantFirst(B);
-      expect(yield* consent.current).toBeNull();
+      const current2 = yield* consent.current;
+      expect(current2).toBeNull();
     }),
 );
 
@@ -50,7 +52,7 @@ const recordedSteps = (replica: "removed" | "fails") => {
         ? Effect.sync(() => steps.push("deleteReplica"))
         : Effect.andThen(
             Effect.sync(() => steps.push("deleteReplica")),
-            Effect.fail(new DbUnavailable({ message: "the folder is busy" })),
+            Effect.fail(DbUnavailable.make({ message: "the folder is busy" })),
           ),
   };
   return { steps, removal };
@@ -99,8 +101,10 @@ it.effect(
       const { steps, removal } = recordedSteps("fails");
       yield* Effect.flip(consent.remove(removal));
       expect(steps).toEqual(["forgetKey", "deleteReplica"]);
-      expect(yield* consent.current).toBeNull();
-      expect(yield* consent.removalPending).toBe(true);
+      const current = yield* consent.current;
+      expect(current).toBeNull();
+      const removalPending = yield* consent.removalPending;
+      expect(removalPending).toBe(true);
       expect(device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBe("replica");
     }),
 );

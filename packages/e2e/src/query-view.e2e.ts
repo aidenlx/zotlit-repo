@@ -3,6 +3,12 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
+import {
+  anyNumber,
+  anyString,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
+
 import { reachable } from "./e2e-run-fixture.ts";
 import { annotationItem, workspaceRoot } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
@@ -128,7 +134,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             tooltip: el.getAttribute("aria-label"),
             nameShown: !!name && getComputedStyle(name).display !== "none",
             iconShown:
-              !!el.querySelector<SVGSVGElement>("svg")! &&
+              el.querySelector<SVGSVGElement>("svg") != null &&
               el.querySelector<SVGSVGElement>("svg")!.getBoundingClientRect()
                 .width > 0,
           };
@@ -178,7 +184,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             tooltip: el.getAttribute("aria-label"),
             nameShown: !!name && getComputedStyle(name).display !== "none",
             iconShown:
-              !!el.querySelector<SVGSVGElement>("svg")! &&
+              el.querySelector<SVGSVGElement>("svg") != null &&
               el.querySelector<SVGSVGElement>("svg")!.getBoundingClientRect()
                 .width > 0,
           };
@@ -352,7 +358,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             delete pageHelpers.scratch.zotlitE2EHint;
             await app.workspace.changeLayout(JSON.parse(layout));
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           },
           { layout, path },
         );
@@ -475,7 +481,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               () => {
                 const shown =
                   doc.querySelector<HTMLElement>(".zt-signature-hint")!;
-                return shown && shown.style.visibility !== "hidden" && shown;
+                return (
+                  shown != null && shown.style.visibility !== "hidden" && shown
+                );
               },
               5000,
             );
@@ -526,7 +534,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             view.dispatch({ selection: { anchor: view.state.doc.length } });
             out.closed = await until(
               "hint closes",
-              () => !doc.querySelector<HTMLElement>(".zt-signature-hint")!,
+              () =>
+                doc.querySelector<HTMLElement>(".zt-signature-hint") == null,
               5000,
             );
             return out;
@@ -609,7 +618,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               () => {
                 const shown =
                   doc.querySelector<HTMLElement>(".zt-signature-hint")!;
-                return shown && shown.style.visibility !== "hidden" && shown;
+                return (
+                  shown != null && shown.style.visibility !== "hidden" && shown
+                );
               },
               5000,
             );
@@ -660,7 +671,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             view.dispatch({ selection: { anchor: view.state.doc.length } });
             out.closed = await until(
               "hint closes",
-              () => !doc.querySelector<HTMLElement>(".zt-signature-hint")!,
+              () =>
+                doc.querySelector<HTMLElement>(".zt-signature-hint") == null,
               5000,
             );
             return out;
@@ -695,7 +707,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           pageHelpers.scratch.zotlitE2EHint?.detach();
           delete pageHelpers.scratch.zotlitE2EHint;
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { path },
       );
@@ -862,7 +874,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               "focus in the field",
               () => doc.activeElement === content && doc.hasFocus(),
             );
-            doc.execCommand("insertText", false, text);
+            pageHelpers.input.insertText(doc, text);
             const list = await until("list opens", () =>
               root
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
@@ -1021,9 +1033,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             );
             const tabbed = {
               doc: editor.state.doc.toString(),
-              list: !!popup
-                .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+              list:
+                popup
+                  .closest<HTMLElement>(".zt-pinned-popover-body")!
+                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete") !=
+                null,
               focus: el.doc.activeElement === content,
             };
             await listOf(popup, content, ", ti");
@@ -1031,31 +1045,36 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             await until(
               "Escape closes the list",
               () =>
-                !popup
+                popup
                   .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete") ==
+                null,
             );
             const first = {
-              page: !!popup.querySelector<HTMLElement>("[data-chooser-page]")!,
-              hint: !!popup
-                .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".zt-signature-hint")!,
+              page:
+                popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
+              hint:
+                popup
+                  .closest<HTMLElement>(".zt-pinned-popover-body")!
+                  .querySelector<HTMLElement>(".zt-signature-hint") != null,
             };
             await input.key("Escape");
             await until(
               "Escape closes the hint",
               () =>
-                !popup
+                popup
                   .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".zt-signature-hint")!,
+                  .querySelector<HTMLElement>(".zt-signature-hint") == null,
             );
             const second = {
-              page: !!popup.querySelector<HTMLElement>("[data-chooser-page]")!,
+              page:
+                popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
             };
             await input.key("Escape");
             await until(
               "Escape leaves the page",
-              () => !popup.querySelector<HTMLElement>("[data-chooser-page]")!,
+              () =>
+                popup.querySelector<HTMLElement>("[data-chooser-page]") == null,
             );
             const third = { open: popup.isConnected };
             pageHelpers.closePopovers(popup.ownerDocument);
@@ -1235,13 +1254,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await new Promise((r) => setTimeout(r, 200));
           const first = {
             menu: menu.isConnected,
-            page: !!popup.querySelector<HTMLElement>("[data-chooser-page]")!,
+            page:
+              popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
             open: popup.isConnected,
           };
           await input.key("Escape");
           await until(
             "Escape leaves the page",
-            () => !popup.querySelector<HTMLElement>("[data-chooser-page]")!,
+            () =>
+              popup.querySelector<HTMLElement>("[data-chooser-page]") == null,
           );
           const second = { open: popup.isConnected };
           return { first, second };
@@ -1306,9 +1327,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await until(
             "the list closes",
             () =>
-              !popup
+              popup
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+                .querySelector<HTMLElement>(".cm-tooltip-autocomplete") == null,
           );
           editor.dispatch({
             selection: { anchor: 0, head: editor.state.doc.length },
@@ -1318,14 +1339,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             "focus in the field",
             () => el.doc.activeElement === content && el.doc.hasFocus(),
           );
-          el.doc.execCommand("insertText", false, text);
+          pageHelpers.input.insertText(el.doc, text);
           const list = await until(
             `list for ${text}`,
             () =>
               editor.state.doc.toString() === text &&
               popup
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".cm-tooltip-autocomplete li")! &&
+                .querySelector<HTMLElement>(".cm-tooltip-autocomplete li") !=
+                null &&
               popup
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
                 .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
@@ -1410,7 +1432,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           };
           for (const key of keys) {
             const before = snapshot();
-            el.doc.execCommand("insertText", false, key);
+            pageHelpers.input.insertText(el.doc, key);
             await until(`${key} lands`, () => snapshot() !== before);
           }
           out.push(snapshot());
@@ -1441,7 +1463,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, notePath }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(notePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, notePath },
       );
@@ -1490,7 +1512,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const open = modalProto.open;
           const capture: { modal: QueryPrintModal | null } = { modal: null };
           modalProto.open = new Proxy(open, {
-            apply(target, receiver: QueryPrintModal, args) {
+            apply(
+              target,
+              receiver: QueryPrintModal,
+              args: Parameters<QueryPrintModal["open"]>,
+            ) {
               capture.modal = receiver;
               return Reflect.apply(target, receiver, args);
             },
@@ -1620,7 +1646,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             await app.workspace.changeLayout(JSON.parse(layout));
             for (const path of paths) {
               const file = app.vault.getFileByPath(path)!;
-              if (file) await app.vault.delete(file);
+              if (file != null) await app.vault.delete(file);
             }
           },
           { layout, paths: [notePath, emptyPath, invalidPath] },
@@ -1668,7 +1694,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const open = modalProto.open;
             const capture: { modal: QueryPrintModal | null } = { modal: null };
             modalProto.open = new Proxy(open, {
-              apply(target, receiver: QueryPrintModal, args) {
+              apply(
+                target,
+                receiver: QueryPrintModal,
+                args: Parameters<QueryPrintModal["open"]>,
+              ) {
                 capture.modal = receiver;
                 return Reflect.apply(target, receiver, args);
               },
@@ -1737,26 +1767,26 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       };
       expect(printed.outcome).toBe("printed");
       expect(printed.views).toEqual([
-        { host: "embed", cards: expect.any(Number), problem: null },
+        { host: "embed", cards: anyNumber, problem: null },
         {
           host: "embed",
           cards: 0,
-          problem: expect.stringContaining(run.m.query_view_problem_no_views()),
+          problem: stringContaining(run.m.query_view_problem_no_views()),
         },
         {
           host: "embed",
           cards: 0,
-          problem: expect.any(String),
+          problem: anyString,
         },
         {
           host: "block",
           cards: 0,
-          problem: expect.stringContaining(run.m.query_view_problem_no_views()),
+          problem: stringContaining(run.m.query_view_problem_no_views()),
         },
         {
           host: "block",
           cards: 0,
-          problem: expect.any(String),
+          problem: anyString,
         },
       ]);
       expect(printed.views[0]!.cards).toBeGreaterThan(1);
@@ -1783,7 +1813,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           async ({ app }, { layout, notePath }) => {
             await app.workspace.changeLayout(JSON.parse(layout));
             const file = app.vault.getFileByPath(notePath)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           },
           { layout, notePath },
         );
@@ -1887,7 +1917,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -2478,7 +2508,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const button = row.querySelector<HTMLButtonElement>(
               `button[aria-label="${editButtonLabel}"]`,
             )!;
-            return button && !button.disabled ? button : null;
+            return button != null && !button.disabled ? button : null;
           }),
           "Edit visually",
         );
@@ -3230,7 +3260,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               leaf.detach();
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(filePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { filePath: path, layout },
       );
@@ -3333,7 +3363,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             leaf.detach();
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(deep)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, deep },
       );
@@ -3504,7 +3534,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.vault.modify(app.vault.getFileByPath(notePath)!, original);
           for (const path of scratchFiles) {
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           }
         },
         { layout, notePath, original, scratchFiles },
@@ -3633,11 +3663,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await readQueryViewUntil(
         run.vaultId,
         async ({ page: pageHelpers }, { hookNames, control }) => {
-          return !!(
-            await pageHelpers.revealQueryView(hookNames)
-          ).doc.querySelector<HTMLButtonElement | HTMLSelectElement>(
-            `[data-query-popover="sort"] [${control}]`,
-          )!;
+          return (
+            (await pageHelpers.revealQueryView(hookNames)).doc.querySelector<
+              HTMLButtonElement | HTMLSelectElement
+            >(`[data-query-popover="sort"] [${control}]`) != null
+          );
         },
         { hookNames: liveView, control },
         { ready: (present) => present, what: `${control} in the Sort popover` },
@@ -3694,7 +3724,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }, { notePath }) => {
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(notePath)!,
-          (fm) => {
+          (fm: Record<string, unknown>) => {
             fm["zotero-key"] = "RUGIER24";
           },
         );
@@ -3872,9 +3902,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await readQueryViewUntil(
         run.vaultId,
         async ({ page: pageHelpers }, { hookNames }) => {
-          return !!(
-            await pageHelpers.revealQueryView(hookNames)
-          ).querySelector<HTMLElement>("[data-query-count]")!;
+          return (
+            (
+              await pageHelpers.revealQueryView(hookNames)
+            ).querySelector<HTMLElement>("[data-query-count]") != null
+          );
         },
         { hookNames: block },
         { ready: (counted) => counted, what: "Query Block count", tries: 120 },
@@ -3949,7 +3981,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, notePath }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(notePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, notePath },
       );
@@ -3971,7 +4003,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       embed: "Lab annotations.zotquery#This item",
     });
     const block = await revealQueryView(run.vaultId, notePath, { block: 0 });
-    const result = JSON.parse(
+    const result: unknown = JSON.parse(
       await obRun(
         run.vaultId,
         async ({ app, page: pageHelpers }, { embed, block, notePath }) => {
@@ -4262,9 +4294,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRunUntil(
       run.vaultId,
       async (_context) => {
-        return !!activeDocument.querySelector<HTMLInputElement>(
-          "[data-query-view-list] [data-chooser-page] [data-query-view-name]",
-        )!;
+        return (
+          activeDocument.querySelector<HTMLInputElement>(
+            "[data-query-view-list] [data-chooser-page] [data-query-view-name]",
+          ) != null
+        );
       },
       undefined,
       { what: "the view name input in the Query File view chooser to open" },
@@ -4665,9 +4699,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               .view as import("obsidian").ItemView
           ).contentEl;
           if (
-            !activeDocument.querySelector<HTMLElement>(
+            activeDocument.querySelector<HTMLElement>(
               "[data-query-view-list] [data-chooser-page]",
-            )!
+            ) == null
           )
             el.querySelector<HTMLElement>(
               "[data-query-view-menu]",
@@ -4753,7 +4787,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           for (const leaf of app.workspace.getLeavesOfType("zotlit-query-file"))
             leaf.detach();
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
           await app.workspace.changeLayout(JSON.parse(layout));
         },
         { path, layout },
@@ -4796,7 +4830,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 el
                   .querySelector<HTMLElement>("[data-query-layout]")
                   ?.getAttribute("data-query-layout") ??
-                (el.querySelector<HTMLElement>("[data-query-table]")!
+                (el.querySelector<HTMLElement>("[data-query-table]") != null
                   ? "table"
                   : "annotations");
               const rows =
@@ -4896,7 +4930,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             app.workspace.getMostRecentLeaf()!
               .view as import("obsidian").ItemView
           ).contentEl;
-          if (!el.querySelector<HTMLInputElement>("[data-query-search]")!) {
+          if (
+            el.querySelector<HTMLInputElement>("[data-query-search]") == null
+          ) {
             press(
               el.querySelector<HTMLElement>('[data-query-toolbar="search"]'),
               "Search",
@@ -4990,7 +5026,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until(
           "Table drops the columns",
           () =>
-            !el.querySelector<HTMLTableCellElement>("th[data-query-column]")!,
+            el.querySelector<HTMLTableCellElement>("th[data-query-column]") ==
+            null,
         );
         await (
           view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
@@ -5038,7 +5075,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -5242,7 +5279,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.workspace.changeLayout(JSON.parse(layout));
           for (const path of filePaths) {
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           }
         },
         { layout, filePaths: [colourPath, tagPath] },
@@ -5966,9 +6003,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await until(
             "hover popover closes",
             () =>
-              !leaf!.view.containerEl.doc.querySelector<HTMLElement>(
+              leaf!.view.containerEl.doc.querySelector<HTMLElement>(
                 ".hover-popover",
-              )!,
+              ) == null,
             5000,
           );
           return JSON.stringify(out);
@@ -6040,7 +6077,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, notePath }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(notePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, notePath },
       );

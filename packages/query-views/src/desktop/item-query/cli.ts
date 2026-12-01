@@ -52,7 +52,9 @@ export const layerQueryCli: Layer.Layer<
   PluginHost | QueryService
 > = Layer.effectDiscard(
   Effect.gen(function* () {
-    registerQueryCli(yield* PluginHost, yield* QueryService);
+    const pluginHost = yield* PluginHost;
+    const queryService = yield* QueryService;
+    registerQueryCli(pluginHost, queryService);
   }),
 );
 

@@ -1,6 +1,11 @@
 import type { PreviewHint, RenderDiagnostic } from "#core/render/index.ts";
 import { Effect } from "effect";
+import type { RpcClientError } from "effect/rpc";
 
+import type {
+  ParseFailed,
+  ParseWorkerDied,
+} from "@zotlit/citations/core/citation-parse/client.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
 import type { PresentedCitation } from "@zotlit/citations/obsidian/citation-text/present.ts";
@@ -23,6 +28,11 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { resolveLiteratureNoteIn } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type {
+  DbUnavailable,
+  ReadTooLarge,
+} from "@zotlit/zotero-reads/contract/db-unavailable.ts";
+import type { SnapshotExpired } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export interface PreviewCitation extends PresentedCitation {
   source: string;
@@ -49,7 +59,12 @@ export const renderDraftCitations = Effect.fn(
     diagnostics: RenderDiagnostic[];
     hint?: Omit<PreviewHint, "part">;
   },
-  unknown,
+  | ParseFailed
+  | ParseWorkerDied
+  | DbUnavailable
+  | ReadTooLarge
+  | RpcClientError.RpcClientError
+  | SnapshotExpired,
   ViewServices
 > {
   const citationParse = yield* CitationParse;
@@ -78,15 +93,14 @@ export const renderDraftCitations = Effect.fn(
   >();
   for (const link of links) {
     const target = citationTarget(link.target);
-    if (target)
-      notes.set(
+    if (target) {
+      const literatureNoteIn = yield* resolveLiteratureNoteIn(
+        metadata,
         target.linkpath,
-        yield* resolveLiteratureNoteIn(
-          metadata,
-          target.linkpath,
-          input.sourcePath,
-        ),
+        input.sourcePath,
       );
+      notes.set(target.linkpath, literatureNoteIn);
+    }
   }
 
   const lookup = yield* citationLookup.read({
@@ -176,7 +190,8 @@ export const renderDraftCitations = Effect.fn(
     presentation,
   );
   if (outcome.kind === "unavailable" && outcome.reason === "engine-absent") {
-    const hint = engineHint(yield* (yield* PandocEngine).current);
+    const current = yield* (yield* PandocEngine).current;
+    const hint = engineHint(current);
     return { citations: [], diagnostics: [], ...(hint ? { hint } : {}) };
   }
   const formatted =

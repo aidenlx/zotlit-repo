@@ -1,4 +1,4 @@
-import { Cause, Data, Effect } from "effect";
+import { Cause, Effect, Schema } from "effect";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
 import { ItemQuerySortRecordTooLarge } from "@zotlit/db/item-query";
@@ -26,8 +26,10 @@ import type {
 } from "@zotlit/item-query";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { resourceReleaseUrl } from "@zotlit/plugin-kernel/worker/release-url.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import {
+  librarySelectorSchema,
   resolveLibraryScope,
   selectorKey,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
@@ -82,12 +84,13 @@ export type QueryInstrument = <A, E, R>(
   operation: Effect.Effect<A, E, R>,
 ) => Effect.Effect<A, E, R>;
 
-export class TargetLibrariesUnavailable extends Data.TaggedError(
-  "TargetLibrariesUnavailable",
-)<{
-  readonly reason: "named-missing" | "named-none" | "scope-none";
-  readonly missing?: LibrarySelector;
-}> {}
+export class TargetLibrariesUnavailable extends Schema.TaggedError<
+  TargetLibrariesUnavailable,
+  { readonly brand: unique symbol }
+>()("TargetLibrariesUnavailable", {
+  reason: Schema.Literals(["named-missing", "named-none", "scope-none"]),
+  missing: Schema.optionalKey(librarySelectorSchema),
+}) {}
 
 export type AnswerSummary = {
   readonly ok: true;
@@ -117,7 +120,7 @@ export function queryFailed(job: AnswerJob) {
     run.pipe(
       Effect.catch((failed) =>
         Effect.flatMap(failureDiagnostic(failed, parameter), (diagnostic) =>
-          Effect.fail(new QueryFailed({ diagnostic })),
+          Effect.fail(QueryFailed.make({ diagnostic })),
         ),
       ),
       Effect.catchDefect((defect) => dieOfDefect(defect)),
@@ -142,7 +145,9 @@ function encodeSchema(
   const selected = Object.entries(CLI_DATASETS).filter(
     ([id]) => job.dataset === undefined || id === job.dataset,
   );
-  return Effect.all([describeQueryCustomFields(ITEMS), env.identity]).pipe(
+  return Effect.all([describeQueryCustomFields(ITEMS), env.identity], {
+    concurrency: 1,
+  }).pipe(
     Effect.flatMap(([customFields, identity]) => {
       const summary = { ok: true as const, identity };
       return Effect.andThen(
@@ -378,20 +383,21 @@ const targetLibraries = Effect.fnUntraced(function* (
   scope: LibraryScope,
 ) {
   const requireEach = named !== null;
+  const readLibrariesResult = yield* readLibraries;
   const libraries = resolveLibraryScope(
-    yield* readLibraries,
+    readLibrariesResult,
     named ? named.scope : scope,
   );
   const { available, unavailable } = libraries;
   const [missing] = unavailable;
   if (requireEach && missing) {
-    return yield* new TargetLibrariesUnavailable({
+    return yield* TargetLibrariesUnavailable.make({
       reason: "named-missing",
       missing,
     });
   }
   if (available.length === 0) {
-    return yield* new TargetLibrariesUnavailable({
+    return yield* TargetLibrariesUnavailable.make({
       reason: requireEach ? "named-none" : "scope-none",
     });
   }
@@ -543,11 +549,7 @@ const dieOfDefect = (defect: unknown): Effect.Effect<never> =>
     }),
     withLogCategory("item-query"),
     Effect.andThen(
-      Effect.die(
-        new Error("ZotLit Query failed with an internal error.", {
-          cause: defect,
-        }),
-      ),
+      cannotFail("ZotLit Query failed with an internal error.", defect),
     ),
   );
 

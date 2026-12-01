@@ -207,7 +207,8 @@ export const layerLibraryScope = Layer.effect(
     yield* Stream.runForEach(settings.changes, (saved) =>
       recover(
         Effect.gen(function* () {
-          yield* recompute(yield* heldLibraries(), saved);
+          const heldLibrariesResult = yield* heldLibraries();
+          yield* recompute(heldLibrariesResult, saved);
         }),
       ),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
@@ -226,7 +227,8 @@ export const layerLibraryScope = Layer.effect(
       ),
       { startImmediately: true },
     );
-    yield* recompute(yield* heldLibraries());
+    const heldLibrariesResult = yield* heldLibraries();
+    yield* recompute(heldLibrariesResult);
     yield* Effect.logInfo("Library scope ready").pipe(
       Effect.annotateLogs({
         mode: (yield* SubscriptionRef.get(state)).current?.mode ?? null,
@@ -253,7 +255,8 @@ export const layerLibraryScope = Layer.effect(
       resolveLibraries: Effect.fn("LibraryScope.resolveLibraries")(function* (
         libraries: readonly Library[],
       ) {
-        return resolveLibraryScope(libraries, yield* savedScope());
+        const savedScopeResult = yield* savedScope();
+        return resolveLibraryScope(libraries, savedScopeResult);
       }),
     });
   }).pipe(withLogCategory("library-scope")),

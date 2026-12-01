@@ -348,10 +348,10 @@ export function serializeQueryFile(file: QueryFile): string {
     const keys = Object.keys(source);
     const at = keys.includes("views") ? keys.indexOf("views") : keys.length;
     const before = source;
-    source = Object.fromEntries([
-      ...keys.slice(0, at).map((key) => [key, before[key]]),
+    source = Object.fromEntries<unknown>([
+      ...keys.slice(0, at).map((key): [string, unknown] => [key, before[key]]),
       [added, undefined],
-      ...keys.slice(at).map((key) => [key, before[key]]),
+      ...keys.slice(at).map((key): [string, unknown] => [key, before[key]]),
     ]);
   }
   const entries = merged(source, {

@@ -28,7 +28,7 @@ An annotation.`;
       const result = await obRun(
         run.vaultId,
         async (
-          { app, page },
+          { app, page, require },
           { path, source, picked, name, labels, language },
         ) => {
           await using cleanup = new AsyncDisposableStack();
@@ -134,9 +134,7 @@ An annotation.`;
               cm.state.selection.main.to,
             ) === picked && !app.vault.getFileByPath(target);
           await choose(labels.cut);
-          const clipboard = (
-            window as Window & { require: NodeRequire }
-          ).require("electron").clipboard;
+          const { clipboard } = require("electron");
           await page.until(
             "selected lines reach the system clipboard",
             () =>

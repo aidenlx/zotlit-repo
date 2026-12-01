@@ -1,6 +1,8 @@
 import obsidianmd from "eslint-plugin-obsidianmd";
 import { resolve } from "node:path";
 
+import type { Context, OxcNode, Rule as AstRule } from "./oxlint-ast.ts";
+
 const typeAware = new Set([
   "no-plugin-as-component",
   "no-unsupported-api",
@@ -11,6 +13,7 @@ const typeAware = new Set([
 ]);
 
 type Rule = NonNullable<(typeof obsidianmd.rules)[string]>;
+type OxcScope = ReturnType<Context["sourceCode"]["getScope"]>;
 
 function reportOnly(rule: Rule): Rule {
   return {
@@ -19,7 +22,7 @@ function reportOnly(rule: Rule): Rule {
     create: (context) =>
       rule.create(
         new Proxy({} as typeof context, {
-          get: (_, key) =>
+          get: (_, key): unknown =>
             key === "report"
               ? (report: { fix?: unknown }) =>
                   context.report({ ...report, fix: undefined } as never)
@@ -31,7 +34,7 @@ function reportOnly(rule: Rule): Rule {
 
 const rules: Record<string, Rule> = {};
 for (const [name, rule] of Object.entries(obsidianmd.rules)) {
-  if (rule && !typeAware.has(name)) rules[name] = rule;
+  if (rule != null && !typeAware.has(name)) rules[name] = rule;
 }
 rules["no-global-this"] = reportOnly(rules["no-global-this"]!);
 
@@ -54,7 +57,7 @@ const storageWindows = new Set([
   "globalThis",
 ]);
 
-function unwrapped(node: any): any {
+function unwrapped(node: OxcNode): OxcNode {
   let value = node;
   while (
     value.type === "TSAsExpression" ||
@@ -67,13 +70,13 @@ function unwrapped(node: any): any {
   return value;
 }
 
-function isNamed(node: any, computed: boolean, name: string): boolean {
+function isNamed(node: OxcNode, computed: boolean, name: string): boolean {
   return computed
     ? node.type === "Literal" && node.value === name
     : node.type === "Identifier" && node.name === name;
 }
 
-function isReference(node: any): boolean {
+function isReference(node: OxcNode): boolean {
   const parent = node.parent;
   if (!parent) return true;
   if (parent.type === "MemberExpression")
@@ -86,28 +89,32 @@ function isReference(node: any): boolean {
     return (
       parent.key !== node ||
       parent.computed ||
-      (parent.shorthand && parent.value === node)
+      (parent.type === "Property" && parent.shorthand && parent.value === node)
     );
   return !parent.type.startsWith("TS");
 }
 
-function isDeclared(scope: any, name: string): boolean {
-  for (let current = scope; current; current = current.upper) {
-    const variable = current.variables.find((v: any) => v.name === name);
+function isDeclared(scope: OxcScope, name: string): boolean {
+  for (
+    let current: OxcScope | null = scope;
+    current !== null;
+    current = current.upper
+  ) {
+    const variable = current.variables.find((v) => v.name === name);
     if (variable && variable.defs.length > 0) return true;
   }
   return false;
 }
 
-rules["no-restricted-globals"] = {
+const noRestrictedGlobals: AstRule = {
   meta: {
     type: "suggestion",
     schema: [],
     messages: { restricted: "Unexpected use of '{{name}}'. {{message}}" },
   },
-  create: (context: any) => {
+  create: (context) => {
     const owner = resolve(context.filename) === storageOwner;
-    const isWindow = (node: any): boolean => {
+    const isWindow = (node: OxcNode): boolean => {
       const value = unwrapped(node);
       return (
         value.type === "Identifier" &&
@@ -115,7 +122,7 @@ rules["no-restricted-globals"] = {
         !isDeclared(context.sourceCode.getScope(value), value.name)
       );
     };
-    const reportStorage = (node: any) =>
+    const reportStorage = (node: OxcNode) =>
       context.report({
         node,
         messageId: "restricted",
@@ -125,7 +132,7 @@ rules["no-restricted-globals"] = {
         },
       });
     return {
-      Identifier(node: any) {
+      Identifier(node) {
         const message = restrictedGlobals[node.name];
         if (message === undefined || !isReference(node)) return;
         if (owner && node.name === "localStorage") return;
@@ -136,7 +143,7 @@ rules["no-restricted-globals"] = {
           data: { name: node.name, message },
         });
       },
-      MemberExpression(node: any) {
+      MemberExpression(node) {
         if (
           !owner &&
           isNamed(node.property, node.computed, "localStorage") &&
@@ -144,8 +151,9 @@ rules["no-restricted-globals"] = {
         )
           reportStorage(node.property);
       },
-      VariableDeclarator(node: any) {
-        if (owner || node.id.type !== "ObjectPattern" || !node.init) return;
+      VariableDeclarator(node) {
+        if (owner || node.id.type !== "ObjectPattern" || node.init == null)
+          return;
         if (!isWindow(node.init)) return;
         for (const property of node.id.properties)
           if (
@@ -156,6 +164,11 @@ rules["no-restricted-globals"] = {
       },
     };
   },
-} as unknown as Rule;
+};
 
-export default { meta: { name: "obsidianmd" }, rules };
+const pluginRules: Record<string, Rule | AstRule> = {
+  ...rules,
+  "no-restricted-globals": noRestrictedGlobals,
+};
+
+export default { meta: { name: "obsidianmd" }, rules: pluginRules };

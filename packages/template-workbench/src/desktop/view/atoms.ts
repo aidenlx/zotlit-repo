@@ -48,18 +48,18 @@ export const readChosenItem = Effect.fn("TemplateWorkbench.readChosenItem")(
     if (sample) return { title: sample.item.title ?? null, snapshot: sample };
     const parsed = parseIndexedKey(indexedKey);
     if (!parsed)
-      return yield* new ItemUnavailable({ indexedKey, reason: "missing" });
+      return yield* ItemUnavailable.make({ indexedKey, reason: "missing" });
     const db = yield* ZoteroReads;
     if ((yield* db.current).state === "degraded")
-      return yield* new ItemUnavailable({ indexedKey, reason: "degraded" });
+      return yield* ItemUnavailable.make({ indexedKey, reason: "degraded" });
     const items = yield* db.reads.ItemsByIndexedKeys({
       indexedKeys: [indexedKey],
     });
     const item = items.get(indexedKey);
     if (!item)
-      return yield* new ItemUnavailable({ indexedKey, reason: "missing" });
+      return yield* ItemUnavailable.make({ indexedKey, reason: "missing" });
     if (isChildItemFields(item.fields))
-      return yield* new ItemUnavailable({ indexedKey, reason: "child" });
+      return yield* ItemUnavailable.make({ indexedKey, reason: "child" });
     const snapshot: ItemSnapshot = yield* readItemSnapshot(parsed);
     return {
       title: itemSummary(item, item.fields).formatted,

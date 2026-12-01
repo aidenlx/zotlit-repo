@@ -34,7 +34,7 @@ export async function installLaunchLinkPlugin(
         formats: ["cjs"],
         fileName: () => "main.js",
       },
-      rollupOptions: { external: ["obsidian"] },
+      rolldownOptions: { external: ["obsidian"] },
     },
   });
   await copyFile(join(fixtureDir, "manifest.json"), join(dir, "manifest.json"));

@@ -112,7 +112,8 @@ describe("Notifier test layer", () => {
     () =>
       Effect.gen(function* () {
         const notifier = testNotifier();
-        const scope = yield* Scope.fork(yield* Effect.scope);
+        const scopeResult = yield* Effect.scope;
+        const scope = yield* Scope.fork(scopeResult);
         const progress = yield* Notifier.use((n) => n.progress).pipe(
           Effect.provide(notifier.layer),
           Scope.provide(scope),
@@ -185,9 +186,10 @@ describe("reportOutcome", () => {
   it.effect("shows nothing when the task aborts", () =>
     Effect.gen(function* () {
       const notifier = testNotifier();
-      yield* reportOutcome(Effect.die(new AbortError("Cancelled")), copy).pipe(
-        Effect.provide(notifier.layer),
-      );
+      yield* reportOutcome(
+        Effect.promise(() => Promise.reject(new AbortError("Cancelled"))),
+        copy,
+      ).pipe(Effect.provide(notifier.layer));
       expect(notifier.notices).toEqual([]);
     }),
   );
@@ -195,7 +197,7 @@ describe("reportOutcome", () => {
   it.effect("shows nothing when the user cancels the task", () =>
     Effect.gen(function* () {
       const notifier = testNotifier();
-      yield* reportOutcome(Effect.fail(new UserCancelled()), copy).pipe(
+      yield* reportOutcome(Effect.fail(UserCancelled.make()), copy).pipe(
         Effect.provide(notifier.layer),
       );
       expect(notifier.notices).toEqual([]);
@@ -207,7 +209,7 @@ describe("reportOutcome", () => {
       const notifier = testNotifier();
       yield* reportOutcome(
         Effect.fail(
-          new LegacyPortError({ step: "open", cause: new AbortError() }),
+          LegacyPortError.make({ step: "open", cause: new AbortError() }),
         ),
         { ...copy, error: () => "Failed" },
       ).pipe(Effect.provide(notifier.layer));
@@ -254,7 +256,8 @@ describe("withProgress", () => {
         yield* notifier.armed("1 second");
         yield* TestClock.adjust("1 second");
 
-        expect(yield* Fiber.join(fiber)).toBe("Paper");
+        const fiberResult = yield* Fiber.join(fiber);
+        expect(fiberResult).toBe("Paper");
         yield* notifier.shown(2);
         expect(notifier.notices).toEqual([
           {
@@ -341,7 +344,7 @@ describe("withProgress", () => {
       const context = yield* Layer.build(notifier.layer);
       const fiber = yield* withProgress(
         Effect.sleep("1 second").pipe(
-          Effect.andThen(Effect.fail(new UserCancelled())),
+          Effect.andThen(Effect.fail(UserCancelled.make())),
         ),
         copy,
       ).pipe(Effect.provideContext(context), Effect.forkChild);
@@ -349,7 +352,7 @@ describe("withProgress", () => {
       yield* TestClock.adjust("1 second");
       const exit = yield* Fiber.await(fiber);
       expect(Exit.findErrorOption(exit)).toEqual(
-        Option.some(new UserCancelled()),
+        Option.some(UserCancelled.make()),
       );
       yield* notifier.released;
 

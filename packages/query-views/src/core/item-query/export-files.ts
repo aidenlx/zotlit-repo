@@ -1,9 +1,12 @@
 import type { Effect, Stream } from "effect";
-import { Data } from "effect";
+import { Schema } from "effect";
 
-export class ExportFileError extends Data.TaggedError("ExportFileError")<{
-  readonly message: string;
-}> {}
+export class ExportFileError extends Schema.TaggedError<
+  ExportFileError,
+  { readonly brand: unique symbol }
+>()("ExportFileError", {
+  message: Schema.String,
+}) {}
 
 export interface ExportFiles {
   readonly write: <E, R>(

@@ -84,9 +84,9 @@ export class ExcerptImageFixture implements AsyncDisposable {
 
 export function effectImageResolver(source: Partial<Pick<ExcerptImageFixture, "resolve" | "operation">>) {
   return {
-    resolve: (request: ExcerptRequest) => Effect.tryPromise((signal) => source.resolve!(request, signal)),
+    resolve: (request: ExcerptRequest) => Effect.promise((signal) => source.resolve!(request, signal)),
     operation: (options?: { outcomes?: ExcerptOutcomeScope }) => Effect.acquireDisposable(Effect.sync(() => source.operation!(options))).pipe(Effect.map((operation) => ({
-      resolve: (request: ExcerptRequest) => Effect.tryPromise((signal) => operation.resolve(request, signal)),
+      resolve: (request: ExcerptRequest) => Effect.promise((signal) => operation.resolve(request, signal)),
     }))),
   } satisfies Pick<ExcerptImageService["Service"], "resolve" | "operation">;
 }

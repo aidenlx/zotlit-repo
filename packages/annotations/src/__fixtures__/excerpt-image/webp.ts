@@ -35,7 +35,7 @@ export function sizedWebp(width: number, height: number): Uint8Array {
 
 function chunk(fourcc: string, payload: number[]): number[] {
   const bytes = [...ascii(fourcc), ...uint32(payload.length), ...payload];
-  if (payload.length & 1) bytes.push(0);
+  if ((payload.length & 1) !== 0) bytes.push(0);
   return bytes;
 }
 

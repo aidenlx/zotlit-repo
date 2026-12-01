@@ -210,7 +210,7 @@ export const layerLocalItemSearch = (
       };
 
       const incomplete = () =>
-        new SearchIndexIncomplete({
+        SearchIndexIncomplete.make({
           message:
             state._tag === "Failed"
               ? `The search index is not complete: ${state.message}`
@@ -285,7 +285,7 @@ export const layerLocalItemSearch = (
           if (copy.sequence < state.sequence) return STALE;
           if (copy.sequence === state.sequence)
             return state._tag === "Building"
-              ? new SearchIndexBuilding({
+              ? SearchIndexBuilding.make({
                   done: state.done,
                   total: state.total,
                 })
@@ -346,7 +346,7 @@ export const layerLocalItemSearch = (
         };
         yield* become(next);
         next.fiber = yield* Effect.forkIn(drain(open, copy, follow), scope);
-        return new SearchIndexBuilding({ done: follow.done, total });
+        return SearchIndexBuilding.make({ done: follow.done, total });
       });
 
       const fullText = (
@@ -359,7 +359,7 @@ export const layerLocalItemSearch = (
             const client = yield* connection.borrow;
             const copy = connection.readCopy?.(client) ?? null;
             if (copy === null)
-              return yield* new DbUnavailable({
+              return yield* DbUnavailable.make({
                 message: "The Zotero database has no read copy",
               });
             const open = opened(search, copy);
@@ -419,7 +419,7 @@ export const layerLocalItemSearch = (
         ) {
           const search = config?.searchIndex ?? null;
           if (search === null || config === null)
-            return yield* new SearchComponentMissing({
+            return yield* SearchComponentMissing.make({
               component: "search-tokenizer",
             });
           for (;;) {

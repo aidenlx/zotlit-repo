@@ -1,5 +1,5 @@
 import type { TemplateFailure } from "#obsidian/template/service.ts";
-import { Context, Deferred, Effect, Fiber, Layer, Scope } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Schema, Scope } from "effect";
 
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
@@ -22,7 +22,11 @@ import {
   LegacyTemplateConversionError,
 } from "@zotlit/templates/facade";
 
-import type { MigrationVerificationData } from "./migration-data.ts";
+import { TemplateDataError } from "./data.ts";
+import type {
+  MigrationVerificationData,
+  MigrationVerificationError,
+} from "./migration-data.ts";
 
 import { templateFileFromPath } from "#core/template/defaults.ts";
 import { Template, templateFailure } from "#obsidian/template/service.ts";
@@ -165,7 +169,13 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
     );
     const data = yield* options
       .loadVerificationData({ annotation: foldsAnnotation })
-      .pipe(Effect.mapError((error) => templateFailure(error)));
+      .pipe(
+        Effect.mapError((error) =>
+          templateFailure(
+            Schema.is(TemplateDataError)(error) ? error.cause : error,
+          ),
+        ),
+      );
     if (!data || (legacy.citation.length > 0 && data.citation.length === 0)) {
       return refused(
         "no-verification-item",
@@ -274,7 +284,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
   const retryCleanup = Effect.gen(function* () {
     const snapshot = yield* settings.current;
     const accepted = snapshot["note.template-conversion-result"];
-    if (!accepted)
+    if (accepted == null)
       return yield* Effect.fail(
         templateFailure(
           new Error("Cleanup retry needs a completed conversion"),
@@ -320,7 +330,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
           ? "deferred"
           : converted || !hasLegacyFiles
             ? "converted-or-none"
-            : snapshot["note.template-conversion-pending"]
+            : snapshot["note.template-conversion-pending"] === true
               ? "already-answered"
               : "newly-armed";
       yield* log("debug", "Template conversion detection", {
@@ -334,7 +344,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
         return;
       }
       if (branch === "converted-or-none") {
-        if (snapshot["note.template-conversion-pending"]) {
+        if (snapshot["note.template-conversion-pending"] === true) {
           yield* settings.update({ "note.template-conversion-pending": false });
           yield* settings.flush;
         }
@@ -389,16 +399,16 @@ function isConversionFailure(
   error: TemplateFailure | SettingsMutationError | SettingsPersistenceError,
 ): error is TemplateFailure {
   return !(
-    error instanceof SettingsMutationError ||
-    error instanceof SettingsPersistenceError
+    Schema.is(SettingsMutationError)(error) ||
+    Schema.is(SettingsPersistenceError)(error)
   );
 }
 
 function isTemplateProblem(error: TemplateFailure): boolean {
   return !(
-    error instanceof VaultError ||
-    error instanceof FileExists ||
-    error instanceof VaultFolderBlockedError
+    Schema.is(VaultError)(error) ||
+    Schema.is(FileExists)(error) ||
+    Schema.is(VaultFolderBlockedError)(error)
   );
 }
 
@@ -438,7 +448,11 @@ function refusedByConversion(
 export interface TemplateMigrationOptions<R = never> {
   loadVerificationData: (options: {
     annotation: boolean;
-  }) => Effect.Effect<MigrationVerificationData | null, unknown, R>;
+  }) => Effect.Effect<
+    MigrationVerificationData | null,
+    MigrationVerificationError,
+    R
+  >;
   openPrompt: () => void | Promise<void>;
 }
 
@@ -470,7 +484,8 @@ export function layerTemplateMigration<R = never>(
     Effect.gen(function* () {
       const workspace = yield* Workspace;
       const context = yield* Effect.context<R>();
-      const scope = yield* Scope.fork(yield* Scope.Scope);
+      const scopeResult = yield* Scope.Scope;
+      const scope = yield* Scope.fork(scopeResult);
       const intake = yield* obsidianEvents<{
         detect: [];
         prompt: [];

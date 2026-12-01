@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 
+import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import {
   BENCH_KEY,
   BENCH_USER_ID,
@@ -39,8 +41,8 @@ it("serves the benchmark manifest, seed, changes and assets at the printed addre
   const first = await items(BENCH_KEY, "?limit=1");
   const firstBody = await first.text();
   expect(JSON.parse(firstBody)).toEqual([
-    expect.objectContaining({
-      data: expect.objectContaining({
+    objectContaining({
+      data: objectContaining({
         title: "Seeded study 1 of reading habits",
       }),
     }),
@@ -59,13 +61,13 @@ it("serves the benchmark manifest, seed, changes and assets at the printed addre
   ).toEqual({ ok: true });
   const changed = await items(BENCH_KEY, `?since=${version}`);
   expect(await changed.json()).toEqual([
-    expect.objectContaining({
-      data: expect.objectContaining({
+    objectContaining({
+      data: objectContaining({
         title: "Seeded study 1 of reading habits, revision 1",
       }),
     }),
-    expect.objectContaining({
-      data: expect.objectContaining({
+    objectContaining({
+      data: objectContaining({
         title: "Seeded study 2 of reading habits, revision 1",
       }),
     }),
@@ -92,8 +94,8 @@ it("serves the benchmark manifest, seed, changes and assets at the printed addre
     ok: true,
   });
   expect(await (await items()).json()).toEqual([
-    expect.objectContaining({
-      data: expect.objectContaining({
+    objectContaining({
+      data: objectContaining({
         title: "Seeded study 1 of reading habits, revision 3",
       }),
     }),
@@ -145,7 +147,7 @@ it("uses the workload server's advertised address and case controls in workload 
     expect(response.status).toBe(200);
     expect(await workload.stats()).toMatchObject({ requests: 1 });
     expect(await (await control(2)).json()).toMatchObject({
-      advanced: { changedObjects: expect.any(Number) },
+      advanced: { changedObjects: anyOf(Number) },
     });
   } finally {
     await workload.close();

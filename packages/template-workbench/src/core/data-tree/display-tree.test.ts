@@ -543,7 +543,9 @@ describe("copyValue", () => {
     const obj: Record<string, unknown> = { a: 1 };
     obj.self = obj;
     const result = copyValue(valueNode({ valueType: "object", value: obj }));
-    expect(() => JSON.parse(result!)).not.toThrow();
+    expect(() => {
+      JSON.parse(result!);
+    }).not.toThrow();
     expect(JSON.parse(result!)).toEqual({ a: 1 });
   });
 

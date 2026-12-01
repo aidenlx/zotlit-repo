@@ -14,6 +14,10 @@ import {
   NOTES,
 } from "@zotlit/scripts/fixture";
 import type { FixtureAnnotation } from "@zotlit/scripts/fixture";
+import {
+  anyNumber,
+  stringMatching,
+} from "@zotlit/shared/__fixtures__/matchers";
 
 import {
   deferExcerptCleanup,
@@ -21,6 +25,7 @@ import {
   withExcerptCleanup,
 } from "./excerpt-cleanup.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import type { JsonValue } from "./page-context.ts";
 import type { ExcerptImportState } from "./page-excerpt-types.ts";
 import type { PagePdfReaderView } from "./page-notes-types.ts";
 
@@ -172,7 +177,7 @@ async function removeUrlProbe(vaultId: string): Promise<void> {
     vaultId,
     async ({ page: helpers }) => {
       const state = helpers.scratch.__zotlitExcerptUrlProbe!;
-      if (!state) return;
+      if (state == null) return;
       URL.createObjectURL = state.create;
       URL.revokeObjectURL = state.revoke;
       delete helpers.scratch.__zotlitExcerptUrlProbe;
@@ -228,13 +233,13 @@ async function verifyReaderBackedExcerptsInVault(
       undefined,
     ),
   );
-  const filterKey = JSON.stringify(`zotlit-annot-filter-${item.key}`);
+  const filterKey = `zotlit-annot-filter-${item.key}`;
   const savedFilter = await obRun(
     vaultId,
     async ({ app }, { storageKey }) => {
       return JSON.stringify(app.loadLocalStorage(storageKey) ?? null);
     },
-    { storageKey: JSON.parse(filterKey) },
+    { storageKey: filterKey },
   );
   deferExcerptCleanup(cleanup, "restore the saved color filter", async () => {
     await obRun(
@@ -243,8 +248,8 @@ async function verifyReaderBackedExcerptsInVault(
         app.saveLocalStorage(storageKey, storageValue);
       },
       {
-        storageKey: JSON.parse(filterKey),
-        storageValue: JSON.parse(savedFilter),
+        storageKey: filterKey,
+        storageValue: JSON.parse(savedFilter) as JsonValue,
       },
     );
   });
@@ -287,31 +292,27 @@ async function verifyReaderBackedExcerptsInVault(
   await obRunUntil(
     vaultId,
     async ({ app, zotlit, page }, { vaultPath, pageNumber }) => {
-      const state = JSON.parse(
-        (function () {
-          const leaves = app.workspace.getLeavesOfType(page.reader.viewType);
-          const leaf = leaves.find(
-            (candidate) =>
-              (candidate.view as PagePdfReaderView).file?.path === vaultPath,
-          );
-          const pageEl = leaf?.view.containerEl.querySelector(
-            `.page[data-page-number="${pageNumber}"]`,
-          );
-          const canvas = pageEl?.querySelector("canvas");
-          return JSON.stringify({
-            leaves: leaves.length,
-            page: !!pageEl,
-            canvas: !!canvas && canvas.width > 0 && canvas.height > 0,
-            borrowed: !!zotlit.services.bridge.runSync(
-              zotlit.services.pdfAnnotationEditor.borrowDocument(
-                (app.vault.adapter as FileSystemAdapter).getFullPath(
-                  vaultPath!,
-                ),
-              ),
+      const state = (function () {
+        const leaves = app.workspace.getLeavesOfType(page.reader.viewType);
+        const leaf = leaves.find(
+          (candidate) =>
+            (candidate.view as PagePdfReaderView).file?.path === vaultPath,
+        );
+        const pageEl = leaf?.view.containerEl.querySelector(
+          `.page[data-page-number="${pageNumber}"]`,
+        );
+        const canvas = pageEl?.querySelector("canvas");
+        return {
+          leaves: leaves.length,
+          page: !!pageEl,
+          canvas: !!canvas && canvas.width > 0 && canvas.height > 0,
+          borrowed: !!zotlit.services.bridge.runSync(
+            zotlit.services.pdfAnnotationEditor.borrowDocument(
+              (app.vault.adapter as FileSystemAdapter).getFullPath(vaultPath!),
             ),
-          });
-        })(),
-      );
+          ),
+        };
+      })();
       return state.page && state.canvas && state.borrowed;
     },
     { vaultPath, pageNumber: target.position.pageIndex + 1 },
@@ -350,7 +351,7 @@ async function verifyReaderBackedExcerptsInVault(
   const borrowed = await obRun(
     vaultId,
     async (
-      { app, zotlit },
+      { app, zotlit, require },
       { attachmentKey, libraryId, vaultPath, targetKey },
     ) => {
       const services = zotlit.services;
@@ -479,9 +480,9 @@ async function verifyReaderBackedExcerptsInVault(
   });
   expect(borrowed.outcome.sha256).toMatch(/^[0-9a-f]{64}$/);
   expect(borrowed.pixels).toMatchObject({
-    width: expect.any(Number),
-    height: expect.any(Number),
-    pixels: expect.stringMatching(/^[0-9a-f]{64}$/),
+    width: anyNumber,
+    height: anyNumber,
+    pixels: stringMatching(/^[0-9a-f]{64}$/),
   });
   expect(borrowed.pixels!.width).toBeGreaterThan(0);
   expect(loadsBetween(borrowed.before, borrowed.after)).toEqual({
@@ -591,7 +592,6 @@ async function verifyReaderBackedExcerptsInVault(
   );
 
   deferExcerptCleanup(importCleanup, "remove new assets", async () => {
-    const known = JSON.stringify([...existingFiles]);
     await obRun(
       vaultId,
       async ({ app }, { knownKeys }) => {
@@ -600,13 +600,16 @@ async function verifyReaderBackedExcerptsInVault(
           if (!known.has(file.path)) await app.vault.delete(file);
         }
       },
-      { knownKeys: JSON.parse(known) },
+      { knownKeys: [...existingFiles] },
     );
   });
 
   const prepared = await obRun(
     vaultId,
-    async ({ app, zotlit }, { attachmentKey, libraryId, vaultPath }) => {
+    async (
+      { app, zotlit, require },
+      { attachmentKey, libraryId, vaultPath },
+    ) => {
       const services = zotlit.services;
       const list = await services.bridge.runPromise(
         services.annotationRepository.read(attachmentKey),
@@ -765,7 +768,7 @@ async function verifyReaderBackedExcerptsInVault(
               })();
               state.result = result;
             },
-            (error) => {
+            (error: unknown) => {
               state.after = (() => {
                 const snapshot =
                   zotlit.services.excerptImage.rendererDiagnostics!.snapshot();
@@ -778,7 +781,9 @@ async function verifyReaderBackedExcerptsInVault(
                   renderTaskActive: snapshot.renderTaskActive,
                 };
               })();
-              state.error = error?.stack ?? String(error);
+              state.error =
+                (error instanceof Error ? error.stack : undefined) ??
+                String(error);
             },
           )
           .finally(() => {
@@ -1179,7 +1184,7 @@ async function verifyReaderBackedExcerptsInVault(
   await obRunUntil(
     vaultId,
     async (
-      { app, zotlit, page: helpers },
+      { app, zotlit, page: helpers, require },
       {
         cardSelector,
         pixelsWidth,
@@ -1189,42 +1194,39 @@ async function verifyReaderBackedExcerptsInVault(
         imageSrc,
       },
     ) => {
-      const pixels = JSON.parse(
-        await (async () => {
-          const image = app.workspace
-            .getLeavesOfType("zotero-annotation-view")
-            .map((leaf) => leaf.view.containerEl.querySelector(cardSelector))
-            .find(Boolean)
-            ?.querySelector("img");
-          if (!image || !image.complete || image.naturalWidth === 0)
-            return JSON.stringify(null);
-          const canvas = document.createElement("canvas");
-          canvas.width = image.naturalWidth;
-          canvas.height = image.naturalHeight;
-          try {
-            const context = canvas.getContext("2d");
-            if (!context) throw new Error("Card pixel canvas unavailable");
-            context.drawImage(image, 0, 0);
-            const data = context.getImageData(
-              0,
-              0,
-              canvas.width,
-              canvas.height,
-            ).data;
-            return JSON.stringify({
-              width: canvas.width,
-              height: canvas.height,
-              pixels: require("crypto")
-                .createHash("sha256")
-                .update(new Uint8Array(data.buffer))
-                .digest("hex"),
-            });
-          } finally {
-            canvas.width = 0;
-            canvas.height = 0;
-          }
-        })(),
-      );
+      const pixels = await (async () => {
+        const image = app.workspace
+          .getLeavesOfType("zotero-annotation-view")
+          .map((leaf) => leaf.view.containerEl.querySelector(cardSelector))
+          .find(Boolean)
+          ?.querySelector("img");
+        if (!image || !image.complete || image.naturalWidth === 0) return null;
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        try {
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Card pixel canvas unavailable");
+          context.drawImage(image, 0, 0);
+          const data = context.getImageData(
+            0,
+            0,
+            canvas.width,
+            canvas.height,
+          ).data;
+          return {
+            width: canvas.width,
+            height: canvas.height,
+            pixels: require("crypto")
+              .createHash("sha256")
+              .update(new Uint8Array(data.buffer))
+              .digest("hex"),
+          };
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      })();
       if (
         !pixels ||
         pixels.width !== pixelsWidth ||
@@ -1407,7 +1409,7 @@ export async function verifyMultiPdfExcerptBatch(
   const measurePass = (): Promise<BatchChunk> =>
     obRun(
       vaultId,
-      async ({ zotlit }, { excerpts }) => {
+      async ({ zotlit, require }, { excerpts }) => {
         const service = zotlit.services.excerptImage;
         const sampleMemory = () => {
           try {
@@ -1826,7 +1828,7 @@ async function verifySavedEditDisplayInVault(
   const staleSnapshot = await obRun(
     vaultId,
     async (
-      { app, zotlit, page: helpers },
+      { app, zotlit, page: helpers, require },
       { attachmentKey, libraryId, vaultPath, targetKey },
     ) => {
       const services = zotlit.services;
@@ -1879,7 +1881,7 @@ async function verifySavedEditDisplayInVault(
   ).not.toBeNull();
   const beforePixels = await obRun(
     vaultId,
-    async ({ app }, { cardSelector }) => {
+    async ({ app, require }, { cardSelector }) => {
       const image = app.workspace
         .getLeavesOfType("zotero-annotation-view")
         .map((leaf) => leaf.view.containerEl.querySelector(cardSelector))
@@ -2098,7 +2100,7 @@ async function verifySavedEditDisplayInVault(
   ).toBeGreaterThan(0);
   const editedPixels = await obRun(
     vaultId,
-    async ({ app }, { cardSelector }) => {
+    async ({ app, require }, { cardSelector }) => {
       const image = app.workspace
         .getLeavesOfType("zotero-annotation-view")
         .map((leaf) => leaf.view.containerEl.querySelector(cardSelector))
@@ -2138,7 +2140,7 @@ async function verifySavedEditDisplayInVault(
   const resolved = await obRun(
     vaultId,
     async (
-      { app, zotlit },
+      { app, zotlit, require },
       { attachmentKey, libraryId, vaultPath, targetKey },
     ) => {
       const services = zotlit.services;
@@ -2222,9 +2224,9 @@ async function verifySavedEditDisplayInVault(
     },
   );
   expect(editedPixels).toMatchObject({
-    width: expect.any(Number),
-    height: expect.any(Number),
-    pixels: expect.stringMatching(/^[0-9a-f]{64}$/),
+    width: anyNumber,
+    height: anyNumber,
+    pixels: stringMatching(/^[0-9a-f]{64}$/),
   });
   expect(editedPixels!.pixels).not.toBe(beforePixels!.pixels);
   expect(editedPixels).toEqual(resolved.pixels);
@@ -2327,7 +2329,7 @@ async function verifySavedEditDisplayInVault(
   const superseded = await obRun(
     vaultId,
     async (
-      { app, zotlit, page: helpers },
+      { app, zotlit, page: helpers, require },
       { attachmentKey, libraryId, vaultPath, targetKey },
     ) => {
       const services = zotlit.services;
@@ -2543,7 +2545,7 @@ async function verifySavedEditDisplayInVault(
   );
   const remounted = await obRun(
     vaultId,
-    async ({ app }, { cardSelector }) => {
+    async ({ app, require }, { cardSelector }) => {
       const image = app.workspace
         .getLeavesOfType("zotero-annotation-view")
         .map((leaf) => leaf.view.containerEl.querySelector(cardSelector))

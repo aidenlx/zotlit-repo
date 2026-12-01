@@ -7,15 +7,17 @@ import { serializeTemplateData } from "@zotlit/db/template-data";
 import { plainTemplateError } from "@zotlit/notes/core/template/errors.ts";
 import {
   readCitationData,
+  TemplateDataError,
   withSettings,
 } from "@zotlit/notes/desktop/template/data.ts";
 import {
   Profile,
   ProfileOperationError,
 } from "@zotlit/notes/obsidian/profile/service.ts";
+import type { TemplateFailure } from "@zotlit/notes/obsidian/template/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
-import { templateCall } from "@zotlit/notes/obsidian/template/sync-template.ts";
 import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { decodeJson } from "@zotlit/shared/json";
 import { parsePlainTemplateDocument } from "@zotlit/templates/facade";
 
 import type {
@@ -41,14 +43,30 @@ export class CheckSourceThrew extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("CheckSourceThrew", { cause: Schema.Defect() }) {}
 
+export const parseInspected = (text: string) =>
+  decodeJson(text).pipe(
+    Effect.mapBoth({
+      onSuccess: (value) => value as InspectedSource,
+      onFailure: (cause) => CheckSourceThrew.make({ cause }),
+    }),
+  );
+
 export const attempt = <A>(evaluate: () => A) =>
   Effect.try({
     try: evaluate,
-    catch: (cause) => new CheckSourceThrew({ cause }),
+    catch: (cause) => CheckSourceThrew.make({ cause }),
   });
 
+export type CheckFailure =
+  | CheckSourceThrew
+  | ProfileOperationError
+  | TemplateDataError
+  | TemplateFailure;
+
 export const thrown = (error: unknown): unknown =>
-  error instanceof CheckSourceThrew || error instanceof ProfileOperationError
+  Schema.is(CheckSourceThrew)(error) ||
+  Schema.is(ProfileOperationError)(error) ||
+  Schema.is(TemplateDataError)(error)
     ? error.cause
     : plainTemplateError(error);
 
@@ -87,7 +105,7 @@ export const checkPlainDocument = Effect.fn(
   let caller: RenderCallerSource = { source, language: "liquid" };
   return yield* Effect.gen(function* (): Effect.fn.Return<
     CheckOutcome,
-    unknown,
+    CheckFailure,
     CheckServices
   > {
     const parsed = yield* attempt(() => parsePlainTemplateDocument(source));
@@ -129,12 +147,11 @@ export const checkPlainDocument = Effect.fn(
       undefined,
       draft ? document.id : undefined,
     );
-    const profileInspection = JSON.parse(
-      yield* inspectBindings({
-        profile: params.profile ?? "default",
-        source: "full",
-      }),
-    ) as InspectedSource;
+    const inspectBindingsResult = yield* inspectBindings({
+      profile: params.profile ?? "default",
+      source: "full",
+    });
+    const profileInspection = yield* parseInspected(inspectBindingsResult);
     if (!profileInspection.ok)
       return {
         context: documentContext,
@@ -159,7 +176,7 @@ export const checkPlainDocument = Effect.fn(
         ? undefined
         : yield* (yield* Profile).resolveProfile(selector);
     if (!profile)
-      return yield* new CheckSourceThrew({
+      return yield* CheckSourceThrew.make({
         cause: new Error("The selected Profile does not resolve."),
       });
     documentContext = {
@@ -189,19 +206,17 @@ export const checkPlainDocument = Effect.fn(
         },
       };
     const read = yield* TemplateDataRead;
-    const loaded = yield* (
-      root === "citation"
-        ? readCitationData(
-            typeof params.example === "string" &&
-              isCitationExampleId(params.example)
-              ? { example: params.example }
-              : { key: params.key as string },
-            params.variant ?? "main",
-          )
-        : read(params.key as string, root as "note" | "annotation").pipe(
-            withSettings(profile.settings),
-          )
-    ).pipe(Effect.mapError(({ cause }) => cause));
+    const loaded = yield* root === "citation"
+      ? readCitationData(
+          typeof params.example === "string" &&
+            isCitationExampleId(params.example)
+            ? { example: params.example }
+            : { key: params.key as string },
+          params.variant ?? "main",
+        )
+      : read(params.key as string, root as "note" | "annotation").pipe(
+          withSettings(profile.settings),
+        );
     if (loaded.kind !== "data")
       return {
         context: documentContext,
@@ -233,7 +248,7 @@ export const checkPlainDocument = Effect.fn(
       ),
     );
     documentContext = { ...documentContext, dataRevision };
-    checks[document.kind] = yield* templateCall(
+    checks[document.kind] = yield* (
       document.kind === "citation"
         ? template.renderCitationSource(
             source,
@@ -241,7 +256,7 @@ export const checkPlainDocument = Effect.fn(
           )
         : template.renderPartialSource(source, loaded.data, {
             name: document.label,
-          }),
+          })
     ).pipe(
       Effect.match({
         onSuccess: (rendered): ProfileCheck => ({
@@ -251,17 +266,17 @@ export const checkPlainDocument = Effect.fn(
         }),
         onFailure: (error): ProfileCheck => ({
           status: "failed",
-          diagnostics: [checkDiagnostic(error, caller)],
+          diagnostics: [checkDiagnostic(plainTemplateError(error), caller)],
         }),
       }),
     );
-    const after = JSON.parse(yield* inspect(inspectRequest)) as InspectedSource;
-    const profileAfter = JSON.parse(
-      yield* inspectBindings({
-        profile: params.profile ?? "default",
-        source: "full",
-      }),
-    ) as InspectedSource;
+    const inspectResult = yield* inspect(inspectRequest);
+    const after = yield* parseInspected(inspectResult);
+    const inspectBindingsResult2 = yield* inspectBindings({
+      profile: params.profile ?? "default",
+      source: "full",
+    });
+    const profileAfter = yield* parseInspected(inspectBindingsResult2);
     if (
       !after.ok ||
       after.input?.revision !== inspected.input?.revision ||

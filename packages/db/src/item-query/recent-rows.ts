@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { defineStatement } from "./database.ts";
 import { SCAN_PAGE_SIZE } from "./scan-page.ts";
@@ -57,12 +59,13 @@ export function readRecentUsedRows(
   keys: readonly { readonly libraryID: number; readonly key: string }[],
 ): Effect.Effect<RecentRow[], ItemQueryReaderError, ItemQueryDatabase> {
   if (keys.length > SCAN_PAGE_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query reads used rows in chunks of at most ${SCAN_PAGE_SIZE} keys`,
       new RangeError(
         `A used-row chunk holds at most ${SCAN_PAGE_SIZE} keys, not ${keys.length}.`,
       ),
     );
-  if (!keys.length) return Effect.succeed([]);
+  if (keys.length === 0) return Effect.succeed([]);
   return usedRows.all({
     keys: JSON.stringify(keys.map(({ libraryID, key }) => [libraryID, key])),
   });

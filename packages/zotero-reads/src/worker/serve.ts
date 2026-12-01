@@ -7,6 +7,7 @@ import {
   layerLibraryLogPort,
   makePortLogger,
 } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { Connection } from "./connection.ts";
 import type { HandlersOptions } from "./handlers.ts";
@@ -36,7 +37,9 @@ export function serveZoteroReads(
 ): void {
   const handlers = Layer.unwrap(
     RpcWorker.initialMessage(WorkerInitSchema).pipe(
-      Effect.orDie,
+      cannotFail(
+        "The host sends the initial message that this Worker's schema decodes, in the same build",
+      ),
       Effect.map(({ snapshotOwner, deferOpen, logs, ...config }) => {
         const level = Ref.makeUnsafe(config.logLevel);
         return handlersLayer({

@@ -57,7 +57,7 @@ export function missingFloorApis(scope: object): string[] {
       missing.push(`${owner}.${name}`);
   for (const [owner, name] of FLOOR_METHODS) {
     const ctor: unknown = Reflect.get(scope, owner);
-    const proto = present(ctor, "prototype")
+    const proto: unknown = present(ctor, "prototype")
       ? Reflect.get(ctor as object, "prototype")
       : undefined;
     if (!present(proto, name)) missing.push(`${owner}.prototype.${name}`);

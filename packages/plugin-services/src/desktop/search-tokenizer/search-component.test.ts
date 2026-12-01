@@ -11,6 +11,7 @@ import {
   memoryOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { SEED } from "@zotlit/zotero-reads/__fixtures__/reads-seed.ts";
+import { overridingClient } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { SearchIndexIncomplete } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -38,18 +39,17 @@ const lookupWith = Effect.fnUntraced(function* (
     inProcessClient(layerRcRef(memoryOpener(() => SEED).open)),
     (inner): ZoteroReadsClient =>
       incomplete
-        ? {
-            ...inner,
-            SearchItems: (() =>
+        ? overridingClient(inner, {
+            SearchItems: () =>
               Effect.fail(
-                new SearchIndexIncomplete({ message: NOT_COMPLETE }),
-              )) as unknown as ZoteroReadsClient["SearchItems"],
-            SearchIndexStatus: (() =>
+                SearchIndexIncomplete.make({ message: NOT_COMPLETE }),
+              ),
+            SearchIndexStatus: () =>
               Effect.succeed({
                 _tag: "Incomplete",
                 problem: "disk I/O error",
-              })) as unknown as ZoteroReadsClient["SearchIndexStatus"],
-          }
+              }),
+          })
         : inner,
   );
   const tokenizer = stubService<SearchTokenizer["Service"]>("SearchTokenizer", {
@@ -58,20 +58,20 @@ const lookupWith = Effect.fnUntraced(function* (
     changes: Stream.never,
     unsupported: Effect.succeed(unsupported),
   });
+  const layerZoteroReadsResult = layerZoteroReads(client);
+  const subscriptionRef = yield* SubscriptionRef.make(
+    scopeState([
+      {
+        selector: { type: "personal" },
+        libraryID: USER_LIBRARY_ID,
+        name: null,
+      },
+    ]),
+  );
   const context = yield* Layer.build(
     layerTestItemLookup(
-      layerZoteroReads(client),
-      layerLibraryScopeOf(
-        yield* SubscriptionRef.make(
-          scopeState([
-            {
-              selector: { type: "personal" },
-              libraryID: USER_LIBRARY_ID,
-              name: null,
-            },
-          ]),
-        ),
-      ),
+      layerZoteroReadsResult,
+      layerLibraryScopeOf(subscriptionRef),
       {
         component: layerSearchComponent.pipe(
           Layer.provide(Layer.succeed(SearchTokenizer, tokenizer)),
@@ -92,7 +92,8 @@ const shownFor = (
       const lookup = yield* lookupWith(status, incomplete, unsupported);
       const session = yield* lookup.openSession;
       const hits = yield* session.search("Main Study");
-      const guidance = searchGuidance(yield* lookup.state);
+      const state = yield* lookup.state;
+      const guidance = searchGuidance(state);
       return {
         hits: hits.map((hit) => hit.item.key),
         sentence: guidance?.text ?? null,
@@ -162,7 +163,8 @@ describe("item search over the local Zotero database", () => {
     "lists no items and shows the guidance sentence for %s",
     ([, status, unsupported, sentence, opens]) =>
       Effect.gen(function* () {
-        expect(yield* shownFor(status, false, unsupported)).toEqual({
+        const shown = yield* shownFor(status, false, unsupported);
+        expect(shown).toEqual({
           hits: [],
           sentence: sentence(),
           opens,
@@ -174,9 +176,11 @@ describe("item search over the local Zotero database", () => {
     "lists no items and names the Search index row while the search index is not complete",
     () =>
       Effect.gen(function* () {
-        expect(
-          yield* shownFor({ kind: "ready", version: "1.4.0" }, true),
-        ).toEqual({
+        const shown = yield* shownFor(
+          { kind: "ready", version: "1.4.0" },
+          true,
+        );
+        expect(shown).toEqual({
           hits: [],
           sentence: m.item_search_index_incomplete_row(),
           opens: "setting",

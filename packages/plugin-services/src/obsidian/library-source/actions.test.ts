@@ -61,8 +61,9 @@ describe("the command that syncs the online library", () => {
 
   it.effect("reports nothing for a sync that the user stopped", () =>
     Effect.gen(function* () {
-      const { notices, run } = yield* setup(Effect.fail(new UserCancelled()));
-      yield* Fiber.join(yield* run);
+      const { notices, run } = yield* setup(Effect.fail(UserCancelled.make()));
+      const runResult = yield* run;
+      yield* Fiber.join(runResult);
       yield* TestClock.adjust("5 seconds");
       expect(notices).toEqual([]);
     }).pipe(Effect.scoped),

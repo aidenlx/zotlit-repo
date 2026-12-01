@@ -28,10 +28,12 @@
   "dependencies": {
     "@effect/atom-react": "catalog:",
     "@zotlit/reader-api": "workspace:*",
+    "@zotlit/ui": "workspace:*",
     "effect": "catalog:",
     "preact": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@tailwindcss/node": "catalog:",
     "@tailwindcss/oxide": "4.3.0",
     "@types/node": "catalog:",

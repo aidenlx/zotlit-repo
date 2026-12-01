@@ -26,6 +26,7 @@ import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-r
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { AnnotationInsert } from "./insert-annotation.ts";
 
@@ -254,10 +255,12 @@ it.effect("keeps the established text fallback for a Profile error", () =>
       text: "Original highlight",
     });
     f.pending[0]!.reject(
-      new ProfileAnnotationError({
-        code: "missing-literature-note-template",
-        document: "missing.md",
-        hint: "Restore the document",
+      ProfileAnnotationError.make({
+        diagnostic: {
+          code: "missing-literature-note-template",
+          document: "missing.md",
+          hint: "Restore the document",
+        },
       }),
     );
     expect(await outcomeOf(operation)).toMatchObject({
@@ -289,7 +292,10 @@ it.effect(
     Effect.promise(async () => {
       await using f = fixture();
       f.prepare.mockImplementationOnce(() =>
-        Effect.die(new Error("database closed")),
+        cannotFail(
+          "The test fails the insert outside its outcome",
+          new Error("database closed"),
+        ),
       );
       expect(await outcomeOf(f.insert(card))).toEqual({ kind: "failed" });
       expect(f.notify).toHaveBeenCalledExactlyOnceWith(
@@ -498,7 +504,7 @@ function dragFixture() {
       preventDefault() {
         defaultPrevented = true;
       },
-    } as unknown as DragEvent;
+    } satisfies Partial<DragEvent> as DragEvent;
     emit("editor-drop", event, editor, info);
     return event;
   };

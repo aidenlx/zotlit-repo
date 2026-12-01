@@ -5,6 +5,7 @@ import type { Keymap } from "obsidian";
 import { Scope } from "obsidian";
 import { expect, it, vi } from "vitest";
 
+import { Scope as MockScope } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { popupScope } from "./field-popup.ts";
@@ -33,17 +34,10 @@ function setup() {
   return { stack, keys, migrated };
 }
 
-type MockScope = {
-  handlers: {
-    modifiers: string[] | null;
-    key: string | null;
-    func: (event: KeyboardEvent) => unknown;
-  }[];
-};
-
 function pressShiftTab(scope: Scope) {
   const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true });
-  const handler = (scope as unknown as MockScope).handlers.find(
+  if (!(scope instanceof MockScope)) throw new Error("Expected a mock Scope");
+  const handler = scope.handlers.find(
     (entry) => entry.key === "Tab" && entry.modifiers?.join() === "Shift",
   );
   return handler?.func(event);

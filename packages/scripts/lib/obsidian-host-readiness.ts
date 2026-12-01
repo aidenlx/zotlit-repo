@@ -154,10 +154,10 @@ function hostCandidates(
       ([, vault]) =>
         avoidPath === undefined || !samePath(vault.path, avoidPath),
     )
-    .sort(
-      ([, a], [, b]) =>
-        Number(isSandbox(b)) - Number(isSandbox(a)) ||
-        (b.ts ?? 0) - (a.ts ?? 0),
+    .sort(([, a], [, b]) =>
+      Number(isSandbox(b)) - Number(isSandbox(a)) !== 0
+        ? Number(isSandbox(b)) - Number(isSandbox(a))
+        : (b.ts ?? 0) - (a.ts ?? 0),
     );
 }
 

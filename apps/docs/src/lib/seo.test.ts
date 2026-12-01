@@ -72,9 +72,8 @@ describe("pageHead", () => {
       "application/ld+json",
     ]);
     expect(scripts[0]!.children).not.toContain("</script>");
-    expect(scripts.map((script) => JSON.parse(script.children))).toEqual([
-      article,
-      faq,
-    ]);
+    expect(
+      scripts.map((script): unknown => JSON.parse(script.children)),
+    ).toEqual([article, faq]);
   });
 });

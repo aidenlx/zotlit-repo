@@ -78,10 +78,10 @@ export const customize = Effect.fn("TemplateWorkbench.customize")(function* (
   const item =
     request.item === undefined ? yield* activeNoteItem : request.item;
   const target = yield* profileTarget(request.profileId);
-  if (target)
-    yield* explainWorkbenchOpen(
-      yield* ports.openView({ ...request, item }, target),
-    );
+  if (target) {
+    const view = yield* ports.openView({ ...request, item }, target);
+    yield* explainWorkbenchOpen(view);
+  }
 });
 
 const profileTarget = Effect.fn("TemplateWorkbench.profileTarget")(function* (
@@ -101,7 +101,8 @@ const profileTarget = Effect.fn("TemplateWorkbench.profileTarget")(function* (
 const activeNoteItem = Effect.gen(function* () {
   const file = yield* (yield* Workspace).getActiveFile;
   if (!file) return null;
-  return noteItem(file, yield* (yield* MetadataCache).fileCache(file));
+  const fileCache = yield* (yield* MetadataCache).fileCache(file);
+  return noteItem(file, fileCache);
 });
 
 export function noteItem(

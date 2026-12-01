@@ -40,8 +40,8 @@ export function benchmarkBundle(root: string): Plugin {
       const chunk = output.output[0];
       if (
         chunk.type !== "chunk" ||
-        chunk.imports.length ||
-        chunk.dynamicImports.length
+        chunk.imports.length > 0 ||
+        chunk.dynamicImports.length > 0
       )
         throw new Error(
           "The benchmark must be a self-contained renderer module",
@@ -51,7 +51,7 @@ export function benchmarkBundle(root: string): Plugin {
         { file: "benchmark.mjs", code: chunk.code },
         RUNTIMES.mobileRenderer,
       );
-      if (report.failures.length) this.error(report.failures.join("\n"));
+      if (report.failures.length > 0) this.error(report.failures.join("\n"));
       for (const path of Object.keys(chunk.modules)) this.addWatchFile(path);
       this.emitFile({
         type: "asset",

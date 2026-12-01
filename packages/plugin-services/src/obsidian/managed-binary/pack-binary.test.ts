@@ -76,7 +76,8 @@ describe("a Managed Binary of the Resource Pack", () => {
     Effect.gen(function* () {
       const file = yield* pack({ "test-binary": BINARY });
 
-      expect(yield* read(file)).toEqual({
+      const result = yield* read(file);
+      expect(result).toEqual({
         status: { kind: "ready", version: "1.2.0" },
         engine: [...BINARY],
       });
@@ -85,7 +86,8 @@ describe("a Managed Binary of the Resource Pack", () => {
 
   it.effect("reports no installed pack as pack-absent", () =>
     Effect.gen(function* () {
-      expect(yield* read(null)).toEqual({
+      const result = yield* read(null);
+      expect(result).toEqual({
         status: { kind: "pack-absent" },
         engine: "The Resource Pack gave no Test binary: pack-absent",
       });
@@ -98,7 +100,8 @@ describe("a Managed Binary of the Resource Pack", () => {
       Effect.gen(function* () {
         const file = yield* pack({ "test-binary": BINARY }, PACK_COMPAT - 1);
 
-        expect(yield* read(file)).toEqual({
+        const result = yield* read(file);
+        expect(result).toEqual({
           status: { kind: "pack-outdated" },
           engine: "The Resource Pack gave no Test binary: pack-outdated",
         });
@@ -119,7 +122,8 @@ describe("a Managed Binary of the Resource Pack", () => {
       Effect.gen(function* () {
         const file = yield* pack({ "test-binary": BINARY }, PACK_COMPAT + 1);
 
-        expect(yield* read(file)).toEqual({
+        const result = yield* read(file);
+        expect(result).toEqual({
           status: { kind: "plugin-outdated" },
           engine: "The Resource Pack gave no Test binary: plugin-outdated",
         });
@@ -132,7 +136,8 @@ describe("a Managed Binary of the Resource Pack", () => {
       const at = file.length - 8;
       file[at] = file[at] === 0x41 ? 0x42 : 0x41;
 
-      expect(yield* read(file)).toEqual({
+      const result = yield* read(file);
+      expect(result).toEqual({
         status: { kind: "pack-damaged" },
         engine: "The Resource Pack gave no Test binary: pack-damaged",
       });
@@ -161,7 +166,8 @@ describe("a Managed Binary of the Resource Pack", () => {
           }),
         );
 
-        expect(yield* read(file)).toEqual({
+        const result = yield* read(file);
+        expect(result).toEqual({
           status: { kind },
           engine: `The Resource Pack gave no Test binary: ${kind}`,
         });
@@ -190,7 +196,8 @@ describe("a Managed Binary of the Resource Pack", () => {
         kind: "failed",
         detail: "Not a wasm module",
       });
-      expect(yield* Stream.runHead(service.changes)).toMatchObject({
+      const head = yield* Stream.runHead(service.changes);
+      expect(head).toMatchObject({
         value: { kind: "failed", detail: "Not a wasm module" },
       });
     }).pipe(Effect.scoped),
@@ -220,11 +227,8 @@ describe("a Managed Binary of the Resource Pack", () => {
     "keeps a failed start as the status of the accepted bytes in a later status read, until the pack gives no accepted bytes",
     () =>
       Effect.gen(function* () {
-        const device = packDevice(
-          yield* pack({ "test-binary": BINARY }),
-          "1.0.0",
-          PINS,
-        );
+        const packResult = yield* pack({ "test-binary": BINARY });
+        const device = packDevice(packResult, "1.0.0", PINS);
         const service = yield* packBinary(
           {
             ...TEST_BINARY,
@@ -235,13 +239,19 @@ describe("a Managed Binary of the Resource Pack", () => {
         const failed = { kind: "failed", detail: "Not a wasm module" };
 
         yield* Effect.flip(service.getEngine);
-        expect(yield* service.check).toEqual(failed);
-        expect(yield* service.current).toEqual(failed);
+        const checkResult = yield* service.check;
+        expect(checkResult).toEqual(failed);
+        const current = yield* service.current;
+        expect(current).toEqual(failed);
 
-        device.install(yield* pack({ "test-binary": BINARY }), "1.3.0");
-        expect(yield* service.check).toEqual(failed);
-        device.install(yield* pack({ "test-binary": OTHER }), "1.3.0");
-        expect(yield* service.check).toEqual({ kind: "pack-damaged" });
+        const packResult2 = yield* pack({ "test-binary": BINARY });
+        device.install(packResult2, "1.3.0");
+        const checkResult2 = yield* service.check;
+        expect(checkResult2).toEqual(failed);
+        const packResult3 = yield* pack({ "test-binary": OTHER });
+        device.install(packResult3, "1.3.0");
+        const checkResult3 = yield* service.check;
+        expect(checkResult3).toEqual({ kind: "pack-damaged" });
       }).pipe(Effect.scoped),
   );
 
@@ -249,11 +259,8 @@ describe("a Managed Binary of the Resource Pack", () => {
     "joins status reads that run at the same time into one read of the pack",
     () =>
       Effect.gen(function* () {
-        const device = packDevice(
-          yield* pack({ "test-binary": BINARY }),
-          "1.0.0",
-          PINS,
-        );
+        const packResult = yield* pack({ "test-binary": BINARY });
+        const device = packDevice(packResult, "1.0.0", PINS);
         let reads = 0;
         const service = yield* packBinary(TEST_BINARY, {
           ...device,
@@ -297,41 +304,52 @@ describe("a Managed Binary of the Resource Pack", () => {
           },
         });
 
-        expect(yield* service.current).toEqual({ kind: "pack-absent" });
-        expect(yield* Stream.runHead(service.changes)).toMatchObject({
+        const current = yield* service.current;
+        expect(current).toEqual({ kind: "pack-absent" });
+        const head = yield* Stream.runHead(service.changes);
+        expect(head).toMatchObject({
           value: { kind: "pack-absent" },
         });
-        device.install(yield* pack({ "test-binary": BINARY }), "1.3.0");
-        expect(yield* service.current).toBeNull();
+        const packResult = yield* pack({ "test-binary": BINARY });
+        device.install(packResult, "1.3.0");
+        const current2 = yield* service.current;
+        expect(current2).toBeNull();
         expect(reads).toBe(0);
 
         yield* service.getEngine;
-        expect(yield* service.current).toEqual({
+        const current3 = yield* service.current;
+        expect(current3).toEqual({
           kind: "ready",
           version: "1.3.0",
         });
         expect(reads).toBe(1);
         device.install(null);
-        expect(yield* service.current).toEqual({ kind: "pack-absent" });
+        const current4 = yield* service.current;
+        expect(current4).toEqual({ kind: "pack-absent" });
       }).pipe(Effect.scoped),
   );
 
   it.effect("keeps the refusal of the last read until the next read", () =>
     Effect.gen(function* () {
-      const device = packDevice(
-        yield* pack({ "test-binary": BINARY }, PACK_COMPAT - 1),
-        "1.0.0",
-        PINS,
+      const packResult = yield* pack(
+        { "test-binary": BINARY },
+        PACK_COMPAT - 1,
       );
+      const device = packDevice(packResult, "1.0.0", PINS);
       const service = yield* packBinary(TEST_BINARY, device);
 
-      expect(yield* service.current).toBeNull();
+      const current = yield* service.current;
+      expect(current).toBeNull();
       yield* Effect.flip(service.getEngine);
-      expect(yield* service.current).toEqual({ kind: "pack-outdated" });
-      device.install(yield* pack({ "test-binary": BINARY }));
-      expect(yield* service.current).toEqual({ kind: "pack-outdated" });
+      const current2 = yield* service.current;
+      expect(current2).toEqual({ kind: "pack-outdated" });
+      const packResult2 = yield* pack({ "test-binary": BINARY });
+      device.install(packResult2);
+      const current3 = yield* service.current;
+      expect(current3).toEqual({ kind: "pack-outdated" });
       yield* service.check;
-      expect(yield* service.current).toEqual({
+      const current4 = yield* service.current;
+      expect(current4).toEqual({
         kind: "ready",
         version: "1.0.0",
       });
@@ -342,12 +360,15 @@ describe("a Managed Binary of the Resource Pack", () => {
     Effect.gen(function* () {
       const device = packDevice(null, "1.0.0", PINS);
       const service = yield* packBinary(TEST_BINARY, device);
-      expect(yield* service.current).toEqual({ kind: "pack-absent" });
+      const current = yield* service.current;
+      expect(current).toEqual({ kind: "pack-absent" });
 
-      device.install(yield* pack({ "test-binary": BINARY }), "1.3.0");
+      const packResult = yield* pack({ "test-binary": BINARY });
+      device.install(packResult, "1.3.0");
       device.announce();
 
-      expect(yield* nextStatus(service, "ready")).toEqual({
+      const nextStatusResult = yield* nextStatus(service, "ready");
+      expect(nextStatusResult).toEqual({
         kind: "ready",
         version: "1.3.0",
       });
@@ -356,18 +377,16 @@ describe("a Managed Binary of the Resource Pack", () => {
 
   it.effect("follows a pack that Obsidian removes during the session", () =>
     Effect.gen(function* () {
-      const device = packDevice(
-        yield* pack({ "test-binary": BINARY }),
-        "1.0.0",
-        PINS,
-      );
+      const packResult = yield* pack({ "test-binary": BINARY });
+      const device = packDevice(packResult, "1.0.0", PINS);
       const service = yield* packBinary(TEST_BINARY, device);
       yield* service.check;
 
       device.install(null);
       device.announce();
 
-      expect(yield* nextStatus(service, "pack-absent")).toEqual({
+      const nextStatusResult = yield* nextStatus(service, "pack-absent");
+      expect(nextStatusResult).toEqual({
         kind: "pack-absent",
       });
     }).pipe(Effect.scoped),
@@ -377,17 +396,19 @@ describe("a Managed Binary of the Resource Pack", () => {
     "states the status of a pack that Obsidian replaces before any read",
     () =>
       Effect.gen(function* () {
-        const device = packDevice(
-          yield* pack({ "test-binary": BINARY }),
-          "1.0.0",
-          PINS,
-        );
+        const packResult = yield* pack({ "test-binary": BINARY });
+        const device = packDevice(packResult, "1.0.0", PINS);
         const service = yield* packBinary(TEST_BINARY, device);
 
-        device.install(yield* pack({ "test-binary": BINARY }, PACK_COMPAT + 1));
+        const packResult2 = yield* pack(
+          { "test-binary": BINARY },
+          PACK_COMPAT + 1,
+        );
+        device.install(packResult2);
         device.announce();
 
-        expect(yield* nextStatus(service, "plugin-outdated")).toEqual({
+        const nextStatusResult = yield* nextStatus(service, "plugin-outdated");
+        expect(nextStatusResult).toEqual({
           kind: "plugin-outdated",
         });
       }).pipe(Effect.scoped),
@@ -397,15 +418,13 @@ describe("a Managed Binary of the Resource Pack", () => {
     "starts the next borrow from the pack that replaced the one its engine started from",
     () =>
       Effect.gen(function* () {
-        const device = packDevice(
-          yield* pack({ "test-binary": BINARY }),
-          "1.0.0",
-          PINS,
-        );
+        const packResult = yield* pack({ "test-binary": BINARY });
+        const device = packDevice(packResult, "1.0.0", PINS);
         const service = yield* packBinary(TEST_BINARY, device);
         const first = yield* Effect.scoped(service.getEngine);
 
-        device.install(yield* pack({ "test-binary": BINARY }), "1.3.0");
+        const packResult2 = yield* pack({ "test-binary": BINARY });
+        device.install(packResult2, "1.3.0");
         device.announce();
         yield* nextStatus(service, "ready", "1.3.0");
 
@@ -423,11 +442,8 @@ describe("a Managed Binary of the Resource Pack", () => {
           Effect.sync(() => captureLogRecords()),
           (captured) => Effect.sync(captured.release),
         );
-        const device = packDevice(
-          yield* pack({ "test-binary": BINARY }),
-          "1.0.0",
-          PINS,
-        );
+        const packResult = yield* pack({ "test-binary": BINARY });
+        const device = packDevice(packResult, "1.0.0", PINS);
         const service = yield* packBinary(
           {
             ...TEST_BINARY,
@@ -443,7 +459,8 @@ describe("a Managed Binary of the Resource Pack", () => {
         );
         yield* Effect.scoped(service.getEngine);
 
-        device.install(yield* pack({ "test-binary": BINARY }), "1.3.0");
+        const packResult2 = yield* pack({ "test-binary": BINARY });
+        device.install(packResult2, "1.3.0");
         device.announce();
         yield* nextStatus(service, "ready", "1.3.0");
 
@@ -476,13 +493,22 @@ describe("a Managed Binary of the Resource Pack", () => {
       const service = yield* packBinary(TEST_BINARY, device);
 
       yield* service.check;
-      device.install(yield* pack({ "test-binary": BINARY }, PACK_COMPAT - 1));
+      const packResult = yield* pack(
+        { "test-binary": BINARY },
+        PACK_COMPAT - 1,
+      );
+      device.install(packResult);
       yield* service.check;
-      device.install(yield* pack({ "test-binary": BINARY }, PACK_COMPAT + 1));
+      const packResult2 = yield* pack(
+        { "test-binary": BINARY },
+        PACK_COMPAT + 1,
+      );
+      device.install(packResult2);
       yield* service.check;
       device.install(new TextEncoder().encode("module.exports = {};\n"));
       yield* service.check;
-      device.install(yield* pack({ "test-binary": BINARY }));
+      const packResult3 = yield* pack({ "test-binary": BINARY });
+      device.install(packResult3);
       yield* service.check;
 
       expect(

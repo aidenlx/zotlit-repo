@@ -17,7 +17,6 @@ export function baseOptions({
   includeDocsLink = true,
 }: { includeDocsLink?: boolean } = {}): BaseLayoutProps {
   return {
-    i18n: true,
     nav: { title: <Logo small className="ml-1 text-lg" /> },
     links: [
       {

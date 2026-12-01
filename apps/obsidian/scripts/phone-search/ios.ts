@@ -28,7 +28,7 @@ const pymobiledevice3 = (args: readonly string[]) =>
 
 export function stop(group: number | undefined): void {
   try {
-    if (group) process.kill(-group);
+    if (group !== undefined && group !== 0) process.kill(-group);
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
     if (code !== "EPERM" && code !== "ESRCH") throw error;

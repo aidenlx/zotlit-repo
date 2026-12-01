@@ -366,7 +366,7 @@ class Shell {
 
   stop(signal: NodeJS.Signals): void {
     const child = this.#current;
-    if (!child?.pid) return;
+    if (child?.pid === undefined || child?.pid === 0) return;
     try {
       process.kill(
         process.platform === "win32" ? child.pid : -child.pid,
@@ -449,7 +449,9 @@ export async function land(options: LandOptions): Promise<LandResult> {
         command: `land ${source} into ${to}`,
         silenceMs,
         waitMs: options.waitMs ?? LAND_WAIT_MS,
-        ...(options.pollMs ? { pollMs: options.pollMs } : {}),
+        ...(options.pollMs !== undefined && options.pollMs !== 0
+          ? { pollMs: options.pollMs }
+          : {}),
         signals: false,
         whileWaiting: conflictWatch(sh, log, {
           remote,
@@ -513,7 +515,7 @@ export async function land(options: LandOptions): Promise<LandResult> {
         await rebaseOnto(sh, base, pre.head);
         if (squash && record) {
           const message = `${record.title}\n\n${record.body}`;
-          if (attributionLines(message).length) {
+          if (attributionLines(message).length > 0) {
             throw new LandFailure(
               "rebase",
               "The squash message in the land record has AI attribution.",
@@ -793,7 +795,7 @@ export async function land(options: LandOptions): Promise<LandResult> {
         waitMs: sinceEnqueue(admittedAt ?? Temporal.Now.instant()),
         outcome,
         ...(failedStep ? { step: failedStep } : {}),
-        ...(attempts ? { attempts } : {}),
+        ...(attempts !== 0 ? { attempts } : {}),
         ...(ciRuns.length > 0 ? { ci: ciRuns } : {}),
         finishedAt: Temporal.Now.instant().toString(),
       },
@@ -870,7 +872,8 @@ async function checkSubjects(
     .split("\n")
     .filter(
       (line) =>
-        line && !isConventionalSubject(line.slice(line.indexOf(" ") + 1)),
+        line !== "" &&
+        !isConventionalSubject(line.slice(line.indexOf(" ") + 1)),
     );
   if (wrong.length > 0) {
     throw new LandFailure(

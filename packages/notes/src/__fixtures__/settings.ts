@@ -42,7 +42,7 @@ export const defaults = Object.freeze({
   ...readerSettings.defaults,
 }) as Readonly<Settings>;
 
-const schema = Schema.Struct({
+const entries: Schema.Top = Schema.Struct({
   ...logSettings.entries,
   ...citationSettings.entries,
   ...itemLookupSettings.entries,
@@ -54,7 +54,9 @@ const schema = Schema.Struct({
   ...libraryScopeSettings.entries,
   ...attachmentSettings.entries,
   ...readerSettings.entries,
-}) as unknown as SettingsDefinition["schema"];
+});
+
+const schema = entries as SettingsDefinition["schema"];
 
 export const settingsDefinition: SettingsDefinition = { schema, defaults };
 

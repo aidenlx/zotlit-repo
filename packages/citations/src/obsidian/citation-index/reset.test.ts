@@ -5,6 +5,7 @@ import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { reportResetCitationIndex, resetCitationIndex } from "./reset.ts";
 import { CitationIndex } from "./service.ts";
@@ -29,7 +30,10 @@ describe("resetCitationIndex", () => {
                   reset: Effect.suspend(() => {
                     resets++;
                     return mode === "failure"
-                      ? Effect.die(new Error("store locked"))
+                      ? cannotFail(
+                          "The test makes the index reset die",
+                          new Error("store locked"),
+                        )
                       : Effect.void;
                   }),
                 }),
@@ -60,7 +64,10 @@ describe("recovery notices", () => {
             stubService<CitationIndex["Service"]>("CitationIndex", {
               reset:
                 mode === "failure"
-                  ? Effect.die(new Error("store locked"))
+                  ? cannotFail(
+                      "The test makes the index reset die",
+                      new Error("store locked"),
+                    )
                   : Effect.void,
             }),
           ),

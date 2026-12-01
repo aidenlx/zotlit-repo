@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { SecureRandom } from "effect/crypto";
 import {
   copyFile,
   mkdir,
@@ -27,7 +28,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       const file = await actual.open(...args);
       if (String(args[0]) !== walReadFault.path) return file;
       let headerReads = 0;
-      return {
+      return Object.assign({} satisfies Partial<typeof file> as typeof file, {
         stat: file.stat.bind(file),
         async read(
           ...args: [
@@ -43,7 +44,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
           return result;
         },
         [Symbol.asyncDispose]: file[Symbol.asyncDispose].bind(file),
-      } as unknown as typeof file;
+      });
     },
   };
 });
@@ -206,7 +207,7 @@ function createWalDatabase(path: string): DatabaseSync {
 async function createTestDir(): Promise<{ path: string } & AsyncDisposable> {
   const path = join(
     tmpdir(),
-    `zotlit-source-generation-test-${crypto.randomUUID()}`,
+    `zotlit-source-generation-test-${SecureRandom.uuidV4Unsafe()}`,
   );
   await mkdir(path, { recursive: true });
   return {

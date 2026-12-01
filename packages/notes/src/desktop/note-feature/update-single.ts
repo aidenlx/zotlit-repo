@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { App, TFile } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
@@ -130,7 +130,7 @@ export function createNoteToast(
       const e = plainError(error);
       return (
         missingPartialNotice(e, options) ??
-        (e instanceof EmptyFilenameError || isInertTemplateError(e)
+        (Schema.is(EmptyFilenameError)(e) || isInertTemplateError(e)
           ? e.message
           : m.notice_create_note_failed())
       );

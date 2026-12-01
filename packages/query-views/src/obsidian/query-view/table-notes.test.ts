@@ -6,6 +6,7 @@ import type { App, EventRef, TFile } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { makeItem } from "@zotlit/db/item-fixture";
+import { hostAppParts } from "@zotlit/notes/__fixtures__/host-app.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
@@ -383,16 +384,16 @@ describe("literatureNotes vault property writes", () => {
             `---\nzotero-key: ${item.indexedKey}\n---\n`,
           ),
     );
+    const hostApp = hostAppParts(host.app);
     const app = stubService<LiteratureNotesDeps["app"]>("App", {
-      vault: host.vault as unknown as LiteratureNotesDeps["app"]["vault"],
+      vault: hostApp.vault,
       metadataTypeManager: undefined,
       metadataCache: stubService<App["metadataCache"]>("MetadataCache", {
         getFileCache: (file: TFile) => host.metadataCache.getFileCache(file),
         getCache: (path: string) =>
           host.metadataCache.getFileCache(host.file(path)),
       }),
-      workspace:
-        host.workspace as unknown as LiteratureNotesDeps["app"]["workspace"],
+      workspace: hostApp.workspace,
     });
     const readsService = owned.use(stubbedReads());
     const reads = new Proxy(readsService.reads, {
@@ -410,7 +411,8 @@ describe("literatureNotes vault property writes", () => {
                 ]),
               ),
             );
-        return Reflect.get(target, property, receiver);
+        const member: unknown = Reflect.get(target, property, receiver);
+        return member;
       },
     });
     const deps = stubService<LiteratureNotesDeps>("LiteratureNotesDeps", {

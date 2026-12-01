@@ -237,14 +237,17 @@ describe.each(CLIENTS)(
         const parentKeys = new Set(
           libraries.flatMap((library) =>
             library.items.flatMap((item) =>
-              item.data.parentItem ? [item.data.parentItem] : [],
+              typeof item.data.parentItem === "string" &&
+              item.data.parentItem !== ""
+                ? [item.data.parentItem]
+                : [],
             ),
           ),
         );
         const parentCollections = new Set(
           libraries.flatMap((library) =>
             library.collections.flatMap((collection) =>
-              collection.data.parentCollection
+              collection.data.parentCollection !== ""
                 ? [collection.data.parentCollection]
                 : [],
             ),

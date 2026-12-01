@@ -89,7 +89,7 @@ it("closes the restarted Worker before removing its pool when the step fails", a
   const directory = {
     getDirectoryHandle: async () => directory,
     removeEntry: async () => {
-      if (active.size) throw new Error("pool still open");
+      if (active.size > 0) throw new Error("pool still open");
       pool = false;
     },
   };
@@ -140,7 +140,13 @@ it("waits for the browser Worker to close the database before releasing its owne
     postMessage(message: unknown) {
       if (!Array.isArray(message)) return;
       if (message[0] === 1) closing.resolve();
-      if (message[1]?.tag === "Ping")
+      const call: unknown = message[1];
+      if (
+        typeof call === "object" &&
+        call !== null &&
+        "tag" in call &&
+        call.tag === "Ping"
+      )
         queueMicrotask(() =>
           this.dispatchEvent(
             new MessageEvent("message", {
@@ -148,7 +154,7 @@ it("waits for the browser Worker to close the database before releasing its owne
                 1,
                 {
                   _tag: "Exit",
-                  requestId: message[1].id,
+                  requestId: "id" in call ? call.id : undefined,
                   exit: { _tag: "Success", value: null },
                 },
               ],

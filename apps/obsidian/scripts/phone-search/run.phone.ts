@@ -785,10 +785,17 @@ function workload(size: number) {
   };
   reset();
   const items = api.user.items;
+  const parentOf = (data: {
+    readonly parentItem?: string | false;
+  }): string | null =>
+    typeof data.parentItem === "string" && data.parentItem !== ""
+      ? data.parentItem
+      : null;
   const topOf = (itemKey: string): string | null => {
     const data = items.get(itemKey)?.data;
-    if (!data || data.deleted) return null;
-    return data.parentItem ? topOf(data.parentItem) : itemKey;
+    if (!data || data.deleted === true || data.deleted === 1) return null;
+    const parent = parentOf(data);
+    return parent === null ? itemKey : topOf(parent);
   };
   const annotations = new Map<string, number>();
   for (const [itemKey, stored] of items)
@@ -801,7 +808,7 @@ function workload(size: number) {
     annotated[Math.floor(annotated.length / 2)]!;
   const surnames = [...items.values()]
     .flatMap(({ data }) =>
-      data.parentItem || !data.creators?.[0]
+      parentOf(data) !== null || !data.creators?.[0]
         ? []
         : [
             ("lastName" in data.creators[0]
@@ -814,7 +821,8 @@ function workload(size: number) {
   return {
     api: { handle: (request: Request) => api.handle(request) },
     key: () => key,
-    parents: [...items.values()].filter(({ data }) => !data.parentItem).length,
+    parents: [...items.values()].filter(({ data }) => parentOf(data) === null)
+      .length,
     annotatedKey,
     annotationCount,
     picks: surnames

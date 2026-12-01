@@ -234,7 +234,7 @@ export function normalize(
       normalizeText(data.name),
       data.version,
       data.parentCollection === false ? null : data.parentCollection,
-      data.deleted ? 1 : 0,
+      data.deleted === true || data.deleted === 1 ? 1 : 0,
     ]);
   }
   for (const item of records.items ?? []) {
@@ -273,16 +273,19 @@ export function normalize(
     const fields = normalizeFields(batch, data, { vocabulary, options });
     const creators = normalizeCreators(batch, data, vocabulary);
     normalizeTags(batch, data);
-    const parentKey = data.parentItem || null;
+    const parentKey =
+      typeof data.parentItem === "string" && data.parentItem !== ""
+        ? data.parentItem
+        : null;
     if (parentKey === null) {
       for (const collection of new Set(data.collections ?? []))
         batch.members.push([data.key, collection]);
     }
     normalizeRelations(batch, data);
-    if (data.deleted) batch.trash.push(data.key);
+    if (data.deleted === true || data.deleted === 1) batch.trash.push(data.key);
     if (CHILD_TYPES.has(data.itemType)) {
       normalizeChild(batch, data, options);
-    } else if (!data.deleted) {
+    } else if (data.deleted !== true && data.deleted !== 1) {
       const named = (name: string) => {
         const id = vocabulary.fieldForType(data.itemType, name)?.id;
         return id === undefined ? null : (fields.get(id) ?? null);
@@ -485,7 +488,7 @@ function normalizeTags(batch: ReplicaBatch, data: WebApiItemData): void {
   for (const tag of data.tags ?? []) {
     const name = normalizeText(String(tag.tag));
     if (name === "") continue;
-    types.set(name.toWellFormed(), tag.type ? 1 : 0);
+    types.set(name.toWellFormed(), tag.type === 1 ? 1 : 0);
   }
   for (const [name, type] of types) batch.tags.push([data.key, name, type]);
 }
@@ -507,7 +510,10 @@ function normalizeChild(
   data: WebApiItemData,
   { isGroup }: NormalizeOptions,
 ): void {
-  const parentKey = data.parentItem || null;
+  const parentKey =
+    typeof data.parentItem === "string" && data.parentItem !== ""
+      ? data.parentItem
+      : null;
   const isNote = data.itemType === "note";
   const isAttachment = data.itemType === "attachment";
   if ((isNote || isAttachment) && data.linkMode !== "embedded_image") {

@@ -6,6 +6,7 @@ import type { App } from "obsidian";
 import { expect } from "vitest";
 
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { inProcessClient } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 import { readsFixture } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -22,7 +23,7 @@ it.effect(
     Effect.gen(function* () {
       const missing = () =>
         Effect.fail(
-          new DbUnavailable({
+          DbUnavailable.make({
             message: "ENOENT: database is absent",
           }),
         );
@@ -66,7 +67,7 @@ it.effect(
       const signals = yield* Queue.unbounded<NotFoundSignal>();
       watchNotFound(
         {
-          app: host.app as unknown as App,
+          app: stubService<App>("App", {}),
           register: (callback) => {
             callbacks.push(callback);
           },
@@ -74,9 +75,11 @@ it.effect(
         { registry: views.registry },
         (signal) => Queue.offerUnsafe(signals, signal),
       );
-      expect(yield* Queue.take(signals)).toBe("db-file-missing");
+      const item = yield* Queue.take(signals);
+      expect(item).toBe("db-file-missing");
       expect((yield* service.current).dbFileMissing).toBe(true);
-      expect(yield* Stream.runHead(service.changes)).toMatchObject({
+      const head = yield* Stream.runHead(service.changes);
+      expect(head).toMatchObject({
         value: { dbFileMissing: true },
       });
       expect(Queue.sizeUnsafe(signals)).toBe(0);

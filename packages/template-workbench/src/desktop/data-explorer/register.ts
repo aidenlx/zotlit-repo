@@ -17,6 +17,7 @@ import { EXPLORER_VIEW_TYPE, TemplateDataExplorerView } from "./view.tsx";
 
 import { inLayoutTurn } from "#core/editor/layout-turn.ts";
 import { startTemplateWorkbenchAction } from "#desktop/editor/actions.ts";
+import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
 
 type ExplorerPlugin = Pick<Plugin, "registerView" | "addCommand" | "manifest">;
 
@@ -79,13 +80,15 @@ const openExplorerLeaf = Effect.fn("TemplateDataExplorer.openLeaf")(function* (
       : yield* workspace.getRightLeaf(true));
   if (!leaf) return;
   if (!reused || state) {
-    yield* Effect.tryPromise(() =>
-      leaf.setViewState({
-        type: EXPLORER_VIEW_TYPE,
-        active: true,
-        state,
-      }),
-    );
+    yield* Effect.tryPromise({
+      try: () =>
+        leaf.setViewState({
+          type: EXPLORER_VIEW_TYPE,
+          active: true,
+          state,
+        }),
+      catch: (cause) => ObsidianViewFailed.make({ cause }),
+    });
   }
   yield* workspace.revealLeaf(leaf);
 });

@@ -13,6 +13,6 @@ export const layerParseHandlers = CitationParseRpc.toLayer({
           generation,
           record: scanNote(text, { indexOnly: indexOnly === true }),
         }),
-      catch: (error) => new ParseError({ message: String(error) }),
+      catch: (error) => ParseError.make({ message: String(error) }),
     }),
 });

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -33,9 +34,6 @@ const catalogFile = join(
 
 function fail(message) {
   throw new Error(message);
-}
-function pause(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 export function parseOptions(argv) {
   const usage =
@@ -104,7 +102,11 @@ export function runProcess(
     let escalation, forceFinish;
     const kill = (name) => {
       try {
-        if (process.platform !== "win32" && child.pid)
+        if (
+          process.platform !== "win32" &&
+          child.pid !== undefined &&
+          child.pid !== 0
+        )
           process.kill(-child.pid, name);
         else child.kill(name);
       } catch {
@@ -447,7 +449,7 @@ export async function runCase(
         "sandbox-exec: sandbox_apply: Operation not permitted",
       ),
     );
-    if (sandboxFailure && report.metrics.queryExitZero === 0) {
+    if (sandboxFailure !== undefined && report.metrics.queryExitZero === 0) {
       report.failureKind = "environment";
       fail(
         "The parent sandbox prevented the agent's Bash sandbox from starting: sandbox-exec: sandbox_apply: Operation not permitted",
@@ -474,11 +476,11 @@ export async function runCase(
       cliCalls,
     });
     report.errors = graded.errors;
-    report.state = report.errors.length ? "failed" : "passed";
-    if (report.errors.length) report.failureKind = "task";
+    report.state = report.errors.length > 0 ? "failed" : "passed";
+    if (report.errors.length > 0) report.failureKind = "task";
   } catch (error) {
     report.errors.push(error.message);
-    if (!report.failureKind)
+    if (report.failureKind === null)
       report.failureKind = report.state === "agent" ? "agent" : "environment";
     report.state = "failed";
   } finally {
@@ -563,7 +565,8 @@ export async function runBatch(
       misreadings: report.misreadings ?? [],
       report: report.files.report,
     });
-    if (report.failureKind) summary.failures[report.failureKind]++;
+    if (typeof report.failureKind === "string" && report.failureKind !== "")
+      summary.failures[report.failureKind]++;
     await writeFile(summary.files.report, JSON.stringify(summary, null, 2));
   }
   summary.state =

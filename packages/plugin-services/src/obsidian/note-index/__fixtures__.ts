@@ -21,7 +21,8 @@ export const noteIndexOver = (host: HostSources) =>
 export const noteIndexOf = Effect.fn("fixture.noteIndexOf")(function* (
   host: HostSources,
 ) {
-  return Context.get(yield* Layer.build(noteIndexOver(host)), NoteIndex);
+  const context = yield* Layer.build(noteIndexOver(host));
+  return Context.get(context, NoteIndex);
 });
 
 export function buildNoteIndex(host: HostSources, stack: AsyncDisposableStack) {
@@ -120,7 +121,7 @@ export const makeHarness = Effect.fn("fixture.makeHarness")(function* (
 ) {
   const host = createNoteHost(files, options);
   const resource = yield* Effect.acquireDisposable(
-    Effect.tryPromise(async () => makeResource(host)),
+    Effect.promise(async () => makeResource(host)),
   );
   return {
     ...host,

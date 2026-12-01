@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig from "@zotlit/config/oxlint";
+import baseConfig, { jsonWireText } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -44,6 +44,11 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [
+    // the parse answer and the library scopes are plain data, compared or sent as JSON text; the parse runs inside Effect.try
+    jsonWireText([
+      "src/obsidian/citation-index/lookup-service.ts",
+      "src/worker/citation-parse/handlers.ts",
+    ]),
     {
       // The editor decoration scans the open document itself, as the parse worker does.
       files: ["src/obsidian/citekey-editor/decorate.ts"],

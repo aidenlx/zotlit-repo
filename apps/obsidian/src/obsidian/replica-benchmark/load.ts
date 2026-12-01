@@ -29,6 +29,17 @@ export type BenchmarkHost = {
   readonly dir: string;
 };
 
+function isBenchmarkModule(
+  value: unknown,
+): value is { runBenchmark: typeof startBenchmark } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "runBenchmark" in value &&
+    typeof value.runBenchmark === "function"
+  );
+}
+
 export async function startBenchmark(
   settings: BenchmarkSettings,
   host: BenchmarkHost,
@@ -54,10 +65,10 @@ export async function startBenchmark(
     new Blob([bytes], { type: "text/javascript" }),
   );
   try {
-    const { runBenchmark }: { runBenchmark: typeof startBenchmark } =
-      await import(url);
+    const loaded: unknown = await import(url);
     host.signal.throwIfAborted();
-    await runBenchmark(settings, host, state);
+    if (!isBenchmarkModule(loaded)) throw new Error(host.messages.mismatch);
+    await loaded.runBenchmark(settings, host, state);
   } finally {
     URL.revokeObjectURL(url);
   }

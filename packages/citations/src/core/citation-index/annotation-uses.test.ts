@@ -1,4 +1,5 @@
 import { Stream } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { deleteDB, openDB } from "idb";
 import "fake-indexeddb/auto";
 import { expect, it } from "vitest";
@@ -75,7 +76,7 @@ it("reads all Annotation Occurrence forms in document order", async () => {
 });
 
 it("restores schema v2 Annotation Occurrences with link text without a read", async () => {
-  const appId = crypto.randomUUID();
+  const appId = SecureRandom.uuidV4Unsafe();
   const name = `${appId}-zotlit-citation-index`;
   const body =
     "[label](zotero://open/library/items/ABCD2345?annotation=EFGH6789)";

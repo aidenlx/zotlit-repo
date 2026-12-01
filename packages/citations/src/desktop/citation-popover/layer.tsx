@@ -305,7 +305,12 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
     ),
   );
   if (read === null) return;
-  if (read.unavailable === "database" && visit.state.content) {
+  if (
+    read.unavailable === "database" &&
+    visit.state.content != null &&
+    visit.state.content !== false &&
+    visit.state.content !== ""
+  ) {
     showFailure(visit);
     return;
   }
@@ -391,7 +396,7 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
 
 const readWork = Effect.fn("CitationPopover.readWork")(function* (
   request: WorkHoverRequest,
-): Effect.fn.Return<PopoverRead, unknown, PopoverServices> {
+): Effect.fn.Return<PopoverRead, never, PopoverServices> {
   const reads = yield* ZoteroReads;
   const lookup = yield* CitationLookup;
   const libraries = yield* LibraryScope;
@@ -483,7 +488,10 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
         citekey: source.citekey,
         marker: undefined,
         serial: undefined,
-        content: entry?.content.length ? entry.content : null,
+        content:
+          entry !== undefined && entry.content.length > 0
+            ? entry.content
+            : null,
         summary: source.summary,
         itemKey: source.itemKey,
         groupID: source.groupID,
@@ -508,9 +516,13 @@ export function citationPopoverNoteChanges(
   );
 }
 
+type DocumentCitationSetError = Effect.Error<
+  ReturnType<CitationIndex["Service"]["getDocumentCitationSet"]>
+>;
+
 const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
   request: Pick<CitationHoverRequest, "sourcePath" | "works" | "shown">,
-): Effect.fn.Return<PopoverRead, unknown, PopoverServices> {
+): Effect.fn.Return<PopoverRead, DocumentCitationSetError, PopoverServices> {
   const vault = yield* Vault;
   const metadata = yield* MetadataCache;
   const index = yield* CitationIndex;
@@ -537,7 +549,8 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
     { include: { citekeys } },
   );
   const pending = (yield* lookupService.current).status === "pending";
-  const run = Effect.runSyncWith(yield* Effect.context<never>());
+  const context = yield* Effect.context<never>();
+  const run = Effect.runSyncWith(context);
   const presented = documentCitationPresentation(
     documentPresentation(
       { getFileCache: (target) => run(metadata.fileCache(target)) },

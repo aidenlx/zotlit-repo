@@ -72,6 +72,8 @@ import { LinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/outcome.t
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { layerProtocolHandlers } from "@zotlit/plugin-shell/obsidian/protocol.ts";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { EXPLORER_VIEW_TYPE } from "@zotlit/template-workbench/desktop/data-explorer/view.tsx";
 import { workbenchLinks } from "@zotlit/template-workbench/desktop/protocol/handlers.ts";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
@@ -180,7 +182,10 @@ const noteImportView = stubService<NoteImportView>("NoteImportView", {
   openBatchModal: (options) => openBatchModal(options),
 });
 
-const handlers = new Map<string, (data: ObsidianProtocolData) => unknown>();
+const handlers = new Map<
+  string,
+  (data: ObsidianProtocolData) => Fiber.Fiber<unknown>
+>();
 
 function protocolData(
   action: string,
@@ -335,11 +340,16 @@ const dispatch = Effect.fn("dispatch")(function* (
   query: Record<string, string> = {},
 ) {
   const handler = handlers.get(action);
-  if (!handler) return yield* Effect.die(`no handler for ${action}`);
+  if (!handler)
+    return yield* cannotFail(
+      "The test registers each dispatched action",
+      action,
+    );
   const fiber = handler(
     protocolData(action, { "source-id": SOURCE_ID, ...query }),
   );
-  if (!Fiber.isFiber(fiber)) return yield* Effect.die("no handler fiber");
+  if (!Fiber.isFiber(fiber))
+    return yield* cannotFail("Each link handler answers with a fiber", fiber);
   return yield* Fiber.join(fiber);
 });
 
@@ -526,9 +536,10 @@ describe("open-attachment protocol link", () => {
     Effect.gen(function* () {
       yield* registerOpener("degraded");
 
-      expect(yield* dispatch("zotlit/open-attachment", { item: "9" })).toEqual(
-        LinkOutcome.DatabaseUnavailable(),
-      );
+      const dispatchResult = yield* dispatch("zotlit/open-attachment", {
+        item: "9",
+      });
+      expect(dispatchResult).toEqual(LinkOutcome.DatabaseUnavailable());
 
       expect(reads.AttachmentsAt).not.toHaveBeenCalled();
       expect(opener.open).not.toHaveBeenCalled();
@@ -628,7 +639,7 @@ describe("layerProtocolHandlers", () => {
           libraryID: 1,
         });
         expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ total: 2 }),
+          objectContaining({ total: 2 }),
         );
       }),
   );
@@ -673,9 +684,9 @@ describe("library-wide protocol links", () => {
         collectionKey: "ABCD2345",
       });
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
+        objectContaining({
           total: 2,
-          text: expect.objectContaining({ title: m.batch_update_title() }),
+          text: objectContaining({ title: m.batch_update_title() }),
         }),
       );
     }),
@@ -692,7 +703,7 @@ describe("library-wide protocol links", () => {
         libraryID: 1,
       });
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ total: 2 }),
+        objectContaining({ total: 2 }),
       );
     }),
   );
@@ -716,7 +727,12 @@ describe("library-wide protocol links", () => {
 
   it.effect("ends an update-all link with its update's failure", () =>
     Effect.gen(function* () {
-      yield* register({ whenIndexed: Effect.die(new Error("index failed")) });
+      yield* register({
+        whenIndexed: cannotFail(
+          "The test makes the note index fail",
+          new Error("index failed"),
+        ),
+      });
 
       const outcome = yield* dispatch("zotlit/update-all", { library: "7" });
 
@@ -742,7 +758,7 @@ describe("library-wide protocol links", () => {
         collectionKey: "ABCD2345",
       });
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ total: 2 }),
+        objectContaining({ total: 2 }),
       );
     }),
   );
@@ -760,7 +776,7 @@ describe("library-wide protocol links", () => {
           libraryID: 1,
         });
         expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ total: 2 }),
+          objectContaining({ total: 2 }),
         );
       }),
   );
@@ -784,9 +800,8 @@ describe("refused protocol links", () => {
         refOf(REF);
         yield* register({ source: "web-api" });
 
-        expect(yield* dispatch(action, query)).toEqual(
-          LinkOutcome.NeedsLocalZotero(),
-        );
+        const dispatchResult = yield* dispatch(action, query);
+        expect(dispatchResult).toEqual(LinkOutcome.NeedsLocalZotero());
         expect(reads.DisplayRefs).not.toHaveBeenCalled();
         expect(reads.AttachmentsAt).not.toHaveBeenCalled();
         expect(openBatchModal).not.toHaveBeenCalled();
@@ -797,9 +812,8 @@ describe("refused protocol links", () => {
     Effect.gen(function* () {
       yield* register();
 
-      expect(yield* dispatch("zotlit/open", { item: "x" })).toEqual(
-        LinkOutcome.InvalidLink(),
-      );
+      const dispatchResult = yield* dispatch("zotlit/open", { item: "x" });
+      expect(dispatchResult).toEqual(LinkOutcome.InvalidLink());
 
       expect(reads.DisplayRefs).not.toHaveBeenCalled();
     }),
@@ -810,9 +824,11 @@ describe("refused protocol links", () => {
       refOf(REF);
       yield* register();
 
-      expect(
-        yield* dispatch("zotlit/open", { item: "1", "source-id": "ffff0000" }),
-      ).toEqual(LinkOutcome.ForeignSource());
+      const dispatchResult = yield* dispatch("zotlit/open", {
+        item: "1",
+        "source-id": "ffff0000",
+      });
+      expect(dispatchResult).toEqual(LinkOutcome.ForeignSource());
 
       expect(reads.DisplayRefs).not.toHaveBeenCalled();
       expect(resolveCompanionNote).not.toHaveBeenCalled();
@@ -823,9 +839,8 @@ describe("refused protocol links", () => {
     Effect.gen(function* () {
       yield* register({ state: "degraded" });
 
-      expect(yield* dispatch("zotlit/open", { item: "1" })).toEqual(
-        LinkOutcome.DatabaseUnavailable(),
-      );
+      const dispatchResult = yield* dispatch("zotlit/open", { item: "1" });
+      expect(dispatchResult).toEqual(LinkOutcome.DatabaseUnavailable());
 
       expect(reads.DisplayRefs).not.toHaveBeenCalled();
     }),
@@ -835,9 +850,8 @@ describe("refused protocol links", () => {
     Effect.gen(function* () {
       yield* register();
 
-      expect(yield* dispatch("zotlit/open", { item: "5" })).toEqual(
-        LinkOutcome.ItemNotFound(),
-      );
+      const dispatchResult = yield* dispatch("zotlit/open", { item: "5" });
+      expect(dispatchResult).toEqual(LinkOutcome.ItemNotFound());
 
       expect(resolveCompanionNote).not.toHaveBeenCalled();
     }),
@@ -859,7 +873,8 @@ describe("refused protocol links", () => {
         profileId: "not-a-profile",
       });
 
-      expect(yield* Fiber.join(outcome)).toEqual(
+      const outcomeResult = yield* Fiber.join(outcome);
+      expect(outcomeResult).toEqual(
         Option.some(NoteLinkOutcome.UnknownProfile({ text: "not-a-profile" })),
       );
       expect(openBatchModal).not.toHaveBeenCalled();
@@ -882,7 +897,7 @@ describe("batch protocol links", () => {
 
         expect(resolveProfile).toHaveBeenCalledExactlyOnceWith(PROFILE);
         expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ total: 2 }),
+          objectContaining({ total: 2 }),
         );
         const [{ text }] = openBatchModal.mock.calls[0]!;
         expect(text.confirmIntro({ actionable: 2, notFound: 0 })).toBe(
@@ -909,7 +924,12 @@ describe("batch protocol links", () => {
 
   it.effect("ends an update-many link with its update's failure", () =>
     Effect.gen(function* () {
-      yield* register({ whenIndexed: Effect.die(new Error("index failed")) });
+      yield* register({
+        whenIndexed: cannotFail(
+          "The test makes the note index fail",
+          new Error("index failed"),
+        ),
+      });
 
       const outcome = yield* dispatch("zotlit/update-many", { items: "3,4" });
 
@@ -927,9 +947,9 @@ describe("batch protocol links", () => {
       yield* dispatch("zotlit/import-note", { item: "8", mode: "child" });
 
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
+        objectContaining({
           total: 1,
-          text: expect.objectContaining({
+          text: objectContaining({
             title: m.batch_import_child_title(),
           }),
         }),
@@ -944,9 +964,9 @@ describe("batch protocol links", () => {
       yield* dispatch("zotlit/import-notes", { items: "8,9", mode: "note" });
 
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
+        objectContaining({
           total: 2,
-          text: expect.objectContaining({ title: m.batch_import_title() }),
+          text: objectContaining({ title: m.batch_import_title() }),
         }),
       );
     }),
@@ -972,7 +992,12 @@ describe("batch protocol links", () => {
 
   it.effect("ends a link import with the failure its run ended with", () =>
     Effect.gen(function* () {
-      yield* register({ whenIndexed: Effect.die(new Error("index failed")) });
+      yield* register({
+        whenIndexed: cannotFail(
+          "The test makes the note index fail",
+          new Error("index failed"),
+        ),
+      });
 
       const outcome = yield* dispatch("zotlit/import-note", {
         item: "8",
@@ -1003,7 +1028,7 @@ describe("requests pushed over the Local Server", () => {
 
       expect(resolveProfile).toHaveBeenCalledExactlyOnceWith(PROFILE);
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ total: 2 }),
+        objectContaining({ total: 2 }),
       );
       const [{ text }] = openBatchModal.mock.calls[0]!;
       expect(text.confirmIntro({ actionable: 2, notFound: 0 })).toBe(
@@ -1024,9 +1049,9 @@ describe("requests pushed over the Local Server", () => {
       yield* registration.idle;
 
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
+        objectContaining({
           total: 2,
-          text: expect.objectContaining({ title: m.batch_import_title() }),
+          text: objectContaining({ title: m.batch_import_title() }),
         }),
       );
     }),

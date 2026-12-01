@@ -69,7 +69,8 @@ describe("pluginLogger", () => {
         const record = yield* Queue.take(captured);
 
         expect(record.message).toEqual(["Opened ", "ABCD", ""]);
-        expect(record.timestamp).toBe(yield* Clock.currentTimeMillis);
+        const currentTimeMillis = yield* Clock.currentTimeMillis;
+        expect(record.timestamp).toBe(currentTimeMillis);
       }).pipe(Effect.scoped, Effect.provide(Logger.layer([pluginLogger]))),
   );
 });

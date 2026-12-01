@@ -91,14 +91,12 @@ export const prepareAnnotationInsert = Effect.fn(
     : [];
   const profile = yield* (yield* Profile).profileOf(file);
   if (!profile.ok)
-    return yield* Effect.fail(
-      new ProfileAnnotationError(
-        unknownProfileDiagnostic(profile.stamped.stamp, {
-          path: file?.path,
-          indexedKey: parentItem?.indexedKey,
-        }),
-      ),
-    );
+    return yield* ProfileAnnotationError.make({
+      diagnostic: unknownProfileDiagnostic(profile.stamped.stamp, {
+        path: file?.path,
+        indexedKey: parentItem?.indexedKey,
+      }),
+    });
   const page = "pageIndex" in a.position ? a.position.pageIndex + 1 : null;
   const fileLink = resolvers.fileLink(attachment, { annotation: a.key, page });
   const backlink = annotationOpenUri({

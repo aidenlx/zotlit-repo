@@ -1,7 +1,7 @@
-import type { Cause } from "effect";
 import { Deferred, Effect } from "effect";
 import type { ViewState, WorkspaceLeaf } from "obsidian";
 
+import type { RevealLeafFailed } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 
 import {
@@ -10,17 +10,26 @@ import {
 } from "./view.tsx";
 
 import { inLayoutTurn } from "#core/editor/layout-turn.ts";
+import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
 import { showPreview } from "#obsidian/workbench-ui/index.tsx";
 
 type ProfileSource = { file: string | null; defaultProfile: boolean };
 
+type WorkbenchLayoutError = ObsidianViewFailed | RevealLeafFailed;
+
 const editorOpenings = new WeakMap<
   TemplateWorkbenchView,
-  Deferred.Deferred<void, Cause.UnknownError>
+  Deferred.Deferred<void, WorkbenchLayoutError>
 >();
 
+export const viewCall = <A>(call: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: call,
+    catch: (cause) => ObsidianViewFailed.make({ cause }),
+  });
+
 export const setLeafState = (leaf: WorkspaceLeaf, state: ViewState) =>
-  Effect.tryPromise(() => leaf.setViewState(state));
+  viewCall(() => leaf.setViewState(state));
 
 export const WORKBENCH_WINDOW = { width: 1440, height: 900 } as const;
 
@@ -40,7 +49,7 @@ export const findWorkbenchLayout = Effect.fn(
         !(source.defaultProfile && (state.defaultDraft || state.file))
       )
         continue;
-      yield* Effect.tryPromise(() => leaf.loadIfDeferred());
+      yield* viewCall(() => leaf.loadIfDeferred());
     }
     const candidate = leaf.view;
     if (!(candidate instanceof TemplateWorkbenchView)) continue;
@@ -56,11 +65,11 @@ export const findWorkbenchLayout = Effect.fn(
 
 export const openWorkbenchLayout = (
   editor: TemplateWorkbenchView,
-): Effect.Effect<void, Cause.UnknownError, Workspace> =>
+): Effect.Effect<void, WorkbenchLayoutError, Workspace> =>
   Effect.uninterruptibleMask((restore) => {
     const pending = editorOpenings.get(editor);
     if (pending) return restore(Deferred.await(pending));
-    const opening = Deferred.makeUnsafe<void, Cause.UnknownError>();
+    const opening = Deferred.makeUnsafe<void, WorkbenchLayoutError>();
     editorOpenings.set(editor, opening);
     return restore(inLayoutTurn(arrangeWorkbench(editor))).pipe(
       Effect.onExit((exit) =>

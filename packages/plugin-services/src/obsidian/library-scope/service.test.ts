@@ -166,7 +166,8 @@ describe("LibraryScope", () => {
       const f = yield* makeService({ libraries: null });
       expect(f.bridge.runSync(f.service.current)).toBeNull();
       expect(f.bridge.runSync(f.service.libraries)).toEqual([]);
-      expect(yield* Stream.runHead(f.service.changes)).toMatchObject({
+      const head = yield* Stream.runHead(f.service.changes);
+      expect(head).toMatchObject({
         value: { current: null, libraryRows: null },
       });
     }),
@@ -194,9 +195,9 @@ describe("LibraryScope", () => {
         f.failLibraries(true);
         yield* f.refreshSource([MY_LIBRARY]);
         yield* reach(f.librariesFailed, 1);
+        expect(f.bridge.runSync(f.service.current)).toBe(before);
         f.failLibraries(false);
         yield* TestClock.adjust("10 seconds");
-        expect(f.bridge.runSync(f.service.current)).toBe(before);
         yield* changedScope(f, (scope) => scope?.available.length === 1);
         yield* Queue.take(f.delivered);
         expect(
@@ -236,7 +237,8 @@ describe("LibraryScope", () => {
   it.effect("falls back to My Library for a broken saved value", () =>
     Effect.gen(function* () {
       const f = yield* makeService({ broken: true });
-      expect(yield* f.service.invalid).toBe(true);
+      const invalid = yield* f.service.invalid;
+      expect(invalid).toBe(true);
       expect(f.bridge.runSync(f.service.current)).toMatchObject({
         mode: "selected",
         invalid: true,
@@ -248,7 +250,8 @@ describe("LibraryScope", () => {
   it.effect("replays a broken saved value even with no readable database", () =>
     Effect.gen(function* () {
       const f = yield* makeService({ broken: true, libraries: null });
-      expect(yield* Stream.runHead(f.service.changes)).toMatchObject({
+      const head = yield* Stream.runHead(f.service.changes);
+      expect(head).toMatchObject({
         value: {
           current: null,
           invalid: true,
@@ -265,7 +268,8 @@ describe("LibraryScope", () => {
         f.settings.update({ [LIBRARY_SCOPE_KEY]: { mode: "all" } }),
       );
       yield* changedScope(f, (scope) => scope?.invalid === false);
-      expect(yield* f.service.invalid).toBe(false);
+      const invalid = yield* f.service.invalid;
+      expect(invalid).toBe(false);
       expect(f.bridge.runSync(f.service.current)?.mode).toBe("all");
       yield* Queue.take(f.delivered);
       expect(f.changed).toHaveBeenCalledTimes(1);
@@ -360,7 +364,7 @@ const makeService = Effect.fnUntraced(function* (
           }
           if (failing) {
             yield* SubscriptionRef.update(librariesFailed, (n) => n + 1);
-            return yield* new DbUnavailable({ message: "the read failed" });
+            return yield* DbUnavailable.make({ message: "the read failed" });
           }
           const rows = yield* client.Libraries(...args);
           yield* SubscriptionRef.update(librariesRead, (n) => n + 1);

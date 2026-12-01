@@ -14,6 +14,7 @@ import {
   openScenarioDatabase,
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 
@@ -230,7 +231,7 @@ describe("the layout check", () => {
 
     expect(records).toContainEqual(
       expect.objectContaining({
-        properties: expect.objectContaining({
+        properties: objectContaining({
           userdata: 140,
           compatibility: 12,
         }),

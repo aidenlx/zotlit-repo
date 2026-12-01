@@ -12,6 +12,7 @@ import {
   Layer,
   Queue,
   Ref,
+  Schema,
   Scope,
   Semaphore,
   Stream,
@@ -61,6 +62,11 @@ import {
 import { fileSourceIdentity } from "#worker/connection.ts";
 
 const WATCH_DEBOUNCE_MS = 300;
+
+class WatchFailed extends Schema.TaggedError<
+  WatchFailed,
+  { readonly brand: unique symbol }
+>()("WatchFailed", { path: Schema.String, cause: Schema.Defect() }) {}
 
 const logDebug = (message: string, annotations: Record<string, unknown> = {}) =>
   Effect.logDebug(message).pipe(
@@ -230,7 +236,7 @@ export function layerSource(
         Effect.failSync(
           () =>
             Ref.getUnsafe(state).lastError ??
-            new DbUnavailable({ message: "No database source is open" }),
+            DbUnavailable.make({ message: "No database source is open" }),
         ),
       );
 
@@ -268,13 +274,14 @@ export function layerSource(
       const reportSchemaVersions = Effect.fnUntraced(function* (
         client: ZoteroDatabase,
       ) {
-        const versions = yield* Effect.try(() =>
-          getSchemaVersions(client),
-        ).pipe(
+        const versions = yield* Effect.try({
+          try: () => getSchemaVersions(client),
+          catch: toDbUnavailable,
+        }).pipe(
           Effect.catch((error) =>
-            logDebug("Zotero schema version unreadable", {
-              error: error.cause,
-            }).pipe(Effect.as(null)),
+            logDebug("Zotero schema version unreadable", { error }).pipe(
+              Effect.as(null),
+            ),
           ),
         );
         if (versions === null) return;
@@ -541,7 +548,7 @@ export function layerSource(
           yield* Effect.forEach(
             callers,
             ({ done }) => Deferred.done(done, outcome),
-            { discard: true },
+            { concurrency: 1, discard: true },
           );
         });
 
@@ -656,7 +663,7 @@ export function layerSource(
         path: string,
         onEvent: (event: FileSystem.WatchEvent) => void,
       ) {
-        const ready = yield* Deferred.make<void, unknown>();
+        const ready = yield* Deferred.make<void, WatchFailed>();
         yield* fs
           .watch(path, {
             onReady: () => Deferred.doneUnsafe(ready, Exit.void),
@@ -666,7 +673,10 @@ export function layerSource(
             recover(
               (cause) =>
                 Effect.flatMap(
-                  Deferred.fail(ready, Cause.squash(cause)),
+                  Deferred.fail(
+                    ready,
+                    WatchFailed.make({ path, cause: Cause.squash(cause) }),
+                  ),
                   (starting) =>
                     starting
                       ? Effect.void
@@ -685,9 +695,9 @@ export function layerSource(
         yield* Deferred.await(ready);
       });
 
-      const bindWatches = (
+      const bindWatches = <E>(
         holder: Ref.Ref<Scope.Closeable | null>,
-        watches: Effect.Effect<void, unknown, Scope.Scope>,
+        watches: Effect.Effect<void, E, Scope.Scope>,
         failure: { message: string; annotations?: Record<string, unknown> },
       ) =>
         Effect.uninterruptibleMask((restore) =>

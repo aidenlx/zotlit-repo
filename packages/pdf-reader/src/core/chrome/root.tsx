@@ -21,7 +21,7 @@ export interface ChromeElements {
 }
 
 const RegistryProvider =
-  RegistryContext.Provider as unknown as PreactContext<AtomRegistry.AtomRegistry>["Provider"];
+  RegistryContext.Provider as PreactContext<AtomRegistry.AtomRegistry>["Provider"];
 
 class Frozen extends Component<{ readonly children: ComponentChildren }> {
   override shouldComponentUpdate(): boolean {

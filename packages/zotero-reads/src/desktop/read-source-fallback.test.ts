@@ -14,7 +14,7 @@ vi.mock("@zotlit/obsidian-desktop/reflink.ts", async (importOriginal) => {
   return {
     ...actual,
     reflink: vi.fn(async () => {
-      throw new actual.ReflinkUnsupportedError();
+      throw actual.ReflinkUnsupportedError.make();
     }),
   };
 });

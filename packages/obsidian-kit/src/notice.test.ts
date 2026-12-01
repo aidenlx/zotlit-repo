@@ -88,7 +88,7 @@ describe("BaseNotice", () => {
     const bar = { max: 0, value: 0 };
     const createEl = vi
       .spyOn(notice.messageEl, "createEl")
-      .mockReturnValue(bar as unknown as HTMLProgressElement);
+      .mockReturnValue(bar as HTMLProgressElement);
 
     notice.setMessage({
       title: "Importing (3/8)",

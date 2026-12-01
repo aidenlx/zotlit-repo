@@ -27,7 +27,7 @@ export function planItemFilter(
 function plan(text: string) {
   const planned = planFilter(text);
   if ("kind" in planned)
-    return new ItemQueryError({
+    return ItemQueryError.make({
       dataset: ITEMS,
       fault: planned,
       location: {
@@ -61,7 +61,7 @@ export function testItemSeed(
   if (missing)
     return {
       kind: "problem",
-      diagnostic: new ItemQueryError({
+      diagnostic: ItemQueryError.make({
         dataset: ITEMS,
         fault: missing.fault,
         location: { argument: "filter", span: missing.at },

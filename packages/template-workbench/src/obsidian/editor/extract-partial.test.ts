@@ -56,9 +56,8 @@ it.effect.each(["liquid", "eta"] as const)(
 it.effect("keeps the selection when the prompt is dismissed", () =>
   Effect.gen(function* () {
     const view = editor(selected);
-    expect(yield* extractSelection(view, () => Effect.succeed(null))).toBe(
-      "dismissed",
-    );
+    const selection = yield* extractSelection(view, () => Effect.succeed(null));
+    expect(selection).toBe("dismissed");
     expect(view.state.doc.toString()).toBe(selected);
     expect(view.state.selection.main).toMatchObject({
       anchor: 0,
@@ -86,16 +85,15 @@ it.effect(
 it.effect("keeps an edit made while the prompt was open", () =>
   Effect.gen(function* () {
     const view = editor(selected);
-    expect(
-      yield* extractSelection(view, () =>
-        Effect.sync(() => {
-          view.dispatch({
-            changes: { from: selected.length, insert: " changed" },
-          });
-          return partialCall("authors", "liquid");
-        }),
-      ),
-    ).toBe("stale");
+    const selection = yield* extractSelection(view, () =>
+      Effect.sync(() => {
+        view.dispatch({
+          changes: { from: selected.length, insert: " changed" },
+        });
+        return partialCall("authors", "liquid");
+      }),
+    );
+    expect(selection).toBe("stale");
     expect(view.state.doc.toString()).toBe(`${selected} changed`);
   }),
 );

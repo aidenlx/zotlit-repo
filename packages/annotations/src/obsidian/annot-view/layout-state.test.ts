@@ -9,6 +9,7 @@ import {
   resetMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type {
   AnnotationsLayoutDeps,
@@ -88,7 +89,10 @@ it("marks a failed Attachment's rows unresolved and keeps the other Attachment's
   const { layout, repo } = await openLayout();
   repo.api.read.mockImplementation((key) =>
     key === ALPHA.parentKey
-      ? Effect.die(new Error("Attachment read failed"))
+      ? cannotFail(
+          "The test makes the Attachment read fail",
+          new Error("Attachment read failed"),
+        )
       : Effect.succeed(LISTS[key] ?? null),
   );
 

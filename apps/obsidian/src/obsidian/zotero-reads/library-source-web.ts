@@ -80,7 +80,7 @@ export const sharedPorts = Effect.fn("LibrarySource.sharedPorts")(function* (
     focused: windowFocus(workspace.changes, workspace.windows),
     secrets: app.secretStorage,
     ...(__DEV__ && {
-      webApiUrlOverride: Effect.sync(() =>
+      webApiUrlOverride: Effect.sync((): unknown =>
         app.loadLocalStorage(WEB_API_URL_KEY),
       ),
     }),

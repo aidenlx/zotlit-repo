@@ -98,16 +98,13 @@ export function defineQuery<TParams = Record<string, unknown>>(): <
       args: TBuildArgs | undefined,
     ): TSyncResult => refImpl(db, operators, normalizeArgs(args));
 
-    const call = (db: ZoteroDatabase, args?: TBuildArgs) => build(db, args);
-
     const prepared = (db: ZoteroDatabase, args?: TBuildArgs) =>
       (build(db, args) as { prepare: () => unknown }).prepare();
 
-    const fn = call as unknown as DefinedQuery<
-      TParams,
-      TBuildArgs,
-      TSyncResult
-    >;
+    const fn = (
+      db: ZoteroDatabase,
+      ...rest: ArgsRest<TBuildArgs>
+    ): TSyncResult => build(db, rest[0]);
     fn.prepared = prepared as DefinedQuery<
       TParams,
       TBuildArgs,
@@ -127,11 +124,11 @@ export function itemIDOfKey(
 }
 
 export type QueryRow<Q> =
-  Q extends DefinedQuery<any, infer _B, infer R>
+  Q extends DefinedQuery<infer _A, infer _B, infer R>
     ? Awaited<R> extends ArrayLike<infer E>
       ? E
       : never
-    : Q extends (db: ZoteroDatabase, ...args: any[]) => (infer R)[]
+    : Q extends (db: ZoteroDatabase, ...args: never[]) => (infer R)[]
       ? R
       : never;
 

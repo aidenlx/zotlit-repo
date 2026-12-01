@@ -18,7 +18,7 @@ import { createShellRuntime, runFeatureHooks } from "./runtime.ts";
 import { reportStartupFailure } from "./startup-notice.ts";
 
 export function shellStart<
-  const F extends readonly Feature<any, any, any>[],
+  const F extends readonly Feature[],
   const L extends readonly string[] = never,
 >(
   host: HostDeclaration<F>,
@@ -81,7 +81,7 @@ export function shellStart<
   };
 }
 
-export function shellPlugin<const F extends readonly Feature<any, any, any>[]>(
+export function shellPlugin<const F extends readonly Feature[]>(
   host: HostDeclaration<F>,
 ) {
   return shellEntry(() => Promise.resolve(shellStart(host)), "onload");

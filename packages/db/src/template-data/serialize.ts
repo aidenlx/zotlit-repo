@@ -201,6 +201,6 @@ function resolveContractType(type: ContractType): ContractType {
 
 function isPlainContainer(value: object): boolean {
   if (Array.isArray(value)) return true;
-  const prototype = Object.getPrototypeOf(value);
+  const prototype: unknown = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }

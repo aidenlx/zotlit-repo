@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import {
   checkGuide,
   checkSkill,
@@ -127,16 +129,14 @@ describe("checkGuide", () => {
   it("passes a baselined guide below its baseline with a note of the count to set", () => {
     expect(checkGuide(path, words(1900), baseline)).toEqual({
       ok: true,
-      note: expect.stringContaining(
-        "lower its baseline to { lines: 1, words: 1900 }",
-      ),
+      note: stringContaining("lower its baseline to { lines: 1, words: 1900 }"),
     });
   });
 
   it("passes a baselined guide that is now under the limit with a note to remove it", () => {
     expect(checkGuide(path, words(1200), baseline)).toEqual({
       ok: true,
-      note: expect.stringContaining("remove it from GUIDE_BASELINE"),
+      note: stringContaining("remove it from GUIDE_BASELINE"),
     });
   });
 });
@@ -183,7 +183,7 @@ describe("checkSkill", () => {
   it("passes a listed skill that is now under the limit with a note to remove it", () => {
     expect(checkSkill(path, words(800), 2000)).toEqual({
       ok: true,
-      note: expect.stringContaining("remove it from SKILL_CEILINGS"),
+      note: stringContaining("remove it from SKILL_CEILINGS"),
     });
   });
 });

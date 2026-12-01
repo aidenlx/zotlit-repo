@@ -17,6 +17,7 @@ import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
+import { hostAppParts } from "./host-app.ts";
 import { layerSettings } from "./settings.ts";
 
 import { layerTemplate, Template } from "#obsidian/template/service.ts";
@@ -24,7 +25,7 @@ import { layerTemplate, Template } from "#obsidian/template/service.ts";
 export function createTemplateHost(files: Record<string, string> = {}) {
   const host = createObsidianHost(files);
   const storage = new Map<string, unknown>();
-  const hostApp = host.app as unknown as App;
+  const hostApp = hostAppParts(host.app);
   const app = stubService<App>("App", {
     vault: hostApp.vault,
     metadataCache: hostApp.metadataCache,
@@ -52,7 +53,8 @@ export function templateOver(host: ReturnType<typeof createTemplateHost>) {
 export const templateOf = Effect.fnUntraced(function* (
   host: ReturnType<typeof createTemplateHost>,
 ) {
-  return Context.get(yield* Layer.build(templateOver(host)), Template);
+  const context = yield* Layer.build(templateOver(host));
+  return Context.get(context, Template);
 });
 
 export function templateSettings(settings: PluginSettings["Service"]) {

@@ -1041,7 +1041,7 @@ export class MarkCreation implements CreationGestures, Disposable {
     }
     const pages = selectionPagesOf(selection.getRangeAt(0), this.#deps.pages());
     const structure = this.#deps.structure();
-    if (!pages.length || !structure) return null;
+    if (pages.length === 0 || !structure) return null;
     return { structure, text: selection.toString(), pages };
   }
 

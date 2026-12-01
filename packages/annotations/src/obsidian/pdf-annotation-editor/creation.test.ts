@@ -27,6 +27,7 @@ import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { createRefused } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import type { ZoteroRequest } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { current, update } from "./reader-surface-model.ts";
 import {
@@ -1548,7 +1549,7 @@ it("creates a Text Draft finished as the view closes, from the page it read at t
       color,
       comment: "Typed",
       pageLabel: "1",
-      sortIndex: expect.stringMatching(/^00000\|/),
+      sortIndex: stringMatching(/^00000\|/),
       position: {
         pageIndex: 0,
         fontSize: 14,

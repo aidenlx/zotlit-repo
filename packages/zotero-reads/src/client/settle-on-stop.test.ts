@@ -1,7 +1,8 @@
-import type { ZoteroReadsClient } from "#contract/rpc.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
 import { describe, expect } from "vitest";
+
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import {
   settledOnStop,
@@ -10,6 +11,7 @@ import {
   untilStopped,
 } from "./settle-on-stop.ts";
 
+import { clientOf } from "#__fixtures__/reads.ts";
 import { DbUnavailable } from "#contract/db-unavailable.ts";
 import { ZoteroReads } from "#contract/rpc.ts";
 
@@ -28,7 +30,7 @@ describe("a request on a connection that stops", () => {
       Effect.gen(function* () {
         const scope = yield* Scope.make();
         const stopped = yield* Deferred.make<DbUnavailable>();
-        const reason = new DbUnavailable({ message: "The worker stopped" });
+        const reason = DbUnavailable.make({ message: "The worker stopped" });
         yield* Deferred.succeed(stopped, reason);
         const read = asked();
         const failed = yield* Effect.flip(
@@ -71,7 +73,7 @@ describe("a stream on a connection that stops", () => {
       Effect.gen(function* () {
         const scope = yield* Scope.make();
         const stopped = yield* Deferred.make<DbUnavailable>();
-        const reason = new DbUnavailable({ message: "The worker stopped" });
+        const reason = DbUnavailable.make({ message: "The worker stopped" });
         yield* Deferred.succeed(stopped, reason);
         const read = asked();
         const failed = yield* Effect.flip(
@@ -113,17 +115,20 @@ describe("a stream on a connection that stops", () => {
 describe("a client settled on the stop of its worker", () => {
   const pending = () => {
     const asked: unknown[] = [];
-    const client = {
+    const client = clientOf({
       Snapshot: (_payload: unknown, options?: { asQueue?: boolean }) => {
         asked.push(options?.asQueue ?? false);
         return options?.asQueue
-          ? Effect.die("the session asks the transport for a queue")
+          ? cannotFail(
+              "A settled client reads the stream of the transport, not a queue",
+              "the session asks the transport for a queue",
+            )
           : Stream.never;
       },
-    } as unknown as ZoteroReadsClient;
+    });
     return { client, asked };
   };
-  const reason = new DbUnavailable({ message: "The worker stopped" });
+  const reason = DbUnavailable.make({ message: "The worker stopped" });
 
   it.effect("ends a pending stream with the stop reason", () =>
     Effect.gen(function* () {
@@ -140,7 +145,8 @@ describe("a client settled on the stop of its worker", () => {
         { startImmediately: true },
       );
       yield* Deferred.succeed(stopped, reason);
-      expect(yield* Fiber.await(drained)).toEqual(Exit.succeed(reason));
+      const drainedResult = yield* Fiber.await(drained);
+      expect(drainedResult).toEqual(Exit.succeed(reason));
     }),
   );
 
@@ -156,18 +162,15 @@ describe("a client settled on the stop of its worker", () => {
           onStop: stoppedErrors(ZoteroReads),
           scope,
         });
-        const queue = yield* (
-          settled.Snapshot(undefined, { asQueue: true }) as Effect.Effect<
-            Queue.Dequeue<unknown, unknown>,
-            never,
-            Scope.Scope
-          >
-        ).pipe(Scope.provide(scope));
+        const queue = yield* settled
+          .Snapshot(undefined, { asQueue: true })
+          .pipe(Scope.provide(scope));
         const taken = yield* Effect.forkChild(Effect.flip(Queue.take(queue)), {
           startImmediately: true,
         });
         yield* Deferred.succeed(stopped, reason);
-        expect(yield* Fiber.await(taken)).toEqual(Exit.succeed(reason));
+        const takenResult = yield* Fiber.await(taken);
+        expect(takenResult).toEqual(Exit.succeed(reason));
         expect(asked).toEqual([false]);
       }),
   );

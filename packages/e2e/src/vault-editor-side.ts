@@ -108,7 +108,7 @@ export async function openEditorAt(
       const editor = cell.querySelector<HTMLElement>(
         "[data-query-vault-editor]",
       )!;
-      if (!editor) {
+      if (editor == null) {
         const b = cell.getBoundingClientRect();
         const hit = box.doc.elementFromPoint(
           b.left + b.width / 2,

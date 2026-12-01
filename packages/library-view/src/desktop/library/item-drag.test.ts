@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import type { App } from "obsidian";
-import type { DragEvent as ReactDragEvent } from "react";
 import { expect, it, vi } from "vitest";
 
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
@@ -8,17 +7,8 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { createItemDrag, ITEM_DRAG_TYPE, refuseItemDrop } from "./item-drag.ts";
 
-function transfer() {
-  const data = new Map<string, string>();
-  return {
-    effectAllowed: "uninitialized",
-    dropEffect: "none",
-    get types() {
-      return [...data.keys()];
-    },
-    setData: (type: string, value: string) => void data.set(type, value),
-    getData: (type: string) => data.get(type) ?? "",
-  };
+function transfer(): DataTransfer {
+  return new DataTransfer();
 }
 
 function setup() {
@@ -36,10 +26,7 @@ function setup() {
   document.body.append(row);
   const start = (key: string) => {
     const dataTransfer = transfer();
-    drag(key, {
-      dataTransfer,
-      currentTarget: row,
-    } as unknown as ReactDragEvent<HTMLElement>);
+    drag(key, { dataTransfer, currentTarget: row });
     return dataTransfer;
   };
   const drop = (dataTransfer: ReturnType<typeof transfer>) => {
@@ -93,16 +80,12 @@ it("inserts nothing once the drag ended without a drop", () => {
 it("refuses an Item dropped on the view, and lets any other drag through", () => {
   const item = transfer();
   item.setData(ITEM_DRAG_TYPE, "a drag");
-  const over = { dataTransfer: item, preventDefault: vi.fn() };
-  refuseItemDrop(over as unknown as globalThis.DragEvent);
+  refuseItemDrop({ dataTransfer: item, preventDefault: vi.fn() });
   expect(item.dropEffect).toBe("none");
 
   const file = transfer();
   file.dropEffect = "copy";
   file.setData("Files", "");
-  refuseItemDrop({
-    dataTransfer: file,
-    preventDefault: vi.fn(),
-  } as unknown as globalThis.DragEvent);
+  refuseItemDrop({ dataTransfer: file, preventDefault: vi.fn() });
   expect(file.dropEffect).toBe("copy");
 });

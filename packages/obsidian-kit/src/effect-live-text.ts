@@ -15,6 +15,8 @@ export class LiveTextRewriteFailed extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+const isRewriteFailed = Schema.is(LiveTextRewriteFailed);
+
 export const readLiveText = Effect.fnUntraced(function* (file: TFile) {
   const view = yield* (yield* Workspace).loadedTextView(file);
   if (view !== null) return view.getViewData();
@@ -26,7 +28,7 @@ export const processLiveText = Effect.fn("processLiveText")(function* (
   fn: (text: string) => string,
 ) {
   const failed = (cause: unknown) =>
-    new LiveTextRewriteFailed({ path: file.path, cause });
+    LiveTextRewriteFailed.make({ path: file.path, cause });
   const view = yield* (yield* Workspace).loadedTextView(file);
   if (view !== null) {
     const text = view.getViewData();
@@ -52,9 +54,7 @@ export const processLiveText = Effect.fn("processLiveText")(function* (
     })
     .pipe(
       Effect.catchTag("VaultError", (error) =>
-        Effect.fail(
-          error.cause instanceof LiveTextRewriteFailed ? error.cause : error,
-        ),
+        Effect.fail(isRewriteFailed(error.cause) ? error.cause : error),
       ),
     );
 });

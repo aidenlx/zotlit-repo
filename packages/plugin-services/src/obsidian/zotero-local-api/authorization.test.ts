@@ -1,4 +1,4 @@
-import { DateTime, Duration } from "effect";
+import { DateTime, Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, it, vi } from "vitest";
 
@@ -203,9 +203,8 @@ it.each(rememberedGrants)(
       value: undefined,
     });
     expect(confirmGrant).toHaveBeenCalledOnce();
-    expect(credentials.writes).toEqual([
-      { serverID: SERVER_ID, key: expect.any(String) },
-    ]);
+    const anyKey: unknown = expect.any(String);
+    expect(credentials.writes).toEqual([{ serverID: SERVER_ID, key: anyKey }]);
     expect(await bridge.runPromise(service.remembered)).toBe(true);
     expect(capabilityInput(service, bridge).authorized).toBe(true);
   },
@@ -743,6 +742,28 @@ it("drops the Remembered Authorization when the settings row forgets it", async 
   expect(credentials.record).toEqual({ serverID: SERVER_ID });
   expect(capabilityInput(service, bridge).authorized).toBe(false);
   expect(await bridge.runPromise(service.remembered)).toBe(false);
+});
+
+it("keeps the Remembered Authorization when the keychain refuses to forget it", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { service, bridge, credentials } = await setup(
+    stack,
+    {},
+    {
+      key: "XmplApiKey0000000000000000000001",
+    },
+  );
+  await bridge.runPromise(service.probe);
+  credentials.forget.mockRejectedValueOnce(new Error("The keychain is locked"));
+
+  const failure = await bridge.runPromise(
+    Effect.flip(service.forgetAuthorization),
+  );
+
+  expect(failure._tag).toBe("WriteAuthorizationNotForgotten");
+  expect(failure.message).toBe("The keychain is locked");
+  expect(capabilityInput(service, bridge).authorized).toBe(true);
+  expect(await bridge.runPromise(service.remembered)).toBe(true);
 });
 
 it("disables editing when a remembered grant was removed outside ZotLit", async () => {

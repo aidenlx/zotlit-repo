@@ -597,7 +597,7 @@ function diagnoseGroup(
   const hint =
     each?.element.kind === "scalar"
       ? `Try: ${suggestions[0]}`
-      : fields?.length
+      : (fields?.length ?? 0) > 0
         ? `Group by one field of each element, as in ${shellArgument("group", `${each!.prefix}.<field>`)}.`
         : "Use one scalar Projection Path, such as library, date.year, or item.citationKey, or a path with one [] whose element is scalar.";
   const diagnostic = renderDiagnostic(
@@ -613,14 +613,18 @@ function diagnoseGroup(
     text,
     {
       found: fault.name,
-      expected: elementPaths.length
-        ? elementPaths
-        : ["one scalar Projection Path, or one [] path with a scalar element"],
+      expected:
+        elementPaths.length > 0
+          ? elementPaths
+          : [
+              "one scalar Projection Path, or one [] path with a scalar element",
+            ],
     },
   );
-  const notes = fields?.length
-    ? [`${each!.prefix} has these fields: ${fields.join(", ")}.`]
-    : [];
+  const notes =
+    fields !== undefined && fields.length > 0
+      ? [`${each!.prefix} has these fields: ${fields.join(", ")}.`]
+      : [];
   return {
     ...diagnostic,
     report: [...diagnostic.report.slice(0, -1), ...notes, hint],
@@ -672,7 +676,7 @@ function diagnoseRequestName(
       ? [elementPath]
       : sort && root !== fault.name && candidates.includes(root)
         ? [root]
-        : exact.length
+        : exact.length > 0
           ? exact
           : nearMatches(fault.name, candidates);
   const keys =
@@ -706,7 +710,7 @@ function diagnoseRequestName(
   const hint =
     corrected !== undefined
       ? `Try: ${suggestions[0]}`
-      : nearby.length
+      : nearby.length > 0
         ? `Similar ${sort ? "Sortable Fields" : "Projection Paths"}: ${nearby.join(", ")}.`
         : recoveryAction(fault.role, candidates, { dataset });
   const diagnostic = renderDiagnostic(
@@ -766,9 +770,9 @@ function diagnoseRequestName(
 function projectionEntry(text: string, index?: number): string | undefined {
   try {
     const fields: unknown = JSON.parse(text);
-    return Array.isArray(fields) && typeof fields[index ?? 0] === "string"
-      ? fields[index ?? 0]
-      : undefined;
+    if (!Array.isArray(fields)) return undefined;
+    const entry: unknown = fields[index ?? 0];
+    return typeof entry === "string" ? entry : undefined;
   } catch {
     return undefined;
   }
@@ -797,7 +801,7 @@ function receiverSwapCorrection(
     return (
       owner === argumentPlan.root.valueType &&
       definition.parameters.length === 1 &&
-      !definition.optional?.length &&
+      (definition.optional?.length ?? 0) === 0 &&
       !definition.rest &&
       parameter !== undefined &&
       takesType(parameter, receiverType)
@@ -1235,7 +1239,8 @@ function diagnoseSyntax(
     {
       code: "invalid-filter",
       message: `Found ${fault.found === null ? "end of filter" : JSON.stringify(fault.found)} where the filter takes ${expected}.`,
-      hint: suggestions.length ? `Try: ${suggestions[0]}` : `Use ${expected}.`,
+      hint:
+        suggestions.length > 0 ? `Try: ${suggestions[0]}` : `Use ${expected}.`,
       location: { ...location, span: { from: fault.from, to: fault.to } },
     },
     text,
@@ -1504,9 +1509,8 @@ export function diagnoseDecode(
   if (issue?.allowed && typeof issue.input === "string") {
     const input = issue.input;
     const prefixes = issue.allowed.filter((value) => input.startsWith(value));
-    const matches = prefixes.length
-      ? prefixes
-      : nearMatches(input, issue.allowed);
+    const matches =
+      prefixes.length > 0 ? prefixes : nearMatches(input, issue.allowed);
     if (matches.length === 1) {
       const corrected = replaceJsonValue(raw, issue.keys ?? [], matches[0]!);
       if (corrected !== undefined)
@@ -1537,9 +1541,8 @@ export function diagnoseDecode(
     jsonIssue && !issue.span
       ? `${issue.path} received ${found}; expected ${expected.map((value) => (issue.allowed ? JSON.stringify(value) : value)).join(" or ")}.`
       : fault.message;
-  const hint = suggestions.length
-    ? `Try: ${suggestions[0]}`
-    : (fault.hint ?? action);
+  const hint =
+    suggestions.length > 0 ? `Try: ${suggestions[0]}` : (fault.hint ?? action);
   const entry = issue?.span
     ? raw
     : typeof issue?.input === "string"
@@ -1619,7 +1622,7 @@ function replaceJsonValue(
 ): string | undefined {
   try {
     const root: unknown = JSON.parse(text);
-    if (!keys.length) return JSON.stringify(value);
+    if (keys.length === 0) return JSON.stringify(value);
     let parent: unknown = root;
     for (const key of keys.slice(0, -1)) {
       if (!parent || typeof parent !== "object" || !Object.hasOwn(parent, key))

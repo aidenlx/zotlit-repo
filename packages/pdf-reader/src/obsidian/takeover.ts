@@ -35,10 +35,8 @@ function hasMembers(
 }
 
 function registriesOf(app: App): Registries | null {
-  const { viewRegistry, embedRegistry } = app as unknown as Record<
-    string,
-    unknown
-  >;
+  const viewRegistry: unknown = Reflect.get(app, "viewRegistry");
+  const embedRegistry: unknown = Reflect.get(app, "embedRegistry");
   if (
     !hasMembers(
       viewRegistry,

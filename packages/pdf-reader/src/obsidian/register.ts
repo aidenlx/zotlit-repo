@@ -7,7 +7,8 @@ import type {
 } from "#/core/index.ts";
 import type { ObsidianHostContext } from "#/obsidian/layer.ts";
 import type { EmbedRoute, TakeoverState } from "#/obsidian/takeover.ts";
-import type { PaneType, Plugin, TFile, View } from "obsidian";
+import type { PaneType, Plugin, TFile } from "obsidian";
+import { View } from "obsidian";
 
 import type { ReaderApi } from "@zotlit/reader-api";
 
@@ -117,7 +118,9 @@ export function registerPdfReader(
         {
           type: viewType,
           state: { file: file.path },
-          active: open.active ?? leaf === app.workspace.activeLeaf,
+          active:
+            open.active ??
+            leaf === app.workspace.getActiveViewOfType(View)?.leaf,
         },
         open.subpath ? { subpath: open.subpath } : undefined,
       );

@@ -92,9 +92,9 @@ const makeService = Effect.fnUntraced(function* (
         return bridge.runSync(settings.current);
       },
       get loaded() {
-        return bridge.runPromise(settings.loaded).then(() => {
-          return bridge.runSync(settings.current);
-        });
+        return bridge
+          .runPromise(settings.loaded)
+          .then(() => bridge.runSync(settings.current));
       },
       get diagnostics() {
         return bridge.runSync(settings.diagnostics);
@@ -478,7 +478,8 @@ describe("PluginSettings loading", () => {
         new Error("disk on fire"),
       );
       const { service } = yield* makeService({ plugin });
-      expect(yield* Effect.promise(() => service.loaded)).toEqual(defaults);
+      const loaded = yield* Effect.promise(() => service.loaded);
+      expect(loaded).toEqual(defaults);
       expect(errorSpy).toHaveBeenCalled();
     }),
   );
@@ -1306,7 +1307,8 @@ describe("PluginSettings broken overrides", () => {
           "server.hostname": "/kept",
         };
         expect(service.current).toEqual(effective);
-        expect(yield* Effect.promise(() => service.loaded)).toEqual(effective);
+        const loaded = yield* Effect.promise(() => service.loaded);
+        expect(loaded).toEqual(effective);
         expect(seen[0]).toEqual(effective);
         expect(service.diagnostics).toEqual([
           { key: "server.enabled", value: "not-a-boolean" },

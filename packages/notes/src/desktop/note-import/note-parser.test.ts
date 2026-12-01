@@ -81,9 +81,13 @@ const echoResolveLink = vi.fn(
 );
 
 const deps: ParseNoteDeps = {
-  citedItems: { get: citedItem } as unknown as ReadonlyMap<string, Item>,
+  citedItems: {
+    get: (key: string) => citedItem(key),
+  } satisfies Partial<ReadonlyMap<string, Item>> as ReadonlyMap<string, Item>,
   groupID: null,
-  attachments: { get: embeddedAttachment } as unknown as ReadonlyMap<
+  attachments: {
+    get: (key: string) => embeddedAttachment(key),
+  } satisfies Partial<ReadonlyMap<string, Attachment>> as ReadonlyMap<
     string,
     Attachment
   >,

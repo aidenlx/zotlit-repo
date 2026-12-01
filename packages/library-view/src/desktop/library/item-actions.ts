@@ -1,5 +1,5 @@
 import type { Scope } from "effect";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Schema } from "effect";
 import type { Editor, MarkdownFileInfo, PaneType } from "obsidian";
 
 import { captureInsertion } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
@@ -40,19 +40,24 @@ import { itemSelectUri } from "@zotlit/zotero-types/uri";
 
 import { lastEditor } from "#obsidian/library/last-note.ts";
 
+class ClipboardWriteFailed extends Schema.TaggedError<
+  ClipboardWriteFailed,
+  { readonly brand: unique symbol }
+>()("ClipboardWriteFailed", {
+  cause: Schema.Defect(),
+}) {}
+
+const recoverItemAction = recover(
+  (error) =>
+    Effect.logWarning("The Library View could not run an Item action", {
+      error,
+    }),
+  Effect.void,
+);
+
 export const libraryItemCommand = viewRuntime.fn(
-  (effect: Effect.Effect<void, unknown, ViewServices | Scope.Scope>) =>
-    effect.pipe(
-      Effect.scoped,
-      recover(
-        (error) =>
-          Effect.logWarning("The Library View could not run an Item action", {
-            error,
-          }),
-        Effect.void,
-      ),
-      withLogCategory("library-view"),
-    ),
+  (effect: Effect.Effect<void, never, ViewServices | Scope.Scope>) =>
+    effect.pipe(Effect.scoped, withLogCategory("library-view")),
   { concurrent: true },
 );
 
@@ -77,10 +82,15 @@ export interface ItemActions {
   showInZotero(indexedKey: string): void;
 }
 
+class CitationRenderFailed extends Schema.TaggedError<
+  CitationRenderFailed,
+  { readonly brand: unique symbol }
+>()("CitationRenderFailed", { cause: Schema.Defect() }) {}
+
 export function itemActions(deps: ItemActionsDeps): ItemActions {
-  const run = (
-    effect: Effect.Effect<void, unknown, ViewServices | Scope.Scope>,
-  ): void => deps.registry.set(libraryItemCommand, effect);
+  const run = <E>(
+    effect: Effect.Effect<void, E, ViewServices | Scope.Scope>,
+  ): void => deps.registry.set(libraryItemCommand, recoverItemAction(effect));
   const resolveCitation = (item: Item) =>
     Effect.gen(function* () {
       const citationKey =
@@ -101,17 +111,18 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
         return notice(
           m.notice_citekey_ambiguous_insert({ citekey: citationKey }),
         );
-      const rendered = yield* Effect.sync(() => {
-        try {
-          return deps.noteFeature.renderCitation(
-            [{ citationKey, item }],
-            "main",
-          );
-        } catch (error) {
-          if (error instanceof InertTemplateError) return notice(error.message);
-          throw error;
-        }
-      });
+      const rendered = yield* Effect.try({
+        try: () =>
+          deps.noteFeature.renderCitation([{ citationKey, item }], "main"),
+        catch: (cause) =>
+          Schema.is(InertTemplateError)(cause)
+            ? cause
+            : CitationRenderFailed.make({ cause }),
+      }).pipe(
+        Effect.catchIf(Schema.is(InertTemplateError), (error) =>
+          Effect.succeed(notice(error.message)),
+        ),
+      );
       if (rendered === null) return notice(m.notice_template_not_ready());
       return typeof rendered === "string"
         ? { kind: "insert" as const, text: rendered }
@@ -205,7 +216,10 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
             return;
           }
           const copied = yield* Effect.exit(
-            Effect.tryPromise(() => navigator.clipboard.writeText(citationKey)),
+            Effect.tryPromise({
+              try: () => navigator.clipboard.writeText(citationKey),
+              catch: (cause) => ClipboardWriteFailed.make({ cause }),
+            }),
           );
           yield* reportOutcome(copied, {
             success: () => m.graph_citations_citekey_copied(),
@@ -228,13 +242,13 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
 const editorTarget = Effect.fnUntraced(function* (
   workspace: Workspace["Service"],
 ): Effect.fn.Return<CitationTarget | null> {
-  const info =
-    (yield* workspace.insertionEditor) ??
-    lastEditor(
-      yield* workspace.markdownViews,
-      (yield* workspace.getActiveFile)?.path,
-      yield* workspace.lastOpenFiles,
-    );
+  let info = yield* workspace.insertionEditor;
+  if (info === null) {
+    const markdownViews = yield* workspace.markdownViews;
+    const activeFile = yield* workspace.getActiveFile;
+    const lastOpenFiles = yield* workspace.lastOpenFiles;
+    info = lastEditor(markdownViews, activeFile?.path, lastOpenFiles);
+  }
   if (!info?.file || !info.editor) return null;
   return { editor: info.editor, info };
 });

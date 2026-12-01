@@ -258,8 +258,10 @@ it("documents itself under --help and rejects a missing command with exit 2", as
     let output = "";
     child.stdout.on("data", (chunk: Buffer) => (output += String(chunk)));
     child.stderr.on("data", (chunk: Buffer) => (output += String(chunk)));
-    const [code] = await once(child, "exit");
-    return { code: code as number | null, output };
+    const code = await new Promise<number | null>((resolve) =>
+      child.once("exit", resolve),
+    );
+    return { code, output };
   };
   const help = await cli("--help");
   expect(help.code).toBe(0);

@@ -6,7 +6,7 @@ const happyDom = builtinEnvironments["happy-dom"];
 export default {
   ...happyDom,
   name: "happy-dom-native-response",
-  async setup(global, options) {
+  async setup(global: typeof globalThis, options) {
     const nativeResponse = global.Response;
     const nativeBlob = global.Blob;
     const nativeFile = global.File;

@@ -312,7 +312,7 @@ export function floorWorker(url: string, floor: Floor, api?: FloorFetch): HostWo
         });
     },
     terminate: () => void thread.then((started) => started.terminate()),
-  } as unknown as HostWorker;
+  } satisfies Partial<HostWorker> as HostWorker;
 }
 
 export const ROOTS = webWorkerRoots("production");

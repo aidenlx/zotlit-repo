@@ -61,7 +61,7 @@ export type ScalarType = "string" | "number" | "boolean";
 export type ValueShape =
   | {
       readonly kind: "record";
-      readonly vocabulary: () => RecordVocabulary<any, any>;
+      readonly vocabulary: () => RecordVocabulary<never, unknown>;
     }
   | { readonly kind: "scalar"; readonly type: ScalarType }
   | { readonly kind: "json" }
@@ -86,7 +86,7 @@ export type SortKey = string | number | boolean | null;
 
 export interface FieldDefinition<Item = QueryItem, Needs = FieldNeeds> {
   readonly description?: string;
-  readonly relation?: () => RecordVocabulary<any, any>;
+  readonly relation?: () => RecordVocabulary<never, unknown>;
   readonly project?: (
     item: Item,
     rest: readonly PathSegment[],
@@ -636,7 +636,7 @@ export function isStoredStringField(name: string): boolean {
   return (
     needs.builtIn?.length === 1 &&
     needs.builtIn[0] === name &&
-    !needs.custom &&
+    needs.custom === undefined &&
     !needs.relations
   );
 }

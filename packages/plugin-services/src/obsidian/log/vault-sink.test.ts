@@ -81,6 +81,20 @@ const openFileLogging = (adapter: DataAdapter) =>
   });
 
 describe("openVaultFileSink", () => {
+  it.effect("fails with a LogFileError when the file cannot be opened", () =>
+    Effect.gen(function* () {
+      const denied = new Error("EACCES: permission denied");
+      const error = yield* openVaultFileSink(
+        {
+          write: () => Promise.reject(denied),
+          append: async () => {},
+        },
+        "log.jsonl",
+      ).pipe(Effect.asVoid, Effect.flip);
+      expect(error).toMatchObject({ _tag: "LogFileError", cause: denied });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("truncates the file on open", () =>
     Effect.gen(function* () {
       const { adapter, writeCalls } = makeAdapter();
@@ -139,9 +153,8 @@ describe("openVaultFileSink", () => {
         yield* TestClock.adjust("1 second");
         yield* file.appended;
         yield* file.armed(2);
-        expect(yield* TestConsole.errorLines).toContain(
-          "Failed to write to plugin log file",
-        );
+        const errorLines = yield* TestConsole.errorLines;
+        expect(errorLines).toContain("Failed to write to plugin log file");
 
         yield* Effect.logInfo("b");
         yield* TestClock.adjust("1 second");

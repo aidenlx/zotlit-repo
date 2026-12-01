@@ -109,7 +109,7 @@ describe.skipIf(!reachable)("Window reload", () => {
   it("releases each old plugin instance after a restart", async () => {
     const proof = await obRun(
       vaultId,
-      async ({ app, page }, { restarts }) => {
+      async ({ app, page, require }, { restarts }) => {
         require("v8").setFlagsFromString("--expose-gc");
         const gc = require("vm").runInNewContext("gc") as () => void;
         const exitListeners = process.listenerCount("exit");

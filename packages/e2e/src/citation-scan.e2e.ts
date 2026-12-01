@@ -14,6 +14,7 @@ import type {
   DebugListener,
   PageDebugger,
 } from "./page-citation-types.ts";
+import { parseJson } from "./parse-json.ts";
 import { checkPerformanceBudgets } from "./performance-mode.ts";
 
 describe.skipIf(!reachable)("Citation scan pipeline", () => {
@@ -298,7 +299,7 @@ describe.skipIf(!reachable)("Citation scan pipeline", () => {
       await expect
         .poll(
           async () =>
-            JSON.parse(
+            parseJson<{ entries?: { occurrences?: unknown[] }[] }>(
               await cli([
                 `vault=${vaultId}`,
                 "zotlit:references",
@@ -400,7 +401,11 @@ describe.skipIf(!reachable)("Citation scan pipeline", () => {
       await expect
         .poll(
           async () =>
-            JSON.parse(
+            parseJson<{
+              entries?: {
+                occurrences?: { position: { start: { offset: number } } }[];
+              }[];
+            }>(
               await cli([
                 `vault=${vaultId}`,
                 "zotlit:references",

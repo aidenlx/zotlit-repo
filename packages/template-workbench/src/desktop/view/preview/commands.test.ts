@@ -38,7 +38,8 @@ describe("preview render commands", () => {
       yield* Queue.take(asked);
       expect(acquire).toHaveBeenCalledTimes(2);
       yield* Effect.promise(() => runner[Symbol.asyncDispose]());
-      expect(Exit.hasInterrupts(yield* Fiber.await(render))).toBe(true);
+      const renderResult = yield* Fiber.await(render);
+      expect(Exit.hasInterrupts(renderResult)).toBe(true);
       yield* fixture.cancel;
       yield* fixture.cancel;
       expect(fixture.cancelled).toHaveLength(2);

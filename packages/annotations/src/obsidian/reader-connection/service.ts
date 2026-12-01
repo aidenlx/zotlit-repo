@@ -66,7 +66,8 @@ export const layerReaderConnection = (source: ReaderSource) =>
     Effect.gen(function* () {
       const state = yield* SubscriptionRef.make<ReaderConnectionState>(ABSENT);
       yield* Effect.addFinalizer(() => PubSub.shutdown(state.pubsub));
-      const run = Effect.runSyncWith(yield* Effect.context<never>());
+      const context = yield* Effect.context<never>();
+      const run = Effect.runSyncWith(context);
       let offClose: (() => void) | null = null;
       const enter = (next: ReaderConnectionState) => {
         offClose?.();

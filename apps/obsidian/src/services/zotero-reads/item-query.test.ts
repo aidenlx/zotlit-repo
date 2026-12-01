@@ -346,15 +346,14 @@ describe("ZoteroReads Attachment files", () => {
           probe,
         );
 
-        expect(
-          yield* resolve(
-            attachment(20, {
-              key: "LINKD456",
-              path: "attachments:papers/linked.pdf",
-              linkMode: 2,
-            }),
-          ),
-        ).toEqual({ path: null, exists: false });
+        const resolveResult = yield* resolve(
+          attachment(20, {
+            key: "LINKD456",
+            path: "attachments:papers/linked.pdf",
+            linkMode: 2,
+          }),
+        );
+        expect(resolveResult).toEqual({ path: null, exists: false });
         expect(probe).not.toHaveBeenCalled();
       }),
   );

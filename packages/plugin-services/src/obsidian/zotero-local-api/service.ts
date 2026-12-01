@@ -16,6 +16,7 @@ import type {
   LocalApiEvent,
   LocalApiSource,
   LocalApiState,
+  WriteAuthorizationNotForgotten,
   WriteAuthorizationState,
 } from "./session.ts";
 import { makeLocalApiSession } from "./session.ts";
@@ -36,6 +37,7 @@ export type {
   WriteAuthorizationState,
 } from "./session.ts";
 export type { WriteAuthorizationStore } from "./write-authorization.ts";
+export { WriteAuthorizationNotForgotten } from "./session.ts";
 
 export class ZoteroLocalApi extends Context.Service<
   ZoteroLocalApi,
@@ -48,7 +50,10 @@ export class ZoteroLocalApi extends Context.Service<
     ): Effect.Effect<WriteAuthorizationState>;
     readonly remembered: Effect.Effect<boolean>;
     readonly authorize: Effect.Effect<LocalApiResult<void>>;
-    readonly forgetAuthorization: Effect.Effect<void>;
+    readonly forgetAuthorization: Effect.Effect<
+      void,
+      WriteAuthorizationNotForgotten
+    >;
     authorizedSend(
       path: string,
       options: AuthorizedSendOptions,

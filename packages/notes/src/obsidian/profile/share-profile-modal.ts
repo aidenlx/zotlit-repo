@@ -135,9 +135,10 @@ export class ShareProfileModal extends Modal {
   #partialChecklist(parent: HTMLElement): void {
     heading(parent, m.profile_share_partials()).addClass(cn("zt:pt-3"));
     note(parent, {
-      text: this.#plan.partials.length
-        ? m.profile_share_partials_desc()
-        : m.profile_share_no_partials(),
+      text:
+        this.#plan.partials.length > 0
+          ? m.profile_share_partials_desc()
+          : m.profile_share_no_partials(),
     });
     if (this.#plan.missing.length > 0)
       note(parent, {

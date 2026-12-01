@@ -1,11 +1,12 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-sqlite";
 import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { compareChangeMarks } from "./local-marks.ts";
+
+import { connectClient } from "#desktop/node-client.ts";
 
 const dialect = new SQLiteDialect();
 
@@ -40,7 +41,7 @@ describe("compareChangeMarks", () => {
     sqlite.exec(
       "create table items (itemID integer primary key, libraryID int not null, key text not null, clientVersion int not null default 0, unique (libraryID, key))",
     );
-    const db = drizzle({ client: sqlite }) as unknown as ZoteroDatabase;
+    const db = connectClient(sqlite);
     const { source, filter } = movedIn(32);
 
     const plan = db

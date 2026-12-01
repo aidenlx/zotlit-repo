@@ -91,7 +91,7 @@ function counter() {
 const fromPromise = <A>(evaluate: (signal: AbortSignal) => Promise<A>) =>
   Effect.tryPromise({
     try: (signal) => evaluate(signal),
-    catch: (cause) => new TemplateDataError({ cause }),
+    catch: (cause) => TemplateDataError.make({ cause }),
   });
 
 export async function makeExplorerHost(

@@ -182,7 +182,7 @@ export const layerExcerptDisplays = Layer.effect(
         yield* Effect.logDebug("Excerpt display has no image").pipe(
           Effect.annotateLogs({ annotationKey: request.annotation.key }),
         );
-        return yield* new ExcerptUnavailable({
+        return yield* ExcerptUnavailable.make({
           annotationKey: request.annotation.key,
         });
       }

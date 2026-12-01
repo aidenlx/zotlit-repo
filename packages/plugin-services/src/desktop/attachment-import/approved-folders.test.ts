@@ -3,7 +3,7 @@ import type {
   SettingTabContext,
 } from "#obsidian/setting-tab/context.ts";
 // @vitest-environment happy-dom
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { Context, Deferred, Effect, Queue, Ref } from "effect";
 import type { SettingDefinitionList } from "obsidian";
 
@@ -36,7 +36,7 @@ const folderList = Effect.fnUntraced(function* (
     (item): item is SettingDefinitionList<SettingsKey> =>
       "type" in item && item.type === "list",
   );
-  if (!list) throw new Error("Approved folder list missing");
+  assert(list, "Approved folder list missing");
   return { list, runs, ran: Queue.take(ran) };
 });
 
@@ -57,13 +57,14 @@ it.effect("lists the approved folders and revokes the one deleted", () =>
     expect(list.items?.map((item) => item.name)).toEqual(["/a", "/b"]);
     list.onDelete?.(0);
     yield* Deferred.await(revoked);
-    expect(yield* Ref.get(folders)).toEqual(["/b"]);
+    const foldersValue = yield* Ref.get(folders);
+    expect(foldersValue).toEqual(["/b"]);
   }),
 );
 
 it.effect("fails the revoke under its label when storage refuses it", () =>
   Effect.gen(function* () {
-    const failure = new DeviceStorageError({
+    const failure = DeviceStorageError.make({
       operation: "saveLocalStorage",
       key: "zotlit-approved-folders",
       message: "Storage is full",

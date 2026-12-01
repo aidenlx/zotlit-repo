@@ -1,4 +1,4 @@
-import { Clock, Data, Duration, Effect, Schema } from "effect";
+import { Clock, Duration, Effect, Schema } from "effect";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import {
@@ -182,7 +182,7 @@ function storage<A>(
   return Effect.try({
     try: () => stage(write),
     catch: (cause) =>
-      new ReplicaStorageError(
+      ReplicaStorageError.make(
         describeStorageFailure(
           "The replica could not store the download",
           cause,
@@ -235,10 +235,13 @@ function protocol(
   reason: WebApiProtocolError["reason"],
   message: string,
 ): WebApiProtocolError {
-  return new WebApiProtocolError({ message, path, reason });
+  return WebApiProtocolError.make({ message, path, reason });
 }
 
-class VersionChanged extends Data.TaggedError("VersionChanged") {}
+class VersionChanged extends Schema.TaggedError<
+  VersionChanged,
+  { readonly brand: unique symbol }
+>()("VersionChanged", {}) {}
 
 function atAnchor(
   answer: WebApiAnswer,
@@ -256,7 +259,7 @@ function atAnchor(
   }
   return answer.libraryVersion === anchor
     ? Effect.succeed(answer)
-    : Effect.fail(new VersionChanged());
+    : Effect.fail(VersionChanged.make());
 }
 
 interface BuildTarget {
@@ -305,7 +308,7 @@ const fetchVersions = Effect.fnUntraced(function* (
     try {
       run.stage(op);
     } catch (cause) {
-      throw new ReplicaStorageError(
+      throw ReplicaStorageError.make(
         describeStorageFailure(
           "The replica could not store the version map",
           cause,
@@ -404,7 +407,7 @@ const downloadObjects = Effect.fnUntraced(function* (
         width * MAX_CONCURRENT_REQUESTS,
       ),
     );
-    if (!listed.length) break;
+    if (listed.length === 0) break;
     after = listed.at(-1)!;
     const keys = listed.map((entry) => entry.key);
     const fetched = yield* Effect.forEach(
@@ -465,7 +468,7 @@ function stageInbox(
       storage(run.stage, (db) =>
         appendInbox(db, run.library, { list, values: wave }),
       ),
-    { discard: true },
+    { concurrency: 1, discard: true },
   );
 }
 
@@ -533,14 +536,12 @@ const reconcile = Effect.fnUntraced(function* (
     const path = `${libraryPath(run.library)}/settings`;
     const answer = yield* run.client.get({ path });
     yield* atAnchor(answer, path, anchor);
-    yield* stageAllSettings(
-      run,
-      yield* decoded(SettingList, {
-        body: answer.body,
-        path,
-        what: "a list of settings",
-      }),
-    );
+    const decodedResult = yield* decoded(SettingList, {
+      body: answer.body,
+      path,
+      what: "a list of settings",
+    });
+    yield* stageAllSettings(run, decodedResult);
   }
   yield* compareInFull(run, anchor);
   return null;
@@ -796,7 +797,7 @@ const checkKey = Effect.fnUntraced(function* (client: WebApiClient) {
   const answer = yield* client.get({ path }).pipe(
     Effect.catchTag("WebApiNoAccess", () =>
       Effect.fail(
-        new WebApiKeyInvalid({
+        WebApiKeyInvalid.make({
           message: "The Zotero Web API does not accept this API key",
         }),
       ),
@@ -865,7 +866,7 @@ export const verifyKey = Effect.fnUntraced(function* (
   options: WebApiClientOptions,
 ): Effect.fn.Return<VerifiedKey, WebLibrarySyncError> {
   if (!isHeaderSafeKey(options.apiKey))
-    return yield* new WebApiKeyInvalid({
+    return yield* WebApiKeyInvalid.make({
       message: "The Zotero Web API does not accept this API key",
     });
   const client = yield* makeWebApiClient(options);
@@ -929,7 +930,7 @@ export const downloadReplica = Effect.fnUntraced(
       ? checked.groups
       : yield* listGroups(client, key);
     if (!readsUser && groupVersions.size === 0) {
-      return yield* new WebApiNoAccess({
+      return yield* WebApiNoAccess.make({
         message:
           "The API key cannot read the personal library or any group library",
         path: "/keys/current",

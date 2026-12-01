@@ -170,7 +170,8 @@ describe("bindLiteratureNoteAttachments", () => {
     const bridge = yield* Effect.acquireDisposable(
       Effect.sync(() => openTestBridge()),
     );
-    const scope = yield* Scope.fork(yield* Scope.Scope);
+    const scopeResult = yield* Scope.Scope;
+    const scope = yield* Scope.fork(scopeResult);
     const context = yield* Layer.buildWithScope(layer, scope);
     return {
       handle: bindLiteratureNoteAttachments(bridge, context),
@@ -184,11 +185,10 @@ describe("bindLiteratureNoteAttachments", () => {
   it.effect("resolves with the Item's Attachments", () =>
     Effect.gen(function* () {
       const { handle } = yield* handleOver();
-      expect(
-        yield* Effect.promise(() =>
-          handle.literatureNoteAttachments("ABCD2345"),
-        ),
-      ).toStrictEqual({
+      const literatureNoteAttachments = yield* Effect.promise(() =>
+        handle.literatureNoteAttachments("ABCD2345"),
+      );
+      expect(literatureNoteAttachments).toStrictEqual({
         attachments: OPENABLE_FIXTURE,
         filesUnavailable: false,
       });
@@ -213,7 +213,8 @@ describe("bindLiteratureNoteAttachments", () => {
         yield* Deferred.await(reading);
         yield* unload;
 
-        expect(yield* Effect.promise(() => lookup)).toBeUndefined();
+        const lookupResult = yield* Effect.promise(() => lookup);
+        expect(lookupResult).toBeUndefined();
       }),
   );
 
@@ -221,11 +222,10 @@ describe("bindLiteratureNoteAttachments", () => {
     Effect.gen(function* () {
       const { handle, unload } = yield* handleOver();
       yield* unload;
-      expect(
-        yield* Effect.promise(() =>
-          handle.literatureNoteAttachments("ABCD2345"),
-        ),
-      ).toStrictEqual(NO_PDFS);
+      const literatureNoteAttachments = yield* Effect.promise(() =>
+        handle.literatureNoteAttachments("ABCD2345"),
+      );
+      expect(literatureNoteAttachments).toStrictEqual(NO_PDFS);
     }),
   );
 });

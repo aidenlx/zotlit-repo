@@ -19,6 +19,7 @@ import type {
   QueryViewResult,
   QueryViewRow,
 } from "@zotlit/query-views/worker/item-query/query-view.ts";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import type { AvailableLibrary } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import type { ItemActions } from "./item-actions.ts";
@@ -92,7 +93,7 @@ it("waits for the settings to write a search typed just before the view closes",
   disk.resolve();
   await closing;
   expect(plugin.data).toMatchObject({
-    "library.document": expect.objectContaining({ search: "attention" }),
+    "library.document": objectContaining({ search: "attention" }),
   });
 });
 
@@ -108,7 +109,7 @@ it("logs a failed write of a search typed just before the view closes", async ()
       (record) =>
         record.rawMessage === "The Library View could not keep the search",
     ),
-  ).toEqual([expect.objectContaining({ level: "warning" })]);
+  ).toEqual([objectContaining({ level: "warning" })]);
 });
 
 it("answers closed to a reveal that a second reveal replaces, and to the second when the view closes", async () => {

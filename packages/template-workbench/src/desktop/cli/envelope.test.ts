@@ -113,7 +113,7 @@ describe("Diagnostic Report", () => {
   it("keeps the issue path and received value of a rejected parameter", () => {
     expect(
       rejectionDiagnostic(
-        new CliRejection({
+        CliRejection.make({
           parameter: "root",
           message: "root must be 'note' or 'annotation'.",
           issue: {

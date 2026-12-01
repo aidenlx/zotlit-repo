@@ -10,6 +10,10 @@ import {
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import {
+  anything,
+  objectContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 
 import type { LibraryViewDocument } from "./document.ts";
 import {
@@ -183,10 +187,10 @@ it("logs a failed save with its message, error and category, and keeps the chang
         record.rawMessage === "The Library View could not keep the facets",
     ),
   ).toEqual([
-    expect.objectContaining({
+    objectContaining({
       level: "warning",
       category: ["zotlit", "obsidian", "library-view"],
-      properties: expect.objectContaining({ error: expect.anything() }),
+      properties: objectContaining({ error: anything() }),
     }),
   ]);
 });

@@ -45,7 +45,7 @@ export function mergeManagedFrontmatterEntries(
   fields: readonly EvaluatedFrontmatterField[],
   { current = {}, onConflict }: MergeFrontmatterOptions = {},
 ): Record<string, unknown> {
-  const patch: Record<string, unknown> = Object.create(null);
+  const patch: Record<string, unknown> = { __proto__: null };
 
   const setPatch = (key: string, value: unknown): void => {
     Object.defineProperty(patch, key, {
@@ -122,7 +122,7 @@ function isBlank(value: unknown): boolean {
   if (value == null || value === "") return true;
   if (Array.isArray(value)) return value.length === 0;
   if (typeof value === "object") {
-    const proto = Object.getPrototypeOf(value);
+    const proto: unknown = Object.getPrototypeOf(value);
     return (
       (proto === Object.prototype || proto === null) &&
       Object.keys(value).length === 0

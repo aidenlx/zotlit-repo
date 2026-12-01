@@ -12,9 +12,11 @@ import {
   Effect,
   Layer,
   PubSub,
+  Schema,
   Stream,
 } from "effect";
 
+import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { instantClock } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 
@@ -23,6 +25,14 @@ export interface Held<T> {
   readonly status: "fresh" | "revalidating" | "failed";
   readonly settled: Promise<T | null>;
 }
+
+export class HeldReadFailed extends Schema.TaggedError<
+  HeldReadFailed,
+  { readonly brand: unique symbol }
+>()("HeldReadFailed", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 export const FAILURE_COOLDOWN_MILLIS = Duration.toMillis(Duration.seconds(5));
 
@@ -57,7 +67,7 @@ export class QueryClients extends Context.Service<
     readFresh<T>(
       key: QueryKey,
       queryFn: QueryFunction<T>,
-    ): Effect.Effect<T, unknown>;
+    ): Effect.Effect<T, HeldReadFailed | AbortError>;
     watch<T>(
       prefix: QueryKey,
       on: HeldReadEvents<T>,
@@ -65,9 +75,13 @@ export class QueryClients extends Context.Service<
   }
 >()("zotlit/query-client/QueryClients") {}
 
+const isQueryKey = (value: unknown): value is QueryKey => Array.isArray(value);
+
 const makeQueryClients = Effect.gen(function* () {
-  const now = instantClock(yield* Clock.Clock);
-  const run = Effect.runSyncWith(yield* Effect.context<never>());
+  const clock = yield* Clock.Clock;
+  const now = instantClock(clock);
+  const context = yield* Effect.context<never>();
+  const run = Effect.runSyncWith(context);
   let closed = false;
   const settlements = yield* PubSub.unbounded<HeldReadChange>();
   const failures = new Map<string, number>();
@@ -119,12 +133,12 @@ const makeQueryClients = Effect.gen(function* () {
   );
 
   const keysUnder = Effect.fn("QueryClients.keysUnder")((prefix: QueryKey) =>
-    Effect.sync(() => {
-      return client
+    Effect.sync(() =>
+      client
         .getQueryCache()
         .findAll({ queryKey: prefix })
-        .map((query) => query.queryKey);
-    }),
+        .map((query) => query.queryKey),
+    ),
   );
 
   function peekValue<T>(key: QueryKey): Held<T> | null {
@@ -166,13 +180,17 @@ const makeQueryClients = Effect.gen(function* () {
   const readFresh = Effect.fn("QueryClients.readFresh")(function* <T>(
     key: QueryKey,
     queryFn: QueryFunction<T>,
-  ): Effect.fn.Return<T, unknown> {
+  ): Effect.fn.Return<T, HeldReadFailed | AbortError> {
     const result = yield* settle(key, queryFn);
     if (result.kind === "value") return result.value;
-    if (result.kind === "failed") return yield* Effect.fail(result.error);
-    return yield* Effect.fail(
-      new DOMException(`Held read ${result.kind}`, "AbortError"),
-    );
+    if (result.kind === "failed")
+      return yield* HeldReadFailed.make({
+        message: Error.isError(result.error)
+          ? result.error.message
+          : String(result.error),
+        cause: result.error,
+      });
+    return yield* Effect.fail(new AbortError(`Held read ${result.kind}`));
   });
 
   const watch = Effect.fn("QueryClients.watch")(
@@ -181,8 +199,10 @@ const makeQueryClients = Effect.gen(function* () {
         if (closed) return () => {};
         const holding = new Map<string, unknown>();
         const unsubscribe = client.getQueryCache().subscribe((event) => {
-          if (!partialMatchKey(event.query.queryKey, prefix)) return;
-          const { queryHash, queryKey } = event.query;
+          const { queryHash } = event.query;
+          const queryKey: unknown = event.query.queryKey;
+          if (!isQueryKey(queryKey) || !partialMatchKey(queryKey, prefix))
+            return;
           if (event.type === "removed") {
             holding.delete(queryHash);
             return;
@@ -266,7 +286,7 @@ const makeQueryClients = Effect.gen(function* () {
         cooldown: true,
       });
     }
-    return client.fetchQuery<T>({ queryKey: key, queryFn }).then(
+    return client.query<T>({ queryKey: key, queryFn }).then(
       () => {
         const settled = client.getQueryState<T>(key);
         if (settled === undefined) return { kind: "released" };
@@ -324,9 +344,7 @@ const makeQueryClients = Effect.gen(function* () {
   );
 
   const peek = Effect.fn("QueryClients.peek")(<T>(key: QueryKey) =>
-    Effect.sync(() => {
-      return peekValue<T>(key);
-    }),
+    Effect.sync(() => peekValue<T>(key)),
   );
   return QueryClients.of({
     client,

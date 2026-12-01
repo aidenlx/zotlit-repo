@@ -85,11 +85,12 @@ it.effect.each(["new", "import"] as const)(
       );
       yield* Deferred.await(pickerOpened);
       const picker = opened.mock.instances[0];
-      if (!(picker instanceof SuggestModal))
-        return yield* Effect.die("the picker did not open");
+      expect(picker).toBeInstanceOf(SuggestModal);
+      if (!(picker instanceof SuggestModal)) return;
       yield* answerPicker(picker, action);
       yield* Deferred.await(dialogOpened);
-      expect(yield* interruptedWithin(choice)).toBe(true);
+      const interruptedWithinResult = yield* interruptedWithin(choice);
+      expect(interruptedWithinResult).toBe(true);
       expect(close).toHaveBeenCalledOnce();
     }),
 );

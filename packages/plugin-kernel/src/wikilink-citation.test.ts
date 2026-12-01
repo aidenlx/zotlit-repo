@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { anything } from "@zotlit/shared/__fixtures__/matchers";
+
 import type {
   LiteratureNoteTarget,
   WikilinkCitationContext,
@@ -167,7 +169,7 @@ describe("citationOfRun", () => {
   it("derives a lone fragment-less link as a parenthetical Citation", () => {
     expect(citationOfRun([member(WANG_LINK)])).toEqual({
       source: "[@wang2020]",
-      keys: expect.anything(),
+      keys: anything(),
       works: [WANG.indexedKey],
     });
   });

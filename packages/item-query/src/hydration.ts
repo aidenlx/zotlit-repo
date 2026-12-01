@@ -47,7 +47,9 @@ export const ITEM_LOADING: LoadingDescriptor<
   own: Effect.fnUntraced(function* (needs, { sources, libraries, uses }) {
     const hydrates = needs.some(
       (need) =>
-        need.builtIn?.length || need.custom?.length || need.relations?.length,
+        (need.builtIn?.length ?? 0) > 0 ||
+        (need.custom?.length ?? 0) > 0 ||
+        (need.relations?.length ?? 0) > 0,
     );
     const activity = needs.some((need) => need.activity);
     const vocabulary = hydrates ? yield* sources.vocabulary() : null;

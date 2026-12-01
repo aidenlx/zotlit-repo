@@ -15,7 +15,14 @@ class FakeWindow extends EventTarget {
   clearTimeout = globalThis.clearTimeout;
 }
 
-let activeWindow: Window | null;
+function appWindowOf(window: FakeWindow): nsIAppWindow {
+  const docShell = {
+    domWindow: window as mozIDOMWindowProxy,
+  } satisfies Partial<nsIDocShell> as nsIDocShell;
+  return { docShell } satisfies Partial<nsIAppWindow> as nsIAppWindow;
+}
+
+let activeWindow: EventTarget | null;
 let windows: FakeWindow[];
 let windowMediatorListener: nsIWindowMediatorListener | undefined;
 
@@ -58,7 +65,7 @@ describe("registerApplicationBlur", () => {
     const onApplicationBlur = vi.fn();
     using _registration = registerApplicationBlur(onApplicationBlur);
 
-    activeWindow = windows[0] as unknown as Window;
+    activeWindow = windows[0] ?? null;
     windows[0]?.dispatchEvent(new Event("deactivate"));
     expect(onApplicationBlur).not.toHaveBeenCalled();
     activeWindow = null;
@@ -72,7 +79,7 @@ describe("registerApplicationBlur", () => {
     using _registration = registerApplicationBlur(onApplicationBlur);
 
     windows[0]?.dispatchEvent(new Event("deactivate"));
-    activeWindow = new FakeWindow() as unknown as Window;
+    activeWindow = new FakeWindow();
     await vi.runAllTimersAsync();
 
     expect(onApplicationBlur).not.toHaveBeenCalled();
@@ -83,9 +90,7 @@ describe("registerApplicationBlur", () => {
     using _registration = registerApplicationBlur(onApplicationBlur);
     const laterWindow = new FakeWindow();
 
-    windowMediatorListener?.onOpenWindow({
-      docShell: { domWindow: laterWindow },
-    } as unknown as nsIAppWindow);
+    windowMediatorListener?.onOpenWindow(appWindowOf(laterWindow));
     laterWindow.dispatchEvent(new Event("deactivate"));
     await vi.runAllTimersAsync();
 

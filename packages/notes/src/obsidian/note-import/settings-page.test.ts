@@ -146,7 +146,7 @@ effectIt.effect("asks for no rebuild when the mapping save fails", () =>
   Effect.gen(function* () {
     const update = vi.fn<PluginSettings["Service"]["update"]>(() =>
       Effect.fail(
-        new SettingsMutationError({
+        SettingsMutationError.make({
           message: "Settings are read-only",
           cause: null,
         }),
@@ -177,7 +177,14 @@ effectIt.effect("asks for no rebuild when the mapping save fails", () =>
     const dropdown = renderRow(blue).components[0] as DropdownComponent;
 
     dropdown.choose("mark");
-    yield* Effect.promise(() => Promise.allSettled(runs));
+    yield* Effect.forEach(
+      runs,
+      (run) => Effect.exit(Effect.promise(() => run)),
+      {
+        concurrency: "unbounded",
+        discard: true,
+      },
+    );
     expect(runs).toHaveLength(1);
     expect(update).toHaveBeenCalledOnce();
     expect(rebuild).not.toHaveBeenCalled();

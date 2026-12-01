@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -6,12 +7,16 @@ import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 import { LEGAL_FILES } from "./legal-files.ts";
 import type { PublishedPlugin } from "./plugins.ts";
 
-interface AppPackage {
-  readonly version: string;
-  readonly description: string;
-  readonly author: string;
-  readonly obsidian: { readonly name: string };
-}
+const AppPackageSchema = Schema.Struct({
+  version: Schema.String,
+  description: Schema.String,
+  author: Schema.String,
+  obsidian: Schema.Struct({ name: Schema.String }),
+});
+
+type AppPackage = typeof AppPackageSchema.Type;
+
+export const decodeAppPackage = Schema.decodeUnknownSync(AppPackageSchema);
 
 export async function workspaceLicense(workspaceRoot: string): Promise<string> {
   const { license } = JSON.parse(

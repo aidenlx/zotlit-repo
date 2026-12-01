@@ -101,7 +101,7 @@ export const docsSchema = Schema.toStandardSchemaV1(Schema.Struct({ ...shippedDo
     (value) => value.close(),
   );
   const ssr = server.environments.ssr;
-  if (!ssr || !isRunnableDevEnvironment(ssr)) {
+  if (ssr == null || !isRunnableDevEnvironment(ssr)) {
     throw new Error("The collection test requires Vite's SSR runner.");
   }
   const load = () =>

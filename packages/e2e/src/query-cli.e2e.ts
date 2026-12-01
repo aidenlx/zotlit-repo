@@ -19,6 +19,12 @@ import {
   getFixtureLayout,
 } from "@zotlit/scripts/fixture";
 import type { FixtureItem } from "@zotlit/scripts/fixture";
+import {
+  anyNumber,
+  anyString,
+  arrayContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { reachable } from "./e2e-run-fixture.ts";
@@ -319,7 +325,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       limit: "all",
       output: exportPath,
     };
-    const receipt = JSON.parse(
+    const receipt: unknown = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", { args: exportArgs }),
     );
     const exportedText = await readFile(exportPath, "utf8");
@@ -334,7 +340,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
     expect(receipt).not.toHaveProperty("rows");
     expect(JSON.parse(exportedText)).toEqual(group);
-    const repeated = JSON.parse(
+    const repeated: unknown = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", { args: exportArgs }),
     );
     expect(repeated).toMatchObject({
@@ -522,11 +528,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(report).not.toHaveProperty("rows");
     expect(report.groups![0]!.rows.map((row) => row.indexedKey)).toEqual(
       marks
-        .toSorted(
-          (a, b) =>
-            b.dateModified.localeCompare(a.dateModified) ||
-            a.sortIndex.localeCompare(b.sortIndex) ||
-            a.key.localeCompare(b.key),
+        .toSorted((a, b) =>
+          b.dateModified.localeCompare(a.dateModified) !== 0
+            ? b.dateModified.localeCompare(a.dateModified)
+            : a.sortIndex.localeCompare(b.sortIndex) !== 0
+              ? a.sortIndex.localeCompare(b.sortIndex)
+              : a.key.localeCompare(b.key),
         )
         .slice(0, 3)
         .map((mark) => mark.key),
@@ -615,7 +622,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(() => rm(csvPath, { force: true }));
     cleanup.defer(() => rm(tsvPath, { force: true }));
 
-    const receipt = JSON.parse(
+    const receipt: unknown = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: { ...args, format: "csv", output: csvPath },
       }),
@@ -850,7 +857,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       const groups = new Map<string | null, string[]>();
       for (const paper of papers) {
         const distinct = [...new Set(values(paper))];
-        for (const value of distinct.length ? distinct : [null])
+        for (const value of distinct.length > 0 ? distinct : [null])
           groups.set(value, [...(groups.get(value) ?? []), paper.key]);
       }
       return groups;
@@ -973,13 +980,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     expect(report.rows![0]).toMatchObject({
       itemIndexedKey: annotationItem.key,
-      attachmentIndexedKey: expect.any(String),
+      attachmentIndexedKey: anyString,
       values: {
-        type: expect.any(String),
-        colorName: expect.any(String),
-        pageIndex: expect.any(Number),
+        type: anyString,
+        colorName: anyString,
+        pageIndex: anyNumber,
         "item.title": annotationItem.title,
-        attachment: { path: expect.any(String), exists: true },
+        attachment: { path: anyString, exists: true },
       },
     });
     expect(report.rows![0]!.values).not.toHaveProperty("position");
@@ -1013,10 +1020,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       contractVersion: 4,
       command: "zotlit:query-schema",
       ok: true,
-      schema: { url: expect.stringContaining("/query.schema.json") },
+      schema: { url: stringContaining("/query.schema.json") },
       defaults: {
         annotations: {
-          fields: expect.arrayContaining(["type", "item.title"]),
+          fields: arrayContaining(["type", "item.title"]),
           limit: 100,
         },
       },
@@ -1199,7 +1206,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   });
 
   it("rejects unavailable datasets and the removed libraries parameter through zotlit:query", async () => {
-    const unsupported = JSON.parse(
+    const unsupported: unknown = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: { from: "unknown" },
       }),
@@ -1211,14 +1218,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         expected: ["items", "attachments", "annotations"],
       },
     });
-    const removed = JSON.parse(
+    const removed: unknown = JSON.parse(
       await cliCommand(run.vaultId, "zotlit:query", {
         args: { libraries: "all" },
       }),
     );
     expect(removed).toMatchObject({
       ok: false,
-      diagnostic: { hint: expect.stringContaining("Use library=") },
+      diagnostic: { hint: stringContaining("Use library=") },
     });
   });
 
@@ -1497,7 +1504,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(resolved.errors).toEqual([
       {
         code: "flags-invalid",
-        message: expect.stringContaining("use file=<value>"),
+        message: stringContaining("use file=<value>"),
       },
     ]);
 
@@ -1704,7 +1711,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           return JSON.stringify({
             least: pageHelpers.scratch.zotlitE2ESidebar!.least,
             now:
-              pageHelpers.scratch.zotlitE2ESidebar!.observer &&
+              pageHelpers.scratch.zotlitE2ESidebar!.observer != null &&
               document.querySelectorAll<HTMLElement>(
                 ".workspace-leaf .zt-annot-card",
               ).length > 0,
@@ -1867,9 +1874,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         // oxlint-disable-next-line typescript/unbound-method -- the original method is wrapped in a Proxy and restored by identity
         const original = Worker.prototype.postMessage;
         const requests: { count: number; snapshot: string }[] = [];
+        interface DisplayRefsRequest {
+          tag?: unknown;
+          payload: { itemIDs: number[]; snapshot: string };
+        }
         Worker.prototype.postMessage = new Proxy(original, {
-          apply(target, receiver, args) {
-            const request = args[0]?.[1];
+          apply(
+            target,
+            receiver,
+            args: [unknown, StructuredSerializeOptions?],
+          ) {
+            const request = (
+              args[0] as [unknown, DisplayRefsRequest?] | undefined
+            )?.[1];
             if (request?.tag === "DisplayRefs")
               requests.push({
                 count: request.payload.itemIDs.length,
@@ -1989,7 +2006,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 !watch.opened &&
                 activeDocument.querySelector<HTMLElement>(
                   ".suggestion-container",
-                )!
+                ) != null
               ) {
                 watch.opened = true;
                 observer.observe(activeDocument.body, {
@@ -2358,21 +2375,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(() =>
       obRun(
         run.vaultId,
-        async ({ app }, { path, libraryWasOpen }) => {
-          activeDocument
-            .querySelector<HTMLElement>(".prompt-input")
-            ?.dispatchEvent(
-              new (activeWindow as Window & typeof globalThis).KeyboardEvent(
-                "keydown",
-                {
-                  key: "Escape",
-                  code: "Escape",
-                  keyCode: 27,
-                  which: 27,
-                  bubbles: true,
-                },
-              ),
-            );
+        async ({ app, page }, { path, libraryWasOpen }) => {
+          const prompt =
+            activeDocument.querySelector<HTMLElement>(".prompt-input");
+          if (prompt !== null) page.input.legacyKeydown(prompt, "Escape");
           for (const leaf of app.workspace.getLeavesOfType("zotlit-library"))
             if (libraryWasOpen) {
               const input =
@@ -2769,7 +2775,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               .split("\n")
               .filter(Boolean)
               .map(function (line) {
-                return JSON.parse(line);
+                return pageHelpers.json<{
+                  message: string;
+                  level: string;
+                  logger: string;
+                }>(line);
               });
             if (
               !added.some(function (record) {

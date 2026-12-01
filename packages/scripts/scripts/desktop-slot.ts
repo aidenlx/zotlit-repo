@@ -221,7 +221,7 @@ await yargs(hideBin(process.argv))
   .version(false)
   .wrap(null)
   .fail((message, error) => {
-    if (error) throw error;
+    if (error != null) throw error;
     usage(message);
   })
   .parseAsync();

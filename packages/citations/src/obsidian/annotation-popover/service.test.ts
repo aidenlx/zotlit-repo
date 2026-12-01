@@ -26,6 +26,7 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
@@ -93,8 +94,9 @@ async function harness(stack: AsyncDisposableStack) {
       read: (key) => bridge.runPromise(annotations.read(key)),
       bridge,
       excerptDisplay: {
-        open: Effect.die(
-          new Error("No hovered Annotation here has an Excerpt Image"),
+        open: cannotFail(
+          "No hovered Annotation here has an Excerpt Image",
+          "open was called",
         ),
       },
       excerptRequest: () =>
@@ -173,7 +175,7 @@ async function layerHarness(
     },
   );
   const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-    snapshot: Effect.die(new Error("No Excerpt Image is asked for")),
+    snapshot: cannotFail("No Excerpt Image is asked for", "snapshot was read"),
   });
   const pref = stubService<ZoteroPref["Service"]>("ZoteroPref", {
     current: Effect.succeed({
@@ -189,8 +191,9 @@ async function layerHarness(
           Layer.succeed(
             ExcerptDisplays,
             stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {
-              open: Effect.die(
-                new Error("No hovered Annotation here has an Excerpt Image"),
+              open: cannotFail(
+                "No hovered Annotation here has an Excerpt Image",
+                "open was called",
               ),
             }),
           ),
@@ -278,7 +281,8 @@ describe("AnnotationPopover", () => {
     Effect.gen(function* () {
       let interrupted = false;
       const started = yield* Deferred.make<void>();
-      const scope = yield* Scope.fork(yield* Scope.Scope);
+      const scopeResult = yield* Scope.Scope;
+      const scope = yield* Scope.fork(scopeResult);
       const context = yield* Layer.buildWithScope(
         layerAnnotationPopover.pipe(
           Layer.provide(
@@ -378,7 +382,10 @@ describe("AnnotationPopover", () => {
       },
     );
     const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-      snapshot: Effect.die(new Error("No Excerpt Image is asked for")),
+      snapshot: cannotFail(
+        "No Excerpt Image is asked for",
+        "snapshot was read",
+      ),
     });
     const pref = stubService<ZoteroPref["Service"]>("ZoteroPref", {
       current: Effect.succeed({
@@ -394,8 +401,9 @@ describe("AnnotationPopover", () => {
             Layer.succeed(
               ExcerptDisplays,
               stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {
-                open: Effect.die(
-                  new Error("No hovered Annotation here has an Excerpt Image"),
+                open: cannotFail(
+                  "No hovered Annotation here has an Excerpt Image",
+                  "open was called",
                 ),
               }),
             ),
@@ -501,8 +509,9 @@ describe("AnnotationPopover", () => {
         },
         bridge,
         excerptDisplay: {
-          open: Effect.die(
-            new Error("No hovered Annotation here has an Excerpt Image"),
+          open: cannotFail(
+            "No hovered Annotation here has an Excerpt Image",
+            "open was called",
           ),
         },
         excerptRequest: () =>
@@ -578,12 +587,11 @@ describe("AnnotationPopover with an Excerpt Image", () => {
           reads: stubService<ZoteroReads["Service"]>("ZoteroReads", {
             snapshot: Effect.map(
               Effect.acquireDisposable(
-                Effect.tryPromise(() => db.acquireRead()),
-              ).pipe(
-                Effect.mapError(
-                  (error) =>
-                    new DbUnavailable({ message: String(error.cause) }),
-                ),
+                Effect.tryPromise({
+                  try: () => db.acquireRead(),
+                  catch: (cause) =>
+                    DbUnavailable.make({ message: String(cause) }),
+                }),
               ),
               (lease) => lease.reads,
             ),

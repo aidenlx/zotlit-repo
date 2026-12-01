@@ -1,8 +1,8 @@
-import { delay as wait } from "@std/async";
 import { Stream } from "effect";
 
 import { QUERY_COMMAND } from "@zotlit/query-views/worker/item-query/contract.ts";
 import type { QueryJob } from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
+import { delay as wait } from "@zotlit/shared/async";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -555,7 +555,7 @@ function interactionCells(
       moment,
       label,
       metric: `${op} max`,
-      value: ms.length ? round(Math.max(...ms)) : null,
+      value: ms.length > 0 ? round(Math.max(...ms)) : null,
       unit: "ms",
     });
     ctx.cells.push({
@@ -607,7 +607,7 @@ function interactionCells(
     phases[phase] = {
       n: ms.length,
       p95: percentile(ms, 0.95),
-      max: ms.length ? round(Math.max(...ms)) : null,
+      max: ms.length > 0 ? round(Math.max(...ms)) : null,
     };
   }
   ctx.details[`${label} keystrokes by phase`] = phases;
@@ -937,7 +937,7 @@ export async function perceivedStep(
               label: step.label,
               metric: "last keystroke to correct answer p95",
               value:
-                failed || latencies.length === 0
+                failed !== 0 || latencies.length === 0
                   ? null
                   : round(latencies[Math.ceil(latencies.length * 0.95) - 1]!),
               unit: "ms",

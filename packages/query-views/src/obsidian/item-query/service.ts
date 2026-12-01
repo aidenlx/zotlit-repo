@@ -30,6 +30,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import type { RpcClientError } from "effect/rpc";
 import type { CliData } from "obsidian";
 
@@ -43,6 +44,7 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   DbUnavailable,
@@ -131,7 +133,7 @@ export class QueryService extends Context.Service<
   }
 >()("zotlit/item-query/QueryService") {}
 
-const unnamedKey = (): string => `:${crypto.randomUUID()}`;
+const unnamedKey = (): string => `:${SecureRandom.uuidV4Unsafe()}`;
 
 export interface QueryExports {
   readonly files: ExportFiles;
@@ -224,7 +226,7 @@ export function layerQueryService({
         measure: QueryMeasure | undefined,
       ) =>
         Effect.map(
-          contextOf(crypto.randomUUID()),
+          contextOf(SecureRandom.uuidV4Unsafe()),
           (context) =>
             ({
               ...context,
@@ -238,7 +240,7 @@ export function layerQueryService({
         command: QueryViewCommand | QueryCustomFieldsCommand,
       ): Effect.Effect<QueryAnswer, ItemQueryError> =>
         Effect.gen(function* () {
-          const id = crypto.randomUUID();
+          const id = SecureRandom.uuidV4Unsafe();
           const call = yield* Effect.forkChild(
             reads
               .ItemQuery({
@@ -311,7 +313,7 @@ export function layerQueryService({
         if (settled === undefined)
           return queryIdInUseFailure(id ?? "", command);
         if (Option.isSome(settled)) return settled.value;
-        return yield* new QueryCancelled({
+        return yield* QueryCancelled.make({
           message:
             id === undefined || isScopeClosed(scope)
               ? "The query was cancelled."
@@ -384,7 +386,8 @@ export function layerQueryService({
                 Effect.flatMap((answer) =>
                   answer.view
                     ? Effect.succeed(answer.view)
-                    : Effect.die(
+                    : cannotFail(
+                        "The Worker answers a typed query with a view",
                         new Error(
                           "ZotLit Query answered a typed query with text.",
                         ),

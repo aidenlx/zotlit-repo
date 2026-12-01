@@ -268,7 +268,7 @@ export class DocumentLifetime<K> {
     this.#session?.interruptUnsafe();
     const bounded = reportFailure(effect, (error) => {
       this.#options.host.report(error, { phase: "load" });
-      this.#failed(new PdfLoadError("invalid", { cause: error }));
+      this.#failed(PdfLoadError.make({ reason: "invalid", cause: error }));
     });
     this.#session = Effect.runSyncWith(readerServices)(
       Effect.forkIn(bounded, this.#scope),
@@ -329,9 +329,9 @@ export class DocumentLifetime<K> {
         ),
       );
       if (!held) return;
-      held.labels = yield* Effect.tryPromise(() =>
-        held.headless.proxy.getPageLabels(),
-      ).pipe(Effect.orElseSucceed(() => null));
+      held.labels = yield* Effect.promise(() =>
+        held.headless.proxy.getPageLabels().catch(() => null),
+      );
       const viewShown = yield* Effect.callback<boolean, PdfLoadError>(
         (resume) => {
           const shown = new AbortController();
@@ -343,7 +343,11 @@ export class DocumentLifetime<K> {
                 const viewSet = view.show(held, kept);
                 resume(Effect.promise(() => viewSet.then(() => true)));
               } catch (error) {
-                resume(Effect.die(error));
+                resume(
+                  Effect.fail(
+                    PdfLoadError.make({ reason: "invalid", cause: error }),
+                  ),
+                );
               }
             },
             { signal: shown.signal },
@@ -354,7 +358,9 @@ export class DocumentLifetime<K> {
             (cause: unknown) => {
               if (shown.signal.aborted) return;
               shown.abort();
-              resume(Effect.fail(new PdfLoadError("invalid", { cause })));
+              resume(
+                Effect.fail(PdfLoadError.make({ reason: "invalid", cause })),
+              );
             },
           );
           return Effect.sync(() => shown.abort());

@@ -28,6 +28,7 @@ import {
   LiteratureNoteNavigation,
   NoteReplacedKeys,
 } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
@@ -38,7 +39,7 @@ const layerOf = <I, R = Notifier>(
 ): Layer.Layer<I, never, R> => {
   const group = mobileStandIns.find(({ provides }) => provides.includes(tag));
   if (!group) throw new Error(`No stand-in provides ${tag.key}`);
-  return group.layer as Layer.Layer<I, never, R>;
+  return group.layer as Layer.Layer<I>;
 };
 
 it("names each stand-in group once", () => {
@@ -48,7 +49,8 @@ it("names each stand-in group once", () => {
 
 it.effect("gives no vault folder on disk", () =>
   Effect.gen(function* () {
-    expect(Option.isNone(yield* VaultDiskOption)).toBe(true);
+    const vaultDiskOption = yield* VaultDiskOption;
+    expect(Option.isNone(vaultDiskOption)).toBe(true);
   }).pipe(
     Effect.provide(
       layerOf(VaultDiskOption).pipe(Layer.provide(testNotifier().layer)),
@@ -70,8 +72,10 @@ it.effect(
       });
       const [first] = yield* Stream.runCollect(Stream.take(pref.changes, 1));
       expect(first).toBe(current);
-      expect(yield* pref.companionInstalled).toBe(false);
-      expect(yield* Effect.flip(pref.profilesRoot)).toMatchObject({
+      const companionInstalled = yield* pref.companionInstalled;
+      expect(companionInstalled).toBe(false);
+      const error = yield* Effect.flip(pref.profilesRoot);
+      expect(error).toMatchObject({
         reason: { _tag: "NotFound" },
       });
     }).pipe(
@@ -84,8 +88,10 @@ it.effect(
 it.effect("reports the local server as unavailable", () =>
   Effect.gen(function* () {
     const server = yield* LocalServer;
-    expect(yield* server.available).toBe(false);
-    expect(yield* server.effectivePort).toBeNull();
+    const availableResult = yield* server.available;
+    expect(availableResult).toBe(false);
+    const effectivePort = yield* server.effectivePort;
+    expect(effectivePort).toBeNull();
     const [available] = yield* Stream.runCollect(
       Stream.take(server.availableChanges, 1),
     );
@@ -117,7 +123,8 @@ it.effect(
       const actions = yield* CitekeyNoteActions;
       const note = stubService<TFile>("TFile", { path: "Note.md" });
       expect(actions.pickExisting([note])).toBe(note);
-      expect(yield* actions.create(stubService<Item>("Item", {}))).toBeNull();
+      const createResult = yield* actions.create(stubService<Item>("Item", {}));
+      expect(createResult).toBeNull();
       expect(notifier.notices.map(({ messages }) => messages[0])).toEqual([
         m.notice_note_creation_desktop_only(),
       ]);
@@ -135,7 +142,7 @@ const libraryOf = (identity: Effect.Effect<SourceIdentity, DbUnavailable>) =>
     stubService<LibrarySource["Service"]>("LibrarySource", {
       reads: stubService<LibrarySource["Service"]["reads"]>("ZoteroReads", {
         SourceIdentity: (() =>
-          identity) as unknown as LibrarySource["Service"]["reads"]["SourceIdentity"],
+          identity) as LibrarySource["Service"]["reads"]["SourceIdentity"],
       }),
     }),
   );
@@ -193,18 +200,18 @@ it.effect(
   "tells the user that Mobile cannot open the attachment when the account is unknown",
   () =>
     Effect.gen(function* () {
-      expect(
-        yield* openOnMobile(
-          { kind: "attachment", attachmentKey: "LINKURL2" },
-          Effect.fail(new DbUnavailable({ message: "closed" })),
-        ),
-      ).toEqual([m.notice_open_mobile_unsupported()]);
-      expect(
-        yield* openOnMobile(
-          { kind: "attachment", attachmentKey: "not a key" },
-          Effect.die("unread"),
-        ),
-      ).toEqual([]);
+      const unknownAccountNotices = yield* openOnMobile(
+        { kind: "attachment", attachmentKey: "LINKURL2" },
+        Effect.fail(DbUnavailable.make({ message: "closed" })),
+      );
+      expect(unknownAccountNotices).toEqual([
+        m.notice_open_mobile_unsupported(),
+      ]);
+      const invalidKeyNotices = yield* openOnMobile(
+        { kind: "attachment", attachmentKey: "not a key" },
+        cannotFail("An invalid attachment key needs no read", "read"),
+      );
+      expect(invalidKeyNotices).toEqual([]);
     }),
 );
 

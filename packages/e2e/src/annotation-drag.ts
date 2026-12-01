@@ -45,7 +45,7 @@ export async function verifyAnnotationDrag(
             const [file] = args;
             if (
               file.name?.startsWith("zotlit-excerpt-") &&
-              !app.vault.getFileByPath(file.path)!
+              app.vault.getFileByPath(file.path) == null
             )
               throw new Error(
                 "Excerpt link rendered before vault registration",
@@ -396,11 +396,11 @@ export async function verifyAnnotationDrag(
       vaultId,
       async ({ app, page }) => {
         const s = page.scratch.__zotlitDragTrial!;
-        if (!s) return;
+        if (s == null) return;
         try {
           page.restoreAnnotationPreparation(s);
-          if (s.link) app.fileManager.generateMarkdownLink = s.link;
-          if (s.editor?.cm && s.posAtCoords)
+          if (s.link != null) app.fileManager.generateMarkdownLink = s.link;
+          if (s.editor?.cm != null && s.posAtCoords != null)
             s.editor.cm.posAtCoords = s.posAtCoords;
           if (s.importEnabled !== undefined)
             s.services.bridge.runSync(
@@ -410,7 +410,7 @@ export async function verifyAnnotationDrag(
             );
         } finally {
           try {
-            if (s.layout) await app.workspace.changeLayout(s.layout);
+            if (s.layout != null) await app.workspace.changeLayout(s.layout);
           } finally {
             delete page.scratch.__zotlitDragTrial;
           }

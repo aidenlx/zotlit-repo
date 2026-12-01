@@ -42,7 +42,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@std/collections": "catalog:",
     "@zotlit/drizzle-sqlite-wasm": "workspace:*",
     "@zotlit/protocol": "workspace:*",
     "@zotlit/shared": "workspace:*",

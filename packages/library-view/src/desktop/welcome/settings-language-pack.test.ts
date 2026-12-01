@@ -56,14 +56,14 @@ it.effect(
         });
 
         const row = languagePackRow(ctx);
-        if (!row)
-          throw new Error("Expected the Language Pack row to offer an install");
+        expect(row).toBeTruthy();
+        if (!row) return;
         const setting = renderRow(row);
         const install = setting.components.find(
           (control) => control instanceof ButtonComponent,
         );
-        if (!(install instanceof ButtonComponent))
-          throw new Error("No install button");
+        expect(install).toBeInstanceOf(ButtonComponent);
+        if (!(install instanceof ButtonComponent)) return;
         install.click();
 
         yield* pack.changes.pipe(

@@ -67,7 +67,8 @@ const selectionRead = viewRuntime.atom((get) => {
     const markdown = file?.extension === "md" ? file : null;
     const metadata = yield* MetadataCache;
     const profile = yield* ProfileStyles;
-    const run = Effect.runSyncWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const run = Effect.runSyncWith(context);
     const reader = profileReaderOf(profile, run);
     const cache = markdown ? yield* metadata.fileCache(markdown) : null;
     return {

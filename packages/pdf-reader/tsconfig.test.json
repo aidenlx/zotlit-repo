@@ -4,7 +4,13 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "rootDir": ".",
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedUnstableApis": ["@effect/vitest"]
+      }
+    ]
   },
   "include": [
     "./src/**/*.ts",

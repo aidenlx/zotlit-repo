@@ -86,15 +86,17 @@ it.effect(
       );
       const attached = attachReader(editor, h.view);
       h.workspace.layoutReady();
-      expect(yield* editor.bindings).toHaveLength(1);
+      const bindings = yield* editor.bindings;
+      expect(bindings).toHaveLength(1);
       yield* Scope.close(scope, Exit.succeed(undefined));
-      expect(yield* editor.bindings).toEqual([]);
-      expect(yield* Fiber.join(announced)).toEqual([
-        "attachments/rougier-2014.pdf",
-      ]);
+      const bindings2 = yield* editor.bindings;
+      expect(bindings2).toEqual([]);
+      const announcedResult = yield* Fiber.join(announced);
+      expect(announcedResult).toEqual(["attachments/rougier-2014.pdf"]);
       h.reader.navigateTo("#page=1&zt-annotation=PUPR5FG5");
       attached?.[Symbol.dispose]();
-      expect(yield* editor.bindings).toEqual([]);
+      const bindings3 = yield* editor.bindings;
+      expect(bindings3).toEqual([]);
     }),
 );
 
@@ -122,7 +124,8 @@ it.effect(
       yield* Scope.close(scope, Exit.succeed(undefined));
       h.workspace.layoutReady();
       expect(attachReader(editor, h.view)).toBeUndefined();
-      expect(yield* editor.bindings).toEqual([]);
+      const bindings = yield* editor.bindings;
+      expect(bindings).toEqual([]);
     }),
 );
 
@@ -170,6 +173,7 @@ it.effect(
       yield* Scope.close(scope, Exit.succeed(undefined));
       yield* Deferred.await(stopped);
       yield* Effect.promise(() => binding.refreshed);
-      expect(yield* editor.bindings).toEqual([]);
+      const bindings = yield* editor.bindings;
+      expect(bindings).toEqual([]);
     }),
 );

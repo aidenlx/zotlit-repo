@@ -906,7 +906,8 @@ async function enqueue(
 ): Promise<QueueTicket> {
   using _mutex = await mutex(join(dir, `${QUEUE}.lock`), host);
   const seqPath = join(dir, QUEUE_SEQ);
-  const last = Number(await readFile(seqPath, "utf8").catch(() => "0")) || 0;
+  const stored = Number(await readFile(seqPath, "utf8").catch(() => "0"));
+  const last = Number.isNaN(stored) ? 0 : stored;
   const ticket = { ...record, seq: last + 1 };
   await writeAtomic(seqPath, String(ticket.seq));
   await writeAtomic(ticketPath(dir, ticket), JSON.stringify(ticket));

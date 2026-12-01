@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import type { App, Plugin } from "obsidian";
 import { addIcon } from "obsidian";
 
@@ -76,6 +76,13 @@ export async function showInLibrary(
     new BaseNotice(m.library_view_reveal_not_found());
 }
 
+class ShowInLibraryFailed extends Schema.TaggedError<
+  ShowInLibraryFailed,
+  { readonly brand: unique symbol }
+>()("ShowInLibraryFailed", {
+  cause: Schema.Defect(),
+}) {}
+
 export const layerShowInLibrary: Layer.Layer<
   ShowInLibrary,
   never,
@@ -86,7 +93,10 @@ export const layerShowInLibrary: Layer.Layer<
     const app = yield* ObsidianApp;
     return ShowInLibrary.of({
       show: Effect.fn("ShowInLibrary.show")((indexedKey: string) =>
-        Effect.tryPromise(() => showInLibrary(app, indexedKey)).pipe(
+        Effect.tryPromise({
+          try: () => showInLibrary(app, indexedKey),
+          catch: (cause) => ShowInLibraryFailed.make({ cause }),
+        }).pipe(
           Effect.catch((error) =>
             Effect.logWarning(
               "Could not show the Item in the Library View",

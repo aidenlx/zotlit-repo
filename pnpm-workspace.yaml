@@ -51,9 +51,6 @@ catalog:
   "@logtape/logtape": ^2.0.7
   "@sqlite.org/sqlite-wasm": 3.54.1-build1
   "@pnpm/find-workspace-dir": ^1000.1.5
-  "@std/collections": jsr:1.2.0
-  "@std/async": jsr:1.4.0
-  "@std/assert": jsr:1.0.19
   "@tailwindcss/node": ^4.3.0
   "@tailwindcss/vite": ^4.3.0
   "@preact/preset-vite": ^2.10.6
@@ -95,7 +92,6 @@ catalog:
   tailwindcss: ^4.3.0
   turndown: 7.2.0
   typescript: ^7.0.2
-  valibot: ^1.5.0
   vite: ^8.4.0
   vitest: ^5.1.2
   zx: ^8.8.5

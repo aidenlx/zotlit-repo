@@ -163,13 +163,15 @@ export const reportOutcome = Effect.fn("Notifier.reportOutcome")(function* <
   const exit = yield* Effect.exit(task);
   if (Exit.isSuccess(exit)) {
     const message = copy.success(exit.value);
-    if (message) yield* notifier.show(message, { duration: 2000 });
+    if (message !== undefined && message !== "")
+      yield* notifier.show(message, { duration: 2000 });
     return;
   }
   if (Cause.hasInterruptsOnly(exit.cause))
     return yield* Effect.failCause(exit.cause);
   const message = yield* failureMessage(exit.cause, copy.error);
-  if (message) yield* notifier.show(message, { duration: 4000 });
+  if (message !== undefined && message !== "")
+    yield* notifier.show(message, { duration: 4000 });
 });
 
 export const withOutcome = <A, E, R>(

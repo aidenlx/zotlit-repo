@@ -129,7 +129,7 @@ function ports(fixture: Fixture): ExportPorts & {
     readLookup: ({ citekeys }) =>
       Effect.gen(function* () {
         if (fixture.snapshotUnavailable)
-          return yield* new DbUnavailable({
+          return yield* DbUnavailable.make({
             message: "Citation lookup is unavailable",
           });
         const resolve = (citekey: string): CitekeyResolution => {

@@ -21,6 +21,7 @@ import { PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import reports from "@zotlit/item-query/diagnostic-reports.json" with { type: "json" };
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import type { ScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
@@ -137,16 +138,19 @@ describe("ZotLit Query over the online library", () => {
     () =>
       Effect.gen(function* () {
         const answers = ({ service }: QueryFixture) =>
-          Effect.all([
-            service.query({
-              limit: "all",
-              fields: '["title","creators","tags"]',
-            }),
-            service.query({ fields: '["notAField"]' }),
-            service.query({ library: "group:999999" }),
-            service.values({ kind: "tags", library: "all", limit: "all" }),
-            service.schema({}),
-          ]);
+          Effect.all(
+            [
+              service.query({
+                limit: "all",
+                fields: '["title","creators","tags"]',
+              }),
+              service.query({ fields: '["notAField"]' }),
+              service.query({ library: "group:999999" }),
+              service.values({ kind: "tags", library: "all", limit: "all" }),
+              service.schema({}),
+            ],
+            { concurrency: 1 },
+          );
         const withoutIdentity = (text: string) => {
           const { identity: _, ...rest } = JSON.parse(text) as Record<
             string,
@@ -181,13 +185,15 @@ describe("ZotLit Query over the online library", () => {
               (JSON.parse(text) as { identity: { source: unknown } }).identity
                 .source,
           );
-        expect(yield* identityOf(sources.web)).toEqual({
+        const identity = yield* identityOf(sources.web);
+        expect(identity).toEqual({
           kind: "web-api",
           id: `web-api:${PARITY_USER.userID}`,
           userID: PARITY_USER.userID,
           username: PARITY_USER.username,
         });
-        expect(yield* identityOf(sources.file)).toEqual({
+        const identity2 = yield* identityOf(sources.file);
+        expect(identity2).toEqual({
           kind: "file",
           id: "captured-source",
           databasePath: scenario.pair.desktop.path,
@@ -308,7 +314,8 @@ describe("ZotLit Query over the online library", () => {
         ART2FULL: [false, true],
         BK2MNTH2: [true, false],
       });
-      expect(web).toEqual(yield* matchesOf(sources.file));
+      const matches = yield* matchesOf(sources.file);
+      expect(web).toEqual(matches);
     }),
   );
 
@@ -352,13 +359,12 @@ describe("ZotLit Query over the online library", () => {
           const files = {} as Record<keyof Sources, Uint8Array>;
           for (const name of ["file", "web"] as const) {
             const output = join(folder, `${name}.${format}`);
-            const receipt = JSON.parse(
-              yield* sources[name].service.query({
-                ...EXPORTED,
-                format,
-                output,
-              }),
-            ) as Record<string, unknown>;
+            const queryResult = yield* sources[name].service.query({
+              ...EXPORTED,
+              format,
+              output,
+            });
+            const receipt = JSON.parse(queryResult) as Record<string, unknown>;
             files[name] = yield* bytesOf(output);
             expect(receipt).toMatchObject({
               ok: true,
@@ -381,10 +387,13 @@ describe("ZotLit Query over the online library", () => {
         expect(withoutIdentity(written.json!.web)).toEqual(
           withoutIdentity(written.json!.file),
         );
-        expect(Buffer.from(written.json!.web).toString("utf8")).toBe(
-          yield* sources.web.service.query(EXPORTED),
+        const expectResult = expect(
+          Buffer.from(written.json!.web).toString("utf8"),
         );
-        expect(yield* names(folder)).toEqual(
+        const queryResult = yield* sources.web.service.query(EXPORTED);
+        expectResult.toBe(queryResult);
+        const namesResult = yield* names(folder);
+        expect(namesResult).toEqual(
           ["csv", "json", "tsv"]
             .flatMap((format) => [`file.${format}`, `web.${format}`])
             .sort(),
@@ -408,22 +417,25 @@ describe("ZotLit Query over the online library", () => {
                 ?.code,
           );
 
-        expect(yield* codeOf({ output: kept })).toBe("output-error");
-        expect(Buffer.from(yield* bytesOf(kept)).toString("utf8")).toBe(
-          "keep this content",
-        );
+        const code = yield* codeOf({ output: kept });
+        expect(code).toBe("output-error");
+        const bytes = yield* bytesOf(kept);
+        expect(Buffer.from(bytes).toString("utf8")).toBe("keep this content");
         const missing = join(folder, "missing", "items.json");
-        expect(yield* codeOf({ output: missing })).toBe("output-error");
-        expect(
-          yield* codeOf({ output: missing, fields: '["notAField"]' }),
-        ).toBe("unknown-field");
-        expect(
-          yield* codeOf({
-            output: join(folder, "failed.json"),
-            fields: '["notAField"]',
-          }),
-        ).toBe("unknown-field");
-        expect(yield* names(folder)).toEqual(["kept.json"]);
+        const code2 = yield* codeOf({ output: missing });
+        expect(code2).toBe("output-error");
+        const code3 = yield* codeOf({
+          output: missing,
+          fields: '["notAField"]',
+        });
+        expect(code3).toBe("unknown-field");
+        const code4 = yield* codeOf({
+          output: join(folder, "failed.json"),
+          fields: '["notAField"]',
+        });
+        expect(code4).toBe("unknown-field");
+        const namesResult = yield* names(folder);
+        expect(namesResult).toEqual(["kept.json"]);
       }).pipe(Effect.scoped),
   );
 
@@ -462,11 +474,14 @@ describe("ZotLit Query over the online library", () => {
           { startImmediately: true },
         );
         yield* Deferred.await(streaming);
-        expect(yield* names(folder)).toHaveLength(1);
-        expect(yield* before.service.cancel("export")).toBe(true);
+        const namesResult = yield* names(folder);
+        expect(namesResult).toHaveLength(1);
+        const cancelResult = yield* before.service.cancel("export");
+        expect(cancelResult).toBe(true);
         const cancelled = yield* Fiber.await(running);
         expect(Exit.isFailure(cancelled)).toBe(true);
-        expect(yield* names(folder)).toEqual([]);
+        const namesResult2 = yield* names(folder);
+        expect(namesResult2).toEqual([]);
 
         let late: QueryFixture | undefined;
         const after = yield* Effect.promise(() =>
@@ -482,15 +497,23 @@ describe("ZotLit Query over the online library", () => {
         );
         late = after;
         const output = join(folder, "late.json");
-        const receipt = JSON.parse(
-          yield* after.service.query({ ...EXPORTED, id: "late", output }),
-        ) as { ok: boolean; file?: { bytes: number } };
+        const queryResult = yield* after.service.query({
+          ...EXPORTED,
+          id: "late",
+          output,
+        });
+        const receipt = JSON.parse(queryResult) as {
+          ok: boolean;
+          file?: { bytes: number };
+        };
         expect(receipt).toMatchObject({
           ok: true,
           file: { bytes: (yield* bytesOf(output)).byteLength },
         });
-        expect(yield* names(folder)).toEqual(["late.json"]);
-        expect(yield* after.service.cancel("late")).toBe(false);
+        const namesResult3 = yield* names(folder);
+        expect(namesResult3).toEqual(["late.json"]);
+        const cancelResult2 = yield* after.service.cancel("late");
+        expect(cancelResult2).toBe(false);
       }).pipe(Effect.scoped),
   );
 
@@ -517,11 +540,10 @@ describe("ZotLit Query over the online library", () => {
         const { service } = yield* Effect.promise(() =>
           build(counted, () => undefined),
         );
-        expect(
-          JSON.parse(
-            yield* service.query({ output: join(folder, "online.json") }),
-          ),
-        ).toMatchObject({
+        const queryResult = yield* service.query({
+          output: join(folder, "online.json"),
+        });
+        expect(JSON.parse(queryResult)).toMatchObject({
           ok: false,
           diagnostic: {
             code: "export-unavailable",
@@ -530,8 +552,10 @@ describe("ZotLit Query over the online library", () => {
           },
         });
         expect(sent).toBe(0);
-        expect(yield* names(folder)).toEqual([]);
-        expect(JSON.parse(yield* service.query({ limit: "1" }))).toMatchObject({
+        const namesResult = yield* names(folder);
+        expect(namesResult).toEqual([]);
+        const queryResult2 = yield* service.query({ limit: "1" });
+        expect(JSON.parse(queryResult2)).toMatchObject({
           ok: true,
         });
         expect(sent).toBe(1);
@@ -634,24 +658,26 @@ describe("ZotLit Query over the online library", () => {
       const folder = yield* exportFolder;
       const output = join(folder, "measured.json");
       let measurement: WorkerMeasurement | undefined;
-      const receipt = JSON.parse(
-        yield* sources.web.service.measure(
-          { limit: "5", output },
-          {
-            heap: false,
-            completed: (report) => {
-              measurement = report;
-            },
+      const measureResult = yield* sources.web.service.measure(
+        { limit: "5", output },
+        {
+          heap: false,
+          completed: (report) => {
+            measurement = report;
           },
-        ),
-      ) as { ok: boolean; file?: { bytes: number } };
+        },
+      );
+      const receipt = JSON.parse(measureResult) as {
+        ok: boolean;
+        file?: { bytes: number };
+      };
       expect(receipt).toMatchObject({
         ok: true,
         file: { bytes: (yield* bytesOf(output)).byteLength },
       });
       expect(measurement).toMatchObject({
-        workerMs: expect.any(Number),
-        engineMs: expect.any(Number),
+        workerMs: anyOf(Number),
+        engineMs: anyOf(Number),
       });
     }).pipe(Effect.scoped),
   );
@@ -659,21 +685,20 @@ describe("ZotLit Query over the online library", () => {
   it.effect("measures a run with no heap figures", () =>
     Effect.gen(function* () {
       let measurement: WorkerMeasurement | undefined;
-      const answer = JSON.parse(
-        yield* sources.web.service.measure(
-          { limit: "5" },
-          {
-            heap: true,
-            completed: (report) => {
-              measurement = report;
-            },
+      const measureResult = yield* sources.web.service.measure(
+        { limit: "5" },
+        {
+          heap: true,
+          completed: (report) => {
+            measurement = report;
           },
-        ),
-      ) as { ok: boolean };
+        },
+      );
+      const answer = JSON.parse(measureResult) as { ok: boolean };
       expect(answer.ok).toBe(true);
       expect(measurement).toMatchObject({
-        workerMs: expect.any(Number),
-        engineMs: expect.any(Number),
+        workerMs: anyOf(Number),
+        engineMs: anyOf(Number),
       });
       expect(measurement?.slices.length).toBeGreaterThan(0);
       expect(measurement).not.toHaveProperty("heap");
@@ -803,21 +828,25 @@ describe("ZotLit Query over a large online library", () => {
         const seededKeys = Array.from({ length: ITEMS }, (_, index) =>
           seedItemKey(index),
         ).sort();
-        expect(
-          JSON.parse(yield* large.service.query({ ...LARGE, ...SEEDED })),
-        ).toMatchObject({
+        const queryResult = yield* large.service.query({ ...LARGE, ...SEEDED });
+        expect(JSON.parse(queryResult)).toMatchObject({
           ok: false,
           diagnostic: { code: "result-too-large" },
         });
         const output = join(folder, "large.json");
-        const receipt = JSON.parse(
-          yield* large.service.query({ ...LARGE, ...SEEDED, output }),
-        ) as { ok: boolean; returnedCount: number };
-        const exported = JSON.parse(
-          Buffer.from(yield* Effect.promise(() => readFile(output))).toString(
-            "utf8",
-          ),
-        ) as { rows: { indexedKey: string }[] };
+        const queryResult2 = yield* large.service.query({
+          ...LARGE,
+          ...SEEDED,
+          output,
+        });
+        const receipt = JSON.parse(queryResult2) as {
+          ok: boolean;
+          returnedCount: number;
+        };
+        const file = yield* Effect.promise(() => readFile(output));
+        const exported = JSON.parse(Buffer.from(file).toString("utf8")) as {
+          rows: { indexedKey: string }[];
+        };
         expect(receipt).toMatchObject({
           ok: true,
           returnedCount: seededKeys.length,
@@ -825,7 +854,8 @@ describe("ZotLit Query over a large online library", () => {
         expect(exported.rows.map((row) => row.indexedKey).sort()).toEqual(
           seededKeys,
         );
-        expect(yield* names(folder)).toEqual(["large.json"]);
+        const namesResult = yield* names(folder);
+        expect(namesResult).toEqual(["large.json"]);
       }).pipe(Effect.scoped),
   );
 
@@ -855,9 +885,12 @@ describe("ZotLit Query over a large online library", () => {
     "answers limit=all inline with every row of a large result that fits the inline limit",
     () =>
       Effect.gen(function* () {
-        const answer = JSON.parse(
-          yield* large.service.query({ ...SEEDED, limit: "all", fields: "[]" }),
-        ) as {
+        const queryResult = yield* large.service.query({
+          ...SEEDED,
+          limit: "all",
+          fields: "[]",
+        });
+        const answer = JSON.parse(queryResult) as {
           ok: boolean;
           returnedCount: number;
           rows: { indexedKey: string }[];
@@ -873,14 +906,13 @@ describe("ZotLit Query over a large online library", () => {
     "groups a large result by dateModified, one group for each modified date",
     () =>
       Effect.gen(function* () {
-        const answer = JSON.parse(
-          yield* large.service.query({
-            ...SEEDED,
-            group: "dateModified",
-            limit: "all",
-            fields: "[]",
-          }),
-        ) as {
+        const queryResult = yield* large.service.query({
+          ...SEEDED,
+          group: "dateModified",
+          limit: "all",
+          fields: "[]",
+        });
+        const answer = JSON.parse(queryResult) as {
           ok: boolean;
           totalCount: number;
           groups: { value: string; count: number; rows: unknown[] }[];
@@ -917,16 +949,26 @@ describe("ZotLit Query over a large online library", () => {
         const queued = yield* exportTo("queued");
         yield* Queue.takeBetween(held.requests, 3, 3);
 
-        expect(yield* large.service.cancel("queued")).toBe(true);
+        const cancelResult = yield* large.service.cancel("queued");
+        expect(cancelResult).toBe(true);
         const cancelled = yield* Fiber.await(queued);
 
         expect(Exit.isFailure(cancelled)).toBe(true);
-        expect(yield* Queue.size(held.answered)).toBe(0);
+        const size = yield* Queue.size(held.answered);
+        expect(size).toBe(0);
         yield* Deferred.succeed(held.release, undefined);
-        expect(JSON.parse(yield* Fiber.join(first)).ok).toBe(true);
-        expect(JSON.parse(yield* Fiber.join(second)).ok).toBe(true);
-        expect(yield* Queue.size(held.answered)).toBe(0);
-        expect(yield* names(folder)).toEqual(["first.json", "second.json"]);
+        const firstResult = yield* Fiber.join(first);
+        expect(JSON.parse(firstResult)).toMatchObject({
+          ok: true,
+        });
+        const secondResult = yield* Fiber.join(second);
+        expect(JSON.parse(secondResult)).toMatchObject({
+          ok: true,
+        });
+        const size2 = yield* Queue.size(held.answered);
+        expect(size2).toBe(0);
+        const namesResult = yield* names(folder);
+        expect(namesResult).toEqual(["first.json", "second.json"]);
       }).pipe(Effect.scoped),
   );
 
@@ -966,20 +1008,31 @@ describe("ZotLit Query over a large online library", () => {
           large.service.query({ limit: "1", id: "waiting" }),
         );
         yield* Queue.takeBetween(held.requests, 3, 3);
-        expect(yield* large.service.cancel("waiting")).toBe(true);
-        expect(Exit.isFailure(yield* Fiber.await(waiting))).toBe(true);
-        expect(yield* Queue.size(held.answered)).toBe(0);
+        const cancelResult = yield* large.service.cancel("waiting");
+        expect(cancelResult).toBe(true);
+        const waitingResult = yield* Fiber.await(waiting);
+        expect(Exit.isFailure(waitingResult)).toBe(true);
+        const size = yield* Queue.size(held.answered);
+        expect(size).toBe(0);
         yield* Deferred.succeed(held.release, undefined);
         yield* Deferred.await(reading.reading);
 
-        expect(yield* large.service.cancel("running")).toBe(true);
+        const cancelResult2 = yield* large.service.cancel("running");
+        expect(cancelResult2).toBe(true);
 
-        expect(Exit.isFailure(yield* Fiber.await(running))).toBe(true);
-        expect(JSON.parse(yield* Fiber.join(other)).ok).toBe(true);
-        expect(yield* names(folder)).toEqual([]);
-        expect(
-          JSON.parse(yield* large.service.query({ limit: "1" })),
-        ).toMatchObject({ ok: true, returnedCount: 1 });
+        const runningResult = yield* Fiber.await(running);
+        expect(Exit.isFailure(runningResult)).toBe(true);
+        const otherResult = yield* Fiber.join(other);
+        expect(JSON.parse(otherResult)).toMatchObject({
+          ok: true,
+        });
+        const namesResult = yield* names(folder);
+        expect(namesResult).toEqual([]);
+        const queryResult = yield* large.service.query({ limit: "1" });
+        expect(JSON.parse(queryResult)).toMatchObject({
+          ok: true,
+          returnedCount: 1,
+        });
       }).pipe(Effect.scoped),
   );
 });

@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import {
   listInstalledStyles,
   listInstalledStylesOrNone,
@@ -161,11 +163,10 @@ describe("listInstalledStyles", () => {
           library.writeStyle("apa.csl", { id: APA, title: "APA" }),
         );
         deniedDirs.add("hidden");
-        expect(
-          yield* listInstalledStylesOrNone(library.dataDir).pipe(
-            Effect.provide(deniedFileSystem),
-          ),
-        ).toEqual([{ id: APA, title: "APA" }]);
+        const installedStylesOrNone = yield* listInstalledStylesOrNone(
+          library.dataDir,
+        ).pipe(Effect.provide(deniedFileSystem));
+        expect(installedStylesOrNone).toEqual([{ id: APA, title: "APA" }]);
       }),
   );
 
@@ -190,7 +191,8 @@ describe("listInstalledStyles", () => {
         library.writeStyle("notes.txt", { id: "not-a-style" }),
       );
 
-      expect(yield* listed(library.dataDir)).toEqual([
+      const listedResult = yield* listed(library.dataDir);
+      expect(listedResult).toEqual([
         {
           id: "http://www.zotero.org/styles/apa",
           title: "APA Style 7th edition",
@@ -224,7 +226,8 @@ describe("listInstalledStyles", () => {
           }),
         );
 
-        expect(yield* listed(library.dataDir)).toEqual([
+        const listedResult = yield* listed(library.dataDir);
+        expect(listedResult).toEqual([
           { id: "http://www.zotero.org/styles/apa", title: "APA" },
         ]);
       }),
@@ -245,7 +248,8 @@ describe("listInstalledStyles", () => {
           }),
         );
 
-        expect(yield* listed(library.dataDir)).toEqual([]);
+        const listedResult = yield* listed(library.dataDir);
+        expect(listedResult).toEqual([]);
       }),
   );
 
@@ -268,7 +272,8 @@ describe("listInstalledStyles", () => {
           }),
         );
 
-        expect(yield* listed(library.dataDir)).toEqual([
+        const listedResult = yield* listed(library.dataDir);
+        expect(listedResult).toEqual([
           {
             id: "http://www.zotero.org/styles/ampersand",
             title: "Alcohol & Drug Education",
@@ -287,7 +292,8 @@ describe("listInstalledStyles", () => {
         Effect.promise(() => installStyles()),
       );
 
-      expect(yield* listed(library.dataDir)).toEqual([]);
+      const listedResult = yield* listed(library.dataDir);
+      expect(listedResult).toEqual([]);
     }),
   );
 
@@ -300,7 +306,8 @@ describe("listInstalledStyles", () => {
         mkdir(join(library.dataDir, "styles"), { recursive: true }),
       );
 
-      expect(yield* listed(library.dataDir)).toEqual([]);
+      const listedResult = yield* listed(library.dataDir);
+      expect(listedResult).toEqual([]);
     }),
   );
 
@@ -323,7 +330,8 @@ describe("listInstalledStyles", () => {
       );
       deniedReads.add("nature.csl");
 
-      expect(yield* listed(library.dataDir)).toEqual([
+      const listedResult = yield* listed(library.dataDir);
+      expect(listedResult).toEqual([
         { id: "http://www.zotero.org/styles/apa", title: "APA" },
       ]);
     }),
@@ -342,7 +350,8 @@ describe("listInstalledStyles", () => {
       );
       deniedDirs.add("styles");
 
-      expect(yield* Effect.flip(listed(library.dataDir))).toMatchObject({
+      const error = yield* Effect.flip(listed(library.dataDir));
+      expect(error).toMatchObject({
         _tag: "PlatformError",
         reason: { _tag: "PermissionDenied" },
       });
@@ -376,7 +385,8 @@ describe("listInstalledStyles", () => {
       );
       deniedDirs.add("hidden");
 
-      expect(yield* Effect.flip(listed(library.dataDir))).toMatchObject({
+      const error = yield* Effect.flip(listed(library.dataDir));
+      expect(error).toMatchObject({
         _tag: "PlatformError",
         reason: { _tag: "PermissionDenied" },
       });
@@ -400,13 +410,14 @@ describe("resolveInstalledStyle", () => {
         library.writeStyle("apa.csl", { id: APA, title: "APA" }),
       );
 
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: APA }),
-      ).toMatchObject({
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: APA,
+      });
+      expect(installedStyle).toMatchObject({
         kind: "installed",
         styleId: APA,
         parentId: undefined,
-        xml: expect.stringContaining(`<id>${APA}</id>`),
+        xml: stringContaining(`<id>${APA}</id>`),
       });
     }),
   );
@@ -471,13 +482,12 @@ describe("resolveInstalledStyle", () => {
           }),
         );
 
-        expect(
-          yield* resolveInstalledStyle(library.dataDir, {
-            styleId: NATURE_NEUROSCIENCE,
-          }),
-        ).toMatchObject({
+        const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+          styleId: NATURE_NEUROSCIENCE,
+        });
+        expect(installedStyle).toMatchObject({
           kind: "installed",
-          xml: expect.stringContaining('default-locale="en-GB"'),
+          xml: stringContaining('default-locale="en-GB"'),
         });
       }),
   );
@@ -558,7 +568,8 @@ describe("resolveInstalledStyle", () => {
           }),
         );
 
-        expect(yield* listed(library.dataDir)).toEqual([
+        const listedResult = yield* listed(library.dataDir);
+        expect(listedResult).toEqual([
           { id: NATURE_NEUROSCIENCE, title: "Nature Neuroscience" },
         ]);
         const style = yield* resolveInstalledStyle(library.dataDir, {
@@ -628,12 +639,12 @@ describe("resolveInstalledStyle", () => {
         ),
       );
 
-      expect(yield* listed(library.dataDir)).toEqual([
-        { id: ID, title: "Encoded" },
-      ]);
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: ID }),
-      ).toMatchObject({ kind: "installed", styleId: ID });
+      const listedResult = yield* listed(library.dataDir);
+      expect(listedResult).toEqual([{ id: ID, title: "Encoded" }]);
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: ID,
+      });
+      expect(installedStyle).toMatchObject({ kind: "installed", styleId: ID });
     }),
   );
 
@@ -658,21 +669,19 @@ describe("resolveInstalledStyle", () => {
           library.writeStyle("apa.csl", { id: APA, defaultLocale: "en-US" }),
         );
 
-        const dependent = installedXml(
-          yield* resolveInstalledStyle(library.dataDir, {
-            styleId: NATURE_NEUROSCIENCE,
-            locale: "fr-FR",
-          }),
-        );
+        const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+          styleId: NATURE_NEUROSCIENCE,
+          locale: "fr-FR",
+        });
+        const dependent = installedXml(installedStyle);
         expect(dependent).toContain('default-locale="fr-FR"');
         expect(dependent).not.toContain("de-DE");
 
-        const independent = installedXml(
-          yield* resolveInstalledStyle(library.dataDir, {
-            styleId: APA,
-            locale: "fr-FR",
-          }),
-        );
+        const installedStyle2 = yield* resolveInstalledStyle(library.dataDir, {
+          styleId: APA,
+          locale: "fr-FR",
+        });
+        const independent = installedXml(installedStyle2);
         expect(independent).toContain('default-locale="fr-FR"');
         expect(independent).not.toContain("en-US");
       }),
@@ -697,39 +706,36 @@ describe("resolveInstalledStyle", () => {
         }),
       );
 
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: null }),
-      ).toEqual({ kind: "default" });
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, {
-          styleId: null,
-          locale: "de-DE",
-        }),
-      ).toEqual({ kind: "default", locale: "de-DE" });
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, {
-          styleId: "http://www.zotero.org/styles/removed",
-        }),
-      ).toEqual({
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: null,
+      });
+      expect(installedStyle).toEqual({ kind: "default" });
+      const installedStyle2 = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: null,
+        locale: "de-DE",
+      });
+      expect(installedStyle2).toEqual({ kind: "default", locale: "de-DE" });
+      const installedStyle3 = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: "http://www.zotero.org/styles/removed",
+      });
+      expect(installedStyle3).toEqual({
         kind: "failed",
         styleId: "http://www.zotero.org/styles/removed",
         reason: "style-missing",
       });
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, {
-          styleId: "http://www.zotero.org/styles/orphan",
-        }),
-      ).toEqual({
+      const installedStyle4 = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: "http://www.zotero.org/styles/orphan",
+      });
+      expect(installedStyle4).toEqual({
         kind: "failed",
         styleId: "http://www.zotero.org/styles/orphan",
         parentId: "http://www.zotero.org/styles/uninstalled",
         reason: "parent-missing",
       });
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, {
-          styleId: "http://www.zotero.org/styles/grandchild",
-        }),
-      ).toEqual({
+      const installedStyle5 = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: "http://www.zotero.org/styles/grandchild",
+      });
+      expect(installedStyle5).toEqual({
         kind: "failed",
         styleId: "http://www.zotero.org/styles/grandchild",
         parentId: "http://www.zotero.org/styles/orphan",
@@ -748,9 +754,10 @@ describe("resolveInstalledStyle", () => {
       );
       allowedReads = 1;
 
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: APA }),
-      ).toEqual({
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: APA,
+      });
+      expect(installedStyle).toEqual({
         kind: "failed",
         styleId: APA,
         reason: "unreadable",
@@ -768,9 +775,10 @@ describe("resolveInstalledStyle", () => {
       );
       deniedReads.add("apa.csl");
 
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: APA }),
-      ).toEqual({
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: APA,
+      });
+      expect(installedStyle).toEqual({
         kind: "failed",
         styleId: APA,
         reason: "unreadable",
@@ -794,11 +802,10 @@ describe("resolveInstalledStyle", () => {
       );
       deniedReads.add("nature.csl");
 
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, {
-          styleId: NATURE_NEUROSCIENCE,
-        }),
-      ).toEqual({
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: NATURE_NEUROSCIENCE,
+      });
+      expect(installedStyle).toEqual({
         kind: "failed",
         styleId: NATURE_NEUROSCIENCE,
         parentId: NATURE,
@@ -817,9 +824,10 @@ describe("resolveInstalledStyle", () => {
       );
       deniedDirs.add("styles");
 
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: APA }),
-      ).toEqual({
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: APA,
+      });
+      expect(installedStyle).toEqual({
         kind: "failed",
         styleId: APA,
         reason: "unreadable",
@@ -843,11 +851,10 @@ describe("resolveInstalledStyle", () => {
       );
       deniedDirs.add("hidden");
 
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, {
-          styleId: NATURE_NEUROSCIENCE,
-        }),
-      ).toEqual({
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: NATURE_NEUROSCIENCE,
+      });
+      expect(installedStyle).toEqual({
         kind: "failed",
         styleId: NATURE_NEUROSCIENCE,
         parentId: NATURE,
@@ -880,26 +887,27 @@ describe("resolveInstalledStyle", () => {
         ),
       );
 
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: APA }),
-      ).toEqual({
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: APA,
+      });
+      expect(installedStyle).toEqual({
         kind: "failed",
         styleId: APA,
         reason: "invalid",
       });
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, {
-          styleId: NATURE_NEUROSCIENCE,
-        }),
-      ).toEqual({
+      const installedStyle2 = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: NATURE_NEUROSCIENCE,
+      });
+      expect(installedStyle2).toEqual({
         kind: "failed",
         styleId: NATURE_NEUROSCIENCE,
         parentId: NATURE,
         reason: "invalid",
       });
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: IEEE }),
-      ).toEqual({
+      const installedStyle3 = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: IEEE,
+      });
+      expect(installedStyle3).toEqual({
         kind: "failed",
         styleId: IEEE,
         reason: "invalid",
@@ -925,16 +933,18 @@ describe("resolveInstalledStyle", () => {
         ),
       );
 
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: APA }),
-      ).toEqual({
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: APA,
+      });
+      expect(installedStyle).toEqual({
         kind: "failed",
         styleId: APA,
         reason: "invalid",
       });
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: NATURE }),
-      ).toEqual({
+      const installedStyle2 = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: NATURE,
+      });
+      expect(installedStyle2).toEqual({
         kind: "failed",
         styleId: NATURE,
         reason: "invalid",
@@ -969,25 +979,26 @@ describe("resolveInstalledStyle", () => {
         library.writeStyle("nature.csl", { id: NATURE, hidden: true }),
       );
 
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: APA }),
-      ).toEqual({
+      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: APA,
+      });
+      expect(installedStyle).toEqual({
         kind: "failed",
         styleId: APA,
         reason: "invalid",
       });
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, { styleId: IEEE }),
-      ).toEqual({
+      const installedStyle2 = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: IEEE,
+      });
+      expect(installedStyle2).toEqual({
         kind: "failed",
         styleId: IEEE,
         reason: "invalid",
       });
-      expect(
-        yield* resolveInstalledStyle(library.dataDir, {
-          styleId: NATURE_NEUROSCIENCE,
-        }),
-      ).toEqual({
+      const installedStyle3 = yield* resolveInstalledStyle(library.dataDir, {
+        styleId: NATURE_NEUROSCIENCE,
+      });
+      expect(installedStyle3).toEqual({
         kind: "failed",
         styleId: NATURE_NEUROSCIENCE,
         parentId: NATURE,
@@ -1040,22 +1051,24 @@ describe("InstalledStyleCache", () => {
         yield* Effect.promise(() => utimes(path, PINNED, PINNED));
 
         const styles = new InstalledStyleCache();
-        expect(
-          yield* styles.resolve(library.dataDir, { styleId: APA }),
-        ).toMatchObject({
+        const resolveResult = yield* styles.resolve(library.dataDir, {
+          styleId: APA,
+        });
+        expect(resolveResult).toMatchObject({
           kind: "installed",
-          xml: expect.stringContaining("<title>APA</title>"),
+          xml: stringContaining("<title>APA</title>"),
         });
 
         yield* Effect.promise(() =>
           library.writeStyle("apa.csl", { id: APA, title: "APA Revised" }),
         );
         yield* Effect.promise(() => utimes(path, PINNED, PINNED));
-        expect(
-          yield* styles.resolve(library.dataDir, { styleId: APA }),
-        ).toMatchObject({
+        const resolveResult2 = yield* styles.resolve(library.dataDir, {
+          styleId: APA,
+        });
+        expect(resolveResult2).toMatchObject({
           kind: "installed",
-          xml: expect.stringContaining("<title>APA Revised</title>"),
+          xml: stringContaining("<title>APA Revised</title>"),
         });
       }),
   );
@@ -1085,11 +1098,12 @@ describe("InstalledStyleCache", () => {
         yield* Effect.promise(() => utimes(parentPath, PINNED, PINNED));
 
         const styles = new InstalledStyleCache();
-        expect(
-          yield* styles.resolve(library.dataDir, { styleId: DEPENDENT }),
-        ).toMatchObject({
+        const resolveResult = yield* styles.resolve(library.dataDir, {
+          styleId: DEPENDENT,
+        });
+        expect(resolveResult).toMatchObject({
           kind: "installed",
-          xml: expect.stringContaining('default-locale="de-DE"'),
+          xml: stringContaining('default-locale="de-DE"'),
         });
 
         yield* Effect.promise(() =>
@@ -1102,11 +1116,12 @@ describe("InstalledStyleCache", () => {
         yield* Effect.promise(() =>
           utimes(dependentPath, PINNED + 1, PINNED + 1),
         );
-        expect(
-          yield* styles.resolve(library.dataDir, { styleId: DEPENDENT }),
-        ).toMatchObject({
+        const resolveResult2 = yield* styles.resolve(library.dataDir, {
+          styleId: DEPENDENT,
+        });
+        expect(resolveResult2).toMatchObject({
           kind: "installed",
-          xml: expect.stringContaining('default-locale="fr-FR"'),
+          xml: stringContaining('default-locale="fr-FR"'),
         });
       }),
   );
@@ -1122,14 +1137,13 @@ describe("InstalledStyleCache", () => {
       const styles = new InstalledStyleCache();
 
       yield* styles.resolve(library.dataDir, { styleId: APA });
-      expect(
-        yield* styles.resolve(library.dataDir, {
-          styleId: APA,
-          locale: "zh-CN",
-        }),
-      ).toMatchObject({
+      const resolveResult = yield* styles.resolve(library.dataDir, {
+        styleId: APA,
+        locale: "zh-CN",
+      });
+      expect(resolveResult).toMatchObject({
         kind: "installed",
-        xml: expect.stringContaining('default-locale="zh-CN"'),
+        xml: stringContaining('default-locale="zh-CN"'),
       });
     }),
   );
@@ -1149,23 +1163,26 @@ describe("InstalledStyleCache", () => {
         );
         const styles = new InstalledStyleCache();
 
-        expect(
-          yield* styles.resolve(library.dataDir, { styleId: APA }),
-        ).toMatchObject({
-          kind: "installed",
-          xml: expect.stringContaining(`<id>${APA}</id>`),
+        const resolveResult = yield* styles.resolve(library.dataDir, {
+          styleId: APA,
         });
-        expect(
-          yield* styles.resolve(library.dataDir, { styleId: IEEE }),
-        ).toMatchObject({
+        expect(resolveResult).toMatchObject({
           kind: "installed",
-          xml: expect.stringContaining(`<id>${IEEE}</id>`),
+          xml: stringContaining(`<id>${APA}</id>`),
         });
-        expect(
-          yield* styles.resolve(library.dataDir, { styleId: APA }),
-        ).toMatchObject({
+        const resolveResult2 = yield* styles.resolve(library.dataDir, {
+          styleId: IEEE,
+        });
+        expect(resolveResult2).toMatchObject({
           kind: "installed",
-          xml: expect.stringContaining(`<id>${APA}</id>`),
+          xml: stringContaining(`<id>${IEEE}</id>`),
+        });
+        const resolveResult3 = yield* styles.resolve(library.dataDir, {
+          styleId: APA,
+        });
+        expect(resolveResult3).toMatchObject({
+          kind: "installed",
+          xml: stringContaining(`<id>${APA}</id>`),
         });
       }),
   );
@@ -1179,12 +1196,14 @@ describe("InstalledStyleCache", () => {
         );
         const styles = new InstalledStyleCache();
 
-        expect(
-          yield* styles.resolve(library.dataDir, { styleId: null }),
-        ).toEqual({ kind: "default" });
-        expect(
-          yield* styles.resolve(library.dataDir, { styleId: APA }),
-        ).toEqual({
+        const resolveResult = yield* styles.resolve(library.dataDir, {
+          styleId: null,
+        });
+        expect(resolveResult).toEqual({ kind: "default" });
+        const resolveResult2 = yield* styles.resolve(library.dataDir, {
+          styleId: APA,
+        });
+        expect(resolveResult2).toEqual({
           kind: "failed",
           styleId: APA,
           reason: "style-missing",
@@ -1193,11 +1212,12 @@ describe("InstalledStyleCache", () => {
         yield* Effect.promise(() =>
           library.writeStyle("apa.csl", { id: APA, title: "APA" }),
         );
-        expect(
-          yield* styles.resolve(library.dataDir, { styleId: APA }),
-        ).toMatchObject({
+        const resolveResult3 = yield* styles.resolve(library.dataDir, {
+          styleId: APA,
+        });
+        expect(resolveResult3).toMatchObject({
           kind: "installed",
-          xml: expect.stringContaining(`<id>${APA}</id>`),
+          xml: stringContaining(`<id>${APA}</id>`),
         });
       }),
   );

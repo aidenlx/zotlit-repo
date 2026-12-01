@@ -1,6 +1,7 @@
 import type { RenderTemplate } from "#core/cli/vocabulary.ts";
 import type { SchemaAsset } from "#worker/cli/schema-asset.ts";
 import type { WorkbenchIdentity } from "#worker/cli/workbench-identity.ts";
+import { Schema } from "effect";
 
 import type { ContractRoot } from "@zotlit/db";
 import {
@@ -253,11 +254,11 @@ export function templateFaultDiagnostic(
 ): Diagnostic {
   const message = error instanceof Error ? error.message : String(error);
   const named =
-    error instanceof TemplateError || error instanceof InertTemplateError
+    error instanceof TemplateError || Schema.is(InertTemplateError)(error)
       ? (error.templateName ?? options.template)
       : options.template;
 
-  if (error instanceof InertTemplateError) {
+  if (Schema.is(InertTemplateError)(error)) {
     const details = named === null ? undefined : { template: named };
     return diagnostic("ETA_OPT_IN_REQUIRED", message, details);
   }

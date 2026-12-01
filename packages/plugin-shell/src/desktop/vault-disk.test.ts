@@ -31,16 +31,16 @@ it.effect(
       );
 
       expect(disk.basePath).toBe("/Users/me/vault");
-      expect(yield* disk.fullPath("Images/a.png")).toBe(
-        "/Users/me/vault/Images/a.png",
-      );
+      const fullPath = yield* disk.fullPath("Images/a.png");
+      expect(fullPath).toBe("/Users/me/vault/Images/a.png");
       yield* disk.reconcileFile("Images/a.png");
       expect(reconcileInternalFile).toHaveBeenCalledExactlyOnceWith(
         "Images/a.png",
       );
       const rejected = new Error("not a file");
       reconcileInternalFile.mockRejectedValueOnce(rejected);
-      expect(yield* Effect.flip(disk.reconcileFile("b.png"))).toMatchObject({
+      const error = yield* Effect.flip(disk.reconcileFile("b.png"));
+      expect(error).toMatchObject({
         _tag: "VaultError",
         operation: "reconcileFile",
         path: "b.png",

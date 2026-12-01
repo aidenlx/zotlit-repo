@@ -71,7 +71,7 @@ export function buildModules(entry: string): Set<string> {
     if (files.has(file)) return;
     files.add(file);
     const parsed = parseSync(file, readFileSync(file, "utf8"));
-    if (parsed.errors.length)
+    if (parsed.errors.length > 0)
       throw new Error(`Cannot parse build module ${file}`);
     const imports = parsed.program.body.flatMap((node) =>
       node.type === "ImportDeclaration" ||
@@ -161,7 +161,7 @@ export function undeclaredEnvRule(policy: BuildPolicy): Rule {
           if (!name && node.computed && node.property.type === "Identifier") {
             for (
               let scope = context.sourceCode.getScope(node);
-              scope;
+              scope != null;
               scope = scope.upper!
             ) {
               const variable = scope.set.get(node.property.name);
@@ -204,7 +204,7 @@ export function undeclaredEnvRule(policy: BuildPolicy): Rule {
                 ),
             )
             .map(([task]) => task);
-          if (missing.length)
+          if (missing.length > 0)
             context.report({
               node,
               messageId: "undeclared",

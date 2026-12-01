@@ -8,7 +8,6 @@ import {
 } from "@zotlit/notes/desktop/template/data.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
-import { templateCall } from "@zotlit/notes/obsidian/template/sync-template.ts";
 import type { VersionedCliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -77,10 +76,9 @@ export const layerTemplateWorkbenchCli: Layer.Layer<
   PluginHost | WorkbenchServices
 > = Layer.effectDiscard(
   Effect.gen(function* () {
-    registerTemplateWorkbench(
-      yield* PluginHost,
-      yield* Effect.context<WorkbenchServices>(),
-    );
+    const pluginHost = yield* PluginHost;
+    const context = yield* Effect.context<WorkbenchServices>();
+    registerTemplateWorkbench(pluginHost, context);
   }),
 );
 
@@ -332,13 +330,18 @@ export function registerTemplateWorkbench(
       readProfiles: Effect.gen(function* () {
         const resolve = (selector: ProfileSelector) =>
           profile.resolveProfile(selector);
+        const resolveResult = yield* resolve("default");
+        const profiles = yield* profile.profiles;
         return {
-          defaultProfile: yield* resolve("default"),
-          profiles: yield* Effect.forEach(yield* profile.profiles, (entry) =>
-            Effect.map(resolve(entry.id), (resolved) => ({
-              ...entry,
-              bindings: resolved!.bindings,
-            })),
+          defaultProfile: resolveResult,
+          profiles: yield* Effect.forEach(
+            profiles,
+            (entry) =>
+              Effect.map(resolve(entry.id), (resolved) => ({
+                ...entry,
+                bindings: resolved!.bindings,
+              })),
+            { concurrency: 1 },
           ),
           diagnostics: yield* profile.diagnostics,
         };
@@ -346,10 +349,9 @@ export function registerTemplateWorkbench(
       getDocumentStatuses: Effect.suspend(
         () => template.getLiteratureNoteTemplateStatuses,
       ),
-      getDocument: (reference) =>
-        templateCall(template.getLiteratureNoteTemplate(reference)),
+      getDocument: (reference) => template.getLiteratureNoteTemplate(reference),
       renderSource: (source, data) =>
-        templateCall(template.renderLiteratureNoteTemplateSource(source, data)),
+        template.renderLiteratureNoteTemplateSource(source, data),
     },
   });
 

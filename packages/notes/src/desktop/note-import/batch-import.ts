@@ -15,8 +15,7 @@ import type {
   BatchRunControls,
   RunOutcome,
 } from "#obsidian/batch/batch-run.ts";
-import { distinct } from "@std/collections";
-import { Cause, Effect, Stream } from "effect";
+import { Array as Arr, Cause, Effect, Stream } from "effect";
 import type { TFile } from "obsidian";
 
 import { ExcerptOutcomeScope } from "@zotlit/annotations/obsidian/excerpt-image/outcome-scope.ts";
@@ -202,9 +201,8 @@ const toAction = Effect.fnUntraced(function* (note: ChildNote) {
     return action;
   }
 
-  const stored = lastmodFromFrontmatter(
-    yield* (yield* MetadataCache).fileCache(existing),
-  );
+  const fileCache = yield* (yield* MetadataCache).fileCache(existing);
+  const stored = lastmodFromFrontmatter(fileCache);
   const storedSec = stored && Math.trunc(stored.epochMilliseconds / 1000);
   const liveSec = Math.trunc(note.dateModified.epochMilliseconds / 1000);
   const action: ImportAction =
@@ -338,13 +336,14 @@ const prepareImportProfiles = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const reads = yield* zoteroReads.snapshot;
         for (const action of orphans) {
-          plans.set(
-            action.note.itemID,
-            yield* importer.prepareExplicitImport(action.note, {
+          const explicitImport = yield* importer.prepareExplicitImport(
+            action.note,
+            {
               reads,
               orphanProfile: selector,
-            }),
+            },
           );
+          plans.set(action.note.itemID, explicitImport);
         }
       }),
     );
@@ -420,7 +419,7 @@ const openNoteImportModal = Effect.fnUntraced(function* (
 ) {
   const { run } = yield* modalRunner<BatchImportServices>(ports.bridge);
   const profiles = yield* Profile;
-  const ids = distinct(itemIDs);
+  const ids = Arr.dedupe(itemIDs);
   let runnableActions: ImportAction[] = [];
   let notFoundCount = 0;
   let profileChoice: ImportProfileChoice | undefined;
@@ -522,9 +521,12 @@ const classifyNoteImport = Effect.fnUntraced(function* (
           }
         },
       );
-      const actions = yield* Effect.forEach(notes, (note) => toAction(note));
+      const actions = yield* Effect.forEach(notes, (note) => toAction(note), {
+        concurrency: 1,
+      });
+      const librariesResult = yield* reads.Libraries({});
       const libraries = batchLibraries(
-        yield* reads.Libraries({}),
+        librariesResult,
         new Set(
           actions.filter(needsImport).map((action) => action.note.libraryID),
         ),
@@ -548,7 +550,7 @@ const openChildImportModal = Effect.fnUntraced(function* (
 ) {
   const { run } = yield* modalRunner<BatchImportServices>(ports.bridge);
   const profiles = yield* Profile;
-  const ids = distinct(parentItemIDs);
+  const ids = Arr.dedupe(parentItemIDs);
   let runnableActions: ImportAction[] = [];
   let profileChoice: ImportProfileChoice | undefined;
   let profilesEnabled = false;
@@ -642,11 +644,16 @@ const classifyChildImport = Effect.fnUntraced(function* (
           }
         },
       );
-      const parents: ChildGroup[] = yield* Effect.forEach(groups, (group) =>
-        Effect.map(
-          Effect.forEach(group.notes, (child) => toAction(child)),
-          (actions) => ({ label: group.label, actions }),
-        ),
+      const parents: ChildGroup[] = yield* Effect.forEach(
+        groups,
+        (group) =>
+          Effect.map(
+            Effect.forEach(group.notes, (child) => toAction(child), {
+              concurrency: 1,
+            }),
+            (actions) => ({ label: group.label, actions }),
+          ),
+        { concurrency: 1 },
       );
       const childActions = parents.flatMap((parent) => parent.actions);
       yield* logClassified("child", childActions, {

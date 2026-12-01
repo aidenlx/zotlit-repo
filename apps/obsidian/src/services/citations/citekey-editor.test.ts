@@ -43,6 +43,8 @@ import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/ser
 import { createNoteHost } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { layerNoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
   inProcessClient,
@@ -94,7 +96,8 @@ const openEditor = Effect.fnUntraced(function* ({
   notes = {},
   resolutions = {},
   works = [],
-  planCreations = () => Effect.die(new Error("No note is planned")),
+  planCreations = () =>
+    cannotFail("No note is planned", "planCreations was called"),
   readsState = "ready",
 }: EditorOptions = {}) {
   const host = createNoteHost(
@@ -118,14 +121,10 @@ const openEditor = Effect.fnUntraced(function* ({
         return lookupAnswerFor(citekeys, resolutions, "test");
       }),
   });
-  const { reads, snapshot } = Context.get(
-    yield* Layer.build(
-      layerZoteroReads(
-        inProcessClient(layerRcRef(memoryOpener(() => sql).open)),
-      ),
-    ),
-    ZoteroReads,
+  const contextResult = yield* Layer.build(
+    layerZoteroReads(inProcessClient(layerRcRef(memoryOpener(() => sql).open))),
   );
+  const { reads, snapshot } = Context.get(contextResult, ZoteroReads);
   const context = yield* Layer.build(
     layerCitekeyEditor.pipe(
       Layer.provide(
@@ -263,7 +262,8 @@ describe("CitekeyEditor note creation", () => {
         paper2024: { kind: "unique", item: paper },
       });
 
-      expect(yield* editor.hoverNotePath("paper2024", answer)).toBeNull();
+      const hoverNotePath = yield* editor.hoverNotePath("paper2024", answer);
+      expect(hoverNotePath).toBeNull();
       expect(planCreations).not.toHaveBeenCalled();
 
       yield* editor.openCitekey("paper2024", false);
@@ -278,7 +278,7 @@ describe("CitekeyEditor note creation", () => {
     "logs a failed creation and opens nothing, as a cancelled one",
     () =>
       Effect.gen(function* () {
-        const refused = new DbUnavailable({ message: "the read failed" });
+        const refused = DbUnavailable.make({ message: "the read failed" });
         const { editor, workspace, events } = yield* openEditor({
           resolutions: { paper2024: { kind: "unique", item: paper } },
           works: [{ itemID: paper.itemID, key: paper.key }],
@@ -307,7 +307,7 @@ describe("CitekeyEditor note creation", () => {
         expect(errors).toEqual([
           {
             message: "Cannot create the citekey note",
-            annotations: expect.objectContaining({
+            annotations: objectContaining({
               indexedKey: "PAPER234",
               error: refused,
             }),
@@ -358,7 +358,8 @@ describe("CitekeyEditor navigation", () => {
         paper2024: { kind: "unique", item: paper },
       });
 
-      expect(yield* editor.hoverNotePath("paper2024", answer)).toBe("Paper.md");
+      const hoverNotePath = yield* editor.hoverNotePath("paper2024", answer);
+      expect(hoverNotePath).toBe("Paper.md");
       yield* editor.openCitekey("paper2024", "split");
       expect(
         workspace.opened.map(({ linktext, newLeaf }) => [linktext, newLeaf]),
@@ -415,13 +416,16 @@ describe("CitekeyEditor navigation", () => {
     () =>
       Effect.gen(function* () {
         const { editor, settings } = yield* openEditor();
-        expect(yield* editor.navigationEnabled).toBe(false);
+        const navigationEnabled = yield* editor.navigationEnabled;
+        expect(navigationEnabled).toBe(false);
 
         yield* settings.update({ "citation.open-as-links": true });
-        expect(yield* editor.navigationEnabled).toBe(true);
+        const navigationEnabled2 = yield* editor.navigationEnabled;
+        expect(navigationEnabled2).toBe(true);
 
         yield* settings.update({ "citation.pandoc-citations": false });
-        expect(yield* editor.navigationEnabled).toBe(false);
+        const navigationEnabled3 = yield* editor.navigationEnabled;
+        expect(navigationEnabled3).toBe(false);
       }),
   );
 });
@@ -469,8 +473,8 @@ describe("CitekeyEditor ambiguous citation keys", () => {
         expect(workspace.opened).toEqual([]);
         expect(events).toHaveLength(1);
         const [event] = events;
-        if (event?._tag !== "citekey-ambiguous")
-          throw new Error("Expected an ambiguous citekey report");
+        expect(event?._tag).toBe("citekey-ambiguous");
+        if (event?._tag !== "citekey-ambiguous") return;
         expect(event.ambiguous).toMatchObject({
           citekey: "doe2024",
           pane: false,
@@ -504,7 +508,8 @@ describe("CitekeyEditor ambiguous citation keys", () => {
       });
       const answer = lookupAnswerFor(["doe2024"], { doe2024: AMBIGUOUS });
 
-      expect(yield* editor.hoverNotePath("doe2024", answer)).toBeNull();
+      const hoverNotePath = yield* editor.hoverNotePath("doe2024", answer);
+      expect(hoverNotePath).toBeNull();
     }),
   );
 
@@ -521,8 +526,8 @@ describe("CitekeyEditor ambiguous citation keys", () => {
         yield* received(1);
         citekeysRead.length = 0;
         const [event] = events;
-        if (event?._tag !== "citekey-ambiguous")
-          throw new Error("Expected an ambiguous citekey report");
+        expect(event?._tag).toBe("citekey-ambiguous");
+        if (event?._tag !== "citekey-ambiguous") return;
 
         yield* editor.openCandidate(event.ambiguous.candidates[1]!, "tab");
 

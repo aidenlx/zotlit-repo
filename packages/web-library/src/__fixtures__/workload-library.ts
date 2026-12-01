@@ -20,7 +20,7 @@ export interface Random {
 export type Weights<T> = readonly (readonly [T, number])[];
 
 export function seededRandom(seed: number): Random {
-  let state = seed >>> 0 || 0x9e3779b9;
+  let state = seed >>> 0 !== 0 ? seed >>> 0 : 0x9e3779b9;
   const next = () => {
     state = (state + 0x6d2b79f5) >>> 0;
     let mixed = state;

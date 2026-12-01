@@ -16,8 +16,9 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
 export const zoteroRevisionAtom: Atom.Atom<number> = held(
   Stream.unwrap(
     Effect.gen(function* () {
+      const zoteroReads = yield* ZoteroReads;
       return Stream.scan(
-        changed(yield* ZoteroReads),
+        changed(zoteroReads),
         () => 0,
         (revision) => revision + 1,
       );

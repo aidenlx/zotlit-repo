@@ -33,7 +33,8 @@ it.effect(
       const fiber = yield* Effect.forkChild(data.customFields);
       const running = yield* Effect.promise(() => started.promise);
       yield* Fiber.interrupt(fiber);
-      expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
+      const fiberResult = yield* Fiber.await(fiber);
+      expect(Exit.hasInterrupts(fiberResult)).toBe(true);
       yield* Deferred.await(aborted);
       expect(running.aborted).toBe(true);
       expect(customFieldNames).toHaveBeenCalledOnce();
@@ -63,8 +64,10 @@ it.effect("stops every concurrent read when its view closes", () =>
     yield* Queue.take(entered);
     expect(signals).toHaveLength(2);
     yield* Effect.promise(() => runner[Symbol.asyncDispose]());
-    for (const fiber of fibers)
-      expect(Exit.hasInterrupts(yield* Fiber.await(fiber))).toBe(true);
+    for (const fiber of fibers) {
+      const fiberResult = yield* Fiber.await(fiber);
+      expect(Exit.hasInterrupts(fiberResult)).toBe(true);
+    }
     expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
   }),
 );

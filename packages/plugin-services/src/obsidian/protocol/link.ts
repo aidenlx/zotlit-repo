@@ -1,4 +1,4 @@
-import { Effect, Option, Result, Stream } from "effect";
+import { Effect, Option, Result, Schema, Stream } from "effect";
 import type { ObsidianProtocolData } from "obsidian";
 
 import type { ItemRef } from "@zotlit/db";
@@ -12,6 +12,13 @@ import { LinkOutcome, refuse } from "./outcome.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { LibrarySource } from "#obsidian/library-source/service.ts";
 
+class ProtocolQueryInvalid extends Schema.TaggedError<
+  ProtocolQueryInvalid,
+  { readonly brand: unique symbol }
+>()("ProtocolQueryInvalid", {
+  cause: Schema.Defect(),
+}) {}
+
 export function parseProtocolData<Query extends { sourceId: string }>(
   data: ObsidianProtocolData,
   options: {
@@ -21,7 +28,10 @@ export function parseProtocolData<Query extends { sourceId: string }>(
 ): Effect.Effect<Result.Result<Query, LinkOutcome>, never, ZoteroPref> {
   const { action, parse } = options;
   return Effect.gen(function* () {
-    const parsed = yield* Effect.try(() => parse(data)).pipe(
+    const parsed = yield* Effect.try({
+      try: () => parse(data),
+      catch: (cause) => ProtocolQueryInvalid.make({ cause }),
+    }).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Invalid protocol query").pipe(
           Effect.annotateLogs({ action, error: error.cause }),

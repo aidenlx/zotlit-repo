@@ -73,17 +73,18 @@ it.effect(
   "loads through the bridge, reading the given settings in place of the plugin's",
   () =>
     Effect.gen(function* () {
-      const { templateData, runs, settingsReads } = handle(yield* memoryReads);
+      const memoryReadsResult = yield* memoryReads;
+      const { templateData, runs, settingsReads } = handle(memoryReadsResult);
 
-      expect(
-        yield* Effect.promise(() => templateData.load("ABCD2345", "note")),
-      ).toEqual({ kind: "not-found" });
+      const loadResult = yield* Effect.promise(() =>
+        templateData.load("ABCD2345", "note"),
+      );
+      expect(loadResult).toEqual({ kind: "not-found" });
       expect(settingsReads.count).toBe(1);
-      expect(
-        yield* Effect.promise(() =>
-          templateData.load("ABCD2345", "note", { settings: defaults }),
-        ),
-      ).toEqual({ kind: "not-found" });
+      const loadResult2 = yield* Effect.promise(() =>
+        templateData.load("ABCD2345", "note", { settings: defaults }),
+      );
+      expect(loadResult2).toEqual({ kind: "not-found" });
       expect(settingsReads.count).toBe(1);
       expect(runs.count).toBe(2);
     }),
@@ -91,7 +92,7 @@ it.effect(
 
 it.effect("rejects with what failed to read the data", () =>
   Effect.gen(function* () {
-    const unavailable = new DbUnavailable({ message: "Unavailable" });
+    const unavailable = DbUnavailable.make({ message: "Unavailable" });
     const { templateData } = handle(
       Context.make(
         ZoteroReads,
@@ -105,23 +106,24 @@ it.effect("rejects with what failed to read the data", () =>
       Effect.promise(() =>
         load().then(
           () => undefined,
-          (error) => error,
+          (error: unknown) => error,
         ),
       );
-    expect(yield* rejected(() => templateData.load("ABCD2345", "note"))).toBe(
-      unavailable,
+    const rejectedResult = yield* rejected(() =>
+      templateData.load("ABCD2345", "note"),
     );
-    expect(
-      yield* rejected(() =>
-        templateData.loadCitation({ key: "ABCD2345" }, "main"),
-      ),
-    ).toBe(unavailable);
+    expect(rejectedResult).toBe(unavailable);
+    const rejectedResult2 = yield* rejected(() =>
+      templateData.loadCitation({ key: "ABCD2345" }, "main"),
+    );
+    expect(rejectedResult2).toBe(unavailable);
   }),
 );
 
 it.effect("settles a load after disposal as the bridge does", () =>
   Effect.gen(function* () {
-    const scope = yield* Scope.fork(yield* Scope.Scope);
+    const scopeResult = yield* Scope.Scope;
+    const scope = yield* Scope.fork(scopeResult);
     const reads = yield* Layer.buildWithScope(
       layerZoteroReads(
         inProcessClient(layerRcRef(memoryOpener(() => SEED).open)),
@@ -137,15 +139,17 @@ it.effect("settles a load after disposal as the bridge does", () =>
           (error: unknown) => ({ error }),
         ),
       );
-    expect(yield* settled(() => templateData.load("ABCD2345", "note"))).toEqual(
-      { value: { kind: "not-found" } },
+    const settledResult = yield* settled(() =>
+      templateData.load("ABCD2345", "note"),
     );
+    expect(settledResult).toEqual({ value: { kind: "not-found" } });
 
     yield* Effect.promise(() => bridge[Symbol.asyncDispose]());
     yield* Scope.close(scope, Exit.void);
 
-    expect(
-      yield* settled(() => templateData.load("ABCD2345", "note")),
-    ).toMatchObject({ error: { _tag: "DbUnavailable" } });
+    const settledResult2 = yield* settled(() =>
+      templateData.load("ABCD2345", "note"),
+    );
+    expect(settledResult2).toMatchObject({ error: { _tag: "DbUnavailable" } });
   }),
 );

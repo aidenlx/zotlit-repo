@@ -1,6 +1,6 @@
 import { cp, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { MarkdownView } from "obsidian";
+import type { MarkdownView, View } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
@@ -11,6 +11,7 @@ import {
   LIBRARY_SCOPE_SETTING_KEY,
 } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { anyString } from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { revealQueryView } from "./note-query-view.ts";
@@ -443,13 +444,14 @@ describe.skipIf(!reachable)("Library View long lists", () => {
             style.getPropertyValue("--zt-virtual-row"),
           );
           const bounds = list.getBoundingClientRect();
+          const headerHeight = Number.parseFloat(
+            list.style.getPropertyValue("--zt-table-header-height"),
+          );
           const origin =
             bounds.top +
             list.clientTop +
             Number.parseFloat(style.paddingTop) +
-            (Number.parseFloat(
-              list.style.getPropertyValue("--zt-table-header-height"),
-            ) || 0);
+            (Number.isNaN(headerHeight) ? 0 : headerHeight);
           const entries = [
             ...list.querySelectorAll<HTMLElement>("[data-index]"),
           ];
@@ -958,11 +960,12 @@ describe.skipIf(!reachable)("Library View long lists", () => {
           modalProto.open = new Proxy(open, {
             apply(target, receiver: QueryPrintModal, args) {
               capture.modal = receiver;
-              return Reflect.apply(target, receiver, args);
+              const opened: unknown = Reflect.apply(target, receiver, args);
+              return opened;
             },
           });
           try {
-            (leaf.view as unknown as { printToPdf(): void }).printToPdf();
+            (leaf.view as View & { printToPdf(): void }).printToPdf();
           } finally {
             modalProto.open = open;
           }
@@ -1618,7 +1621,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
             `${root} .callout [data-query-table]`,
           );
           const cell = table?.tHead?.rows[0]?.cells[1];
-          if (!table || !cell || !table.tBodies.length) return null;
+          if (!table || !cell || table.tBodies.length === 0) return null;
           table.closest<HTMLElement>(".zt-table-scroller")!.scrollTop = 600;
           const style = getComputedStyle(cell);
           return {
@@ -2023,7 +2026,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
           ready: (result) => result !== null,
         },
       );
-      expect(geometry).toMatchObject({ cells: [expect.any(String)] });
+      expect(geometry).toMatchObject({ cells: [anyString] });
     },
     120_000,
   );
@@ -2064,7 +2067,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
       async ({ app }) => {
         const view = app.workspace.getLeavesOfType("zotlit-query-file")[0]
           ?.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
-        if (!view) return [];
+        if (view == null) return [];
         await view.query.settled;
         const keys =
           view.query.state.getState().results?.rows.map((r) => r.indexedKey) ??

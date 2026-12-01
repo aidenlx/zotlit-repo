@@ -2,6 +2,7 @@ import type { WorkspaceLeaf } from "obsidian";
 import { describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import { arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
@@ -31,12 +32,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         const literatureFolder =
           settings["note.default-profile"].bindings["note.literature-folder"];
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
           literatureFolder,
           literatureFolderCreated: !app.vault.getFolderByPath(literatureFolder),
-          settings: Object.fromEntries(keys.map((key) => [key, settings[key]])),
-        });
+          settings: Object.fromEntries(
+            keys.map((key) => [key, settings[key]]),
+          ) as Pick<typeof settings, (typeof keys)[number]>,
+        };
       },
       { keys },
     );
@@ -44,8 +47,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot, templateFolder }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved, templateFolder }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(settings.update(saved.settings));
           await bridge.runPromise(settings.flush);
@@ -55,7 +57,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const folder = app.vault.getFolderByPath(saved.literatureFolder);
             if (folder) await app.vault.delete(folder, true);
           }
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot, templateFolder },
       );
@@ -63,8 +65,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await obRun(
       run.vaultId,
-      async ({ app, zotlit }, { snapshot, templateFolder }) => {
-        const saved = JSON.parse(snapshot);
+      async ({ app, zotlit }, { snapshot: saved, templateFolder }) => {
         for (const leaf of app.workspace.getLeavesOfType("zotlit-library"))
           leaf.detach();
         if (!app.vault.getFolderByPath(saved.literatureFolder))
@@ -283,7 +284,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ).toMatchObject({
       expanded: "false",
       saved: false,
-      headings: expect.arrayContaining([
+      headings: arrayContaining([
         run.m.welcome_migration_title(),
         run.m.welcome_companion_title(),
       ]),

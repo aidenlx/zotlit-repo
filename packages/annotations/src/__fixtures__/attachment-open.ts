@@ -103,7 +103,7 @@ export async function openOpener(
         ): Effect.Effect<ReaderOutcome, FixtureReaderFailed> => {
           if (broken.includes(attachment.absolutePath))
             return Effect.fail(
-              new FixtureReaderFailed({ path: attachment.absolutePath }),
+              FixtureReaderFailed.make({ path: attachment.absolutePath }),
             );
           if (missing.includes(attachment.absolutePath))
             return Effect.succeed("file-missing");

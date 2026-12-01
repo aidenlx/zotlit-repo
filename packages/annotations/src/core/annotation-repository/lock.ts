@@ -73,7 +73,8 @@ export function lockOf(
   if (isExternal) return { reason: "external" };
   if (groupID === null) return null;
   const byAnotherUser =
-    !!createdByUserID &&
+    createdByUserID !== null &&
+    createdByUserID !== 0 &&
     currentUserID !== null &&
     createdByUserID !== currentUserID;
   if (logLevelEnabled("trace"))

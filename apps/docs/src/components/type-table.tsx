@@ -128,12 +128,14 @@ function Item({
           <div className="col-span-full prose prose-no-margin text-sm empty:hidden">
             {description}
           </div>
-          {typeDescription && (
-            <>
-              <p className={fieldClassName}>{m.docs_table_type()}</p>
-              <p className="not-prose my-auto">{typeDescription}</p>
-            </>
-          )}
+          {typeDescription != null &&
+            typeDescription !== false &&
+            typeDescription !== "" && (
+              <>
+                <p className={fieldClassName}>{m.docs_table_type()}</p>
+                <p className="not-prose my-auto">{typeDescription}</p>
+              </>
+            )}
           {details.map((detail) => (
             <Fragment key={detail.label}>
               <p className={fieldClassName}>{detail.label}</p>

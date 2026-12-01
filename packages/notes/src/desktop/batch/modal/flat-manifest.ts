@@ -59,7 +59,10 @@ export class FlatManifest implements BatchManifest {
 
   renderList(parent: HTMLElement, controls?: BatchListControls): void {
     this.#rows.unmount();
-    if (this.options.profileChoices?.length) {
+    if (
+      this.options.profileChoices !== undefined &&
+      this.options.profileChoices.length > 0
+    ) {
       const choices = parent.createDiv({
         cls: cn("zt:mb-6 zt:flex zt:flex-col zt:gap-4"),
       });
@@ -89,7 +92,11 @@ export class FlatManifest implements BatchManifest {
   }
 
   #renderStatic(parent: HTMLElement): void {
-    if (this.options.kept?.length && this.options.keptHeader) {
+    if (
+      this.options.kept !== undefined &&
+      this.options.kept.length > 0 &&
+      this.options.keptHeader
+    ) {
       listGroup(parent, {
         header: this.options.keptHeader({ count: this.options.kept.length }),
         items: this.options.kept,
@@ -98,7 +105,12 @@ export class FlatManifest implements BatchManifest {
       });
     }
     const items = this.options.upToDate;
-    if (!items?.length || !this.options.upToDateHeader) return;
+    if (
+      items === undefined ||
+      items.length === 0 ||
+      !this.options.upToDateHeader
+    )
+      return;
     listGroup(parent, {
       header: this.options.upToDateHeader({ count: items.length }),
       items,

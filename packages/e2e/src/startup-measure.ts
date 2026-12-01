@@ -247,8 +247,9 @@ function modeStartup(starts: readonly Start[]): ModeStartup {
   const callbacks = values((start) => start.layoutToCallbacksDone);
   return {
     plugin: summarize(starts.map(({ ms }) => ms)),
-    layoutToSnapshot: snapshot.length ? summarize(snapshot) : undefined,
-    layoutToCallbacksDone: callbacks.length ? summarize(callbacks) : undefined,
+    layoutToSnapshot: snapshot.length > 0 ? summarize(snapshot) : undefined,
+    layoutToCallbacksDone:
+      callbacks.length > 0 ? summarize(callbacks) : undefined,
     snapshotCapped: starts.filter(({ capped }) => capped).length,
   };
 }
@@ -359,9 +360,10 @@ async function measurePlugin(bundle: Bundle): Promise<{
     }
   };
   const record = async (mode: string, result: ProbeResult) => {
+    const devStartup: unknown = JSON.parse(result.devStartup);
     await appendFile(
       join(outDir, "dev-startup.jsonl"),
-      `${JSON.stringify({ id, mode, devStartup: JSON.parse(result.devStartup), times: result.times })}\n`,
+      `${JSON.stringify({ id, mode, devStartup, times: result.times })}\n`,
     );
   };
 
@@ -502,7 +504,7 @@ await writeFile(
     2,
   ),
 );
-if (Object.keys(profiles).length) {
+if (Object.keys(profiles).length > 0) {
   await writeFile(
     join(outDir, "profile.json"),
     JSON.stringify(profiles, null, 2),
@@ -526,5 +528,5 @@ console.log(
 );
 if (options.check) {
   for (const failure of failures) console.error(`✖ ${failure}`);
-  if (failures.length) process.exitCode = 1;
+  if (failures.length > 0) process.exitCode = 1;
 }

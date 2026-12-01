@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig from "@zotlit/config/oxlint";
+import baseConfig, { jsonWireText } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -21,6 +21,11 @@ export default defineConfig({
     "zotlit-workbench/no-controller-source-slice": "error",
   },
   overrides: [
+    // the checks compare two freshness version maps as JSON text
+    jsonWireText([
+      "src/desktop/cli/check-plain-document.ts",
+      "src/desktop/cli/check-profile-document.ts",
+    ]),
     ...pluginCodeOverrides({
       testImports: pluginTestImports,
       services: SERVICES,

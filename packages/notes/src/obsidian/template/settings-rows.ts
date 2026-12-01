@@ -252,7 +252,7 @@ function renderJsTemplatesButton(
     if (enabled) {
       btn.setButtonText(m.settings_template_js_turn_off());
     } else {
-      btn.setButtonText(m.settings_template_js_turn_on()).setWarning();
+      btn.setButtonText(m.settings_template_js_turn_on()).setDestructive();
     }
     btn.onClick(() => {
       void ctx.tab.run(

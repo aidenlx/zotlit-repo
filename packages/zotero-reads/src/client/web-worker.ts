@@ -15,6 +15,7 @@ import { acceptedTokenizerVersion } from "@zotlit/resource-pack/pins.ts";
 import type { PackRead } from "@zotlit/resource-pack/reader.ts";
 import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 
 import type { ClosingWorkers } from "./worker-host.ts";
@@ -73,12 +74,11 @@ export const readWebWorkerWasm = Effect.fn("ZoteroReadsWeb.readWasm")(
     if (!location) return { kind: "pack-absent" };
     const engine = yield* pack.readEntry(location, SQLITE_ENGINE_ENTRY);
     if (!engine.ok) return refusalStatus(engine.failure);
+    const accepted = yield* pack.accepted(SQLITE_ENGINE_ENTRY);
     return {
       kind: "ready",
       wasm: engine.bytes,
-      tokenizerVersion: acceptedTokenizerVersion(
-        yield* pack.accepted(SQLITE_ENGINE_ENTRY),
-      ),
+      tokenizerVersion: acceptedTokenizerVersion(accepted),
     };
   },
 );
@@ -135,7 +135,11 @@ const connectWebApiWorker = Effect.fnUntraced(function* (
       ),
       Layer.provide(initialMessage(port2)),
     ),
-  ).pipe(Effect.orDie);
+  ).pipe(
+    cannotFail(
+      "The Worker pool spawns its Worker in the background, so a spawn failure reaches the requests and not this build",
+    ),
+  );
   return yield* RpcClient.make(ZoteroReadsWebGroup).pipe(
     Effect.provideContext(protocol),
     Effect.map((client) => admitReads(client)),

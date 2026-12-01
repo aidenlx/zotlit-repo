@@ -157,7 +157,7 @@ export function citationPopoverFixture(
               Effect.tryPromise({
                 try: () => deps.db.acquireRead(),
                 catch: (error) =>
-                  new DbUnavailable({
+                  DbUnavailable.make({
                     message:
                       error instanceof Error ? error.message : String(error),
                   }),

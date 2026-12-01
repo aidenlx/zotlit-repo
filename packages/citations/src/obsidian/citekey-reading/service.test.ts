@@ -27,6 +27,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
   citedWorkSeed,
@@ -81,7 +82,8 @@ const openReading = Effect.fnUntraced(function* ({
       return postProcessor;
     },
   });
-  const scope = yield* Scope.fork(yield* Scope.Scope);
+  const scopeResult = yield* Scope.Scope;
+  const scope = yield* Scope.fork(scopeResult);
   yield* Layer.buildWithScope(
     layerCitekeyReading.pipe(
       Layer.provide(
@@ -197,7 +199,8 @@ const makeHarness = Effect.fnUntraced(function* ({
   const queryClient = yield* Effect.acquireDisposable(
     Effect.sync(() => queryClientsFixture()),
   );
-  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  const context = yield* Effect.context<never>();
+  const runPromise = Effect.runPromiseWith(context);
   const fixture = yield* Effect.acquireDisposable(
     Effect.sync(() =>
       citationTextFixture({
@@ -280,7 +283,10 @@ const makeHarness = Effect.fnUntraced(function* ({
     ),
   );
   const text = fixture.runtime.runSync(CitationText);
-  if (!formatCitations) yield* text.read("note.md").pipe(Effect.orDie);
+  if (!formatCitations)
+    yield* text
+      .read("note.md")
+      .pipe(cannotFail("The default citation formatting cannot fail"));
 
   const reading = yield* openReading({
     workspace,
@@ -366,7 +372,14 @@ const makeHarness = Effect.fnUntraced(function* ({
     },
     activeLookups: () => citationLookup.activeObservations,
     switchRequests,
-    read: (path: string) => text.read(path).pipe(Effect.orDie),
+    read: (path: string) =>
+      text
+        .read(path)
+        .pipe(
+          cannotFail(
+            "Each test reads a note while its citation formatting succeeds",
+          ),
+        ),
     settles: (path: string) =>
       nextEvent((event) => event.type === "settled" && event.path === path),
     changes: (path: string) =>
@@ -1109,7 +1122,8 @@ describe("CitekeyReading refresh", () => {
       const settled = yield* h.settles("note.md");
       h.changeFile("note.md");
 
-      expect(yield* settled).toMatchObject({
+      const settledResult = yield* settled;
+      expect(settledResult).toMatchObject({
         _tag: "Some",
         value: { held: { status: "failed" } },
       });

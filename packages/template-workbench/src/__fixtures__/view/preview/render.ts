@@ -16,6 +16,7 @@ import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { HeldReadFailed } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { DEFAULT_PROFILE_SOURCE } from "#core/render/index.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { SubscriptionRuntime } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -268,14 +269,14 @@ export async function createRenderFixture(options: { existing?: string; javascri
     }),
     Layer.mock(Profile, { resolveProfile: (selector) => Effect.suspend(() => deps.profile.resolveProfile(selector)), getBuiltInSource: Effect.suspend(() => deps.profile.getBuiltInSource), changes: Stream.unwrap(Effect.suspend(() => Effect.map(deps.profile.profiles, (profiles) => Stream.make({ loaded: true, profiles, diagnostics: [], defaultDocumentPath: "", templateStatus: templates.bridge.runSync(templates.status) })))) }),
     Layer.mock(CitationParse, { parse: (request) => Effect.suspend(() => deps.citationParse.parse(request)) }),
-    Layer.mock(CitationLookup, { read: (request) => Effect.tryPromise(() => deps.citationLookup.read(request)).pipe(Effect.orDie) }),
+    Layer.mock(CitationLookup, { read: (request) => Effect.promise(() => deps.citationLookup.read(request)) }),
     Layer.mock(PandocEngine, { current: Effect.sync(() => deps.pandocEngine.status) }),
     Layer.mock(BibliographyRender, {
       state: Effect.sync(() => ({ missingStyle: null, vaultPresentation: deps.bibliographyRender.vaultPresentation })),
       events: Stream.unwrap(Effect.sync(() => Stream.map(deps.bibliographyRender.invalidated, () => ({ _tag: "invalidated" as const })))),
-      renderCitations: (...args) => Effect.tryPromise(() => deps.bibliographyRender.renderCitations(...args)),
-      readCitations: (...args) => Effect.tryPromise(() => deps.bibliographyRender.readCitations(...args)),
-      readBibliography: (...args) => Effect.tryPromise(() => deps.bibliographyRender.readBibliography(...args)),
+      renderCitations: (...args) => Effect.promise(() => deps.bibliographyRender.renderCitations(...args)),
+      readCitations: (...args) => Effect.tryPromise({ try: () => deps.bibliographyRender.readCitations(...args), catch: heldReadFailed }),
+      readBibliography: (...args) => Effect.tryPromise({ try: () => deps.bibliographyRender.readBibliography(...args), catch: heldReadFailed }),
     }),
   ), handles);
   const registry = makeViewRegistry(await runtime.context(), { idleTTL: 0 });
@@ -285,6 +286,8 @@ export async function createRenderFixture(options: { existing?: string; javascri
   const snapshot = exportItemSnapshot(client, { key: "MAIN2345", library: { type: "personal" } }, { provenance: { kind: "connected", installationId: "fixture", vault: "preview" }, revision: snapshotRevision });
   return { cancelled, cancel: Queue.take(cancels), deps: previewDeps, settings, templates, client, snapshot, host, vault, zoteroReads, renderCitations, writes, async [Symbol.asyncDispose]() { await handles.disposeAsync(); await templates[Symbol.asyncDispose](); await settings[Symbol.asyncDispose](); await zoteroReads[Symbol.asyncDispose](); sqlite.close(); } };
 }
+
+const heldReadFailed = (cause: unknown) => HeldReadFailed.make({ message: String(cause), cause });
 
 export function renderPreviewTemplate(deps: PreviewRenderDeps, request: RenderRequest): Promise<PreviewRenderResult> {
   return runOnView(deps.registry, makePreviewRenderer(deps).render(request));

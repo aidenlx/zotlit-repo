@@ -8,7 +8,7 @@ import { MapMode, StateEffect } from "@codemirror/state";
 import type { DecorationSet, EditorView } from "@codemirror/view";
 import { Decoration, ViewPlugin } from "@codemirror/view";
 import { useAtomValue } from "@effect/atom-react";
-import { Cause } from "effect";
+import { Cause, Schema } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import type { ReactNode } from "react";
@@ -45,7 +45,9 @@ const notePanePending = cn("zt:text-xs zt:text-muted-foreground");
 
 function failureMessage(cause: Cause.Cause<unknown>): string {
   const failure = Cause.squash(cause);
-  const error = failure instanceof WorkbenchHostError ? failure.cause : failure;
+  const error = Schema.is(WorkbenchHostError)(failure)
+    ? failure.cause
+    : failure;
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -270,7 +272,7 @@ function PartialPreview({
           {state.message}
         </Notice>
       )}
-      {state?.kind === "text" && Markdown ? (
+      {state?.kind === "text" && Markdown != null ? (
         <Suspense
           fallback={
             <p data-part="pending" className={notePanePending}>

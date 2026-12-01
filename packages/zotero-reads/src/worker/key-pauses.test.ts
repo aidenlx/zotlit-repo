@@ -21,17 +21,23 @@ describe("the key pauses of the Web API source", () => {
           ADDRESS,
           Redacted.make("secondkey000000000000000"),
         );
-        expect(yield* first.until).toBe(0);
-        expect(yield* second.until).toBe(0);
+        const untilResult = yield* first.until;
+        expect(untilResult).toBe(0);
+        const untilResult2 = yield* second.until;
+        expect(untilResult2).toBe(0);
         expect(pauses.size()).toBe(0);
 
-        expect(yield* first.extend(60_000)).toBe(60_000);
+        const extend = yield* first.extend(60_000);
+        expect(extend).toBe(60_000);
         expect(pauses.size()).toBe(1);
-        expect(yield* second.until).toBe(0);
-        expect(yield* first.until).toBe(60_000);
+        const untilResult3 = yield* second.until;
+        expect(untilResult3).toBe(0);
+        const untilResult4 = yield* first.until;
+        expect(untilResult4).toBe(60_000);
 
         yield* TestClock.adjust("60 seconds");
-        expect(yield* first.until).toBe(0);
+        const untilResult5 = yield* first.until;
+        expect(untilResult5).toBe(0);
         expect(pauses.size()).toBe(0);
       }),
   );

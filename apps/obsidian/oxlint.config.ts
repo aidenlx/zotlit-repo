@@ -1,6 +1,7 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  promiseBridge,
   nodeFreeGlobals,
   nodeAllowed,
   nodeImportFix,
@@ -21,6 +22,15 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [
+    // floor.ts loads a script element, which reports through DOM load and error events.
+    promiseBridge(["src/obsidian/floor.ts"]),
+    // The Node scripts of this app run outside the plugin Effect program.
+    promiseBridge(["scripts/**"]),
+    {
+      // The start-up wrapper runs before the plugin's Effect runtime exists.
+      files: ["src/obsidian/mobile-fixture-marker.ts"],
+      rules: { "effecttsgo/schema-sync": "off" },
+    },
     // The desktop body, which loads on desktop only.
     nodeAllowed(["src/zt-body.ts"]),
     {

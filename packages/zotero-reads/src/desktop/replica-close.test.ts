@@ -33,12 +33,17 @@ function builtWaves(count: number) {
   return builtFrom(
     Array.from({ length: count }, (_, n): WebApiItem => {
       const key = `RANGE${String(n).padStart(3, "0")}`;
-      return {
+      return Object.assign({} satisfies Partial<WebApiItem> as WebApiItem, {
         key,
         version: 1,
         library: { type: "user", id: 7, name: "user" },
-        data: { key, version: 1, itemType: "book", title: `Ranged book ${n}` },
-      } as unknown as WebApiItem;
+        data: {
+          key,
+          version: 1,
+          itemType: "book",
+          title: `Ranged book ${n}`,
+        },
+      });
     }),
   );
 }
@@ -141,7 +146,7 @@ const UNREADABLE = "0000-01-01T00:00:00+01:00";
 const epoch = (iso: string) => Temporal.Instant.from(iso).epochMilliseconds;
 
 function record(key: string, data: Record<string, unknown>): WebApiItem {
-  return {
+  return Object.assign({} satisfies Partial<WebApiItem> as WebApiItem, {
     key,
     version: 1,
     library: { type: "user", id: 7, name: "user" },
@@ -154,7 +159,7 @@ function record(key: string, data: Record<string, unknown>): WebApiItem {
       dateModified: ADDED,
       ...data,
     },
-  } as unknown as WebApiItem;
+  });
 }
 
 const book = (key: string) => record(key, { itemType: "book", title: key });

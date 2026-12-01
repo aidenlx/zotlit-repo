@@ -3,35 +3,31 @@ import { Predicate, Schema } from "effect";
 
 import { MissingTemplateError } from "@zotlit/templates/facade";
 
-import type { PartialNameRefusal } from "./defaults.ts";
 import { renderFailureCause, renderFailureSpan } from "./render-failure.ts";
 
-export class InertTemplateError extends Error {
-  readonly _tag = "InertTemplateError";
-  readonly templateName: string | undefined;
-
-  constructor(message: string, templateName?: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = "InertTemplateError";
-    this.templateName = templateName;
-  }
-}
+export class InertTemplateError extends Schema.TaggedError<
+  InertTemplateError,
+  { readonly brand: unique symbol }
+>()("InertTemplateError", {
+  message: Schema.String,
+  templateName: Schema.optionalKey(Schema.String),
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
 
 export const isInertTemplateError = (
   error: unknown,
 ): error is InertTemplateError =>
   Predicate.isTagged(error, "InertTemplateError");
 
-export class PartialNameError extends Error {
-  readonly _tag = "PartialNameError";
-  readonly partialName: string;
-  readonly refusal: PartialNameRefusal;
-
-  constructor(partialName: string, refusal: PartialNameRefusal) {
-    super(`Refused the Shared Partial name '${partialName}': ${refusal}`);
-    this.name = "PartialNameError";
-    this.partialName = partialName;
-    this.refusal = refusal;
+export class PartialNameError extends Schema.TaggedError<
+  PartialNameError,
+  { readonly brand: unique symbol }
+>()("PartialNameError", {
+  partialName: Schema.String,
+  refusal: Schema.Literals(["empty", "characters", "reserved", "duplicate"]),
+}) {
+  override get message(): string {
+    return `Refused the Shared Partial name '${this.partialName}': ${this.refusal}`;
   }
 }
 
@@ -107,8 +103,8 @@ export class TemplateRenderError extends Schema.TaggedError<
 }) {}
 
 export function plainTemplateError(error: unknown): unknown {
-  return error instanceof TemplateOperationError ||
-    error instanceof TemplateRenderError
+  return Schema.is(TemplateOperationError)(error) ||
+    Schema.is(TemplateRenderError)(error)
     ? error.cause
     : error;
 }

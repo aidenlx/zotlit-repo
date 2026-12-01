@@ -29,6 +29,9 @@ import { makeChangeFeed } from "#contract/change-feed.ts";
 import { DbUnavailable, fileConfigOf } from "#contract/rpc.ts";
 import { webApiSourceId } from "#contract/source-identity.ts";
 
+const isDbUnavailable = Schema.is(DbUnavailable);
+const isItemQueryLayoutError = Schema.is(ItemQueryLayoutError);
+
 export class SourceChanged extends Schema.TaggedError<
   SourceChanged,
   { readonly brand: unique symbol }
@@ -107,7 +110,7 @@ export function makeDatabaseGenerations() {
     databaseGeneration: (client: ZoteroDatabase): number => {
       const generation = clientGenerations.get(client);
       if (generation === undefined)
-        throw new DbUnavailable({
+        throw DbUnavailable.make({
           message: "The client was not opened by this connection",
         });
       return generation;
@@ -120,12 +123,12 @@ export function makeDatabaseGenerations() {
 export type ConnectionOpener = (config: FileReadsConfig | null) => OpenClient;
 
 export function toDbUnavailable(cause: unknown): DbUnavailable {
-  if (cause instanceof DbUnavailable) return cause;
+  if (isDbUnavailable(cause)) return cause;
   let error = cause;
   while (error instanceof Error && error.cause instanceof Error) {
     error = error.cause;
   }
-  return new DbUnavailable({
+  return DbUnavailable.make({
     message: error instanceof Error ? error.message : String(error),
   });
 }
@@ -137,7 +140,7 @@ export function borrowSame<A, E, B>(
 ): Effect.Effect<A, E | B | SourceChanged> {
   return Effect.scoped(
     Effect.flatMap(borrow, (current): Effect.Effect<A, E | SourceChanged> =>
-      current === client ? run(current) : Effect.fail(new SourceChanged()),
+      current === client ? run(current) : Effect.fail(SourceChanged.make()),
     ),
   );
 }
@@ -164,9 +167,9 @@ export const validateClient = Effect.fnUntraced(function* (
   yield* Effect.try({
     try: () => checkDatabaseLayout(client),
     catch: (error) =>
-      error instanceof ItemQueryLayoutError
+      isItemQueryLayoutError(error)
         ? error
-        : new ClientValidationError({
+        : ClientValidationError.make({
             message: Error.isError(error) ? error.message : String(error),
             cause: error,
           }),

@@ -7,12 +7,12 @@ it("replaces a pending action and runs the latest one once after the delay", () 
   const callbacks = new Map<number, () => void>();
   let next = 0;
   const host: TimerHost = {
-    setTimeout: vi.fn((callback) => {
+    setTimeout: vi.fn((callback: () => void) => {
       const id = ++next;
       callbacks.set(id, callback);
       return id;
     }),
-    clearTimeout: vi.fn((id) => callbacks.delete(id)),
+    clearTimeout: vi.fn((id: number) => callbacks.delete(id)),
   };
   const action = new DelayedAction(300);
   const first = vi.fn();

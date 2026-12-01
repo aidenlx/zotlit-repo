@@ -259,7 +259,7 @@ export function DataExplorer({
   }, [sections]);
   const trimSpacer = (list: HTMLElement) => {
     const room = spacer.current;
-    if (!room?.offsetHeight) return;
+    if (room?.offsetHeight === undefined || room?.offsetHeight === 0) return;
     const below = list.scrollHeight - list.scrollTop - list.clientHeight;
     room.style.height = `${Math.max(0, room.offsetHeight - below)}px`;
   };

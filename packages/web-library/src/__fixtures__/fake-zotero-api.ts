@@ -620,7 +620,7 @@ export class FakeZoteroApi {
         canViewGroup(grant, group, owner.userID),
       );
       const { start, limit } = pageBounds(entry.query);
-      const page = groups.slice(start, limit ? start + limit : undefined);
+      const page = groups.slice(start, limit !== 0 ? start + limit : undefined);
       return json(
         200,
         entry.query.format === "versions"
@@ -771,7 +771,7 @@ export class FakeZoteroApi {
     const since = Number(query.since ?? 0);
     const keyParam = queryValue(query, `${objectType}Key`);
     const keyList = keyParam?.split(",").filter(Boolean);
-    const keys = keyList?.length ? keyList : undefined;
+    const keys = (keyList?.length ?? 0) > 0 ? keyList : undefined;
     if (keys && keys.length > MAX_KEYS_PER_REQUEST) {
       return text(400, `Cannot request more than ${MAX_KEYS_PER_REQUEST} keys at once`);
     }
@@ -792,18 +792,18 @@ export class FakeZoteroApi {
         const data = stored.data as WebApiItemData;
         if (!notes && data.itemType === "note") return false;
         if (typeFilter && !typeFilter(data.itemType)) return false;
-        const trashed = !!data.deleted;
+        const trashed = data.deleted === true || data.deleted === 1;
         if (target === "items/trash") return trashed;
         if (trashed && !includeTrashed) return false;
-        if (target === "items/top" && !keys && data.parentItem) return false;
+        if (target === "items/top" && !keys && typeof data.parentItem === "string" && data.parentItem !== "") return false;
       }
       return true;
     });
     if (target === "items/top" && keys) {
       matched = [...new Map(matched.flatMap(([key]) => {
         let item = library.items.get(key);
-        while (item?.data.parentItem) item = library.items.get(item.data.parentItem);
-        return item && item.version > since && (includeTrashed || !item.data.deleted)
+        while (typeof item?.data.parentItem === "string" && item.data.parentItem !== "") item = library.items.get(item.data.parentItem);
+        return item && item.version > since && (includeTrashed || (item.data.deleted !== true && item.data.deleted !== 1))
           ? [[item.data.key, item] as const]
           : [];
       }))];
@@ -812,7 +812,7 @@ export class FakeZoteroApi {
     const versionHeader = { "Last-Modified-Version": String(library.version) };
     const total = matched.length;
     const { start, limit } = pageBounds(query, keyParam !== undefined);
-    const pageSize = limit || total;
+    const pageSize = limit !== 0 ? limit : total;
     matched = matched.slice(start, start + Math.min(pageSize, truncate ?? pageSize));
     const headers: Record<string, string> = {
       ...versionHeader,
@@ -902,7 +902,9 @@ function pageBounds(query: FakeRequest["query"], keyed = false) {
     : requested > 0
       ? versions ? requested : Math.min(requested, MAX_LIMIT)
       : versions ? 0 : DEFAULT_LIMIT;
-  const start = limit ? Math.max(0, Math.trunc(Number(query.start)) || 0) : 0;
+  const parsedStart = Math.trunc(Number(query.start));
+  const start =
+    limit !== 0 && !Number.isNaN(parsedStart) ? Math.max(0, parsedStart) : 0;
   return { start, limit };
 }
 

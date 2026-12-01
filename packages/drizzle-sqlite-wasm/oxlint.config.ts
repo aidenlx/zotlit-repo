@@ -1,14 +1,21 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig from "@zotlit/config/oxlint";
+import { nonEffectConfig, promiseBridge } from "@zotlit/config/oxlint";
 
 export default defineConfig({
-  extends: [baseConfig],
+  extends: [nonEffectConfig],
   overrides: [
+    // sqlite3InitModule is a Promise-based Emscripten loader.
+    promiseBridge(["src/sqlite-wasm.ts"]),
     {
       // prepareQuery overrides the method of drizzle's SQLiteAsyncSession.
       files: ["src/session.ts"],
       rules: { "max-params": "off" },
+    },
+    {
+      // SqliteWasmTransaction.transaction repeats drizzle's `T extends Promise<any>` conditional, which an override must match exactly.
+      files: ["src/session.ts"],
+      rules: { "typescript/no-explicit-any": "off" },
     },
     {
       // jitMappers tests with new Function whether the host allows generated code.

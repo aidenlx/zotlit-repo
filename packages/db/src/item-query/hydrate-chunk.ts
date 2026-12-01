@@ -5,6 +5,8 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import type { CollectionPaths } from "./collection-paths.ts";
 import type {
   IdSlot,
@@ -259,7 +261,8 @@ export function readHydrateChunk(chunk: {
 > {
   const { vocabulary, itemIDs, fields, relations = [] } = chunk;
   if (itemIDs.length > HYDRATE_CHUNK_SIZE) {
-    return Effect.die(
+    return cannotFail(
+      `Item Query hydrates Items in chunks of at most ${HYDRATE_CHUNK_SIZE} Items`,
       new RangeError(
         `A hydrate chunk holds at most ${HYDRATE_CHUNK_SIZE} Items, not ${itemIDs.length}.`,
       ),
@@ -338,7 +341,8 @@ export function readHydrateChunk(chunk: {
     if (relations.includes("collections")) {
       const paths = chunk.collectionPaths;
       if (!paths) {
-        return yield* Effect.die(
+        return yield* cannotFail(
+          "A caller that loads collections passes the Collection paths",
           new TypeError("Loading collections needs the Collection paths."),
         );
       }

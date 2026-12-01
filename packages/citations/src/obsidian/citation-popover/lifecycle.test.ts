@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { CitationHoverPopover } from "./popover.ts";
 import { HoverVisits } from "./visits.ts";
 
-function target(name: string, win: Window = {} as Window): HTMLElement {
-  return { name, win } as unknown as HTMLElement;
+function target(id: string, win: Window = {} as Window): HTMLElement {
+  return { id, win } satisfies Partial<HTMLElement> as HTMLElement;
 }
 
 function harness() {
@@ -17,7 +17,7 @@ function harness() {
     (parent, targetEl) => {
       const popover = new FakePopover(parent, targetEl);
       opened.push(popover);
-      return popover as unknown as CitationHoverPopover;
+      return popover as FakePopover & CitationHoverPopover;
     },
   );
   return { visits, opened };

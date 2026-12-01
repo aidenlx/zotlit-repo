@@ -8,6 +8,7 @@ import { vi } from "vitest";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { findWorkbenchLayout, openWorkbenchLayout } from "./layout.ts";
 import {
@@ -27,6 +28,7 @@ function setup() {
   const editors: WorkspaceLeaf[] = [];
   const explorers: WorkspaceLeaf[] = [];
   const registry = AtomRegistry.make();
+  const moves = new WeakMap<WorkspaceLeaf, (next: Container) => void>();
   const leaf = (at: Container, view?: TemplateWorkbenchView) => {
     let held = at;
     const made: WorkspaceLeaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
@@ -36,10 +38,8 @@ function setup() {
       setViewState: vi.fn(async () => {}),
       ...(view ? { view } : {}),
     });
-    Object.defineProperty(made, "moveTo", {
-      value: (next: Container) => {
-        held = next;
-      },
+    moves.set(made, (next) => {
+      held = next;
     });
     return made;
   };
@@ -67,11 +67,10 @@ function setup() {
     return view;
   };
   const moveLeafToPopout = vi.fn((moved: WorkspaceLeaf) =>
-    Effect.sync(() => {
-      (moved as unknown as { moveTo(next: Container): void }).moveTo(
-        container(),
-      );
-    }),
+    Effect.suspend(() => Effect.fromNullishOr(moves.get(moved))).pipe(
+      Effect.map((move) => move(container())),
+      cannotFail("Each leaf of this fixture records how it moves"),
+    ),
   );
   const createLeafBySplit = vi.fn((beside: WorkspaceLeaf) =>
     Effect.sync(() => {
@@ -164,31 +163,27 @@ describe("the dedicated workbench window", () => {
         const test = setup();
         const path = "templates/zotlit-profile.paper.md";
         test.editor(path);
-        expect(
-          yield* test.run(
-            findWorkbenchLayout({ file: path, defaultProfile: false }),
-          ),
-        ).toBeNull();
+        const beforePopout = yield* test.run(
+          findWorkbenchLayout({ file: path, defaultProfile: false }),
+        );
+        expect(beforePopout).toBeNull();
         const popout = test.editor(path, container());
         const draft = test.editor(null, container(), true);
-        expect(
-          yield* test.run(
-            findWorkbenchLayout({ file: path, defaultProfile: false }),
-          ),
-        ).toBe(popout);
-        expect(
-          yield* test.run(
-            findWorkbenchLayout({
-              file: "templates/zotlit-profile.books.md",
-              defaultProfile: false,
-            }),
-          ),
-        ).toBeNull();
-        expect(
-          yield* test.run(
-            findWorkbenchLayout({ file: null, defaultProfile: true }),
-          ),
-        ).toBe(draft);
+        const pathLayout = yield* test.run(
+          findWorkbenchLayout({ file: path, defaultProfile: false }),
+        );
+        expect(pathLayout).toBe(popout);
+        const otherPathLayout = yield* test.run(
+          findWorkbenchLayout({
+            file: "templates/zotlit-profile.books.md",
+            defaultProfile: false,
+          }),
+        );
+        expect(otherPathLayout).toBeNull();
+        const draftLayout = yield* test.run(
+          findWorkbenchLayout({ file: null, defaultProfile: true }),
+        );
+        expect(draftLayout).toBe(draft);
       }),
   );
 });

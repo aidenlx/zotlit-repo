@@ -40,7 +40,9 @@ const openDialog = Effect.fnUntraced(function* (note?: ActiveNote) {
       const index = labels.mock.calls.findIndex(([text]) => text === label);
       clicks.mock.calls[index]![0]({} as MouseEvent);
     },
-    tick: (checked: boolean) => checkbox.mock.calls[0]![1](checked),
+    tick: (checked: boolean): void => {
+      checkbox.mock.calls[0]![1](checked);
+    },
     close: () => (opened.mock.instances[0] as ConfirmationModal).close(),
   };
 });
@@ -50,7 +52,8 @@ it.effect("updates the active note from its own button", () =>
     const note = activeNote();
     const dialog = yield* openDialog(note);
     dialog.press(m.modal_update_notes_active());
-    expect(yield* Fiber.join(dialog.fiber)).toEqual({ target: "note", note });
+    const fiberResult = yield* Fiber.join(dialog.fiber);
+    expect(fiberResult).toEqual({ target: "note", note });
   }),
 );
 
@@ -58,7 +61,8 @@ it.effect("leaves note creation off until the user asks for it", () =>
   Effect.gen(function* () {
     const dialog = yield* openDialog(activeNote());
     dialog.press(m.modal_update_notes_all());
-    expect(yield* Fiber.join(dialog.fiber)).toEqual({
+    const fiberResult = yield* Fiber.join(dialog.fiber);
+    expect(fiberResult).toEqual({
       target: "all",
       create: false,
     });
@@ -70,7 +74,8 @@ it.effect("creates missing notes when the user asks for it", () =>
     const dialog = yield* openDialog(activeNote());
     dialog.tick(true);
     dialog.press(m.modal_update_notes_all());
-    expect(yield* Fiber.join(dialog.fiber)).toEqual({
+    const fiberResult = yield* Fiber.join(dialog.fiber);
+    expect(fiberResult).toEqual({
       target: "all",
       create: true,
     });
@@ -90,6 +95,7 @@ it.effect("answers null when the dialog closes", () =>
   Effect.gen(function* () {
     const dialog = yield* openDialog(activeNote());
     dialog.close();
-    expect(yield* Fiber.join(dialog.fiber)).toBeNull();
+    const fiberResult = yield* Fiber.join(dialog.fiber);
+    expect(fiberResult).toBeNull();
   }),
 );

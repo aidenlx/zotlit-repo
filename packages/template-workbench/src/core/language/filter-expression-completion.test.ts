@@ -15,6 +15,8 @@ import {
 } from "./filter-expression-completion.ts";
 import { filterExpressionLanguage } from "./filter-expression.ts";
 
+import { matching } from "#__fixtures__/matching.ts";
+
 const FILTER: ExpressionVocabulary = {
   fields: [
     { path: "title", label: "Title", type: "string" },
@@ -494,7 +496,7 @@ describe("the members a Query Dataset's planner reads", () => {
       insert: "title",
       kind: "field",
       type: "string",
-      searchTerms: expect.any(Array),
+      searchTerms: matching(expect.any(Array)),
     });
     expect(fields.map((field) => field.label)).toContain("creators");
     expect(fields.map((field) => field.label)).not.toContain("comment");

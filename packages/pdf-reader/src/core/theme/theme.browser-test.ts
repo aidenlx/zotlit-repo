@@ -51,7 +51,10 @@ function at(
   page: ReaderPage,
   [x, y]: readonly [number, number],
 ): readonly [number, number] {
-  const [vx = 0, vy = 0] = page.viewport.convertToViewportPoint(x, y);
+  const [vx = 0, vy = 0] = page.viewport.convertToViewportPoint(
+    x,
+    y,
+  ) as number[];
   return [
     Math.round((vx * canvas.width) / page.viewport.width),
     Math.round((vy * canvas.height) / page.viewport.height),

@@ -102,14 +102,7 @@ function findHandler(
   modal: QuickSwitchModal,
   modifier: Modifier,
 ): ((evt: KeyboardEvent) => boolean | void) | undefined {
-  const scope = modal.scope as unknown as {
-    handlers: {
-      modifiers: Modifier[] | null;
-      key: string | null;
-      func: (evt: KeyboardEvent) => boolean | void;
-    }[];
-  };
-  return scope.handlers.find(
+  return modal.scope.handlers?.find(
     (h) => h.key === "Enter" && h.modifiers?.includes(modifier),
   )?.func;
 }
@@ -118,14 +111,7 @@ function findExactHandler(
   modal: QuickSwitchModal,
   modifiers: Modifier[],
 ): ((evt: KeyboardEvent) => boolean | void) | undefined {
-  const scope = modal.scope as unknown as {
-    handlers: {
-      modifiers: Modifier[] | null;
-      key: string | null;
-      func: (evt: KeyboardEvent) => boolean | void;
-    }[];
-  };
-  return scope.handlers.find(
+  return modal.scope.handlers?.find(
     (h) =>
       h.key === "Enter" &&
       h.modifiers?.length === modifiers.length &&

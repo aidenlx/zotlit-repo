@@ -1,10 +1,11 @@
+import type { AnyRelations } from "drizzle-orm";
 import { eq, sql } from "drizzle-orm";
 import type { SQLiteAsyncDatabase } from "drizzle-orm/sqlite-core";
 import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
 
 export type ConformanceClient = Pick<
-  SQLiteAsyncDatabase<"sync", unknown, any>,
+  SQLiteAsyncDatabase<"sync", unknown, AnyRelations>,
   "all" | "get" | "run" | "select"
 >;
 

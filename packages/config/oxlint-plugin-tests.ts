@@ -75,7 +75,7 @@ export const noClassAssertion: Rule = {
     ): AnyNode | undefined => {
       for (
         let scope = context.sourceCode.getScope(node);
-        scope;
+        scope != null;
         scope = scope.upper!
       ) {
         const variable = scope.set.get(node.name);
@@ -124,7 +124,8 @@ export const noClassAssertion: Rule = {
     return {
       Literal(node) {
         if (typeof node.value === "string") check(node, node.value);
-        else if ("regex" in node && node.regex) check(node, node.regex.pattern);
+        else if ("regex" in node && node.regex != null)
+          check(node, node.regex.pattern);
       },
       TemplateElement(node) {
         check(node, node.value.cooked ?? node.value.raw);
@@ -267,7 +268,7 @@ export const noMarkupAssertion: Rule = {
     ): AnyNode | undefined => {
       for (
         let scope = context.sourceCode.getScope(node);
-        scope;
+        scope != null;
         scope = scope.upper!
       ) {
         const variable = scope.set.get(node.name);
@@ -492,7 +493,7 @@ export const noSourceText: Rule = {
     ): AnyNode | undefined => {
       for (
         let scope = context.sourceCode.getScope(node);
-        scope;
+        scope != null;
         scope = scope.upper!
       ) {
         const variable = scope.set.get(node.name);
@@ -723,7 +724,7 @@ export const noEvalCapture: Rule = {
       seen.add(node);
       for (
         let scope = context.sourceCode.getScope(node);
-        scope;
+        scope != null;
         scope = scope.upper!
       ) {
         const variable = scope.set.get(node.name);
@@ -973,7 +974,7 @@ function stringifies(node: AnyNode | undefined): boolean {
     return true;
   for (const key of Object.keys(node)) {
     if (key === "parent") continue;
-    const child = (node as unknown as Record<string, unknown>)[key];
+    const child: unknown = Reflect.get(node, key);
     for (const part of Array.isArray(child) ? child : [child])
       if (part && typeof part === "object" && "type" in part)
         if (stringifies(part as AnyNode)) return true;
@@ -1030,7 +1031,7 @@ export const noStringTransport: Rule = {
               });
             for (const key of Object.keys(at)) {
               if (key === "parent") continue;
-              const child = (at as unknown as Record<string, unknown>)[key];
+              const child: unknown = Reflect.get(at, key);
               for (const part of Array.isArray(child) ? child : [child])
                 if (part && typeof part === "object" && "type" in part)
                   seek(part as AnyNode);

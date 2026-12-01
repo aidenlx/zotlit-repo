@@ -740,7 +740,8 @@ export class AnnotationsLayout extends Component {
                 withLogCategory("views", "annot-view"),
               ),
             );
-          if (push && session) this.#pushToPdf(session, selection.selected);
+          if (push && session != null)
+            this.#pushToPdf(session, selection.selected);
         },
         { equalityFn: sameKeys },
       ),
@@ -863,7 +864,9 @@ export class AnnotationsLayout extends Component {
     const { annotations, cardSelection } = this.store.getState();
     const { focus } = cardSelection;
     const key = focus !== null ? placedKey(focus) : cardSelection.selected[0];
-    const card = key && annotations?.find((record) => record.key === key);
+    const card = key
+      ? annotations?.find((record) => record.key === key)
+      : undefined;
     if (card) return card.parentKey;
     return this.#shown.length === 1 ? this.#shown[0]! : null;
   }

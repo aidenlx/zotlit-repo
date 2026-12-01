@@ -38,33 +38,51 @@ export function watchCorruption(
       throw error;
     }
   };
+  const isIterator = (value: unknown): value is Iterator<unknown> =>
+    typeof value === "object" &&
+    value !== null &&
+    "next" in value &&
+    typeof value.next === "function";
   const watchIterator = <T>(iterator: Iterator<T>): Iterator<T> =>
     new Proxy(iterator, {
       get(target, key) {
-        const value = Reflect.get(target, key, target);
+        const value: unknown = Reflect.get(target, key, target);
         if (key !== "next" || typeof value !== "function") return value;
-        return (...args: []) => guard(() => value.apply(target, args));
+        return (...args: []) =>
+          guard<unknown>(() => Reflect.apply(value, target, args));
       },
     });
   const watchStatement = (statement: StatementSync): StatementSync =>
     new Proxy(statement, {
       get(target, key) {
-        const value = Reflect.get(target, key, target);
+        const value: unknown = Reflect.get(target, key, target);
         if (typeof value !== "function") return value;
         if (key === "iterate")
-          return (...args: unknown[]) =>
-            watchIterator(guard(() => value.apply(target, args)));
-        return (...args: unknown[]) => guard(() => value.apply(target, args));
+          return (...args: unknown[]) => {
+            const iterator = guard<unknown>(() =>
+              Reflect.apply(value, target, args),
+            );
+            return isIterator(iterator) ? watchIterator(iterator) : iterator;
+          };
+        return (...args: unknown[]) =>
+          guard<unknown>(() => Reflect.apply(value, target, args));
       },
     });
   return new Proxy(sqlite, {
     get(target, key) {
-      const value = Reflect.get(target, key, target);
+      const value: unknown = Reflect.get(target, key, target);
       if (typeof value !== "function") return value;
       if (key === "prepare")
-        return (...args: unknown[]) =>
-          watchStatement(guard(() => value.apply(target, args)));
-      return (...args: unknown[]) => guard(() => value.apply(target, args));
+        return (...args: unknown[]) => {
+          const statement = guard<unknown>(() =>
+            Reflect.apply(value, target, args),
+          );
+          return typeof statement === "object" && statement !== null
+            ? watchStatement(statement as StatementSync)
+            : statement;
+        };
+      return (...args: unknown[]) =>
+        guard<unknown>(() => Reflect.apply(value, target, args));
     },
   });
 }

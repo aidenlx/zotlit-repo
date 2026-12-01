@@ -76,7 +76,7 @@ export const itemVocabulary = (): RecordVocabulary<QueryItem, FieldNeeds> => ({
               value: {
                 type: "string",
                 read: (value) =>
-                  value &&
+                  value !== null &&
                   typeof value === "object" &&
                   "type" in value &&
                   value.type === "record"

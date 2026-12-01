@@ -199,7 +199,7 @@ await yargs(hideBin(process.argv))
   .version(false)
   .wrap(null)
   .fail((message, error) => {
-    if (error) throw error;
+    if (error != null) throw error;
     if (message.startsWith("Unknown argument")) {
       usage(
         message,

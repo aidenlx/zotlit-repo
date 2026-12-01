@@ -2,6 +2,11 @@ import { EventEmitter } from "node:events";
 import { createContext, runInContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import {
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
+
 import { captureObsidianLayer } from "./capture.ts";
 
 const socketBoundary = vi.hoisted(() => ({
@@ -59,6 +64,9 @@ beforeEach(() => {
   screenshots = [];
   const page = createContext({
     app: { plugins: { plugins: {} } },
+    require: (id: string) => {
+      throw new Error(`The test page loads no module (${id})`);
+    },
     document: {
       querySelectorAll: () =>
         notices.map(({ text, bounds }) => ({
@@ -122,8 +130,8 @@ it.for<[string, Notice[]]>([
     await vi.advanceTimersByTimeAsync(2200);
     expect(await outcome).toMatchObject({
       message: 'Could not capture layer "step-4" of lesson "export-to-word"',
-      cause: expect.objectContaining({
-        message: expect.stringContaining(capture.notice),
+      cause: objectContaining({
+        message: stringContaining(capture.notice),
       }),
     });
     expect(screenshots).toEqual([]);

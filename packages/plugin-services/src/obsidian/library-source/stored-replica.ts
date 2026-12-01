@@ -20,6 +20,16 @@ export class ReplicaFolderRefused extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ReplicaFolderRefused", { message: Schema.String }) {}
 
+class OriginStorageFailed extends Schema.TaggedError<
+  OriginStorageFailed,
+  { readonly brand: unique symbol }
+>()("OriginStorageFailed", {
+  cause: Schema.Defect(),
+}) {}
+
+const originStorageFailed = (cause: unknown) =>
+  OriginStorageFailed.make({ cause });
+
 export const isVaultId = (name: string): boolean => /^[0-9a-f]{16}$/.test(name);
 
 export interface StorageFailure {
@@ -40,7 +50,7 @@ export const warnAndFail =
           ...(path !== undefined && { path }),
         }),
       ),
-      Effect.failSync(() => new DbUnavailable({ message: message() })),
+      Effect.failSync(() => DbUnavailable.make({ message: message() })),
     );
 
 export const changedAt = (millis: number | null): DateTime.Utc | null =>
@@ -68,7 +78,10 @@ export async function deleteOriginDirectory(path: string): Promise<void> {
 export const removeOriginDirectory = Effect.fn(
   "LibrarySource.removeOriginDirectory",
 )(function* (path: string) {
-  yield* Effect.tryPromise(() => deleteOriginDirectory(path)).pipe(
+  yield* Effect.tryPromise({
+    try: () => deleteOriginDirectory(path),
+    catch: originStorageFailed,
+  }).pipe(
     Effect.catch((error) =>
       warnAndFail({
         message: () => m.settings_online_data_this_remove_failed(),
@@ -187,8 +200,8 @@ export interface OtherPoolRemoval extends PoolRoot {
 
 export const listOtherPools = Effect.fn("LibrarySource.listOtherPools")(
   function* (root: PoolRoot) {
-    return yield* Effect.tryPromise(
-      async (): Promise<readonly StoredReplicaFolder[]> => {
+    return yield* Effect.tryPromise({
+      try: async (): Promise<readonly StoredReplicaFolder[]> => {
         const store = await folderIn(await root.open(), "zotlit");
         if (!store) return [];
         const folders: StoredReplicaFolder[] = [];
@@ -205,7 +218,8 @@ export const listOtherPools = Effect.fn("LibrarySource.listOtherPools")(
         }
         return folders;
       },
-    ).pipe(
+      catch: originStorageFailed,
+    }).pipe(
       Effect.catch((error) =>
         warnAndFail({
           message: () => m.settings_online_data_others_unreadable(),
@@ -220,14 +234,15 @@ export const removeOtherPool = Effect.fn("LibrarySource.removeOtherPool")(
   function* (request: OtherPoolRemoval) {
     const id = request.target;
     const other = isVaultId(id) && id !== request.thisVault;
-    const store = yield* Effect.tryPromise(
-      async (): Promise<OriginDirectory | "gone" | null> => {
+    const store = yield* Effect.tryPromise({
+      try: async (): Promise<OriginDirectory | "gone" | null> => {
         const found = await folderIn(await request.open(), "zotlit");
         if (!found) return other ? "gone" : null;
         if (await otherPoolSlots(found, request, id)) return found;
         return other && (await absentIn(found, id)) ? "gone" : null;
       },
-    ).pipe(
+      catch: originStorageFailed,
+    }).pipe(
       Effect.catch((error) =>
         warnAndFail({
           message: () => m.settings_online_data_others_unreadable(),
@@ -241,13 +256,14 @@ export const removeOtherPool = Effect.fn("LibrarySource.removeOtherPool")(
         "The online library data of another vault was already removed",
       ).pipe(Effect.annotateLogs({ id }));
     if (!store)
-      return yield* new OtherDataRefused({
+      return yield* OtherDataRefused.make({
         id,
         message: m.settings_online_data_remove_refused({ id }),
       });
-    yield* Effect.tryPromise(() =>
-      store.removeEntry(id, { recursive: true }),
-    ).pipe(
+    yield* Effect.tryPromise({
+      try: () => store.removeEntry(id, { recursive: true }),
+      catch: originStorageFailed,
+    }).pipe(
       Effect.catch((error) =>
         warnAndFail({
           message: () => m.settings_online_data_remove_failed({ id }),

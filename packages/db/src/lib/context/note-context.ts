@@ -11,7 +11,6 @@ import type { TemplateCollection } from "#lib/zt-collection.ts";
 import type { ItemTag } from "#lib/zt-tag.ts";
 import type { Item } from "#queries/items.ts";
 import type { ChildNote } from "#queries/notes.ts";
-import { distinct } from "@std/collections";
 
 import type {
   AnnotationResolvers,
@@ -197,7 +196,7 @@ export function fetchAnnotationSources(
   }
 
   const attachments: Attachment[] = [];
-  for (const itemID of distinct(annotations.map((a) => a.parentItemID))) {
+  for (const itemID of new Set(annotations.map((a) => a.parentItemID))) {
     const attachment = getAttachmentByItemId(client, itemID);
     if (attachment) attachments.push(attachment);
   }
@@ -227,7 +226,7 @@ function fetchParentSources(
     options.username === undefined
       ? getZoteroIdentity(client).username
       : options.username;
-  const parentIDs = distinct(attachments.map((a) => a.parentItemID));
+  const parentIDs = [...new Set(attachments.map((a) => a.parentItemID))];
   const parentItems = getItemsByID(client, parentIDs);
 
   const tagsByItemID = getItemTagsByIDs(client, [

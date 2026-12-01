@@ -116,7 +116,8 @@ export const layerCitationText = (open?: OpenDocuments) =>
       const renders = yield* BibliographyRender;
       const profiles = yield* ProfileStyles;
       const queries = yield* QueryClients;
-      const scope = yield* Scope.fork(yield* Scope.Scope);
+      const scopeResult = yield* Scope.Scope;
+      const scope = yield* Scope.fork(scopeResult);
       const bridge = yield* scopedBridge.pipe(Scope.provide(scope));
       const fileAt = (path: string) => vault.getFileByPath(path);
       const openPaths = Effect.suspend(() =>
@@ -247,7 +248,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
       ) {
         const file = yield* fileAt(path);
         if (file === null)
-          return yield* new FileNotFound({ path, cause: undefined });
+          return yield* FileNotFound.make({ path, cause: undefined });
         return yield* readDocument(file).pipe(
           Effect.tapError((error) =>
             log("warn", "Cannot read the citations of a document", {
@@ -267,7 +268,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
         const wikilinks = yield* wikilinkCitations(file, body, set);
         const literal = worksByCitekey(set.citations);
         if (set.database === "unreadable")
-          return yield* new DbUnavailable({
+          return yield* DbUnavailable.make({
             message: "The Zotero database cannot be read",
           });
         const works = new Map(

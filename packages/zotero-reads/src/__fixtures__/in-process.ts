@@ -5,6 +5,7 @@ import type { Scope } from "effect";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { nodeClient } from "#desktop/node-client.ts";
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
@@ -37,7 +38,10 @@ export const inProcessClient = Effect.fnUntraced(function* (
     }),
     services,
   );
-  if (config) yield* Effect.orDie(client.Configure(config));
+  if (config)
+    yield* client
+      .Configure(config)
+      .pipe(cannotFail("The fixture configures the database that it opened"));
   return client;
 });
 
@@ -172,7 +176,7 @@ export function recordCalls(operations: readonly (keyof ZoteroReadsClient)[]): {
         return call(payload, options);
       };
     }
-    return wrapped as unknown as ZoteroReadsClient;
+    return wrapped as ZoteroReadsClient;
   };
   return { wrap, calls, snapshots };
 }

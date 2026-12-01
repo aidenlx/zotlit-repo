@@ -46,7 +46,8 @@ function partsOf(notice: RecordedNotice | undefined) {
 
 it.effect("shows one notice for each skip summary, naming the folders", () =>
   Effect.gen(function* () {
-    const { skipped, shown, notices } = yield* register(yield* Effect.scope);
+    const scope = yield* Effect.scope;
+    const { skipped, shown, notices } = yield* register(scope);
 
     yield* PubSub.publish(skipped, SUMMARY);
     yield* Queue.take(shown);
@@ -61,9 +62,8 @@ it.effect("shows one notice for each skip summary, naming the folders", () =>
 
 it.effect("opens the settings and hides the notice from its action", () =>
   Effect.gen(function* () {
-    const { skipped, shown, notices, openSettings } = yield* register(
-      yield* Effect.scope,
-    );
+    const scope = yield* Effect.scope;
+    const { skipped, shown, notices, openSettings } = yield* register(scope);
     yield* PubSub.publish(skipped, SUMMARY);
     yield* Queue.take(shown);
 

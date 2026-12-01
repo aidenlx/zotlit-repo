@@ -3,6 +3,8 @@ import { createServer } from "node:net";
 import { createContext, runInContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import type { Packet } from "./zotero-rdp.ts";
 import { evalAsync, openRdpSession } from "./zotero-rdp.ts";
 
@@ -53,7 +55,7 @@ describe("evalAsync", () => {
     };
 
     await expect(evalAsync(evaluate, ")", { pause })).resolves.toMatchObject({
-      exceptionMessage: expect.stringContaining("SyntaxError"),
+      exceptionMessage: stringContaining("SyntaxError"),
     });
   });
 });

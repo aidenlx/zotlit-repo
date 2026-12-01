@@ -56,7 +56,10 @@ const reach = <A>(
     }),
     ({ values }) =>
       Effect.gen(function* () {
-        while (!done(yield* Queue.take(values)));
+        for (;;) {
+          const item = yield* Queue.take(values);
+          if (done(item)) break;
+        }
       }),
     ({ release }) => Effect.sync(release),
   );
@@ -164,9 +167,11 @@ it.effect("interrupts the older Item read when a newer choice is made", () =>
     const host = yield* itemHost();
     using _held = host.hold();
     host.choose(FIRST);
-    expect(yield* Queue.take(host.started)).toBe(FIRST);
+    const item = yield* Queue.take(host.started);
+    expect(item).toBe(FIRST);
     host.choose(LATER);
-    expect(yield* Queue.take(host.started)).toBe(LATER);
+    const item2 = yield* Queue.take(host.started);
+    expect(item2).toBe(LATER);
     yield* host.interruptedOf(FIRST);
     expect(host.registry.get(host.model.read).status).toBe("loading");
     expect(host.registry.get(host.model.item)).toEqual({
@@ -189,7 +194,8 @@ it.effect("reads the chosen Item once for every surface that shows it", () =>
     });
     expect(host.registry.get(host.model.title)).toBe(FIRST);
     host.registry.update(host.model.view, setTab("annotation"));
-    expect(yield* Queue.takeAll(host.started)).toEqual([FIRST]);
+    const items = yield* Queue.takeAll(host.started);
+    expect(items).toEqual([FIRST]);
     expect(host.snapshots).toEqual([FIRST]);
   }),
 );
@@ -279,7 +285,8 @@ it.effect(
           Effect.onInterrupt(() => Deferred.succeed(closed, undefined)),
         ),
       );
-      expect(yield* Queue.take(host.started)).toBe(FIRST);
+      const item = yield* Queue.take(host.started);
+      expect(item).toBe(FIRST);
       held[Symbol.dispose]();
       yield* host.interruptedOf(FIRST);
       yield* Deferred.await(closed);

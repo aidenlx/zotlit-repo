@@ -349,7 +349,7 @@ const TYPED_ORDER: Readonly<Record<string, number>> = {
 export function typedOrder(items: readonly WebApiItem[]): WebApiItem[][] {
   const lists: WebApiItem[][] = [[], [], [], []];
   for (const item of items) {
-    const rank = item.data.parentItem
+    const rank = typeof item.data.parentItem === "string" && item.data.parentItem !== ""
       ? (TYPED_ORDER[item.data.itemType] ?? 0)
       : 0;
     lists[rank]!.push(item);

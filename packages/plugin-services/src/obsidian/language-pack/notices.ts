@@ -23,7 +23,7 @@ class LanguagePackInstallCopy extends Schema.TaggedError<
 }) {}
 
 const failWithCopy = (message: string, cause: LanguagePackInstallError) =>
-  Effect.fail(new LanguagePackInstallCopy({ message, cause }));
+  Effect.fail(LanguagePackInstallCopy.make({ message, cause }));
 
 const downloadFailedCopy = (plugin: string, cause: LanguagePackInstallError) =>
   failWithCopy(

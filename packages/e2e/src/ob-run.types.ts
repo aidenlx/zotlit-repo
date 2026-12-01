@@ -12,7 +12,7 @@ function proofs() {
   );
   void obRun("vault", ({ zotlit }) => {
     // @ts-expect-error Removed service members must fail before a desktop run.
-    return zotlit.services.noSuchService;
+    void zotlit.services.noSuchService;
   });
   void obRun(
     "vault",
@@ -23,7 +23,7 @@ function proofs() {
   );
   void obRun("vault", ({ reader }) => {
     // @ts-expect-error ZotLit's services are absent from ZotLit Reader's.
-    return reader.services.zoteroPref;
+    void reader.services.zoteroPref;
   });
   void obRun("vault", ({ page }) => page.reader.viewType);
   // @ts-expect-error Args follow the callback's declared input.

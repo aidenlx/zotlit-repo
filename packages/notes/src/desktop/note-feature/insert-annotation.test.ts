@@ -201,7 +201,7 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
           ExcerptImageService,
           stubService<ExcerptImageService["Service"]>("ExcerptImages", {
             resolve: (request) =>
-              Effect.tryPromise(() => resolver.resolve(request)),
+              Effect.promise(() => resolver.resolve(request)),
           }),
         ),
       ),
@@ -344,9 +344,10 @@ it.effect.each([
       expect(result?.text).toContain(`![[Images/${names[0]}]]`);
       expect(result?.text).toContain(`Page [3](${DURABLE_LINK})`);
       expect(result?.text).not.toContain("file://");
-      expect(
-        yield* read(() => readFile(join(f.root, "Images", names[0]!))),
-      ).toEqual(redPng);
+      const file = yield* read(() =>
+        readFile(join(f.root, "Images", names[0]!)),
+      );
+      expect(file).toEqual(redPng);
       expect(result?.summary).toEqual({ zotero, unchecked: 0, unavailable: 0 });
       expect(
         f.resolver.resolve.mock.calls.map(([request]) => request.annotation),
@@ -389,8 +390,10 @@ it.effect("cancels between resolution and materialization", () =>
         freshness: "checked",
       });
     });
-    expect(yield* f.insert()).toBeNull();
-    expect(yield* read(() => readdir(f.root))).toEqual([]);
+    const insertResult = yield* f.insert();
+    expect(insertResult).toBeNull();
+    const readdirResult = yield* read(() => readdir(f.root));
+    expect(readdirResult).toEqual([]);
     expect(f.render).not.toHaveBeenCalled();
   }).pipe(Effect.scoped),
 );
@@ -400,7 +403,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* fixture("success");
-      const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+      const context = yield* Effect.context<never>();
+      const runPromise = Effect.runPromiseWith(context);
       f.resolver.resolve.mockImplementation(async () => {
         await runPromise(
           SubscriptionRef.set(f.zoteroPref, zoteroPrefAt("/moved")),
@@ -412,8 +416,10 @@ it.effect(
           freshness: "checked",
         });
       });
-      expect(yield* f.insert()).toBeNull();
-      expect(yield* read(() => readdir(f.root))).toEqual([]);
+      const insertResult = yield* f.insert();
+      expect(insertResult).toBeNull();
+      const readdirResult = yield* read(() => readdir(f.root));
+      expect(readdirResult).toEqual([]);
       expect(f.render).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
@@ -432,7 +438,8 @@ it.effect(
       expect(result?.text).toContain("Captured text from the card");
       expect(f.render).toHaveBeenCalledTimes(1);
       expect(f.resolver.resolve).not.toHaveBeenCalled();
-      expect(yield* read(() => readdir(f.root))).toEqual([]);
+      const readdirResult = yield* read(() => readdir(f.root));
+      expect(readdirResult).toEqual([]);
     }).pipe(Effect.scoped),
 );
 
@@ -498,8 +505,12 @@ it.effect.each(["interrupt", "target"])(
         ),
         Effect.ensuring(Effect.sync(() => release.resolve())),
       );
-      if (mode === "target") expect(yield* Fiber.join(pending)).toBeNull();
-      expect(yield* read(() => readdir(join(f.root, "Images")))).toEqual([]);
+      if (mode === "target") {
+        const pendingResult = yield* Fiber.join(pending);
+        expect(pendingResult).toBeNull();
+      }
+      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
+      expect(readdirResult).toEqual([]);
       expect(f.render).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
@@ -518,10 +529,10 @@ it.effect.each([false, true])(
           f.invalidate();
         },
       );
-      expect(yield* f.insert()).toBeNull();
-      expect(yield* read(() => readdir(join(f.root, "Images")))).toHaveLength(
-        existing ? 1 : 0,
-      );
+      const insertResult = yield* f.insert();
+      expect(insertResult).toBeNull();
+      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
+      expect(readdirResult).toHaveLength(existing ? 1 : 0);
       expect(f.render).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
@@ -558,12 +569,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* fixture("disabled");
-      const failure = new ProfileOperationError({
+      const failure = ProfileOperationError.make({
         message: "The Profile registry is not readable",
         cause: new Error("The Profile registry is not readable"),
       });
       f.failProfile(failure);
-      expect(yield* Effect.flip(f.insert())).toBe(failure);
+      const error = yield* Effect.flip(f.insert());
+      expect(error).toBe(failure);
       expect(f.render).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
@@ -599,7 +611,7 @@ it.effect("interrupted insertion commits no text and produces no outcome", () =>
       Effect.sync(() => started.resolve()).pipe(Effect.andThen(Effect.never)),
     );
     const commit = vi.fn(() => true);
-    const report = vi.fn();
+    const report = vi.fn<(outcome: unknown) => void>();
     const pending = yield* f.action(commit).pipe(
       Effect.tap((outcome) => Effect.sync(() => report(outcome))),
       Effect.forkChild({ startImmediately: true }),
@@ -618,12 +630,11 @@ it.effect(
       const f = yield* fixture("disabled");
       f.options.sourceScope = "/previous-zotero";
       let text = "";
-      expect(
-        yield* f.action((insert) => {
-          text = insert;
-          return true;
-        }),
-      ).toEqual({ kind: "fallback", landed: true });
+      const action = yield* f.action((insert) => {
+        text = insert;
+        return true;
+      });
+      expect(action).toEqual({ kind: "fallback", landed: true });
       expect(text).toContain("annotation=FDRFQ7C2");
     }).pipe(Effect.scoped),
 );
@@ -680,6 +691,7 @@ it.effect.each(["card", "suggester"] as const)(
       );
       expect(inserted).not.toContain("![[");
       expect(f.resolver.resolve).not.toHaveBeenCalled();
-      expect(yield* read(() => readdir(f.root))).toEqual([]);
+      const readdirResult = yield* read(() => readdir(f.root));
+      expect(readdirResult).toEqual([]);
     }).pipe(Effect.scoped),
 );

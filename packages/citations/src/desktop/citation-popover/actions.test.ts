@@ -39,14 +39,14 @@ function click({
   button = 0,
   detail = 1,
 }: { button?: number; detail?: number } = {}): MouseEvent {
-  const target = document.createElement("div");
+  const target: Element = document.createElement("div");
   const native = new globalThis.MouseEvent("click", { button, detail });
   return {
     button,
     detail,
     currentTarget: target,
     nativeEvent: native,
-  } as unknown as MouseEvent;
+  } satisfies Partial<MouseEvent> as MouseEvent;
 }
 
 function actions(prepare?: CitationPopoverActionDeps["prepare"]) {

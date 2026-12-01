@@ -198,13 +198,12 @@ export const resolveCslStyle = Effect.fn("Csl.resolve")(
     }
 
     const path = yield* materialize(style.xml).pipe(
-      Effect.mapError(
-        (cause) =>
-          new CslWriteError({
-            styleId,
-            parentId: style.parentId,
-            cause,
-          }),
+      Effect.mapError((cause) =>
+        CslWriteError.make({
+          styleId,
+          parentId: style.parentId,
+          cause,
+        }),
       ),
     );
     yield* Effect.logDebug("Materialized the Resolved CSL Style").pipe(
@@ -226,7 +225,7 @@ export const resolveCslStyle = Effect.fn("Csl.resolve")(
 );
 
 export const materializeCslStyle = Effect.fn("Csl.materialize")(
-  function* (xml: string, directory = cslStoreDirectory()) {
+  function* (xml: string, directory: string = cslStoreDirectory()) {
     const fs = yield* FileSystem.FileSystem;
     yield* fs.makeDirectory(directory, { recursive: true });
     const digest = createHash("sha256").update(xml).digest("hex");

@@ -2,7 +2,9 @@ import type { MenuItem, ReaderHost } from "#/core/host.ts";
 import type { ContextTarget } from "#/core/types.ts";
 import type { PageView } from "#/core/viewer/viewer.ts";
 
-import { normalizeUnicode } from "@zotlit/pdfjs/lib";
+import { normalizeUnicode as untypedNormalizeUnicode } from "@zotlit/pdfjs/lib";
+
+const normalizeUnicode: (text: string) => string = untypedNormalizeUnicode;
 
 const LOOK_UP_LENGTH = 25;
 const TITLE_LENGTH = 40;

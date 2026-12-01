@@ -3,6 +3,8 @@ import { Effect, Layer } from "effect";
 import type { Scope } from "effect";
 import { RpcClient, RpcWorker } from "effect/rpc";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import type { StartWebWorkerOptions } from "#client/web-worker.ts";
 import type {
   FileReadsConfig,
@@ -38,7 +40,7 @@ export const workerChannel: Effect.Effect<WorkerChannel, never, Scope.Scope> =
       close: () => port2.close(),
     };
     const spawn = () =>
-      ({
+      Object.assign({} satisfies Partial<HostWorker> as HostWorker, {
         postMessage: (message: unknown, transfer?: Transferable[]) =>
           port1.postMessage(message, transfer ?? []),
         addEventListener: (
@@ -53,7 +55,7 @@ export const workerChannel: Effect.Effect<WorkerChannel, never, Scope.Scope> =
           listener: EventListenerOrEventListenerObject,
         ) => port1.removeEventListener(type, listener),
         terminate: () => port1.close(),
-      }) as unknown as HostWorker;
+      });
     return {
       scope,
       spawn: () => {
@@ -91,10 +93,16 @@ export const workerChannelClient = Effect.fnUntraced(function* (
         ),
       ),
     ),
-  ).pipe(Effect.orDie);
+  ).pipe(
+    cannotFail(
+      "The Worker pool spawns its Worker in the background, so a spawn failure reaches the requests and not this build",
+    ),
+  );
   const client = yield* RpcClient.make(ZoteroReads).pipe(
     Effect.provideContext(protocol),
   );
-  yield* Effect.orDie(client.Configure(config));
+  yield* client
+    .Configure(config)
+    .pipe(cannotFail("The fixture configures the database that it opened"));
   return client;
 });

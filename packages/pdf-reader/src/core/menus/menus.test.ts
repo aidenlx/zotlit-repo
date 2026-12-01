@@ -86,9 +86,10 @@ it.skipIf(!testElectron)(
       "outline:Introduction:#page=1&offset=72,720,0",
       "outline:Methods:#page=2&offset=72,700",
     ]);
+    const popupMeta: unknown = expect.stringMatching(/^Ada Lovelace · \S/);
     expect(report.popup).toEqual({
       contents: "Check this sentence.",
-      meta: expect.stringMatching(/^Ada Lovelace · \S/),
+      meta: popupMeta,
       copied: `> The highlighted sentence on page two.\n\n[[chrome.pdf#page=2&annotation=9R]]\n\nCheck this sentence.`,
       escape: true,
       gone: true,

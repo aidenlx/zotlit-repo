@@ -32,7 +32,7 @@ const keyOf = (random: Random) =>
     () => KEY_CHARACTERS[random.int(KEY_CHARACTERS.length)],
   ).join("");
 const pickOf = <T>(random: Random, values: readonly T[]): T | undefined =>
-  values.length ? random.pick(values) : undefined;
+  values.length > 0 ? random.pick(values) : undefined;
 const UNKNOWN_LINK_MODE = "imported_hologram" as WebApiLinkMode;
 
 interface World {
@@ -267,7 +267,8 @@ const SERVER_EVENTS: Record<
   "move an item to the trash or back": ({ random }, library) => {
     const [key, item] = pickOf(random, [...library.items]) ?? [];
     if (!key || !item) return null;
-    if (item.data.deleted) library.restoreItem(key);
+    if (item.data.deleted === true || item.data.deleted === 1)
+      library.restoreItem(key);
     else library.trashItem(key);
     return key;
   },
@@ -337,7 +338,8 @@ const SERVER_EVENTS: Record<
     if (!key || !collection) return null;
     library.putCollection({
       ...collection.data,
-      deleted: !collection.data.deleted,
+      deleted:
+        collection.data.deleted !== true && collection.data.deleted !== 1,
     });
     return key;
   },
@@ -395,7 +397,9 @@ const sync = (world: World) =>
 
 const CLIENT_EVENTS: Record<
   string,
-  (world: World) => Effect.Effect<boolean, unknown>
+  (
+    world: World,
+  ) => Effect.Effect<boolean, Effect.Error<ReturnType<typeof downloadTo>>>
 > = {
   sync: (world) => Effect.as(sync(world), true),
   "stop the download": (world) =>
@@ -578,7 +582,7 @@ function check(world: World): string[] {
         problems.push(
           `${name}: ${key} is under ${mine.parent}, the server has ${parentItem}`,
         );
-      if (Number(mine.trashed) !== (deleted ? 1 : 0))
+      if (Number(mine.trashed) !== (deleted === true || deleted === 1 ? 1 : 0))
         problems.push(`${name}: ${key} trash differs`);
       const filed = [...new Set(item.data.collections ?? [])]
         .filter((collection) => library.collections.has(collection))
@@ -636,7 +640,7 @@ function check(world: World): string[] {
         problems.push(
           `${name}: collection ${key} is under ${mine!.parent}, the server has ${parentCollection}`,
         );
-      if (Number(mine!.trashed) !== (deleted ? 1 : 0))
+      if (Number(mine!.trashed) !== (deleted === true || deleted === 1 ? 1 : 0))
         problems.push(`${name}: collection ${key} trash differs`);
       const members = keysOf(mine!.members).filter(
         (member) => checked.has(member) || !library.items.has(member),
@@ -673,7 +677,7 @@ function rowsThatDiffer(
         const b = small[table] ?? [];
         const onlyWhole = a.filter((row) => !b.includes(row));
         const onlySmall = b.filter((row) => !a.includes(row));
-        return onlyWhole.length || onlySmall.length
+        return onlyWhole.length > 0 || onlySmall.length > 0
           ? [[table, { onlyWhole, onlySmall }]]
           : [];
       },
@@ -721,9 +725,7 @@ const run = (seed: number, waveSize: number) =>
       const keys = Object.entries(KEY_EVENTS);
       const clients = Object.entries(CLIENT_EVENTS);
       const fail = (problems: string[]) =>
-        new Error(
-          `seed ${seed} at wave size ${waveSize} (ZOTLIT_SYNC_SEED=${seed} ZOTLIT_SYNC_SEEDS=1):\n${world.log.join("\n")}\n${problems.join("\n")}`,
-        );
+        `seed ${seed} at wave size ${waveSize} (ZOTLIT_SYNC_SEED=${seed} ZOTLIT_SYNC_SEEDS=1):\n${world.log.join("\n")}\n${problems.join("\n")}`;
       if (world.random.chance(0.5)) {
         const stopped = yield* stopDownload(world, 1 + world.random.int(12));
         world.log.push("client: stop the first download");
@@ -747,10 +749,10 @@ const run = (seed: number, waveSize: number) =>
           const exit = yield* Effect.exit(event(world));
           world.log.push(`client: ${name}`);
           if (Exit.isFailure(exit))
-            return yield* Effect.die(fail([String(exit.cause)]));
+            return expect.unreachable(fail([String(exit.cause)]));
           if (name === "sync" || (name !== "stop the close" && exit.value)) {
             const problems = check(world);
-            if (problems.length) return yield* Effect.die(fail(problems));
+            if (problems.length > 0) return expect.unreachable(fail(problems));
           }
         }
       }
@@ -765,17 +767,17 @@ const run = (seed: number, waveSize: number) =>
         const exit = yield* Effect.exit(sync(world));
         world.log.push("client: final sync");
         if (Exit.isFailure(exit))
-          return yield* Effect.die(fail([String(exit.cause)]));
+          return expect.unreachable(fail([String(exit.cause)]));
       }
       const problems = check(world);
-      if (problems.length) return yield* Effect.die(fail(problems));
+      if (problems.length > 0) return expect.unreachable(fail(problems));
 
       everyRecordReadable(world);
       for (let round = 0; round < 2; round++) {
         const exit = yield* Effect.exit(sync(world));
         world.log.push("client: sync after each record is readable");
         if (Exit.isFailure(exit))
-          return yield* Effect.die(fail([String(exit.cause)]));
+          return expect.unreachable(fail([String(exit.cause)]));
       }
       const refused = harness.replica.db.all<{ key: string }>(
         sql`select key from replicaSkipped`,
@@ -784,7 +786,7 @@ const run = (seed: number, waveSize: number) =>
         ...check(world),
         ...refused.map(({ key }) => `${key} is still refused`),
       ];
-      if (converged.length) return yield* Effect.die(fail(converged));
+      if (converged.length > 0) return expect.unreachable(fail(converged));
       for (const library of librariesOf(world)) {
         const gone = [...library.items.keys()][0];
         if (gone) library.deleteItem(gone);
@@ -806,7 +808,7 @@ const run = (seed: number, waveSize: number) =>
           ? [`a third sync downloaded ${downloaded} records again`]
           : []),
       ];
-      if (after.length) return yield* Effect.die(fail(after));
+      if (after.length > 0) return expect.unreachable(fail(after));
       return stable(libraryRows(harness.replica.db));
     }),
   );

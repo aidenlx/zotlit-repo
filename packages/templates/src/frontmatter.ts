@@ -283,7 +283,7 @@ export function evalFrontmatterFields(
   zt: object,
   onError?: (key: string, error: unknown) => void,
 ): Record<string, unknown> {
-  const fm: Record<string, unknown> = Object.create(null);
+  const fm: Record<string, unknown> = { __proto__: null };
   for (const field of fields) {
     try {
       const value = field.fn(zt, basename);

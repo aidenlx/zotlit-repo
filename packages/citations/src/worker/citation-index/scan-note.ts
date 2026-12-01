@@ -570,7 +570,8 @@ export function scanNote(
         if (name !== "Autolink")
           destination = destination.replace(
             MARKDOWN_ESCAPE_OR_REFERENCE,
-            (match, escaped) => escaped ?? decodeHTMLStrict(match),
+            (match, escaped: string | undefined) =>
+              escaped ?? decodeHTMLStrict(match),
           );
         if (
           !indexOnly &&

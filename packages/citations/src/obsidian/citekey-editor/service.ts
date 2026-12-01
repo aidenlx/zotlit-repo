@@ -165,9 +165,8 @@ export const layerCitekeyEditor: Layer.Layer<
       pane: NavigationPane,
       citekey?: string,
     ) {
-      const existing = noteActions.pickExisting(
-        yield* notes.getNotesByItemKey(item.indexedKey),
-      );
+      const notesByItemKey = yield* notes.getNotesByItemKey(item.indexedKey);
+      const existing = noteActions.pickExisting(notesByItemKey);
       if (existing) {
         yield* Effect.logDebug("Opened citekey note").pipe(
           Effect.annotateLogs({
@@ -195,16 +194,17 @@ export const layerCitekeyEditor: Layer.Layer<
         return;
       }
 
-      const file = yield* noteActions
-        .create(zoteroItem)
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logError("Cannot create the citekey note").pipe(
-              Effect.annotateLogs({ indexedKey: item.indexedKey, error }),
-              Effect.as(null),
-            ),
+      const file = yield* noteActions.create(zoteroItem).pipe(
+        Effect.catchTag("CitekeyNoteCreateError", ({ cause }) =>
+          Effect.logError("Cannot create the citekey note").pipe(
+            Effect.annotateLogs({
+              indexedKey: item.indexedKey,
+              error: cause,
+            }),
+            Effect.as(null),
           ),
-        );
+        ),
+      );
       if (!file) {
         yield* Effect.logDebug("Citekey note creation cancelled").pipe(
           Effect.annotateLogs({ indexedKey: item.indexedKey }),

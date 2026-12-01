@@ -27,6 +27,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessClient,
   memoryOpener,
@@ -96,7 +97,10 @@ function draft(note: Partial<ProfileNoteDraft> = {}): ProfileNoteDraft {
     path: "Reading/Paper.md",
     properties: {},
     body: "Preview",
-    create: Effect.die("The import test does not create the preview"),
+    create: cannotFail(
+      "The import test does not create the preview",
+      "create was called",
+    ),
     ...note,
   };
 }
@@ -370,40 +374,44 @@ const importerFixture = Effect.fnUntraced(function* (
     ),
   );
   const notifier = testNotifier();
-  const services = Context.mergeAll(
-    serviceStubs(
-      reads,
-      Context.make(
-        Profile,
-        stubService<Profile["Service"]>("Profile", {
-          resolveProfile: () =>
-            Effect.succeed(profileReader().resolveProfile("default")!),
-          prepareImport,
-        }),
-      ),
-      Context.make(Template, stubService<Template["Service"]>("Template", {})),
-      Context.make(
-        ZoteroPref,
-        stubService<ZoteroPref["Service"]>("ZoteroPref", {
-          current: Effect.succeed(
-            stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-              dataDir: "",
-            }),
-          ),
-        }),
-      ),
-    ),
+  const serviceStubsResult = serviceStubs(
+    reads,
     Context.make(
-      LibraryScope,
-      stubService<LibraryScope["Service"]>("LibraryScope", {
-        resolveLibraries,
+      Profile,
+      stubService<Profile["Service"]>("Profile", {
+        resolveProfile: () =>
+          Effect.succeed(profileReader().resolveProfile("default")!),
+        prepareImport,
       }),
     ),
+    Context.make(Template, stubService<Template["Service"]>("Template", {})),
     Context.make(
-      NoteFeature,
-      stubService<NoteFeature["Service"]>("NoteFeature", {}),
+      ZoteroPref,
+      stubService<ZoteroPref["Service"]>("ZoteroPref", {
+        current: Effect.succeed(
+          stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
+            dataDir: "",
+          }),
+        ),
+      }),
     ),
-    yield* Layer.build(notifier.layer),
+  );
+  const context = Context.make(
+    LibraryScope,
+    stubService<LibraryScope["Service"]>("LibraryScope", {
+      resolveLibraries,
+    }),
+  );
+  const context2 = Context.make(
+    NoteFeature,
+    stubService<NoteFeature["Service"]>("NoteFeature", {}),
+  );
+  const context3 = yield* Layer.build(notifier.layer);
+  const services = Context.mergeAll(
+    serviceStubsResult,
+    context,
+    context2,
+    context3,
   );
   const run = (options?: Parameters<typeof importProfileDialog>[1]) =>
     importProfileDialog(f.deps.app, options).pipe(
@@ -458,7 +466,8 @@ it.effect(
       expect(f.resolveLibraries).toHaveBeenCalledOnce();
       expect(f.opened.mock.instances[0]).toBeInstanceOf(ImportProfileModal);
       (f.opened.mock.instances[0] as ImportProfileModal).onClose();
-      expect(yield* Fiber.join(pending)).toBeUndefined();
+      const pendingResult = yield* Fiber.join(pending);
+      expect(pendingResult).toBeUndefined();
       expect(f.save).not.toHaveBeenCalled();
     }),
 );
@@ -472,7 +481,8 @@ it.effect(
       yield* Deferred.await(f.suggested);
       expect(f.suggestions).toHaveBeenCalledOnce();
       (f.suggestions.mock.instances[0] as SuggestModal<unknown>).onClose();
-      expect(yield* Fiber.join(pending)).toBeUndefined();
+      const pendingResult = yield* Fiber.join(pending);
+      expect(pendingResult).toBeUndefined();
       expect(f.clipboard).not.toHaveBeenCalled();
       expect(f.showOpenDialog).not.toHaveBeenCalled();
       expect(f.resolveLibraries).not.toHaveBeenCalled();
@@ -551,7 +561,8 @@ it.effect.each([
       expect(f.prepareImport).toHaveBeenCalledWith(text, {});
       expect(f.showOpenDialog).toHaveBeenCalledTimes(dialogs);
       (f.opened.mock.instances[0] as ImportProfileModal).onClose();
-      expect(yield* Fiber.join(pending)).toBeUndefined();
+      const pendingResult = yield* Fiber.join(pending);
+      expect(pendingResult).toBeUndefined();
       expect(f.save).not.toHaveBeenCalled();
     }),
 );
@@ -570,7 +581,9 @@ it.effect.each(["empty", "read-error", "file-cancel"] as const)(
           canceled: true,
           filePaths: [],
         });
-      expect(yield* Fiber.join(yield* f.run({ source }))).toBeUndefined();
+      const result = yield* f.run({ source });
+      const result2 = yield* Fiber.join(result);
+      expect(result2).toBeUndefined();
       expect(f.prepareImport).not.toHaveBeenCalled();
       expect(f.resolveLibraries).not.toHaveBeenCalled();
       expect(f.opened).not.toHaveBeenCalled();
@@ -579,7 +592,8 @@ it.effect.each(["empty", "read-error", "file-cancel"] as const)(
       yield* Deferred.await(f.consented);
       expect(f.opened).toHaveBeenCalledOnce();
       (f.opened.mock.instances[0] as ImportProfileModal).onClose();
-      expect(yield* Fiber.join(retry)).toBeUndefined();
+      const retryResult = yield* Fiber.join(retry);
+      expect(retryResult).toBeUndefined();
     }),
 );
 

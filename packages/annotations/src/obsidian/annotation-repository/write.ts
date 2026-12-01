@@ -1,4 +1,5 @@
 import type { LockReason } from "#core/annotation-repository/lock.ts";
+import { SecureRandom } from "effect/crypto";
 
 import type {
   AnnotationPosition,
@@ -251,7 +252,7 @@ export interface CreateRequest extends WriteRequest {
 }
 
 export function newWriteToken(): string {
-  return crypto.randomUUID().replaceAll("-", "");
+  return SecureRandom.uuidV4Unsafe().replaceAll("-", "");
 }
 
 export function createRequest(
@@ -276,9 +277,10 @@ export function createRequest(
         annotationPageLabel: draft.pageLabel,
         annotationSortIndex: draft.sortIndex,
         annotationPosition: writePosition(draft.position),
-        ...(draft.tags?.length && {
-          tags: draft.tags.map(({ name, type }) => ({ tag: name, type })),
-        }),
+        ...(draft.tags !== undefined &&
+          draft.tags.length > 0 && {
+            tags: draft.tags.map(({ name, type }) => ({ tag: name, type })),
+          }),
       },
     ]),
   };

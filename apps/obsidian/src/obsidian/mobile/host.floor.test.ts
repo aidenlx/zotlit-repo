@@ -27,9 +27,9 @@ beforeAll(async () => {
   piece.text = exported(await builtModule(root));
 }, 120_000);
 
-const ITERATOR_PROTOTYPE: object = Object.getPrototypeOf(
-  Object.getPrototypeOf([].values()),
-);
+const ITERATOR_PROTOTYPE: object = Reflect.getPrototypeOf(
+  Reflect.getPrototypeOf([].values())!,
+)!;
 
 const keyOf = (name: string): PropertyKey =>
   name.startsWith("Symbol.")

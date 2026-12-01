@@ -292,11 +292,9 @@ export const mobileStandIns = [
       Effect.gen(function* () {
         const settings = yield* PluginSettings;
         const profiles = yield* ProfileStyles;
+        const current = yield* settings.current;
         const state = {
-          vaultPresentation: vaultPresentation(
-            yield* settings.current,
-            profiles,
-          ),
+          vaultPresentation: vaultPresentation(current, profiles),
           missingStyle: null,
         };
         const unavailable = Effect.succeed({

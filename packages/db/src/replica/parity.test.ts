@@ -146,7 +146,8 @@ function byKey(side: Side, value: unknown, field?: string): unknown {
   }
   if (value instanceof Temporal.Instant) return value.toString();
   if (value instanceof Map) {
-    return [...value].map(([key, entry]) => [
+    const entries: [unknown, unknown][] = [...value];
+    return entries.map(([key, entry]) => [
       typeof key === "number" ? id(side.items, key) : key,
       byKey(side, entry),
     ]);

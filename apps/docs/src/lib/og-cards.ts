@@ -186,13 +186,20 @@ function editionCards(
   ];
 }
 
+function isMessages(value: unknown): value is Messages {
+  return (
+    typeof value === "object" && value !== null && "docs_learn_title" in value
+  );
+}
+
 export async function ogCards(
   packageRoot: string,
 ): Promise<Map<string, CardProps>> {
   const messagesUrl = pathToFileURL(
     join(packageRoot, "src/paraglide/messages.js"),
   );
-  const m: Messages = await import(messagesUrl.href);
+  const m: unknown = await import(messagesUrl.href);
+  if (!isMessages(m)) throw new Error(`No messages in ${messagesUrl.href}`);
   return new Map<string, CardProps>([
     ...editionCards(m, packageRoot, "en"),
     ...editionCards(m, packageRoot, "zh-CN"),

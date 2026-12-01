@@ -43,6 +43,7 @@
     "@zotlit/reader-api": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",
+    "@zotlit/shared": "workspace:*",
     "@zotlit/template-workbench": "workspace:*",
     "@zotlit/web-library": "workspace:*",
     "arkregex": "catalog:",

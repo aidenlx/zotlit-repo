@@ -47,7 +47,14 @@ export const defaults = Object.freeze({
   ...releaseSettings.defaults,
 }) as Readonly<Settings>;
 
-const schema = Schema.Struct({
+function schemaOf(
+  entries: Schema.Struct.Fields,
+): SettingsDefinition["schema"];
+function schemaOf(entries: Schema.Struct.Fields): unknown {
+  return Schema.Struct(entries);
+}
+
+const schema = schemaOf({
   ...logSettings.entries,
   ...citationSettings.entries,
   ...itemLookupSettings.entries,
@@ -62,7 +69,7 @@ const schema = Schema.Struct({
   ...librarySettings.entries,
   ...welcomeSettings.entries,
   ...releaseSettings.entries,
-}) as unknown as SettingsDefinition["schema"];
+});
 
 export const settingsDefinition: SettingsDefinition = { schema, defaults };
 

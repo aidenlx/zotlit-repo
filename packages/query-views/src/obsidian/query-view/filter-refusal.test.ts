@@ -24,8 +24,9 @@ it.effect(
       const reads = stubService<ZoteroReadsApi>("Reads", {
         TagNames: (() =>
           Effect.gen(function* () {
-            feedback.push(yield* ReadRefusalNotice);
-            return yield* new ReadTooLarge({ reason: "queue" });
+            const readRefusalNotice = yield* ReadRefusalNotice;
+            feedback.push(readRefusalNotice);
+            return yield* ReadTooLarge.make({ reason: "queue" });
           })) as ZoteroReadsApi["TagNames"],
       });
       const services = Layer.mergeAll(
@@ -43,18 +44,21 @@ it.effect(
         }),
         Layer.mock(ZoteroReads, { reads, snapshot: Effect.succeed(reads) }),
       );
-      const registry = yield* scopedViewRegistry(yield* Layer.build(services));
+      const context = yield* Layer.build(services);
+      const registry = yield* scopedViewRegistry(context);
       const values = (open: boolean) =>
         AtomRegistry.getResult(registry, valuesForFilter(open), {
           suspendOnWaiting: true,
         });
-      expect(yield* values(false)).toEqual({
+      const valuesResult = yield* values(false);
+      expect(valuesResult).toEqual({
         tags: [],
         collections: [],
         libraries: [],
       });
       expect(feedback).toEqual([]);
-      expect(yield* values(true)).toEqual({
+      const valuesResult2 = yield* values(true);
+      expect(valuesResult2).toEqual({
         tags: [],
         collections: [],
         libraries: [],

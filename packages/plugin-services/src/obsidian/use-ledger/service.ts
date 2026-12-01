@@ -70,7 +70,8 @@ const makeUseLedger = Effect.gen(function* () {
   const storage = yield* DeviceStorage;
   const metadata = yield* MetadataCache;
   const workspace = yield* Workspace;
-  const ledger = yield* SubscriptionRef.make(newest(yield* readSaved(storage)));
+  const saved = yield* readSaved(storage);
+  const ledger = yield* SubscriptionRef.make(newest(saved));
   const excludedOpens = new Map<TFile, number>();
   let closed = false;
 
@@ -174,7 +175,7 @@ const makeUseLedger = Effect.gen(function* () {
             Effect.ensuring(
               Effect.sync(() => {
                 const remaining = excludedOpens.get(file)! - 1;
-                if (remaining) excludedOpens.set(file, remaining);
+                if (remaining !== 0) excludedOpens.set(file, remaining);
                 else excludedOpens.delete(file);
               }),
             ),
@@ -190,11 +191,23 @@ export const layerUseLedger: Layer.Layer<
   DeviceStorage | MetadataCache | Workspace
 > = Layer.effect(UseLedger, makeUseLedger);
 
+class SavedUsesUnreadable extends Schema.TaggedError<
+  SavedUsesUnreadable,
+  { readonly brand: unique symbol }
+>()("SavedUsesUnreadable", {
+  cause: Schema.Defect(),
+}) {}
+
 function readSaved(
   storage: DeviceStorageShape,
 ): Effect.Effect<Record<string, Use>> {
   return storage.load(STORAGE_KEY).pipe(
-    Effect.flatMap((raw) => Effect.try(() => loadUses(raw))),
+    Effect.flatMap((raw) =>
+      Effect.try({
+        try: () => loadUses(raw),
+        catch: (cause) => SavedUsesUnreadable.make({ cause }),
+      }),
+    ),
     Effect.catch((error) =>
       Effect.logWarning("Could not read the saved Uses; starting empty").pipe(
         Effect.annotateLogs({ error: error.cause }),

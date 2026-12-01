@@ -150,7 +150,8 @@ it.effect(
       expect(modal.isOpen).toBe(false);
       expect(written).toBe(false);
       yield* Deferred.succeed(gate, undefined);
-      expect(yield* Fiber.join(write)).toBe(BOOKS);
+      const writeResult = yield* Fiber.join(write);
+      expect(writeResult).toBe(BOOKS);
       expect(written).toBe(true);
     }),
 );
@@ -243,8 +244,10 @@ it.effect(
       const dialog = yield* savingDestination;
       dialog.modal.close();
       dialog.modal.onClose();
-      expect(yield* Fiber.join(dialog.pending)).toBeUndefined();
-      expect(yield* dialog.reason).toBeInstanceOf(UserCancelled);
+      const pendingResult = yield* Fiber.join(dialog.pending);
+      expect(pendingResult).toBeUndefined();
+      const reason = yield* dialog.reason;
+      expect(reason).toBeInstanceOf(UserCancelled);
     }),
 );
 

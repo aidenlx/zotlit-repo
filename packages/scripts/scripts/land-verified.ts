@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import { $ } from "zx";
 
 import { attributionLines, isAgentIdentity } from "#ai-attribution";
@@ -21,8 +22,21 @@ if (skipCi === "true" && event !== "workflow_dispatch")
   throw new Error(
     `Only a dispatch of the landing workflow can skip the Record PR tests check, not a ${event} run.`,
   );
+const RecordPull = Schema.fromJsonString(
+  Schema.Struct({
+    number: Schema.Finite,
+    state: Schema.String,
+    draft: Schema.Boolean,
+    head: Schema.Struct({
+      sha: Schema.String,
+      ref: Schema.String,
+      repo: Schema.Struct({ full_name: Schema.String }),
+    }),
+    base: Schema.Struct({ sha: Schema.String, ref: Schema.String }),
+  }),
+);
 const git = $({ quiet: true });
-const pr = JSON.parse(
+const pr = Schema.decodeSync(RecordPull)(
   (await git`gh api ${`repos/${repo}/pulls/${Number(number)}`}`).stdout,
 );
 if (
@@ -62,7 +76,7 @@ for (const commit of commits) {
   if (
     isAgentIdentity(author!, email!) ||
     isAgentIdentity(committer!, committerEmail!) ||
-    attributionLines(message!).length
+    attributionLines(message!).length > 0
   ) {
     throw new Error(`Remove AI attribution from commit ${commit}.`);
   }

@@ -57,7 +57,7 @@ import {
 const BIBLIOGRAPHY_RENDER = "bibliography-render";
 
 const renderError = (cause: unknown) =>
-  new BibliographyRenderError({
+  BibliographyRenderError.make({
     message: Error.isError(cause) ? cause.message : String(cause),
     cause,
   });
@@ -87,8 +87,9 @@ export const layerBibliographyRender = Layer.effect(
     const styles = new InstalledStyleCache();
     const fileSystem = yield* FileSystem.FileSystem;
     let closed = false;
+    const current = yield* settings.current;
     const state = yield* SubscriptionRef.make<BibliographyRenderState>({
-      vaultPresentation: vaultPresentation(yield* settings.current, profile),
+      vaultPresentation: vaultPresentation(current, profile),
       missingStyle: null,
     });
     const events = yield* Effect.acquireRelease(
@@ -125,7 +126,8 @@ export const layerBibliographyRender = Layer.effect(
     yield* listen(reads.events, (event) =>
       event._tag === "changed" ? invalidate() : Effect.void,
     );
-    const initialUsable = engineUsable(yield* engine.current);
+    const current2 = yield* engine.current;
+    const initialUsable = engineUsable(current2);
     yield* listen(
       engine.changes.pipe(
         Stream.map((status) => engineUsable(status)),
@@ -197,7 +199,8 @@ export const layerBibliographyRender = Layer.effect(
 
     const prepare = Effect.fn("BibliographyRender.prepare")(
       function* (presentation: RenderPresentation | undefined) {
-        const refusal = engineRefusal(yield* engine.current);
+        const current = yield* engine.current;
+        const refusal = engineRefusal(current);
         if (refusal) {
           yield* noticeRefusal(refusal);
           return { reason: "engine-absent" } as const;

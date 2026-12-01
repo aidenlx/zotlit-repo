@@ -80,11 +80,11 @@ export async function serveBenchWorkloads({
     scale: String(scale),
   });
   const selected = catalog.filter((entry) =>
-    choices.length
+    choices.length > 0
       ? choices.includes(entry.name)
       : entry.frequency === "common",
   );
-  if (!selected.length) {
+  if (selected.length === 0) {
     await server.close();
     throw new Error("No workload matched the selection");
   }
@@ -143,15 +143,17 @@ export async function serveBenchWorkloads({
           records.find(
             (data) =>
               typeof data.title === "string" &&
-              data.title &&
+              data.title !== "" &&
               typeof data.citationKey === "string" &&
-              data.citationKey,
+              data.citationKey !== "",
           ) ??
           records.find(
             (data) =>
               typeof data.title === "string" &&
-              data.title &&
-              !data.parentItem &&
+              data.title !== "" &&
+              (data.parentItem === undefined ||
+                data.parentItem === false ||
+                data.parentItem === "") &&
               !["attachment", "note", "annotation"].includes(data.itemType),
           );
         if (!paper || typeof paper.title !== "string")
@@ -189,7 +191,9 @@ export async function serveBenchWorkloads({
             row.version > since! &&
             (row.data.itemType === "annotation" ||
               (typeof row.data.title === "string" &&
-                !row.data.parentItem &&
+                (row.data.parentItem === undefined ||
+                  row.data.parentItem === false ||
+                  row.data.parentItem === "") &&
                 !["attachment", "note"].includes(row.data.itemType))),
         );
       currentWitness = () => {
@@ -204,7 +208,7 @@ export async function serveBenchWorkloads({
               color: item.annotationColor,
               comment: item.annotationComment,
               parentKey: item.parentItem,
-              deleted: !!item.deleted,
+              deleted: item.deleted === true || item.deleted === 1,
             }
           : null;
       };
@@ -215,8 +219,11 @@ export async function serveBenchWorkloads({
         const stable = [...user.items.values()].find(
           ({ data, version: itemVersion }) =>
             itemVersion <= version &&
-            !data.deleted &&
-            !data.parentItem &&
+            data.deleted !== true &&
+            data.deleted !== 1 &&
+            (data.parentItem === undefined ||
+              data.parentItem === false ||
+              data.parentItem === "") &&
             typeof data.title === "string" &&
             data.title.length >= 3 &&
             !["attachment", "note", "annotation"].includes(data.itemType),
@@ -252,7 +259,8 @@ export async function serveBenchWorkloads({
       const runs = parsed.runs as WorkloadObservation[];
       const results = selected.map((entry) => {
         const group = runs.filter((run) => run.case === entry.name);
-        if (!group.length) throw new Error(`Missing run for ${entry.name}`);
+        if (group.length === 0)
+          throw new Error(`Missing run for ${entry.name}`);
         const observed = group.map((run) => {
           const sync = run.details.workloadSync;
           const delta = run.details.advanced;

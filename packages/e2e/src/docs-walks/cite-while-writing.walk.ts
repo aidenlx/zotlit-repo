@@ -614,9 +614,9 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           );
           if (pointer) {
             await pointer.park(rect.left - 35, (rect.top + rect.bottom) / 2);
-            if (box) await pointer.look(box);
+            if (box != null) await pointer.look(box);
           }
-          return { label, doc: editor.getValue(), rendered: !!box };
+          return { label, doc: editor.getValue(), rendered: box != null };
         },
         {
           draftPath: DRAFT,

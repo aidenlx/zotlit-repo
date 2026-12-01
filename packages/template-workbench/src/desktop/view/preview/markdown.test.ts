@@ -8,7 +8,9 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 
 import { renderPreviewMarkdown } from "./markdown.tsx";
 
-const renderer = vi.hoisted(() => ({ render: vi.fn() }));
+const renderer = vi.hoisted(() => ({
+  render: vi.fn<typeof import("obsidian").MarkdownRenderer.render>(),
+}));
 const app = stubService<App>("App", {
   vault: stubService<App["vault"]>("Vault", { getConfig: () => false }),
 });

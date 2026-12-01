@@ -243,7 +243,7 @@ const sortSpecs = Schema.Array(
 );
 
 const sort = textOf(
-  (text): Schema.Decoder<Schema.Schema.Type<typeof sortSpecs>> =>
+  (text): Schema.Decoder<typeof sortSpecs.Type> =>
     text.trimStart().startsWith("[")
       ? cliJson(`sort is not valid JSON: use ${SORT_EXPECTED}.`, sortSpecs)
       : commaList.pipe(

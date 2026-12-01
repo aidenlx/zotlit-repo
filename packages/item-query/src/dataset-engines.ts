@@ -1,5 +1,11 @@
 import { Effect } from "effect";
 
+import type {
+  AnnotationCandidateLeaf,
+  AttachmentCandidateLeaf,
+  ScanRow,
+  SeekCandidateLeaf,
+} from "@zotlit/db/item-query";
 import {
   readAnnotationCandidateSet,
   readAnnotationRowCount,
@@ -24,6 +30,7 @@ import {
   ANNOTATION_PARENTS,
   annotationFilterRegistry,
 } from "./annotation-fields.ts";
+import type { AnnotationNeeds } from "./annotation-hydration.ts";
 import { ANNOTATION_LOADING } from "./annotation-hydration.ts";
 import { lowerAttachmentCandidate } from "./attachment-candidates.ts";
 import type { QueryAttachment } from "./attachment-fields.ts";
@@ -31,11 +38,12 @@ import {
   ATTACHMENT_PARENTS,
   attachmentFilterRegistry,
 } from "./attachment-fields.ts";
+import type { AttachmentNeeds } from "./attachment-hydration.ts";
 import { ATTACHMENT_LOADING } from "./attachment-hydration.ts";
 import { lowerItemCandidate } from "./candidate-plan.ts";
 import type { QueryDataset, QueryEngine } from "./dataset.ts";
 import type { DatasetRun } from "./execution.ts";
-import type { QueryItem } from "./fields.ts";
+import type { FieldNeeds, QueryItem } from "./fields.ts";
 import { filterField } from "./fields.ts";
 import { matches as isMatch } from "./filter-evaluate.ts";
 import { projectColumns } from "./formulas.ts";
@@ -43,7 +51,18 @@ import { ITEM_LOADING } from "./hydration.ts";
 import { openRecordLoader } from "./record-loader.ts";
 import { lowerTextSweep } from "./text-sweep.ts";
 
-export const ITEM_ENGINE: QueryEngine = {
+function queryEngine<Item extends { scan: ScanRow }, Needs, Leaf>(
+  engine: QueryEngine<Item, Needs, Leaf>,
+): QueryEngine;
+function queryEngine(engine: object): object {
+  return engine;
+}
+
+export const ITEM_ENGINE: QueryEngine = queryEngine<
+  QueryItem,
+  FieldNeeds,
+  SeekCandidateLeaf
+>({
   id: "items",
   filterField,
   lowerCandidate: lowerItemCandidate,
@@ -84,9 +103,13 @@ export const ITEM_ENGINE: QueryEngine = {
       };
       return run;
     }),
-};
+});
 
-export const ATTACHMENT_ENGINE: QueryEngine = {
+export const ATTACHMENT_ENGINE: QueryEngine = queryEngine<
+  QueryAttachment,
+  AttachmentNeeds,
+  AttachmentCandidateLeaf
+>({
   id: "attachments",
   filterField: (name) => attachmentFilterRegistry.field(name),
   lowerCandidate: lowerAttachmentCandidate,
@@ -132,9 +155,13 @@ export const ATTACHMENT_ENGINE: QueryEngine = {
       };
       return run;
     }),
-};
+});
 
-export const ANNOTATION_ENGINE: QueryEngine = {
+export const ANNOTATION_ENGINE: QueryEngine = queryEngine<
+  QueryAnnotation,
+  AnnotationNeeds,
+  AnnotationCandidateLeaf
+>({
   id: "annotations",
   filterField: (name) => annotationFilterRegistry.field(name),
   lowerCandidate: lowerAnnotationCandidate,
@@ -185,7 +212,7 @@ export const ANNOTATION_ENGINE: QueryEngine = {
       };
       return run;
     }),
-};
+});
 
 const ENGINES = {
   items: ITEM_ENGINE,

@@ -6,6 +6,7 @@ import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 // @vitest-environment happy-dom
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { MissingTemplateError } from "@zotlit/templates/facade";
 
 import { missingPartialNotice } from "./workbench-recovery.ts";
@@ -45,8 +46,8 @@ describe("missingPartialNotice", () => {
     expect(trigger).toHaveBeenCalledExactlyOnceWith(
       "zotlit:open-template-workbench",
       expect.objectContaining({
-        problem: expect.objectContaining({
-          diagnostic: expect.objectContaining({
+        problem: objectContaining({
+          diagnostic: objectContaining({
             code: "missing-partial",
             params: { name: "venue-line" },
           }),
@@ -71,8 +72,8 @@ describe("missingPartialNotice", () => {
       "zotlit:open-template-workbench",
       {
         document: "templates/zotlit-profile.reading.md",
-        problem: expect.objectContaining({
-          diagnostic: expect.objectContaining({
+        problem: objectContaining({
+          diagnostic: objectContaining({
             code: "missing-partial",
             params: { name: "venue-line" },
           }),

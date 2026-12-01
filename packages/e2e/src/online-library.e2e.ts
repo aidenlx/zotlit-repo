@@ -1,12 +1,18 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { WorkspaceLeaf } from "obsidian";
+import type { FileSystemAdapter, WorkspaceLeaf } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { pluginsOption } from "@zotlit/scripts/vault-plugins";
+import {
+  anyNumber,
+  notStringMatching,
+  objectContaining,
+  stringMatching,
+} from "@zotlit/shared/__fixtures__/matchers";
 import { requestLibraryChange } from "@zotlit/web-library/fake-zotero-api/server";
 
 import { prepareRunWindow } from "./background-throttling.ts";
@@ -190,7 +196,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             const names = (await replicaFolderFiles(vaultId))
               ?.map(({ name }) => name)
               .filter((name) => !name.startsWith(LOCAL_SEARCH_FILE));
-            return names?.length ? names : null;
+            return (names?.length ?? 0) > 0 ? names : null;
           },
           holds: async (text: string) =>
             ((await replicaFolderFiles(vaultId)) ?? []).some(({ bytes }) =>
@@ -588,9 +594,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           { secret: MAIN_SECRET },
         ),
       ).toMatchObject({
-        data: expect.not.stringMatching(
-          new RegExp(`${api.keys.main}|${MAIN_SECRET}`),
-        ),
+        data: notStringMatching(new RegExp(`${api.keys.main}|${MAIN_SECRET}`)),
         kept: true,
       });
       expect(api.requests().every(({ key }) => key !== "invalid")).toBe(true);
@@ -663,7 +667,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         rows: [
           {
             indexedKey: annotationItem.key,
-            values: expect.objectContaining({
+            values: objectContaining({
               title: ONLINE_ITEM.title,
               citationKey: ONLINE_ITEM.citationKey,
             }),
@@ -801,7 +805,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             second = Error.isError(error) ? error.message : String(error);
           }
           const vaultBase = (
-            app.vault.adapter as unknown as { getBasePath(): string }
+            app.vault.adapter as FileSystemAdapter
           ).getBasePath();
           return {
             exists: existsSync(path),
@@ -812,7 +816,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         expect(where).toEqual({
           exists: true,
           insideVault: false,
-          second: expect.stringMatching(/database is locked/),
+          second: stringMatching(/database is locked/),
         });
         expect(await stored.files()).toContain("zotero-replica.sqlite");
       },
@@ -1281,7 +1285,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       expect(
         since.find(({ path }) => path.endsWith("/settings")),
       ).toMatchObject({
-        ifModifiedSinceVersion: expect.any(Number),
+        ifModifiedSinceVersion: anyNumber,
       });
       expect(await stored.files()).toEqual(files);
     }, 180_000);
@@ -1554,9 +1558,12 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         (await searchItems(vaultId, ONLINE_ITEM.title)).map(({ key }) => key),
       ).not.toContain(annotationItem.key);
       expect(
-        await obRun(vaultId, ({ app }) =>
-          app.loadLocalStorage("zotlit-online-library-account"),
-        ),
+        await obRun<undefined, string | number | null>(vaultId, ({ app }) => {
+          const account = app.loadLocalStorage("zotlit-online-library-account");
+          return account === null || typeof account === "number"
+            ? account
+            : JSON.stringify(account);
+        }),
       ).toBe(SECOND_ACCOUNT.userID);
     }, 240_000);
 
@@ -2011,8 +2018,16 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           expect(await replicaPoolFiles(vaultId)).toBeNull();
           await secretCleared();
           expect(
-            await obRun(vaultId, ({ app }) =>
-              app.loadLocalStorage("zotlit-online-library-account"),
+            await obRun<undefined, string | number | null>(
+              vaultId,
+              ({ app }) => {
+                const account = app.loadLocalStorage(
+                  "zotlit-online-library-account",
+                );
+                return account === null || typeof account === "number"
+                  ? account
+                  : JSON.stringify(account);
+              },
             ),
           ).toBeNull();
 

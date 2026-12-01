@@ -94,7 +94,7 @@ describe("InsertCitationModal keymap", () => {
   function findShiftEnter(
     modal: InsertCitationModal,
   ): ((evt: KeyboardEvent) => boolean | void) | undefined {
-    const scope = modal.scope as unknown as {
+    const scope = modal.scope as typeof modal.scope & {
       handlers: {
         modifiers: Modifier[] | null;
         key: string | null;
@@ -433,7 +433,7 @@ describe("Insert Citation document citations", () => {
     Effect.promise(async () => {
       using h = setup(
         vi.fn(() =>
-          Effect.fail(new DbUnavailable({ message: "Index unavailable" })),
+          Effect.fail(DbUnavailable.make({ message: "Index unavailable" })),
         ),
       );
       h.modal.onOpen();

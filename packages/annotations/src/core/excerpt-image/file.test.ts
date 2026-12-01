@@ -37,7 +37,8 @@ it.effect(
       );
       yield* TestClock.adjust(5_000);
       yield* Fiber.join(interrupted);
-      expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
+      const fiberResult = yield* Fiber.await(fiber);
+      expect(Exit.isFailure(fiberResult)).toBe(true);
       yield* Deferred.succeed(
         opening,
         stubService<FileSystem.File>("Late PDF", {}),
@@ -73,7 +74,8 @@ it.effect("bounds a file close while its cleanup keeps ownership", () =>
     yield* Deferred.await(closing);
     yield* TestClock.adjust(5_000);
     yield* Fiber.join(fiber);
-    expect(yield* Deferred.isDone(closed)).toBe(false);
+    const isDone = yield* Deferred.isDone(closed);
+    expect(isDone).toBe(false);
     yield* Deferred.succeed(release, undefined);
     yield* Deferred.await(closed);
   }),

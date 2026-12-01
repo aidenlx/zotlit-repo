@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { HydratedItem } from "@zotlit/db/item-query";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { TEST_NOW } from "./__fixtures__/test-helpers.ts";
 import { codeOfFault } from "./diagnose.ts";
@@ -132,10 +133,10 @@ const valueOf = (
 ): FilterValue => evaluate(plan(expression).root, of, clock);
 
 const error = (code: string) =>
-  expect.objectContaining({
+  objectContaining({
     type: "error",
-    fault: expect.objectContaining({ code }),
-  });
+    fault: objectContaining({ code }),
+  }) as FilterValue;
 
 function vectors(
   cases: readonly (readonly [string, FilterValue])[],
@@ -831,7 +832,7 @@ describe("membership in a literal list", () => {
     const keys = Array.from({ length: 200_000 }, (_, i) => `K${i}`);
     const { root } = plan(`${JSON.stringify(keys)}.contains(volume)`);
     const items = Array.from({ length: 500 }, (_, i) =>
-      item({ fields: { volume: i % 2 ? `K${i * 7}` : `none${i}` } }),
+      item({ fields: { volume: i % 2 !== 0 ? `K${i * 7}` : `none${i}` } }),
     );
     const found = items.filter((each) => matches(root, each, CLOCK)).length;
     expect(found).toBe(250);

@@ -156,7 +156,7 @@ function printPaths(): void {
 function printLibraries(): void {
   for (const library of LIBRARIES) {
     const selector = library.groupID ?? PERSONAL_SELECTOR;
-    const membership = library.editable ? "editable" : "read-only";
+    const membership = library.editable === 1 ? "editable" : "read-only";
     console.log(
       `  ${String(selector).padEnd(10)} libraryID ${library.libraryID}  ${membership}  ${library.name ?? "My Library"}`,
     );

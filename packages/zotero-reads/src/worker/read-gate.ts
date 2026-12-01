@@ -40,7 +40,8 @@ export const makeReadGate = Effect.fnUntraced(function* (
   const yielding = new Map<number, Deferred.Deferred<void>>();
   let next = 0;
   let waiting = false;
-  const elapsed = monotonicMillis(yield* Clock.Clock);
+  const clock = yield* Clock.Clock;
+  const elapsed = monotonicMillis(clock);
   let watch: {
     readonly tokens: ReadonlySet<number> | null;
     readonly done: Deferred.Deferred<void>;

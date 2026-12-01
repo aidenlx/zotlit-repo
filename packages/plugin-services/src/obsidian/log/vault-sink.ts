@@ -1,8 +1,22 @@
 import type { Scope } from "effect";
-import { Cause, Console, DateTime, Effect, Logger } from "effect";
+import { Cause, Console, DateTime, Effect, Logger, Schema } from "effect";
 import type { DataAdapter } from "obsidian";
 
 import type { LogRecord } from "@zotlit/plugin-kernel/effect-log.ts";
+
+export class LogFileError extends Schema.TaggedError<
+  LogFileError,
+  { readonly brand: unique symbol }
+>()("LogFileError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+const logFileError = (cause: unknown) =>
+  LogFileError.make({
+    message: Error.isError(cause) ? cause.message : String(cause),
+    cause,
+  });
 
 const errorFields = (_key: string, value: unknown): unknown => {
   if (!(value instanceof Error)) return value;
@@ -41,15 +55,21 @@ export const jsonLine = (record: LogRecord): string =>
 export const openVaultFileSink = (
   adapter: Pick<DataAdapter, "write" | "append">,
   path: string,
-): Effect.Effect<Logger.Logger<LogRecord, void>, unknown, Scope.Scope> =>
+): Effect.Effect<Logger.Logger<LogRecord, void>, LogFileError, Scope.Scope> =>
   Effect.gen(function* () {
-    yield* Effect.tryPromise(() => adapter.write(path, ""));
+    yield* Effect.tryPromise({
+      try: () => adapter.write(path, ""),
+      catch: logFileError,
+    });
     return yield* Logger.batched(
       Logger.make<LogRecord, string>(({ message }) => jsonLine(message)),
       {
         window: "1 second",
         flush: (lines) =>
-          Effect.tryPromise(() => adapter.append(path, lines.join(""))).pipe(
+          Effect.tryPromise({
+            try: () => adapter.append(path, lines.join("")),
+            catch: logFileError,
+          }).pipe(
             Effect.catchCause((cause) =>
               Console.error(
                 "Failed to write to plugin log file",

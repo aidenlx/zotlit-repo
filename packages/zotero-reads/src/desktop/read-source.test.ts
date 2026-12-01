@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { ZOTERO_DB_READ_PARENT_DIRNAME } from "@zotlit/plugin-kernel/constants.ts";
 import { nodeFileSystemCall } from "@zotlit/plugin-kernel/errno.ts";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { PreparedRead } from "./read-source.ts";
 import { prepareRead } from "./read-source.ts";
@@ -157,7 +158,7 @@ describe("prepareRead placement", () => {
       runPrepared(prepareRead("copy", source)),
     ).rejects.toMatchObject({
       _tag: "DbUnavailable",
-      message: expect.stringContaining("ENOENT"),
+      message: stringContaining("ENOENT"),
     });
     expect(await readdir(tmpdir())).toEqual([]);
   });

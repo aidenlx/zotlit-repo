@@ -122,6 +122,9 @@ export function useExampleState(surface: ExampleSurface): ExampleState {
           : m.workbench_preview_unavailable(),
         { retained: pending.shown },
       );
+    case "rendering":
+    case null:
+      break;
   }
   if (produced(result, surface)) return state("ready", null);
   const failure =

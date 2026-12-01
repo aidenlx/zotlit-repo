@@ -32,20 +32,19 @@ const layerServices = Layer.mergeAll(
 
 it.effect("runs an Effect on the view services of the registry", () =>
   Effect.gen(function* () {
-    const registry = yield* scopedViewRegistry(
-      yield* Layer.build(layerServices),
-    );
+    const context = yield* Layer.build(layerServices);
+    const registry = yield* scopedViewRegistry(context);
     using runner = makeViewRunner(registry);
     const fiber = runner.run(Effect.map(ObsidianEnv, (env) => env.apiVersion));
-    expect(yield* Fiber.join(fiber)).toBe("1.2.3");
+    const fiberResult = yield* Fiber.join(fiber);
+    expect(fiberResult).toBe("1.2.3");
   }).pipe(Effect.scoped),
 );
 
 it.effect("interrupts every running Effect when the view closes", () =>
   Effect.gen(function* () {
-    const registry = yield* scopedViewRegistry(
-      yield* Layer.build(layerServices),
-    );
+    const context = yield* Layer.build(layerServices);
+    const registry = yield* scopedViewRegistry(context);
     const runner = makeViewRunner(registry);
     const started = yield* Deferred.make<void>();
     const fibers = [1, 2].map(() =>
@@ -66,9 +65,8 @@ it.effect(
   "settles once no Effect it runs is running, and at once after the view closes",
   () =>
     Effect.gen(function* () {
-      const registry = yield* scopedViewRegistry(
-        yield* Layer.build(layerServices),
-      );
+      const context = yield* Layer.build(layerServices);
+      const registry = yield* scopedViewRegistry(context);
       const runner = makeViewRunner(registry);
       const finish = yield* Deferred.make<void>();
       const order: string[] = [];
@@ -123,9 +121,8 @@ it.effect("interrupts the run on the view when its caller is interrupted", () =>
 
 it.effect("interrupts the caller of a run when the view closes", () =>
   Effect.gen(function* () {
-    const registry = yield* scopedViewRegistry(
-      yield* Layer.build(layerServices),
-    );
+    const context = yield* Layer.build(layerServices);
+    const registry = yield* scopedViewRegistry(context);
     const runner = makeViewRunner(registry);
     const started = yield* Deferred.make<void>();
     const caller = yield* Effect.forkChild(
@@ -136,7 +133,8 @@ it.effect("interrupts the caller of a run when the view closes", () =>
     );
     yield* Deferred.await(started);
     yield* Effect.promise(() => runner[Symbol.asyncDispose]());
-    expect(Exit.hasInterrupts(yield* Fiber.await(caller))).toBe(true);
+    const callerResult = yield* Fiber.await(caller);
+    expect(Exit.hasInterrupts(callerResult)).toBe(true);
   }).pipe(Effect.scoped),
 );
 
@@ -169,8 +167,10 @@ it.effect("shares one run between the callers that join while it runs", () =>
     yield* Queue.take(started);
     expect(slot.running()).toBe(true);
     yield* Deferred.succeed(finish, "done");
-    expect(yield* Fiber.join(first)).toBe("done");
-    expect(yield* Fiber.join(second)).toBe("done");
+    const firstResult = yield* Fiber.join(first);
+    expect(firstResult).toBe("done");
+    const secondResult = yield* Fiber.join(second);
+    expect(secondResult).toBe("done");
     expect(runs).toBe(1);
     expect(changes).toEqual([true, false]);
     expect(slot.running()).toBe(false);
@@ -182,9 +182,8 @@ it.effect("shares one run between the callers that join while it runs", () =>
 
 it.effect("frees the slot of a run the closed view ends at once", () =>
   Effect.gen(function* () {
-    const registry = yield* scopedViewRegistry(
-      yield* Layer.build(layerServices),
-    );
+    const context = yield* Layer.build(layerServices);
+    const registry = yield* scopedViewRegistry(context);
     const runner = makeViewRunner(registry);
     yield* Effect.promise(() => runner[Symbol.asyncDispose]());
     const changes: boolean[] = [];
@@ -204,16 +203,14 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const runner = yield* scopedRunner;
-      expect(
-        yield* Effect.promise(() =>
-          answerOf(runner.run(Effect.succeed("value")), "released"),
-        ),
-      ).toBe("value");
-      expect(
-        yield* Effect.promise(() =>
-          answerOf(runner.run(Effect.interrupt), "released"),
-        ),
-      ).toBe("released");
+      const answer = yield* Effect.promise(() =>
+        answerOf(runner.run(Effect.succeed("value")), "released"),
+      );
+      expect(answer).toBe("value");
+      const answer2 = yield* Effect.promise(() =>
+        answerOf(runner.run(Effect.interrupt), "released"),
+      );
+      expect(answer2).toBe("released");
       const failure = new Error("disk full");
       const thrown = yield* Effect.promise(() =>
         answerOf(runner.run(Effect.fail(failure)), "released").then(
@@ -233,10 +230,12 @@ it.effect(
       const slot = latestSlot(runner.run);
       const older = slot.run(Effect.never);
       const newer = slot.run(Effect.never);
-      expect(Exit.hasInterrupts(yield* Fiber.await(older))).toBe(true);
+      const olderResult = yield* Fiber.await(older);
+      expect(Exit.hasInterrupts(olderResult)).toBe(true);
       expect(newer.pollUnsafe()).toBeUndefined();
       slot.interrupt();
-      expect(Exit.hasInterrupts(yield* Fiber.await(newer))).toBe(true);
+      const newerResult = yield* Fiber.await(newer);
+      expect(Exit.hasInterrupts(newerResult)).toBe(true);
     }).pipe(Effect.scoped),
 );
 
@@ -256,7 +255,9 @@ it.effect("answers the released value to the caller of a superseded run", () =>
       { startImmediately: true },
     );
     yield* Deferred.await(started);
-    expect(yield* slot.join(Effect.succeed("newer"), "released")).toBe("newer");
-    expect(yield* Fiber.join(older)).toBe("released");
+    const joinResult = yield* slot.join(Effect.succeed("newer"), "released");
+    expect(joinResult).toBe("newer");
+    const olderResult = yield* Fiber.join(older);
+    expect(olderResult).toBe("released");
   }).pipe(Effect.scoped),
 );

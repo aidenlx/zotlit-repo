@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import type { ItemQueryDatabase, ItemQueryReaderError } from "./database.ts";
 import { defineStatement } from "./database.ts";
 import { HYDRATE_CHUNK_SIZE } from "./hydrate-chunk.ts";
@@ -35,12 +37,13 @@ export function readActivitySignals(
   ItemQueryDatabase
 > {
   if (itemIDs.length > HYDRATE_CHUNK_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query reads activity signals in hydrate chunks of at most ${HYDRATE_CHUNK_SIZE} Items`,
       new RangeError(
         `A hydrate chunk holds at most ${HYDRATE_CHUNK_SIZE} Items, not ${itemIDs.length}.`,
       ),
     );
-  if (!itemIDs.length) return Effect.succeed(new Map());
+  if (itemIDs.length === 0) return Effect.succeed(new Map());
   return Effect.map(
     signalsStatement.all({ itemIDs: JSON.stringify(itemIDs) }),
     (rows) => new Map(rows.map(({ itemID, ...signals }) => [itemID, signals])),

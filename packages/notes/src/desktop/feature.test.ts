@@ -22,14 +22,14 @@ it("registers Insert citation and the Citation Suggester once on desktop", () =>
     get: (target, key) => target[key] ?? (() => {}),
   });
   const app = { workspace: new Events(), vault: {} };
-  const context = {
+  const context: object = {
     plugin,
     app,
     bridge: {},
     read: () => ({}),
-  } as unknown as FeatureContext;
+  };
 
-  notes.onload(context);
+  notes.onload(context as FeatureContext);
 
   expect(commands.filter((id) => id === "insert-citation")).toHaveLength(1);
   expect(editorSuggests).toHaveLength(1);

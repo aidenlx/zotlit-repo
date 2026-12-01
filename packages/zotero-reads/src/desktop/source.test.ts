@@ -19,6 +19,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { TestClock } from "effect/testing";
 import {
   closeSync,
@@ -37,6 +38,7 @@ import { SUPPORTED_SCHEMA_VERSIONS } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { ZOTERO_DB_READ_PARENT_DIRNAME } from "@zotlit/plugin-kernel/constants.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { PreparedRead, SourceFingerprint } from "./read-source.ts";
 import { prepareRead, snapshotSource } from "./read-source.ts";
@@ -102,14 +104,15 @@ const fakeWatch = (
       )
     : unwatchable.get(path) === "die"
       ? Stream.callback<FileSystem.WatchEvent>(() =>
-          Effect.sync(() => {
-            throw Object.assign(
+          cannotFail(
+            "The test's watch dies as fs.watch does at the limit of file watchers",
+            Object.assign(
               new Error(
                 "ENOSPC: System limit for number of file watchers reached",
               ),
               { code: "ENOSPC" },
-            );
-          }),
+            ),
+          ),
         )
       : Stream.suspend(() => {
           const deliveries: Deferred.Deferred<void>[] = [];
@@ -167,7 +170,10 @@ beforeEach(async () => {
   unwatchable = new Map();
   hungStarts = Deferred.makeUnsafe<void>();
   hangEntered = Deferred.makeUnsafe<void>();
-  dir = join(tmpdir(), `zotlit-reads-source-test-${crypto.randomUUID()}`);
+  dir = join(
+    tmpdir(),
+    `zotlit-reads-source-test-${SecureRandom.uuidV4Unsafe()}`,
+  );
   await mkdir(dir, { recursive: true });
   dbPath = join(dir, "zotero.sqlite");
   writeLibrary(dbPath, 1);
@@ -337,9 +343,10 @@ const bump = (count: SubscriptionRef.SubscriptionRef<number>) =>
 const startSource = Effect.fnUntraced(function* (
   initial: FileReadsConfig | null,
   ports: Partial<SourcePorts>,
-  fileSystem = testFileSystem,
+  fileSystem: Layer.Layer<FileSystem.FileSystem> = testFileSystem,
 ) {
-  const scope = yield* Scope.fork(yield* Effect.scope, "sequential");
+  const outerScope = yield* Effect.scope;
+  const scope = yield* Scope.fork(outerScope, "sequential");
   const calls = {
     prepareRead: yield* SubscriptionRef.make(0),
     snapshotSource: yield* SubscriptionRef.make(0),
@@ -457,7 +464,8 @@ const startSource = Effect.fnUntraced(function* (
     generation: Effect.scoped(
       Effect.gen(function* () {
         const connection = yield* Connection;
-        return connection.databaseGeneration(yield* connection.borrow);
+        const borrowResult = yield* connection.borrow;
+        return connection.databaseGeneration(borrowResult);
       }),
     ).pipe(Effect.provideContext(context)),
     close: () => Scope.close(scope, Exit.void),
@@ -484,7 +492,8 @@ describe("ZoteroReads source", () => {
     Effect.gen(function* () {
       const { ports } = testPorts();
       const source = yield* startSource(config(), ports);
-      expect(yield* source.version()).toBe(1);
+      const version = yield* source.version();
+      expect(version).toBe(1);
       yield* source.sawTags(["refreshing", "changed", "refreshing"]);
       expect(ports.prepareRead).toHaveBeenCalledOnce();
       expect(ports.prepareRead.mock.calls[0]!.slice(0, 2)).toEqual([
@@ -520,7 +529,8 @@ describe("ZoteroReads source", () => {
         { _tag: "state", state: "loading", error: null },
       ]);
       yield* source.reads.Configure(config());
-      expect(yield* source.version()).toBe(1);
+      const version = yield* source.version();
+      expect(version).toBe(1);
     }),
   );
 
@@ -536,11 +546,13 @@ describe("ZoteroReads source", () => {
     `);
         const { ports } = testPorts();
         const source = yield* startSource(config(), ports);
-        expect(yield* source.version()).toBe(2);
+        const version = yield* source.version();
+        expect(version).toBe(2);
 
         yield* source.reads.Configure(config({ readMode: "immutable" }));
         yield* source.reads.Refresh();
-        expect(yield* source.version()).toBe(1);
+        const version2 = yield* source.version();
+        expect(version2).toBe(1);
       }),
   );
 
@@ -595,7 +607,8 @@ describe("ZoteroReads source", () => {
           "degraded",
           "refreshing",
         ]);
-        expect(yield* Effect.flip(source.reads.Refresh())).toMatchObject({
+        const errorResult = yield* Effect.flip(source.reads.Refresh());
+        expect(errorResult).toMatchObject({
           _tag: "DbUnavailable",
         });
       }),
@@ -605,7 +618,7 @@ describe("ZoteroReads source", () => {
     Effect.gen(function* () {
       const { ports } = testPorts();
       ports.prepareRead.mockImplementationOnce(() =>
-        Effect.fail(new DbUnavailable({ message: "busy" })),
+        Effect.fail(DbUnavailable.make({ message: "busy" })),
       );
       const source = yield* startSource(config(), ports);
       yield* Effect.ignore(source.reads.Libraries({}));
@@ -620,7 +633,8 @@ describe("ZoteroReads source", () => {
       yield* TestClock.adjust("2 seconds");
       yield* source.until(() => source.tags().includes("changed"));
       expect(source.tags().filter((tag) => tag === "changed")).toHaveLength(1);
-      expect(yield* source.version()).toBe(1);
+      const version = yield* source.version();
+      expect(version).toBe(1);
     }),
   );
 
@@ -630,20 +644,23 @@ describe("ZoteroReads source", () => {
       Effect.gen(function* () {
         const { ports } = testPorts();
         const source = yield* startSource(config(), ports);
-        expect(yield* source.version()).toBe(1);
+        const version = yield* source.version();
+        expect(version).toBe(1);
         yield* source.idle();
         const before = source.events.length;
 
         writeLibrary(dbPath, 2);
         ports.prepareRead.mockImplementationOnce(() =>
-          Effect.fail(new DbUnavailable({ message: "busy" })),
+          Effect.fail(DbUnavailable.make({ message: "busy" })),
         );
-        expect(yield* Effect.flip(source.reads.Refresh())).toMatchObject({
+        const error = yield* Effect.flip(source.reads.Refresh());
+        expect(error).toMatchObject({
           _tag: "DbUnavailable",
           message: "busy",
         });
 
-        expect(yield* source.version()).toBe(1);
+        const version2 = yield* source.version();
+        expect(version2).toBe(1);
         yield* source.sawTags(
           ["refreshing", "refresh-failed", "refreshing"],
           before,
@@ -660,7 +677,8 @@ describe("ZoteroReads source", () => {
       Effect.gen(function* () {
         const { ports } = testPorts();
         const source = yield* startSource(config(), ports);
-        expect(yield* source.version()).toBe(1);
+        const version = yield* source.version();
+        expect(version).toBe(1);
 
         yield* Effect.promise(() => mkdir(join(dir, "other")));
         const other = join(dir, "other", "zotero.sqlite");
@@ -668,7 +686,8 @@ describe("ZoteroReads source", () => {
         yield* source.reads.Configure(config({ databasePath: other }));
         const failure = yield* Effect.flip(source.reads.Refresh());
 
-        expect(yield* source.version()).toBe(1);
+        const version2 = yield* source.version();
+        expect(version2).toBe(1);
         yield* source.until(() =>
           source.events.some((e) => e._tag === "refresh-failed"),
         );
@@ -683,7 +702,8 @@ describe("ZoteroReads source", () => {
         ).toMatchObject({ moved: true });
 
         const seed = Stream.runHead(source.reads.Changes());
-        expect(Option.getOrThrow(yield* seed)).toMatchObject({
+        const seedResult = yield* seed;
+        expect(Option.getOrThrow(seedResult)).toMatchObject({
           _tag: "state",
           state: "ready",
           error: { message: failure.message },
@@ -692,8 +712,10 @@ describe("ZoteroReads source", () => {
 
         writeLibrary(other, 2);
         yield* source.reads.Refresh();
-        expect(yield* source.version()).toBe(2);
-        expect(Option.getOrThrow(yield* seed)).toEqual({
+        const version3 = yield* source.version();
+        expect(version3).toBe(2);
+        const seedResult2 = yield* seed;
+        expect(Option.getOrThrow(seedResult2)).toEqual({
           _tag: "state",
           state: "ready",
           error: null,
@@ -734,7 +756,8 @@ describe("ZoteroReads source", () => {
           ["immutable", dbPath],
           ["immutable", next],
         ]);
-        expect(yield* source.version()).toBe(3);
+        const version = yield* source.version();
+        expect(version).toBe(3);
       }),
   );
 
@@ -804,7 +827,8 @@ describe("ZoteroReads source", () => {
         yield* startup.release();
         yield* source.sawTags(["refreshing", "changed", "refreshing"]);
         expect(ports.prepareRead).toHaveBeenCalledOnce();
-        expect(yield* source.version()).toBe(1);
+        const version = yield* source.version();
+        expect(version).toBe(1);
       }),
   );
 
@@ -817,7 +841,7 @@ describe("ZoteroReads source", () => {
       ports.prepareRead.mockImplementationOnce(() =>
         Effect.andThen(
           Deferred.await(held),
-          Effect.fail(new DbUnavailable({ message })),
+          Effect.fail(DbUnavailable.make({ message })),
         ),
       );
       return {
@@ -852,8 +876,10 @@ describe("ZoteroReads source", () => {
           ];
           yield* source.version();
           yield* held.release();
-          yield* Effect.forEach([first, ...during], (fiber) =>
-            Fiber.join(fiber),
+          yield* Effect.forEach(
+            [first, ...during],
+            (fiber) => Fiber.join(fiber),
+            { concurrency: 1 },
           );
           yield* source.idle();
 
@@ -901,7 +927,7 @@ describe("ZoteroReads source", () => {
           yield* source.idle();
           const held = holdFailure(ports, "first");
           ports.prepareRead.mockImplementationOnce(() =>
-            Effect.fail(new DbUnavailable({ message: "trailing" })),
+            Effect.fail(DbUnavailable.make({ message: "trailing" })),
           );
 
           const first = yield* Effect.forkChild(
@@ -916,11 +942,12 @@ describe("ZoteroReads source", () => {
           yield* source.version();
           yield* held.release();
 
-          expect(
-            yield* Effect.forEach([first, second], (fiber) =>
-              Fiber.join(fiber),
-            ),
-          ).toMatchObject([
+          const results = yield* Effect.forEach(
+            [first, second],
+            (fiber) => Fiber.join(fiber),
+            { concurrency: 1 },
+          );
+          expect(results).toMatchObject([
             { _tag: "DbUnavailable", message: "trailing" },
             { _tag: "DbUnavailable", message: "trailing" },
           ]);
@@ -998,7 +1025,8 @@ describe("ZoteroReads source", () => {
           yield* Fiber.join(refresh);
           yield* source.idle();
 
-          expect(yield* source.version()).toBe(2);
+          const version = yield* source.version();
+          expect(version).toBe(2);
         }),
     );
   });
@@ -1022,11 +1050,13 @@ describe("ZoteroReads source", () => {
           startImmediately: true,
         });
         yield* Deferred.await(gate.entered);
-        expect(yield* source.version()).toBe(3);
+        const version = yield* source.version();
+        expect(version).toBe(3);
         yield* Deferred.succeed(gate.release, undefined);
         yield* Fiber.join(refresh);
 
-        expect(yield* source.version()).toBe(3);
+        const version2 = yield* source.version();
+        expect(version2).toBe(3);
       }),
   );
 
@@ -1037,11 +1067,14 @@ describe("ZoteroReads source", () => {
         Effect.gen(function* () {
           const { ports } = testPorts();
           const source = yield* startSource(config(), ports);
-          expect(yield* source.generation).toBe(1);
+          const generation = yield* source.generation;
+          expect(generation).toBe(1);
           writeLibrary(dbPath, 2);
           yield* source.reads.Refresh();
-          expect(yield* source.version()).toBe(2);
-          expect(yield* source.generation).toBe(1);
+          const version = yield* source.version();
+          expect(version).toBe(2);
+          const generation2 = yield* source.generation;
+          expect(generation2).toBe(1);
         }),
     );
 
@@ -1057,8 +1090,10 @@ describe("ZoteroReads source", () => {
           const before = yield* source.generation;
           yield* source.reads.Configure(config({ databasePath: next }));
           yield* source.reads.Refresh();
-          expect(yield* source.version()).toBe(3);
-          expect(yield* source.generation).toBeGreaterThan(before);
+          const version = yield* source.version();
+          expect(version).toBe(3);
+          const generation = yield* source.generation;
+          expect(generation).toBeGreaterThan(before);
         }),
     );
 
@@ -1077,8 +1112,10 @@ describe("ZoteroReads source", () => {
           }
           writeLibrary(dbPath, 2);
           yield* source.reads.Refresh();
-          expect(yield* source.version()).toBe(2);
-          expect(yield* source.generation).toBeGreaterThan(before);
+          const version = yield* source.version();
+          expect(version).toBe(2);
+          const generation = yield* source.generation;
+          expect(generation).toBeGreaterThan(before);
         }),
     );
   });
@@ -1092,13 +1129,15 @@ describe("ZoteroReads source", () => {
           const { ports } = testPorts();
           const source = yield* startSource(config(), ports);
 
-          expect(yield* source.version()).toBe(1);
+          const version = yield* source.version();
+          expect(version).toBe(1);
           expect(watchers.map((w) => [w.path, w.closed])).toEqual([
             [dir, true],
           ]);
           writeLibrary(dbPath, 2);
           yield* source.reads.Refresh();
-          expect(yield* source.version()).toBe(2);
+          const version2 = yield* source.version();
+          expect(version2).toBe(2);
         }),
     );
   });
@@ -1195,7 +1234,8 @@ describe("ZoteroReads source", () => {
           expect(source.tags().filter((tag) => tag === "changed")).toHaveLength(
             2,
           );
-          expect(yield* source.version()).toBe(2);
+          const version = yield* source.version();
+          expect(version).toBe(2);
         }),
     );
 
@@ -1250,7 +1290,8 @@ describe("ZoteroReads source", () => {
 
           expect(ports.prepareRead).toHaveBeenCalledOnce();
           expect(ports.snapshotSource).toHaveBeenCalledTimes(2);
-          expect(yield* source.version()).toBe(1);
+          const version = yield* source.version();
+          expect(version).toBe(1);
 
           yield* source.reads.Refresh();
           expect(ports.prepareRead).toHaveBeenCalledTimes(2);
@@ -1274,7 +1315,8 @@ describe("ZoteroReads source", () => {
             before,
           );
 
-          expect(yield* source.version()).toBe(2);
+          const version = yield* source.version();
+          expect(version).toBe(2);
           expect(ports.snapshotSource).toHaveBeenCalledTimes(2);
           expect(ports.prepareRead).toHaveBeenCalledTimes(2);
         }),
@@ -1288,7 +1330,7 @@ describe("ZoteroReads source", () => {
           const source = yield* startSource(config(), ports);
           yield* source.idle();
           ports.prepareRead.mockImplementationOnce(() =>
-            Effect.fail(new DbUnavailable({ message: "busy" })),
+            Effect.fail(DbUnavailable.make({ message: "busy" })),
           );
           yield* Effect.flip(source.reads.Refresh());
           yield* source.idle();
@@ -1302,7 +1344,8 @@ describe("ZoteroReads source", () => {
           );
 
           expect(ports.prepareRead).toHaveBeenCalledTimes(3);
-          expect(yield* source.version()).toBe(1);
+          const version = yield* source.version();
+          expect(version).toBe(1);
         }),
     );
 
@@ -1316,7 +1359,7 @@ describe("ZoteroReads source", () => {
           const before = source.events.length;
           if (observation === "unreadable") {
             ports.snapshotSource.mockImplementationOnce(() =>
-              Effect.fail(new DbUnavailable({ message: "EIO" })),
+              Effect.fail(DbUnavailable.make({ message: "EIO" })),
             );
           } else {
             ports.snapshotSource.mockImplementationOnce((path) =>
@@ -1335,7 +1378,8 @@ describe("ZoteroReads source", () => {
           );
 
           expect(ports.prepareRead).toHaveBeenCalledTimes(2);
-          expect(yield* source.version()).toBe(1);
+          const version = yield* source.version();
+          expect(version).toBe(1);
         }),
     );
 
@@ -1422,7 +1466,8 @@ describe("ZoteroReads source", () => {
             ["refreshing", "changed", "changed", "refreshing"],
             before,
           );
-          expect(yield* source.version()).toBe(3);
+          const version = yield* source.version();
+          expect(version).toBe(3);
         }),
     );
 
@@ -1433,7 +1478,7 @@ describe("ZoteroReads source", () => {
         yield* source.version();
 
         ports.snapshotSource.mockImplementationOnce(() =>
-          Effect.fail(new DbUnavailable({ message: "EIO" })),
+          Effect.fail(DbUnavailable.make({ message: "EIO" })),
         );
         yield* source.emitDirEvent("zotero.sqlite");
         yield* TestClock.adjust("2 seconds");
@@ -1468,7 +1513,8 @@ describe("ZoteroReads source", () => {
           expect(source.tags().filter((tag) => tag === "changed")).toHaveLength(
             3,
           );
-          expect(yield* source.version()).toBe(2);
+          const version = yield* source.version();
+          expect(version).toBe(2);
         }),
     );
 
@@ -1545,7 +1591,8 @@ describe("ZoteroReads source", () => {
           yield* source.called("snapshotSource", 2);
 
           yield* source.reads.Configure(config({ autoRefresh: false }));
-          yield* Deferred.succeed(gate, yield* snapshotSource(dbPath));
+          const snapshotSourceResult = yield* snapshotSource(dbPath);
+          yield* Deferred.succeed(gate, snapshotSourceResult);
           yield* source.version();
 
           expect(ports.prepareRead).toHaveBeenCalledOnce();
@@ -1572,7 +1619,8 @@ describe("ZoteroReads source", () => {
             before,
           );
 
-          expect(yield* source.version()).toBe(2);
+          const version = yield* source.version();
+          expect(version).toBe(2);
           expect(checks).toEqual(["quick"]);
           expect(databaseDigests()).toBe(1);
         }),
@@ -1599,7 +1647,8 @@ describe("ZoteroReads source", () => {
             before,
           );
 
-          expect(yield* source.version()).toBe(2);
+          const version = yield* source.version();
+          expect(version).toBe(2);
           expect(checks).toEqual(["quick"]);
           const clone = reads.at(-1)!;
           const size = statSync(dbPath).size;
@@ -1633,7 +1682,8 @@ describe("ZoteroReads source", () => {
             "SQLite rejected the database read snapshot",
           );
           expect(checks).toEqual(["quick", "quick"]);
-          expect(yield* source.version()).toBe(1);
+          const version = yield* source.version();
+          expect(version).toBe(1);
         }),
     );
   });
@@ -1645,7 +1695,8 @@ describe("ZoteroReads source", () => {
         Effect.gen(function* () {
           const { ports, reads, checks } = testPorts();
           const source = yield* startSource(config(), ports);
-          expect(yield* source.version()).toBe(1);
+          const version = yield* source.version();
+          expect(version).toBe(1);
           yield* source.idle();
           damage(reads.at(-1)!.path);
           const before = source.events.length;
@@ -1658,7 +1709,8 @@ describe("ZoteroReads source", () => {
             before,
           );
           expect(checks).toEqual(["quick", "full", "quick", "full"]);
-          expect(yield* source.version()).toBe(1);
+          const version2 = yield* source.version();
+          expect(version2).toBe(1);
         }),
     );
 
@@ -1690,7 +1742,8 @@ describe("ZoteroReads source", () => {
         Effect.gen(function* () {
           const { ports, reads, releases } = testPorts();
           const source = yield* startSource(config(), ports);
-          expect(yield* source.version()).toBe(1);
+          const version = yield* source.version();
+          expect(version).toBe(1);
           yield* source.idle();
           damage(reads.at(-1)!.path);
           ports.verifySnapshot.mockImplementationOnce(() => Effect.void);
@@ -1749,7 +1802,8 @@ describe("ZoteroReads source", () => {
             before,
           );
 
-          expect(yield* source.version()).toBe(3);
+          const version = yield* source.version();
+          expect(version).toBe(3);
           const served = source.events.length;
           yield* source.notifyExternalChange;
           yield* source.sawTags(["refreshing", "refreshing"], served);
@@ -1782,7 +1836,8 @@ describe("ZoteroReads source", () => {
           );
           yield* source.idle();
 
-          expect(yield* source.version()).toBe(2);
+          const version = yield* source.version();
+          expect(version).toBe(2);
           expect(ports.prepareRead).toHaveBeenCalledTimes(2);
         }),
     );
@@ -1811,7 +1866,8 @@ describe("ZoteroReads source", () => {
             before,
           );
 
-          expect(yield* source.version()).toBe(2);
+          const version = yield* source.version();
+          expect(version).toBe(2);
           expect(ports.prepareRead).toHaveBeenCalledTimes(2);
         }),
     );
@@ -1827,7 +1883,8 @@ describe("ZoteroReads source", () => {
         yield* source.reads.NotifyExternalChange();
         yield* source.sawTags(["refreshing", "changed", "refreshing"], before);
 
-        expect(yield* source.version()).toBe(2);
+        const version = yield* source.version();
+        expect(version).toBe(2);
       }),
     );
 
@@ -1855,7 +1912,8 @@ describe("ZoteroReads source", () => {
             ["refreshing", "changed", "refreshing"],
             before,
           );
-          expect(yield* source.version()).toBe(2);
+          const version = yield* source.version();
+          expect(version).toBe(2);
           yield* TestClock.adjust("2 seconds");
           yield* source.idle();
           expect(ports.prepareRead).toHaveBeenCalledTimes(2);
@@ -1881,7 +1939,8 @@ describe("ZoteroReads source", () => {
         yield* source.called("snapshotSource", 2);
 
         yield* source.close();
-        yield* Deferred.succeed(gate, yield* snapshotSource(dbPath));
+        const snapshotSourceResult = yield* snapshotSource(dbPath);
+        yield* Deferred.succeed(gate, snapshotSourceResult);
 
         expect(ports.prepareRead).toHaveBeenCalledOnce();
       }),
@@ -1946,7 +2005,7 @@ describe("ZoteroReads source", () => {
         yield* Effect.forkScoped(source.reads.Refresh());
         yield* source.called("prepareRead", 2);
         yield* source.close();
-        yield* Deferred.fail(late, new DbUnavailable({ message: "gone" }));
+        yield* Deferred.fail(late, DbUnavailable.make({ message: "gone" }));
 
         const tags = tagsSince(source.events, before);
         expect(tags).not.toContain("refresh-failed");
@@ -2083,7 +2142,8 @@ describe("ZoteroReads source", () => {
           ["refreshing", "changed", "refreshing"],
           beforeRecovery,
         );
-        expect(yield* source.version()).toBe(1);
+        const version = yield* source.version();
+        expect(version).toBe(1);
 
         const before = source.events.length;
         yield* source.reads.Configure(config({ databasePath: missing() }));
@@ -2131,7 +2191,7 @@ describe("ZoteroReads source", () => {
           config(),
           {
             prepareRead: () =>
-              Effect.fail(new DbUnavailable({ message: "Permission denied" })),
+              Effect.fail(DbUnavailable.make({ message: "Permission denied" })),
           },
           fileSystem,
         );
@@ -2206,17 +2266,20 @@ describe("ZoteroReads source", () => {
           stampVersions({ userdata: 131, compatibility: 9 });
           const { ports } = testPorts();
           const source = yield* startSource(config(), ports);
-          expect(yield* source.version()).toBe(1);
+          const version = yield* source.version();
+          expect(version).toBe(1);
 
           writeLibrary(dbPath, 2);
           yield* source.reads.Refresh();
-          expect(yield* source.version()).toBe(2);
+          const version2 = yield* source.version();
+          expect(version2).toBe(2);
 
           const newer = SUPPORTED_SCHEMA_VERSIONS.userdata.max + 1;
           stampVersions({ userdata: newer, compatibility: 9 });
           writeLibrary(dbPath, 3);
           yield* source.reads.Refresh();
-          expect(yield* source.version()).toBe(3);
+          const version3 = yield* source.version();
+          expect(version3).toBe(3);
 
           expect(log.records).toEqual([
             {
@@ -2244,7 +2307,8 @@ describe("ZoteroReads source", () => {
         return Effect.gen(function* () {
           const { ports } = testPorts();
           const source = yield* startSource(config(), ports);
-          expect(yield* source.version()).toBe(1);
+          const version = yield* source.version();
+          expect(version).toBe(1);
 
           expect(log.records).toEqual([
             {

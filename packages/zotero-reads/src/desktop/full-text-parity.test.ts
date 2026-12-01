@@ -54,14 +54,17 @@ const opened = (source: Source) =>
     );
     const connection = Context.get(context, Connection);
     const search = Context.get(context, ItemSearch);
-    const answers = Effect.forEach(QUERIES, (query) =>
-      Effect.map(
-        search.search({ libraryIDs: [1], query, limit: 50 }),
-        (hits) => ({
-          query,
-          hits: hits.map((hit) => [hit.item.key, hit.matches] as const),
-        }),
-      ),
+    const answers = Effect.forEach(
+      QUERIES,
+      (query) =>
+        Effect.map(
+          search.search({ libraryIDs: [1], query, limit: 50 }),
+          (hits) => ({
+            query,
+            hits: hits.map((hit) => [hit.item.key, hit.matches] as const),
+          }),
+        ),
+      { concurrency: 1 },
     );
     const read = <A extends Record<string, unknown>>(text: string) =>
       Effect.scoped(Effect.map(connection.borrow, (db) => db.get<A>(text)));
@@ -98,7 +101,8 @@ describe.skipIf(LIBRARY === null)(
           yield* wasm.connection.refresh;
           const fromNode = yield* node.answers;
           expect(fromNode.some(({ hits }) => hits.length > 10)).toBe(true);
-          expect(yield* wasm.answers).toEqual(fromNode);
+          const answers = yield* wasm.answers;
+          expect(answers).toEqual(fromNode);
         }),
       60_000,
     );
@@ -113,14 +117,14 @@ describe.skipIf(LIBRARY === null)(
             Effect.gen(function* () {
               const node = yield* opened(nodeSource(seeded, directory));
               yield* node.connection.refresh;
-              expect(yield* node.pageSize).toBe(4096);
+              const pageSize = yield* node.pageSize;
+              expect(pageSize).toBe(4096);
               return yield* node.answers;
             }),
           );
           markFile(join(directory, REPLICA_FILE));
-          const kept = keptEngine(
-            yield* Effect.promise(() => loadSearchEngine()),
-          );
+          const searchEngine = yield* Effect.promise(() => loadSearchEngine());
+          const kept = keptEngine(searchEngine);
           {
             using database = kept.engine.open({ file: REPLICA_FILE });
             database.import(
@@ -130,9 +134,12 @@ describe.skipIf(LIBRARY === null)(
           const wasm = yield* opened(
             mobileWebApiSource(seeded, { engine: Effect.succeed(kept.engine) }),
           );
-          expect(yield* wasm.answers).toEqual(fromNode);
-          expect(yield* wasm.marked).toEqual({ value: 1 });
-          expect(yield* wasm.pageSize).toBe(4096);
+          const answers = yield* wasm.answers;
+          expect(answers).toEqual(fromNode);
+          const marked = yield* wasm.marked;
+          expect(marked).toEqual({ value: 1 });
+          const pageSize = yield* wasm.pageSize;
+          expect(pageSize).toBe(4096);
         }),
       60_000,
     );
@@ -142,9 +149,8 @@ describe.skipIf(LIBRARY === null)(
       () =>
         Effect.gen(function* () {
           const seeded = seededApi(matchRuleSeed(PAPERS), ACCOUNT);
-          const kept = keptEngine(
-            yield* Effect.promise(() => loadSearchEngine()),
-          );
+          const searchEngine = yield* Effect.promise(() => loadSearchEngine());
+          const kept = keptEngine(searchEngine);
           const fromWasm = yield* Effect.scoped(
             Effect.gen(function* () {
               const wasm = yield* opened(
@@ -153,7 +159,8 @@ describe.skipIf(LIBRARY === null)(
                 }),
               );
               yield* wasm.connection.refresh;
-              expect(yield* wasm.pageSize).toBe(4096);
+              const pageSize = yield* wasm.pageSize;
+              expect(pageSize).toBe(4096);
               return yield* wasm.answers;
             }),
           );
@@ -164,9 +171,12 @@ describe.skipIf(LIBRARY === null)(
           }
           markFile(join(directory, REPLICA_FILE));
           const node = yield* opened(nodeSource(seeded, directory));
-          expect(yield* node.answers).toEqual(fromWasm);
-          expect(yield* node.marked).toEqual({ value: 1 });
-          expect(yield* node.pageSize).toBe(4096);
+          const answers = yield* node.answers;
+          expect(answers).toEqual(fromWasm);
+          const marked = yield* node.marked;
+          expect(marked).toEqual({ value: 1 });
+          const pageSize = yield* node.pageSize;
+          expect(pageSize).toBe(4096);
         }),
       60_000,
     );

@@ -16,6 +16,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ProfileCreationDeps } from "./create-profile-modal.ts";
 import { CreateProfileModal } from "./create-profile-modal.ts";
 
+import { returned } from "#__fixtures__/mock-results.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 
@@ -136,7 +137,7 @@ it("says nothing when the dialog's Scope stops the save", async () => {
     .find((button) => button.text === m.settings_profile_add())!
     .click();
   expect(f.create).toHaveBeenCalledOnce();
-  await f.create.mock.results[0]!.value.catch(() => {});
+  await returned(f.create.mock.results[0]).catch(() => {});
   expect(
     logs.records.filter(
       (record) =>

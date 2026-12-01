@@ -2,7 +2,11 @@ import type { Effect } from "effect";
 import { Context, Schema, Stream } from "effect";
 
 import type { CslItemData } from "@zotlit/db";
-import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
+import type { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
+import type {
+  Held,
+  HeldReadFailed,
+} from "@zotlit/plugin-services/core/query-client/service.ts";
 
 import type { EffectivePresentation } from "./document-presentation.ts";
 import type { BibliographyEntry, RenderedCitation } from "./engine.ts";
@@ -14,6 +18,8 @@ export class BibliographyRenderError extends Schema.TaggedError<
   message: Schema.String,
   cause: Schema.Defect(),
 }) {}
+
+export type RenderReadError = HeldReadFailed | AbortError;
 
 export type BibliographyRenderEvent =
   | { readonly _tag: "changed"; readonly key: string }
@@ -62,21 +68,21 @@ export class BibliographyRender extends Context.Service<
     render(
       items: readonly CslItemData[],
       presentation?: RenderPresentation,
-    ): Effect.Effect<BibliographyRenderOutcome, unknown>;
+    ): Effect.Effect<BibliographyRenderOutcome, never>;
     renderCitations(
       citations: readonly string[],
       items: readonly CslItemData[],
       presentation?: RenderPresentation,
-    ): Effect.Effect<CitationRenderOutcome, unknown>;
+    ): Effect.Effect<CitationRenderOutcome, never>;
     readBibliography(
       items: readonly CslItemData[],
       options?: ReadOptions,
-    ): Effect.Effect<BibliographyRenderResult | null, unknown>;
+    ): Effect.Effect<BibliographyRenderResult | null, RenderReadError>;
     readCitations(
       citations: readonly string[],
       items: readonly CslItemData[],
       options?: ReadOptions,
-    ): Effect.Effect<readonly RenderedCitation[] | null, unknown>;
+    ): Effect.Effect<readonly RenderedCitation[] | null, RenderReadError>;
   }
 >()("zotlit/pandoc/BibliographyRender") {}
 

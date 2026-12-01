@@ -18,6 +18,7 @@ import {
   isProcessLive,
   sweepTempDirectory,
 } from "@zotlit/obsidian-desktop/temp-sweep.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { ExportFileError } from "#core/item-query/export-files.ts";
 
@@ -86,7 +87,10 @@ function fill<E, R>(
         }),
     );
     if (state._tag === "Empty")
-      return yield* Effect.die(new Error("An export document has no chunk"));
+      return yield* cannotFail(
+        "The Worker encodes each export document in at least one chunk",
+        new Error("An export document has no chunk"),
+      );
     yield* closeStaging(fileScope);
     return state.bytes;
   });
@@ -115,7 +119,10 @@ function closeStaging(
       const failure = Cause.squash(exit.cause);
       return PlatformError.isPlatformError(failure)
         ? io(Effect.fail(failure))
-        : Effect.die(failure);
+        : cannotFail(
+            "Closing a staging file fails only with a PlatformError",
+            failure,
+          );
     }),
   );
 }
@@ -154,10 +161,9 @@ function io<A, R>(
 ): Effect.Effect<A, ExportFileError, R> {
   return step.pipe(
     Effect.catchTag("PlatformError", (error) => {
-      if (error.reason._tag === "BadArgument") return Effect.die(error);
       const cause = error.reason.cause;
       return Effect.fail(
-        new ExportFileError({
+        ExportFileError.make({
           message: Error.isError(cause) ? cause.message : error.message,
         }),
       );

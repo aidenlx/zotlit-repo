@@ -18,6 +18,7 @@ import { MarkdownView, TextFileView, TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { MemoryWorkspace } from "./__fixtures__/obsidian-workspace.ts";
 
@@ -51,7 +52,8 @@ class MemoryTextView extends TextFileView {
 }
 
 const open = Effect.fnUntraced(function* (layer: Layer.Layer<Workspace>) {
-  const scope = yield* Scope.fork(yield* Effect.scope);
+  const scopeResult = yield* Effect.scope;
+  const scope = yield* Scope.fork(scopeResult);
   const context = yield* Layer.buildWithScope(layer, scope);
   return { scope, workspace: Context.get(context, Workspace) };
 });
@@ -99,9 +101,12 @@ it.effect("finds the loaded text view of a file in any leaf", () =>
     const loaded = textView("a.md", "saved");
     const unloaded = textView("b.md", null);
     const { workspace } = yield* open(layerWorkspaceFrom(source));
-    expect(yield* workspace.loadedTextView(loaded.file)).toBe(loaded);
-    expect(yield* workspace.loadedTextView(unloaded.file)).toBeNull();
-    expect(yield* workspace.loadedTextView(file("c.md"))).toBeNull();
+    const loadedTextView = yield* workspace.loadedTextView(loaded.file);
+    expect(loadedTextView).toBe(loaded);
+    const loadedTextView2 = yield* workspace.loadedTextView(unloaded.file);
+    expect(loadedTextView2).toBeNull();
+    const loadedTextView3 = yield* workspace.loadedTextView(file("c.md"));
+    expect(loadedTextView3).toBeNull();
   }),
 );
 
@@ -121,6 +126,34 @@ it.effect("fails openLinkText with OpenLinkFailed when Obsidian rejects", () =>
       cause: error,
     });
   }),
+);
+
+it.effect(
+  "fails readWorkspaceFile and revealLeaf with their tagged failures when Obsidian rejects",
+  () =>
+    Effect.gen(function* () {
+      const source = new MemoryWorkspace();
+      const error = new Error("Disk busy");
+      source.readWorkspaceFile = () => Promise.reject(error);
+      source.revealLeaf = () => Promise.reject(error);
+      const { workspace } = yield* open(layerWorkspaceFrom(source));
+      const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
+
+      const errorResult = yield* Effect.flip(
+        Effect.asVoid(workspace.readWorkspaceFile),
+      );
+      expect(errorResult).toMatchObject({
+        _tag: "WorkspaceFileReadFailed",
+        message: "Disk busy",
+        cause: error,
+      });
+      const errorResult2 = yield* Effect.flip(workspace.revealLeaf(leaf));
+      expect(errorResult2).toMatchObject({
+        _tag: "RevealLeafFailed",
+        message: "Disk busy",
+        cause: error,
+      });
+    }),
 );
 
 it.effect("completes layoutReady at once when the layout is ready", () =>
@@ -162,18 +195,34 @@ it.effect("owns one listener per event name until the layer closes", () =>
   }),
 );
 
+it.effect("reads the leaf of the active view", () =>
+  Effect.gen(function* () {
+    const source = new MemoryWorkspace();
+    const { workspace } = yield* open(layerWorkspaceFrom(source));
+    const activeLeaf = yield* workspace.activeLeaf;
+    expect(activeLeaf).toBeNull();
+    const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
+    source.activeView = new MarkdownView(leaf);
+    const activeLeaf2 = yield* workspace.activeLeaf;
+    expect(activeLeaf2).toBe(leaf);
+  }),
+);
+
 it.effect("reads the active Markdown view", () =>
   Effect.gen(function* () {
     const source = new MemoryWorkspace();
     const { workspace } = yield* open(layerWorkspaceFrom(source));
-    expect(yield* workspace.activeMarkdownView).toBeNull();
+    const activeMarkdownView = yield* workspace.activeMarkdownView;
+    expect(activeMarkdownView).toBeNull();
     const view = new MarkdownView(
       stubService<WorkspaceLeaf>("WorkspaceLeaf", {}),
     );
     source.activeView = view;
-    expect(yield* workspace.activeMarkdownView).toBe(view);
+    const activeMarkdownView2 = yield* workspace.activeMarkdownView;
+    expect(activeMarkdownView2).toBe(view);
     source.activeView = {};
-    expect(yield* workspace.activeMarkdownView).toBeNull();
+    const activeMarkdownView3 = yield* workspace.activeMarkdownView;
+    expect(activeMarkdownView3).toBeNull();
   }),
 );
 
@@ -183,7 +232,8 @@ it.effect(
     Effect.gen(function* () {
       const source = new MemoryWorkspace();
       const { workspace } = yield* open(layerWorkspaceFrom(source));
-      const menuScope = yield* Scope.fork(yield* Effect.scope);
+      const scope = yield* Effect.scope;
+      const menuScope = yield* Scope.fork(scope);
       yield* workspace
         .onFileMenu((menu, target, { source: from }) =>
           Effect.sync(() => {
@@ -235,7 +285,9 @@ it.effect("logs a failed menu handler and keeps the menu", () =>
     const source = new MemoryWorkspace();
     const { workspace } = yield* open(layerWorkspaceFrom(source));
     yield* workspace
-      .onFileMenu(() => Effect.die(new Error("boom")))
+      .onFileMenu(() =>
+        cannotFail("The test menu handler dies on purpose", new Error("boom")),
+      )
       .pipe(Effect.provide(Logger.layer([capture])));
     const menu = new Menu();
     expect(() =>
@@ -265,7 +317,8 @@ it.effect(
       source.open(file("b.md"));
       source.trigger("layout-change");
       source.open(null);
-      expect(yield* Fiber.join(opened)).toEqual([
+      const openedResult = yield* Fiber.join(opened);
+      expect(openedResult).toEqual([
         "file-open b.md",
         "layout-change",
         "file-open null",
@@ -302,7 +355,8 @@ it.effect("streams each active-leaf-change and css-change", () =>
     source.trigger("active-leaf-change", leaf);
     source.trigger("css-change");
     source.trigger("active-leaf-change", null);
-    expect(yield* Fiber.join(seen)).toEqual([
+    const seenResult = yield* Fiber.join(seen);
+    expect(seenResult).toEqual([
       "active-leaf-change true",
       "css-change",
       "active-leaf-change false",
@@ -318,8 +372,10 @@ it.effect("reads the open leaves of one view type", () =>
       stubService<WorkspaceLeaf>("WorkspaceLeaf", {}),
     );
     const leaf = source.openLeaf("graph", view);
-    expect(yield* workspace.leavesOfType("graph")).toEqual([leaf]);
-    expect(yield* workspace.leavesOfType("localgraph")).toEqual([]);
+    const leavesOfType = yield* workspace.leavesOfType("graph");
+    expect(leavesOfType).toEqual([leaf]);
+    const leavesOfType2 = yield* workspace.leavesOfType("localgraph");
+    expect(leavesOfType2).toEqual([]);
   }),
 );
 
@@ -330,12 +386,14 @@ it.effect(
       const source = new MemoryWorkspace();
       source.savedLayout = { main: { id: "root" } };
       const { workspace } = yield* open(layerWorkspaceFrom(source));
-      expect(yield* workspace.readWorkspaceFile).toEqual({
+      const workspaceFile = yield* workspace.readWorkspaceFile;
+      expect(workspaceFile).toEqual({
         main: { id: "root" },
       });
       const bare = new MemoryWorkspace();
       Object.assign(bare, { readWorkspaceFile: undefined });
       const { workspace: moved } = yield* open(layerWorkspaceFrom(bare));
-      expect(yield* moved.readWorkspaceFile).toBeNull();
+      const workspaceFile2 = yield* moved.readWorkspaceFile;
+      expect(workspaceFile2).toBeNull();
     }),
 );

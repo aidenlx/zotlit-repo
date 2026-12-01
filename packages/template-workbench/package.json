@@ -46,6 +46,7 @@
     "@zotlit/plugin-services": "workspace:*",
     "@zotlit/plugin-shell": "workspace:*",
     "@zotlit/protocol": "workspace:*",
+    "@zotlit/shared": "workspace:*",
     "@zotlit/templates": "workspace:*",
     "@zotlit/ui": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",

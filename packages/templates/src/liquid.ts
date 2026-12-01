@@ -2,6 +2,7 @@ import type {
   Context,
   Emitter,
   FS,
+  Parser,
   PartialScope,
   TagToken,
   Template,
@@ -95,13 +96,15 @@ function noteLinkOrError(item: unknown): unknown {
 class BqTag extends Tag {
   readonly #tpls: Template[] = [];
 
+  // oxlint-disable-next-line max-params -- liquidjs constructs a tag with these four arguments.
   constructor(
     tagToken: TagToken,
     remainTokens: TopLevelToken[],
     liquid: Liquid,
+    parser: Parser,
   ) {
     super(tagToken, remainTokens, liquid);
-    liquid.parser
+    parser
       .parseStream(remainTokens)
       .on("template", (tpl: Template) => this.#tpls.push(tpl))
       .on("tag:endbq", function (this: { stop(): void }) {
@@ -170,7 +173,7 @@ class RenderAnnotationTag extends Tag {
   }
 
   *render(ctx: Context, emitter: Emitter): Generator<unknown, void, unknown> {
-    const annotation = toValue(yield evalToken(this.#annotation, ctx));
+    const annotation: unknown = toValue(yield evalToken(this.#annotation, ctx));
     if (annotation == null) {
       throw new TypeError("render_annotation requires an annotation");
     }
@@ -190,7 +193,11 @@ class RenderAnnotationTag extends Tag {
 
   *children(partials: boolean, sync: boolean): Generator<unknown, Template[]> {
     return partials
-      ? yield this.liquid._parsePartialFile("annotation", sync, this.token.file)
+      ? yield* this.liquid._parsePartialFile(
+          "annotation",
+          sync,
+          this.token.file,
+        )
       : [];
   }
 
@@ -234,7 +241,7 @@ export function createLiquidEngine({
   );
   engine.registerFilter(
     "collection_paths",
-    (collections: unknown, sep = "/"): unknown[] =>
+    (collections: unknown, sep: string = "/"): unknown[] =>
       Array.isArray(collections)
         ? collections.map((c: unknown) =>
             (c as { path: string[] }).path.join(sep),

@@ -189,8 +189,8 @@ export function seededMark(
       if (drifted) {
         const apiKey = await obRun(
           vaultId!,
-          async ({ app }) => {
-            return JSON.parse(
+          async ({ app, page }) => {
+            return page.json<{ key: string }>(
               app.secretStorage.getSecret("zotlit-zotero-write-authorization")!,
             ).key;
           },

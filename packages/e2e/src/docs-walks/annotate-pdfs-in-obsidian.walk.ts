@@ -171,7 +171,8 @@ describe.skipIf(!reachable)(
     });
 
     afterAll(async () => {
-      if (walk) await denyAnyAuthorizationDialog(walk.zotero).catch(() => {});
+      if (walk != null)
+        await denyAnyAuthorizationDialog(walk.zotero).catch(() => {});
       await walk?.[Symbol.asyncDispose]();
     });
 
@@ -692,10 +693,10 @@ describe.skipIf(!reachable)(
               await pointer.park(b.right - 20, b.bottom + 30);
               await pointer.keys(
                 comment,
-                (ch) => document.execCommand("insertText", false, ch),
+                (ch) => page.input.insertText(document, ch),
                 { speed: 2 },
               );
-            } else document.execCommand("insertText", false, comment);
+            } else page.input.insertText(document, comment);
             await page.until(
               "comment typed",
               () => editor.innerText === comment,

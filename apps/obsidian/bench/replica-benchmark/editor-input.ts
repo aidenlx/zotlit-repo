@@ -1,6 +1,7 @@
-import { delay } from "@std/async";
+import { delay } from "@zotlit/shared/async";
 
 import { benchmarkTime } from "./clock.ts";
+
 export async function prepareEditorInput(
   text: string,
   lookup: (text: string, signal: AbortSignal) => Promise<boolean>,

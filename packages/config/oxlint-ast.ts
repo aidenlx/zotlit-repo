@@ -4,6 +4,7 @@ import type { RuleTester } from "oxlint/plugins-dev";
 
 export type Rule = Parameters<RuleTester["run"]>[1];
 export type Context = Parameters<NonNullable<Rule["create"]>>[0];
+export type OxcNode = Parameters<Context["sourceCode"]["getScope"]>[0];
 
 export function resolveSource(specifier: string, importer: string): string {
   try {
@@ -36,6 +37,15 @@ export interface AstNode {
   readonly superClass?: AstNode | null;
 }
 
+export function isAstNode(value: unknown): value is AstNode {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    typeof value.type === "string"
+  );
+}
+
 export function isMemberOf(
   node: AstNode | undefined,
   objects: ReadonlySet<string>,
@@ -64,17 +74,31 @@ export interface Definition {
   readonly parent?: (AstNode & ModuleStatement) | null;
 }
 
+function isDefinition(value: unknown): value is Definition {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    typeof value.type === "string" &&
+    "node" in value &&
+    isAstNode(value.node)
+  );
+}
+
 export function definitionOf(
   context: Context,
   node: AstNode,
 ): Definition | undefined {
   for (
     let scope = context.sourceCode.getScope(node as never);
-    scope;
+    scope != null;
     scope = scope.upper!
   ) {
     const variable = scope.set.get(node.name as string);
-    if (variable) return variable.defs[0] as unknown as Definition | undefined;
+    if (variable) {
+      const definition: unknown = variable.defs[0];
+      return isDefinition(definition) ? definition : undefined;
+    }
   }
   return undefined;
 }
@@ -251,11 +275,10 @@ function effectMembers(
     )
     .flatMap((variable) => variable.references)
     .flatMap(({ identifier }) => {
-      const member = (identifier as unknown as AstNode).parent;
-      return member?.type === "MemberExpression" &&
+      const member = identifier.parent;
+      return member.type === "MemberExpression" &&
         !member.computed &&
-        member.object === (identifier as unknown) &&
-        typeof member.property?.name === "string"
+        member.object === identifier
         ? [member.property.name]
         : [];
     });

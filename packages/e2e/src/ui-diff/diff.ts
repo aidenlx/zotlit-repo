@@ -182,7 +182,7 @@ async function compareScene(
         texts.push(`${label(a)}  text "${a.text}" -> "${b.text}"`);
       const names = new Set([...Object.keys(a.attrs), ...Object.keys(b.attrs)]);
       const changed = [...names].filter((k) => a.attrs[k] !== b.attrs[k]);
-      if (changed.length)
+      if (changed.length > 0)
         attrs.push(
           `${label(a)}  ${changed.map((k) => `${k}: ${a.attrs[k] ?? "(none)"} -> ${b.attrs[k] ?? "(none)"}`).join("; ")}`,
         );
@@ -207,20 +207,20 @@ async function compareScene(
         group.els.push(a);
         groups.set(key, group);
       });
-      if (changes.length) {
+      if (changes.length > 0) {
         styled++;
         perEl.push(`${label(a)}\n        ${changes.join("\n        ")}`);
       }
     }
   }
   if (
-    styled ||
-    added.length ||
-    removed.length ||
-    texts.length ||
-    attrs.length ||
-    loose.length ||
-    boxes.length
+    styled !== 0 ||
+    added.length > 0 ||
+    removed.length > 0 ||
+    texts.length > 0 ||
+    attrs.length > 0 ||
+    loose.length > 0 ||
+    boxes.length > 0
   )
     differs = true;
   lines.push(`  ${pxLine}`);
@@ -236,7 +236,7 @@ async function compareScene(
       lines.push(`  active view: ${da.app.activeLeaf} -> ${db.app.activeLeaf}`);
     }
   }
-  if (styled) {
+  if (styled !== 0) {
     lines.push(
       `  computed styles: ${styled} elements differ, ${groups.size} distinct changes`,
     );
@@ -253,7 +253,7 @@ async function compareScene(
       }
   }
   const section = (title: string, items: string[]) => {
-    if (!items.length) return;
+    if (items.length === 0) return;
     const limit = o.all ? items.length : o.max * 3;
     lines.push(`  ${title}: ${items.length}`);
     for (const item of items.slice(0, limit)) lines.push(`    ${item}`);
@@ -265,7 +265,7 @@ async function compareScene(
   section("matched by position only (attributes changed)", loose);
   section("text changed", texts);
   section("attributes changed", attrs);
-  if (boxes.length) {
+  if (boxes.length > 0) {
     lines.push(
       `  layout boxes changed: ${boxes.length} elements${o.geometry ? "" : " (--geometry lists them)"}`,
     );
@@ -317,17 +317,18 @@ export async function diffCaptures(
   const failed = [metaA, metaB].flatMap((meta, i) =>
     Object.entries(meta.scenes)
       .filter(([key, state]) => state !== OK && inScope(key))
-      .map(([key, state]) => `${i ? "B" : "A"} ${key} ${state}`),
+      .map(([key, state]) => `${i !== 0 ? "B" : "A"} ${key} ${state}`),
   );
   const ka = new Set(await sceneKeys(a));
   const kb = new Set(await sceneKeys(b));
   const missing = expectedScenes().filter(
     (key) => inScope(key) && !(ka.has(key) && kb.has(key)),
   );
-  if (failed.length) problems.push(`scenes not captured: ${failed.join("; ")}`);
-  else if (missing.length)
+  if (failed.length > 0)
+    problems.push(`scenes not captured: ${failed.join("; ")}`);
+  else if (missing.length > 0)
     problems.push(`scenes missing on a side: ${missing.join(", ")}`);
-  if (problems.length) {
+  if (problems.length > 0) {
     say(`NOT COMPARABLE: ${problems.join("; ")}`);
     if (!o.force) return finish(EXIT.incomparable);
   }

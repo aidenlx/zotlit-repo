@@ -22,8 +22,9 @@ export const settingsOf = Effect.fnUntraced(function* ({
   plugin,
   ...options
 }: SettingsFixtureOptions) {
+  const context = yield* Layer.build(layerPluginSettings(plugin, options));
   return Context.get(
-    yield* Layer.build(layerPluginSettings(plugin, options)),
+    context,
     PluginSettings,
   );
 });

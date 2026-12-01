@@ -10,7 +10,7 @@ import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { QueryDataset } from "./dataset.ts";
 import { diagnose, diagnoseDecode, renderDiagnostic } from "./diagnose.ts";
 import reports from "./diagnostic-reports.json";
-import { ItemQueryError } from "./error.ts";
+import { isItemQueryError, ItemQueryError } from "./error.ts";
 import { ANNOTATIONS } from "./query-annotations.ts";
 import { ATTACHMENTS } from "./query-attachments.ts";
 import { ITEMS } from "./query-items.ts";
@@ -62,7 +62,7 @@ it("accepts every suggested correction for group Faults", async () => {
       if (!Exit.isFailure(exit))
         throw new Error(`Expected a Fault for ${group}`);
       const error = Cause.findErrorOption(exit.cause);
-      if (error._tag === "None" || !(error.value instanceof ItemQueryError))
+      if (error._tag === "None" || !isItemQueryError(error.value))
         throw new Error(String(exit.cause));
       if (error.value.fault.kind !== "group") continue;
       for (const suggestion of error.value.diagnostic.suggestions) {
@@ -220,7 +220,7 @@ it("uses only the receiver type's registered names without aliases", () => {
 });
 
 it("keeps legacy diagnostic fields without source text", () => {
-  const error = new ItemQueryError({
+  const error = ItemQueryError.make({
     fault: {
       kind: "unknown",
       role: "field",
@@ -408,7 +408,7 @@ function goldenOutcome(
       fault: undefined,
     } as const;
   const error = Cause.findErrorOption(exit.cause);
-  if (error._tag === "None" || !(error.value instanceof ItemQueryError))
+  if (error._tag === "None" || !isItemQueryError(error.value))
     throw new Error("Expected an Item Query fault");
   return {
     severity: "error",

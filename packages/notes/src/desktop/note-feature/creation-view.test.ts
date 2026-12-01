@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type { LiteratureNoteProfile } from "#obsidian/profile/service.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Layer } from "effect";
@@ -14,6 +13,11 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+// @vitest-environment happy-dom
+import {
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 
 import type { PlannedCreationProfile } from "./creation-planning.ts";
 import type {
@@ -150,7 +154,8 @@ it.effect(
         { createProfile },
       );
       picker.answers({ action: "new" });
-      expect(yield* run(harness)).toEqual({
+      const harnessResult = yield* run(harness);
+      expect(harnessResult).toEqual({
         file,
         under: { label: "Reading" },
       });
@@ -194,7 +199,8 @@ it.effect(
       picker.answers({ action: "new" });
       const fiber = yield* start(harness);
       yield* Deferred.await(entered);
-      expect(yield* interruptedWithin(fiber)).toBe(true);
+      const interruptedWithinResult = yield* interruptedWithin(fiber);
+      expect(interruptedWithinResult).toBe(true);
       expect(stopped).toBe(true);
     }),
 );
@@ -219,8 +225,9 @@ it.effect(
         [preview],
       );
       picker.answers({ id: BOOKS });
-      expect(yield* run(harness)).toEqual({
-        file: expect.objectContaining({ path: "Books/Paper.md" }),
+      const harnessResult = yield* run(harness);
+      expect(harnessResult).toEqual({
+        file: objectContaining({ path: "Books/Paper.md" }),
         under: { label: "Books" },
       });
       expect(harness.feature.planCreations).toHaveBeenCalledExactlyOnceWith(
@@ -260,8 +267,9 @@ it.effect.each([false, true])(
         },
         [booksPreview({ selector: "default", label: undefined }), preview],
       );
-      expect(yield* run(harness, { direct })).toEqual({
-        file: expect.objectContaining({ path: "Books/Paper.md" }),
+      const harnessResult = yield* run(harness, { direct });
+      expect(harnessResult).toEqual({
+        file: objectContaining({ path: "Books/Paper.md" }),
         under: { label: "Books", reason: MATCH_REASON },
       });
       expect(harness.feature.planCreations).toHaveBeenCalledExactlyOnceWith(
@@ -285,8 +293,12 @@ it.effect("creates directly under an explicit Profile, Default included", () =>
       { selector: "default", source: "headless", shouldAsk: true },
       [preview, booksPreview()],
     );
-    expect(yield* run(harness, { headless: "default", direct: true })).toEqual({
-      file: expect.objectContaining({ path: "Literature/Paper.md" }),
+    const harnessResult = yield* run(harness, {
+      headless: "default",
+      direct: true,
+    });
+    expect(harnessResult).toEqual({
+      file: objectContaining({ path: "Literature/Paper.md" }),
       under: { label: undefined, reason: undefined },
     });
     expect(harness.feature.planCreations).toHaveBeenCalledWith(["ABCD2345"], {
@@ -307,7 +319,8 @@ it.effect("creates under the bound Profile with no question", () =>
     harness.feature.createNote.mockReturnValue(
       Effect.succeed({ outcome: "created", file }),
     );
-    expect(yield* run(harness)).toStrictEqual({ file });
+    const harnessResult = yield* run(harness);
+    expect(harnessResult).toStrictEqual({ file });
     expect(harness.feature.createNote).toHaveBeenCalledExactlyOnceWith(ITEM, {
       profile: "default",
     });
@@ -323,13 +336,14 @@ it.effect("answers null for a failed create", () =>
     );
     harness.feature.createNote.mockReturnValue(
       Effect.fail(
-        new NotePathUnavailable({
+        NotePathUnavailable.make({
           message: "The filename template rendered nothing",
           cause: new Error("The filename template rendered nothing"),
         }),
       ),
     );
-    expect(yield* run(harness)).toBeNull();
+    const harnessResult = yield* run(harness);
+    expect(harnessResult).toBeNull();
   }),
 );
 
@@ -343,7 +357,8 @@ it.effect(
         [booksPreview({ selector: "default", label: undefined }), preview],
       );
       picker.answers(undefined);
-      expect(yield* run(harness, { direct: true })).toBeNull();
+      const harnessResult = yield* run(harness, { direct: true });
+      expect(harnessResult).toBeNull();
       expect(picker.shown).toMatchObject([
         [
           {
@@ -379,14 +394,15 @@ it.effect(
         ],
       );
       picker.answers(undefined);
-      expect(yield* run(harness, { direct: true })).toBeNull();
+      const harnessResult = yield* run(harness, { direct: true });
+      expect(harnessResult).toBeNull();
       expect(picker.shown).toMatchObject([
         [
           {
             id: BOOKS,
             candidate: "item",
             preselected: true,
-            problem: expect.stringContaining("Books"),
+            problem: stringContaining("Books"),
           },
           { id: "default", preselected: false },
           { action: "new" },
@@ -414,7 +430,8 @@ it.effect(
         [booksPreview({ selector: "default", label: undefined }), unavailable],
       );
       picker.answers(undefined);
-      expect(yield* run(harness, { direct: true })).toBeNull();
+      const harnessResult = yield* run(harness, { direct: true });
+      expect(harnessResult).toBeNull();
       expect(picker.shown).toMatchObject([
         [
           {
@@ -444,7 +461,8 @@ it.effect("imports from the contextual picker without creating a note", () =>
       { importProfile },
     );
     picker.answers({ action: "import" });
-    expect(yield* run(harness)).toBeNull();
+    const harnessResult = yield* run(harness);
+    expect(harnessResult).toBeNull();
     expect(importProfile).toHaveBeenCalledWith({ indexedKey: "ABCD2345" });
     expect(harness.feature.createNote).not.toHaveBeenCalled();
   }),
@@ -460,7 +478,8 @@ it.effect("closes the picker when the creation is interrupted", () =>
     const fiber = yield* start(harness);
     yield* Effect.promise(() => picker.opened());
     expect(picker.shown).toHaveLength(1);
-    expect(yield* interruptedWithin(fiber)).toBe(true);
+    const interruptedWithinResult = yield* interruptedWithin(fiber);
+    expect(interruptedWithinResult).toBe(true);
     expect(close).toHaveBeenCalledOnce();
   }),
 );
@@ -483,7 +502,8 @@ it.effect.each(["new", "import"] as const)(
       picker.answers({ action });
       const fiber = yield* start(harness);
       yield* Deferred.await(opened);
-      expect(yield* interruptedWithin(fiber)).toBe(true);
+      const interruptedWithinResult = yield* interruptedWithin(fiber);
+      expect(interruptedWithinResult).toBe(true);
       expect(close).toHaveBeenCalledOnce();
       expect(harness.feature.createNote).not.toHaveBeenCalled();
     }),
@@ -497,7 +517,7 @@ it.effect(
         {
           createProfile: () =>
             Effect.fail(
-              new ProfileOperationError({
+              ProfileOperationError.make({
                 message: "broken",
                 cause: undefined,
               }),
@@ -530,7 +550,7 @@ it.effect("creates no note when the New profile dialog fails", () =>
       {
         createProfile: () =>
           Effect.fail(
-            new ProfileOperationError({
+            ProfileOperationError.make({
               message: "broken",
               cause: undefined,
             }),
@@ -538,7 +558,8 @@ it.effect("creates no note when the New profile dialog fails", () =>
       },
     );
     picker.answers({ action: "new" });
-    expect(yield* run(harness)).toBeNull();
+    const harnessResult = yield* run(harness);
+    expect(harnessResult).toBeNull();
     expect(harness.feature.createNote).not.toHaveBeenCalled();
   }),
 );

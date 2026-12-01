@@ -1,4 +1,12 @@
-import { Clock, Duration, Effect, Redacted, Ref, Semaphore } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Redacted,
+  Ref,
+  Schema,
+  Semaphore,
+} from "effect";
 
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
 
@@ -12,6 +20,8 @@ import {
 } from "./errors.ts";
 import type { VersionPages } from "./version-pages.ts";
 import { readVersionPages } from "./version-pages.ts";
+
+const isReplicaStorageError = Schema.is(ReplicaStorageError);
 
 export type WebApiFetch = (
   url: string,
@@ -124,7 +134,9 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
   const waitWhilePaused = Effect.gen(function* () {
     for (;;) {
       const now = yield* Clock.currentTimeMillis;
-      const until = Math.max(yield* endpoint.until, yield* credential.until);
+      const untilResult = yield* endpoint.until;
+      const untilResult2 = yield* credential.until;
+      const until = Math.max(untilResult, untilResult2);
       if (now >= until) return;
       onWait?.(until);
       yield* Effect.sleep(Duration.millis(until - now));
@@ -165,7 +177,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
                 };
               }),
             catch: (cause) =>
-              new WebApiNetworkError({
+              WebApiNetworkError.make({
                 message: `The request to ${request.path} failed (${Error.isError(cause) ? cause.name : typeof cause})`,
                 path: request.path,
               }),
@@ -237,7 +249,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
             seconds,
           );
         if (throttledAttempts >= MAX_THROTTLED_ATTEMPTS) {
-          return yield* new WebApiRateLimited({
+          return yield* WebApiRateLimited.make({
             message: `The Zotero Web API refused ${path} ${throttledAttempts} times for its rate limit`,
             path,
             attempts: throttledAttempts,
@@ -246,13 +258,13 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
         continue;
       }
       if (response.status === 403 || response.status === 404) {
-        return yield* new WebApiNoAccess({
+        return yield* WebApiNoAccess.make({
           message: `The Zotero Web API answered ${response.status} to ${path}: the key cannot read it`,
           path,
         });
       }
       if (response.status === 409 && path.endsWith("/deleted")) {
-        return yield* new WebApiProtocolError({
+        return yield* WebApiProtocolError.make({
           message: `The deletion log of ${path} starts after the stored version`,
           path,
           reason: "deleteLogExpired",
@@ -263,7 +275,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
         continue;
       }
       if (response.status !== 200 && response.status !== 304) {
-        return yield* new WebApiProtocolError({
+        return yield* WebApiProtocolError.make({
           message: `The Zotero Web API answered ${response.status} to ${path}`,
           path,
           reason: "status",
@@ -299,7 +311,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
         return { body: JSON.parse(text) as unknown };
       } catch {
         return {
-          failure: new WebApiProtocolError({
+          failure: WebApiProtocolError.make({
             message: `The answer to ${path} is not JSON`,
             path,
             reason: "body",
@@ -315,11 +327,11 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
           await readVersionPages(response, pages);
           return { body: null };
         } catch (cause) {
-          if (cause instanceof ReplicaStorageError) return { failure: cause };
+          if (isReplicaStorageError(cause)) return { failure: cause };
           if (!(cause instanceof SyntaxError || cause instanceof RangeError))
             throw cause;
           return {
-            failure: new WebApiProtocolError({
+            failure: WebApiProtocolError.make({
               message: `The answer to ${path} is not a supported version map: ${cause.message}`,
               path,
               reason: "body",

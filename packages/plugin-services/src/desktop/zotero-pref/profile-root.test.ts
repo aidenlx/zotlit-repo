@@ -6,6 +6,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, vi } from "vitest";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import { zoteroProfilesRoot } from "./profile-root.ts";
 
 import { electronAppData } from "#desktop/zotero-pref/__fixtures__/electron-app-data.ts";
@@ -50,7 +52,8 @@ describe("zoteroProfilesRoot", () => {
         yield* Effect.acquireDisposable(
           Effect.sync(() => profileEnvironment(platform, appData)),
         );
-        expect(yield* zoteroProfilesRoot).toBe(join(appData, suffix));
+        const zoteroProfilesRootResult = yield* zoteroProfilesRoot;
+        expect(zoteroProfilesRootResult).toBe(join(appData, suffix));
       }).pipe(Effect.provide(NodeFileSystem.layer)),
     );
   }
@@ -65,7 +68,8 @@ describe("zoteroProfilesRoot", () => {
       );
       mkdirSync(join(environment.home, ".zotero/zotero"), { recursive: true });
       mkdirSync(join(appData.path, "zotero/zotero"), { recursive: true });
-      expect(yield* zoteroProfilesRoot).toBe(
+      const zoteroProfilesRootResult = yield* zoteroProfilesRoot;
+      expect(zoteroProfilesRootResult).toBe(
         join(environment.home, ".zotero/zotero"),
       );
     }).pipe(Effect.provide(NodeFileSystem.layer)),
@@ -80,17 +84,19 @@ describe("zoteroProfilesRoot", () => {
         );
         vi.stubEnv("MOZ_LEGACY_HOME", "1");
         const fs = yield* FileSystem.FileSystem;
-        expect(
-          yield* zoteroProfilesRoot.pipe(
-            Effect.provideService(FileSystem.FileSystem, {
-              ...fs,
-              exists: () =>
-                Effect.die(
-                  "Forced legacy selection must not check the filesystem",
-                ),
-            }),
-          ),
-        ).toBe(join(environment.home, ".zotero/zotero"));
+        const zoteroProfilesRootResult = yield* zoteroProfilesRoot.pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            exists: (path) =>
+              cannotFail(
+                "Forced legacy selection must not check the filesystem",
+                path,
+              ),
+          }),
+        );
+        expect(zoteroProfilesRootResult).toBe(
+          join(environment.home, ".zotero/zotero"),
+        );
       }).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 
@@ -114,9 +120,8 @@ describe("zoteroProfilesRoot", () => {
       );
       yield* Deferred.await(started);
       yield* Deferred.succeed(exists, false);
-      expect(yield* Fiber.join(fiber)).toBe(
-        join("/custom-config", "zotero/zotero"),
-      );
+      const fiberResult = yield* Fiber.join(fiber);
+      expect(fiberResult).toBe(join("/custom-config", "zotero/zotero"));
     }).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 });

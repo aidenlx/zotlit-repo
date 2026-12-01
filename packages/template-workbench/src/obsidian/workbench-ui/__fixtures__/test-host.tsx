@@ -117,7 +117,7 @@ export function fakeHost(): FakeHost {
         host.calls.copies.push(text);
         return host.copyFails
           ? Effect.fail(
-              new WorkbenchClipboardError({
+              WorkbenchClipboardError.make({
                 cause: new Error("Clipboard denied"),
               }),
             )
@@ -141,7 +141,7 @@ export function fakeHost(): FakeHost {
               }),
             ),
           reject: (error) =>
-            resume(Effect.fail(new WorkbenchHostError({ cause: error }))),
+            resume(Effect.fail(WorkbenchHostError.make({ cause: error }))),
           get interrupted() {
             return interrupted;
           },

@@ -104,7 +104,7 @@ describe("mergeFrontmatterFields", () => {
   it.each(["replace", "append", "keep"] as const)(
     "treats inherited object names as absent under %s",
     (merge) => {
-      const evaluated: Record<string, unknown> = Object.create(null);
+      const evaluated: Record<string, unknown> = { __proto__: null };
       Object.defineProperty(evaluated, "constructor", {
         value: "safe",
         enumerable: true,

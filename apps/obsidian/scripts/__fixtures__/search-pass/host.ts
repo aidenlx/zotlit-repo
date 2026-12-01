@@ -220,7 +220,7 @@ export async function passInNode(
   );
   const worker = floorWorker(url, floor, {
     handle: (request) => fetch(request),
-  }) as unknown as PassWorker;
+  }) as PassWorker;
   const wasm = await floorWasm();
   try {
     const answer = await new Promise<{ result?: PassResult; error?: string }>(

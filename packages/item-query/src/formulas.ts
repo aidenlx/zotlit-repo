@@ -143,7 +143,7 @@ export const FORMULA_SCHEMA = {
 
 export type FormulaFaultPolicy = "fail" | "leave-out";
 
-export interface PlannedFormula<Item = any, Needs = any> {
+export interface PlannedFormula<Item = never, Needs = unknown> {
   readonly name: string;
   readonly text: string;
   readonly plan: FilterPlan<Item, Needs>;
@@ -182,7 +182,7 @@ export interface FormulaRequest {
   readonly sourceCheck?: FormulaSourceCheck | undefined;
 }
 
-export interface FormulaPlanner<Item = any, Needs = any> {
+export interface FormulaPlanner<Item = never, Needs = unknown> {
   readonly resolve: FormulaResolver<Item, Needs>;
   readonly filterFailure: (read: FaultedFormulaRead) => ItemQueryError;
   readonly column: (
@@ -195,7 +195,7 @@ export interface FormulaPlanner<Item = any, Needs = any> {
   readonly finish: () => PlannedFormulas<Item, Needs>;
 }
 
-export interface PlannedFormulas<Item = any, Needs = any> {
+export interface PlannedFormulas<Item = never, Needs = unknown> {
   readonly planned: readonly PlannedFormula<Item, Needs>[];
   readonly unused: readonly string[];
   readonly diagnostics: FormulaDiagnostics | null;
@@ -226,7 +226,7 @@ export function planFormulas(
   const rootError = ({ fault }: FaultedFormula): FormulaError =>
     fault.kind === "own" ? fault.error : fault.root;
   const failure = (faulted: FaultedFormula) =>
-    new ItemQueryError({ dataset, ...rootError(faulted) });
+    ItemQueryError.make({ dataset, ...rootError(faulted) });
   const [invalidName] = invalidNames;
   if (invalidName && !leaveOut) return failure(invalidName);
 
@@ -310,7 +310,7 @@ export function planFormulas(
     return formula;
   };
 
-  const resolve: FormulaResolver<any, any> = (name, at) => {
+  const resolve: FormulaResolver<never, unknown> = (name, at) => {
     if (!Object.hasOwn(defined, name)) return unknown(name, at);
     const open = planning.indexOf(name);
     if (open !== -1) {
@@ -373,7 +373,7 @@ export function planFormulas(
           (formula) =>
             [
               formula.name,
-              new ItemQueryError({ dataset, ...ownError(formula) }),
+              ItemQueryError.make({ dataset, ...ownError(formula) }),
             ] as const,
         ),
         ...undefinedColumns,
@@ -385,7 +385,7 @@ export function planFormulas(
     const name = formulaPath(text, defined);
     if (name === null) return null;
     const fieldFailure = (fault: ItemQueryFault) =>
-      new ItemQueryError({
+      ItemQueryError.make({
         dataset,
         fault,
         location: { argument: "fields", index, path: `fields[${index}]` },
@@ -407,11 +407,11 @@ export function planFormulas(
     resolve,
     column,
     filterFailure: (read) => {
-      if (!leaveOut) return new ItemQueryError({ dataset, ...read.root });
+      if (!leaveOut) return ItemQueryError.make({ dataset, ...read.root });
       for (const index of fields.keys()) column(index);
       const filter = request.filter ?? "";
       planReads([filter]);
-      return new ItemQueryError({
+      return ItemQueryError.make({
         dataset,
         context,
         fault: read,
@@ -487,12 +487,12 @@ export function formulaOrderFault(
   };
 }
 
-export type PlannedColumn<Item = any, Needs = any> =
+export type PlannedColumn<Item = never, Needs = unknown> =
   | { readonly kind: "path"; readonly path: PlannedPath<Item, Needs> }
   | { readonly kind: "formula"; readonly formula: PlannedFormula<Item, Needs> };
 
 export function projectColumns<Item>(
-  columns: readonly PlannedColumn<Item>[],
+  columns: readonly PlannedColumn<Item, unknown>[],
   item: Item,
   clock: QueryClock,
 ): Record<string, ProjectionValue> {

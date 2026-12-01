@@ -36,6 +36,7 @@ import {
   useChildren,
 } from "./table-layout.tsx";
 import type { LiteratureNotes } from "./table-notes.ts";
+import { isValueList } from "./value-text.ts";
 import type { QueryView } from "./view.tsx";
 
 import { useItemRow } from "#core/query-view/item-rows.ts";
@@ -95,7 +96,7 @@ function text(value: QueryViewValue | undefined): string {
 }
 
 function list(value: QueryViewValue | undefined): readonly QueryViewValue[] {
-  return Array.isArray(value) ? value : [];
+  return isValueList(value) ? value : [];
 }
 
 function record(

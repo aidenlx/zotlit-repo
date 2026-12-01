@@ -21,10 +21,12 @@ import {
   Layer,
   Option,
   Ref,
+  Schema,
   Scope,
   Semaphore,
   Stream,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import {
   fetchAnnotationSources,
@@ -64,6 +66,7 @@ import {
   resolveIndexedKeyLibrary,
 } from "@zotlit/db";
 import type { Attachment, Item, ZoteroDatabase } from "@zotlit/db";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   onlineReadLimits,
   payloadMemoryBytes,
@@ -87,6 +90,8 @@ import {
   SnapshotId,
   ZoteroReads,
 } from "#contract/rpc.ts";
+
+const isReadTooLarge = Schema.is(ReadTooLarge);
 
 const COLLECTION_SCOPE_QUERIES = {
   "literature-items": getIndexedItemIDsByCollection,
@@ -188,11 +193,15 @@ function workLabelSource(
   };
 }
 
+const noAdapter = (job: { readonly id: string }) =>
+  cannotFail(
+    "Each host that sends Query Jobs gives the Worker its Item Query adapter",
+    new Error(`No Item Query adapter runs the Query Job ${job.id}`),
+  );
+
 const noQueryJobs: QueryJobRunner = {
-  run: (job) =>
-    Effect.die(new Error(`No Item Query adapter runs the Query Job ${job.id}`)),
-  answer: (job) =>
-    Stream.die(new Error(`No Item Query adapter runs the Query Job ${job.id}`)),
+  run: noAdapter,
+  answer: (job) => Stream.fromEffect(noAdapter(job)),
   cancelled: (job) => {
     throw new Error(`No Item Query adapter ran the Query Job ${job.id}`);
   },
@@ -223,7 +232,7 @@ export function handlersLayer(options: HandlersOptions) {
 
   const admitRead = (bytes: number) => {
     if (budget !== undefined && bytes > onlineReadLimits.hydrationBytes)
-      throw new ReadTooLarge({ reason: "request" });
+      throw ReadTooLarge.make({ reason: "request" });
   };
 
   const idEntries = <L, E>(
@@ -257,7 +266,7 @@ export function handlersLayer(options: HandlersOptions) {
             if (bytes <= onlineReadLimits.hydrationBytes)
               return Stream.fromEffect(hydrate(ids));
             if (ids.length === 1)
-              return Stream.fail(new ReadTooLarge({ reason: "record" }));
+              return Stream.fail(ReadTooLarge.make({ reason: "record" }));
             const middle = Math.ceil(ids.length / 2);
             return Stream.concat(
               bounded(ids.slice(0, middle)),
@@ -322,7 +331,7 @@ export function handlersLayer(options: HandlersOptions) {
         return Effect.acquireRelease(
           Effect.gen(function* () {
             const entry = pinned.get(snapshot);
-            if (!entry) return yield* new SnapshotExpired({ snapshot });
+            if (!entry) return yield* SnapshotExpired.make({ snapshot });
             yield* Ref.update(entry.counters, (before) => ({
               ...before,
               active: before.active + 1,
@@ -383,11 +392,11 @@ export function handlersLayer(options: HandlersOptions) {
                   payloadMemoryBytes(answer, onlineReadLimits.unaryReplyBytes) >
                     onlineReadLimits.unaryReplyBytes
                 )
-                  throw new ReadTooLarge({ reason: "request" });
+                  throw ReadTooLarge.make({ reason: "request" });
                 return answer;
               },
               catch: (cause) =>
-                cause instanceof ReadTooLarge ? cause : toDbUnavailable(cause),
+                isReadTooLarge(cause) ? cause : toDbUnavailable(cause),
             }),
           ),
         );
@@ -412,7 +421,7 @@ export function handlersLayer(options: HandlersOptions) {
                         const size = 16 + payloadMemoryBytes(row, pageBytes);
                         if (size + 64 > pageBytes) {
                           yield Effect.fail(
-                            new ReadTooLarge({ reason: "record" }),
+                            ReadTooLarge.make({ reason: "record" }),
                           );
                           return;
                         }
@@ -423,7 +432,9 @@ export function handlersLayer(options: HandlersOptions) {
                         }
                         bytes += size;
                       }
-                      yield Effect.succeed(start ? rows.slice(start) : rows);
+                      yield Effect.succeed(
+                        start !== 0 ? rows.slice(start) : rows,
+                      );
                     }
                     return Stream.fromIterable(pages(), { chunkSize: 1 }).pipe(
                       Stream.mapEffect((page) => page),
@@ -475,7 +486,8 @@ export function handlersLayer(options: HandlersOptions) {
             Effect.gen(function* () {
               yield* querySlots.takeScoped(1);
               const client = yield* borrow(snapshot);
-              return queryJobRunner.answer(job, yield* queryRead(client));
+              const queryReadResult = yield* queryRead(client);
+              return queryJobRunner.answer(job, queryReadResult);
             }),
           ).pipe(Stream.provideService(FileSystem.FileSystem, fs)),
         CitationLookup: citationLookup.lookup,
@@ -522,15 +534,15 @@ export function handlersLayer(options: HandlersOptions) {
           }),
 
         ItemFacets: ({ items, snapshot }) =>
-          withClientStream(snapshot, (client) => {
-            return sliced(client, slicesOf(items), (c, slice) => {
+          withClientStream(snapshot, (client) =>
+            sliced(client, slicesOf(items), (c, slice) => {
               const facets = fetchItemFacets(c, slice);
               return slice.map(({ itemID }) => ({
                 itemID,
                 facets: facets.get(itemID)!,
               }));
-            });
-          }),
+            }),
+          ),
 
         AnnotationSources: (payload) =>
           withClient(payload.snapshot, (client) => {
@@ -600,16 +612,14 @@ export function handlersLayer(options: HandlersOptions) {
                 admitRead(bytes);
               }
             }
-            return attachments.map(({ attachmentKey, attachment }) => {
-              return {
-                attachmentKey,
-                attachment,
-                annotations: attachment
-                  ? getAnnotationsByParent(client, attachment.itemID)
-                  : [],
-                accountUserID,
-              };
-            });
+            return attachments.map(({ attachmentKey, attachment }) => ({
+              attachmentKey,
+              attachment,
+              annotations: attachment
+                ? getAnnotationsByParent(client, attachment.itemID)
+                : [],
+              accountUserID,
+            }));
           }),
 
         AttachmentsOf: ({ itemIDs, snapshot }) =>
@@ -656,8 +666,8 @@ export function handlersLayer(options: HandlersOptions) {
           }),
 
         AttachmentPathIndex: ({ snapshot }) =>
-          withClientStream(snapshot, (client) => {
-            return Stream.unfold(0, (afterItemID) =>
+          withClientStream(snapshot, (client) =>
+            Stream.unfold(0, (afterItemID) =>
               Effect.map(
                 read(client, (c) =>
                   getAttachmentPage(c, { afterItemID, limit: sliceSize }),
@@ -667,8 +677,8 @@ export function handlersLayer(options: HandlersOptions) {
                     ? undefined
                     : ([page, page.at(-1)!.itemID] as const),
               ),
-            );
-          }),
+            ),
+          ),
 
         Changes: () =>
           itemSearch.changes === undefined
@@ -685,7 +695,7 @@ export function handlersLayer(options: HandlersOptions) {
                 const client = yield* restore(
                   Scope.provide(connection.borrow, scope),
                 ).pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
-                const id = SnapshotId.make(crypto.randomUUID());
+                const id = SnapshotId.make(SecureRandom.uuidV4Unsafe());
                 const entry: Pinned = {
                   client,
                   scope,
@@ -789,10 +799,11 @@ export function handlersLayer(options: HandlersOptions) {
             if (!attachment) return null;
             return {
               attachmentKey: attachment.indexedKey,
-              itemKey: attachment.parentItemID
-                ? (getItemRefByID(client, attachment.parentItemID)
-                    ?.indexedKey ?? null)
-                : null,
+              itemKey:
+                attachment.parentItemID !== 0
+                  ? (getItemRefByID(client, attachment.parentItemID)
+                      ?.indexedKey ?? null)
+                  : null,
               selected: getAnnotationsByParent(client, attachment.itemID)
                 .filter((annotation) => selected.includes(annotation.itemID))
                 .map((annotation) => annotation.indexedKey),

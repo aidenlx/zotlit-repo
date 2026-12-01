@@ -55,7 +55,7 @@ function selected(options: CaptureOptions) {
   const unknown = (options.groups ?? []).filter(
     (id) => !SCENES.some((group) => group.id === id),
   );
-  if (unknown.length)
+  if (unknown.length > 0)
     throw new Error(
       `no scene group ${unknown.join(", ")}; the groups are ${SCENES.map((group) => group.id).join(", ")}`,
     );

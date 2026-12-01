@@ -11,6 +11,10 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { originatingNoteUpdateNotice } from "./feedback.ts";
 import type { OriginatingNoteHost } from "./origin-update.ts";
 import { updateOriginatingNote } from "./origin-update.ts";
+
+import { matching } from "#__fixtures__/matching.ts";
+import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
+
 function entered<A>(promise: Promise<A>) {
   const start = Deferred.makeUnsafe<void>();
   return {
@@ -45,22 +49,32 @@ function originHarness() {
   const updateNote = vi.fn<
     (
       file: TFile,
-      options: Parameters<OriginatingNoteHost<never>["updateNote"]>[1],
+      options: Parameters<OriginatingNoteHost<never, never>["updateNote"]>[1],
     ) => Promise<UpdateResult>
   >(async () => ({ bodyUpdated: true, duplicateRegionCount: 0 }));
-  const host: OriginatingNoteHost<never> = {
+  const host: OriginatingNoteHost<
+    never,
+    ObsidianViewFailed | NoteWriteAborted
+  > = {
     origin: () => origin,
     template: () => template,
     source: getViewData,
     revision: () => revision,
-    save: Effect.tryPromise(() => save()),
-    read: () => Effect.tryPromise(() => read()),
+    save: Effect.tryPromise({
+      try: () => save(),
+      catch: (cause) => ObsidianViewFailed.make({ cause }),
+    }),
+    read: () =>
+      Effect.tryPromise({
+        try: () => read(),
+        catch: (cause) => ObsidianViewFailed.make({ cause }),
+      }),
     getFileByPath: () => Effect.sync(getFileByPath),
     waitUntilSettled: () => Effect.promise(() => waitUntilSettled()),
     updateNote: (file, options) =>
       Effect.tryPromise({
         try: () => updateNote(file, options),
-        catch: (cause) => new NoteWriteAborted({ path: file.path, cause }),
+        catch: (cause) => NoteWriteAborted.make({ path: file.path, cause }),
       }),
     runSync: Effect.runSync,
   };
@@ -93,7 +107,9 @@ describe("originating-note update sequencing", () => {
         if (failure === "rejected")
           save.mockRejectedValue(new Error("disk full"));
         else h.read.mockResolvedValue("previously saved template");
-        expect(yield* h.view.updateOriginatingNote()).toEqual({
+        const updateOriginatingNoteResult =
+          yield* h.view.updateOriginatingNote();
+        expect(updateOriginatingNoteResult).toEqual({
           outcome: "save-failed",
           name: "Original",
         });
@@ -121,7 +137,8 @@ describe("originating-note update sequencing", () => {
             : stubService<TFile>("TFile", { path: h.file.path }),
         );
         compilation.resolve("settled");
-        expect(yield* Fiber.join(updating)).toEqual({
+        const updatingResult = yield* Fiber.join(updating);
+        expect(updatingResult).toEqual({
           outcome: "unavailable",
           name: "Original",
         });
@@ -153,9 +170,8 @@ describe("originating-note update sequencing", () => {
         );
         const error = new Error("write failed");
         h.updateNote.mockRejectedValueOnce(error);
-        expect(
-          yield* Effect.flip(h.view.updateOriginatingNote()),
-        ).toMatchObject({
+        const errorResult = yield* Effect.flip(h.view.updateOriginatingNote());
+        expect(errorResult).toMatchObject({
           _tag: "OriginatingNoteUpdateError",
           note: "Original",
           cause: error,
@@ -195,7 +211,9 @@ describe("originating-note update sequencing", () => {
             h.edit();
             return h.view.getViewData();
           });
-        expect(yield* h.view.updateOriginatingNote()).toEqual({
+        const updateOriginatingNoteResult =
+          yield* h.view.updateOriginatingNote();
+        expect(updateOriginatingNoteResult).toEqual({
           outcome: "not-ready",
           name: "Original",
         });
@@ -215,7 +233,9 @@ describe("originating-note update sequencing", () => {
           options.beforeWrite?.();
           return { bodyUpdated: true, duplicateRegionCount: 0 };
         });
-        expect(yield* h.view.updateOriginatingNote()).toEqual({
+        const updateOriginatingNoteResult =
+          yield* h.view.updateOriginatingNote();
+        expect(updateOriginatingNoteResult).toEqual({
           outcome: "unavailable",
           name: "Original",
         });
@@ -258,7 +278,8 @@ describe("originating-note update sequencing", () => {
       expect(h.waitUntilSettled).not.toHaveBeenCalled();
       expect(h.updateNote).not.toHaveBeenCalled();
       saved.resolve();
-      expect(yield* Fiber.join(updating)).toMatchObject({
+      const updatingResult = yield* Fiber.join(updating);
+      expect(updatingResult).toMatchObject({
         outcome: "updated",
         name: "Original",
         result: { bodyUpdated: true },
@@ -267,7 +288,7 @@ describe("originating-note update sequencing", () => {
         indexedKey: "AAAAAAAA",
         scope: "full",
         profile: "default",
-        beforeWrite: expect.any(Function),
+        beforeWrite: matching(expect.any(Function)),
       });
     }),
   );
@@ -295,7 +316,8 @@ describe("originating-note update sequencing", () => {
       if (change === "revision") h.edit();
       if (change === "source") h.read.mockResolvedValue("old source");
       compiled.resolve(change === "timeout" ? "timeout" : "settled");
-      expect(yield* Fiber.join(updating)).toEqual({
+      const updatingResult = yield* Fiber.join(updating);
+      expect(updatingResult).toEqual({
         outcome:
           change === "origin" || change === "template"
             ? "unavailable"
@@ -319,7 +341,8 @@ describe("originating-note update sequencing", () => {
       });
       yield* compiling.entered;
       yield* Fiber.interrupt(updating);
-      expect(Exit.isFailure(yield* Fiber.await(updating))).toBe(true);
+      const updatingResult = yield* Fiber.await(updating);
+      expect(Exit.isFailure(updatingResult)).toBe(true);
       expect(h.updateNote).not.toHaveBeenCalled();
     }),
   );

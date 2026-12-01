@@ -164,7 +164,7 @@ export const noGlobalResizeObserver: Rule = {
     const definition = (node: Node, name: string) => {
       for (
         let scope = context.sourceCode.getScope(node);
-        scope;
+        scope != null;
         scope = scope.upper!
       ) {
         const def = scope.set.get(name)?.defs[0];

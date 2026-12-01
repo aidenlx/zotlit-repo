@@ -62,7 +62,7 @@ export function summarize(runs: readonly number[]): PluginStartup {
   const sorted = runs.toSorted((a, b) => a - b);
   const middle = sorted.length / 2;
   const median =
-    sorted.length % 2
+    sorted.length % 2 !== 0
       ? sorted[Math.floor(middle)]!
       : (sorted[middle - 1]! + sorted[middle]!) / 2;
   return {

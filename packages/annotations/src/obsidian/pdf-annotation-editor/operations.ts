@@ -104,6 +104,11 @@ class PdfStructureReadError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PdfStructureReadError", { cause: Schema.Defect() }) {}
 
+class CreateSeamError extends Schema.TaggedError<
+  CreateSeamError,
+  { readonly brand: unique symbol }
+>()("CreateSeamError", { cause: Schema.Defect() }) {}
+
 const UNKNOWN_OUTCOME = {
   kind: "failed",
   failure: { kind: "unknown-outcome" },
@@ -154,7 +159,7 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
             structure.sortIndex(draft.position),
             structure.pageLabel(draft.position.pageIndex, previous),
           ]),
-        catch: (cause) => new PdfStructureReadError({ cause }),
+        catch: (cause) => PdfStructureReadError.make({ cause }),
       });
       const send = Effect.gen(function* () {
         const [sortIndex, pageLabel] = yield* uninterruptible
@@ -186,7 +191,10 @@ export const createMark = Effect.fn("PdfAnnotationEditor.createMark")(
             }
             const created = outcome.annotationKey;
             key = created;
-            return Effect.try(() => seam.created(created)).pipe(
+            return Effect.try({
+              try: () => seam.created(created),
+              catch: (cause) => CreateSeamError.make({ cause }),
+            }).pipe(
               Effect.catch((error) =>
                 Effect.logWarning("An Annotation create did not finish").pipe(
                   Effect.annotateLogs({ type: draft.type, error: error.cause }),
@@ -254,7 +262,7 @@ export const captureText = Effect.fn("PdfAnnotationEditor.captureText")(
   (structure: PdfTextStructure, selection: TextSelection) =>
     Effect.tryPromise({
       try: () => structure.selectText(selection),
-      catch: (cause) => new PdfStructureReadError({ cause }),
+      catch: (cause) => PdfStructureReadError.make({ cause }),
     }),
 );
 
@@ -288,7 +296,7 @@ export const saveGeometry = Effect.fn("PdfAnnotationEditor.saveGeometry")(
       const sortIndex = yield* restore(
         Effect.tryPromise({
           try: () => readSortIndex(proposal),
-          catch: (cause) => new PdfStructureReadError({ cause }),
+          catch: (cause) => PdfStructureReadError.make({ cause }),
         }),
       );
       if (sortIndex === null) return { kind: "idle" } as const;

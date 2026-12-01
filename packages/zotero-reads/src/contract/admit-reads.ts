@@ -1,6 +1,6 @@
-import type { ZoteroReadsClient } from "#contract/rpc.ts";
+import type { ClientFailure, ZoteroReadsClient } from "#contract/rpc.ts";
 import type { Queue } from "effect";
-import { Deferred, Effect, Pull, Semaphore, Stream } from "effect";
+import { Deferred, Effect, Pull, Schema, Semaphore, Stream } from "effect";
 import { RpcSchema } from "effect/rpc";
 
 import type { Item } from "@zotlit/db";
@@ -16,6 +16,8 @@ interface StreamOptions {
   readonly asQueue?: boolean;
   readonly streamBufferSize?: number;
 }
+
+const isReadTooLarge = Schema.is(ReadTooLarge);
 
 const unitBytes = 64 * 1024;
 const controls = new Set([
@@ -35,19 +37,21 @@ export function admitReads<Client extends ZoteroReadsClient>(
   const permits = Semaphore.makeUnsafe(capacity);
   const admitted = { ...client };
   const methods = admitted as Record<string, unknown>;
-  const raw = client as unknown as Record<
-    string,
-    (payload: unknown, options?: unknown) => unknown
-  >;
+  const raw = (tag: string, payload: unknown, options?: unknown): unknown => {
+    const method: unknown = Reflect.get(client, tag);
+    if (typeof method !== "function")
+      throw new TypeError(`${tag} is not a function`);
+    return Reflect.apply(method, client, [payload, options]);
+  };
   const collectors = Semaphore.makeUnsafe(1);
   let waitingBytes = 0;
   const charge = <A, E, R>(bytes: number, use: () => Effect.Effect<A, E, R>) =>
     Effect.acquireUseRelease(
       Effect.suspend(() => {
         if (bytes > onlineReadLimits.requestBytes)
-          return Effect.fail(new ReadTooLarge({ reason: "request" }));
+          return Effect.fail(ReadTooLarge.make({ reason: "request" }));
         if (bytes + waitingBytes > onlineReadLimits.requestBytes)
-          return Effect.fail(new ReadTooLarge({ reason: "queue" }));
+          return Effect.fail(ReadTooLarge.make({ reason: "queue" }));
         waitingBytes += bytes;
         return Effect.void;
       }),
@@ -74,11 +78,14 @@ export function admitReads<Client extends ZoteroReadsClient>(
       methods[tag] = (payload: unknown, options?: StreamOptions) => {
         const open = Effect.gen(function* () {
           yield* reserve(payload, Math.max(16, Math.ceil(capacity / 4)));
-          return yield* raw[tag]!(payload, {
+          return yield* raw(tag, payload, {
             ...options,
             asQueue: true,
             streamBufferSize: 0,
-          }) as Effect.Effect<Queue.Dequeue<unknown, never>, unknown>;
+          }) as Effect.Effect<
+            Queue.Dequeue<unknown, never>,
+            ClientFailure<Client>
+          >;
         });
         const stream = Stream.unwrap(
           Effect.map(open, (queue) => Stream.fromQueue(queue)),
@@ -92,9 +99,9 @@ export function admitReads<Client extends ZoteroReadsClient>(
         Effect.scoped(
           Effect.gen(function* () {
             yield* reserve(payload, Math.max(16, Math.ceil(capacity / 2)));
-            return yield* raw[tag]!(payload, options) as Effect.Effect<
+            return yield* raw(tag, payload, options) as Effect.Effect<
               unknown,
-              unknown
+              ClientFailure<Client>
             >;
           }),
         );
@@ -155,7 +162,13 @@ export function admitReads<Client extends ZoteroReadsClient>(
           const first = yield* Effect.result(page(payload, options));
           if (first._tag === "Success") return first.success;
           const error = first.failure;
-          if (!(error instanceof ReadTooLarge && error.maximumItemKeys))
+          if (
+            !(
+              isReadTooLarge(error) &&
+              error.maximumItemKeys != null &&
+              error.maximumItemKeys !== 0
+            )
+          )
             return yield* error;
           width = error.maximumItemKeys;
         }
@@ -168,7 +181,7 @@ export function admitReads<Client extends ZoteroReadsClient>(
           const [id] = yield* pull.pipe(
             Pull.catchDone(() =>
               Effect.fail(
-                new DbUnavailable({ message: "The Snapshot ended unopened" }),
+                DbUnavailable.make({ message: "The Snapshot ended unopened" }),
               ),
             ),
           );
@@ -188,7 +201,7 @@ export function admitReads<Client extends ZoteroReadsClient>(
               payloadMemoryBytes(key, onlineReadLimits.requestBytes) +
               Math.ceil(bytes / 4);
             if (retained > onlineReadLimits.hydrationBytes)
-              return yield* new ReadTooLarge({ reason: "request" });
+              return yield* ReadTooLarge.make({ reason: "request" });
             found.add(key);
           }
         }
@@ -202,8 +215,9 @@ export function admitReads<Client extends ZoteroReadsClient>(
           if (answer._tag === "Failure") {
             const error = answer.failure;
             if (
-              error instanceof ReadTooLarge &&
-              error.maximumItemKeys &&
+              isReadTooLarge(error) &&
+              error.maximumItemKeys !== undefined &&
+              error.maximumItemKeys !== 0 &&
               error.maximumItemKeys < width
             ) {
               width = error.maximumItemKeys;

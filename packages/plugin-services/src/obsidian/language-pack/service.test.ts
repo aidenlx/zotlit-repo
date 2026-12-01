@@ -50,7 +50,8 @@ describe("Language Pack startup", () => {
       expect(m.hello()).toBe("world");
       expect(device.requests).toEqual([]);
       expect(pack.locale).toBe("zh-CN");
-      expect(yield* pack.situation).toEqual({
+      const situation = yield* pack.situation;
+      expect(situation).toEqual({
         kind: "offered",
         pack: { fileName: "zh-CN.json", origin: "github.com/aidenlx/zotlit" },
       });
@@ -121,8 +122,10 @@ describe("Language Pack startup", () => {
         const pack = yield* startOn(fakeDevice(), { language });
 
         expect(pack.locale).toBe("en");
-        expect(yield* pack.situation).toEqual({ kind: "unavailable" });
-        expect(yield* settingCopy(pack)).toBeUndefined();
+        const situation = yield* pack.situation;
+        expect(situation).toEqual({ kind: "unavailable" });
+        const settingCopyResult = yield* settingCopy(pack);
+        expect(settingCopyResult).toBeUndefined();
         expect(m.settings_language_pack_name()).toBe("Language pack");
         expect(m.workbench_tab_match()).toBe("Match");
         const failed = yield* Effect.flip(pack.install);
@@ -180,7 +183,8 @@ describe("Language Pack install", () => {
       const pack = yield* startOn(device, { language: "zh" });
       const kinds = yield* watchKinds(pack);
 
-      expect(yield* pack.install).toEqual({ fileName: "zh-CN.json" });
+      const installResult = yield* pack.install;
+      expect(installResult).toEqual({ fileName: "zh-CN.json" });
 
       expect(device.requests).toEqual([PACK_URL]);
       expect(kinds).toEqual(["downloading", "restart-pending"]);
@@ -197,8 +201,10 @@ describe("Language Pack install", () => {
 
       const restarted = yield* startOn(device, { language: "zh" });
       expect(restarted.locale).toBe("zh-CN");
-      expect(yield* kindOf(restarted)).toBe("active");
-      expect(yield* settingCopy(restarted)).toBeUndefined();
+      const kind = yield* kindOf(restarted);
+      expect(kind).toBe("active");
+      const settingCopyResult = yield* settingCopy(restarted);
+      expect(settingCopyResult).toBeUndefined();
       expect(m.hello()).toBe("世界（测试）");
       expect(m.workbench_tab_match()).toBe("匹配（测试包）");
       expect(m.workbench_explorer_section_common()).toBe("Common fields");
@@ -237,17 +243,21 @@ describe("Language Pack install", () => {
           language: "zh",
           pluginVersion: "3.0.0",
         });
-        expect(yield* kindOf(restarted)).toBe("installable");
+        const kind = yield* kindOf(restarted);
+        expect(kind).toBe("installable");
         expect(device.requests).toEqual([]);
 
-        expect(yield* restarted.install).toEqual({ fileName: "zh-CN.json" });
-        expect(yield* kindOf(restarted)).toBe("restart-pending");
+        const installResult = yield* restarted.install;
+        expect(installResult).toEqual({ fileName: "zh-CN.json" });
+        const kind2 = yield* kindOf(restarted);
+        expect(kind2).toBe("restart-pending");
 
         const afterInstall = yield* startOn(device, {
           language: "zh",
           pluginVersion: "3.0.0",
         });
-        expect(yield* kindOf(afterInstall)).toBe("active");
+        const kind3 = yield* kindOf(afterInstall);
+        expect(kind3).toBe("active");
         expect(m.hello()).toBe("世界（测试）");
       }),
   );
@@ -269,17 +279,20 @@ describe("Language Pack install", () => {
         const first = yield* watchKinds(updated);
         const second = yield* watchKinds(updated);
 
-        expect(yield* kindOf(updated)).toBe("downloading");
+        const kind = yield* kindOf(updated);
+        expect(kind).toBe("downloading");
         expect(m.hello()).toBe("world");
         expect((yield* settingCopy(updated))?.install).toMatchObject({
           label: m.notice_language_pack_install_action(),
           disabled: true,
         });
-        expect(
-          yield* Effect.all([updated.install, updated.install], {
-            concurrency: "unbounded",
-          }),
-        ).toEqual([{ fileName: "zh-CN.json" }, { fileName: "zh-CN.json" }]);
+        const results = yield* Effect.all([updated.install, updated.install], {
+          concurrency: "unbounded",
+        });
+        expect(results).toEqual([
+          { fileName: "zh-CN.json" },
+          { fileName: "zh-CN.json" },
+        ]);
 
         expect(first).toEqual(["restart-pending"]);
         expect(second).toEqual(["restart-pending"]);
@@ -300,7 +313,8 @@ describe("Language Pack install", () => {
       const first = yield* Effect.forkChild(pack.install, {
         startImmediately: true,
       });
-      expect(yield* kindOf(pack)).toBe("downloading");
+      const kind = yield* kindOf(pack);
+      expect(kind).toBe("downloading");
       expect((yield* settingCopy(pack))?.install).toMatchObject({
         disabled: true,
       });
@@ -311,8 +325,10 @@ describe("Language Pack install", () => {
         startImmediately: true,
       });
 
-      expect(yield* Fiber.join(first)).toEqual({ fileName: "zh-CN.json" });
-      expect(yield* Fiber.join(second)).toEqual({ fileName: "zh-CN.json" });
+      const firstResult = yield* Fiber.join(first);
+      expect(firstResult).toEqual({ fileName: "zh-CN.json" });
+      const secondResult = yield* Fiber.join(second);
+      expect(secondResult).toEqual({ fileName: "zh-CN.json" });
       expect(device.requests).toHaveLength(1);
     }),
   );
@@ -339,7 +355,8 @@ describe("Language Pack install", () => {
 
         expect(failed._tag).toBe("LanguagePackDownloadFailed");
         expect(failed.message).not.toBe("");
-        expect(yield* kindOf(pack)).toBe("installable");
+        const kind = yield* kindOf(pack);
+        expect(kind).toBe("installable");
         expect(m.hello()).toBe("world");
       }),
   );
@@ -421,7 +438,8 @@ describe("Language Pack install", () => {
         expect((yield* Effect.flip(pack.install)).message).toBe(
           "storage unavailable",
         );
-        expect(yield* kindOf(pack)).toBe("installable");
+        const kind = yield* kindOf(pack);
+        expect(kind).toBe("installable");
         expect(m.hello()).toBe("world");
 
         const declining = fakeDevice();
@@ -453,7 +471,8 @@ describe("Language Pack reset", () => {
         expect(kinds).toEqual(["installable"]);
 
         const restarted = yield* startOn(device, { language: "zh" });
-        expect(yield* kindOf(restarted)).toBe("offered");
+        const kind = yield* kindOf(restarted);
+        expect(kind).toBe("offered");
         expect(m.hello()).toBe("world");
       }),
   );
@@ -465,16 +484,19 @@ describe("Language Pack reset", () => {
         const device = fakeDevice();
         yield* (yield* startOn(device, { language: "zh" })).install;
         const restarted = yield* startOn(device, { language: "zh" });
-        expect(yield* kindOf(restarted)).toBe("active");
+        const kind = yield* kindOf(restarted);
+        expect(kind).toBe("active");
 
         yield* restarted.reset;
 
         expect([...device.storage.keys()]).toEqual([]);
-        expect(yield* kindOf(restarted)).toBe("active");
+        const kind2 = yield* kindOf(restarted);
+        expect(kind2).toBe("active");
         expect(m.workbench_tab_match()).toBe("匹配（测试包）");
 
         const afterReset = yield* startOn(device, { language: "zh" });
-        expect(yield* kindOf(afterReset)).toBe("offered");
+        const kind3 = yield* kindOf(afterReset);
+        expect(kind3).toBe("offered");
         expect(m.workbench_tab_match()).toBe("Match");
         expect(m.workbench_explorer_section_common()).toBe("Common fields");
       }),
@@ -489,24 +511,29 @@ describe("Language Pack reset", () => {
         const newer = { language: "zh-CN", pluginVersion: "2.0.1" };
 
         yield* (yield* startOn(device, older)).install;
-        expect(yield* kindOf(yield* startOn(device, older))).toBe("active");
+        const on = yield* startOn(device, older);
+        const kind = yield* kindOf(on);
+        expect(kind).toBe("active");
 
         const updated = yield* startOn(device, newer);
-        expect(yield* Option.getOrThrow(updated.refresh)).toEqual(
-          Exit.succeed({ fileName: "zh-CN.json" }),
-        );
+        const result = yield* Option.getOrThrow(updated.refresh);
+        expect(result).toEqual(Exit.succeed({ fileName: "zh-CN.json" }));
         const restarted = yield* startOn(device, newer);
-        expect(yield* kindOf(restarted)).toBe("active");
+        const kind2 = yield* kindOf(restarted);
+        expect(kind2).toBe("active");
         expect(m.hello()).toBe("世界（测试）");
 
         yield* restarted.reset;
-        expect(yield* kindOf(restarted)).toBe("active");
+        const kind3 = yield* kindOf(restarted);
+        expect(kind3).toBe("active");
         expect(m.hello()).toBe("世界（测试）");
 
         const downgraded = yield* startOn(device, older);
-        expect(yield* kindOf(downgraded)).toBe("offered");
+        const kind4 = yield* kindOf(downgraded);
+        expect(kind4).toBe("offered");
         const upgraded = yield* startOn(device, newer);
-        expect(yield* kindOf(upgraded)).toBe("offered");
+        const kind5 = yield* kindOf(upgraded);
+        expect(kind5).toBe("offered");
       }),
   );
 
@@ -527,7 +554,8 @@ describe("Language Pack reset", () => {
           Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
         ).toBe(true);
         expect([...device.storage.keys()]).toEqual([]);
-        expect(yield* kindOf(pack)).toBe("installable");
+        const kind = yield* kindOf(pack);
+        expect(kind).toBe("installable");
       }),
   );
 
@@ -632,8 +660,10 @@ describe("Language Packs of two plugins on one device", () => {
           language: "zh",
           identity: reader,
         });
-        expect(yield* kindOf(restartedReader)).toBe("active");
-        expect(yield* kindOf(restartedZotlit)).toBe("installable");
+        const kind = yield* kindOf(restartedReader);
+        expect(kind).toBe("active");
+        const kind2 = yield* kindOf(restartedZotlit);
+        expect(kind2).toBe("installable");
         expect(reader.runtime.translate("hello")).toBe("世界（测试）");
         expect(m.hello()).toBe("world");
 

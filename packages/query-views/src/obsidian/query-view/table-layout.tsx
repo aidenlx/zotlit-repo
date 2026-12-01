@@ -41,7 +41,7 @@ import { CellContent, recordCells, searchFinds } from "./record-rows.tsx";
 import { NO_RESULTS } from "./results.ts";
 import { TableHeader } from "./table-header.tsx";
 import type { LiteratureNotes, VaultHost } from "./table-notes.ts";
-import { cellText } from "./value-text.ts";
+import { cellText, isValueList } from "./value-text.ts";
 import { VaultEditCell, useVaultVersion } from "./vault-cell.tsx";
 import type { PropertyEntry } from "./view-properties.ts";
 import { useViewProperties } from "./view-properties.ts";
@@ -112,7 +112,7 @@ function queried(
     Effect.gen(function* () {
       const outcome = yield* query.run(request(parent.key));
       if (outcome.kind !== "result")
-        return yield* new ChildRowsUnread({ outcome: outcome.kind });
+        return yield* ChildRowsUnread.make({ outcome: outcome.kind });
       const rows =
         outcome.result.rows ??
         outcome.result.groups.flatMap((group) => group.rows);
@@ -225,9 +225,9 @@ export function markers(kind: TableRowKind): string[] {
 export const TABLE_FIELDS: readonly string[] = markers("item");
 
 function markerKeys(value: QueryViewValue | undefined): string[] {
-  if (!Array.isArray(value)) return [];
+  if (!isValueList(value)) return [];
   return value.map((entry) =>
-    entry !== null && typeof entry === "object" && !Array.isArray(entry)
+    entry !== null && typeof entry === "object" && !isValueList(entry)
       ? text(entry.indexedKey)
       : text(entry),
   );

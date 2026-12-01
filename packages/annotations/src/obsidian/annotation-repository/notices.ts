@@ -87,7 +87,8 @@ export function layerCapabilityNotices(
         notice ? show(notice, openEditingSettings) : Effect.void;
 
       const allowEditing: Effect.Effect<void> = Effect.gen(function* () {
-        const notice = allowEditingNotice(yield* api.authorize);
+        const authorizeResult = yield* api.authorize;
+        const notice = allowEditingNotice(authorizeResult);
         if (notice) yield* show(notice, allowEditing);
       }).pipe(Effect.withSpan("CapabilityNotices.allowEditing"));
 
@@ -100,6 +101,7 @@ export function layerCapabilityNotices(
                 repository.capabilityFor(attachmentKey),
                 (capability) => [attachmentKey, capability] as const,
               ),
+            { concurrency: 1 },
           );
           ledger.refresh(new Map(entries));
         }),

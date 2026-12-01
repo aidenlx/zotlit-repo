@@ -228,11 +228,11 @@ describe.skipIf(!reachable)(
               await pointer.park(b.right + 40, b.top);
               await pointer.keys(
                 command,
-                (ch) => document.execCommand("insertText", false, ch),
+                (ch) => page.input.insertText(document, ch),
                 { speed: 2 },
               );
               await new Promise((r) => setTimeout(r, 500));
-            } else document.execCommand("insertText", false, command);
+            } else page.input.insertText(document, command);
             const item = await page.until(
               "the command",
               () =>

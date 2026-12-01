@@ -37,16 +37,22 @@ it("registers the Query Block, the Query File view and the Query File menus once
   });
   const app = new Proxy(
     { workspace: Object.assign(new Events(), { onLayoutReady: () => {} }) },
-    { get: (target, key) => Reflect.get(target, key) ?? anything },
+    {
+      get: (target, key) => {
+        const member: unknown = Reflect.get(target, key);
+        return member ?? anything;
+      },
+    },
   );
-  const context = {
+  const fakeContext: object = {
     plugin,
     app,
     bridge: anything,
     runtime: anything,
     read: () => anything,
     handlesOf: () => queryViews.handles(context),
-  } as unknown as FeatureContext;
+  };
+  const context = fakeContext as FeatureContext;
 
   const menus = queryViews.onload(context);
 

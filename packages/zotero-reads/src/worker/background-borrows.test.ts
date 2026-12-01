@@ -271,7 +271,8 @@ describe("background reads over the Web API source", () => {
                   `${hit.item.key} ${(hit.item.fields as { title?: string }).title}`,
               ),
           );
-        expect(yield* search("Main Study")).toContain("MAIN2345 Main Study");
+        const searchResult = yield* search("Main Study");
+        expect(searchResult).toContain("MAIN2345 Main Study");
         api.api.library({ type: "user", id: 42 }).updateItem("MAIN2345", {
           title: "Renamed Inquiry",
           dateModified: "2025-01-01T00:00:00Z",
@@ -298,9 +299,8 @@ describe("background reads over the Web API source", () => {
             hit.startsWith("MAIN2345"),
           ),
         ).toEqual([]);
-        expect(yield* Fiber.join(byNewTitle)).toContain(
-          "MAIN2345 Renamed Inquiry",
-        );
+        const byNewTitleResult = yield* Fiber.join(byNewTitle);
+        expect(byNewTitleResult).toContain("MAIN2345 Renamed Inquiry");
       }).pipe(Effect.scoped),
     30_000,
   );
@@ -353,7 +353,8 @@ describe("background reads over the Web API source", () => {
         );
         yield* Deferred.succeed(release, undefined);
         expect(first).toBe("sync");
-        expect(yield* Fiber.join(job)).toEqual({ command: "Renamed Inquiry" });
+        const jobResult = yield* Fiber.join(job);
+        expect(jobResult).toEqual({ command: "Renamed Inquiry" });
         expect(runs).toBe(2);
       }).pipe(Effect.scoped),
     30_000,

@@ -622,7 +622,7 @@ export async function probeWebWorker(
           dataOffset: number,
         ) {
           const { FileSystemSyncAccessHandle: SyncHandle } =
-            globalThis as unknown as {
+            globalThis as typeof globalThis & {
               FileSystemSyncAccessHandle: abstract new () => object;
             };
           const handle = (value: unknown) => value instanceof SyncHandle;

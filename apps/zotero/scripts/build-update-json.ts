@@ -90,9 +90,10 @@ if (!isPrerelease && (await writeIfNewer(UPDATE_JSON, serialized))) {
 await writeFile(join(distDir, HOST_NOTES), await renderHostNotes(written));
 await emitAttestPaths(written);
 
-const channels = written.length
-  ? written.join(" + ")
-  : "no channels (existing entries newer)";
+const channels =
+  written.length > 0
+    ? written.join(" + ")
+    : "no channels (existing entries newer)";
 console.log(`Wrote ${channels} + ${HOST_NOTES} for ${zotero.id}@${version}`);
 
 async function writeIfNewer(file: string, body: string): Promise<boolean> {
@@ -132,9 +133,10 @@ async function renderHostNotes(rewritten: string[]): Promise<string> {
     join(packageRoot, "scripts", "release-host-notes.eta"),
     "utf-8",
   );
-  const refreshed = rewritten.length
-    ? `${rewritten.map((f) => `\`${f}\``).join(" + ")}`
-    : "no channels (existing entries were newer)";
+  const refreshed =
+    rewritten.length > 0
+      ? `${rewritten.map((f) => `\`${f}\``).join(" + ")}`
+      : "no channels (existing entries were newer)";
   const compat = zotero.strict_max_version
     ? `${zotero.strict_min_version} – ${zotero.strict_max_version}`
     : zotero.strict_min_version

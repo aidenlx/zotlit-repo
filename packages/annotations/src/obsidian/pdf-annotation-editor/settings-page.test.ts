@@ -74,11 +74,10 @@ const statusPresentation = Effect.fnUntraced(function* (options: {
       ),
     ),
   );
-  const status = Option.getOrThrow(
-    yield* Stream.runHead(Stream.unwrap(readerStatusChanges)).pipe(
-      Effect.provideContext(services),
-    ),
+  const head = yield* Stream.runHead(Stream.unwrap(readerStatusChanges)).pipe(
+    Effect.provideContext(services),
   );
+  const status = Option.getOrThrow(head);
   return {
     text: readerStatusDetail(status),
     action: readerStatusCopy(status).action,
@@ -95,7 +94,10 @@ it.effect(
   "asks to install ZotLit Reader when Obsidian lists no such plugin",
   () =>
     Effect.gen(function* () {
-      expect(yield* statusPresentation({ installed: false })).toEqual({
+      const statusPresentationResult = yield* statusPresentation({
+        installed: false,
+      });
+      expect(statusPresentationResult).toEqual({
         text: `${m.settings_reader_status_install()} ${m.settings_reader_status_fallback()}`,
         action: {
           label: m.settings_reader_status_install_action(),
@@ -107,7 +109,10 @@ it.effect(
 
 it.effect("asks to turn on ZotLit Reader when it is installed but off", () =>
   Effect.gen(function* () {
-    expect(yield* statusPresentation({ installed: true })).toMatchObject({
+    const statusPresentationResult = yield* statusPresentation({
+      installed: true,
+    });
+    expect(statusPresentationResult).toMatchObject({
       text: `${m.settings_reader_status_turn_on()} ${m.settings_reader_status_fallback()}`,
       action: {
         label: m.settings_reader_status_turn_on_action(),
@@ -121,12 +126,11 @@ it.effect(
   "asks to update ZotLit Reader when the running Reader refuses ZotLit's contract",
   () =>
     Effect.gen(function* () {
-      expect(
-        yield* statusPresentation({
-          installed: true,
-          answer: answering(READER_API.major - 1),
-        }),
-      ).toMatchObject({
+      const statusPresentationResult = yield* statusPresentation({
+        installed: true,
+        answer: answering(READER_API.major - 1),
+      });
+      expect(statusPresentationResult).toMatchObject({
         text: `${m.settings_reader_status_update({ plugin: "ZotLit Reader" })} ${m.settings_reader_status_fallback()}`,
         action: {
           label: m.settings_reader_status_update_action(),
@@ -140,12 +144,11 @@ it.effect(
   "asks to update ZotLit when the running Reader offers only a newer contract",
   () =>
     Effect.gen(function* () {
-      expect(
-        yield* statusPresentation({
-          installed: true,
-          answer: answering(READER_API.major + 1),
-        }),
-      ).toMatchObject({
+      const statusPresentationResult = yield* statusPresentation({
+        installed: true,
+        answer: answering(READER_API.major + 1),
+      });
+      expect(statusPresentationResult).toMatchObject({
         text: `${m.settings_reader_status_update({ plugin: "ZotLit" })} ${m.settings_reader_status_fallback()}`,
         action: {
           label: m.settings_reader_status_update_action(),
@@ -157,12 +160,11 @@ it.effect(
 
 it.effect("says it is connected, with no action, once the Reader accepts", () =>
   Effect.gen(function* () {
-    expect(
-      yield* statusPresentation({
-        installed: true,
-        answer: answering(READER_API.major),
-      }),
-    ).toMatchObject({
+    const statusPresentationResult = yield* statusPresentation({
+      installed: true,
+      answer: answering(READER_API.major),
+    });
+    expect(statusPresentationResult).toMatchObject({
       text: m.settings_reader_status_connected(),
       action: null,
     });

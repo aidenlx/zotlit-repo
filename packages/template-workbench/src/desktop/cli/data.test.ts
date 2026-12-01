@@ -55,7 +55,23 @@ import {
 import { registerTemplateWorkbench } from "./register.ts";
 
 import { workbenchContext, workbenchIdentity } from "#__fixtures__/cli.ts";
+import { matching } from "#__fixtures__/matching.ts";
 import { CITATION_EXAMPLE_IDS } from "#core/render/index.ts";
+
+interface DiscoveryMatch {
+  path: string;
+  presence: string;
+  value?: unknown;
+  definition: { description: string };
+  examples: { liquid: string; eta: string };
+}
+
+interface DataResult {
+  ok: boolean;
+  selection: unknown;
+  zt: Record<string, unknown>;
+  discovery: { matches: [DiscoveryMatch, ...DiscoveryMatch[]] };
+}
 
 function registeredData(deps: FixtureDeps) {
   const { host, command } = fakeCliHost();
@@ -105,7 +121,7 @@ function registeredData(deps: FixtureDeps) {
   const { handler } = command(TEMPLATE_DATA_COMMAND);
   return (params: CliData) =>
     handler(params).pipe(
-      Effect.map((output) => JSON.parse(output) as Record<string, any>),
+      Effect.map((output) => JSON.parse(output) as DataResult),
     );
 }
 
@@ -141,7 +157,7 @@ describe("registered field discovery", () => {
           value: "fixture2024",
           definition: {
             name: "citekey",
-            description: expect.stringContaining("citation"),
+            description: matching(expect.stringContaining("citation")),
           },
           examples: { liquid: "{{ zt.citekey }}", eta: "<%= zt.citekey %>" },
         });
@@ -230,21 +246,25 @@ describe("registered field discovery", () => {
           renderError: new Error("Citation must not run"),
         });
         const run = registeredData(fixture.deps);
-        expect(
-          yield* run({
-            key: "ANNA2345",
-            root: "annotation",
-            path: "zt.pageLabel",
-          }),
-        ).toMatchObject({ ok: true, discovery: { matches: [{ value: "1" }] } });
-        expect(
-          yield* run({
-            key: "MAIN2345",
-            root: "note",
-            query: "title",
-            "expect-source": "different-source",
-          }),
-        ).toMatchObject({ ok: false, diagnostic: { code: "TARGET_MISMATCH" } });
+        const pageLabelRead = yield* run({
+          key: "ANNA2345",
+          root: "annotation",
+          path: "zt.pageLabel",
+        });
+        expect(pageLabelRead).toMatchObject({
+          ok: true,
+          discovery: { matches: [{ value: "1" }] },
+        });
+        const otherSourceRead = yield* run({
+          key: "MAIN2345",
+          root: "note",
+          query: "title",
+          "expect-source": "different-source",
+        });
+        expect(otherSourceRead).toMatchObject({
+          ok: false,
+          diagnostic: { code: "TARGET_MISMATCH" },
+        });
         expect(fixture.writeCalls).toEqual([]);
       }),
   );
@@ -255,23 +275,21 @@ describe("registered field discovery", () => {
       Effect.gen(function* () {
         const fixture = yield* scopedFixture();
         const run = registeredData(fixture.deps);
-        expect(
-          yield* run({
-            key: "ANNA2345",
-            root: "annotation",
-            path: "zt.pageLabel",
-          }),
-        ).toMatchObject({
+        const annotationRead = yield* run({
+          key: "ANNA2345",
+          root: "annotation",
+          path: "zt.pageLabel",
+        });
+        expect(annotationRead).toMatchObject({
           selection: { key: "ANNA2345", root: "annotation" },
           discovery: { matches: [{ value: "1" }] },
         });
-        expect(
-          yield* run({
-            example: "two-items",
-            root: "citation",
-            path: "zt.citations[1].item.citekey",
-          }),
-        ).toMatchObject({
+        const citationRead = yield* run({
+          example: "two-items",
+          root: "citation",
+          path: "zt.citations[1].item.citekey",
+        });
+        expect(citationRead).toMatchObject({
           selection: { example: "two-items", root: "citation" },
           discovery: { matches: [{ value: "Kahneman2011" }] },
         });
@@ -317,10 +335,12 @@ describe("registered field discovery", () => {
           definition: {
             type: {
               kind: "union",
-              options: expect.arrayContaining([
-                { kind: "primitive", type: "number" },
-                { kind: "primitive", type: "null" },
-              ]),
+              options: matching(
+                expect.arrayContaining([
+                  { kind: "primitive", type: "number" },
+                  { kind: "primitive", type: "null" },
+                ]),
+              ),
             },
           },
         });
@@ -392,7 +412,10 @@ describe("registered field discovery", () => {
       const result = yield* registeredData(fixture.deps)(params);
       expect(result).toMatchObject({
         ok: false,
-        diagnostic: { message: expect.any(String), hint: expect.any(String) },
+        diagnostic: {
+          message: matching(expect.any(String)),
+          hint: matching(expect.any(String)),
+        },
       });
       expect(fixture.writeCalls).toEqual([]);
     }),
@@ -455,7 +478,9 @@ describe("zotlit:template-data with the real loader", () => {
 
   it.effect.each([
     {
-      error: new InertTemplateError("JavaScript Templates are disabled"),
+      error: InertTemplateError.make({
+        message: "JavaScript Templates are disabled",
+      }),
       compileError: null,
       code: "ETA_OPT_IN_REQUIRED",
     },
@@ -478,9 +503,12 @@ describe("zotlit:template-data with the real loader", () => {
           compileError,
         });
 
-        expect(
-          yield* runTemplateData(fixture.deps, "ANNA2345", "annotation"),
-        ).toMatchObject({
+        const templateData = yield* runTemplateData(
+          fixture.deps,
+          "ANNA2345",
+          "annotation",
+        );
+        expect(templateData).toMatchObject({
           contractVersion: 9,
           command: TEMPLATE_DATA_COMMAND,
           ok: false,
@@ -505,9 +533,12 @@ describe("zotlit:template-data with the real loader", () => {
     Effect.gen(function* () {
       const fixture = yield* scopedFixture();
 
-      expect(
-        yield* runTemplateData(fixture.deps, "GANN2345g42", "annotation"),
-      ).toMatchObject({
+      const templateData = yield* runTemplateData(
+        fixture.deps,
+        "GANN2345g42",
+        "annotation",
+      );
+      expect(templateData).toMatchObject({
         ok: true,
         zt: {
           indexedKey: "GANN2345g42",
@@ -523,9 +554,12 @@ describe("zotlit:template-data with the real loader", () => {
       Effect.gen(function* () {
         const fixture = yield* scopedFixture();
 
-        expect(
-          yield* runTemplateData(fixture.deps, key, "annotation"),
-        ).toMatchObject({
+        const templateData = yield* runTemplateData(
+          fixture.deps,
+          key,
+          "annotation",
+        );
+        expect(templateData).toMatchObject({
           ok: false,
           diagnostic: { code: "ANNOTATION_REQUIRED" },
         });
@@ -536,9 +570,12 @@ describe("zotlit:template-data with the real loader", () => {
     Effect.gen(function* () {
       const fixture = yield* scopedFixture();
 
-      expect(
-        yield* runTemplateData(fixture.deps, "MISS2345", "annotation"),
-      ).toMatchObject({
+      const templateData = yield* runTemplateData(
+        fixture.deps,
+        "MISS2345",
+        "annotation",
+      );
+      expect(templateData).toMatchObject({
         ok: false,
         diagnostic: { code: "KEY_NOT_FOUND" },
       });
@@ -549,15 +586,17 @@ describe("zotlit:template-data with the real loader", () => {
     Effect.gen(function* () {
       const fixture = yield* scopedFixture();
 
-      expect(
-        yield* runTemplateData(fixture.deps, "RPHM2345", "annotation"),
-      ).toMatchObject({
+      const annotationData = yield* runTemplateData(
+        fixture.deps,
+        "RPHM2345",
+        "annotation",
+      );
+      expect(annotationData).toMatchObject({
         ok: false,
         diagnostic: { code: "ANNOTATION_ATTACHMENT_MISSING" },
       });
-      expect(
-        yield* runTemplateData(fixture.deps, "RPHM2345", "note"),
-      ).toMatchObject({
+      const noteData = yield* runTemplateData(fixture.deps, "RPHM2345", "note");
+      expect(noteData).toMatchObject({
         ok: false,
         diagnostic: { code: "ANNOTATION_ATTACHMENT_MISSING" },
       });
@@ -582,15 +621,17 @@ describe("zotlit:template-data with the real loader", () => {
           citation: null,
         },
       });
-      expect(
-        yield* runTemplateData(fixture.deps, "STAN2345", "note"),
-      ).toMatchObject({
+      const noteData = yield* runTemplateData(fixture.deps, "STAN2345", "note");
+      expect(noteData).toMatchObject({
         ok: false,
         diagnostic: { code: "NO_PARENT_ITEM" },
       });
-      expect(
-        yield* runTemplateData(fixture.deps, "STAN2345", "filename"),
-      ).toMatchObject({
+      const filenameData = yield* runTemplateData(
+        fixture.deps,
+        "STAN2345",
+        "filename",
+      );
+      expect(filenameData).toMatchObject({
         ok: false,
         diagnostic: { code: "NO_PARENT_ITEM" },
       });
@@ -733,9 +774,12 @@ describe("zotlit:template-data with the real loader", () => {
     Effect.gen(function* () {
       const fixture = yield* scopedFixture();
 
-      expect(
-        yield* runTemplateData(fixture.deps, key, "filename"),
-      ).toMatchObject({
+      const templateData = yield* runTemplateData(
+        fixture.deps,
+        key,
+        "filename",
+      );
+      expect(templateData).toMatchObject({
         ok: true,
         zt: { indexedKey: itemKey },
       });
@@ -766,7 +810,8 @@ describe("zotlit:template-data with the real loader", () => {
     (key) =>
       Effect.gen(function* () {
         const fixture = yield* scopedFixture();
-        expect(yield* runTemplateData(fixture.deps, key)).toMatchObject({
+        const templateData = yield* runTemplateData(fixture.deps, key);
+        expect(templateData).toMatchObject({
           ok: false,
           diagnostic: { code: "NO_PARENT_ITEM" },
         });
@@ -779,9 +824,12 @@ describe("zotlit:template-data with the real loader", () => {
       Effect.gen(function* () {
         const fixture = yield* scopedFixture();
 
-        expect(
-          yield* runTemplateData(fixture.deps, key, "filename"),
-        ).toMatchObject({
+        const templateData = yield* runTemplateData(
+          fixture.deps,
+          key,
+          "filename",
+        );
+        expect(templateData).toMatchObject({
           ok: false,
           diagnostic: { code: "NO_PARENT_ITEM" },
         });
@@ -793,7 +841,8 @@ describe("zotlit:template-data with the real loader", () => {
     (key) =>
       Effect.gen(function* () {
         const fixture = yield* scopedFixture();
-        expect(yield* runTemplateData(fixture.deps, key)).toMatchObject({
+        const templateData = yield* runTemplateData(fixture.deps, key);
+        expect(templateData).toMatchObject({
           ok: false,
           diagnostic: { code: "KEY_NOT_FOUND" },
         });
@@ -818,7 +867,7 @@ describe("zotlit:template-data with the real loader", () => {
             },
             annotations: [
               {
-                imgLink: { $inert: expect.any(String) },
+                imgLink: { $inert: matching(expect.any(String)) },
                 parentItem: { $ref: "zt" },
               },
             ],
@@ -845,9 +894,7 @@ interface FixtureDeps {
 }
 
 const scopedFixture = (options?: Parameters<typeof createFixture>[0]) =>
-  Effect.acquireDisposable(
-    Effect.tryPromise(async () => createFixture(options)),
-  );
+  Effect.acquireDisposable(Effect.promise(async () => createFixture(options)));
 
 async function createFixture(options?: {
   renderError?: Error;
@@ -979,7 +1026,7 @@ function runTemplateData(
   deps: FixtureDeps,
   selector: string | { example: CitationExampleId },
   root: ContractRoot = "note",
-): Effect.Effect<Record<string, unknown>, unknown> {
+): Effect.Effect<Record<string, unknown>, Error> {
   const handlers = createTemplateWorkbenchHandlers({
     selectNote: () =>
       Effect.succeed({
@@ -1112,7 +1159,8 @@ describe("excerptImageContext", () => {
 
   it.effect("links the file itself while attachment import is off", () =>
     Effect.gen(function* () {
-      expect(yield* contextOf(false, null, NOTE_PATH)).toEqual({
+      const context = yield* contextOf(false, null, NOTE_PATH);
+      expect(context).toEqual({
         kind: "file-url",
       });
     }),
@@ -1122,7 +1170,8 @@ describe("excerptImageContext", () => {
     "names no place with import on, no folder set and no Literature Note",
     () =>
       Effect.gen(function* () {
-        expect(yield* contextOf(true, null, null)).toEqual({
+        const context = yield* contextOf(true, null, null);
+        expect(context).toEqual({
           kind: "not-imported",
         });
       }),
@@ -1130,7 +1179,8 @@ describe("excerptImageContext", () => {
 
   it.effect("uses the set folder even without a Literature Note", () =>
     Effect.gen(function* () {
-      expect(yield* contextOf(true, VAULT_FOLDER, null)).toEqual({
+      const context = yield* contextOf(true, VAULT_FOLDER, null);
+      expect(context).toEqual({
         kind: "vault",
         folderPath: VAULT_FOLDER,
       });
@@ -1139,7 +1189,8 @@ describe("excerptImageContext", () => {
 
   it.effect("uses the set folder when a Literature Note exists", () =>
     Effect.gen(function* () {
-      expect(yield* contextOf(true, VAULT_FOLDER, NOTE_PATH)).toEqual({
+      const context = yield* contextOf(true, VAULT_FOLDER, NOTE_PATH);
+      expect(context).toEqual({
         kind: "vault",
         folderPath: VAULT_FOLDER,
       });
@@ -1148,7 +1199,8 @@ describe("excerptImageContext", () => {
 
   it.effect("asks Obsidian for the default folder of the Literature Note", () =>
     Effect.gen(function* () {
-      expect(yield* contextOf(true, null, NOTE_PATH)).toEqual({
+      const context = yield* contextOf(true, null, NOTE_PATH);
+      expect(context).toEqual({
         kind: "vault",
         folderPath: "Literature",
       });

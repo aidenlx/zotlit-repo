@@ -1,8 +1,9 @@
-import { delay as wait } from "@std/async";
 import type { Effect } from "effect";
 import { Exit, Redacted, Scope } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { delay as wait } from "@zotlit/shared/async";
 import type {
   ReadSample,
   SyncMeasure,
@@ -63,20 +64,29 @@ async function directoryAt(path: string, create: boolean) {
   return directory;
 }
 
+type IterableDirectory = FileSystemDirectoryHandle & {
+  values(): AsyncIterable<FileSystemHandle>;
+};
+
+const isIterableDirectory = (
+  directory: FileSystemDirectoryHandle,
+): directory is IterableDirectory =>
+  "values" in directory && typeof directory.values === "function";
+
 export async function listOrigin(path = "/"): Promise<PoolFile[]> {
   const files: PoolFile[] = [];
   const walk = async (directory: FileSystemDirectoryHandle, prefix: string) => {
-    for await (const entry of (
-      directory as unknown as { values(): AsyncIterable<FileSystemHandle> }
-    ).values()) {
+    if (!isIterableDirectory(directory))
+      throw new Error("The origin directory cannot be listed");
+    for await (const entry of directory.values()) {
       const at = `${prefix}/${entry.name}`;
       if (entry.kind === "directory") {
         files.push({ path: `${at}/`, bytes: 0 });
-        await walk(entry as FileSystemDirectoryHandle, at);
+        await walk(entry, at);
       } else {
         let bytes = -1;
         try {
-          bytes = (await (entry as FileSystemFileHandle).getFile()).size;
+          bytes = (await entry.getFile()).size;
         } catch {
           bytes = -1;
         }
@@ -521,7 +531,7 @@ export async function runBench(
   if (chosen.length === 0)
     throw new Error("The manifest holds none of the cases asked for");
   const results: RunResult[] = [];
-  const poolRoot = `/zotlit-development-replica-${crypto.randomUUID()}`;
+  const poolRoot = `/zotlit-development-replica-${SecureRandom.uuidV4Unsafe()}`;
   try {
     for (const benchCase of chosen)
       for (let index = 1; index <= options.runs; index++)
@@ -552,7 +562,7 @@ const median = (values: readonly number[]) => {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   const at = (index: number) => sorted[index] ?? 0;
-  return sorted.length % 2 ? at(mid) : (at(mid - 1) + at(mid)) / 2;
+  return sorted.length % 2 !== 0 ? at(mid) : (at(mid - 1) + at(mid)) / 2;
 };
 
 export function summarize(results: readonly RunResult[]) {

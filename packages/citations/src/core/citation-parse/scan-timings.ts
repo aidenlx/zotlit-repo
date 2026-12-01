@@ -69,7 +69,7 @@ export function beginMeasuredScan(
     timings,
     now: observation.now,
     finish() {
-      if (!scan.replyAt) return;
+      if (scan.replyAt === 0) return;
       timings.applyMs = scan.now() - scan.replyAt;
       observation.publish(timings);
     },

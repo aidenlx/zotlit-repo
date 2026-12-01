@@ -96,7 +96,8 @@ for (const kind of ["data", "profile"] as const) {
             ? f.pref.setDataDir("/new-data")
             : f.pref.setProfileDir("/new-profile");
         }).pipe(Effect.forkChild);
-        expect(Exit.isFailure(yield* Fiber.await(commit))).toBe(true);
+        const commitResult = yield* Fiber.await(commit);
+        expect(Exit.isFailure(commitResult)).toBe(true);
         const current = yield* f.pref.current;
         if (kind === "data") {
           expect(f.saved()).toEqual({
@@ -107,9 +108,11 @@ for (const kind of ["data", "profile"] as const) {
         } else {
           expect(f.saved()).toEqual({ profileDir: "/new-profile" });
           expect(current.profileDirOverride).toBe("/new-profile");
-          expect(yield* Queue.take(started)).toBe(prefsOf("/new-profile"));
+          const item = yield* Queue.take(started);
+          expect(item).toBe(prefsOf("/new-profile"));
           yield* f.runtime.disposeEffect;
-          expect(yield* Queue.take(stopped)).toBe(prefsOf("/new-profile"));
+          const item2 = yield* Queue.take(stopped);
+          expect(item2).toBe(prefsOf("/new-profile"));
         }
       }),
   );
@@ -132,12 +135,13 @@ it.effect("builds with settled preferences before the first read", () =>
     yield* Queue.take(started);
     yield* TestClock.adjust("1 second");
     const snapshot = yield* Fiber.join(first);
+    const sourceId: unknown = expect.any(String);
     expect(snapshot).toMatchObject({
       state: "ready",
       resolvedProfileDir: "/profile",
       dataDir: "/research-data",
       databasePath: join("/research-data", "zotero.sqlite"),
-      sourceId: expect.any(String),
+      sourceId,
     });
     expect(snapshot.acceptedSourceIds).toEqual([snapshot.sourceId]);
   }),
@@ -178,25 +182,28 @@ it.effect("keeps the latest profile and interrupts reads on scope close", () =>
     const f = yield* zoteroPrefFixture(read);
     yield* Queue.take(stopped);
     yield* f.pref.setProfileDir("/slow-profile");
-    expect(yield* Queue.take(started)).toBe(prefsOf("/slow-profile"));
+    const item = yield* Queue.take(started);
+    expect(item).toBe(prefsOf("/slow-profile"));
     yield* f.pref.setProfileDir("/new-profile");
-    expect(yield* Queue.take(started)).toBe(prefsOf("/new-profile"));
+    const item2 = yield* Queue.take(started);
+    expect(item2).toBe(prefsOf("/new-profile"));
     yield* TestClock.adjust("1 second");
     yield* Queue.take(stopped);
-    expect(yield* f.pref.get("baseAttachmentPath")).toBe(
-      prefsOf("/new-profile"),
-    );
+    const getResult = yield* f.pref.get("baseAttachmentPath");
+    expect(getResult).toBe(prefsOf("/new-profile"));
     yield* TestClock.adjust("1 second");
     yield* Queue.take(stopped);
     expect((yield* f.pref.current).resolvedProfileDir).toBe("/new-profile");
     yield* f.pref.setProfileDir("/pending-profile");
     yield* Queue.take(started);
     yield* f.runtime.disposeEffect;
-    expect(yield* Queue.take(stopped)).toBe(prefsOf("/pending-profile"));
+    const item3 = yield* Queue.take(stopped);
+    expect(item3).toBe(prefsOf("/pending-profile"));
     const before = yield* f.pref.current;
     yield* f.pref.setDataDir("/after-close");
     yield* f.pref.setProfileDir("/after-close");
-    expect(yield* f.pref.current).toBe(before);
+    const current = yield* f.pref.current;
+    expect(current).toBe(before);
     expect(f.saved()).toEqual({ profileDir: "/pending-profile" });
   }),
 );
@@ -219,12 +226,14 @@ it.effect(
       yield* Stream.runHead(
         Stream.filter(f.pref.changes, (s) => s.state === "ready"),
       );
-      expect(yield* f.pref.current).toMatchObject({
+      const current = yield* f.pref.current;
+      expect(current).toMatchObject({
         resolvedProfileDir: "/research-profile",
         dataDir: "/research-data",
         httpPort: 45678,
       });
-      expect(yield* f.pref.listProfiles).toEqual([
+      const profiles = yield* f.pref.listProfiles;
+      expect(profiles).toEqual([
         { name: "Research", dir: "/research-profile", isDefault: true },
       ]);
       yield* f.pref.setDataDir("/override");
@@ -235,13 +244,16 @@ it.effect(
       yield* Stream.runHead(
         Stream.filter(f.pref.changes, (s) => s.state === "degraded"),
       );
-      expect(yield* f.pref.current).toMatchObject({
+      const current2 = yield* f.pref.current;
+      expect(current2).toMatchObject({
         state: "degraded",
         resolvedProfileDir: "/unreadable",
         dataDir: join(homedir(), "Zotero"),
       });
-      expect(yield* f.pref.get("useDataDir")).toBeUndefined();
-      expect(yield* f.pref.companionInstalled).toBe(false);
+      const getResult = yield* f.pref.get("useDataDir");
+      expect(getResult).toBeUndefined();
+      const companionInstalled = yield* f.pref.companionInstalled;
+      expect(companionInstalled).toBe(false);
     }),
 );
 
@@ -312,6 +324,7 @@ it.effect("bounds profile-root discovery and publishes its late result", () =>
         dataDir: "/research-data",
       },
     });
-    expect(yield* f.pref.profilesRoot).toBe("/custom-config/zotero/zotero");
+    const profilesRoot = yield* f.pref.profilesRoot;
+    expect(profilesRoot).toBe("/custom-config/zotero/zotero");
   }),
 );

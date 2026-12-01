@@ -41,13 +41,13 @@ export interface PandocRuntime {
   ): PandocConvertResult;
 }
 
-interface PandocExports {
+type PandocExports = {
   memory: WebAssembly.Memory;
   __wasm_call_ctors: () => void;
   malloc: (size: number) => number;
   hs_init_with_rtsopts: (argcPtr: number, argvPtr: number) => void;
   convert: (optionsPtr: number, optionsLength: number) => void;
-}
+};
 
 const RTS_ARGS = ["pandoc.wasm", "+RTS", "-H64m", "-RTS"];
 
@@ -100,7 +100,7 @@ export async function createPandocRuntime(
   const { instance } = await WebAssembly.instantiateStreaming(response, {
     wasi_snapshot_preview1: wasi.wasiImport,
   });
-  const exports = instance.exports as unknown as PandocExports;
+  const exports = instance.exports as PandocExports;
   wasi.initialize({ exports });
   exports.__wasm_call_ctors();
   initHaskellRuntime(exports);

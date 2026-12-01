@@ -1,6 +1,7 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  promiseBridge,
   datePattern,
   itemQuerySchemaPaths,
 } from "@zotlit/config/oxlint";
@@ -19,6 +20,10 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [
+    // Obsidian modals answer through callbacks that a Promise-returning API awaits.
+    promiseBridge(["src/modal-answer.ts"]),
+    // The view runner returns a Promise to the Obsidian view lifecycle.
+    promiseBridge(["src/view-runner.ts"]),
     ...pluginCodeOverrides({ testImports: pluginTestImports }),
     {
       // The kit components own the look that call sites may not restyle (DESIGN.md).

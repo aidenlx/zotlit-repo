@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { WorkspaceRoot } from "obsidian";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -864,7 +865,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           services.zoteroPref.current,
         ).sourceId;
         (
-          app.workspace as unknown as {
+          app.workspace as typeof app.workspace & {
             protocolHandler: { dispatch(data: Record<string, string>): void };
           }
         ).protocolHandler.dispatch({
@@ -951,7 +952,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           });
           type Sized = { setDimension(share: number): void };
           for (const child of (
-            app.workspace.rootSplit as unknown as { children: unknown[] }
+            app.workspace.rootSplit as WorkspaceRoot & { children: unknown[] }
           ).children)
             (child as Sized).setDimension(child === leaf ? 90 : 10);
         },
@@ -1245,8 +1246,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const other = app.workspace.createLeafBySplit(leaf, "vertical");
           await other.setViewState({ type: "empty" });
           type Sized = { setDimension(share: number): void };
-          (leaf.parent as unknown as Sized).setDimension(share);
-          (other.parent as unknown as Sized).setDimension(100 - share);
+          (leaf.parent as typeof leaf.parent & Sized).setDimension(share);
+          (other.parent as typeof other.parent & Sized).setDimension(
+            100 - share,
+          );
         },
         { path, state, share },
       );
@@ -1422,8 +1425,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               sized.parent === app.workspace.rootSplit
                 ? sized
                 : (sized.parent as Sized);
-            item(leaf as unknown as Sized).setDimension(share);
-            item(other as unknown as Sized).setDimension(100 - share);
+            item(leaf as typeof leaf & Sized).setDimension(share);
+            item(other as typeof other & Sized).setDimension(100 - share);
           },
           { path, share },
         );
@@ -1461,8 +1464,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       const total = await obRun(
         run.vaultId,
         ({ app }) =>
-          (app.workspace.rootSplit as unknown as { containerEl: HTMLElement })
-            .containerEl.clientWidth,
+          (
+            app.workspace.rootSplit as WorkspaceRoot & {
+              containerEl: HTMLElement;
+            }
+          ).containerEl.clientWidth,
         undefined,
       );
       const first = (target / total) * 100;
@@ -1601,7 +1607,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await other.setViewState({ type: "empty" });
         type Sized = { setDimension(share: number): void };
         for (const child of (
-          app.workspace.rootSplit as unknown as { children: unknown[] }
+          app.workspace.rootSplit as WorkspaceRoot & { children: unknown[] }
         ).children)
           (child as Sized).setDimension(
             child === leaf || child === leaf.parent ? 30 : 70,
@@ -2082,7 +2088,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await other.setViewState({ type: "empty" });
         type Sized = { setDimension(share: number): void };
         for (const child of (
-          app.workspace.rootSplit as unknown as { children: unknown[] }
+          app.workspace.rootSplit as WorkspaceRoot & { children: unknown[] }
         ).children)
           (child as Sized).setDimension(
             child === leaf || child === leaf.parent ? 30 : 70,
@@ -2499,7 +2505,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           });
           type Sized = { setDimension(share: number): void };
           for (const child of (
-            app.workspace.rootSplit as unknown as { children: unknown[] }
+            app.workspace.rootSplit as WorkspaceRoot & { children: unknown[] }
           ).children)
             (child as Sized).setDimension(child === leaf ? 90 : 10);
         },
@@ -2729,7 +2735,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         });
         type Sized = { setDimension(share: number): void };
         for (const child of (
-          app.workspace.rootSplit as unknown as { children: unknown[] }
+          app.workspace.rootSplit as WorkspaceRoot & { children: unknown[] }
         ).children)
           (child as Sized).setDimension(child === leaf ? 90 : 10);
       },
@@ -2795,15 +2801,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "the docked panel with focus in its search",
           () => dock() !== null && el.doc.activeElement === search(),
         );
-        const hotkeys = (
-          app as unknown as {
-            hotkeyManager: {
-              getHotkeys(id: string): unknown;
-              setHotkeys(id: string, keys: unknown): void;
-              removeHotkeys(id: string): void;
-            };
-          }
-        ).hotkeyManager;
+        const hotkeys = app.hotkeyManager;
         const command = "app:toggle-left-sidebar";
         const saved = hotkeys.getHotkeys(command);
         hotkeys.setHotkeys(command, [{ modifiers: ["Mod"], key: "Enter" }]);
@@ -3284,11 +3282,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await before.setViewState({ type: "empty" });
         type Sized = { setDimension(share: number): void };
         const total = (
-          app.workspace.rootSplit as unknown as { containerEl: HTMLElement }
+          app.workspace.rootSplit as WorkspaceRoot & {
+            containerEl: HTMLElement;
+          }
         ).containerEl.clientWidth;
         const share = (615 / total) * 100;
         for (const child of (
-          app.workspace.rootSplit as unknown as { children: unknown[] }
+          app.workspace.rootSplit as WorkspaceRoot & { children: unknown[] }
         ).children)
           (child as Sized).setDimension(
             child === leaf || child === leaf.parent ? share : 100 - share,
@@ -3412,7 +3412,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await other.setViewState({ type: "empty" });
           type Sized = { setDimension(share: number): void };
           for (const child of (
-            app.workspace.rootSplit as unknown as { children: unknown[] }
+            app.workspace.rootSplit as WorkspaceRoot & { children: unknown[] }
           ).children)
             (child as Sized).setDimension(
               child === leaf || child === leaf.parent ? share : 100 - share,
@@ -3580,7 +3580,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await other.setViewState({ type: "empty" });
           type Sized = { setDimension(share: number): void };
           for (const child of (
-            app.workspace.rootSplit as unknown as { children: unknown[] }
+            app.workspace.rootSplit as WorkspaceRoot & { children: unknown[] }
           ).children)
             (child as Sized).setDimension(
               child === leaf || child === leaf.parent ? share : 100 - share,

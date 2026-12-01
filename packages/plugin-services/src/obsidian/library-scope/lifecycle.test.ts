@@ -131,7 +131,7 @@ it.effect(
       expect(f.bridge.runSync(f.service.current)?.available).toHaveLength(1);
       yield* PubSub.publish(events, {
         _tag: "degraded",
-        error: new DbUnavailable({ message: "feed lost" }),
+        error: DbUnavailable.make({ message: "feed lost" }),
       });
       yield* Stream.runHead(
         f.service.changes.pipe(

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { PassResult } from "../__fixtures__/search-pass/pass.ts";
 import {
   footprintOf,
   monitorSampled,
@@ -11,6 +12,33 @@ import {
 } from "./report.ts";
 
 const MiB = 1024 * 1024;
+const passSummary: PassResult["summary"] = {
+  storage: "memory",
+  sqlite: "",
+  queries: 0,
+  update: 0,
+  ms: {},
+  heapPeakMiB: {},
+  wasmMiB: {},
+  revisedHits: null,
+  firstBuildDone: null,
+  firstBuildTotal: null,
+  syncBuildDone: null,
+  syncBuildTotal: null,
+  p50: 0,
+  p95: 0,
+  max: 0,
+  p95ByClass: {},
+  failure: null,
+  userAgent: "",
+  searchBudgetMiB: 0,
+};
+const passResult = (summary: Partial<PassResult["summary"]>): PassResult => ({
+  summary: { ...passSummary, ...summary },
+  answers: [],
+  finalAnswers: [],
+  records: [],
+});
 const line = (
   at: number,
   sample: {
@@ -133,17 +161,14 @@ describe("the verdict of a phone pass", () => {
       firstBuildDone?: number | null;
     } = {},
   ) =>
-    ({
-      summary: {
-        failure,
-        heapPeakMiB,
-        update: 120,
-        revisedHits: 50,
-        firstBuildDone: 900,
-        ...summary,
-      },
-      answers: [],
-    }) as unknown as Parameters<typeof problemsOf>[0];
+    passResult({
+      failure,
+      heapPeakMiB,
+      update: 120,
+      revisedHits: 50,
+      firstBuildDone: 900,
+      ...summary,
+    });
   const same = {
     queries: 3,
     missing: 0,
@@ -281,13 +306,13 @@ describe("the progress line of a phone pass", () => {
     done: number | null,
     total: number | null,
     sync: readonly [number | null, number | null] = [900, 900],
-  ) =>
-    ({
-      firstBuildDone: done,
-      firstBuildTotal: total,
-      syncBuildDone: sync[0],
-      syncBuildTotal: sync[1],
-    }) as unknown as Parameters<typeof progressProblems>[0];
+  ): PassResult["summary"] => ({
+    ...passSummary,
+    firstBuildDone: done,
+    firstBuildTotal: total,
+    syncBuildDone: sync[0],
+    syncBuildTotal: sync[1],
+  });
 
   it("passes a count of done items of the total that the Mac showed", () => {
     expect(progressProblems(summary(900, 900), summary(900, 900))).toEqual([]);
@@ -328,13 +353,11 @@ describe("the search after a restart in a phone pass", () => {
       heap?: number;
     } = {},
   ) =>
-    ({
-      summary: {
-        failure: summary.failure ?? null,
-        firstBuildDone: summary.firstBuildDone ?? null,
-        heapPeakMiB: { restartAnswer: summary.heap ?? 4.2 },
-      },
-    }) as unknown as Parameters<typeof restartProblems>[0];
+    passResult({
+      failure: summary.failure ?? null,
+      firstBuildDone: summary.firstBuildDone ?? null,
+      heapPeakMiB: { restartAnswer: summary.heap ?? 4.2 },
+    });
   const same = {
     queries: 3,
     missing: 0,

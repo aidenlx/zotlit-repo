@@ -109,7 +109,10 @@ function record(work: Work) {
       ),
     )
     .filter((creator) => creator !== null);
-  const year = work.publication_year ? String(work.publication_year) : "";
+  const year =
+    work.publication_year !== null && work.publication_year !== 0
+      ? String(work.publication_year)
+      : "";
   const hash = digest(work.id);
   const day = Temporal.PlainDate.from("2010-01-01").add({
     days: hash.readUInt32BE(8) % (16 * 365),

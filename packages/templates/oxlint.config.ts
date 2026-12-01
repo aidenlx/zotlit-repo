@@ -1,6 +1,6 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { nodeGlobals } from "@zotlit/config/oxlint";
+import { nodeGlobals, nonEffectConfig } from "@zotlit/config/oxlint";
 
 export default defineConfig({
   overrides: [
@@ -14,5 +14,5 @@ export default defineConfig({
       },
     },
   ],
-  extends: [baseConfig],
+  extends: [nonEffectConfig],
 });

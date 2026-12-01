@@ -61,7 +61,7 @@ export function collectExcerptSummary(): {
       total.zotero += summary.zotero;
       total.unchecked += summary.unchecked;
       total.unavailable += summary.unavailable;
-      if (summary.notRefreshed)
+      if (summary.notRefreshed !== undefined && summary.notRefreshed !== 0)
         total.notRefreshed = (total.notRefreshed ?? 0) + summary.notRefreshed;
     },
     total: () => nonEmptySummary(total),
@@ -71,10 +71,10 @@ export function collectExcerptSummary(): {
 export const nonEmptySummary = (
   summary: ExcerptSummary,
 ): ExcerptSummary | undefined =>
-  summary.zotero ||
-  summary.unchecked ||
-  summary.unavailable ||
-  summary.notRefreshed
+  summary.zotero !== 0 ||
+  summary.unchecked !== 0 ||
+  summary.unavailable !== 0 ||
+  (summary.notRefreshed !== undefined && summary.notRefreshed !== 0)
     ? summary
     : undefined;
 

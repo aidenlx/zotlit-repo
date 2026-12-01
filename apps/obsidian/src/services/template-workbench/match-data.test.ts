@@ -115,14 +115,17 @@ it.effect(
       const { data, dispose } = yield* Effect.promise(() =>
         openMatchData(stack),
       );
-      expect(yield* data.tags).toEqual(["Automatic", "Manual", "Other paper"]);
-      expect(yield* data.collections).toEqual([
+      const tags = yield* data.tags;
+      expect(tags).toEqual(["Automatic", "Manual", "Other paper"]);
+      const collections = yield* data.collections;
+      expect(collections).toEqual([
         ["A/B"],
         ["Project"],
         ["Project", "Drafts"],
         ["Team only"],
       ]);
-      expect(yield* data.libraries).toEqual([
+      const libraries = yield* data.libraries;
+      expect(libraries).toEqual([
         { id: "personal" },
         { id: "group:118", name: "Team" },
       ]);
@@ -133,24 +136,27 @@ it.effect(
         ['collections.contains("Project")', false],
         ['collections.within("Project")', true],
         ['tags.contains("Other paper")', false],
-      ] as const)
-        expect(yield* data.matches("BKKKK222", filter), filter).toEqual({
+      ] as const) {
+        const matches = yield* data.matches("BKKKK222", filter);
+        expect(matches, filter).toEqual({
           kind: "result",
           matched,
         });
-      expect(
-        yield* Effect.all(
-          [data.matches("BKKKK222", "true"), data.matches("BKKKK222", "false")],
-          { concurrency: "unbounded" },
-        ),
-      ).toEqual([
+      }
+      const results = yield* Effect.all(
+        [data.matches("BKKKK222", "true"), data.matches("BKKKK222", "false")],
+        { concurrency: "unbounded" },
+      );
+      expect(results).toEqual([
         { kind: "result", matched: true },
         { kind: "result", matched: false },
       ]);
-      expect(yield* data.matches("ABSENT22", "true")).toEqual({
+      const matches2 = yield* data.matches("ABSENT22", "true");
+      expect(matches2).toEqual({
         kind: "missing",
       });
-      expect(yield* data.matches("BKKKK222", "tags.contain(1)")).toMatchObject({
+      const matches3 = yield* data.matches("BKKKK222", "tags.contain(1)");
+      expect(matches3).toMatchObject({
         kind: "problem",
         span: { from: 5, to: 12 },
       });

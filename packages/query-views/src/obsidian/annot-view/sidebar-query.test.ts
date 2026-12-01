@@ -30,6 +30,8 @@ views:
 
 const NO_FILTER = { query: "", colors: [], tags: [] };
 
+const asMenu = (menu: object): Menu => menu as Menu;
+
 it("offers top-level Annotation properties for sorting, including Date added and no parent Item field", () => {
   const options = sidebarSortOptions();
   expect(options.map(({ path }) => path)).toContain("dateAdded");
@@ -45,7 +47,7 @@ it("sorts by Date added, New to old through the sidebar menu", () => {
   const edit = (value: QueryFileViewEdit) => void edits.push(value);
   const view = parseQueryFile(SIDEBAR).views[0]!;
   const menu = new MockMenu();
-  addSidebarQueryMenu(menu as unknown as Menu, {
+  addSidebarQueryMenu(asMenu(menu), {
     view,
     edit,
     openFilter,
@@ -57,7 +59,7 @@ it("sorts by Date added, New to old through the sidebar menu", () => {
   });
 
   const direction = new MockMenu();
-  addSidebarQueryMenu(direction as unknown as Menu, {
+  addSidebarQueryMenu(asMenu(direction), {
     view: {
       ...view,
       sort: [{ property: "dateAdded", direction: "ASC" }],
@@ -76,7 +78,7 @@ it("sorts by Date added, New to old through the sidebar menu", () => {
 
 it("offers no Query controls while the Item has no Attachment", () => {
   const menu = new MockMenu();
-  addSidebarQueryMenu(menu as unknown as Menu, {
+  addSidebarQueryMenu(asMenu(menu), {
     view: null,
     edit: () => {},
     openFilter: () => {},

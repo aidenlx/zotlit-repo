@@ -91,13 +91,8 @@ interface ReaderPlugins {
   plugins: Record<string, unknown>;
 }
 interface ReaderSettings {
-  open(): void;
-  close(): void;
   lastTabId: string;
-  modalEl: HTMLElement;
-  activeTab: { id: string; containerEl: HTMLElement } | null;
   settingTabs: { id: string; navEl: HTMLElement }[];
-  openTab(tab: { id: string }): void;
 }
 
 const STEP = { timeoutMs: 60000 };
@@ -150,7 +145,7 @@ describe.skipIf(!reachable)(
           async ({ app, page }, { backup, dir }) => {
             const fs = require("node:fs") as typeof import("node:fs");
             const path = require("node:path") as typeof import("node:path");
-            const plugins = app.plugins as unknown as ReaderPlugins;
+            const plugins = app.plugins as typeof app.plugins & ReaderPlugins;
             const leaves: WorkspaceLeaf[] = [];
             app.workspace.iterateAllLeaves((l) => {
               if (/^(zotlit|zotero)-/.test(l.view.getViewType()))
@@ -173,7 +168,8 @@ describe.skipIf(!reachable)(
             await plugins.setEnable(false);
             const before = app.vault.getConfig("settingsPopoutWindow");
             app.vault.setConfig("settingsPopoutWindow", false);
-            (app.setting as unknown as ReaderSettings).lastTabId = "editor";
+            (app.setting as typeof app.setting & ReaderSettings).lastTabId =
+              "editor";
             const observer = new MutationObserver(() => {
               for (const code of document.querySelectorAll(
                 "[data-welcome-step] code",
@@ -198,8 +194,9 @@ describe.skipIf(!reachable)(
               const pointer = page.scratch.docsWalkPointer;
               const wait = (ms: number) =>
                 new Promise((r) => setTimeout(r, ms));
-              const plugins = app.plugins as unknown as ReaderPlugins;
-              const setting = app.setting as unknown as ReaderSettings;
+              const plugins = app.plugins as typeof app.plugins & ReaderPlugins;
+              const setting = app.setting as typeof app.setting &
+                ReaderSettings;
               const tabs: string[] = [];
               const openTab = setting.openTab.bind(setting);
               setting.openTab = (tab) => {
@@ -260,7 +257,13 @@ describe.skipIf(!reachable)(
                 await wait(600);
                 const browse = await page.until("Browse", browseButton, 5000);
                 await pointer?.point(browse);
-                page.press(browseButton() || browse, "Browse");
+                const current = browseButton();
+                page.press(
+                  typeof current === "object" && current !== null
+                    ? current
+                    : browse,
+                  "Browse",
+                );
                 const store = await page.until(
                   "community plugins",
                   () => {
@@ -430,7 +433,7 @@ describe.skipIf(!reachable)(
             const path = require("node:path") as typeof import("node:path");
             page.scratch.docsWalkReaderPath?.disconnect();
             delete page.scratch.docsWalkReaderPath;
-            const plugins = app.plugins as unknown as ReaderPlugins;
+            const plugins = app.plugins as typeof app.plugins & ReaderPlugins;
             await plugins.disablePluginAndSave("zotlit");
             const base = (app.vault.adapter as FileSystemAdapter).getBasePath();
             for (const id of ["zotlit", "hot-reload"]) {
@@ -453,7 +456,7 @@ describe.skipIf(!reachable)(
       await obRun(
         walk.vaultId,
         async ({ app }) => {
-          const plugins = app.plugins as unknown as ReaderPlugins;
+          const plugins = app.plugins as typeof app.plugins & ReaderPlugins;
           await plugins.disablePluginAndSave("zotlit");
           await app.vault.adapter.remove(".obsidian/plugins/zotlit/data.json");
           app.workspace.iterateRootLeaves((l) => l.detach());
@@ -801,7 +804,8 @@ describe.skipIf(!reachable)(
           const end = Temporal.Now.instant().epochMilliseconds + ms;
           for (;;) {
             const value = await read();
-            if (value) return value;
+            if (value !== null && value !== undefined && value !== false)
+              return value;
             if (Temporal.Now.instant().epochMilliseconds > end)
               throw new Error(`timed out waiting for ${what}`);
             await new Promise((r) => setTimeout(r, 150));
@@ -811,9 +815,9 @@ describe.skipIf(!reachable)(
         const resetZotero = async () => {
           await bringToFront(pid);
           await typeKeys(pid, [
-            { keyCode: 53 },
+            { virtualKey: 53 },
             { delay: 0.4 },
-            { keyCode: 53 },
+            { virtualKey: 53 },
             { delay: 0.4 },
           ]);
           await until(
@@ -938,9 +942,9 @@ describe.skipIf(!reachable)(
                     { delay: 0.8 },
                     { text: `${DOWNLOADS}/` },
                     { delay: 0.8 },
-                    { keyCode: 36 },
+                    { virtualKey: 36 },
                     { delay: 0.8 },
-                    { keyCode: 36 },
+                    { virtualKey: 36 },
                     { delay: 0.8 },
                   ]);
                   const dialog = await until("the file dialog", async () =>
@@ -1097,7 +1101,7 @@ describe.skipIf(!reachable)(
             { delay: 0.6 },
             { key: "3", modifiers: ["command"] },
             { delay: 0.6 },
-            { keyCode: 53 },
+            { virtualKey: 53 },
           ]);
         }
         const downloaded = await readdir(DOWNLOADS);
@@ -1335,7 +1339,7 @@ describe.skipIf(!reachable)(
               }>;
             };
           };
-          const host = window as unknown as { pdfjsLib?: PdfJs };
+          const host = window as typeof window & { pdfjsLib?: PdfJs };
           if (!host.pdfjsLib) {
             const script = document.head.createEl("script", {
               attr: { type: "module", src: libUrl },

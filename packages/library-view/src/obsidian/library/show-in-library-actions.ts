@@ -25,7 +25,8 @@ export const layerShowInLibraryActions: Layer.Layer<
     const activeItemKey = Effect.gen(function* () {
       const file = yield* workspace.getActiveFile;
       if (!(file instanceof TFile) || file.extension !== "md") return null;
-      return itemKeyFromFrontmatter(yield* metadata.fileCache(file));
+      const fileCache = yield* metadata.fileCache(file);
+      return itemKeyFromFrontmatter(fileCache);
     });
     yield* host.addCommand({
       id: "show-in-library",

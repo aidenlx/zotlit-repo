@@ -1,3 +1,5 @@
+import { SecureRandom } from "effect/crypto";
+
 export interface SyncHash {
   update(value: string): SyncHash;
   digest(encoding: "hex"): string;
@@ -27,5 +29,5 @@ export function createHash(algorithm: string): SyncHash {
 }
 
 export function randomUUID(): string {
-  return crypto.randomUUID();
+  return SecureRandom.uuidV4Unsafe();
 }

@@ -13,6 +13,9 @@ import {
 import { makeParseWorkerClient } from "./worker-client.ts";
 
 class EarlyMessageWorker extends EventTarget {
+  declare onerror: Worker["onerror"];
+  declare onmessage: Worker["onmessage"];
+  declare onmessageerror: Worker["onmessageerror"];
   readonly #worker: Worker;
   readonly #earlyMessages: unknown[] = [];
   readonly #measurements = __DEV__
@@ -29,7 +32,8 @@ class EarlyMessageWorker extends EventTarget {
         return;
       }
       const measurements = __DEV__ ? this.#measurements : undefined;
-      const now = measurements?.size ? scanMeasurementClock() : undefined;
+      const now =
+        (measurements?.size ?? 0) > 0 ? scanMeasurementClock() : undefined;
       const receivedAt = now?.();
       const data = event.data as EffectWorker.PlatformMessage;
       const forwarded = new MessageEvent("message", { data });
@@ -47,10 +51,11 @@ class EarlyMessageWorker extends EventTarget {
       this.dispatchEvent(forwarded);
     });
     worker.addEventListener("error", (event) => {
+      const error: unknown = event.error;
       this.dispatchEvent(
         new ErrorEvent("error", {
           message: event.message,
-          error: event.error,
+          error,
         }),
       );
     });
@@ -117,7 +122,7 @@ export const connectParseWorker = Effect.fnUntraced(function* (
   const worker = yield* Effect.acquireRelease(
     Effect.try({
       try: () => new Worker(url, { name: "zotlit-citation-parse" }),
-      catch: (error) => new ParseWorkerDied({ message: String(error) }),
+      catch: (error) => ParseWorkerDied.make({ message: String(error) }),
     }),
     (worker) => Effect.sync(() => worker.terminate()),
   );
@@ -126,18 +131,18 @@ export const connectParseWorker = Effect.fnUntraced(function* (
   };
   yield* Effect.addFinalizer(() =>
     Effect.sync(() =>
-      stop(new ParseWorkerDied({ message: "Parse worker disposed" })),
+      stop(ParseWorkerDied.make({ message: "Parse worker disposed" })),
     ),
   );
   worker.addEventListener("error", (event) =>
-    stop(new ParseWorkerDied({ message: event.message })),
+    stop(ParseWorkerDied.make({ message: event.message })),
   );
   worker.addEventListener("messageerror", () =>
-    stop(new ParseWorkerDied({ message: "Parse worker message failed" })),
+    stop(ParseWorkerDied.make({ message: "Parse worker message failed" })),
   );
   const workerPort = new EarlyMessageWorker(worker);
   const client = yield* makeParseWorkerClient(
-    () => workerPort as unknown as Worker,
+    () => workerPort as Worker,
     __DEV__
       ? () => {
           const now = scanMeasurementClock();
@@ -151,7 +156,9 @@ export const connectParseWorker = Effect.fnUntraced(function* (
         }
       : undefined,
   ).pipe(
-    Effect.mapError((error) => new ParseWorkerDied({ message: String(error) })),
+    Effect.mapError((error) =>
+      ParseWorkerDied.make({ message: String(error) }),
+    ),
   );
   return {
     died: Deferred.await(death),
@@ -161,8 +168,8 @@ export const connectParseWorker = Effect.fnUntraced(function* (
           Effect.flatMap((error) => Effect.fail(error)),
         ),
         client.Parse(request).pipe(
-          Effect.mapError(
-            (error) => new ParseFailed({ message: String(error) }),
+          Effect.mapError((error) =>
+            ParseFailed.make({ message: String(error) }),
           ),
           Effect.flatMap((json) =>
             Effect.try({
@@ -173,7 +180,7 @@ export const connectParseWorker = Effect.fnUntraced(function* (
                 if (scan) scan.timings.decodeMs = scan.now() - start;
                 return reply;
               },
-              catch: (error) => new ParseFailed({ message: String(error) }),
+              catch: (error) => ParseFailed.make({ message: String(error) }),
             }),
           ),
           Effect.catchCause((cause) =>

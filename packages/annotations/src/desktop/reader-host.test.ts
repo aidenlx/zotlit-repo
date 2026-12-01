@@ -29,7 +29,7 @@ const base = Layer.mergeAll(
   testNotifier().layer,
   testPluginHost({
     app: stubService<App>("App", {
-      workspace: new Events() as unknown as App["workspace"],
+      workspace: new Events() as App["workspace"],
     }),
     manifest: { id: "zotlit" },
   }).layer,
@@ -56,7 +56,7 @@ const base = Layer.mergeAll(
 it("orders a reader host's services after the stubs they read", () => {
   const order = serviceOrder(readerFeatures);
   expect(order.indexOf("AnnotationRepository")).toBeGreaterThan(
-    order.indexOf("stub zotlit/zotero-reads/ZoteroReads"),
+    order.indexOf("stub @zotlit/zotero-reads/client/service/ZoteroReads"),
   );
 });
 

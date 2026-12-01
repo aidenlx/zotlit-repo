@@ -1,4 +1,7 @@
-import type { MetadataEvent } from "#obsidian-metadata-cache.ts";
+import type {
+  MetadataCacheSource,
+  MetadataEvent,
+} from "#obsidian-metadata-cache.ts";
 import { it } from "@effect/vitest";
 import {
   Context,
@@ -31,13 +34,16 @@ import {
   layerMetadataCacheFrom,
   MetadataCache,
 } from "#obsidian-metadata-cache.ts";
-
 class HandlerFailed extends Schema.TaggedError<
   HandlerFailed,
   { readonly brand: unique symbol }
 >()("HandlerFailed", { message: Schema.String }) {}
 
 const NAMES = ["changed", "deleted", "resolve", "resolved"] as const;
+
+function appMetadataCache(source: MetadataCacheSource): MetadataCacheApi {
+  return source as MetadataCacheApi;
+}
 
 function file(path: string): TFile {
   const file = new TFile();
@@ -46,7 +52,8 @@ function file(path: string): TFile {
 }
 
 const open = Effect.fnUntraced(function* (layer: Layer.Layer<MetadataCache>) {
-  const scope = yield* Scope.fork(yield* Effect.scope);
+  const scopeResult = yield* Effect.scope;
+  const scope = yield* Scope.fork(scopeResult);
   const context = yield* Layer.buildWithScope(layer, scope);
   return { scope, metadata: Context.get(context, MetadataCache) };
 });
@@ -86,14 +93,16 @@ it.effect("reads the live layer's cache from ObsidianApp", () =>
           Layer.succeed(
             ObsidianApp,
             stubService<ObsidianApp["Service"]>("ObsidianApp", {
-              metadataCache: cache as unknown as MetadataCacheApi,
+              metadataCache: appMetadataCache(cache),
             }),
           ),
         ),
       ),
     );
-    expect(yield* metadata.fileCache(file("a.md"))).toBe(entry);
-    expect(yield* metadata.fileCache(file("b.md"))).toBeNull();
+    const fileCache = yield* metadata.fileCache(file("a.md"));
+    expect(fileCache).toBe(entry);
+    const fileCache2 = yield* metadata.fileCache(file("b.md"));
+    expect(fileCache2).toBeNull();
   }),
 );
 
@@ -112,7 +121,10 @@ it.effect("streams the events of every name in Obsidian's order", () =>
     cache.resolve();
     cache.change(note, {});
     const tags = [];
-    for (let i = 0; i < 5; i++) tags.push(yield* Queue.take(received));
+    for (let i = 0; i < 5; i++) {
+      const item = yield* Queue.take(received);
+      tags.push(item);
+    }
     expect(tags).toEqual([
       "changed",
       "resolve",
@@ -164,10 +176,13 @@ it.effect("reads a cache entry by path and the resolved links now", () =>
     const entry: CachedMetadata = { frontmatter: { title: "A" } };
     cache.setCache("a.md", entry);
     const { metadata } = yield* open(layerMetadataCacheFrom(cache));
-    expect(yield* metadata.cache("a.md")).toBe(entry);
-    expect(yield* metadata.cache("b.md")).toBeNull();
+    const cacheResult = yield* metadata.cache("a.md");
+    expect(cacheResult).toBe(entry);
+    const cacheResult2 = yield* metadata.cache("b.md");
+    expect(cacheResult2).toBeNull();
     cache.resolvedLinks = { "a.md": { "b.md": 1 } };
-    expect(yield* metadata.resolvedLinks).toEqual({ "a.md": { "b.md": 1 } });
+    const resolvedLinks = yield* metadata.resolvedLinks;
+    expect(resolvedLinks).toEqual({ "a.md": { "b.md": 1 } });
   }),
 );
 
@@ -193,8 +208,10 @@ it.effect("completes whenResolved when the cache next resolves", () =>
       Effect.forkScoped({ startImmediately: true }),
     );
     cache.change(file("a.md"), {});
-    expect(yield* Queue.take(changed)).toBe("a.md");
-    expect(yield* Deferred.isDone(done)).toBe(false);
+    const item = yield* Queue.take(changed);
+    expect(item).toBe("a.md");
+    const isDone = yield* Deferred.isDone(done);
+    expect(isDone).toBe(false);
     cache.resolve();
     yield* Deferred.await(done);
   }),
@@ -208,7 +225,7 @@ it.effect("logs a failed handler and keeps the subscription", () =>
     const logs: unknown[] = [];
     yield* forkEach(filterTag(metadata.changes, "changed"), (event) =>
       event.file.path === "bad.md"
-        ? Effect.fail(new HandlerFailed({ message: "handler failed" }))
+        ? Effect.fail(HandlerFailed.make({ message: "handler failed" }))
         : Queue.offer(received, event.file.path),
     ).pipe(
       Effect.provide(
@@ -217,7 +234,8 @@ it.effect("logs a failed handler and keeps the subscription", () =>
     );
     cache.change(file("bad.md"), {});
     cache.change(file("good.md"), {});
-    expect(yield* Queue.take(received)).toBe("good.md");
+    const item = yield* Queue.take(received);
+    expect(item).toBe("good.md");
     expect(logs).toHaveLength(1);
   }),
 );

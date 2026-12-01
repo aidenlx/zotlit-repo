@@ -2,6 +2,8 @@ import type { Suggestion } from "#core/language/index.ts";
 import type { Rect } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+
 import type {
   OpenTemplateHover,
   TemplateHoverCandidate,
@@ -16,14 +18,16 @@ import {
 } from "./hover.tsx";
 
 const target = (name: string): HTMLElement =>
-  ({ dataset: { name } }) as unknown as HTMLElement;
-const node = (name: string): Node => ({ nodeName: name }) as unknown as Node;
-const win = {
+  stubService<HTMLElement>("HTMLElement", { dataset: { name } });
+const node = (name: string): Node =>
+  ({ nodeName: name }) satisfies Partial<Node> as Node;
+const timers: object = {
   setTimeout: (callback: () => void, delay?: number) =>
     globalThis.setTimeout(callback, delay),
   clearTimeout: (timer: ReturnType<typeof globalThis.setTimeout>) =>
     globalThis.clearTimeout(timer),
-} as unknown as Window;
+};
+const win = timers as Window;
 
 const option = (label: string): Suggestion =>
   ({ label, detail: `${label} detail` }) as Suggestion;

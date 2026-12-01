@@ -395,11 +395,9 @@ it("names the field when an item is not the shape this client reads", async () =
     service.listAnnotations(ATTACHMENT_KEY),
   );
 
+  const issue: unknown = expect.stringContaining("annotation list: 0.library");
   expect(result).toEqual({
-    failure: {
-      kind: "invalid-response",
-      issue: expect.stringContaining("annotation list: 0.library"),
-    },
+    failure: { kind: "invalid-response", issue },
   });
 });
 
@@ -608,7 +606,9 @@ it("lets the caller of a probe see a defect of the probe", async () => {
   credentials.read.mockRejectedValueOnce(new Error("keychain locked"));
 
   await expect(bridge.runPromise(service.probe)).rejects.toMatchObject({
-    cause: new Error("keychain locked"),
+    message:
+      "The write authorization store answers a keychain refusal as no key",
+    cause: { cause: new Error("keychain locked") },
   });
 });
 

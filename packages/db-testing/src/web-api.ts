@@ -173,7 +173,7 @@ function exportCollections(
       name: row.name,
       parentCollection: row.parentKey ?? false,
       relations: {},
-      ...(row.deleted ? { deleted: true } : {}),
+      ...(row.deleted !== 0 ? { deleted: true } : {}),
     },
   }));
 }
@@ -326,7 +326,12 @@ function exportItems(
             ?.groups.path?.split("/")
             .pop() ?? "";
       }
-      if (library.type === "user" && row.lastRead) data.lastRead = row.lastRead;
+      if (
+        library.type === "user" &&
+        row.lastRead !== null &&
+        row.lastRead !== 0
+      )
+        data.lastRead = row.lastRead;
     }
     if (
       (item.typeName === "attachment" && !embeddedImage) ||
@@ -392,7 +397,7 @@ function exportItems(
         ]),
       );
     }
-    if (item.deleted) data.deleted = true;
+    if (item.deleted !== 0) data.deleted = true;
     data.dateAdded = sqlToIso(item.dateAdded);
     data.dateModified = sqlToIso(item.dateModified);
 
@@ -410,14 +415,14 @@ function exportItems(
             modifiedName: string | null;
           }
         | undefined;
-      if (users?.createdID) {
+      if (users?.createdID != null && users?.createdID !== 0) {
         meta.createdByUser = {
           id: users.createdID,
           username: users.createdName,
           name: users.createdName,
         };
       }
-      if (users?.modifiedID) {
+      if (users?.modifiedID != null && users?.modifiedID !== 0) {
         meta.lastModifiedByUser = {
           id: users.modifiedID,
           username: users.modifiedName,

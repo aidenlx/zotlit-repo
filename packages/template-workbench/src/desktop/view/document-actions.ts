@@ -1,53 +1,72 @@
 import type { Cause } from "effect";
 import { Effect } from "effect";
 
-type Operation<A, R> = Effect.Effect<A, unknown, R>;
-
-export function restoreDefaultDocument<R1, R2, R3, R4, R5>(options: {
-  readonly confirm: Operation<boolean, R1>;
-  readonly save: Operation<unknown, R2>;
+export function restoreDefaultDocument<
+  E1,
+  E2,
+  E3,
+  E4,
+  E5,
+  R1,
+  R2,
+  R3,
+  R4,
+  R5,
+>(options: {
+  readonly confirm: Effect.Effect<boolean, E1, R1>;
+  readonly save: Effect.Effect<unknown, E2, R2>;
   readonly beginDraft: () => void;
-  readonly openDraft: Operation<unknown, R3>;
-  readonly restore: Operation<unknown, R4>;
-  readonly source: Operation<string, R5>;
+  readonly openDraft: Effect.Effect<unknown, E3, R3>;
+  readonly restore: Effect.Effect<unknown, E4, R4>;
+  readonly source: Effect.Effect<string, E5, R5>;
   readonly applySource: (source: string) => void;
-}): Operation<void, R1 | R2 | R3 | R4 | R5> {
+}): Effect.Effect<void, E1 | E2 | E3 | E4 | E5, R1 | R2 | R3 | R4 | R5> {
   return Effect.gen(function* () {
     if (!(yield* options.confirm)) return;
     yield* options.save;
     options.beginDraft();
     yield* options.openDraft;
     yield* options.restore;
-    options.applySource(yield* options.source);
+    const source = yield* options.source;
+    options.applySource(source);
   });
 }
 
-export function unpackBundledPartials<B, P, O, R1, R2, R3>(options: {
+export function unpackBundledPartials<
+  B,
+  P,
+  O,
+  E1,
+  E2,
+  E3,
+  R1,
+  R2,
+  R3,
+>(options: {
   readonly readOnly: boolean;
   readonly bundled: readonly B[];
-  readonly plan: (bundled: readonly B[]) => Operation<readonly P[], R1>;
-  readonly unpack: (plan: readonly P[]) => Operation<O, R2>;
+  readonly plan: (bundled: readonly B[]) => Effect.Effect<readonly P[], E1, R1>;
+  readonly unpack: (plan: readonly P[]) => Effect.Effect<O, E2, R2>;
   readonly dropped: (outcome: O) => readonly string[];
   readonly drop: (names: readonly string[]) => void;
   readonly notices: (outcome: O) => readonly string[];
-  readonly notify: (message: string) => Operation<unknown, R3>;
-}): Operation<void, R1 | R2 | R3> {
+  readonly notify: (message: string) => Effect.Effect<unknown, E3, R3>;
+}): Effect.Effect<void, E1 | E2 | E3, R1 | R2 | R3> {
   return Effect.gen(function* () {
     if (options.readOnly || options.bundled.length === 0) return;
-    const outcome = yield* options.unpack(yield* options.plan(options.bundled));
+    const plan = yield* options.plan(options.bundled);
+    const outcome = yield* options.unpack(plan);
     options.drop(options.dropped(outcome));
     for (const message of options.notices(outcome))
       yield* options.notify(message);
   });
 }
 
-export function refreshCitationStyles<A, R1, R2>(options: {
-  readonly read: Operation<readonly A[], R1>;
+export function refreshCitationStyles<A, E, R1, R2>(options: {
+  readonly read: Effect.Effect<readonly A[], E, R1>;
   readonly available: (styles: readonly A[]) => void;
   readonly unavailable: () => void;
-  readonly report: (
-    cause: Cause.Cause<unknown>,
-  ) => Effect.Effect<unknown, never, R2>;
+  readonly report: (cause: Cause.Cause<E>) => Effect.Effect<unknown, never, R2>;
 }): Effect.Effect<void, never, R1 | R2> {
   return Effect.matchCauseEffect(options.read, {
     onFailure: (cause) =>

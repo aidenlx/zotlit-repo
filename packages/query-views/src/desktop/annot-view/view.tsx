@@ -442,8 +442,8 @@ export class AnnotationView extends ItemView implements HistorySurface {
       ),
     );
     this.registerEvent(
-      this.#deps.app.workspace.on("active-leaf-change", () => {
-        if (this.#deps.app.workspace.activeLeaf === this.leaf) {
+      this.#deps.app.workspace.on("active-leaf-change", (activeLeaf) => {
+        if (activeLeaf === this.leaf) {
           this.#layout.revalidate();
         }
         if (this.#followMode === "active-tab") this.#reload();
@@ -1043,7 +1043,9 @@ export class AnnotationView extends ItemView implements HistorySurface {
   }
 
   #loadAttachmentSelection(memoryKey: string): string | null {
-    const raw = this.#deps.app.loadLocalStorage(STORAGE_KEY_PREFIX + memoryKey);
+    const raw: unknown = this.#deps.app.loadLocalStorage(
+      STORAGE_KEY_PREFIX + memoryKey,
+    );
     return typeof raw === "string" && raw.length > 0 ? raw : null;
   }
 
@@ -1058,7 +1060,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
     memoryKey: string,
     annots: readonly AnnotationRecord[],
   ): SavedFilter | null {
-    const raw = this.#deps.app.loadLocalStorage(
+    const raw: unknown = this.#deps.app.loadLocalStorage(
       FILTER_STORAGE_KEY_PREFIX + memoryKey,
     );
     return sanitizeSavedFilter(raw, annots);

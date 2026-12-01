@@ -21,7 +21,6 @@
   },
   "dependencies": {
     "@hono/node-server": "catalog:",
-    "@std/ini": "jsr:0.225.2",
     "@tanstack/query-core": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
@@ -33,6 +32,7 @@
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/templates": "workspace:*",
+    "@zotlit/ui": "workspace:*",
     "@zotlit/zotero-compat": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",

@@ -187,7 +187,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const changed = Object.getOwnPropertyDescriptor(
             repository,
             property,
-          ) as PropertyDescriptor & {
+          ) as Omit<PropertyDescriptor, "value"> & {
             value: typeof repository.annotationsChanged;
           },
           // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
@@ -624,7 +624,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           async ({ app, zotlit }, { resultPath, indexedKey }) => {
             const services = zotlit.services;
             const file = app.vault.getFileByPath(resultPath)!;
-            if (!file) throw new Error("Created note missing");
+            if (file == null) throw new Error("Created note missing");
             const updated = await services.noteFeature.overwriteNote(
               file,
               indexedKey,
@@ -704,7 +704,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             })),
           );
           const file = app.vault.getFileByPath(importedPath)!;
-          if (!file) throw new Error("Imported Note missing");
+          if (file == null) throw new Error("Imported Note missing");
           return await services.batchImport.reimportNoteByKey("NNNNAAAA", file);
         },
         { importedPath },

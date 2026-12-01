@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { CITATION_FRAGMENT_FIXTURES } from "@zotlit/plugin-kernel/__fixtures__/citation-fragments.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { runFileEffect } from "#__fixtures__/pandoc/file-effects.ts";
 import {
@@ -528,7 +529,8 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
       cslFileResponse,
       JSON.stringify(
         await resolveDocumentCslStyle(join(notes, "input.md"), {
-          resolve: () => Effect.die(new Error("Default resolves nothing")),
+          resolve: () =>
+            cannotFail("Default resolves nothing", "resolve was called"),
           readStyle: () =>
             Effect.succeed({
               kind: "read",

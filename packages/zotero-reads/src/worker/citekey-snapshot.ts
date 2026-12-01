@@ -39,7 +39,8 @@ export class CitekeySnapshot {
     { previous }: { previous?: CitekeySnapshot } = {},
   ): Effect.fn.Return<CitekeySnapshot, E, R> {
     const libraryOrder = new Map([...inScope].map((id, index) => [id, index]));
-    const work = new SnapshotWork(monotonicMillis(yield* Clock.Clock));
+    const clock = yield* Clock.Clock;
+    const work = new SnapshotWork(monotonicMillis(clock));
     const snapshot = new CitekeySnapshot();
     const byCitekey = snapshot.#byCitekey;
     const citekeyByIndexedKey = snapshot.#citekeyByIndexedKey;
@@ -67,10 +68,10 @@ export class CitekeySnapshot {
       const pause = work.step();
       if (pause) yield* pause;
       if (candidates.length > 1) {
-        candidates.sort(
-          (a, b) =>
-            libraryOrder.get(a.libraryID)! - libraryOrder.get(b.libraryID)! ||
-            a.itemID - b.itemID,
+        candidates.sort((a, b) =>
+          libraryOrder.get(a.libraryID)! - libraryOrder.get(b.libraryID)! !== 0
+            ? libraryOrder.get(a.libraryID)! - libraryOrder.get(b.libraryID)!
+            : a.itemID - b.itemID,
         );
         yield* Effect.logDebug("Ambiguous citation key in library scope").pipe(
           Effect.annotateLogs({

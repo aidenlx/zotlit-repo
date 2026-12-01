@@ -554,7 +554,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             page.until(
               `the reader view of ${file.path}`,
               () =>
-                page.reader.views().find((v) => v.file === file && v.reader),
+                page.reader
+                  .views()
+                  .find((v) => v.file === file && v.reader != null),
               10000,
             );
           const markOn = (
@@ -962,7 +964,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await s.bridge.runPromise(s.pdfReader.open(file, "#page=2", "tab"));
           const view = await page.until(
             "the reader of the storage file",
-            () => page.reader.views().find((v) => v.file === file && v.reader),
+            () =>
+              page.reader
+                .views()
+                .find((v) => v.file === file && v.reader != null),
             10000,
           );
           const reader = view.reader!;

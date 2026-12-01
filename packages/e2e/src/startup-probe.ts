@@ -58,7 +58,7 @@ export function startupProbePlugin(
   PluginBase: new (...args: unknown[]) => { app: ProbeApp },
   nodeRequire: NodeRequire,
 ): unknown {
-  const scope = window as unknown as Record<string, unknown>;
+  const scope = window as typeof window & Record<string, unknown>;
   const now = (): number => performance.now();
   const fs = nodeRequire("node:fs") as typeof import("node:fs");
   const path = nodeRequire("node:path") as typeof import("node:path");
@@ -198,7 +198,9 @@ export function startupProbePlugin(
     await settled(workspace);
     const startup = await devStartup();
     await sleep(config.settleMs);
-    const report = config.report ? await (0, eval)(config.report) : undefined;
+    const report: unknown = config.report
+      ? await (0, eval)(config.report)
+      : undefined;
     const result: ProbeResult = {
       timeOrigin: performance.timeOrigin,
       devStartup: startup,

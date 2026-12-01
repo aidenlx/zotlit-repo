@@ -19,7 +19,7 @@ import type {
   SurfaceKind,
 } from "#/core/types.ts";
 import type { PageRegistry } from "#/core/viewer/pages.ts";
-import type { ReaderViewer } from "#/core/viewer/viewer.ts";
+import type { ReaderViewer, ViewArea } from "#/core/viewer/viewer.ts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -299,7 +299,8 @@ export class Navigation {
     if (!this.#held) return null;
     const { viewer, atoms } = this.#options;
     viewer.refreshLocation();
-    const location = viewer.pdfViewer._location;
+    const location: ViewArea["location"] | null | undefined =
+      viewer.pdfViewer._location;
     if (!location) return null;
     return {
       pageIndex: location.pageNumber - 1,
@@ -343,8 +344,8 @@ export class Navigation {
     return Effect.gen(function* () {
       const explicit: unknown =
         typeof dest === "string"
-          ? yield* Effect.tryPromise(() => proxy.getDestination(dest)).pipe(
-              Effect.orElseSucceed(() => null),
+          ? yield* Effect.promise(() =>
+              proxy.getDestination(dest).catch(() => null),
             )
           : dest;
       if (!Array.isArray(explicit)) return null;
@@ -353,11 +354,11 @@ export class Navigation {
       if (Number.isInteger(reference)) {
         pageIndex = reference as number;
       } else if (typeof reference === "object" && reference !== null) {
-        pageIndex = yield* Effect.tryPromise(() =>
-          proxy.getPageIndex(
-            reference as Parameters<typeof proxy.getPageIndex>[0],
-          ),
-        ).pipe(Effect.orElseSucceed(() => null));
+        pageIndex = yield* Effect.promise(() =>
+          proxy
+            .getPageIndex(reference as Parameters<typeof proxy.getPageIndex>[0])
+            .catch(() => null),
+        );
       }
       if (pageIndex === null) return null;
       return { explicit: explicit as readonly unknown[], pageIndex };

@@ -163,7 +163,7 @@ export async function slotMachine(): Promise<SlotMachine> {
         await settled();
         const [next] = timers
           .filter((timer) => timer.at <= target)
-          .toSorted((a, b) => a.at - b.at || a.order - b.order);
+          .toSorted((a, b) => a.at - b.at !== 0 ? a.at - b.at : a.order - b.order);
         if (!next) break;
         timers = timers.filter((timer) => timer !== next);
         now = Math.max(now, next.at);

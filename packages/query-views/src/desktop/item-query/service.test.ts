@@ -36,6 +36,12 @@ import { valueText } from "@zotlit/item-query";
 import type { ProjectionJson } from "@zotlit/item-query";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import type { Ledger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
+import {
+  anyOf,
+  arrayContaining,
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import { delimited } from "@zotlit/shared/delimited";
 import {
   fileConfig,
@@ -173,11 +179,10 @@ const harness = Effect.fnUntraced(function* (
     ),
     (client) => wrap(client),
   );
-  const { reads } = Context.get(
-    yield* Layer.build(layerZoteroReads(client)),
-    ZoteroReads,
-  );
-  const serviceScope = yield* Scope.fork(yield* Scope.Scope);
+  const contextResult = yield* Layer.build(layerZoteroReads(client));
+  const { reads } = Context.get(contextResult, ZoteroReads);
+  const scope = yield* Scope.Scope;
+  const serviceScope = yield* Scope.fork(scope);
   const context = yield* Layer.buildWithScope(
     layerTestQueryService({
       reads,
@@ -215,8 +220,30 @@ const harness = Effect.fnUntraced(function* (
   };
 });
 
+type Row = {
+  indexedKey: string;
+  values: Record<string, ProjectionJson>;
+};
+
+interface Answer {
+  readonly ok: boolean;
+  readonly request: object;
+  readonly schema: object;
+  readonly rows: Row[];
+  readonly groups: { value: string | null; rows: Row[] }[];
+  readonly defaults: Record<string, { fields: string[] }>;
+  readonly datasets: Record<string, { fields: string[] }>;
+  readonly customFields: { name: string }[];
+  readonly diagnostic: { hint: string; message: string; report: string[] };
+}
+
+const parseAnswer = (text: string): Answer => {
+  const parsed: unknown = JSON.parse(text);
+  return parsed as Answer;
+};
+
 const json = <E>(answer: Effect.Effect<string, E>) =>
-  Effect.map(answer, (text) => JSON.parse(text));
+  Effect.map(answer, (text) => parseAnswer(text));
 
 const started = <A, E>(call: Effect.Effect<A, E>) =>
   Effect.forkChild(call, { startImmediately: true });
@@ -306,7 +333,7 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
           id: "envelope",
         });
 
-        const answer = JSON.parse(text);
+        const answer = parseAnswer(text);
         expect(text).toBe(JSON.stringify(answer, null, 2));
         expect(Object.keys(answer)).toEqual([
           "contractVersion",
@@ -350,30 +377,34 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
     "answers query-id-in-use for an id that a query of either dataset holds",
     () =>
       Effect.gen(function* () {
-        const { service } = yield* harness(yield* annotated());
+        const annotatedResult = yield* annotated();
+        const { service } = yield* harness(annotatedResult);
         const other = DATASETS.find((entry) => entry.dataset !== dataset)!;
         const first = yield* started(
           service.query({ from: dataset, ...cli.params, id: "job" }),
         );
 
         for (const { dataset: second, command: answered } of [cli, other]) {
-          expect(
-            yield* json(service.query({ from: second, id: "job" })),
-          ).toEqual({
+          const jsonResult = yield* json(
+            service.query({ from: second, id: "job" }),
+          );
+          expect(jsonResult).toEqual({
             contractVersion: 4,
             command: answered,
             ok: false,
-            diagnostic: expect.objectContaining({
+            diagnostic: objectContaining({
               code: "query-id-in-use",
               details: { parameter: "id" },
             }),
           });
         }
-        expect(JSON.parse(yield* Fiber.join(first))).toMatchObject({
+        const firstResult = yield* Fiber.join(first);
+        expect(JSON.parse(firstResult)).toMatchObject({
           command,
           ok: true,
         });
-        expect(yield* service.cancel("job")).toBe(false);
+        const cancelResult = yield* service.cancel("job");
+        expect(cancelResult).toBe(false);
       }),
   );
 
@@ -401,18 +432,22 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
           },
         });
         expect(receipt).not.toHaveProperty("rows");
-        expect(yield* readText(output)).toBe(inline);
+        const text = yield* readText(output);
+        expect(text).toBe(inline);
         yield* Effect.promise(() => writeFile(output, "keep this content"));
-        expect(
-          yield* json(service.query({ from: dataset, ...cli.params, output })),
-        ).toMatchObject({
+        const jsonResult = yield* json(
+          service.query({ from: dataset, ...cli.params, output }),
+        );
+        expect(jsonResult).toMatchObject({
           command,
           ok: false,
           diagnostic: { code: "output-error" },
         });
-        expect(yield* readText(output)).toBe("keep this content");
+        const text2 = yield* readText(output);
+        expect(text2).toBe("keep this content");
         expect(leases()).toBe(0);
-        expect(temporary(yield* files(dirname(output)))).toEqual([]);
+        const filesResult = yield* files(dirname(output));
+        expect(temporary(filesResult)).toEqual([]);
       }),
   );
 
@@ -425,23 +460,26 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
         service.query({ from: dataset, ...cli.params, id: "shared", output }),
       );
 
-      expect(yield* service.cancel("shared")).toBe(true);
-      expect(yield* Effect.flip(Fiber.join(running))).toMatchObject({
+      const cancelResult = yield* service.cancel("shared");
+      expect(cancelResult).toBe(true);
+      const error = yield* Effect.flip(Fiber.join(running));
+      expect(error).toMatchObject({
         _tag: "QueryCancelled",
         message: queryCancelledText("shared"),
       });
 
-      expect(yield* service.cancel("shared")).toBe(false);
-      expect(yield* service.runningJobs).toBe(0);
+      const cancelResult2 = yield* service.cancel("shared");
+      expect(cancelResult2).toBe(false);
+      const runningJobs = yield* service.runningJobs;
+      expect(runningJobs).toBe(0);
       expect(leases()).toBe(0);
       const names = yield* files(dirname(output));
       expect(names).not.toContain(`cancelled-${dataset}.json`);
       expect(temporary(names)).toEqual([]);
-      expect(
-        yield* json(
-          service.query({ from: dataset, ...cli.params, id: "shared" }),
-        ),
-      ).toMatchObject({ command, ok: true });
+      const jsonResult = yield* json(
+        service.query({ from: dataset, ...cli.params, id: "shared" }),
+      );
+      expect(jsonResult).toMatchObject({ command, ok: true });
     }),
   );
 
@@ -449,11 +487,12 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
     "answers the schema download, source custom fields and CLI defaults",
     () =>
       Effect.gen(function* () {
-        const { service, leases, jobs } = yield* harness(yield* annotated());
+        const annotatedResult = yield* annotated();
+        const { service, leases, jobs } = yield* harness(annotatedResult);
 
         const text = yield* service.schema({ from: dataset });
 
-        const answer = JSON.parse(text);
+        const answer = parseAnswer(text);
         expect(text).toBe(JSON.stringify(answer, null, 2));
         expect(Object.keys(answer)).toEqual([
           "contractVersion",
@@ -474,7 +513,7 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
             url: `https://github.com/aidenlx/zotlit/releases/download/res-2.2.0-beta.2/${cli.asset}.schema.json`,
             fileName: `zotlit-${cli.asset}-2.2.0-beta.2.schema.json`,
           },
-          customFields: expect.arrayContaining([
+          customFields: arrayContaining([
             expect.objectContaining(cli.customField),
           ]),
         });
@@ -487,9 +526,10 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
             command: schemaCommand,
           }),
         ]);
-        expect(
-          yield* json(service.schema({ from: dataset, library: "personal" })),
-        ).toMatchObject({
+        const jsonResult = yield* json(
+          service.schema({ from: dataset, library: "personal" }),
+        );
+        expect(jsonResult).toMatchObject({
           contractVersion: 4,
           command: schemaCommand,
           ok: false,
@@ -509,15 +549,14 @@ describe.each(DATASETS)("$dataset CLI dataset through the service", (cli) => {
       Effect.gen(function* () {
         const scenario = yield* annotated();
         const available = yield* harness(scenario);
-        expect(
-          yield* json(
-            available.service.query({
-              from: dataset,
-              ...cli.params,
-              fields: '["notAField"]',
-            }),
-          ),
-        ).toMatchObject({
+        const jsonResult = yield* json(
+          available.service.query({
+            from: dataset,
+            ...cli.params,
+            fields: '["notAField"]',
+          }),
+        );
+        expect(jsonResult).toMatchObject({
           contractVersion: 4,
           command,
           ok: false,
@@ -547,20 +586,25 @@ describe("Item Query worker jobs", () => {
       Effect.gen(function* () {
         const scenario = yield* scenarioOf({ storage: "temp-directory" });
         const { service, leases } = yield* harness(scenario);
-        expect(
-          yield* json(
-            service.query({ from: "items", output: "relative.json" }),
-          ),
-        ).toMatchObject({ diagnostic: { code: "invalid-argument" } });
+        const jsonResult = yield* json(
+          service.query({ from: "items", output: "relative.json" }),
+        );
+        expect(jsonResult).toMatchObject({
+          diagnostic: { code: "invalid-argument" },
+        });
         const output = join(dirname(scenario.path), "missing", "items.json");
-        expect(
-          yield* json(service.query({ from: "items", output })),
-        ).toMatchObject({ diagnostic: { code: "output-error" } });
-        expect(
-          yield* json(
-            service.query({ from: "items", output, fields: '["notAField"]' }),
-          ),
-        ).toMatchObject({ diagnostic: { code: "unknown-field" } });
+        const jsonResult2 = yield* json(
+          service.query({ from: "items", output }),
+        );
+        expect(jsonResult2).toMatchObject({
+          diagnostic: { code: "output-error" },
+        });
+        const jsonResult3 = yield* json(
+          service.query({ from: "items", output, fields: '["notAField"]' }),
+        );
+        expect(jsonResult3).toMatchObject({
+          diagnostic: { code: "unknown-field" },
+        });
         expect(leases()).toBe(0);
       }),
   );
@@ -596,17 +640,13 @@ describe("Item Query worker jobs", () => {
           fields: '["title","date","creators","tags"]',
         };
         const fields = ["title", "date", "creators", "tags"];
-        type Row = {
-          indexedKey: string;
-          values: Record<string, ProjectionJson>;
-        };
         const lines = (rows: readonly Row[], group: string[] = []) =>
           rows.map((row) => [
             ...group,
             row.indexedKey,
             ...fields.map((field) => valueText(row.values[field])),
           ]);
-        const answer = (yield* json(service.query(params))) as { rows: Row[] };
+        const answer = yield* json(service.query(params));
         expect(answer.rows.length).toBeGreaterThan(0);
 
         for (const format of ["csv", "tsv"] as const) {
@@ -632,18 +672,20 @@ describe("Item Query worker jobs", () => {
           readFile(join(dirname(scenario.path), "items.csv")),
         );
         expect([...csv.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
-        expect(
-          yield* readText(join(dirname(scenario.path), "items.tsv")),
-        ).toMatch(/^indexedKey\ttitle\tdate\tcreators\ttags\n/);
+        const textResult = yield* readText(
+          join(dirname(scenario.path), "items.tsv"),
+        );
+        expect(textResult).toMatch(
+          /^indexedKey\ttitle\tdate\tcreators\ttags\n/,
+        );
 
         const grouped = { ...params, group: "itemType" };
-        const { groups } = (yield* json(service.query(grouped))) as {
-          groups: { value: string | null; rows: Row[] }[];
-        };
+        const { groups } = yield* json(service.query(grouped));
         expect(groups.length).toBeGreaterThan(1);
         const output = join(dirname(scenario.path), "grouped.csv");
         yield* service.query({ ...grouped, format: "csv", output });
-        expect(yield* readText(output)).toBe(
+        const textResult2 = yield* readText(output);
+        expect(textResult2).toBe(
           delimited(
             [
               ["group", "indexedKey", ...fields],
@@ -726,20 +768,22 @@ describe("Item Query worker jobs", () => {
       Effect.gen(function* () {
         const scenario = yield* scenarioOf({ storage: "temp-directory" });
         const { service, leases } = yield* harness(scenario);
-        expect(
-          yield* json(service.query({ from: "items", format: "csv" })),
-        ).toMatchObject({
+        const jsonResult = yield* json(
+          service.query({ from: "items", format: "csv" }),
+        );
+        expect(jsonResult).toMatchObject({
           ok: false,
           diagnostic: {
             code: "invalid-argument",
-            message: expect.stringContaining("add output=<absolute-path>"),
+            message: stringContaining("add output=<absolute-path>"),
             details: { parameter: "format" },
           },
         });
         const output = join(dirname(scenario.path), "items.xlsx");
-        expect(
-          yield* json(service.query({ from: "items", format: "xlsx", output })),
-        ).toMatchObject({
+        const jsonResult2 = yield* json(
+          service.query({ from: "items", format: "xlsx", output }),
+        );
+        expect(jsonResult2).toMatchObject({
           ok: false,
           diagnostic: {
             code: "invalid-argument",
@@ -748,10 +792,12 @@ describe("Item Query worker jobs", () => {
             details: { parameter: "format" },
           },
         });
-        expect(yield* files(dirname(output))).not.toContain("items.xlsx");
-        expect(
-          yield* json(service.query({ from: "items", format: "json" })),
-        ).toMatchObject({ ok: true });
+        const filesResult = yield* files(dirname(output));
+        expect(filesResult).not.toContain("items.xlsx");
+        const jsonResult3 = yield* json(
+          service.query({ from: "items", format: "json" }),
+        );
+        expect(jsonResult3).toMatchObject({ ok: true });
         expect(leases()).toBe(0);
       }),
   );
@@ -763,9 +809,10 @@ describe("Item Query worker jobs", () => {
         const scenario = yield* scenarioOf({ storage: "temp-directory" });
         seedBulkLibrary(scenario.sqlite, 6000);
         const { service } = yield* harness(scenario);
-        expect(
-          yield* json(service.query({ from: "items", ...bulk })),
-        ).toMatchObject({
+        const jsonResult = yield* json(
+          service.query({ from: "items", ...bulk }),
+        );
+        expect(jsonResult).toMatchObject({
           diagnostic: { code: "result-too-large" },
         });
         const output = join(dirname(scenario.path), "large.json");
@@ -779,18 +826,17 @@ describe("Item Query worker jobs", () => {
           warnings: [],
           file: { bytes: Buffer.byteLength(text) },
         });
-        expect(JSON.parse(text).rows).toHaveLength(6000);
+        expect(parseAnswer(text).rows).toHaveLength(6000);
         const csvOutput = join(dirname(scenario.path), "large.csv");
-        expect(
-          yield* json(
-            service.query({
-              from: "items",
-              ...bulk,
-              format: "csv",
-              output: csvOutput,
-            }),
-          ),
-        ).toMatchObject({
+        const jsonResult2 = yield* json(
+          service.query({
+            from: "items",
+            ...bulk,
+            format: "csv",
+            output: csvOutput,
+          }),
+        );
+        expect(jsonResult2).toMatchObject({
           ok: true,
           returnedCount: 6000,
           file: { format: "csv" },
@@ -827,9 +873,10 @@ describe("Item Query worker jobs", () => {
         };
         const { service, leases, answerOptions, borrowsReleased, borrowed } =
           yield* harness(scenario, sharedClientOpener(scenario.db), counted);
-        expect(
-          yield* json(service.query({ from: "items", ...bulk })),
-        ).toMatchObject({
+        const jsonResult = yield* json(
+          service.query({ from: "items", ...bulk }),
+        );
+        expect(jsonResult).toMatchObject({
           ok: false,
           diagnostic: {
             code: "result-too-large",
@@ -845,7 +892,8 @@ describe("Item Query worker jobs", () => {
         const stopped = sent;
         const output = join(dirname(scenario.path), "complete.json");
         yield* service.query({ from: "items", ...bulk, output });
-        const complete = Buffer.byteLength(yield* readText(output));
+        const text = yield* readText(output);
+        const complete = Buffer.byteLength(text);
         expect(stopped).toBeGreaterThan(1024 * 1024);
         expect(stopped).toBeLessThanOrEqual(1024 * 1024 + 2 * 256 * 1024);
         expect(complete).toBeGreaterThan(2 * stopped);
@@ -905,14 +953,14 @@ describe("Item Query worker jobs", () => {
           diagnostic: { code: "unknown-field" },
         });
         expect(failed.measurements).toEqual([
-          expect.objectContaining({ workerMs: expect.any(Number) }),
+          expect.objectContaining({ workerMs: anyOf(Number) }),
         ]);
         expect(tooLarge.answer).toMatchObject({
           ok: false,
           diagnostic: { code: "result-too-large" },
         });
         expect(tooLarge.measurements).toEqual([
-          expect.objectContaining({ workerMs: expect.any(Number) }),
+          expect.objectContaining({ workerMs: anyOf(Number) }),
         ]);
       }),
   );
@@ -961,9 +1009,11 @@ describe("Item Query worker jobs", () => {
         yield* leased(3);
         expect(leases()).toBe(3);
 
-        expect(yield* service.cancel("queued")).toBe(true);
+        const cancelResult = yield* service.cancel("queued");
+        expect(cancelResult).toBe(true);
 
-        expect(yield* Effect.flip(Fiber.join(queued))).toMatchObject({
+        const error = yield* Effect.flip(Fiber.join(queued));
+        expect(error).toMatchObject({
           _tag: "QueryCancelled",
           message: queryCancelledText("queued"),
         });
@@ -971,10 +1021,17 @@ describe("Item Query worker jobs", () => {
         expect(first.pollUnsafe()).toBeUndefined();
         expect(second.pollUnsafe()).toBeUndefined();
         yield* Deferred.succeed(release, undefined);
-        expect(JSON.parse(yield* Fiber.join(first)).ok).toBe(true);
-        expect(JSON.parse(yield* Fiber.join(second)).ok).toBe(true);
+        const firstResult = yield* Fiber.join(first);
+        expect(JSON.parse(firstResult)).toMatchObject({
+          ok: true,
+        });
+        const secondResult = yield* Fiber.join(second);
+        expect(JSON.parse(secondResult)).toMatchObject({
+          ok: true,
+        });
         expect(borrowed()).toBe(borrowsWithSlotsHeld);
-        expect(temporary(yield* files(directory))).toEqual([]);
+        const filesResult = yield* files(directory);
+        expect(temporary(filesResult)).toEqual([]);
       }).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
     },
   );
@@ -999,23 +1056,28 @@ describe("Item Query worker jobs", () => {
         );
         yield* entered(3);
         yield* Fiber.interrupt(waiting);
-        expect(interruptedOnly(yield* Fiber.await(waiting))).toBe(true);
+        const waitingResult = yield* Fiber.await(waiting);
+        expect(interruptedOnly(waitingResult)).toBe(true);
         yield* exportOpened;
-        expect(temporary(yield* files(dirname(output))).length).toBeGreaterThan(
-          0,
-        );
+        const filesResult = yield* files(dirname(output));
+        expect(temporary(filesResult).length).toBeGreaterThan(0);
 
         yield* Fiber.interrupt(running);
 
-        expect(interruptedOnly(yield* Fiber.await(running))).toBe(true);
-        expect(JSON.parse(yield* Fiber.join(other)).ok).toBe(true);
+        const runningResult = yield* Fiber.await(running);
+        expect(interruptedOnly(runningResult)).toBe(true);
+        const otherResult = yield* Fiber.join(other);
+        expect(JSON.parse(otherResult)).toMatchObject({
+          ok: true,
+        });
         expect(leases()).toBe(0);
         const names = yield* files(dirname(output));
         expect(names).not.toContain("cancelled.json");
         expect(temporary(names)).toEqual([]);
-        expect(
-          yield* json(service.query({ from: "items", limit: "1" })),
-        ).toMatchObject({ ok: true, returnedCount: 1 });
+        const jsonResult = yield* json(
+          service.query({ from: "items", limit: "1" }),
+        );
+        expect(jsonResult).toMatchObject({ ok: true, returnedCount: 1 });
       }),
   );
 
@@ -1037,34 +1099,39 @@ describe("Item Query worker jobs", () => {
           service.query({ from: "items", ...bulk, limit: "100" }),
         );
         yield* exportOpened;
-        expect(temporary(yield* files(dirname(output))).length).toBeGreaterThan(
-          0,
-        );
+        const filesResult = yield* files(dirname(output));
+        expect(temporary(filesResult).length).toBeGreaterThan(0);
 
-        expect(yield* service.cancel("export")).toBe(true);
-        expect(yield* Effect.flip(Fiber.join(running))).toMatchObject({
+        const cancelResult = yield* service.cancel("export");
+        expect(cancelResult).toBe(true);
+        const error = yield* Effect.flip(Fiber.join(running));
+        expect(error).toMatchObject({
           _tag: "QueryCancelled",
           message: queryCancelledText("export"),
         });
 
-        expect(JSON.parse(yield* Fiber.join(other))).toMatchObject({
+        const otherResult = yield* Fiber.join(other);
+        expect(JSON.parse(otherResult)).toMatchObject({
           ok: true,
         });
-        expect(JSON.parse(yield* Fiber.join(unnamed))).toMatchObject({
+        const unnamedResult = yield* Fiber.join(unnamed);
+        expect(JSON.parse(unnamedResult)).toMatchObject({
           ok: true,
         });
         expect(leases()).toBe(0);
         const names = yield* files(dirname(output));
         expect(names).not.toContain("named.json");
         expect(temporary(names)).toEqual([]);
-        expect(yield* service.cancel("export")).toBe(false);
-        expect(yield* service.cancel("other")).toBe(false);
-        expect(yield* service.runningJobs).toBe(0);
-        expect(
-          yield* json(
-            service.query({ from: "items", id: "export", limit: "1" }),
-          ),
-        ).toMatchObject({ ok: true, returnedCount: 1 });
+        const cancelResult2 = yield* service.cancel("export");
+        expect(cancelResult2).toBe(false);
+        const cancelResult3 = yield* service.cancel("other");
+        expect(cancelResult3).toBe(false);
+        const runningJobs = yield* service.runningJobs;
+        expect(runningJobs).toBe(0);
+        const jsonResult = yield* json(
+          service.query({ from: "items", id: "export", limit: "1" }),
+        );
+        expect(jsonResult).toMatchObject({ ok: true, returnedCount: 1 });
       }),
   );
 
@@ -1079,19 +1146,24 @@ describe("Item Query worker jobs", () => {
       yield* leased(1);
       expect(leases()).toBe(1);
 
-      expect(yield* service.cancel("inline")).toBe(true);
-      expect(yield* Effect.flip(Fiber.join(running))).toMatchObject({
+      const cancelResult = yield* service.cancel("inline");
+      expect(cancelResult).toBe(true);
+      const error = yield* Effect.flip(Fiber.join(running));
+      expect(error).toMatchObject({
         _tag: "QueryCancelled",
         message: queryCancelledText("inline"),
       });
 
       expect(jobs()).toHaveLength(1);
       expect(leases()).toBe(0);
-      expect(yield* service.cancel("inline")).toBe(false);
-      expect(yield* service.runningJobs).toBe(0);
-      expect(
-        yield* json(service.query({ from: "items", id: "inline", limit: "1" })),
-      ).toMatchObject({ ok: true, returnedCount: 1 });
+      const cancelResult2 = yield* service.cancel("inline");
+      expect(cancelResult2).toBe(false);
+      const runningJobs = yield* service.runningJobs;
+      expect(runningJobs).toBe(0);
+      const jsonResult = yield* json(
+        service.query({ from: "items", id: "inline", limit: "1" }),
+      );
+      expect(jsonResult).toMatchObject({ ok: true, returnedCount: 1 });
     }),
   );
 
@@ -1101,29 +1173,37 @@ describe("Item Query worker jobs", () => {
       Effect.gen(function* () {
         const scenario = yield* scenarioOf({ storage: "temp-directory" });
         const { service, leases } = yield* harness(scenario);
-        expect(
-          yield* json(
-            service.query({
-              from: "items",
-              id: "job",
-              fields: '["notAField"]',
-            }),
-          ),
-        ).toMatchObject({ diagnostic: { code: "unknown-field" } });
-        expect(
-          yield* json(service.query({ from: "items", id: "job", limit: "0" })),
-        ).toMatchObject({ diagnostic: { code: "invalid-argument" } });
+        const jsonResult = yield* json(
+          service.query({
+            from: "items",
+            id: "job",
+            fields: '["notAField"]',
+          }),
+        );
+        expect(jsonResult).toMatchObject({
+          diagnostic: { code: "unknown-field" },
+        });
+        const jsonResult2 = yield* json(
+          service.query({ from: "items", id: "job", limit: "0" }),
+        );
+        expect(jsonResult2).toMatchObject({
+          diagnostic: { code: "invalid-argument" },
+        });
         const missing = join(dirname(scenario.path), "missing", "items.json");
-        expect(
-          yield* json(
-            service.query({ from: "items", id: "job", output: missing }),
-          ),
-        ).toMatchObject({ diagnostic: { code: "output-error" } });
-        expect(yield* service.cancel("job")).toBe(false);
-        expect(yield* service.runningJobs).toBe(0);
-        expect(
-          yield* json(service.query({ from: "items", id: "job", limit: "1" })),
-        ).toMatchObject({ ok: true });
+        const jsonResult3 = yield* json(
+          service.query({ from: "items", id: "job", output: missing }),
+        );
+        expect(jsonResult3).toMatchObject({
+          diagnostic: { code: "output-error" },
+        });
+        const cancelResult = yield* service.cancel("job");
+        expect(cancelResult).toBe(false);
+        const runningJobs = yield* service.runningJobs;
+        expect(runningJobs).toBe(0);
+        const jsonResult4 = yield* json(
+          service.query({ from: "items", id: "job", limit: "1" }),
+        );
+        expect(jsonResult4).toMatchObject({ ok: true });
         expect(leases()).toBe(0);
       }),
   );
@@ -1144,8 +1224,10 @@ describe("Item Query worker jobs", () => {
           for (let turn = 0; turn < turns; turn++) yield* nextTurn;
           const requested = yield* service.cancel("race");
           const settled = yield* Fiber.await(running);
-          expect(yield* service.cancel("race")).toBe(false);
-          expect(yield* service.runningJobs).toBe(0);
+          const cancelResult = yield* service.cancel("race");
+          expect(cancelResult).toBe(false);
+          const runningJobs = yield* service.runningJobs;
+          expect(runningJobs).toBe(0);
           expect(leases()).toBe(0);
           const names = yield* files(dirname(output));
           expect(temporary(names)).toEqual([]);
@@ -1190,13 +1272,16 @@ describe("Item Query worker jobs", () => {
         second.service.query({ from: "items", ...bulk, id: "job", output }),
       );
 
-      expect(yield* first.service.cancel("job")).toBe(true);
-      expect(yield* Effect.flip(Fiber.join(cancelled))).toMatchObject({
+      const cancelResult = yield* first.service.cancel("job");
+      expect(cancelResult).toBe(true);
+      const error = yield* Effect.flip(Fiber.join(cancelled));
+      expect(error).toMatchObject({
         _tag: "QueryCancelled",
         message: queryCancelledText("job"),
       });
 
-      expect(JSON.parse(yield* Fiber.join(kept))).toMatchObject({
+      const keptResult = yield* Fiber.join(kept);
+      expect(JSON.parse(keptResult)).toMatchObject({
         ok: true,
         returnedCount: 6000,
       });
@@ -1208,20 +1293,26 @@ describe("Item Query worker jobs", () => {
       const scenario = yield* scenarioOf({ storage: "temp-directory" });
       seedBulkLibrary(scenario.sqlite, 2000);
       const { service, leases, unload } = yield* harness(scenario);
-      const runs = yield* Effect.forEach(["a", "b", "c"], (id) =>
-        started(service.query({ from: "items", ...bulk, id })),
+      const runs = yield* Effect.forEach(
+        ["a", "b", "c"],
+        (id) => started(service.query({ from: "items", ...bulk, id })),
+        { concurrency: 1 },
       );
 
       yield* unload;
 
-      for (const run of runs)
-        expect(yield* Effect.flip(Fiber.join(run))).toMatchObject({
+      for (const run of runs) {
+        const error = yield* Effect.flip(Fiber.join(run));
+        expect(error).toMatchObject({
           _tag: "QueryCancelled",
           message: "The query was cancelled.",
         });
+      }
       expect(leases()).toBe(0);
-      for (const id of ["a", "b", "c"])
-        expect(yield* service.cancel(id)).toBe(false);
+      for (const id of ["a", "b", "c"]) {
+        const cancelResult = yield* service.cancel(id);
+        expect(cancelResult).toBe(false);
+      }
     }),
   );
 
@@ -1238,15 +1329,16 @@ describe("Item Query worker jobs", () => {
 
         yield* unload;
 
-        expect(yield* Effect.flip(Fiber.join(running))).toMatchObject({
+        const error = yield* Effect.flip(Fiber.join(running));
+        expect(error).toMatchObject({
           _tag: "QueryCancelled",
           message: "The query was cancelled.",
         });
         expect(leases()).toBe(0);
-        expect(yield* service.runningJobs).toBe(0);
-        expect(
-          yield* Effect.flip(service.query({ from: "items" })),
-        ).toMatchObject({
+        const runningJobs = yield* service.runningJobs;
+        expect(runningJobs).toBe(0);
+        const error2 = yield* Effect.flip(service.query({ from: "items" }));
+        expect(error2).toMatchObject({
           _tag: "QueryCancelled",
           message: "The query was cancelled.",
         });
@@ -1263,9 +1355,9 @@ describe("Item Query worker jobs", () => {
           service.query({ from: "items", id: "same", limit: "1" }),
         );
 
-        const answers = (yield* Effect.all([call, call], {
+        const answers = yield* Effect.all([call, call], {
           concurrency: "unbounded",
-        })) as { ok: boolean }[];
+        });
 
         expect(answers.filter((answer) => answer.ok)).toHaveLength(1);
         expect(answers.find((answer) => !answer.ok)).toMatchObject({
@@ -1298,9 +1390,8 @@ it.effect(
         }),
       );
       expect(
-        result.rows.find(
-          (row: { indexedKey: string }) => row.indexedKey === "ANN2HGHT",
-        ).values.attachment,
+        result.rows.find((row) => row.indexedKey === "ANN2HGHT")?.values
+          .attachment,
       ).toMatchObject({ path: join(directory, "exact.pdf"), exists: true });
       expect(leases()).toBe(0);
     }),
@@ -1321,9 +1412,8 @@ it.effect.each([
   "renders Annotation filter faults through the worker: %s",
   ([filter, code, at]) =>
     Effect.gen(function* () {
-      const { service } = yield* harness(
-        yield* scenarioOf({ annotations: true }),
-      );
+      const scenario = yield* scenarioOf({ annotations: true });
+      const { service } = yield* harness(scenario);
       const result = yield* json(
         service.query({ from: "annotations", filter }),
       );
@@ -1366,7 +1456,8 @@ it.effect(
       );
       const output = join(dirname(scenario.path), "warning-annotations.json");
       yield* service.query({ from: "annotations", ...params, output });
-      expect(yield* readText(output)).toBe(inline);
+      const text = yield* readText(output);
+      expect(text).toBe(inline);
     }),
 );
 
@@ -1387,12 +1478,12 @@ it.effect.each([
   "corrects Annotation request names in their JSON arguments: %j",
   ([params, path, suggestion]) =>
     Effect.gen(function* () {
-      const { service } = yield* harness(
-        yield* scenarioOf({ annotations: true }),
+      const scenario = yield* scenarioOf({ annotations: true });
+      const { service } = yield* harness(scenario);
+      const jsonResult = yield* json(
+        service.query({ from: "annotations", ...params }),
       );
-      expect(
-        yield* json(service.query({ from: "annotations", ...params })),
-      ).toMatchObject({
+      expect(jsonResult).toMatchObject({
         ok: false,
         diagnostic: { location: { path }, suggestions: [suggestion] },
       });
@@ -1401,9 +1492,11 @@ it.effect.each([
 
 it.effect("describes all three Query Datasets once when from is omitted", () =>
   Effect.gen(function* () {
-    const { service } = yield* harness(
-      yield* scenarioOf({ storage: "temp-directory", annotations: true }),
-    );
+    const scenario = yield* scenarioOf({
+      storage: "temp-directory",
+      annotations: true,
+    });
+    const { service } = yield* harness(scenario);
     const result = yield* json(service.schema({}));
     expect(result).toMatchObject({
       contractVersion: 4,
@@ -1428,7 +1521,7 @@ it.effect("describes all three Query Datasets once when from is omitted", () =>
     const selected = yield* json(service.schema({ from: "annotations" }));
     expect(Object.keys(selected.defaults)).toEqual(["annotations"]);
     expect(Object.keys(selected.datasets)).toEqual(["annotations"]);
-    expect(selected.datasets.annotations.fields).toContain("item.title");
+    expect(selected.datasets.annotations?.fields).toContain("item.title");
   }),
 );
 
@@ -1436,10 +1529,13 @@ it.effect(
   "names the custom fields of the active source for the expression editors",
   () =>
     Effect.gen(function* () {
-      const { service } = yield* harness(
-        yield* scenarioOf({ storage: "temp-directory", annotations: true }),
-      );
-      expect(yield* service.customFieldNames).toContain("review.status");
+      const scenario = yield* scenarioOf({
+        storage: "temp-directory",
+        annotations: true,
+      });
+      const { service } = yield* harness(scenario);
+      const customFieldNames = yield* service.customFieldNames;
+      expect(customFieldNames).toContain("review.status");
     }),
 );
 
@@ -1447,18 +1543,19 @@ it.effect(
   "returns Attachment rows and narrows the live schema to Attachments",
   () =>
     Effect.gen(function* () {
-      const { service } = yield* harness(
-        yield* scenarioOf({ storage: "temp-directory", annotations: true }),
+      const scenario = yield* scenarioOf({
+        storage: "temp-directory",
+        annotations: true,
+      });
+      const { service } = yield* harness(scenario);
+      const jsonResult = yield* json(
+        service.query({
+          from: "attachments",
+          filter: 'linkMode == "linked_file" && !exists',
+          fields: "title,library,item.title",
+        }),
       );
-      expect(
-        yield* json(
-          service.query({
-            from: "attachments",
-            filter: 'linkMode == "linked_file" && !exists',
-            fields: "title,library,item.title",
-          }),
-        ),
-      ).toMatchObject({
+      expect(jsonResult).toMatchObject({
         ok: true,
         request: { from: "attachments" },
         returnedCount: 1,
@@ -1480,7 +1577,7 @@ it.effect(
       expect(schema.datasets.attachments).toMatchObject({
         customPrefix: "item.",
       });
-      expect(schema.defaults.attachments.fields).toEqual([
+      expect(schema.defaults.attachments?.fields).toEqual([
         "title",
         "contentType",
         "linkMode",
@@ -1496,10 +1593,12 @@ it.effect(
   "discovers Collection values through the query worker and reports invalid arguments",
   () =>
     Effect.gen(function* () {
-      const { service } = yield* harness(yield* scenarioOf());
-      expect(
-        yield* json(service.values({ kind: "collections", match: "thesis" })),
-      ).toMatchObject({
+      const scenario = yield* scenarioOf();
+      const { service } = yield* harness(scenario);
+      const jsonResult = yield* json(
+        service.values({ kind: "collections", match: "thesis" }),
+      );
+      expect(jsonResult).toMatchObject({
         contractVersion: 4,
         command: "zotlit:query-values",
         ok: true,
@@ -1538,7 +1637,8 @@ describe("typed Query View call", () => {
           fields: ["title", "tags", "dateModified"],
         });
 
-        if (outcome.kind !== "result") throw new Error(outcome.kind);
+        expect(outcome.kind).toBe("result");
+        if (outcome.kind !== "result") return;
         const { result } = outcome;
         expect(result).toMatchObject({ returnedCount: 6000, truncated: false });
         expect(result.groups).toBeUndefined();
@@ -1569,7 +1669,8 @@ describe("typed Query View call", () => {
         limit: 7,
       });
 
-      if (outcome.kind !== "result") throw new Error(outcome.kind);
+      expect(outcome.kind).toBe("result");
+      if (outcome.kind !== "result") return;
       expect(outcome.result).toMatchObject({
         returnedCount: 7,
         matchedCount: 60,
@@ -1595,7 +1696,8 @@ describe("typed Query View call", () => {
           limit: 2,
         });
 
-        if (outcome.kind !== "result") throw new Error(outcome.kind);
+        expect(outcome.kind).toBe("result");
+        if (outcome.kind !== "result") return;
         const { result } = outcome;
         expect(result.rows).toBeUndefined();
         expect(result).toMatchObject({ totalCount: 300, truncated: true });
@@ -1639,7 +1741,8 @@ describe("typed Query View call", () => {
       const unavailable = yield* harness(scenario, () => {
         throw new Error("source closed");
       });
-      expect(yield* unavailable.service.run({ from: "items" })).toMatchObject({
+      const result = yield* unavailable.service.run({ from: "items" });
+      expect(result).toMatchObject({
         kind: "failed",
         diagnostic: { code: "source-unavailable" },
       });
@@ -1697,7 +1800,8 @@ describe("typed Query View call", () => {
 
         const outcome = yield* service.run(request);
 
-        if (outcome.kind !== "result") throw new Error(outcome.kind);
+        expect(outcome.kind).toBe("result");
+        if (outcome.kind !== "result") return;
         expect(outcome.result.returnedCount).toBe(3);
         expect(outcome.result.rows![0]!.values).toMatchObject({
           "formula.short": "Bulk",
@@ -1834,7 +1938,8 @@ it.effect("tells a Query View of a Use recorded after it subscribes", () =>
       yield* SubscriptionRef.set(ledger, {
         AAAAAAAB: { instant: DateTime.makeUnsafe(0), kind: "opened" },
       });
-      expect(yield* Fiber.join(changed)).toEqual(Option.some(undefined));
+      const changedResult = yield* Fiber.join(changed);
+      expect(changedResult).toEqual(Option.some(undefined));
     }).pipe(Effect.provide(layer));
   }),
 );
@@ -1854,15 +1959,15 @@ for (const [reason, code, hint] of [
         expect(view).toMatchObject({ kind: "failed", diagnostic: { code } });
         expect(cli.diagnostic).toMatchObject({
           code,
-          hint: expect.stringContaining(hint),
+          hint: stringContaining(hint),
         });
         expect(cli.diagnostic.hint).not.toContain("output=");
       }).pipe(
         Effect.provide(
           layerTestQueryService({
             reads: readsAnswering({
-              ItemQuery: () => Effect.fail(new ReadTooLarge({ reason })),
-              QueryAnswer: () => Stream.fail(new ReadTooLarge({ reason })),
+              ItemQuery: () => Effect.fail(ReadTooLarge.make({ reason })),
+              QueryAnswer: () => Stream.fail(ReadTooLarge.make({ reason })),
             }),
             source: {
               sourceId: "online",
@@ -1914,7 +2019,7 @@ for (const [titleLength, code, hint] of [
           });
           expect(result).toMatchObject({
             kind: "failed",
-            diagnostic: { code, hint: expect.stringContaining(hint) },
+            diagnostic: { code, hint: stringContaining(hint) },
           });
         }
       }).pipe(Effect.scoped),

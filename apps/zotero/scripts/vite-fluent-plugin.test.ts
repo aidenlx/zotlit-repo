@@ -37,6 +37,11 @@ async function createFixture(
   return root;
 }
 
+function callHook(hook: unknown, context: object): unknown {
+  if (typeof hook !== "function") throw new Error("Expected a hook function");
+  return Reflect.apply(hook, context, []);
+}
+
 async function runPlugin(root: string): Promise<{
   warnings: string[];
   ftl: (locale: string) => Promise<string>;
@@ -68,14 +73,8 @@ async function runPlugin(root: string): Promise<{
     },
     meta: { watchMode: true },
   };
-  const buildStart = plugin.buildStart as unknown as (
-    this: typeof context,
-  ) => unknown;
-  const writeBundle = plugin.writeBundle as unknown as (
-    this: typeof context,
-  ) => unknown;
-  await buildStart.call(context);
-  await writeBundle.call(context);
+  await callHook(plugin.buildStart, context);
+  await callHook(plugin.writeBundle, context);
   return {
     warnings,
     ftl: (locale) =>

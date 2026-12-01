@@ -11,7 +11,11 @@ import { installToggleRow, toggleRowTarget } from "./rows.ts";
 
 import { FakeControlSection } from "#__fixtures__/graph-citations/test-double.ts";
 
-const warn = vi.hoisted(() => vi.fn());
+const warn = vi.hoisted(() =>
+  vi.fn<
+    (message: string, properties: Readonly<Record<string, unknown>>) => void
+  >(),
+);
 let forwarding: Disposable;
 beforeEach(() => {
   forwarding = forwardLogRecords((record) => {
@@ -162,7 +166,7 @@ describe("toggleRowTarget", () => {
   });
 
   it("answers null when the build moved a member, and reports it once per section", () => {
-    const engine: GraphEngine = Object.create(null);
+    const engine: GraphEngine = {};
     engine.options = {};
     engine.render = vi.fn();
 
@@ -185,7 +189,7 @@ describe("toggleRowTarget", () => {
 
   it("leaves the other section readable when one of them moved", () => {
     const displayOptions = new FakeControlSection();
-    const engine: GraphEngine = Object.create(null);
+    const engine: GraphEngine = {};
     engine.options = {};
     engine.render = vi.fn();
     engine.onOptionsChange = vi.fn();

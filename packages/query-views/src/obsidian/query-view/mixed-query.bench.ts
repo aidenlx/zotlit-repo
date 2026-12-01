@@ -424,7 +424,10 @@ async function runOnce(
       listSize: keys === null ? 0 : (keys.match(/"[^"]*"/g)?.length ?? 0),
       cap,
       keyCandidates,
-      path: statements["scan-page"] ? "scan" : "candidates",
+      path:
+        statements["scan-page"] !== undefined && statements["scan-page"] !== 0
+          ? "scan"
+          : "candidates",
       fellBack:
         keys !== null &&
         !keys.startsWith("!") &&
@@ -455,7 +458,7 @@ interface Cell {
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
-  return sorted.length % 2
+  return sorted.length % 2 !== 0
     ? sorted[mid]!
     : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }

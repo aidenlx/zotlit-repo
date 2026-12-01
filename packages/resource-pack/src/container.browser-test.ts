@@ -313,11 +313,17 @@ export const cases: readonly ContainerCase[] = [
       class Plugin {}
       const module: { exports: unknown } = { exports: {} };
       // oxlint-disable-next-line typescript/no-implied-eval -- the case proves that the pack text runs as the CommonJS module Obsidian loads
-      new Function("require", "module", "exports", text(await fixturePack()))(
+      const pack = new Function(
+        "require",
+        "module",
+        "exports",
+        text(await fixturePack()),
+      );
+      Reflect.apply(pack, undefined, [
         (id: string) => (id === "obsidian" ? { Plugin } : undefined),
         module,
         module.exports,
-      );
+      ]);
       const exported = module.exports;
       return {
         extendsPlugin:

@@ -41,11 +41,10 @@ export function originatingNoteActions({
   function bind(file: TFile | null) {
     return origins.join(
       Effect.gen(function* () {
-        const indexedKey =
-          file &&
-          itemKeyFromFrontmatter(
-            yield* MetadataCache.use((metadata) => metadata.fileCache(file)),
-          );
+        const fileCache = file
+          ? yield* MetadataCache.use((metadata) => metadata.fileCache(file))
+          : null;
+        const indexedKey = file && itemKeyFromFrontmatter(fileCache);
         const resolved = file ? yield* profileOfFile(file) : null;
         registry.set(
           model.origin,

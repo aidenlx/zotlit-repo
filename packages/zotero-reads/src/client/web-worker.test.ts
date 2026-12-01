@@ -21,6 +21,7 @@ import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
 import type { PackSource } from "@zotlit/resource-pack/writer.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { StartWebWorkerOptions, WebWorkerPack } from "./web-worker.ts";
 import {
@@ -96,8 +97,10 @@ describe("readWebWorkerWasm", () => {
     Effect.gen(function* () {
       const read = yield* readWebWorkerWasm({
         locate: Effect.succeed(null),
-        accepted: () => Effect.die("unreachable"),
-        readEntry: () => Effect.die("unreachable"),
+        accepted: (entry) =>
+          cannotFail("An absent pack has no entry to accept", entry),
+        readEntry: (entry) =>
+          cannotFail("An absent pack has no entry to read", entry),
       });
       expect(read).toEqual({ kind: "pack-absent" });
     }),
@@ -182,24 +185,27 @@ describe("startWebWorker", () => {
         const posted = yield* Deferred.make<unknown>();
         let spawnedAt = "";
         const listeners: Array<(event: { data: unknown }) => void> = [];
-        const standIn = {
-          postMessage: (message: unknown) => {
-            Deferred.doneUnsafe(posted, Effect.succeed(message));
-            if (Array.isArray(message) && message[0] === 1)
-              for (const listener of listeners)
-                listener({ data: WORKER_CLOSED });
+        const standIn = Object.assign(
+          {} satisfies Partial<HostWorker> as HostWorker,
+          {
+            postMessage: (message: unknown) => {
+              Deferred.doneUnsafe(posted, Effect.succeed(message));
+              if (Array.isArray(message) && message[0] === 1)
+                for (const listener of listeners)
+                  listener({ data: WORKER_CLOSED });
+            },
+            addEventListener: (
+              type: string,
+              listener: (event: { data: unknown }) => void,
+            ) => {
+              if (type !== "message") return;
+              listeners.push(listener);
+              queueMicrotask(() => listener({ data: [0] }));
+            },
+            removeEventListener: () => {},
+            terminate: () => {},
           },
-          addEventListener: (
-            type: string,
-            listener: (event: { data: unknown }) => void,
-          ) => {
-            if (type !== "message") return;
-            listeners.push(listener);
-            queueMicrotask(() => listener({ data: [0] }));
-          },
-          removeEventListener: () => {},
-          terminate: () => {},
-        } as unknown as HostWorker;
+        );
         const scope = yield* Scope.make();
         yield* startWebWorker(
           {
@@ -233,7 +239,8 @@ describe("startWebWorker", () => {
           `self[${JSON.stringify(FLOOR_PIECE_URL_GLOBAL)}] = ${JSON.stringify(piece)};`,
         );
         expect(source).toBe("/* worker */");
-        expect(yield* Effect.promise(() => textOf(piece))).toBe("/* floor */");
+        const text = yield* Effect.promise(() => textOf(piece));
+        expect(text).toBe("/* floor */");
         expect(JSON.stringify(init)).toContain('"memory"');
         expect(JSON.stringify(init)).toContain('"tokenizerVersion":1');
         yield* Scope.close(scope, Exit.void);
@@ -294,7 +301,7 @@ describe("the close of a started Web Worker", () => {
             spawn: () => {
               const worker = new ClosingWorker();
               Deferred.doneUnsafe(spawned, Exit.succeed(worker));
-              return worker as unknown as HostWorker;
+              return worker as ClosingWorker & HostWorker;
             },
           },
         ).pipe(Scope.provide(scope));

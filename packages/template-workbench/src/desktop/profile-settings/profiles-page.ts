@@ -61,7 +61,7 @@ function profileActionsLocked(ctx: SettingTabContext): boolean {
     Effect.gen(function* () {
       const loaded = yield* (yield* Profile).loaded;
       const settings = yield* (yield* PluginSettings).current;
-      return !loaded || !!settings["note.template-conversion-pending"];
+      return !loaded || settings["note.template-conversion-pending"] === true;
     }),
   );
 }
@@ -267,7 +267,7 @@ function deleteExcludedProfileDocument(ctx: SettingTabContext, path: string) {
     if (!accepted) return;
     const diagnostics = yield* (yield* Profile).diagnostics;
     if (!diagnostics.some((diagnostic) => diagnostic.path === path))
-      return yield* new ExcludedDocumentChanged({ path });
+      return yield* ExcludedDocumentChanged.make({ path });
     const file = yield* (yield* Vault).getFileByPath(path);
     if (file) yield* (yield* FileManager).trashFile(file);
   });
@@ -277,9 +277,8 @@ function openDocument(ctx: SettingTabContext, path: string) {
   return Effect.gen(function* () {
     const file = yield* (yield* Vault).getFileByPath(path);
     if (!file) return;
-    yield* explainWorkbenchOpen(
-      yield* leaveSettingsFor(openTemplateWorkbench(file)),
-    );
+    const leaveSettings = yield* leaveSettingsFor(openTemplateWorkbench(file));
+    yield* explainWorkbenchOpen(leaveSettings);
   });
 }
 
@@ -288,7 +287,7 @@ function deleteProfile(ctx: SettingTabContext, id: ProfileId) {
     const profile = yield* Profile;
     const plan = yield* profile.prepareDelete(id);
     const styles =
-      plan.literatureNotes.length + plan.importedNotes.length
+      plan.literatureNotes.length + plan.importedNotes.length > 0
         ? yield* installedStyles
         : [];
     const consent = yield* awaitModal<ProfileDeletionConsent | undefined>(

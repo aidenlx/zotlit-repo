@@ -23,7 +23,6 @@
   },
   "dependencies": {
     "@effect/platform-browser": "catalog:",
-    "@std/collections": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/drizzle-sqlite-wasm": "workspace:*",
     "@zotlit/item-query": "workspace:*",

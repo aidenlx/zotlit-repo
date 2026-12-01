@@ -135,7 +135,9 @@ async function exercise(
       assert.match(options.input, /vault=fake-vault-id/);
       assert.doesNotMatch(options.input, /oracle\.json|obsidian-cli\.ts/);
       assert.ok(options.input.includes(join(options.cwd, "obsidian")));
-      assert.ok((await stat(join(options.cwd, "obsidian"))).mode & 0o100);
+      assert.ok(
+        ((await stat(join(options.cwd, "obsidian"))).mode & 0o100) !== 0,
+      );
       if (sandboxFailure)
         return {
           code: 0,

@@ -128,8 +128,8 @@ export function useQueryViewState<T>(
   );
 }
 
-export type QueryTaskRunner = (
-  task: Effect.Effect<void, unknown, ViewServices>,
+export type QueryTaskRunner = <E>(
+  task: Effect.Effect<void, E, ViewServices>,
   failed?: () => NoticeMessage | undefined,
 ) => () => void;
 

@@ -4,8 +4,13 @@ import type { ReaderDocument, TextChar } from "@zotlit/reader-api";
 export function readerPageSource(document_: ReaderDocument): PdfPageSource {
   return {
     numPages: document_.proxy.numPages,
-    getViewBox: async (pageIndex) =>
-      (await requireOpen(document_.page(pageIndex))).view as unknown as Rect,
+    getViewBox: async (pageIndex) => {
+      const [left = 0, bottom = 0, right = 0, top = 0] = (
+        await requireOpen(document_.page(pageIndex))
+      ).view;
+      const box: Rect = [left, bottom, right, top];
+      return box;
+    },
     getChars: async (pageIndex) => {
       const { items } = await requireOpen(document_.textContent(pageIndex));
       return items.flatMap((item) =>

@@ -98,9 +98,8 @@ export const layerZoteroPref = Layer.effect(
 
     const readProfiles = Effect.fn("ZoteroPref.readProfiles")(function* () {
       const root = yield* files.profilesRoot;
-      const profiles = parseZoteroProfiles(
-        yield* files.read(join(root, PROFILES_INI_FILENAME)),
-      );
+      const readResult = yield* files.read(join(root, PROFILES_INI_FILENAME));
+      const profiles = parseZoteroProfiles(readResult);
       return { root, profiles };
     });
 
@@ -114,14 +113,13 @@ export const layerZoteroPref = Layer.effect(
           const { root, profiles } = yield* readProfiles();
           const profile = selectDefaultProfile(profiles);
           if (!profile)
-            return yield* new NoDefaultZoteroProfile({
+            return yield* NoDefaultZoteroProfile.make({
               message: `No default Zotero profile found in ${join(root, PROFILES_INI_FILENAME)}`,
             });
           profileDir = resolveProfileDir(root, profile);
         }
-        return parsePrefsJs(
-          yield* files.read(join(profileDir, PREFS_FILENAME)),
-        );
+        const readResult = yield* files.read(join(profileDir, PREFS_FILENAME));
+        return parsePrefsJs(readResult);
       }).pipe(Effect.exit);
       if (closed || gen !== generation) return;
       if (loaded._tag === "Success") {

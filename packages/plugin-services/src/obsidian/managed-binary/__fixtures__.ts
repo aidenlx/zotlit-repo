@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from "effect";
 
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
-import type { PackPins } from "@zotlit/resource-pack/pins.ts";
+import type { PackEntryPin, PackPins } from "@zotlit/resource-pack/pins.ts";
 import { bytesRange } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
@@ -25,12 +25,15 @@ export function packBinary<Engine extends Disposable | AsyncDisposable>(
   binary: PackBinary<Engine>,
   ports: PackDevicePorts,
 ) {
-  const tag = Context.Service<PackBinaryApi<Engine>>(
-    "zotlit/managed-binary/TestPackBinary",
-  );
+  class TestPackBinary extends Context.Service<
+    TestPackBinary,
+    PackBinaryApi<Engine>
+  >()("zotlit/managed-binary/TestPackBinary") {}
   return Layer.build(
-    layerPackBinary(tag, binary).pipe(Layer.provide(layerPackDevice(ports))),
-  ).pipe(Effect.map((context) => Context.get(context, tag)));
+    layerPackBinary(TestPackBinary, binary).pipe(
+      Layer.provide(layerPackDevice(ports)),
+    ),
+  ).pipe(Effect.map((context) => Context.get(context, TestPackBinary)));
 }
 
 export const PACK_ENTRY_VERSION = "1.0.0";
@@ -58,10 +61,12 @@ export async function acceptedPins(
 ): Promise<PackPins> {
   return Object.fromEntries(
     await Promise.all(
-      Object.entries(entries).map(async ([name, bytes]) => [
-        name,
-        { version, sha256: await sha256Hex(bytes), tokenizerVersion: 1 },
-      ]),
+      Object.entries(entries).map(
+        async ([name, bytes]): Promise<readonly [string, PackEntryPin]> => [
+          name,
+          { version, sha256: await sha256Hex(bytes), tokenizerVersion: 1 },
+        ],
+      ),
     ),
   );
 }

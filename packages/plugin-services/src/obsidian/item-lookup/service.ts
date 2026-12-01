@@ -318,7 +318,8 @@ export const layerItemLookup = Layer.effect(
       return session;
     }).pipe(Effect.withSpan("ItemLookup.openSession"));
 
-    let scopeKey = scopeKeyOf(yield* libraryScope.current);
+    const currentResult = yield* libraryScope.current;
+    let scopeKey = scopeKeyOf(currentResult);
     yield* forkEach(scopeChanges(libraryScope.changes), ({ current }) =>
       Effect.gen(function* () {
         const next = scopeKeyOf(current);
@@ -330,7 +331,7 @@ export const layerItemLookup = Layer.effect(
                 FiberSet.clear(oneShots),
                 ...[...sessions].map(FiberHandle.clear),
               ],
-              { discard: true },
+              { concurrency: 1, discard: true },
             ),
             scope,
             { startImmediately: true },
@@ -350,7 +351,8 @@ export const layerItemLookup = Layer.effect(
     yield* Effect.forkScoped(Effect.andThen(readComponent, readIndex));
 
     yield* Effect.logInfo("Item lookup ready");
-    yield* prewarm(yield* libraryScope.current);
+    const currentResult2 = yield* libraryScope.current;
+    yield* prewarm(currentResult2);
     return ItemLookup.of({
       search,
       openSession,

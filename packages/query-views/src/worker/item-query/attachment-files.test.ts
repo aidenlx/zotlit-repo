@@ -32,7 +32,8 @@ it.effect(
           }),
         ),
       );
-      expect(yield* resolve(stored)).toEqual({ path: null, exists: false });
+      const resolveResult = yield* resolve(stored);
+      expect(resolveResult).toEqual({ path: null, exists: false });
       expect(probes).toBe(0);
     }),
 );

@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import type { DockerListing } from "./disk-gc.ts";
 import {
   MIN_FREE_BYTES,
@@ -134,20 +136,20 @@ describe("planImages", () => {
   it("keeps a tag used in the last 24 h and removes one used before", () => {
     expect(
       other(plan({ createdMs: old }, new Map([["zotlit-e2e:other", recent]]))),
-    ).toMatchObject({ remove: false, reason: expect.stringContaining("used") });
+    ).toMatchObject({ remove: false, reason: stringContaining("used") });
     expect(
       other(plan({ createdMs: recent }, new Map([["zotlit-e2e:other", old]]))),
-    ).toMatchObject({ remove: true, reason: expect.stringContaining("used") });
+    ).toMatchObject({ remove: true, reason: stringContaining("used") });
   });
 
   it("uses the creation time of a tag that has no use record", () => {
     expect(other(plan({ createdMs: recent }))).toMatchObject({
       remove: false,
-      reason: expect.stringContaining("created"),
+      reason: stringContaining("created"),
     });
     expect(other(plan({ createdMs: old }))).toMatchObject({
       remove: true,
-      reason: expect.stringContaining("created"),
+      reason: stringContaining("created"),
     });
   });
 

@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { createElement } from "react";
 
 import { scheduleBrowserTask } from "@zotlit/plugin-kernel/browser-scheduler.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 // oxlint-disable-next-line typescript/no-empty-object-type -- the host fills it by declaration merging
 export interface ViewServiceRegistry {}
@@ -31,7 +32,10 @@ export type ViewServices =
 const servicesLayer: Atom.Atom<Layer.Layer<ViewServices>> = Atom.keepAlive(
   Atom.make(() =>
     Layer.effectContext(
-      Effect.die("view atom read on a registry without plugin services"),
+      cannotFail(
+        "The plugin gives the view registry its services before a view atom reads it",
+        "view atom read on a registry without plugin services",
+      ),
     ),
   ),
 );

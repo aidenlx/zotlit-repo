@@ -52,7 +52,8 @@ export function Field({
   children,
   ...rest
 }: FieldProps) {
-  const message = error || hint;
+  const message =
+    error != null && error !== false && error !== "" ? error : hint;
   const inline = layout === "inline";
   const Root = inline ? "div" : "label";
   return (
@@ -61,7 +62,7 @@ export function Field({
         <span id={labelId} className={fieldLabel}>
           {label}
         </span>
-        {message && (
+        {message != null && message !== false && message !== "" && (
           <span className={fieldMessage({ error: Boolean(error) })}>
             {message}
           </span>

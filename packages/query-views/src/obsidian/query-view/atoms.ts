@@ -3,7 +3,7 @@ import type {
   QueryViewRequest,
   QueryViewResult,
 } from "#worker/item-query/query-view.ts";
-import { Cause, Effect } from "effect";
+import { Cause, Effect, Schema } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -78,6 +78,13 @@ export const readQueryView = Effect.fn("QueryView.read")(function* (
   };
 });
 
+class QueryOutcomeLandFailed extends Schema.TaggedError<
+  QueryOutcomeLandFailed,
+  { readonly brand: unique symbol }
+>()("QueryOutcomeLandFailed", {
+  cause: Schema.Defect(),
+}) {}
+
 export const makeRunQueryCommand = () =>
   viewRuntime.fn(
     (job: {
@@ -89,7 +96,10 @@ export const makeRunQueryCommand = () =>
     }) =>
       readQueryView(job.request, job.pass).pipe(
         Effect.flatMap((outcome) =>
-          Effect.tryPromise((_signal) => job.land(outcome)),
+          Effect.tryPromise({
+            try: (_signal) => job.land(outcome),
+            catch: (cause) => QueryOutcomeLandFailed.make({ cause }),
+          }),
         ),
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)

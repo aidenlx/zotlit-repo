@@ -98,7 +98,7 @@ describe("snapshot integrity worker lifecycle", () => {
       FakeWorker.last.reply(
         call,
         encodeReply(
-          Exit.fail(new DbUnavailable({ message: "SQLite unavailable" })),
+          Exit.fail(DbUnavailable.make({ message: "SQLite unavailable" })),
         ),
       );
       const error = yield* Fiber.join(fiber).pipe(Effect.flip);

@@ -494,8 +494,8 @@ function handlesIn(page: OverlayPageView): Record<string, number[]> {
       ...page.div.querySelectorAll<SVGElement>(
         `.${themeHook.pdfAnnotationHandle}`,
       ),
-    ].map((handle) => [
-      handle.dataset.ztGrip,
+    ].map((handle): [string, number[]] => [
+      handle.dataset.ztGrip!,
       ["x", "y", "width", "height"].map((name) =>
         round(handle.getAttribute(name)),
       ),

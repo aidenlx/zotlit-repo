@@ -72,7 +72,7 @@ export function errorOf(state: SourceState): DbUnavailable | null {
   const problem = problemOfState(state);
   return problem === null
     ? null
-    : new DbUnavailable({ message: problem.message });
+    : DbUnavailable.make({ message: problem.message });
 }
 
 export function problemOfState(state: SourceState): WebSyncProblem | null {
@@ -114,7 +114,7 @@ const stateEvent = (availability: Availability): ChangeEvent => ({
 
 const degraded = (problem: WebSyncProblem): ChangeEvent => ({
   _tag: "degraded",
-  error: new DbUnavailable({ message: problem.message }),
+  error: DbUnavailable.make({ message: problem.message }),
 });
 
 export function describe(state: SourceState): string {

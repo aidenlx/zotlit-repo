@@ -42,9 +42,8 @@ it.effect("publishes all citation commands and their parameter help", () =>
       key: { required: true, value: "<annotation-key>" },
     });
     expect(command("zotlit:cited-by").flags).toHaveProperty("citekey");
-    expect(yield* command("zotlit:citations-guide").handler({})).toContain(
-      "ZOTLIT-CITATIONS(1)",
-    );
+    const handler = yield* command("zotlit:citations-guide").handler({});
+    expect(handler).toContain("ZOTLIT-CITATIONS(1)");
   }),
 );
 
@@ -79,9 +78,9 @@ it.effect(
   "publishes the citation commands where the vault has a folder on disk",
   () =>
     Effect.gen(function* () {
-      expect(yield* commandsRegisteredOver(layerTestVaultDisk())).toHaveLength(
-        4,
-      );
+      const commandsRegisteredOverResult =
+        yield* commandsRegisteredOver(layerTestVaultDisk());
+      expect(commandsRegisteredOverResult).toHaveLength(4);
     }),
 );
 
@@ -89,6 +88,8 @@ it.effect(
   "publishes no citation command where the vault has no folder on disk",
   () =>
     Effect.gen(function* () {
-      expect(yield* commandsRegisteredOver(layerNoVaultDisk)).toEqual([]);
+      const commandsRegisteredOverResult =
+        yield* commandsRegisteredOver(layerNoVaultDisk);
+      expect(commandsRegisteredOverResult).toEqual([]);
     }),
 );

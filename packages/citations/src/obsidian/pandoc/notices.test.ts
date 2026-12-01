@@ -103,7 +103,8 @@ describe("watchCitationStyleMissing", () => {
       const showNotice = notifier.service.show("Style missing", {
         duration: 0,
       });
-      const watched = yield* Scope.fork(yield* Scope.Scope);
+      const scope = yield* Scope.Scope;
+      const watched = yield* Scope.fork(scope);
       yield* watchCitationStyleMissing(events.cache, showNotice).pipe(
         Scope.provide(watched),
       );
@@ -130,7 +131,8 @@ describe("watchCitationStyleMissing", () => {
       const showNotice = notifier.service.show("Style missing", {
         duration: 0,
       });
-      const watched = yield* Scope.fork(yield* Scope.Scope);
+      const scope = yield* Scope.Scope;
+      const watched = yield* Scope.fork(scope);
       yield* watchCitationStyleMissing(events.cache, showNotice).pipe(
         Scope.provide(watched),
       );

@@ -103,13 +103,20 @@ export class SettingsPersistenceError extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+class MigrationThrew extends Schema.TaggedError<
+  MigrationThrew,
+  { readonly brand: unique symbol }
+>()("MigrationThrew", {
+  cause: Schema.Defect(),
+}) {}
+
 const mutationFailure = (cause: unknown) =>
-  new SettingsMutationError({
+  SettingsMutationError.make({
     message: cause instanceof Error ? cause.message : String(cause),
     cause,
   });
 const persistenceFailure = (cause: unknown) =>
-  new SettingsPersistenceError({
+  SettingsPersistenceError.make({
     message: cause instanceof Error ? cause.message : String(cause),
     cause,
   });
@@ -261,7 +268,7 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
     const candidate: Settings = { ...defaults, ...nextOverrides };
     const result = Schema.decodeResult(schema)(candidate);
     if (Result.isFailure(result))
-      return yield* new SettingsMutationError({
+      return yield* SettingsMutationError.make({
         message: `SettingsService.${op}(): invalid settings — ${result.failure.message}`,
         cause: result.failure,
       });
@@ -615,7 +622,7 @@ const makePluginSettings = Effect.fn("PluginSettings.make")(function* (
   const load = Effect.gen(function* () {
     const last = handoff?.[LAST_WRITE];
     if (last) yield* Effect.promise(() => last);
-    const raw = yield* data.load.pipe(Effect.mapError((error) => error.cause));
+    const raw = yield* data.load;
     yield* hydrateFrom(raw);
   }).pipe(
     Effect.catchCause((cause) => {
@@ -704,7 +711,12 @@ const runMigrationHook = Effect.fn("PluginSettings.migrate")(function* (
   raw: unknown,
   stage: string,
 ): Effect.fn.Return<Record<string, unknown> | null> {
-  const run = yield* Effect.result(Effect.try(() => hook(raw)));
+  const run = yield* Effect.result(
+    Effect.try({
+      try: () => hook(raw),
+      catch: (cause) => MigrationThrew.make({ cause }),
+    }),
+  );
   if (Result.isFailure(run)) {
     yield* Effect.logWarning("Migration threw; falling back to defaults").pipe(
       Effect.annotateLogs({ error: run.failure.cause, stage }),

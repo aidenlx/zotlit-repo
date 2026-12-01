@@ -1,6 +1,5 @@
 import type { ItemQueryError } from "#obsidian/item-query/service.ts";
-import type { Cause } from "effect";
-import { Effect, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -102,6 +101,13 @@ export type NoteCreationFailure =
   | ProfileOperationError
   | TemplateFailure;
 
+export class FrontmatterWriteFailed extends Schema.TaggedError<
+  FrontmatterWriteFailed,
+  { readonly brand: unique symbol }
+>()("FrontmatterWriteFailed", {
+  cause: Schema.Defect(),
+}) {}
+
 export interface LiteratureNotes {
   readonly canCreate: boolean;
   find(itemKey: string): LiteratureNoteLink | null;
@@ -118,7 +124,7 @@ export interface LiteratureNotes {
     edit: VaultEdit,
   ): Effect.Effect<
     VaultWrite,
-    NoteCreationFailure | Cause.UnknownError,
+    NoteCreationFailure | FrontmatterWriteFailed,
     ViewServices
   >;
   suggestions(name: string, type: VaultPropertyType): readonly string[];
@@ -242,8 +248,10 @@ export function literatureNotes(deps: LiteratureNotesDeps): LiteratureNotes {
     registry
       .get(noteIndexSnapshotAtom)
       .notes.get(itemKey)
-      ?.toSorted(
-        (a, b) => b.stat.mtime - a.stat.mtime || a.path.localeCompare(b.path),
+      ?.toSorted((a, b) =>
+        b.stat.mtime - a.stat.mtime !== 0
+          ? b.stat.mtime - a.stat.mtime
+          : a.path.localeCompare(b.path),
       )[0];
   const pathOf = (itemKey: string, host: VaultHost | null) =>
     host?.itemKey === itemKey ? host.path : firstNote(itemKey)?.path;
@@ -322,11 +330,13 @@ export function literatureNotes(deps: LiteratureNotesDeps): LiteratureNotes {
           { suspendOnWaiting: true },
         );
         if (keys.has(name)) return "managed" as const;
-        yield* Effect.tryPromise(() =>
-          processLiveFrontMatter(deps.app, file, (frontmatter) => {
-            frontmatter[name] = value;
-          }),
-        );
+        yield* Effect.tryPromise({
+          try: () =>
+            processLiveFrontMatter(deps.app, file, (frontmatter) => {
+              frontmatter[name] = value;
+            }),
+          catch: (cause) => FrontmatterWriteFailed.make({ cause }),
+        });
         return found === null ? ("created" as const) : ("written" as const);
       }),
     suggestions: (name, type) =>

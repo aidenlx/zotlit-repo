@@ -6,6 +6,7 @@ import type {
 import { Effect } from "effect";
 
 import { planItemFilter, testItemSeed } from "@zotlit/item-query";
+import type { ItemMatchError } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
 import { readerText } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import type { ReaderDiagnosticSource } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
@@ -39,7 +40,8 @@ export function createMatchData(
         Effect.scoped(
           Effect.gen(function* () {
             const reads = yield* (yield* ZoteroReads).snapshot;
-            const libraries = resolveLibraryScope(yield* reads.Libraries({}), {
+            const librariesResult = yield* reads.Libraries({});
+            const libraries = resolveLibraryScope(librariesResult, {
               mode: "all",
             }).available;
             const paths = yield* reads.CollectionPaths({
@@ -55,7 +57,8 @@ export function createMatchData(
         Effect.scoped(
           Effect.gen(function* () {
             const reads = yield* (yield* ZoteroReads).snapshot;
-            return resolveLibraryScope(yield* reads.Libraries({}), {
+            const libraries = yield* reads.Libraries({});
+            return resolveLibraryScope(libraries, {
               mode: "all",
             }).available.map((library) => ({
               id: selectorKey(library.selector) as WorkbenchLibrary["id"],
@@ -80,7 +83,7 @@ export function createMatchData(
 const testMatch = Effect.fn("TemplateWorkbench.testMatch")(function* (
   indexedKey: string,
   filter: string,
-): Effect.fn.Return<WorkbenchMatchResult, unknown, ItemMatchQuery> {
+): Effect.fn.Return<WorkbenchMatchResult, ItemMatchError, ItemMatchQuery> {
   const planned = planItemFilter(filter);
   if (!("matches" in planned)) return problem(planned);
   const sample = getSampleItem(indexedKey);

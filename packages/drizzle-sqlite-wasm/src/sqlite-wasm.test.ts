@@ -1,3 +1,4 @@
+import type { AnyRelations } from "drizzle-orm";
 import { eq, sql } from "drizzle-orm";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { readFileSync } from "node:fs";
@@ -20,7 +21,7 @@ const sqlite = await loadSqliteWasm({ wasm, storage: "memory" });
 let files = 0;
 const nextFile = () => `/conformance-${++files}.sqlite`;
 
-function connection(database: SqliteWasmDatabase<any>) {
+function connection(database: SqliteWasmDatabase<AnyRelations>) {
   return { db: database.db, [Symbol.dispose]: () => database.close() };
 }
 
@@ -81,7 +82,7 @@ function consoleLines() {
   };
 }
 
-function openStatements(database: SqliteWasmDatabase<any>): number {
+function openStatements(database: SqliteWasmDatabase<AnyRelations>): number {
   const row = database.db.get<{ n: number }>(
     sql`select count(*) as n from sqlite_stmt where sql not like '%sqlite_stmt%'`,
   );

@@ -30,7 +30,7 @@ import type {
   SettingDefinitionList,
   SettingGroupItem,
 } from "obsidian";
-import { vi } from "vitest";
+import { assert, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import {
@@ -159,6 +159,25 @@ const setup = Effect.fn("setup")(function* (
   return { ctx, pref, reads, events, writes, runs, ran, painted };
 });
 
+const descText = (desc: string | DocumentFragment) =>
+  typeof desc === "string" ? desc : desc.textContent;
+
+function groupRows<K extends string>(
+  item: SettingDefinitionItem<K> | undefined,
+): SettingGroupItem<K>[] {
+  if (!item || !("items" in item) || item.type === "page")
+    throw new Error("Expected a group of rows");
+  return item.items ?? [];
+}
+
+function listOf<K extends string>(
+  item: SettingDefinitionItem<K> | undefined,
+): SettingDefinitionList<K> {
+  if (!item || !("items" in item) || item.type !== "list")
+    throw new Error("Expected a list of rows");
+  return item as SettingDefinitionList<K>;
+}
+
 const render = Effect.fnUntraced(function* (
   ctx: SettingTabContext,
   id: string,
@@ -166,7 +185,7 @@ const render = Effect.fnUntraced(function* (
   const row = [databaseFileItem(ctx), ...databaseLocationItems(ctx)].find(
     (item) => item.id === id,
   );
-  if (!row) throw new Error(`Expected a render row: ${id}`);
+  assert(row, `Expected a render row: ${id}`);
   const setting = renderRow(row);
   yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
   const dropdown = setting.components.find(
@@ -178,7 +197,7 @@ const render = Effect.fnUntraced(function* (
   return {
     dropdown,
     button,
-    text: () => (setting.desc as unknown as DocumentFragment).textContent,
+    text: () => descText(setting.desc),
   };
 });
 
@@ -338,7 +357,7 @@ it.effect("refreshes the reads from the database row", () =>
 it.effect("fails the read mode save under its label", () =>
   Effect.gen(function* () {
     const patches: unknown[] = [];
-    const failure = new SettingsMutationError({
+    const failure = SettingsMutationError.make({
       message: "Settings are read-only",
       cause: null,
     });
@@ -361,7 +380,7 @@ it.effect("fails the read mode save under its label", () =>
 it.effect("runs one refresh when the refresh fails", () =>
   Effect.gen(function* () {
     const refresh = countedRefresh(
-      Effect.fail(new DbUnavailable({ message: "zotero.sqlite is locked" })),
+      Effect.fail(DbUnavailable.make({ message: "zotero.sqlite is locked" })),
     );
     const { ctx, ran, painted } = yield* setup(refresh.refresh);
     const row = yield* render(ctx, "settings_db_file");
@@ -380,7 +399,7 @@ const refreshExit = <E>(refresh: Effect.Effect<void, E>) =>
 
 it.effect("fails a refresh with the database's error", () =>
   Effect.gen(function* () {
-    const failure = new DbUnavailable({ message: "zotero.sqlite is locked" });
+    const failure = DbUnavailable.make({ message: "zotero.sqlite is locked" });
     const exit = yield* refreshExit(Effect.fail(failure));
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBe(failure);
   }),
@@ -388,7 +407,8 @@ it.effect("fails a refresh with the database's error", () =>
 
 it.effect("ends a done refresh with no failure", () =>
   Effect.gen(function* () {
-    expect(Exit.isSuccess(yield* refreshExit(Effect.void))).toBe(true);
+    const refreshExitResult = yield* refreshExit(Effect.void);
+    expect(Exit.isSuccess(refreshExitResult)).toBe(true);
   }),
 );
 
@@ -448,7 +468,9 @@ const setupSource = Effect.fn("setupSource")(function* (
           }),
         syncNow: Effect.suspend(() => {
           calls.push("syncNow");
-          return userStopsSync ? Effect.fail(new UserCancelled()) : Effect.void;
+          return userStopsSync
+            ? Effect.fail(UserCancelled.make())
+            : Effect.void;
         }),
         reload: Effect.sync(() => {
           calls.push("reload");
@@ -473,13 +495,9 @@ const setupSource = Effect.fn("setupSource")(function* (
     tab,
     app: {} as SettingTabContext["app"],
   });
-  const [group] = librarySourceItems(ctx) as unknown as [
-    { readonly items: SettingDefinitionItem<string>[] },
-  ];
+  const [group] = librarySourceItems(ctx);
   const row = (id: string) => {
-    const found = group.items.find(
-      (item) => (item as SettingGroupItem<string>).id === id,
-    ) as SettingGroupItem<string> | undefined;
+    const found = groupRows(group).find((item) => item.id === id);
     if (!found) throw new Error(`Expected a row: ${id}`);
     return found;
   };
@@ -493,8 +511,7 @@ const setupSource = Effect.fn("setupSource")(function* (
       yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
       return {
         setting,
-        text: () =>
-          (setting.desc as unknown as DocumentFragment).textContent ?? "",
+        text: () => descText(setting.desc) ?? "",
       };
     });
   return {
@@ -567,20 +584,18 @@ it.effect(
         CREATE_KEY_URL,
       );
       expect(keySecretControl.claims(WEB_API_KEY_CONTROL)).toBe(true);
-      expect(
-        yield* keySecretControl
-          .read(WEB_API_KEY_CONTROL)
-          .pipe(Effect.provideContext(services)),
-      ).toBe("");
+      const readResult = yield* keySecretControl
+        .read(WEB_API_KEY_CONTROL)
+        .pipe(Effect.provideContext(services));
+      expect(readResult).toBe("");
       yield* keySecretControl
         .write(WEB_API_KEY_CONTROL, "zotero-reading-key")
         .pipe(Effect.provideContext(services));
       expect(calls).toEqual(["selectKeySecret:zotero-reading-key"]);
-      expect(
-        yield* keySecretControl
-          .read(WEB_API_KEY_CONTROL)
-          .pipe(Effect.provideContext(services)),
-      ).toBe("zotero-reading-key");
+      const readResult2 = yield* keySecretControl
+        .read(WEB_API_KEY_CONTROL)
+        .pipe(Effect.provideContext(services));
+      expect(readResult2).toBe("zotero-reading-key");
     }).pipe(Effect.scoped),
 );
 
@@ -607,10 +622,13 @@ it.effect(
         account: "ada",
         serverSchemaVersion: null,
       });
-      expect(yield* Queue.take(rebuilds)).toBe("web-api:false:false");
+      const item = yield* Queue.take(rebuilds);
+      expect(item).toBe("web-api:false:false");
       yield* show({ kind: "no-key" });
-      expect(yield* Queue.take(rebuilds)).toBe("web-api:false:true");
-      expect(yield* Queue.size(rebuilds)).toBe(0);
+      const item2 = yield* Queue.take(rebuilds);
+      expect(item2).toBe("web-api:false:true");
+      const size = yield* Queue.size(rebuilds);
+      expect(size).toBe(0);
     }).pipe(Effect.scoped),
 );
 
@@ -800,18 +818,13 @@ const setupOtherData = Effect.fn("setupOtherData")(function* (
     app: {} as SettingTabContext["app"],
   });
   const page = () => {
-    const [group, list] = onlineLibraryDataItems(ctx) as unknown as [
-      { readonly items: SettingDefinitionItem<string>[] },
-      SettingDefinitionList<string>,
-    ];
+    const [group, list] = onlineLibraryDataItems(ctx);
     const row = (id: string) => {
-      const found = group.items.find(
-        (item) => (item as SettingGroupItem<string>).id === id,
-      ) as SettingGroupItem<string> | undefined;
+      const found = groupRows(group).find((item) => item.id === id);
       if (!found) throw new Error(`Expected a row: ${id}`);
       return found;
     };
-    return { row, list };
+    return { row, list: listOf(list) };
   };
   return { calls, services, page, data, read: Deferred.await(read), ran };
 });
@@ -1008,6 +1021,7 @@ it.effect("redraws the page when the list of other folders changes", () =>
     yield* SubscriptionRef.set(data, { ...listed });
     yield* SubscriptionRef.set(data, { kind: "unread" });
     yield* Queue.take(rebuilds);
-    expect(yield* Queue.take(rebuilds)).toBe("unread");
+    const item = yield* Queue.take(rebuilds);
+    expect(item).toBe("unread");
   }).pipe(Effect.scoped),
 );

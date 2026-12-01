@@ -8,6 +8,7 @@ import { createReplica } from "@zotlit/db/replica";
 import { openNodeReplica } from "@zotlit/db/replica/parity-pair";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -329,7 +330,11 @@ it("lets the caller see a defect of the write-back", async () => {
 
   await expect(
     bridge.runPromise(service.writeLastRead(ATTACHMENT_KEY, SERVER_ID, NOW)),
-  ).rejects.toMatchObject({ cause: new Error("keychain locked") });
+  ).rejects.toMatchObject({
+    message:
+      "The write authorization store answers a keychain refusal as no key",
+    cause: { cause: new Error("keychain locked") },
+  });
 });
 
 const AVAILABLE = {
@@ -373,7 +378,7 @@ function readUseServices({
     writeLastRead,
   });
   const run = (target: Parameters<typeof writeReadUse>[0]) =>
-    writeReadUse(target).pipe(Effect.provide(Layer.mergeAll(reads, api)));
+    writeReadUse(target).pipe(Effect.provide([reads, api]));
   return { run, snapshots, writeLastRead };
 }
 
@@ -436,7 +441,10 @@ it.effect.each([null, "BBBBBBBBBBBB"])(
 it.effect("contains a database failure without delaying local reading", () =>
   Effect.gen(function* () {
     const { run, writeLastRead } = readUseServices({
-      snapshot: Effect.die(new Error("closed database")),
+      snapshot: cannotFail(
+        "The test closes the database",
+        new Error("closed database"),
+      ),
     });
     yield* run({
       attachmentKey: ATTACHMENT_KEY,
@@ -450,7 +458,11 @@ it.effect("contains a database failure without delaying local reading", () =>
 it.effect("contains a write-back that fails", () =>
   Effect.gen(function* () {
     const { run } = readUseServices({
-      writeLastRead: () => Effect.die(new Error("keychain locked")),
+      writeLastRead: () =>
+        cannotFail(
+          "The test makes the write-back crash",
+          new Error("keychain locked"),
+        ),
     });
     const exit = yield* Effect.exit(
       run({ attachmentKey: ATTACHMENT_KEY, instant: NOW, serverID: SERVER_ID }),

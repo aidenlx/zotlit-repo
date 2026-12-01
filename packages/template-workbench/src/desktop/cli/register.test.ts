@@ -12,6 +12,7 @@ import { TEMPLATE_DATA_COMMAND } from "./cli.ts";
 import { registerTemplateWorkbench } from "./register.ts";
 
 import { workbenchContext } from "#__fixtures__/cli.ts";
+import { parseJsonObject } from "#__fixtures__/json-object.ts";
 
 const env = Context.make(
   ObsidianEnv,
@@ -76,9 +77,11 @@ describe("Template Workbench CLI registration", () => {
       expect(
         Object.values(retired.flags ?? {}).every((flag) => !flag.required),
       ).toBe(true);
-      const result = JSON.parse(
-        yield* retired.handler({ field: "title", expr: "zt.title" }),
-      );
+      const output = yield* retired.handler({
+        field: "title",
+        expr: "zt.title",
+      });
+      const result = parseJsonObject<{ diagnostic: { hint: string } }>(output);
       expect(result).toMatchObject({
         ok: false,
         contractVersion: 9,

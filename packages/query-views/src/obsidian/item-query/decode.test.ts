@@ -5,6 +5,11 @@ import type { CliData } from "obsidian";
 import { describe, expect } from "vitest";
 
 import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
+import {
+  anyOf,
+  arrayContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import { DecodedQuery } from "@zotlit/zotero-reads/contract/query-codec.ts";
 
 import * as decode from "./decode.ts";
@@ -33,7 +38,7 @@ const decodeSchemaArguments = answered((params) =>
 
 const rejected = (parameter: string) => ({
   code: "invalid-argument",
-  hint: expect.any(String),
+  hint: anyOf(String),
   details: { parameter },
 });
 
@@ -42,7 +47,8 @@ describe("decodeQuery without arguments", () => {
     "gives the CLI defaults and leaves the Libraries to the Library Scope",
     () =>
       Effect.gen(function* () {
-        expect(yield* decodeQuery({})).toStrictEqual({
+        const query = yield* decodeQuery({});
+        expect(query).toStrictEqual({
           from: "items",
           libraries: null,
           limit: 100,
@@ -82,13 +88,15 @@ describe("decodeQuery without arguments", () => {
 describe("decodeQuery limit", () => {
   it.effect("decodes a positive integer", () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ limit: "3" })).toMatchObject({ limit: 3 });
+      const query = yield* decodeQuery({ limit: "3" });
+      expect(query).toMatchObject({ limit: 3 });
     }),
   );
 
   it.effect("decodes limit=all to null", () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ limit: "all" })).toMatchObject({
+      const query = yield* decodeQuery({ limit: "all" });
+      expect(query).toMatchObject({
         limit: null,
       });
     }),
@@ -105,7 +113,8 @@ describe("decodeQuery limit", () => {
     "99999999999999999999",
   ])("rejects limit=%j", (limit) =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ limit })).toMatchObject(rejected("limit"));
+      const query = yield* decodeQuery({ limit });
+      expect(query).toMatchObject(rejected("limit"));
     }),
   );
 });
@@ -116,7 +125,8 @@ describe("decodeQuery library", () => {
     ["group:4815", { type: "group", groupID: 4815 }],
   ] as const)("names the Library of library=%s", ([library, selector]) =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ library })).toMatchObject({
+      const query = yield* decodeQuery({ library });
+      expect(query).toMatchObject({
         libraries: {
           scope: { mode: "selected", libraries: [selector] },
           parameter: "library",
@@ -129,17 +139,15 @@ describe("decodeQuery library", () => {
     "rejects library=%j",
     (library) =>
       Effect.gen(function* () {
-        expect(yield* decodeQuery({ library })).toMatchObject(
-          rejected("library"),
-        );
+        const query = yield* decodeQuery({ library });
+        expect(query).toMatchObject(rejected("library"));
       }),
   );
 
   it.effect("answers a malformed Library before a malformed option", () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ library: "bad", limit: "0" })).toMatchObject(
-        rejected("library"),
-      );
+      const query = yield* decodeQuery({ library: "bad", limit: "0" });
+      expect(query).toMatchObject(rejected("library"));
     }),
   );
 });
@@ -149,11 +157,10 @@ describe("decodeQuery libraries", () => {
     "names the Libraries in the canonical order, whatever order the caller gives",
     () =>
       Effect.gen(function* () {
-        expect(
-          yield* decodeQuery({
-            library: '["group:4815","group:12","personal"]',
-          }),
-        ).toMatchObject({
+        const query = yield* decodeQuery({
+          library: '["group:4815","group:12","personal"]',
+        });
+        expect(query).toMatchObject({
           libraries: {
             scope: {
               mode: "selected",
@@ -171,7 +178,8 @@ describe("decodeQuery libraries", () => {
 
   it.effect("names every Library for libraries=all", () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ library: "all" })).toMatchObject({
+      const query = yield* decodeQuery({ library: "all" });
+      expect(query).toMatchObject({
         libraries: { scope: { mode: "all" }, parameter: "library" },
       });
     }),
@@ -190,9 +198,8 @@ describe("decodeQuery libraries", () => {
     ["a group twice", '["group:4815","personal","group:4815"]'],
   ] as const)("rejects libraries with %s", ([_name, library]) =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ library })).toMatchObject(
-        rejected("library"),
-      );
+      const query = yield* decodeQuery({ library });
+      expect(query).toMatchObject(rejected("library"));
     }),
   );
 
@@ -205,8 +212,8 @@ describe("decodeQuery libraries", () => {
         parameter: "library",
         issue: {
           path: "library[0]",
-          expected: expect.any(String),
-          received: expect.any(String),
+          expected: anyOf(String),
+          received: anyOf(String),
         },
       });
       expect(decode.rejectionDiagnostic(request)).toMatchObject({
@@ -223,12 +230,11 @@ describe("removed libraries parameter", () => {
     "rejects libraries=%j even beside library",
     (libraries) =>
       Effect.gen(function* () {
-        expect(
-          yield* decodeQuery({ library: "personal", libraries }),
-        ).toMatchObject({
+        const query = yield* decodeQuery({ library: "personal", libraries });
+        expect(query).toMatchObject({
           ...rejected("libraries"),
-          message: expect.stringContaining("Unknown parameter 'libraries'"),
-          hint: expect.stringContaining("Use library="),
+          message: stringContaining("Unknown parameter 'libraries'"),
+          hint: stringContaining("Use library="),
         });
       }),
   );
@@ -239,13 +245,12 @@ describe("decodeQuery fields, filter, and sort", () => {
     "decodes the JSON arrays of fields and sort, and passes the filter through",
     () =>
       Effect.gen(function* () {
-        expect(
-          yield* decodeQuery({
-            fields: '["title","custom[\\"a.b\\"]"]',
-            filter: 'tags.contains("to-read")',
-            sort: '[{"field":"title","direction":"asc"}]',
-          }),
-        ).toMatchObject({
+        const query = yield* decodeQuery({
+          fields: '["title","custom[\\"a.b\\"]"]',
+          filter: 'tags.contains("to-read")',
+          sort: '[{"field":"title","direction":"asc"}]',
+        });
+        expect(query).toMatchObject({
           fields: ["title", 'custom["a.b"]'],
           filter: 'tags.contains("to-read")',
           sort: [{ field: "title", direction: "asc" }],
@@ -255,7 +260,8 @@ describe("decodeQuery fields, filter, and sort", () => {
 
   it.effect("decodes fields=[] to identity-only rows", () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ fields: "[]" })).toMatchObject({
+      const query = yield* decodeQuery({ fields: "[]" });
+      expect(query).toMatchObject({
         fields: [],
       });
     }),
@@ -282,13 +288,13 @@ describe("decodeQuery fields, filter, and sort", () => {
     },
   ])("keeps the issue for sort with $name", ({ value, issue }) =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ sort: value })).toMatchObject({
+      const query = yield* decodeQuery({ sort: value });
+      expect(query).toMatchObject({
         location: { path: issue.path },
         found: issue.received === "Object" ? value : issue.received,
       });
-      expect(
-        yield* Effect.flip(desktopDecodeQuery({ sort: value })),
-      ).toMatchObject({
+      const error = yield* Effect.flip(desktopDecodeQuery({ sort: value }));
+      expect(error).toMatchObject({
         parameter: "sort",
         issue,
       });
@@ -302,7 +308,7 @@ describe("decodeQuery fields, filter, and sort", () => {
       issue: {
         path: "fields",
         expected: "JSON",
-        received: expect.any(String),
+        received: anyOf(String),
       },
     },
     {
@@ -312,13 +318,13 @@ describe("decodeQuery fields, filter, and sort", () => {
     },
   ])("distinguishes fields with $name", ({ value, issue }) =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ fields: value })).toMatchObject({
+      const query = yield* decodeQuery({ fields: value });
+      expect(query).toMatchObject({
         location: { path: issue.path },
         found: issue.received === "Object" ? value : issue.received,
       });
-      expect(
-        yield* Effect.flip(desktopDecodeQuery({ fields: value })),
-      ).toMatchObject({
+      const error = yield* Effect.flip(desktopDecodeQuery({ fields: value }));
+      expect(error).toMatchObject({
         parameter: "fields",
         issue,
       });
@@ -334,9 +340,8 @@ describe("decodeQuery fields, filter, and sort", () => {
     ["sort", '[{"field":"title","direction":"up"}]'],
   ] as const)("rejects %s=%j", ([parameter, value]) =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ [parameter]: value })).toMatchObject(
-        rejected(parameter),
-      );
+      const query = yield* decodeQuery({ [parameter]: value });
+      expect(query).toMatchObject(rejected(parameter));
     }),
   );
 });
@@ -344,12 +349,11 @@ describe("decodeQuery fields, filter, and sort", () => {
 describe("decodeQuery formulas", () => {
   it.effect("decodes a JSON object of Formula names and expressions", () =>
     Effect.gen(function* () {
-      expect(
-        yield* decodeQuery({
-          formulas: '{"year":"date.year","short":"title.slice(0, 20)"}',
-          fields: "title,formula.year",
-        }),
-      ).toMatchObject({
+      const query = yield* decodeQuery({
+        formulas: '{"year":"date.year","short":"title.slice(0, 20)"}',
+        fields: "title,formula.year",
+      });
+      expect(query).toMatchObject({
         formulas: { year: "date.year", short: "title.slice(0, 20)" },
         fields: ["title", "formula.year"],
       });
@@ -374,7 +378,8 @@ describe("decodeQuery formulas", () => {
 
   it.effect("omits formulas when the argument is absent", () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({})).not.toHaveProperty("formulas");
+      const query = yield* decodeQuery({});
+      expect(query).not.toHaveProperty("formulas");
     }),
   );
 
@@ -385,9 +390,8 @@ describe("decodeQuery formulas", () => {
     ["an expression that is not text", '{"year":2020}'],
   ] as const)("rejects %s", ([, formulas]) =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ formulas })).toMatchObject(
-        rejected("formulas"),
-      );
+      const query = yield* decodeQuery({ formulas });
+      expect(query).toMatchObject(rejected("formulas"));
     }),
   );
 });
@@ -395,12 +399,11 @@ describe("decodeQuery formulas", () => {
 describe("decodeQuery Query Context", () => {
   it.effect("binds this.item and this.attachment by Indexed Key", () =>
     Effect.gen(function* () {
-      expect(
-        yield* decodeQuery({
-          "this-item": "ART2FULLg4815",
-          "this-attachment": "PDF2LIVE",
-        }),
-      ).toMatchObject({
+      const query = yield* decodeQuery({
+        "this-item": "ART2FULLg4815",
+        "this-attachment": "PDF2LIVE",
+      });
+      expect(query).toMatchObject({
         context: { item: "ART2FULLg4815", attachment: "PDF2LIVE" },
       });
     }),
@@ -408,7 +411,8 @@ describe("decodeQuery Query Context", () => {
 
   it.effect("omits the Query Context when no binding is given", () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({})).not.toHaveProperty("context");
+      const query = yield* decodeQuery({});
+      expect(query).not.toHaveProperty("context");
     }),
   );
 
@@ -416,9 +420,8 @@ describe("decodeQuery Query Context", () => {
     "rejects a %s that is not an Indexed Key",
     (parameter) =>
       Effect.gen(function* () {
-        expect(yield* decodeQuery({ [parameter]: "not a key" })).toMatchObject(
-          rejected(parameter),
-        );
+        const query = yield* decodeQuery({ [parameter]: "not a key" });
+        expect(query).toMatchObject(rejected(parameter));
       }),
   );
 });
@@ -426,9 +429,8 @@ describe("decodeQuery Query Context", () => {
 describe("decodeQuery output", () => {
   it.effect("decodes an absolute path", () =>
     Effect.gen(function* () {
-      expect(
-        yield* decodeQuery({ output: "/exports/items.json" }),
-      ).toMatchObject({
+      const query = yield* decodeQuery({ output: "/exports/items.json" });
+      expect(query).toMatchObject({
         export: { path: "/exports/items.json", format: "json" },
       });
     }),
@@ -438,9 +440,8 @@ describe("decodeQuery output", () => {
     "rejects output=%j",
     (output) =>
       Effect.gen(function* () {
-        expect(yield* decodeQuery({ output })).toMatchObject(
-          rejected("output"),
-        );
+        const query = yield* decodeQuery({ output });
+        expect(query).toMatchObject(rejected("output"));
       }),
   );
 });
@@ -448,21 +449,22 @@ describe("decodeQuery output", () => {
 describe("decodeQuery parameters", () => {
   it.effect("rejects an undeclared parameter", () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ fields: "[]", colour: "red" })).toMatchObject(
-        rejected("colour"),
-      );
+      const query = yield* decodeQuery({ fields: "[]", colour: "red" });
+      expect(query).toMatchObject(rejected("colour"));
     }),
   );
 
   it.effect("keeps received parameter order for a shell-split filter", () =>
     Effect.gen(function* () {
       const params = { filter: "itemType", "==": "true", '"book"': "true" };
-      expect(yield* Effect.flip(desktopDecodeQuery(params))).toMatchObject({
+      const error = yield* Effect.flip(desktopDecodeQuery(params));
+      expect(error).toMatchObject({
         parameter: "==",
         received: Object.entries(params),
         shellSplit: true,
       });
-      expect(yield* decodeQuery(params)).toMatchObject({
+      const query = yield* decodeQuery(params);
+      expect(query).toMatchObject({
         ...rejected("=="),
         suggestions: ["filter='itemType == \"book\"'"],
       });
@@ -471,25 +473,22 @@ describe("decodeQuery parameters", () => {
 
   it.effect("rejects a vault parameter after the command name", () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ vault: "Research" })).toMatchObject(
-        rejected("vault"),
-      );
+      const query = yield* decodeQuery({ vault: "Research" });
+      expect(query).toMatchObject(rejected("vault"));
     }),
   );
 
   it.effect.each(["filter", "limit"])("rejects --%s", (parameter) =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ [`--${parameter}`]: "1" })).toMatchObject(
-        rejected(`--${parameter}`),
-      );
+      const query = yield* decodeQuery({ [`--${parameter}`]: "1" });
+      expect(query).toMatchObject(rejected(`--${parameter}`));
     }),
   );
 
   it.effect("rejects a malformed switch beside a valid parameter", () =>
     Effect.gen(function* () {
-      expect(
-        yield* decodeQuery({ limit: "1", "--filter": "true" }),
-      ).toMatchObject(rejected("--filter"));
+      const query = yield* decodeQuery({ limit: "1", "--filter": "true" });
+      expect(query).toMatchObject(rejected("--filter"));
     }),
   );
 
@@ -497,7 +496,8 @@ describe("decodeQuery parameters", () => {
     "rejects unsupported switch %s",
     (key) =>
       Effect.gen(function* () {
-        expect(yield* decodeQuery({ [key]: "true" })).toMatchObject({
+        const query = yield* decodeQuery({ [key]: "true" });
+        expect(query).toMatchObject({
           ...rejected(key),
         });
       }),
@@ -505,7 +505,8 @@ describe("decodeQuery parameters", () => {
 
   it.effect("decodes a query ID", () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ id: "export-2024.v1_a" })).toMatchObject({
+      const query = yield* decodeQuery({ id: "export-2024.v1_a" });
+      expect(query).toMatchObject({
         id: "export-2024.v1_a",
       });
     }),
@@ -515,7 +516,8 @@ describe("decodeQuery parameters", () => {
     "rejects the query ID %j",
     (id) =>
       Effect.gen(function* () {
-        expect(yield* decodeQuery({ id })).toMatchObject(rejected("id"));
+        const query = yield* decodeQuery({ id });
+        expect(query).toMatchObject(rejected("id"));
       }),
   );
 });
@@ -523,7 +525,8 @@ describe("decodeQuery parameters", () => {
 describe("decodeSchemaArguments", () => {
   it.effect("accepts no parameter", () =>
     Effect.gen(function* () {
-      expect(yield* decodeSchemaArguments({})).toStrictEqual({});
+      const schemaArguments = yield* decodeSchemaArguments({});
+      expect(schemaArguments).toStrictEqual({});
     }),
   );
 
@@ -533,9 +536,8 @@ describe("decodeSchemaArguments", () => {
     [{ "--limit": "1" }, "--limit"],
   ])("rejects %j", ([params, parameter]) =>
     Effect.gen(function* () {
-      expect(yield* decodeSchemaArguments(params)).toMatchObject(
-        rejected(parameter),
-      );
+      const schemaArguments = yield* decodeSchemaArguments(params);
+      expect(schemaArguments).toMatchObject(rejected(parameter));
     }),
   );
 });
@@ -543,9 +545,10 @@ describe("decodeSchemaArguments", () => {
 describe("decodeCancelArguments", () => {
   it.effect("rejects --id", () =>
     Effect.gen(function* () {
-      expect(
-        yield* decodeCancelArguments({ "--id": "export-a" }),
-      ).toMatchObject(rejected("--id"));
+      const cancelArguments = yield* decodeCancelArguments({
+        "--id": "export-a",
+      });
+      expect(cancelArguments).toMatchObject(rejected("--id"));
     }),
   );
 
@@ -553,9 +556,8 @@ describe("decodeCancelArguments", () => {
     "rejects the cancel arguments %j",
     (params) =>
       Effect.gen(function* () {
-        expect(yield* decodeCancelArguments(params)).toMatchObject(
-          rejected("id"),
-        );
+        const cancelArguments = yield* decodeCancelArguments(params);
+        expect(cancelArguments).toMatchObject(rejected("id"));
       }),
   );
 });
@@ -593,7 +595,8 @@ it.effect(
         received: Object.entries(params),
         shellSplit: true,
       });
-      expect(yield* decodeQuery(params)).toMatchObject({
+      const query = yield* decodeQuery(params);
+      expect(query).toMatchObject({
         suggestions: ["filter='itemType == book'"],
       });
     }),
@@ -604,7 +607,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const params = { filter: "title", "": "=", '"O\'Brien"': "true" };
-      expect(yield* decodeQuery(params)).toMatchObject({
+      const query = yield* decodeQuery(params);
+      expect(query).toMatchObject({
         suggestions: ["filter='title == \"O'\"'\"'Brien\"'"],
       });
     }),
@@ -631,7 +635,7 @@ it.effect.each([
       });
       expect(diagnostic).toMatchObject({
         code: "invalid-argument",
-        message: expect.stringContaining("Unknown parameter"),
+        message: stringContaining("Unknown parameter"),
         location: { argument: parameter },
         hint: `Use filter='${field} == "<key>"' to select by Indexed Key.`,
       });
@@ -649,11 +653,12 @@ it.effect.each([
   "preserves Annotation JSON issue locations for %j",
   ([params, argument, path]) =>
     Effect.gen(function* () {
-      expect(yield* decodeAnnotationQuery(params)).toMatchObject({
+      const annotationQuery = yield* decodeAnnotationQuery(params);
+      expect(annotationQuery).toMatchObject({
         code: "invalid-argument",
         location: { argument, path },
-        found: expect.any(String),
-        expected: expect.any(Array),
+        found: anyOf(String),
+        expected: anyOf(Array),
       });
     }),
 );
@@ -669,13 +674,12 @@ it.effect("preserves shell-split evidence for Annotation filters", () =>
       }),
     );
     expect(request).toMatchObject({ shellSplit: true });
-    expect(
-      yield* decodeAnnotationQuery({
-        filter: "tags",
-        "==": "true",
-        '"figure"': "true",
-      }),
-    ).toMatchObject({
+    const annotationQuery = yield* decodeAnnotationQuery({
+      filter: "tags",
+      "==": "true",
+      '"figure"': "true",
+    });
+    expect(annotationQuery).toMatchObject({
       code: "invalid-argument",
       suggestions: ["filter='tags == \"figure\"'"],
     });
@@ -686,12 +690,11 @@ it.effect(
   "keeps Target Libraries independent of an Annotation key filter",
   () =>
     Effect.gen(function* () {
-      expect(
-        yield* decodeAnnotationQuery({
-          filter: 'item.indexedKey == "ART2FULLg4815"',
-          library: "personal",
-        }),
-      ).toMatchObject({
+      const annotationQuery = yield* decodeAnnotationQuery({
+        filter: 'item.indexedKey == "ART2FULLg4815"',
+        library: "personal",
+      });
+      expect(annotationQuery).toMatchObject({
         filter: 'item.indexedKey == "ART2FULLg4815"',
         libraries: {
           parameter: "library",
@@ -705,14 +708,13 @@ it.effect(
   "decodes comma lists with quoted commas and the effective Query Dataset",
   () =>
     Effect.gen(function* () {
-      expect(
-        yield* decodeQuery({
-          from: "annotations",
-          fields: "text,item.custom[\"a,b\"],item.custom['c,d']",
-          sort: "-item.date,+item.title",
-          library: "personal,group:118",
-        }),
-      ).toMatchObject({
+      const query = yield* decodeQuery({
+        from: "annotations",
+        fields: "text,item.custom[\"a,b\"],item.custom['c,d']",
+        sort: "-item.date,+item.title",
+        library: "personal,group:118",
+      });
+      expect(query).toMatchObject({
         from: "annotations",
         fields: ["text", 'item.custom["a,b"]', "item.custom['c,d']"],
         sort: [
@@ -734,11 +736,12 @@ it.effect.each(["unknown"])(
   "rejects unavailable Query Dataset %s with available datasets",
   (from) =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ from })).toMatchObject({
+      const query = yield* decodeQuery({ from });
+      expect(query).toMatchObject({
         ...rejected("from"),
         expected: ["items", "attachments", "annotations"],
-        report: expect.arrayContaining([
-          expect.stringContaining("items, attachments, annotations"),
+        report: arrayContaining([
+          stringContaining("items, attachments, annotations"),
         ]),
       });
     }),
@@ -763,17 +766,17 @@ it.effect.each(["fields", "sort", "library"])(
 );
 it.effect("accepts equivalent field and sort forms", () =>
   Effect.gen(function* () {
-    expect(yield* decodeQuery({ fields: "title,date.year" })).toEqual(
-      yield* decodeQuery({ fields: '["title","date.year"]' }),
-    );
-    expect(yield* decodeQuery({ sort: "-date,title" })).toEqual(
-      yield* decodeQuery({
-        sort: '[{"field":"date","direction":"desc"},{"field":"title","direction":"asc"}]',
-      }),
-    );
-    expect(yield* decodeQuery({ sort: "+title" })).toEqual(
-      yield* decodeQuery({ sort: "title" }),
-    );
+    const query = yield* decodeQuery({ fields: "title,date.year" });
+    const query2 = yield* decodeQuery({ fields: '["title","date.year"]' });
+    expect(query).toEqual(query2);
+    const query3 = yield* decodeQuery({ sort: "-date,title" });
+    const query4 = yield* decodeQuery({
+      sort: '[{"field":"date","direction":"desc"},{"field":"title","direction":"asc"}]',
+    });
+    expect(query3).toEqual(query4);
+    const query5 = yield* decodeQuery({ sort: "+title" });
+    const query6 = yield* decodeQuery({ sort: "title" });
+    expect(query5).toEqual(query6);
   }),
 );
 it.effect.each([
@@ -784,14 +787,18 @@ it.effect.each([
   'custom["a\\\"b,c"],title',
 ])("keeps quoted commas in %s", (fields) =>
   Effect.gen(function* () {
-    expect(yield* decodeQuery({ fields })).toMatchObject({
+    const query = yield* decodeQuery({ fields });
+    expect(query).toMatchObject({
       fields: [fields.slice(0, -6), "title"],
     });
   }),
 );
 it.effect("narrows the schema to the requested Query Dataset", () =>
   Effect.gen(function* () {
-    expect(yield* decodeSchemaArguments({ from: "annotations" })).toEqual({
+    const schemaArguments = yield* decodeSchemaArguments({
+      from: "annotations",
+    });
+    expect(schemaArguments).toEqual({
       from: "annotations",
     });
   }),
@@ -801,15 +808,15 @@ it.effect(
   "decodes one group Projection Path and preserves custom-field punctuation",
   () =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ group: 'custom["review,status"]' })).toEqual({
+      const query = yield* decodeQuery({ group: 'custom["review,status"]' });
+      expect(query).toEqual({
         from: "items",
         libraries: null,
         limit: 100,
         group: 'custom["review,status"]',
       });
-      expect(yield* decodeQuery({ group: "" })).toMatchObject(
-        rejected("group"),
-      );
+      const query2 = yield* decodeQuery({ group: "" });
+      expect(query2).toMatchObject(rejected("group"));
     }),
 );
 
@@ -817,16 +824,25 @@ it.effect.each(["tags[].name", "collections[]", "attachments[].tags[]"])(
   "decodes the element group path %s as written",
   (group) =>
     Effect.gen(function* () {
-      expect(yield* decodeQuery({ group })).toMatchObject({ group });
+      const query = yield* decodeQuery({ group });
+      expect(query).toMatchObject({ group });
     }),
 );
 
 it.effect("accepts Attachment queries and narrowed Attachment schemas", () =>
   Effect.gen(function* () {
-    expect(
-      yield* decodeQuery({ from: "attachments", fields: "title,path" }),
-    ).toMatchObject({ from: "attachments", fields: ["title", "path"] });
-    expect(yield* decodeSchemaArguments({ from: "attachments" })).toEqual({
+    const query = yield* decodeQuery({
+      from: "attachments",
+      fields: "title,path",
+    });
+    expect(query).toMatchObject({
+      from: "attachments",
+      fields: ["title", "path"],
+    });
+    const schemaArguments = yield* decodeSchemaArguments({
+      from: "attachments",
+    });
+    expect(schemaArguments).toEqual({
       from: "attachments",
     });
   }),
@@ -836,13 +852,12 @@ it.effect.each(["items", "attachments", "annotations"])(
   "accepts key Projection Paths and sorting for %s",
   (from) =>
     Effect.gen(function* () {
-      expect(
-        yield* decodeQuery({
-          from,
-          fields: "indexedKey,key",
-          sort: "indexedKey",
-        }),
-      ).toMatchObject({
+      const query = yield* decodeQuery({
+        from,
+        fields: "indexedKey,key",
+        sort: "indexedKey",
+      });
+      expect(query).toMatchObject({
         from,
         fields: ["indexedKey", "key"],
         sort: [{ field: "indexedKey", direction: "asc" }],

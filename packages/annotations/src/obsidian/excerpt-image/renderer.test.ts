@@ -1,19 +1,26 @@
+import type { OpenExcerptFile } from "#__fixtures__/excerpt-image/files.ts";
 import type { FakePdfEngine } from "#__fixtures__/pdf-engine.ts";
 import { it } from "@effect/vitest";
 import type { FileSystem, Layer } from "effect";
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { open } from "node:fs/promises";
 import { expect, vi } from "vitest";
 
-import type { DocumentSource, HeadlessDocument } from "@zotlit/pdf-reader";
+import type { DocumentSource } from "@zotlit/pdf-reader";
+import type { HeadlessDocument } from "@zotlit/reader-api";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
+import { fakeCanvas } from "#__fixtures__/excerpt-image/canvas.ts";
 import { layerExcerptFiles } from "#__fixtures__/excerpt-image/files.ts";
 import { NodeExcerptImageFixture } from "#__fixtures__/excerpt-image/node-service.ts";
 import { redPng } from "#__fixtures__/excerpt-image/png.ts";
 import { ExcerptRendererFixture as ExcerptRenderer } from "#__fixtures__/excerpt-image/renderer.ts";
 import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
-import { fakePdfEngine, layerReaderLoading } from "#__fixtures__/pdf-engine.ts";
+import {
+  fakePdfEngine,
+  headlessDocument,
+  layerReaderLoading,
+} from "#__fixtures__/pdf-engine.ts";
 
 let platform: Layer.Layer<FileSystem.FileSystem>;
 class ExcerptImageService extends NodeExcerptImageFixture {
@@ -26,10 +33,7 @@ class ExcerptImageService extends NodeExcerptImageFixture {
 }
 import type { ExcerptRequest } from "./service.ts";
 
-vi.mock("node:fs/promises", async (original) => ({
-  ...(await original<typeof import("node:fs/promises")>()),
-  open: vi.fn(),
-}));
+const open = vi.fn<OpenExcerptFile>();
 
 function fixture() {
   const started = Promise.withResolvers<void>();
@@ -55,7 +59,7 @@ function fixture() {
     close: ReturnType<typeof vi.fn>;
     read: ReturnType<typeof vi.fn>;
   }[] = [];
-  vi.mocked(open).mockImplementation(async () => {
+  open.mockImplementation(async () => {
     const file = {
       stat: async () => ({ size: state.size, mtimeMs: state.mtimeMs }),
       read: vi.fn(
@@ -79,7 +83,7 @@ function fixture() {
       },
     };
     files.push(file);
-    return file as unknown as Awaited<ReturnType<typeof open>>;
+    return file;
   });
   const canvases: { width: number; height: number }[] = [];
   const measured: [number, number][] = [];
@@ -174,10 +178,10 @@ function fixture() {
         await state.destroyGate;
       });
       destroys.push(destroy);
-      return {
-        page: (pageIndex: number) => pages(pageIndex + 1),
-        [Symbol.asyncDispose]: destroy,
-      } as unknown as HeadlessDocument;
+      return headlessDocument(
+        (pageIndex: number) => pages(pageIndex + 1),
+        destroy,
+      );
     },
   );
   const engine = fakePdfEngine(load);
@@ -193,13 +197,11 @@ function fixture() {
           started.resolve();
           return;
         }
-        callback(
-          new Blob([sizedWebp(this.width, this.height) as unknown as BlobPart]),
-        );
+        callback(new Blob([sizedWebp(this.width, this.height) as BlobPart]));
       },
     };
     canvases.push(canvas);
-    return canvas as unknown as HTMLCanvasElement;
+    return fakeCanvas(canvas);
   };
   platform = layerExcerptFiles(open);
   const renderer = new ExcerptRenderer(
@@ -285,14 +287,14 @@ it("loads one document for distinct annotations and closes it once at shutdown",
     {
       width: 0,
       height: 0,
-      getContext: expect.any(Function),
-      toBlob: expect.any(Function),
+      getContext: anyOf(Function),
+      toBlob: anyOf(Function),
     },
     {
       width: 0,
       height: 0,
-      getContext: expect.any(Function),
-      toBlob: expect.any(Function),
+      getContext: anyOf(Function),
+      toBlob: anyOf(Function),
     },
   ]);
   expect(f.destroys[0]).not.toHaveBeenCalled();
@@ -637,8 +639,8 @@ it.each(["next request", "shutdown"])(
     const releaseOpen = Promise.withResolvers<void>();
     const closing = Promise.withResolvers<void>();
     const releaseClose = Promise.withResolvers<void>();
-    const original = vi.mocked(open).getMockImplementation()!;
-    vi.mocked(open).mockImplementationOnce(async (...args) => {
+    const original = open.getMockImplementation()!;
+    open.mockImplementationOnce(async (...args) => {
       opened.resolve();
       await releaseOpen.promise;
       const file = await original(...args);
@@ -700,7 +702,8 @@ it.effect(
       yield* TestClock.adjust(30_000);
       yield* Effect.promise(() => f.destroyStarted.promise);
       yield* TestClock.adjust(5_000);
-      expect(Exit.isFailure(yield* Fiber.join(fiber))).toBe(true);
+      const fiberResult = yield* Fiber.join(fiber);
+      expect(Exit.isFailure(fiberResult)).toBe(true);
       const next = yield* f.renderer.native
         .render(f.request, f.renderer.engine)
         .pipe(Effect.provide(platform), Effect.flip);

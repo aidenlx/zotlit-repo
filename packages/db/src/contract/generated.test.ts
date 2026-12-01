@@ -1,6 +1,8 @@
 import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, it } from "vitest";
 
+import { anyOf, stringMatching } from "@zotlit/shared/__fixtures__/matchers";
+
 import annotationSchema from "./generated/annotation.schema.json";
 import citationSchema from "./generated/citation.schema.json";
 import filenameSchema from "./generated/filename.schema.json";
@@ -349,7 +351,7 @@ describe("docs data", () => {
     for (const node of documented) {
       expect(node.examples, `member ${String(node.name)}`).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ code: expect.any(String) }),
+          expect.objectContaining({ code: anyOf(String) }),
         ]),
       );
     }
@@ -412,7 +414,7 @@ describe("citation root schema", () => {
     expect(
       citationSchema.$defs.TemplateCiteItemData.additionalProperties,
     ).toMatchObject({
-      description: expect.stringMatching(/Additional Zotero fields/),
+      description: stringMatching(/Additional Zotero fields/),
     });
   });
 

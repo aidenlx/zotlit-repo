@@ -80,7 +80,7 @@ function workbenchTargets(app: App, deps: RegistrationDeps) {
       return openTemplateWorkbench(file, options);
     }
     const note = noteProfile(file);
-    if (!note || !file) return null;
+    if (!note || file === null) return null;
     if (note.kind === "unknown")
       return explainNoOpen(profileRecoveryNotice(app, note.diagnostic));
     const itemIndexedKey = itemKeyFromFrontmatter(
@@ -212,8 +212,6 @@ function activeLeafFor(
   app: App,
   file: TFile | null,
 ): WorkspaceLeaf | undefined {
-  const leaf = app.workspace.activeLeaf;
-  return leaf?.view instanceof MarkdownView && leaf.view.file === file
-    ? leaf
-    : undefined;
+  const view = app.workspace.getActiveViewOfType(MarkdownView);
+  return view !== null && view.file === file ? view.leaf : undefined;
 }

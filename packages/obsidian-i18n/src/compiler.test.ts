@@ -27,6 +27,12 @@ import {
   addSourcePattern,
   createFixtureProject,
   createTemporaryDirectory,
+  declarationsOf,
+  parseJsonObject,
+  parsePack,
+  readPack,
+  stringContaining,
+  stringMatching,
   writeCatalog,
 } from "./test-fixtures.ts";
 
@@ -141,7 +147,7 @@ describe("generateLanguagePacks", () => {
     });
 
     const chinesePackText = await readFile(chinesePackPath, "utf8");
-    const chinesePack = JSON.parse(chinesePackText);
+    const chinesePack = parsePack(chinesePackText);
     await expect(readFile(englishPackPath, "utf8")).resolves.toBeTruthy();
     expect(chinesePack).toMatchObject({
       schemaVersion: 1,
@@ -206,8 +212,8 @@ describe("generateLanguagePacks", () => {
     ).toContain('"zh-CN"');
 
     const settingsPath = join(projectPath, "settings.json");
-    const settings = JSON.parse(await readFile(settingsPath, "utf8"));
-    settings.locales = ["en"];
+    const settings = parseJsonObject(await readFile(settingsPath, "utf8"));
+    settings["locales"] = ["en"];
     await writeFile(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
     await generateLanguagePacks({ projectPath, outputDirectory });
 
@@ -244,7 +250,7 @@ describe("generateLanguagePacks", () => {
     const facade = await readFile(join(outputDirectory, "messages.ts"), "utf8");
     const runtime = await readFile(join(outputDirectory, "runtime.ts"), "utf8");
     const packText = await readFile(join(outputDirectory, "en.json"), "utf8");
-    const pack = JSON.parse(packText);
+    const pack = parsePack(packText);
 
     expect(facade).toContain("export const hello = (): string");
     expect(facade).toContain('import { translate } from "./runtime.js";');
@@ -607,10 +613,8 @@ describe("generateLanguagePacks", () => {
       outputDirectory,
     });
 
-    const pack = JSON.parse(
-      await readFile(join(outputDirectory, "en.json"), "utf8"),
-    );
-    expect(pack.messages.greeting).toBe("Hello from override");
+    const pack = await readPack(join(outputDirectory, "en.json"));
+    expect(pack.messages["greeting"]).toBe("Hello from override");
     expect(result.sourcePaths).toEqual([
       join(dirname(projectPath), "messages", "en.json"),
       overridePath,
@@ -667,10 +671,8 @@ describe("generateLanguagePacks", () => {
 
     await generateLanguagePacks({ projectPath, outputDirectory });
 
-    const pack = JSON.parse(
-      await readFile(join(outputDirectory, "en.json"), "utf8"),
-    );
-    expect(pack.messages.item_count).toEqual({
+    const pack = await readPack(join(outputDirectory, "en.json"));
+    expect(pack.messages["item_count"]).toEqual({
       declarations: [
         { type: "input", name: "count" },
         {
@@ -747,7 +749,7 @@ describe("generateLanguagePacks", () => {
       generateLanguagePacks({ projectPath, outputDirectory }),
     ).rejects.toThrow(
       expect.objectContaining({
-        message: expect.stringMatching(
+        message: stringMatching(
           new RegExp(
             `${RegExp.escape(join(dirname(projectPath), "messages", "en.json"))}:3:3.*${detail.source}`,
           ),
@@ -769,9 +771,7 @@ describe("generateLanguagePacks", () => {
       outputDirectory,
     });
 
-    const pack = JSON.parse(
-      await readFile(join(outputDirectory, "zh-CN.json"), "utf8"),
-    );
+    const pack = await readPack(join(outputDirectory, "zh-CN.json"));
     expect(pack.messages).not.toHaveProperty("english_only");
     expect(result.untranslated).toEqual([
       {
@@ -925,13 +925,11 @@ describe("generateLanguagePacks", () => {
     });
 
     const facade = await readFile(join(outputDirectory, "messages.ts"), "utf8");
-    const chinesePack = JSON.parse(
-      await readFile(join(outputDirectory, "zh-CN.json"), "utf8"),
-    );
+    const chinesePack = await readPack(join(outputDirectory, "zh-CN.json"));
     expect(facade).toContain(
       "export const item_count = (inputs: { count: string | number }): string",
     );
-    expect(chinesePack.messages.item_count.declarations).toEqual([
+    expect(declarationsOf(chinesePack, "item_count")).toEqual([
       { type: "input", name: "count" },
       {
         type: "local",
@@ -966,9 +964,7 @@ describe("generateLanguagePacks", () => {
     });
 
     const facade = await readFile(join(outputDirectory, "messages.ts"), "utf8");
-    const chinesePack = JSON.parse(
-      await readFile(join(outputDirectory, "zh-CN.json"), "utf8"),
-    );
+    const chinesePack = await readPack(join(outputDirectory, "zh-CN.json"));
     expect(facade).toContain("export const greeting = (): string");
     expect(chinesePack.messages).toEqual({ farewell: "再见" });
     expect(result.undeclaredInputs).toEqual([
@@ -1009,20 +1005,16 @@ describe("generateLanguagePacks", () => {
 
     await generateLanguagePacks({ projectPath, outputDirectory });
 
-    const basePack = JSON.parse(
-      await readFile(join(outputDirectory, "en.json"), "utf8"),
-    );
-    const chinesePack = JSON.parse(
-      await readFile(join(outputDirectory, "zh-CN.json"), "utf8"),
-    );
-    expect(chinesePack.messages.item_count).toBe("很多项");
-    expect(basePack.messages.item_count.declarations).toEqual([
+    const basePack = await readPack(join(outputDirectory, "en.json"));
+    const chinesePack = await readPack(join(outputDirectory, "zh-CN.json"));
+    expect(chinesePack.messages["item_count"]).toBe("很多项");
+    expect(declarationsOf(basePack, "item_count")).toEqual([
       { type: "input", name: "count" },
     ]);
-    expect(chinesePack.messages.item_range.declarations).toEqual([
+    expect(declarationsOf(chinesePack, "item_range")).toEqual([
       { type: "input", name: "shown" },
     ]);
-    expect(basePack.messages.item_range.declarations).toEqual([
+    expect(declarationsOf(basePack, "item_range")).toEqual([
       { type: "input", name: "shown" },
       { type: "input", name: "total" },
     ]);
@@ -1077,7 +1069,7 @@ describe("generateLanguagePacks", () => {
       generateLanguagePacks({ projectPath, outputDirectory }),
     ).rejects.toThrow(
       expect.objectContaining({
-        message: expect.stringMatching(
+        message: stringMatching(
           new RegExp(
             `${RegExp.escape(join(dirname(projectPath), "messages", "zh-CN.json"))}:3:3.*markup-start`,
           ),
@@ -1106,7 +1098,7 @@ describe("generateLanguagePacks", () => {
       generateLanguagePacks({ projectPath, outputDirectory }),
     ).rejects.toThrow(
       expect.objectContaining({
-        message: expect.stringContaining(`${sourcePath}:3:3`),
+        message: stringContaining(`${sourcePath}:3:3`),
       }),
     );
   });
@@ -1128,7 +1120,7 @@ async function readOutput(
     await Promise.all(
       (await readdir(outputDirectory))
         .sort()
-        .map(async (fileName) => [
+        .map(async (fileName): Promise<[string, string]> => [
           fileName,
           await readFile(join(outputDirectory, fileName), "utf8"),
         ]),
@@ -1229,8 +1221,8 @@ describe("message data", () => {
     const projectPath = await createFixtureProject({ greeting: "Hello" });
     await addLocale(projectPath, "zh-CN", { greeting: "你好" });
     const settingsPath = join(projectPath, "settings.json");
-    const settings = JSON.parse(await readFile(settingsPath, "utf8"));
-    settings.modules = [
+    const settings = parseJsonObject(await readFile(settingsPath, "utf8"));
+    settings["modules"] = [
       "https://cdn.jsdelivr.net/npm/@inlang/plugin-message-format@4.0.0/dist/index.js",
       "https://cdn.jsdelivr.net/npm/@inlang/plugin-m-function-matcher@2.2.9/dist/index.js",
     ];
@@ -1252,9 +1244,7 @@ describe("message data", () => {
         messages: { en: "Hello", "zh-CN": "你好" },
       },
     ]);
-    expect(
-      JSON.parse(await readFile(join(outputDirectory, "zh-CN.json"), "utf8")),
-    ).toEqual({
+    expect(await readPack(join(outputDirectory, "zh-CN.json"))).toEqual({
       schemaVersion: 1,
       locale: "zh-CN",
       messages: { greeting: "你好" },
@@ -1403,12 +1393,8 @@ describe("message data", () => {
       'const zotero_menu_item_update_label = (inputs: { count: number }): string => translate("zotero.menu_item_update.label", inputs);',
     );
     expect(facade).not.toContain("prefs_pane_label");
-    const englishPack = JSON.parse(
-      await readFile(join(outputDirectory, "en.json"), "utf8"),
-    );
-    const chinesePack = JSON.parse(
-      await readFile(join(outputDirectory, "zh-CN.json"), "utf8"),
-    );
+    const englishPack = await readPack(join(outputDirectory, "en.json"));
+    const chinesePack = await readPack(join(outputDirectory, "zh-CN.json"));
     expect(englishPack.messages["zotero.menu_item_open.label"]).toBe(
       "Open Literature Note in Obsidian",
     );

@@ -33,7 +33,9 @@ export function noticeText(message: NoticeMessage): string {
 
 export function loadingNotice(message: NoticeMessage): NoticeContent {
   const content = typeof message === "string" ? { title: message } : message;
-  return content.progress ? content : { ...content, progress: "indeterminate" };
+  return content.progress !== undefined
+    ? content
+    : { ...content, progress: "indeterminate" };
 }
 
 export class LazyNotice implements Disposable {

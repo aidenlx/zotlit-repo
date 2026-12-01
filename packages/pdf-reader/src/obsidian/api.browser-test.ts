@@ -86,7 +86,7 @@ function trialApp(): App {
     viewRegistry: views,
     embedRegistry: embeds,
     workspace: {
-      activeLeaf: null,
+      getActiveViewOfType: () => null,
       getLeavesOfType: () => [],
       on: () => ({}),
       offref: () => {},
@@ -102,7 +102,7 @@ function trialApp(): App {
       stored.set(key, value);
     },
   };
-  return app as unknown as App;
+  return Object.assign({} satisfies Partial<App> as App, app);
 }
 
 function trialFile(): TFile {
@@ -123,7 +123,7 @@ async function embed(
   addStyle(containerEl, "position: relative; width: 600px; height: 400px;");
   document.body.append(containerEl);
   const creator = (
-    app as unknown as {
+    app as App & {
       embedRegistry: { embedByExtension: Record<string, EmbedCreator> };
     }
   ).embedRegistry.embedByExtension.pdf!;

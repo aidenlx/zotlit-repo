@@ -109,7 +109,8 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
           folder("backups", replica("a backup that someone keeps here"));
           writeFileSync(join(root, "zotlit", "5e6f7a8091a2b3c4"), "a file");
 
-          expect(yield* list()).toEqual([
+          const listResult = yield* list();
+          expect(listResult).toEqual([
             {
               id: REMOVED_VAULT,
               holds: "library",
@@ -138,7 +139,8 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
             "zotero-search.sqlite-wal": ["1234", at("2026-09-02T09:30:00Z")],
           });
 
-          expect(yield* list()).toEqual([
+          const listResult = yield* list();
+          expect(listResult).toEqual([
             {
               id: REMOVED_VAULT,
               holds: "search-index",
@@ -156,7 +158,8 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
     onDisk(
       Effect.gen(function* () {
         const { list } = yield* setUp(registryOf(THIS_VAULT));
-        expect(yield* list()).toEqual([]);
+        const listResult = yield* list();
+        expect(listResult).toEqual([]);
       }),
     ),
   );
@@ -200,7 +203,8 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
           );
 
           writeRegistry(registryOf(THIS_VAULT, OPEN_ELSEWHERE));
-          expect(yield* Effect.flip(remove(OPEN_ELSEWHERE))).toMatchObject({
+          const error = yield* Effect.flip(remove(OPEN_ELSEWHERE));
+          expect(error).toMatchObject({
             _tag: "OtherDataRefused",
             message: m.settings_online_data_remove_refused({
               id: OPEN_ELSEWHERE,
@@ -225,11 +229,18 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
             folder(THIS_VAULT, replica()),
             folder(EMPTIED_VAULT, { notes: ["not a replica", 1] }),
           ];
-          for (const id of ["backups", THIS_VAULT, EMPTIED_VAULT, "../zotlit"])
-            expect(yield* Effect.flip(remove(id))).toMatchObject({
+          for (const id of [
+            "backups",
+            THIS_VAULT,
+            EMPTIED_VAULT,
+            "../zotlit",
+          ]) {
+            const error = yield* Effect.flip(remove(id));
+            expect(error).toMatchObject({
               _tag: "OtherDataRefused",
               message: m.settings_online_data_remove_refused({ id }),
             });
+          }
           expect(kept.every((path) => existsSync(path))).toBe(true);
         }),
       ),
@@ -285,7 +296,8 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
           symlinkSync(join(outside, "large.bin"), join(gone, "linked.bin"));
           symlinkSync(join(outside, "missing.bin"), join(gone, "dangling.bin"));
 
-          expect(yield* list()).toEqual([
+          const listResult = yield* list();
+          expect(listResult).toEqual([
             {
               id: REMOVED_VAULT,
               holds: "library",
@@ -293,10 +305,12 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
               changed: DateTime.makeUnsafe("2026-09-03T10:30:00Z"),
             },
           ]);
-          for (const id of [LINKED_VAULT, LINKED_MARKER])
-            expect(yield* Effect.flip(remove(id))).toMatchObject({
+          for (const id of [LINKED_VAULT, LINKED_MARKER]) {
+            const error = yield* Effect.flip(remove(id));
+            expect(error).toMatchObject({
               _tag: "OtherDataRefused",
             });
+          }
           expect(existsSync(replicaFile(live))).toBe(true);
           expect(existsSync(join(marked, "notes.txt"))).toBe(true);
           expect(existsSync(join(outside, "large.bin"))).toBe(true);
@@ -316,8 +330,10 @@ describe("the replica folders of vaults that Obsidian no longer knows", () => {
           writeFileSync(replicaFile(other), "a replica of another profile");
           symlinkSync(join(otherProfile, "zotlit"), join(root, "zotlit"));
 
-          expect(yield* list()).toEqual([]);
-          expect(yield* Effect.flip(remove(REMOVED_VAULT))).toMatchObject({
+          const listResult = yield* list();
+          expect(listResult).toEqual([]);
+          const error = yield* Effect.flip(remove(REMOVED_VAULT));
+          expect(error).toMatchObject({
             _tag: "OtherDataRefused",
           });
           expect(existsSync(replicaFile(other))).toBe(true);
@@ -401,11 +417,13 @@ describe("the removal of this vault's replica folder", () => {
         Effect.gen(function* () {
           const { root, stored, remove } = yield* setUp();
           const other = stored(OPEN_ELSEWHERE);
-          for (const id of ["", ".", "..", "../zotlit", "this-vault"])
-            expect(yield* Effect.flip(remove(id))).toMatchObject({
+          for (const id of ["", ".", "..", "../zotlit", "this-vault"]) {
+            const error = yield* Effect.flip(remove(id));
+            expect(error).toMatchObject({
               _tag: "ReplicaFolderRefused",
               message: m.settings_online_data_this_remove_refused({ id }),
             });
+          }
           expect(existsSync(replicaFile(other))).toBe(true);
           expect(existsSync(join(root, "zotlit"))).toBe(true);
         }),
@@ -430,7 +448,7 @@ describe("the removal of this vault's replica folder", () => {
           const linkedFolder = yield* Effect.flip(remove(THIS_VAULT));
           expect(existsSync(replicaFile(theirs))).toBe(true);
 
-          const refused = expect.objectContaining({
+          const refused: unknown = expect.objectContaining({
             _tag: "ReplicaFolderRefused",
             message: m.settings_online_data_this_remove_refused({
               id: THIS_VAULT,

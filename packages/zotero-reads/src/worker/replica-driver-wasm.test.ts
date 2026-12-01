@@ -125,7 +125,7 @@ WebAssembly.instantiate = (async (
 ) => {
   const made = await instantiate(source, imports);
   loaded = {
-    exports: made.instance.exports as unknown as EngineExports,
+    exports: made.instance.exports as EngineExports,
     memory: imports!.env!.memory as WebAssembly.Memory,
   };
   return made;
@@ -182,7 +182,8 @@ const replicaOf = (papers: readonly SyntheticPaper[]) =>
     const kept = synced.get(papers.length);
     if (kept) return kept;
     synced.clear();
-    const engine = keptEngine(yield* Effect.promise(() => loadSearchEngine()));
+    const searchEngine = yield* Effect.promise(() => loadSearchEngine());
+    const engine = keptEngine(searchEngine);
     yield* Effect.scoped(
       Effect.flatMap(
         Layer.build(
@@ -206,7 +207,8 @@ const replicaWithoutIndex = (
   Effect.gen(function* () {
     const replica = yield* replicaOf(papers);
     const seeded = syntheticApi(papers, ACCOUNT);
-    const fresh = keptEngine(yield* Effect.promise(() => loadSearchEngine()));
+    const searchEngine = yield* Effect.promise(() => loadSearchEngine());
+    const fresh = keptEngine(searchEngine);
     const engine = loaded!;
     {
       using database = fresh.engine.open({ file: REPLICA_FILE });
@@ -467,9 +469,12 @@ describe("a failed index write on the SQLite Engine", () => {
         const { connection, search, built, revise } =
           yield* replicaWithoutIndex(papers, INDEXED_SYNC_CAP);
         yield* built;
-        expect(
-          yield* search.search({ libraryIDs: [1], query: "a", limit: 1 }),
-        ).toHaveLength(1);
+        const searchResult = yield* search.search({
+          libraryIDs: [1],
+          query: "a",
+          limit: 1,
+        });
+        expect(searchResult).toHaveLength(1);
         yield* Effect.scoped(
           Effect.map(connection.borrow, (db) =>
             ["insert", "update", "delete"].forEach((event) =>
@@ -480,17 +485,20 @@ describe("a failed index write on the SQLite Engine", () => {
           ),
         );
         yield* Effect.flip(revise);
-        expect(
-          yield* search.search({
-            libraryIDs: [1],
-            query: "revision0",
-            limit: 1,
-          }),
-        ).toEqual([]);
-        expect(
-          yield* search.search({ libraryIDs: [1], query: "a", limit: 1 }),
-        ).toHaveLength(1);
-        expect(yield* search.status).toEqual({
+        const searchResult2 = yield* search.search({
+          libraryIDs: [1],
+          query: "revision0",
+          limit: 1,
+        });
+        expect(searchResult2).toEqual([]);
+        const searchResult3 = yield* search.search({
+          libraryIDs: [1],
+          query: "a",
+          limit: 1,
+        });
+        expect(searchResult3).toHaveLength(1);
+        const status = yield* search.status;
+        expect(status).toEqual({
           _tag: "Ready",
           updating: false,
         });

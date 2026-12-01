@@ -11,6 +11,8 @@ import {
   vi,
 } from "vitest";
 
+import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 vi.hoisted(() => {
   (globalThis as { Localization?: unknown }).Localization = class {
     formatValue(): Promise<string | null> {
@@ -186,7 +188,7 @@ describe("registerFreshness", () => {
       expect(checkpoints()).toHaveLength(0);
       expect(recordsAt("debug")).toContainEqual(
         expect.objectContaining({
-          properties: expect.objectContaining({ journalMode: "delete" }),
+          properties: objectContaining({ journalMode: "delete" }),
         }),
       );
     });
@@ -358,7 +360,7 @@ describe("registerFreshness", () => {
     expect(sent).toHaveLength(1);
     expect(recordsAt("debug")).toContainEqual(
       expect.objectContaining({
-        properties: expect.objectContaining({
+        properties: objectContaining({
           busy: 0,
           log: 12,
           checkpointed: 12,
@@ -403,7 +405,7 @@ describe("registerFreshness", () => {
     expect(checkpoints()).toHaveLength(0);
     expect(recordsAt("debug")).toContainEqual(
       expect.objectContaining({
-        properties: expect.objectContaining({ pref: WAL_CHECKPOINT_PREF }),
+        properties: objectContaining({ pref: WAL_CHECKPOINT_PREF }),
       }),
     );
 
@@ -448,7 +450,7 @@ describe("registerFreshness", () => {
       checkpointFails = true;
       await handle.writeNow();
       expect(handle.status().lastRun).toEqual({
-        at: expect.any(Date),
+        at: anyOf(Date),
         result: "failed",
       });
 
@@ -457,7 +459,7 @@ describe("registerFreshness", () => {
       await expect(handle.writeNow()).resolves.toBe("in-use");
 
       expect(handle.status().lastRun).toEqual({
-        at: expect.any(Date),
+        at: anyOf(Date),
         result: "failed",
       });
     });
@@ -472,12 +474,12 @@ describe("registerFreshness", () => {
       expect(handle.status()).toEqual({
         active: true,
         automaticEnabled: true,
-        lastRun: { at: expect.any(Date), result: "failed" },
+        lastRun: { at: anyOf(Date), result: "failed" },
       });
       expect(recordsAt("warning")).toContainEqual(
         expect.objectContaining({
           message: ["manual wal checkpoint failed"],
-          properties: expect.objectContaining({ error: expect.any(Error) }),
+          properties: objectContaining({ error: anyOf(Error) }),
         }),
       );
     });
@@ -540,7 +542,7 @@ describe("registerFreshness", () => {
 
       await expect(handle.writeNow()).resolves.toBe("done");
       expect(handle.status().lastRun).toEqual({
-        at: expect.any(Date),
+        at: anyOf(Date),
         result: "done",
       });
       expect(recordsAt("warning")).toContainEqual(

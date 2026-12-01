@@ -37,12 +37,13 @@ export function matchesCollection(
   if (path === ".." || path.startsWith("../") || isAbsolute(path)) return false;
   if (
     !picomatch(collection.include, { dot: true })(path) ||
-    (collection.exclude.length &&
+    (collection.exclude.length > 0 &&
       picomatch(collection.exclude, { dot: true })(path))
   )
     return false;
   return (
-    !collection.filters?.length ||
+    collection.filters === undefined ||
+    collection.filters.length === 0 ||
     collection.filters.some((filter) =>
       isAbsolute(filter)
         ? resolve(file).startsWith(filter)
@@ -71,7 +72,8 @@ export function matchesNodeTest(
 ): boolean {
   return matchesCollection(file, {
     root: cwd,
-    include: patterns.length ? patterns : ["**/*.test.{js,cjs,mjs,ts,cts,mts}"],
+    include:
+      patterns.length > 0 ? patterns : ["**/*.test.{js,cjs,mjs,ts,cts,mts}"],
     exclude: ["**/node_modules/**", "**/.git/**"],
   });
 }

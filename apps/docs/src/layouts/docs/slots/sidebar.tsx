@@ -94,7 +94,7 @@ export function Sidebar({
       <SidebarContent {...rest}>
         <div className="flex flex-col gap-3 p-4 pb-2">
           <div className="flex">
-            {slots.navTitle && (
+            {slots.navTitle != null && (
               <slots.navTitle className="me-auto inline-flex items-center gap-2.5 text-meta font-medium" />
             )}
             {nav?.children}
@@ -112,19 +112,21 @@ export function Sidebar({
               </SidebarCollapseTrigger>
             )}
           </div>
-          {slots.searchTrigger && <slots.searchTrigger.full hideIfDisabled />}
+          {slots.searchTrigger !== false && (
+            <slots.searchTrigger.full hideIfDisabled />
+          )}
           {tabs.length > 0 && tabMode === "auto" && (
             <SidebarTabsDropdown tabs={tabs} />
           )}
           {banner}
         </div>
         {viewport}
-        {(slots.languageSelect ||
+        {(slots.languageSelect !== false ||
           iconLinks.length > 0 ||
-          slots.themeSwitch ||
-          footer) && (
+          slots.themeSwitch !== false ||
+          (footer != null && footer !== false && footer !== "")) && (
           <div className="flex flex-col p-4 pt-2">
-            {slots.languageSelect && (
+            {slots.languageSelect !== false && (
               <slots.languageSelect.root
                 variant="secondary"
                 className="mb-2 justify-start bg-fd-secondary/50 text-start text-fd-muted-foreground"
@@ -147,7 +149,7 @@ export function Sidebar({
                   {item.icon}
                 </LinkItem>
               ))}
-              {slots.themeSwitch && (
+              {slots.themeSwitch !== false && (
                 <slots.themeSwitch className="ms-auto rounded-none border-y-0 border-e-0 px-1 py-0 *:rounded-md" />
               )}
             </div>
@@ -176,13 +178,15 @@ export function Sidebar({
                 </LinkItem>
               ))}
             </div>
-            {slots.languageSelect && (
+            {slots.languageSelect !== false && (
               <slots.languageSelect.root>
                 <Languages className="size-4.5" />
                 <slots.languageSelect.text />
               </slots.languageSelect.root>
             )}
-            {slots.themeSwitch && <slots.themeSwitch className="p-0" />}
+            {slots.themeSwitch !== false && (
+              <slots.themeSwitch className="p-0" />
+            )}
             <SidebarTrigger
               className={cn(
                 buttonVariants({
@@ -498,9 +502,10 @@ function SidebarTabsDropdown({
   const pathname = usePathname();
   const path = useTreePath();
 
-  const selected = useMemo(() => {
-    return tabs.findLast((item) => isLayoutTabActive(item, path, pathname));
-  }, [tabs, path, pathname]);
+  const selected = useMemo(
+    () => tabs.findLast((item) => isLayoutTabActive(item, path, pathname)),
+    [tabs, path, pathname],
+  );
 
   const onClick = () => {
     closeOnRedirectRef.current = false;
@@ -525,7 +530,7 @@ function SidebarTabsDropdown({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      {item && (
+      {item != null && item !== false && item !== "" && (
         <PopoverTrigger
           {...props}
           className={cn(

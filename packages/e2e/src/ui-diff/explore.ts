@@ -6,8 +6,10 @@ import { Driver } from "./driver.ts";
 import type { Running } from "./instance.ts";
 
 type Body = (driver: Driver) => Promise<unknown>;
-const AsyncFunction = Object.getPrototypeOf(async () => undefined)
-  .constructor as new (name: string, body: string) => Body;
+const AsyncFunction = (async () => undefined).constructor as new (
+  name: string,
+  body: string,
+) => Body;
 
 export async function serveInstance(
   run: Running,

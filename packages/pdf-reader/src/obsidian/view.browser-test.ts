@@ -10,9 +10,10 @@ export interface ViewStateReport {
 }
 
 export async function run(): Promise<ViewStateReport> {
-  const leaf = {
-    app: { workspace: { requestSaveLayout: () => Promise.resolve() } },
-  } as unknown as WorkspaceLeaf;
+  const leaf = Object.assign(
+    {} satisfies Partial<WorkspaceLeaf> as WorkspaceLeaf,
+    { app: { workspace: { requestSaveLayout: () => Promise.resolve() } } },
+  );
   const view = viewCreator({} as ReaderLayer)(leaf);
   const result = { history: false };
   await view.setState(

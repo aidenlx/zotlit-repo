@@ -18,11 +18,16 @@ it.effect(
       yield* f.runtime.disposeEffect;
       const last = yield* f.pref.current;
       expect(last.dataDir).toBe("/last-data");
-      expect(yield* pref.get("baseAttachmentPath")).toBe("/attachments");
-      expect(yield* pref.get("missing")).toBeUndefined();
-      expect(yield* pref.setDataDir("/after-close")).toBeUndefined();
-      expect(yield* pref.setProfileDir("/after-close")).toBeUndefined();
-      expect(yield* pref.current).toEqual(last);
+      const getResult = yield* pref.get("baseAttachmentPath");
+      expect(getResult).toBe("/attachments");
+      const getResult2 = yield* pref.get("missing");
+      expect(getResult2).toBeUndefined();
+      const setDataDirResult = yield* pref.setDataDir("/after-close");
+      expect(setDataDirResult).toBeUndefined();
+      const setProfileDirResult = yield* pref.setProfileDir("/after-close");
+      expect(setProfileDirResult).toBeUndefined();
+      const current = yield* pref.current;
+      expect(current).toEqual(last);
       expect(f.saved()).toEqual({
         profileDir: "/profile",
         dataDir: "/last-data",

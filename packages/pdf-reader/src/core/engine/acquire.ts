@@ -1,8 +1,11 @@
 import type { HeadlessDocument } from "#/core/document/document.ts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
 import { PdfLoadError } from "#/core/engine/error.ts";
+
+const isPdfLoadError = Schema.is(PdfLoadError);
 
 export function acquireDocument(
   load: (signal: AbortSignal) => Promise<HeadlessDocument>,
@@ -20,9 +23,9 @@ export function acquireDocument(
         (cause: unknown) =>
           resume(
             Effect.fail(
-              cause instanceof PdfLoadError
+              isPdfLoadError(cause)
                 ? cause
-                : new PdfLoadError("invalid", { cause }),
+                : PdfLoadError.make({ reason: "invalid", cause }),
             ),
           ),
       );

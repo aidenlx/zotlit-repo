@@ -1,11 +1,14 @@
 import type {
+  AnnotationLibraryUnresolved,
   AnnotationRecord,
   AnnotationSource,
+  DatabaseRowsError,
 } from "#obsidian/annotation-repository/service.ts";
 import type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
 import type { Effect } from "effect";
 import { Context } from "effect";
 
+import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import type { UnknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
 
 import type { Placement } from "./async-insert.ts";
@@ -49,6 +52,11 @@ export type AnnotationInsertOutcome =
   | { kind: "failed" }
   | { kind: "cancelled" };
 
+export type AnnotationInsertFailure =
+  | AnnotationLibraryUnresolved
+  | DeviceStorageError
+  | DatabaseRowsError;
+
 export type AnnotationCitation =
   | { kind: "citation"; text: string }
   | { kind: "no-citation-key" }
@@ -64,10 +72,10 @@ export class AnnotationNoteActions extends Context.Service<
   {
     citation(
       key: string,
-    ): Effect.Effect<AnnotationCitation | InertCitationTemplate, unknown>;
+    ): Effect.Effect<AnnotationCitation | InertCitationTemplate, Error>;
     insert(
       options: AnnotationInsertRequest,
-    ): Effect.Effect<AnnotationInsertOutcome, unknown>;
+    ): Effect.Effect<AnnotationInsertOutcome, AnnotationInsertFailure>;
   }
 >()("zotlit/annotations/AnnotationNoteActions") {}
 

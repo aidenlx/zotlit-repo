@@ -1,7 +1,7 @@
 import type { OxlintOverride } from "oxlint";
 import { defineConfig } from "oxlint";
 
-import baseConfig from "@zotlit/config/oxlint";
+import baseConfig, { jsonWireText, promiseBridge } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -75,6 +75,24 @@ export default defineConfig({
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(runtimeImports),
   overrides: [
+    // the cache and pending-request keys and the write scope id are JSON arrays of strings and numbers, which cannot fail to encode
+    jsonWireText([
+      "src/desktop/excerpt-image/layer.ts",
+      "src/obsidian/annotation-repository/core/writes.ts",
+      "src/obsidian/excerpt-image/renderer.ts",
+    ]),
+    // canvas.toBlob reports through a callback inside Effect.tryPromise; Effect.callback would change the error type.
+    promiseBridge([
+      "src/core/excerpt-image/encode.ts",
+      "src/obsidian/excerpt-image/cli-image.ts",
+    ]),
+    // The view registry commands settle Promises that the Preact view awaits.
+    promiseBridge(["src/obsidian/annot-view/layout.tsx"]),
+    {
+      // The Promise-based queue under test is driven with Promise.all.
+      files: ["src/core/excerpt-image/pdf-queue.test.ts"],
+      rules: { "effecttsgo/promise-all-in-effect": "off" },
+    },
     {
       files: ["src/**"],
       excludeFiles: NOT_TESTS,

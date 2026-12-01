@@ -44,6 +44,7 @@ import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 import { readDocumentCitedKeys } from "./document-citations.ts";
 import {
   CitationEditorSuggest,
+  CitationRenderError,
   resolveCitationInsert,
   resolveCitationTrigger,
 } from "./editor-suggest.ts";
@@ -110,7 +111,7 @@ function insertDeps(
           Effect.suspend(() => {
             if (resolution === "failed")
               return Effect.fail(
-                new DbUnavailable({ message: "Citation lookup failed" }),
+                DbUnavailable.make({ message: "Citation lookup failed" }),
               );
             return Effect.succeed(
               lookupAnswer(
@@ -213,17 +214,20 @@ describe("resolveCitationInsert", async () => {
     "rethrows render errors that are not inert-template errors",
     () =>
       Effect.promise(async () => {
+        const boom = new Error("boom");
         const renderCitation = vi.fn(() => {
-          throw new Error("boom");
+          throw boom;
         });
 
-        await expect(
-          resolveCitationInsert(
-            insertDeps(renderCitation),
-            makeHit("abc2024"),
-            "main",
-          ),
-        ).rejects.toThrow("boom");
+        const rejection = resolveCitationInsert(
+          insertDeps(renderCitation),
+          makeHit("abc2024"),
+          "main",
+        );
+
+        await expect(rejection).rejects.toThrow("boom");
+        await expect(rejection).rejects.toBeInstanceOf(CitationRenderError);
+        await expect(rejection).rejects.toHaveProperty("cause", boom);
       }),
   );
 
@@ -734,7 +738,7 @@ describe("Citation Suggester document citations", () => {
   effectIt.effect("keeps searching when document citations fail", () =>
     Effect.promise(async () => {
       using logs = captureLogRecords();
-      const error = new DbUnavailable({ message: "Index unavailable" });
+      const error = DbUnavailable.make({ message: "Index unavailable" });
       using h = setup(vi.fn(() => Effect.fail(error)));
       await h.suggest.getSuggestions(context);
       expect(h.search).toHaveBeenCalledWith("", { limit: 50, cited: [] });
@@ -747,7 +751,7 @@ describe("Citation Suggester document citations", () => {
     () =>
       Effect.gen(function* () {
         const run = yield* scopedBridge;
-        const cancelled = vi.fn();
+        const cancelled = vi.fn<() => void>();
         const read = vi.fn(() =>
           Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(cancelled))),
         );

@@ -208,7 +208,7 @@ async function baseVersion(
     const version = readContractVersion(entry, shown.stdout, path);
     if (version !== null) return version;
   }
-  if (!anyFile && !entry.formerPaths?.length) return null;
+  if (!anyFile && (entry.formerPaths?.length ?? 0) === 0) return null;
   throw new Error(
     `contract ${entry.name} has no ${entry.key} at the base ${base.slice(0, 12)} in ${candidates.join(", ")}. Correct formerPaths in CONTRACT_VERSIONS (packages/scripts/lib/contract-versions.ts).`,
   );

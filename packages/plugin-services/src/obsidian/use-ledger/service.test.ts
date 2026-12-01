@@ -58,8 +58,10 @@ it.effect("keeps the 300 most recently used Items across reloads", () =>
         yield* ledger.record("AAAAAAAA", "opened");
         yield* TestClock.adjust(1);
         yield* ledger.record("NEWKEYZZ", "opened");
-        expect(Object.keys(yield* ledger.current)).toHaveLength(300);
-        expect(yield* ledger.get("AAAAAAAB")).toBeUndefined();
+        const current = yield* ledger.current;
+        expect(Object.keys(current)).toHaveLength(300);
+        const getResult = yield* ledger.get("AAAAAAAB");
+        expect(getResult).toBeUndefined();
         expect((yield* ledger.get("AAAAAAAA"))?.instant.epochMilliseconds).toBe(
           301,
         );
@@ -70,8 +72,10 @@ it.effect("keeps the 300 most recently used Items across reloads", () =>
     );
 
     const reloaded = yield* useLedgerOf(host);
-    expect(Object.keys(yield* reloaded.current)).toHaveLength(300);
-    expect(yield* reloaded.get("AAAAAAAB")).toBeUndefined();
+    const current = yield* reloaded.current;
+    expect(Object.keys(current)).toHaveLength(300);
+    const getResult = yield* reloaded.get("AAAAAAAB");
+    expect(getResult).toBeUndefined();
     expect((yield* reloaded.get("AAAAAAAA"))?.instant.epochMilliseconds).toBe(
       301,
     );
@@ -117,7 +121,8 @@ it.effect(
 
       expect(workspace.listenerCount("file-open")).toBe(0);
       expect(metadataCache.listenerCount("changed")).toBe(0);
-      expect(yield* ledger.current).toEqual({});
+      const current = yield* ledger.current;
+      expect(current).toEqual({});
       expect(host.deviceStorage.values.size).toBe(0);
     }),
 );
@@ -136,7 +141,8 @@ it.effect(
         Effect.provide(Logger.layer([capture])),
       );
 
-      expect(yield* ledger.current).toEqual({});
+      const current = yield* ledger.current;
+      expect(current).toEqual({});
       expect(logged).toEqual([{ level: "Warn", category: ["use-ledger"] }]);
     }),
 );
@@ -154,7 +160,8 @@ it.effect(
         _tag: "DeviceStorageError",
         operation: "saveLocalStorage",
       });
-      expect(yield* ledger.current).toEqual({});
+      const current = yield* ledger.current;
+      expect(current).toEqual({});
     }),
 );
 
@@ -171,7 +178,8 @@ it.effect("records an opened Item note only once the layout is ready", () =>
     const ledger = yield* useLedgerOf(ledgerHost({ workspace, metadataCache }));
 
     workspace.open(note);
-    expect(yield* ledger.get("AAAAAAAA")).toBeUndefined();
+    const getResult = yield* ledger.get("AAAAAAAA");
+    expect(getResult).toBeUndefined();
 
     workspace.layoutReady();
     workspace.open(note);
@@ -224,13 +232,17 @@ it.effect(
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* ledger.record("AAAAAAAA", "opened");
       yield* ledger.record("BBBBBBBB", "opened");
-      expect(yield* Queue.take(delivered)).toBe(0);
-      expect(yield* Queue.take(delivered)).toBe(1);
-      expect(yield* Queue.take(delivered)).toBe(2);
+      const item = yield* Queue.take(delivered);
+      expect(item).toBe(0);
+      const item2 = yield* Queue.take(delivered);
+      expect(item2).toBe(1);
+      const item3 = yield* Queue.take(delivered);
+      expect(item3).toBe(2);
       const late = yield* Stream.runCollect(Stream.take(ledger.changes, 1));
       expect(Object.keys(late[0]!)).toHaveLength(2);
       yield* Scope.close(scope, Exit.void);
       yield* Fiber.join(listening);
-      expect(yield* Queue.size(delivered)).toBe(0);
+      const size = yield* Queue.size(delivered);
+      expect(size).toBe(0);
     }),
 );

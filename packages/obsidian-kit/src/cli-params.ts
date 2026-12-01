@@ -1,13 +1,7 @@
-import {
-  Data,
-  Effect,
-  Schema,
-  SchemaAST,
-  SchemaGetter,
-  SchemaIssue,
-} from "effect";
+import { Effect, Schema, SchemaAST, SchemaGetter, SchemaIssue } from "effect";
 import type { CliData } from "obsidian";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 declare module "effect/Schema" {
@@ -33,7 +27,12 @@ export interface CliVariantsSchema<TVariants extends Variants> {
   readonly kindOf: (params: CliData) => keyof TVariants;
 }
 
-type CliSchema = CliParamsSchema | CliVariantsSchema<any>;
+type CliSchema =
+  | CliParamsSchema
+  | {
+      readonly variants: Variants;
+      readonly kindOf: (params: CliData) => string;
+    };
 
 export type CliOutput<TSchema extends CliSchema> =
   TSchema extends CliVariantsSchema<infer TVariants>
@@ -53,25 +52,36 @@ export type CliParamName<TSchema extends CliSchema> = KeysOf<
 > &
   string;
 
-interface CliIssue {
-  readonly path: string;
-  readonly span?: { readonly from: number; readonly to: number };
-  readonly expected: string;
-  readonly received: string;
-  readonly keys?: readonly (string | number)[];
-  readonly input?: unknown;
-  readonly allowed?: readonly string[];
-}
+const CliIssue = Schema.Struct({
+  path: Schema.String,
+  span: Schema.optionalKey(
+    Schema.Struct({ from: Schema.Finite, to: Schema.Finite }),
+  ),
+  expected: Schema.String,
+  received: Schema.String,
+  keys: Schema.optionalKey(
+    Schema.Array(Schema.Union([Schema.String, Schema.Finite])),
+  ),
+  input: Schema.optionalKey(Schema.Unknown),
+  allowed: Schema.optionalKey(Schema.Array(Schema.String)),
+});
 
-export class CliRejection extends Data.TaggedError("CliRejection")<{
-  readonly parameter: string;
-  readonly message: string;
-  readonly issue?: CliIssue;
-  readonly received?: readonly (readonly [string, string])[];
-  readonly shellSplit?: boolean;
-  readonly accepted?: readonly string[];
-  readonly hint?: string;
-}> {}
+export class CliRejection extends Schema.TaggedError<
+  CliRejection,
+  { readonly brand: unique symbol }
+>()("CliRejection", {
+  parameter: Schema.String,
+  message: Schema.String,
+  issue: Schema.optionalKey(CliIssue),
+  received: Schema.optionalKey(
+    Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+  ),
+  shellSplit: Schema.optionalKey(Schema.Boolean),
+  accepted: Schema.optionalKey(Schema.Array(Schema.String)),
+  hint: Schema.optionalKey(Schema.String),
+}) {}
+
+const isCliRejection = Schema.is(CliRejection);
 
 export function catchRejection(answer: (rejection: CliRejection) => string) {
   return <A, E, R>(
@@ -79,7 +89,7 @@ export function catchRejection(answer: (rejection: CliRejection) => string) {
   ): Effect.Effect<A | string, Exclude<E, CliRejection>, R> =>
     effect.pipe(
       Effect.catch((error) =>
-        error instanceof CliRejection
+        isCliRejection(error)
           ? Effect.succeed(answer(error))
           : Effect.fail(error as Exclude<E, CliRejection>),
       ),
@@ -95,7 +105,7 @@ export function amendRejection(
   const { parameter, message, issue, received, shellSplit, accepted, hint } =
     rejection;
   const fields = { issue, received, shellSplit, accepted, hint, ...patch };
-  return new CliRejection({
+  return CliRejection.make({
     parameter,
     message,
     ...Object.fromEntries(
@@ -108,15 +118,15 @@ export function cliParams<const TFields extends Schema.Struct.Fields>(
   fields: TFields,
   missing: Partial<Record<keyof TFields, string>> = {},
 ): Schema.Struct<TFields> {
-  const keyed = Object.fromEntries(
-    Object.entries(fields).map(([name, field]) => [
+  const keyed: Schema.Struct.Fields = Object.fromEntries(
+    Object.entries(fields).map(([name, field]): [string, Schema.Top] => [
       name,
       (field as Schema.Top).annotateKey({
         messageMissingKey: missing[name] ?? `${name} is required.`,
       }),
     ]),
   );
-  return Schema.Struct(keyed as unknown as TFields);
+  return Schema.Struct(keyed as TFields);
 }
 
 export function cliMap<TFrom extends Schema.Top, TTo>(
@@ -302,7 +312,7 @@ export function decodeCliParams<TSchema extends CliSchema>(
     for (const key of Object.keys(params)) {
       if (params[key] === "" && !takesEmpty(fields[key])) {
         return Effect.fail(
-          new CliRejection({
+          CliRejection.make({
             parameter: key,
             message: `${key} requires a value.`,
           }),
@@ -312,7 +322,7 @@ export function decodeCliParams<TSchema extends CliSchema>(
 
     const variant: CliParamsSchema = isVariants(schema)
       ? schema.variants[schema.kindOf(params)]!
-      : (schema as CliParamsSchema);
+      : schema;
     const decoded = Schema.decodeEffect(variant)(params, {
       errors: "first",
       reportInput: true,
@@ -322,14 +332,15 @@ export function decodeCliParams<TSchema extends CliSchema>(
         const fault = firstFault(issue, []);
         const [parameter] = fault.path;
         if (typeof parameter !== "string") {
-          return Effect.die(
+          return cannotFail(
+            "A CLI parameter schema reports each issue at a parameter",
             new Error(
               `The ${options.command} schema raised an issue without a parameter: ${fault.message}`,
             ),
           );
         }
         return Effect.fail(
-          new CliRejection({
+          CliRejection.make({
             parameter,
             message: fault.message,
             issue: {
@@ -354,7 +365,7 @@ export function decodeCliParams<TSchema extends CliSchema>(
         return stray === undefined
           ? Effect.void
           : Effect.fail(
-              new CliRejection({
+              CliRejection.make({
                 parameter: stray,
                 message: `${stray} does not apply with the other parameters given.`,
                 issue: {
@@ -570,7 +581,7 @@ function rejectToken(
   const { command, received } = options;
   const accepted = Object.keys(fields);
   if (key === "vault")
-    return new CliRejection({
+    return CliRejection.make({
       parameter: "vault",
       message: VAULT_AFTER_COMMAND_MESSAGE,
     });
@@ -580,13 +591,13 @@ function rejectToken(
       const form = isSwitch(fields[parameter])
         ? parameter
         : `${parameter}=<value>`;
-      return new CliRejection({
+      return CliRejection.make({
         parameter: key,
         message: `Parameter '${key}' is not valid: use ${form}.`,
         hint: `Run the command with ${form}, without --.`,
       });
     }
-    return new CliRejection({
+    return CliRejection.make({
       parameter: key,
       message: unknownMessage(key, accepted, command),
       hint:
@@ -600,7 +611,7 @@ function rejectToken(
     (key === "" &&
       received.some(([name, value]) => name === key && value.startsWith("=")))
   ) {
-    return new CliRejection({
+    return CliRejection.make({
       parameter: key,
       message: `Unknown parameter '${key}': Obsidian received these parameters in order: ${received.map(([name]) => name || '""').join(", ")}.`,
       hint: "Quote the whole value as one shell argument.",
@@ -609,7 +620,7 @@ function rejectToken(
       accepted,
     });
   }
-  return new CliRejection({
+  return CliRejection.make({
     parameter: key,
     message: options.misplaced?.[key] ?? unknownMessage(key, accepted, command),
   });

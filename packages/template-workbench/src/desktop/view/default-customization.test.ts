@@ -29,8 +29,8 @@ function harness() {
   let controller = { source: SOURCE, readOnly: true };
   let status: Customization = "idle";
   const statuses: Customization[] = [];
-  const bind = vi.fn();
-  const finish = vi.fn();
+  const bind = vi.fn<(file: { path: string }, captured: object) => void>();
+  const finish = vi.fn<() => void>();
   const materialized = Deferred.makeUnsafe<
     { file: { path: string } },
     "disk-full"
@@ -222,7 +222,8 @@ describe("Default customization", () => {
         const h = harness();
         const inspected = h.host.current();
         Deferred.doneUnsafe(h.materialized, Exit.fail("disk-full"));
-        expect(yield* Effect.exit(customizeDefault(h.host))).toMatchObject({
+        const exit = yield* Effect.exit(customizeDefault(h.host));
+        expect(exit).toMatchObject({
           _tag: "Failure",
         });
         expect(h.statuses).toEqual(["pending", "failed"]);

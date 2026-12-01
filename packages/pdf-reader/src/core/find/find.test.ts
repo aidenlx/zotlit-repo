@@ -64,11 +64,12 @@ it.skipIf(!testElectron)(
       matchDiacritics: false,
       entireWord: false,
     };
+    const anyNumber: unknown = expect.any(Number);
     expect(report.hash).toEqual({
       open: true,
       query: "sampling",
       highlightAll: false,
-      highlights: expect.any(Number),
+      highlights: anyNumber,
       stored,
       storedAfterToggle: { ...stored, caseSensitive: true },
     });

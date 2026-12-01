@@ -269,8 +269,17 @@ describe("records of a real Web API library", () => {
   });
 });
 
+function recordedItems(records: readonly object[]): WebApiItem[] {
+  return records as WebApiItem[];
+}
+
+function withNumericName<T extends { name: string }>(record: T): T {
+  Reflect.set(record, "name", 5);
+  return record;
+}
+
 describe("records of a real personal library", () => {
-  const SANDBOX_ITEMS = sandbox.items as unknown as WebApiItem[];
+  const SANDBOX_ITEMS = recordedItems(sandbox.items);
 
   it("stores a note, an annotation, attachments and creators of a sandbox library as the Zotero client does", () => {
     const { sqlite, db } = openReplica();
@@ -2205,12 +2214,12 @@ describe("applying records", () => {
             key: "COLLNUM1",
             version: 1,
             library: { type: "user", id: 1, name: "reader" },
-            data: {
+            data: withNumericName<WebApiCollection["data"]>({
               key: "COLLNUM1",
               version: 1,
-              name: 5 as unknown as string,
+              name: "",
               parentCollection: false,
-            },
+            }),
           },
         ],
       }),
@@ -2227,9 +2236,7 @@ describe("applying records", () => {
               key: "BOOK2NUM",
               version: 1,
               itemType: "book",
-              creators: [
-                { creatorType: "author", name: 5 as unknown as string },
-              ],
+              creators: [withNumericName({ creatorType: "author", name: "" })],
             },
           },
         ],

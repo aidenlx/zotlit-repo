@@ -24,11 +24,9 @@ const NOT_WASM = new Uint8Array(new TextEncoder().encode("not wasm"));
 
 const device = Effect.fnUntraced(function* (binary: Uint8Array<ArrayBuffer>) {
   const entries = { [PANDOC_ENGINE.id]: binary };
-  return packDevice(
-    yield* Effect.promise(() => packFile(entries)),
-    "1.2.0",
-    yield* Effect.promise(() => acceptedPins(entries)),
-  );
+  const packFileResult = yield* Effect.promise(() => packFile(entries));
+  const acceptedPinsResult = yield* Effect.promise(() => acceptedPins(entries));
+  return packDevice(packFileResult, "1.2.0", acceptedPinsResult);
 });
 
 const fakeDocument: PreparedDocument = {
@@ -54,12 +52,9 @@ describe("Pandoc Engine", () => {
     "formats a reference with the binary of the pack",
     () =>
       Effect.gen(function* () {
-        const service = yield* packBinary(
-          PANDOC_ENGINE,
-          yield* device(
-            new Uint8Array(yield* Effect.promise(() => readFile(WASM_PATH))),
-          ),
-        );
+        const file = yield* Effect.promise(() => readFile(WASM_PATH));
+        const deviceResult = yield* device(new Uint8Array(file));
+        const service = yield* packBinary(PANDOC_ENGINE, deviceResult);
 
         const engine = (yield* service.getEngine)!;
         const entries = yield* Effect.promise(() =>
@@ -77,7 +72,8 @@ describe("Pandoc Engine", () => {
         );
 
         expect(entries.map(({ id }) => id)).toEqual(["rivers2020"]);
-        expect(yield* service.current).toEqual({
+        const current = yield* service.current;
+        expect(current).toEqual({
           kind: "ready",
           version: "1.2.0",
         });
@@ -89,17 +85,17 @@ describe("Pandoc Engine", () => {
     "reads the pack for a status with no start of the engine, and fails the first borrow of a binary that does not start",
     () =>
       Effect.gen(function* () {
-        const service = yield* packBinary(
-          PANDOC_ENGINE,
-          yield* device(NOT_WASM),
-        );
+        const deviceResult = yield* device(NOT_WASM);
+        const service = yield* packBinary(PANDOC_ENGINE, deviceResult);
 
-        expect(yield* service.check).toEqual({
+        const checkResult = yield* service.check;
+        expect(checkResult).toEqual({
           kind: "ready",
           version: "1.2.0",
         });
         yield* Effect.flip(service.getEngine);
-        expect(yield* service.current).toMatchObject({ kind: "failed" });
+        const current = yield* service.current;
+        expect(current).toMatchObject({ kind: "failed" });
       }).pipe(Effect.scoped),
   );
 
@@ -108,6 +104,7 @@ describe("Pandoc Engine", () => {
       let started = 0;
       let released = 0;
       const scope = yield* Scope.make();
+      const deviceResult = yield* device(NOT_WASM);
       const service = yield* packBinary(
         {
           ...PANDOC_ENGINE,
@@ -116,11 +113,12 @@ describe("Pandoc Engine", () => {
             return Promise.resolve(fakeEngine(() => (released += 1)));
           },
         },
-        yield* device(NOT_WASM),
+        deviceResult,
       ).pipe(Scope.provide(scope));
 
       const engine = yield* Effect.scoped(service.getEngine);
-      expect(yield* Effect.scoped(service.getEngine)).toBe(engine);
+      const engineResult = yield* Effect.scoped(service.getEngine);
+      expect(engineResult).toBe(engine);
       expect({ started, released }).toEqual({ started: 1, released: 0 });
 
       yield* Scope.close(scope, Exit.void);

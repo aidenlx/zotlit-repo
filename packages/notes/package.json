@@ -19,7 +19,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@std/collections": "catalog:",
     "@zotlit/annotations": "workspace:*",
     "@zotlit/citations": "workspace:*",
     "@zotlit/db": "workspace:*",
@@ -32,6 +31,7 @@
     "@zotlit/plugin-services": "workspace:*",
     "@zotlit/plugin-shell": "workspace:*",
     "@zotlit/protocol": "workspace:*",
+    "@zotlit/shared": "workspace:*",
     "@zotlit/templates": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",

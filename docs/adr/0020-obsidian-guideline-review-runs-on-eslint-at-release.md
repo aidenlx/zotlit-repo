@@ -27,9 +27,9 @@ bundles 176 more — `js.configs.recommended`, typescript-eslint's
 `no-unsanitized`, `@microsoft/sdl` — and all of that is oxlint's job here.
 oxlint runs with `typeAware`/`typeCheck` enabled, implements 59 of 61 type-aware
 typescript-eslint rules, and carries deliberate tuning that the second copy
-would re-litigate: the repo sets `typescript/no-explicit-any` off, and ESLint's
-copy of that rule reported ten violations on its first run. Two linters
-disagreeing about the same code is worse than one linter with a narrower job.
+would re-litigate: oxlint decides where `typescript/no-explicit-any` and the
+other type-aware rules apply, and two linters disagreeing about the same code
+is worse than one linter with a narrower job.
 
 The awkward part is TypeScript. typescript-eslint needs the classic JS compiler
 API, and TypeScript 7 — the Go-native port the repo builds with — ships no API

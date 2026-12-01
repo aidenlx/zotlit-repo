@@ -207,7 +207,9 @@ function StepRow({
             </span>
           ) : null}
         </div>
-        {action ? <div className="zt:shrink-0">{action}</div> : null}
+        {action != null && action !== false && action !== "" ? (
+          <div className="zt:shrink-0">{action}</div>
+        ) : null}
       </div>
       {open ? (
         <div className="zt:ms-7 zt:text-sm zt:text-pretty zt:text-muted-foreground">
@@ -500,7 +502,9 @@ function Callout({
     >
       <div className="zt:flex zt:min-h-7 zt:flex-wrap zt:items-center zt:justify-between zt:gap-x-3 zt:gap-y-1.5">
         <StepHeading className="zt:min-w-0">{title}</StepHeading>
-        {action ? <div className="zt:shrink-0">{action}</div> : null}
+        {action != null && action !== false && action !== "" ? (
+          <div className="zt:shrink-0">{action}</div>
+        ) : null}
       </div>
       <div className="zt:text-sm zt:text-pretty zt:text-muted-foreground">
         {children}
@@ -583,7 +587,7 @@ function ConversionResult() {
   const actions = useWelcomeActions();
   const result = useWelcomeState((state) => state.templateConversionResult);
   const retrying = useConversion().waiting;
-  if (!result) return null;
+  if (result == null) return null;
   const presentation = conversionResultPresentation(result);
   return (
     <Callout

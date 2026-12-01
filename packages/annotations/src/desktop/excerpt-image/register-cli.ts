@@ -38,8 +38,8 @@ export const layerAnnotationImageCli: Layer.Layer<
           Effect.provideService(ZoteroPref, pref),
         );
         const snapshot = yield* reads.snapshot.pipe(
-          Effect.mapError(
-            (error) => new ExcerptSourceUnavailable({ message: error.message }),
+          Effect.mapError((error) =>
+            ExcerptSourceUnavailable.make({ message: error.message }),
           ),
         );
         return yield* excerptRequestForKey({

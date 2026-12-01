@@ -28,11 +28,12 @@ it.live("measures metadata event dispatch", () =>
         for (let i = 0; i < 50_000; i++)
           host.metadataCache.change(
             type === "ignored" ? txt : file,
-            type === "changed" && i % 2 ? b : a,
+            type === "changed" && i % 2 !== 0 ? b : a,
           );
         yield* index.whenSettled;
         if (run >= 0) samples.push(performance.now() - start);
-        expect(yield* index.getIndexedItemKeys).toEqual([
+        const indexedItemKeys = yield* index.getIndexedItemKeys;
+        expect(indexedItemKeys).toEqual([
           type === "changed" ? "ZZZ99999" : "ABCD2345",
         ]);
       }

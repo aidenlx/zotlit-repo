@@ -174,7 +174,9 @@ export function ItemsWindow({
     list = (
       <div className={cn(hold)}>
         <table {...flow.props} onFocus={onFocus}>
-          {flow.head && <thead ref={setHead}>{flow.head}</thead>}
+          {flow.head != null && flow.head !== false && flow.head !== "" && (
+            <thead ref={setHead}>{flow.head}</thead>
+          )}
           <tbody ref={listRef} />
           {rows}
           {end}

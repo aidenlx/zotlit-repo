@@ -121,7 +121,8 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
       const connection = yield* ReaderConnection;
       const bridge = yield* scopedBridge;
       const layerScope = yield* Effect.scope;
-      const now = instantClock(yield* Clock.Clock);
+      const clock = yield* Clock.Clock;
+      const now = instantClock(clock);
       const events = yield* PubSub.unbounded<string>();
       const sessions = yield* SubscriptionRef.make<
         ReadonlyMap<View, ReaderSession>
@@ -257,7 +258,8 @@ export const layerPdfAnnotationEditor = (ports: PdfAnnotationEditorPorts) =>
         yield* publishSessions;
         return binding;
       });
-      const run = Effect.runSyncWith(yield* Effect.context<never>());
+      const context = yield* Effect.context<never>();
+      const run = Effect.runSyncWith(context);
       const extension: ReaderExtension<ReaderHostContext> = {
         id: "zotlit-annotation-editor",
         kinds: ["view"],

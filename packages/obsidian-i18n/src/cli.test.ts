@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 
 import type { CliIo } from "./cli.ts";
 import { runCli } from "./cli.ts";
-import { addLocale, createFixtureProject } from "./test-fixtures.ts";
+import { addLocale, createFixtureProject, readPack } from "./test-fixtures.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const cliMainPath = resolve(packageRoot, "src", "cli-main.ts");
@@ -71,9 +71,7 @@ describe("runCli", () => {
     );
 
     expect(stdout()).toBe("Generated 2 Message wrappers\n");
-    const pack = JSON.parse(
-      await readFile(join(root, "generated", "en.json"), "utf8"),
-    );
+    const pack = await readPack(join(root, "generated", "en.json"));
     expect(Object.keys(pack.messages).sort()).toEqual([
       "reader_message",
       "shell_notice",

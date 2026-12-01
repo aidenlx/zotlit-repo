@@ -6,6 +6,7 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
+import { isValueList } from "@zotlit/query-views/obsidian/query-view/value-text.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { LibraryNode } from "./document.ts";
@@ -34,7 +35,7 @@ export const itemNodeAtom = Atom.family((indexedKey: string) =>
         outcome.kind === "result"
           ? outcome.result.rows?.[0]?.values.collections
           : undefined;
-      const first = Array.isArray(filed) ? filed[0] : undefined;
+      const first = isValueList(filed) ? filed[0] : undefined;
       if (typeof first !== "string")
         return { kind: "library", library } satisfies LibraryNode;
       const snapshot = yield* (yield* ZoteroReads).snapshot;

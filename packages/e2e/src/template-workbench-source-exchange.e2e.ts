@@ -1,3 +1,4 @@
+import type { View } from "obsidian";
 import { describe, expect, it } from "vitest";
 
 import { reachable } from "./e2e-run-fixture.ts";
@@ -58,7 +59,7 @@ Annotation.
             .getLeavesOfType("zotlit-template-workbench")
             .map(
               (leaf) =>
-                leaf.view as unknown as {
+                leaf.view as View & {
                   file: { path: string } | null;
                   getViewData(): string;
                 },
@@ -81,7 +82,7 @@ Annotation.
           .getLeavesOfType("zotlit-template-workbench")
           .map(
             (leaf) =>
-              leaf.view as unknown as {
+              leaf.view as View & {
                 file: { path: string } | null;
                 getViewData(): string;
                 clear(): void;

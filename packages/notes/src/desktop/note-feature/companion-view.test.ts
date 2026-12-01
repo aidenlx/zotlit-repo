@@ -21,6 +21,7 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import type { ReadsAnswers } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -270,7 +271,7 @@ it.effect("asks when the selected Profile is unavailable", () =>
         {
           id: "default",
           preselected: true,
-          problem: expect.stringContaining(BOOKS),
+          problem: stringContaining(BOOKS),
         },
         { action: "new" },
       ],
@@ -330,12 +331,17 @@ it.effect(
         source: "bound",
         shouldAsk: false,
       });
-      expect(
-        yield* followCompanionLink(harness.deps, REF, {
+      const followCompanionLinkResult = yield* followCompanionLink(
+        harness.deps,
+        REF,
+        {
           action: "update",
           scope: "metadata",
-        }).pipe(Effect.provide(harness.layer)),
-      ).toEqual({ outcome: "metadata-no-note" });
+        },
+      ).pipe(Effect.provide(harness.layer));
+      expect(followCompanionLinkResult).toEqual({
+        outcome: "metadata-no-note",
+      });
       expect(harness.readItems).not.toHaveBeenCalled();
       expect(harness.planCreations).not.toHaveBeenCalled();
       expect(harness.create).not.toHaveBeenCalled();
@@ -359,12 +365,15 @@ it.effect(
       harness.feature.resolveCompanionNote.mockReturnValue(
         Effect.succeed(target),
       );
-      expect(
-        yield* followCompanionLink(harness.deps, REF, {
+      const followCompanionLinkResult = yield* followCompanionLink(
+        harness.deps,
+        REF,
+        {
           action: "open",
           profile: PAPERS,
-        }).pipe(Effect.provide(harness.layer)),
-      ).toEqual({ outcome: "refused", target });
+        },
+      ).pipe(Effect.provide(harness.layer));
+      expect(followCompanionLinkResult).toEqual({ outcome: "refused", target });
       expect(harness.workspace.opened).toEqual([]);
       expect(harness.readItems).not.toHaveBeenCalled();
       expect(companionNoteNotice(harness.deps.app, target)).toBe(
@@ -417,12 +426,18 @@ it.effect(
       harness.feature.resolveCompanionNote.mockReturnValue(
         Effect.succeed(target),
       );
-      expect(
-        yield* followCompanionLink(harness.deps, REF, {
+      const followCompanionLinkResult = yield* followCompanionLink(
+        harness.deps,
+        REF,
+        {
           action: "update",
           profile: "default",
-        }).pipe(Effect.provide(harness.layer)),
-      ).toEqual({ outcome: "opened-as-is", target });
+        },
+      ).pipe(Effect.provide(harness.layer));
+      expect(followCompanionLinkResult).toEqual({
+        outcome: "opened-as-is",
+        target,
+      });
       expect(harness.workspace.opened).toHaveLength(1);
       expect(harness.feature.updateNote).not.toHaveBeenCalled();
       expect(harness.create).not.toHaveBeenCalled();
@@ -585,15 +600,13 @@ it.effect("opens an indexed Literature Note without planning a creation", () =>
       source: "interactive",
       paneType: "tab",
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          harness.layer,
-          Layer.mock(NoteIndex, {
-            whenIndexed: Effect.void,
-            getNotesByItemKey: () => Effect.succeed([harness.file]),
-          }),
-        ),
-      ),
+      Effect.provide([
+        harness.layer,
+        Layer.mock(NoteIndex, {
+          whenIndexed: Effect.void,
+          getNotesByItemKey: () => Effect.succeed([harness.file]),
+        }),
+      ]),
     );
     expect(outcome).toEqual({ outcome: "opened", file: harness.file });
     expect(harness.planCreations).not.toHaveBeenCalled();
@@ -617,15 +630,13 @@ it.effect(
         source: "interactive",
         paneType: "tab",
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            harness.layer,
-            Layer.mock(NoteIndex, {
-              whenIndexed: Effect.void,
-              getNotesByItemKey: () => Effect.succeed([]),
-            }),
-          ),
-        ),
+        Effect.provide([
+          harness.layer,
+          Layer.mock(NoteIndex, {
+            whenIndexed: Effect.void,
+            getNotesByItemKey: () => Effect.succeed([]),
+          }),
+        ]),
       );
       expect(outcome).toEqual({ outcome: "created", file: harness.file });
       expect(harness.workspace.opened).toEqual([
@@ -642,21 +653,19 @@ it.effect("opens nothing when the interactive Item read is unavailable", () =>
       shouldAsk: true,
     });
     harness.readItems.mockImplementation(() =>
-      Effect.fail(new DbUnavailable({ message: "Database unavailable" })),
+      Effect.fail(DbUnavailable.make({ message: "Database unavailable" })),
     );
     const outcome = yield* openLiteratureNote(harness.deps, REF.indexedKey, {
       source: "interactive",
       paneType: "tab",
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          harness.layer,
-          Layer.mock(NoteIndex, {
-            whenIndexed: Effect.void,
-            getNotesByItemKey: () => Effect.succeed([]),
-          }),
-        ),
-      ),
+      Effect.provide([
+        harness.layer,
+        Layer.mock(NoteIndex, {
+          whenIndexed: Effect.void,
+          getNotesByItemKey: () => Effect.succeed([]),
+        }),
+      ]),
     );
     expect(outcome).toEqual({ outcome: "item-not-found" });
     expect(harness.workspace.opened).toEqual([]);

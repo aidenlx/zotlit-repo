@@ -13,6 +13,7 @@ import type { Events } from "obsidian";
 import { expect } from "vitest";
 
 import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { obsidianEvents } from "#effect-obsidian-events.ts";
 
@@ -31,7 +32,9 @@ it.effect.each(["failure", "defect", "throw"] as const)(
         .consume((event) => {
           if (event.args[0] === 1) {
             if (mode === "throw") throw error;
-            return mode === "failure" ? Effect.fail(error) : Effect.die(error);
+            return mode === "failure"
+              ? Effect.fail(error)
+              : cannotFail("The test handler dies on purpose", error);
           }
           return Queue.offer(received, event.args[0]);
         })
@@ -47,9 +50,11 @@ it.effect.each(["failure", "defect", "throw"] as const)(
         );
       events.callback("changed")(1);
       events.callback("changed")(2);
-      expect(yield* Queue.take(received)).toBe(2);
+      const item = yield* Queue.take(received);
+      expect(item).toBe(2);
       expect(logs).toHaveLength(1);
-      expect(Cause.squash(logs[0]!.cause)).toBe(error);
+      const logged = Cause.squash(logs[0]!.cause);
+      expect(mode === "defect" ? (logged as Error).cause : logged).toBe(error);
       expect(logs[0]!.category).toEqual(["obsidian-events"]);
     }),
 );
@@ -83,8 +88,7 @@ it.effect("unregisters the Obsidian event when its scope closes", () =>
       },
       offref: (ref) => {
         listeners.delete(
-          (ref as unknown as { callback: (...args: unknown[]) => void })
-            .callback,
+          (ref as { callback: (...args: unknown[]) => void }).callback,
         );
       },
     };

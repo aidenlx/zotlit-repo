@@ -26,7 +26,7 @@ function settled<A, E>(fiber: Fiber.Fiber<A, E>): Promise<A> {
 
 const popout = {
   document: document.implementation.createHTMLDocument("Pop-out"),
-} as unknown as Window;
+} satisfies Partial<Window> as Window;
 
 const app = stubService<App>("App", {});
 const run = Effect.runFork;
@@ -101,13 +101,7 @@ describe("Workbench chooser", () => {
     const modal = open.mock.contexts.at(-1)! as SuggestModal<unknown>;
     void modal.getSuggestions("ten simple rules");
 
-    const { handlers } = modal.scope as unknown as {
-      handlers: {
-        modifiers: string[] | null;
-        key: string | null;
-        func: (evt: KeyboardEvent) => unknown;
-      }[];
-    };
+    const { handlers } = modal.scope;
     handlers
       .find((h) => h.key === "Enter" && h.modifiers?.length === 0)!
       .func({ type: "keydown", key: "Enter" } as KeyboardEvent);

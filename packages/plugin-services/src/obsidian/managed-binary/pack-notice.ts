@@ -27,8 +27,9 @@ export const packNotice = Effect.fn("ResourcePack.notice")(
   function* (status: PackBinaryStatus | null) {
     if (!status || !PACK_STATES.has(status.kind)) return;
     const storage = yield* DeviceStorage;
+    const loadResult = yield* storage.load(PACK_NOTICE_KEY);
     const shown = Option.getOrElse(
-      decodeShown(yield* storage.load(PACK_NOTICE_KEY)),
+      decodeShown(loadResult),
       (): readonly string[] => [],
     );
     if (shown.includes(status.kind)) return;

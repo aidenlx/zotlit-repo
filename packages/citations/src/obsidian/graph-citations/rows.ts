@@ -84,7 +84,13 @@ export function installToggleRow(
     .addToggle((toggle) =>
       toggle
         .setValue(value)
-        .registerOptionListener(section.optionListeners, row.key)
+        .registerOptionListener(
+          section.optionListeners as Record<
+            string,
+            (value?: boolean) => boolean
+          >,
+          row.key,
+        )
         .onChange((next) => {
           engine.options[row.key] = next;
           Effect.runSyncWith(logServices)(
@@ -100,12 +106,11 @@ export function installToggleRow(
   const restores = new DisposableStack();
   restores.defer(
     around(section, {
-      setDefaultOptions: (native) => {
-        return function (this: GraphControlSection) {
+      setDefaultOptions: (native) =>
+        function (this: GraphControlSection) {
           native.call(this);
           section.optionListeners[row.key]?.(row.defaultValue);
-        };
-      },
+        },
     }),
   );
   restores.defer(() => {

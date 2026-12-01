@@ -134,8 +134,9 @@ export const makeSearchTokenizer = Effect.fn("SearchTokenizer.make")(function* (
       });
     const read = yield* platform.readEntry(location, entry);
     if (!read.ok) return refused(refusalStatus(read.failure));
+    const binDirectory = yield* device.binDirectory;
     const library = join(
-      yield* device.binDirectory,
+      binDirectory,
       `${read.sha256}.${SUFFIX[device.platform]}`,
     );
     const written = yield* writeLibrary(library, read).pipe(
@@ -163,7 +164,8 @@ export const makeSearchTokenizer = Effect.fn("SearchTokenizer.make")(function* (
         m.settings_search_tokenizer_refused({ error: loaded.value }),
         library,
       );
-    const version = acceptedTokenizerVersion(yield* platform.accepted(entry));
+    const accepted = yield* platform.accepted(entry);
+    const version = acceptedTokenizerVersion(accepted);
     return {
       status: { kind: "ready", version: location.version },
       library: { library, version },

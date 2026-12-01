@@ -26,7 +26,7 @@ export function profileInheritance(
     citationStyle: m.settings_profile_citation_style_name(),
     look: m.settings_profile_look_name(),
   };
-  return fields.length
+  return fields.length > 0
     ? m.settings_profile_inheritance({
         values: fields.map((key) => labels[key]).join(", "),
       })

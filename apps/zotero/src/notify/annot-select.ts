@@ -52,7 +52,7 @@ export function registerAnnotSelectNotify(send: Send): Disposable {
       await reader._initPromise;
       const internal = reader._internalReader;
       const attachmentID = reader.itemID;
-      if (!internal || typeof attachmentID !== "number") return;
+      if (internal == null || typeof attachmentID !== "number") return;
       const prev = hooks.get(reader);
       if (prev?.internal === internal) return;
       if (prev) prev.internal._updateState = prev.original;

@@ -26,7 +26,11 @@ export function writeTitleAsZoteroSaves(
         join itemDataValues as v on v.valueID = d.valueID
         where i.libraryID = :libraryID and i.key = :key`,
     )
-    .get(ref) as unknown as SavedTitle;
+    .get(ref) as {
+    title: string;
+    dateModified: string | null;
+    clientDateModified: string | null;
+  };
   sqlite.exec("begin");
   sqlite
     .prepare(

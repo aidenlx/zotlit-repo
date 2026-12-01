@@ -1,4 +1,5 @@
 import type { BatchRunResult } from "#obsidian/batch/batch-run.ts";
+import { Schema } from "effect";
 import type { App } from "obsidian";
 
 import type {
@@ -20,8 +21,8 @@ export function importedNoteProfileErrorNotice(
 ): NoticeMessage | undefined {
   if (
     !(
-      error instanceof NoteImportProfileError ||
-      error instanceof ProfileAnnotationError
+      Schema.is(NoteImportProfileError)(error) ||
+      Schema.is(ProfileAnnotationError)(error)
     )
   )
     return undefined;
@@ -29,8 +30,9 @@ export function importedNoteProfileErrorNotice(
     error.diagnostic.code === "unknown-literature-note-profile"
     ? profileRecoveryNotice(options.app, error.diagnostic, {
         path: options.path,
-        imported:
-          error instanceof NoteImportProfileError ? error.imported : true,
+        imported: Schema.is(NoteImportProfileError)(error)
+          ? error.imported
+          : true,
       })
     : error.message;
 }

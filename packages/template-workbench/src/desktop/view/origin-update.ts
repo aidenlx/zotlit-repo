@@ -8,14 +8,14 @@ import type { OriginatingNoteUpdateOutcome } from "./feedback.ts";
 import { OriginatingNoteUpdateError } from "./feedback.ts";
 import type { OriginatingNote } from "./model.ts";
 
-export interface OriginatingNoteHost<R> {
+export interface OriginatingNoteHost<R, E> {
   origin(): OriginatingNote | null;
   template(): TFile | null;
   source(): string;
   revision(): number;
-  readonly save: Effect.Effect<void, unknown, R>;
+  readonly save: Effect.Effect<void, E, R>;
   getFileByPath(path: string): Effect.Effect<TFile | null, never, R>;
-  read(file: TFile): Effect.Effect<string, unknown, R>;
+  read(file: TFile): Effect.Effect<string, E, R>;
   waitUntilSettled(timeout: number): Effect.Effect<string, never, R>;
   updateNote(
     file: TFile,
@@ -25,12 +25,12 @@ export interface OriginatingNoteHost<R> {
       profile: OriginatingNote["profile"];
       beforeWrite(): void;
     },
-  ): Effect.Effect<UpdateResult, unknown, R>;
+  ): Effect.Effect<UpdateResult, E, R>;
   runSync<A>(effect: Effect.Effect<A, never, R>): A;
 }
 
-export function updateOriginatingNote<R>(
-  host: OriginatingNoteHost<R>,
+export function updateOriginatingNote<R, E>(
+  host: OriginatingNoteHost<R, E>,
 ): Effect.Effect<OriginatingNoteUpdateOutcome, OriginatingNoteUpdateError, R> {
   return Effect.gen(function* () {
     const origin = host.origin();
@@ -104,7 +104,7 @@ export function updateOriginatingNote<R>(
             refusal,
             (refused) => refused !== null,
             () =>
-              new OriginatingNoteUpdateError({
+              OriginatingNoteUpdateError.make({
                 note: name,
                 cause: plainNoteError(error),
               }),

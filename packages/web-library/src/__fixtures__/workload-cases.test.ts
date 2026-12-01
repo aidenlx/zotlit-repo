@@ -12,6 +12,7 @@ import {
   workloadMarkdown,
 } from "./workload-cases.ts";
 import { startWorkloadServer, WORKLOAD_CONTROL_PREFIX } from "./workload-server.ts";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
 const served = (name: string) => {
   const api = new FakeZoteroApi({ userID: 42, username: "reader" });
@@ -58,7 +59,9 @@ describe("the Replica Workload cases", () => {
     const added = [...api.user.items.values()].filter(
       (stored) =>
         !before.has(stored.data.key) &&
-        !stored.data.parentItem &&
+        (stored.data.parentItem === undefined ||
+          stored.data.parentItem === false ||
+          stored.data.parentItem === "") &&
         !["note", "attachment", "annotation"].includes(stored.data.itemType),
     );
     expect({ named: parseCaseName(add).size, added: added.length }).toEqual({
@@ -268,7 +271,7 @@ describe("the Replica Workload cases", () => {
     expect(items.headers.get("Access-Control-Expose-Headers")).toContain("Last-Modified-Version");
     expect(items.headers.get("Link")).toContain(server.url);
     expect(await (await post("advance")).json()).toMatchObject({
-      changedObjects: expect.any(Number),
+      changedObjects: anyOf(Number),
     });
     expect((await post("advance")).status).toBe(409);
   });

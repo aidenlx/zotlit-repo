@@ -71,7 +71,8 @@ const sharePlan = Effect.fnUntraced(function* (
   selector: ProfileSelector,
 ) {
   const plan = yield* profile.prepareShare(selector);
-  const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+  const context = yield* Effect.context<never>();
+  const runSync = Effect.runSyncWith(context);
   return {
     ...plan,
     render: (options: ProfileShareOptions) => runSync(plan.render(options)),
@@ -125,11 +126,8 @@ effectIt.effect(
       );
       const before = new Map(f.vault.contents);
       const share = recordedOutput();
-      const modal = new ShareProfileModal(
-        f.app,
-        yield* sharePlan(f.profileService, id),
-        share,
-      );
+      const sharePlanResult = yield* sharePlan(f.profileService, id);
+      const modal = new ShareProfileModal(f.app, sharePlanResult, share);
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
@@ -175,11 +173,8 @@ effectIt.effect(
         Effect.promise(() => profileServiceFixture()),
       );
       const share = recordedOutput();
-      const modal = new ShareProfileModal(
-        f.app,
-        yield* sharePlan(f.profileService, "default"),
-        share,
-      );
+      const sharePlanResult = yield* sharePlan(f.profileService, "default");
+      const modal = new ShareProfileModal(f.app, sharePlanResult, share);
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
@@ -228,11 +223,8 @@ Annotation`;
         ),
       );
       const share = recordedOutput();
-      const modal = new ShareProfileModal(
-        f.app,
-        yield* sharePlan(f.profileService, id),
-        share,
-      );
+      const sharePlanResult = yield* sharePlan(f.profileService, id);
+      const modal = new ShareProfileModal(f.app, sharePlanResult, share);
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
@@ -272,11 +264,8 @@ effectIt.effect(
         ),
       );
       const share = recordedOutput();
-      const modal = new ShareProfileModal(
-        f.app,
-        yield* sharePlan(f.profileService, id),
-        share,
-      );
+      const sharePlanResult = yield* sharePlan(f.profileService, id);
+      const modal = new ShareProfileModal(f.app, sharePlanResult, share);
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
@@ -454,7 +443,8 @@ effectIt.effect(
       yield* output(s, m.profile_share_copy());
       const copied = s.clipboard.mock.calls[0]![0];
       yield* output(s, m.profile_share_save());
-      expect(yield* Effect.promise(() => readFile(saved, "utf8"))).toBe(copied);
+      const file = yield* Effect.promise(() => readFile(saved, "utf8"));
+      expect(file).toBe(copied);
       s.modal.onClose();
       yield* Fiber.join(s.pending);
     }),
@@ -468,7 +458,8 @@ effectIt.effect("cancels a save without writing", () =>
     expect(s.showSaveDialog).toHaveBeenCalledOnce();
     s.modal.onClose();
     yield* Fiber.join(s.pending);
-    expect(yield* Effect.promise(() => readdir(s.folder))).toEqual([]);
+    const readdirResult = yield* Effect.promise(() => readdir(s.folder));
+    expect(readdirResult).toEqual([]);
   }),
 );
 
@@ -490,7 +481,8 @@ effectIt.effect(
         filePath: join(s.folder, "Default.md"),
       });
       yield* Fiber.join(s.pending);
-      expect(yield* Effect.promise(() => readdir(s.folder))).toEqual([]);
+      const readdirResult = yield* Effect.promise(() => readdir(s.folder));
+      expect(readdirResult).toEqual([]);
     }),
 );
 

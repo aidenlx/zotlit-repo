@@ -89,7 +89,7 @@ export class SqliteWasmSession<
     mode: "arrays" | "objects" | "raw",
     _prepare: boolean,
     executeMethod?: SQLiteExecuteMethod,
-    mapper?: (rows: any[]) => any,
+    mapper?: (rows: unknown[]) => unknown,
   ): SQLiteAsyncPreparedQuery<T & { run: SqliteWasmRunResult }> {
     const connection = this.#connection;
     const { capi } = connection.sqlite3;

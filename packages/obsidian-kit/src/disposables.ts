@@ -19,25 +19,25 @@ export function registerKeymap(
 export function registerDomEvent<K extends keyof WindowEventMap>(
   el: Window,
   type: K,
-  callback: (this: HTMLElement, ev: WindowEventMap[K]) => any,
+  callback: (this: HTMLElement, ev: WindowEventMap[K]) => unknown,
   options?: boolean | AddEventListenerOptions,
 ): Disposable;
 export function registerDomEvent<K extends keyof DocumentEventMap>(
   el: Document,
   type: K,
-  callback: (this: HTMLElement, ev: DocumentEventMap[K]) => any,
+  callback: (this: HTMLElement, ev: DocumentEventMap[K]) => unknown,
   options?: boolean | AddEventListenerOptions,
 ): Disposable;
 export function registerDomEvent<K extends keyof HTMLElementEventMap>(
   el: HTMLElement,
   type: K,
-  callback: (this: HTMLElement, ev: HTMLElementEventMap[K]) => any,
+  callback: (this: HTMLElement, ev: HTMLElementEventMap[K]) => unknown,
   options?: boolean | AddEventListenerOptions,
 ): Disposable;
 export function registerDomEvent(
   el: Window | Document | HTMLElement,
   type: string,
-  callback: (this: HTMLElement, ev: Event) => any,
+  callback: (this: HTMLElement, ev: Event) => unknown,
   options?: boolean | AddEventListenerOptions,
 ): Disposable {
   el.addEventListener(type, callback, options);
@@ -47,7 +47,7 @@ export function registerDomEvent(
 export function registerMigratingWindowEvent<K extends keyof WindowEventMap>(
   el: HTMLElement,
   type: K,
-  callback: (this: HTMLElement, ev: WindowEventMap[K]) => any,
+  callback: (this: HTMLElement, ev: WindowEventMap[K]) => unknown,
 ): Disposable {
   let event = registerDomEvent(el.win, type, callback);
   const stopMigration = el.onWindowMigrated((win) => {

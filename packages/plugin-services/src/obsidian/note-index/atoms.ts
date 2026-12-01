@@ -119,8 +119,10 @@ export const noteIndexSnapshotAtom = held<NoteIndexSnapshot>(
             const keys = yield* index.getIndexedItemKeys;
             const names = yield* index.getPropertyNames;
             const notes = new Map<string, readonly TFile[]>();
-            for (const key of keys)
-              notes.set(key, yield* index.getNotesByItemKey(key));
+            for (const key of keys) {
+              const notesByItemKey = yield* index.getNotesByItemKey(key);
+              notes.set(key, notesByItemKey);
+            }
             return { keys, names, notes, change };
           }),
         ),

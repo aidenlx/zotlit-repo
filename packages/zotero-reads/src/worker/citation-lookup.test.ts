@@ -66,20 +66,19 @@ it.effect(
     withClient(
       (client) =>
         Effect.gen(function* () {
-          const answer = new CitationLookupAnswer(
-            yield* client.CitationLookup({
-              scope: MY_LIBRARY_SCOPE,
-              annotationKeys: [
-                "ANN23456",
-                "ANN23456g7",
-                "ANNSTAND",
-                "ANNNCKEY",
-                "ZZZZZZZZ",
-                "ANN23456g8",
-                "PDF23456",
-              ],
-            }),
-          );
+          const citationLookup = yield* client.CitationLookup({
+            scope: MY_LIBRARY_SCOPE,
+            annotationKeys: [
+              "ANN23456",
+              "ANN23456g7",
+              "ANNSTAND",
+              "ANNNCKEY",
+              "ZZZZZZZZ",
+              "ANN23456g8",
+              "PDF23456",
+            ],
+          });
+          const answer = new CitationLookupAnswer(citationLookup);
           expect(answer.parentOfAnnotation("ANN23456")).toEqual({
             indexedKey: "PERSONAL",
             citekey: "shared",
@@ -108,12 +107,11 @@ it.effect("rejects an unrequested Annotation key even when it exists", () =>
   withClient(
     (client) =>
       Effect.gen(function* () {
-        const answer = new CitationLookupAnswer(
-          yield* client.CitationLookup({
-            scope: MY_LIBRARY_SCOPE,
-            annotationKeys: ["ZZZZZZZZ"],
-          }),
-        );
+        const citationLookup = yield* client.CitationLookup({
+          scope: MY_LIBRARY_SCOPE,
+          annotationKeys: ["ZZZZZZZZ"],
+        });
+        const answer = new CitationLookupAnswer(citationLookup);
         expect(answer.coversAnnotationKey("ZZZZZZZZ")).toBe(true);
         expect(answer.coversAnnotationKey("ANN23456")).toBe(false);
         expect(() => answer.parentOfAnnotation("ANN23456")).toThrow(
@@ -134,14 +132,12 @@ it.effect("keeps DbUnavailable distinct from a missing Annotation", () =>
             scope: MY_LIBRARY_SCOPE,
             annotationKeys: ["ZZZZZZZZ"],
           };
-          expect(
-            yield* Effect.flip(client.CitationLookup(request)),
-          ).toMatchObject({ _tag: "DbUnavailable" });
+          const error = yield* Effect.flip(client.CitationLookup(request));
+          expect(error).toMatchObject({ _tag: "DbUnavailable" });
           available = true;
           yield* client.Refresh();
-          const answer = new CitationLookupAnswer(
-            yield* client.CitationLookup(request),
-          );
+          const citationLookup = yield* client.CitationLookup(request);
+          const answer = new CitationLookupAnswer(citationLookup);
           expect(answer.parentOfAnnotation("ZZZZZZZZ")).toBeNull();
         }),
       { seedSql: () => (available ? annotationSeed() : null) },
@@ -161,15 +157,13 @@ it.effect(
               scope: MY_LIBRARY_SCOPE,
               annotationKeys: ["ANN23456", "ANNNCKEY"],
             };
-            const first = new CitationLookupAnswer(
-              yield* client.CitationLookup(request),
-            );
+            const citationLookup = yield* client.CitationLookup(request);
+            const first = new CitationLookupAnswer(citationLookup);
             changes =
               "update itemAnnotations set parentItemID = 30 where itemID = 11; update itemAttachments set parentItemID = 1 where itemID = 40;";
             yield* client.Refresh();
-            const next = new CitationLookupAnswer(
-              yield* client.CitationLookup(request),
-            );
+            const citationLookup2 = yield* client.CitationLookup(request);
+            const next = new CitationLookupAnswer(citationLookup2);
             expect(next.parentOfAnnotation("ANN23456")).toEqual({
               indexedKey: "PDFSTAND",
               citekey: null,
@@ -329,9 +323,8 @@ it.effect(
           .mockImplementationOnce(() => {
             throw new Error("read failed");
           });
-        expect(
-          yield* Effect.flip(client.CitationLookup(request)),
-        ).toMatchObject({
+        const error = yield* Effect.flip(client.CitationLookup(request));
+        expect(error).toMatchObject({
           _tag: "DbUnavailable",
         });
         expect(
@@ -433,8 +426,9 @@ it.effect.each(["construction", "comparison"] as const)(
             if (fiber) Deferred.doneUnsafe(reached, Effect.succeed(fiber));
           };
           let now = 0n;
+          const clockResult = yield* Clock.Clock;
           using clock = vi
-            .spyOn(yield* Clock.Clock, "monotonicTimeNanosUnsafe")
+            .spyOn(clockResult, "monotonicTimeNanosUnsafe")
             .mockImplementation(() => {
               now += 5_000_000n;
               return now;
@@ -457,8 +451,7 @@ it.effect.each(["construction", "comparison"] as const)(
             });
           const resolution = first.citekeys.get("key0");
           expect(resolution?.kind).toBe("unique");
-          if (resolution?.kind !== "unique")
-            throw new Error("Expected an Item");
+          if (resolution?.kind !== "unique") return;
           const indexedKey = resolution.item.indexedKey;
           if (phase === "comparison") {
             Object.defineProperty(resolution.item, "indexedKey", {
@@ -476,7 +469,8 @@ it.effect.each(["construction", "comparison"] as const)(
           expect(candidate.pollUnsafe()).toBeUndefined();
           expect(borrows).toBe(0);
           yield* Fiber.interrupt(candidate);
-          expect(Exit.hasInterrupts(yield* Fiber.await(waiting))).toBe(true);
+          const waitingResult = yield* Fiber.await(waiting);
+          expect(Exit.hasInterrupts(waitingResult)).toBe(true);
           expect(borrows).toBe(0);
           pages.mockRestore();
           clock.mockRestore();
@@ -486,8 +480,10 @@ it.effect.each(["construction", "comparison"] as const)(
             value: indexedKey,
           });
 
-          expect(yield* lookup(request)).toEqual(first);
-          expect(yield* lookup(rebuild)).toEqual(first);
+          const lookupResult = yield* lookup(request);
+          expect(lookupResult).toEqual(first);
+          const lookupResult2 = yield* lookup(rebuild);
+          expect(lookupResult2).toEqual(first);
           expect(borrows).toBe(0);
         }).pipe(Effect.provide(layerRcRef(opener.open))),
       );

@@ -1,7 +1,8 @@
 import { sep } from "node:path";
 
-import type { AstNode, ModuleProgram, Rule } from "./oxlint-ast.ts";
+import type { AstNode, ModuleProgram, OxcNode, Rule } from "./oxlint-ast.ts";
 import {
+  isAstNode,
   isEffectCode,
   isEffectEntry,
   isMemberOf,
@@ -252,7 +253,7 @@ export const workerRpc: Rule = {
         return false;
       for (
         let scope = context.sourceCode.getScope(node as never);
-        scope;
+        scope != null;
         scope = scope.upper!
       ) {
         const variable = scope.set.get(node.name);
@@ -586,13 +587,7 @@ const DEFAULT_RUNTIME_CALLS = new Set([
   "runCallback",
 ]);
 
-interface ImportNode extends AstNode {
-  readonly source?: AstNode;
-  readonly specifiers?: readonly (AstNode & {
-    readonly imported?: AstNode;
-    readonly local?: AstNode;
-  })[];
-}
+type ImportDeclarationNode = Extract<OxcNode, { type: "ImportDeclaration" }>;
 
 export const noDefaultRuntime: Rule = {
   meta: {
@@ -628,18 +623,14 @@ export const noDefaultRuntime: Rule = {
 };
 
 function collectEffectNames(names: Set<string>, importer: string) {
-  return (node: AstNode): void => {
-    const { source, specifiers } = node as unknown as ImportNode;
-    if (
-      typeof source?.value !== "string" ||
-      !isEffectEntry(source.value, importer)
-    )
-      return;
-    for (const specifier of specifiers ?? []) {
+  return (node: ImportDeclarationNode): void => {
+    const { source, specifiers } = node;
+    if (!isEffectEntry(source.value, importer)) return;
+    for (const specifier of specifiers) {
       if (
         specifier.type === "ImportSpecifier" &&
-        specifier.imported?.name === "Effect" &&
-        typeof specifier.local?.name === "string"
+        specifier.imported.type === "Identifier" &&
+        specifier.imported.name === "Effect"
       )
         names.add(specifier.local.name);
     }
@@ -913,10 +904,11 @@ export const temporalInEffect: Rule = {
         );
       },
       Identifier(node) {
-        const identifier = node as unknown as TypeNode;
+        const identifier: unknown = node;
         if (
           effectNative &&
-          identifier.name === "Temporal" &&
+          node.name === "Temporal" &&
+          isAstNode(identifier) &&
           isTemporalRoot(identifier)
         )
           context.report({ node, messageId: "temporal" });
@@ -1026,13 +1018,10 @@ export const timerInEffect: Rule = {
       },
       ImportDeclaration(node) {
         collect(node);
-        const { source, specifiers } = node as unknown as ImportNode;
-        if (source?.value !== "effect/Effect") return;
-        for (const specifier of specifiers ?? [])
-          if (
-            specifier.type === "ImportNamespaceSpecifier" &&
-            typeof specifier.local?.name === "string"
-          )
+        const { source, specifiers } = node;
+        if (source.value !== "effect/Effect") return;
+        for (const specifier of specifiers)
+          if (specifier.type === "ImportNamespaceSpecifier")
             effectNames.add(specifier.local.name);
       },
       Identifier(node) {

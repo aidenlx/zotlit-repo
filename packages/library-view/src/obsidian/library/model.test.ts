@@ -173,7 +173,8 @@ it.effect(
           request: { node: { kind: "recent" }, scope: { mode: "all" } },
         }),
       );
-      expect(yield* Queue.take(started)).toBe("first");
+      const item = yield* Queue.take(started);
+      expect(item).toBe("first");
       host.registry.update(
         model.session,
         patchSearch({
@@ -181,10 +182,13 @@ it.effect(
           request: { node: { kind: "recent" }, scope: { mode: "all" } },
         }),
       );
-      expect(yield* Queue.take(started)).toBe("second");
-      expect(yield* Queue.take(cancelled)).toBe("first");
+      const item2 = yield* Queue.take(started);
+      expect(item2).toBe("second");
+      const item3 = yield* Queue.take(cancelled);
+      expect(item3).toBe("first");
       release();
-      expect(yield* Queue.take(cancelled)).toBe("second");
+      const item4 = yield* Queue.take(cancelled);
+      expect(item4).toBe("second");
       expect(Queue.sizeUnsafe(started)).toBe(0);
       expect(Queue.sizeUnsafe(cancelled)).toBe(0);
     }),
@@ -320,7 +324,8 @@ it.effect(
       );
       yield* waitForRead(host.registry, model.loaded);
       expect(calls).toHaveLength(before);
-      expect(yield* SubscriptionRef.get(collections)).toBe(beforeCollections);
+      const collectionsValue = yield* SubscriptionRef.get(collections);
+      expect(collectionsValue).toBe(beforeCollections);
       host.publish({ _tag: "changed" });
       yield* reach(collections, beforeCollections + 1);
       yield* waitForRead(host.registry, model.loaded);
@@ -378,7 +383,8 @@ it.effect(
       const firstKey = keys.find((key) => key.includes("AAAA2345"))!;
       const secondKey = keys.find((key) => key.includes("BBBB2345"))!;
       releaseFirst();
-      expect(yield* Queue.take(cancelled)).toBe(firstKey);
+      const item = yield* Queue.take(cancelled);
+      expect(item).toBe(firstKey);
       land.get(secondKey)!();
       yield* waitForRead(host.registry, second);
       expect(AsyncResult.value(host.registry.get(second))).toEqual(
@@ -472,14 +478,18 @@ it.effect("runs shared item gestures together across leaves", () =>
     const first = request("first");
     const second = request("second");
     host.registry.set(libraryItemCommand, first);
-    expect(yield* Queue.take(started)).toBe("first");
+    const item = yield* Queue.take(started);
+    expect(item).toBe("first");
     host.registry.set(libraryItemCommand, second);
-    expect(yield* Queue.take(started)).toBe("second");
+    const item2 = yield* Queue.take(started);
+    expect(item2).toBe("second");
     finish.get("second")!();
-    expect(yield* Queue.take(finished)).toBe("second");
+    const item3 = yield* Queue.take(finished);
+    expect(item3).toBe("second");
     expect(cancelled).toEqual([]);
     finish.get("first")!();
-    expect(yield* Queue.take(finished)).toBe("first");
+    const item4 = yield* Queue.take(finished);
+    expect(item4).toBe("first");
     expect(Queue.sizeUnsafe(started)).toBe(0);
     expect(Queue.sizeUnsafe(finished)).toBe(0);
   }),
@@ -539,7 +549,8 @@ it.effect(
       yield* Effect.promise(() => host.close());
       expect(actInterrupted).toBe(true);
       expect(openInterrupted).toBe(true);
-      expect(yield* Effect.promise(() => saved)).toBeUndefined();
+      const savedResult = yield* Effect.promise(() => saved);
+      expect(savedResult).toBeUndefined();
     }),
 );
 
@@ -559,20 +570,23 @@ it.effect(
         readOnView(runner.run, host.registry, read),
       ];
       host.registry.set(read, AsyncResult.success("value"));
-      expect(yield* Effect.promise(() => answers[0]!)).toBe(true);
-      expect(yield* Effect.promise(() => answers[1]!)).toBe(true);
+      const result = yield* Effect.promise(() => answers[0]!);
+      expect(result).toBe(true);
+      const result2 = yield* Effect.promise(() => answers[1]!);
+      expect(result2).toBe(true);
       host.registry.set(read, AsyncResult.initial());
       const failed = readOnView(runner.run, host.registry, read);
       host.registry.set(read, AsyncResult.fail(new Error("read failed")));
-      expect(yield* Effect.promise(() => failed)).toBe(true);
+      const failedResult = yield* Effect.promise(() => failed);
+      expect(failedResult).toBe(true);
       host.registry.set(read, AsyncResult.initial());
       const closed = readOnView(runner.run, host.registry, read);
       yield* Effect.promise(() => runner[Symbol.asyncDispose]());
-      expect(yield* Effect.promise(() => closed)).toBe(false);
-      expect(
-        yield* Effect.promise(() =>
-          readOnView(runner.run, host.registry, read),
-        ),
-      ).toBe(false);
+      const closedResult = yield* Effect.promise(() => closed);
+      expect(closedResult).toBe(false);
+      const onView = yield* Effect.promise(() =>
+        readOnView(runner.run, host.registry, read),
+      );
+      expect(onView).toBe(false);
     }),
 );

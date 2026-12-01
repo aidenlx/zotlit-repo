@@ -7,22 +7,23 @@ import {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { ServiceStartupFailed } from "#core/startup-failure.ts";
+import { startupFailureOf } from "#core/startup-failure.ts";
 
 export function reportStartupFailure(error: unknown, plugin: string): never {
-  if (error instanceof ServiceStartupFailed) {
+  const failure = startupFailureOf(error);
+  if (failure) {
     new BaseNotice(
       {
         title: m.notice_startup_failed({ plugin }),
         lines: [
-          m.notice_startup_failed_detail({ plugin, service: error.service }),
+          m.notice_startup_failed_detail({ plugin, service: failure.service }),
         ],
       },
       0,
     );
     Effect.runSyncWith(logServices)(
       Effect.logError("A service failed to start: {reason}").pipe(
-        Effect.annotateLogs({ reason: error.message, error: error.cause }),
+        Effect.annotateLogs({ reason: failure.message, error: failure.cause }),
         withLogCategory("plugin-lifecycle"),
       ),
     );

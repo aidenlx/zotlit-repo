@@ -21,7 +21,7 @@ export const readBounded = Effect.fnUntraced(function* (
   let offset = 0;
   while (offset < bytes.length) {
     const count = yield* file.read(bytes.subarray(offset));
-    if (!count) break;
+    if (count === 0) break;
     offset += count;
   }
   return bytes.subarray(0, offset);

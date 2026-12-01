@@ -447,7 +447,8 @@ it.effect("asks the import flow for its own source", () =>
     );
 
     const button = new ExtraButtonComponent(document.createElement("div"));
-    profiles.extraButtons![0]!(button as unknown as ObsidianExtraButton);
+    const control: object = button;
+    profiles.extraButtons![0]!(control as ObsidianExtraButton);
     expect(button.tooltip).toBe(m.command_import_profile_name());
     button.click();
     yield* opened.opened;

@@ -16,9 +16,9 @@ export const makeNoteBindingAtom = (
         const vault = yield* Vault;
         const read = Effect.gen(function* () {
           const file = yield* vault.getFileByPath(sourcePath());
-          return file
-            ? itemKeyFromFrontmatter(yield* metadata.fileCache(file))
-            : null;
+          if (!file) return null;
+          const fileCache = yield* metadata.fileCache(file);
+          return itemKeyFromFrontmatter(fileCache);
         });
         return Stream.concat(
           Stream.fromEffect(read),

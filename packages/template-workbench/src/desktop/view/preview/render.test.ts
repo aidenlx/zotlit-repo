@@ -8,6 +8,7 @@ import { presentCitations } from "./markdown.tsx";
 import type { PreviewRenderResult } from "./render.ts";
 import { retainPreviewOutputs, previewBaseline } from "./render.ts";
 
+import { matching } from "#__fixtures__/matching.ts";
 import {
   createRenderFixture,
   PROFILE_SOURCE,
@@ -40,11 +41,13 @@ describe("Profile Preview rendering", () => {
     expect(result.diagnostics).toEqual([
       expect.objectContaining({
         code: "liquid-syntax-error",
-        sourceSite: expect.objectContaining({
-          from: source.indexOf(tag),
-          to: source.indexOf(tag) + tag.length,
-        }),
-        evidence: expect.objectContaining({ name: "ParseError" }),
+        sourceSite: matching(
+          expect.objectContaining({
+            from: source.indexOf(tag),
+            to: source.indexOf(tag) + tag.length,
+          }),
+        ),
+        evidence: matching(expect.objectContaining({ name: "ParseError" })),
       }),
     ]);
   });
@@ -63,7 +66,7 @@ describe("Profile Preview rendering", () => {
       expect.objectContaining({
         code: "liquid-syntax-error",
         part: "annotation",
-        engine: expect.objectContaining({ template: "annotation" }),
+        engine: matching(expect.objectContaining({ template: "annotation" })),
       }),
     ]);
   });
@@ -361,7 +364,9 @@ frontmatter: []
       expect.objectContaining({
         part: "properties",
         position: 1,
-        message: expect.stringContaining("Enable JavaScript templates"),
+        message: matching(
+          expect.stringContaining("Enable JavaScript templates"),
+        ),
       }),
     );
     await using enabled = await createRenderFixture({ javascript: true });
@@ -642,6 +647,23 @@ describe("renderRegisteredPartial", () => {
     );
 
     expect(rendered).toBe("Venue Better figures");
+  });
+
+  it("fails as unavailable data when the Annotation context has no Annotation chosen", async () => {
+    await using fixture = await createRenderFixture({
+      partials: { "venue-line": "Page {{ zt.pageLabel }}" },
+    });
+
+    await expect(
+      renderRegisteredPartial(
+        fixture.deps,
+        { source: PROFILE_SOURCE, snapshot: fixture.snapshot },
+        { name: "venue-line", context: "annotation", profile: null },
+      ),
+    ).rejects.toMatchObject({
+      _tag: "PreviewDataUnavailable",
+      message: m.workbench_preview_choose_annotation(),
+    });
   });
 });
 

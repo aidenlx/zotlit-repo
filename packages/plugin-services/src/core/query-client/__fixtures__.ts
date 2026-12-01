@@ -60,7 +60,7 @@ export const queryClientsOf = Effect.fn("queryClientsOf")(function* () {
   );
   const services = yield* Layer.buildWithScope(layerQueryClients, scope);
   const { runtime } = yield* Effect.acquireDisposable(
-    Effect.tryPromise(() => openTestRuntime(Context.merge(context, services))),
+    Effect.promise(() => openTestRuntime(Context.merge(context, services))),
   );
   return Object.assign(runtime.runSync(QueryClients), {
     runtime,

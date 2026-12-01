@@ -1,6 +1,6 @@
 import { Text } from "@codemirror/state";
 import { regex } from "arkregex";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type {
   Editor,
   EditorPosition,
@@ -16,6 +16,7 @@ import {
 } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
 import type { CitationVariant } from "@zotlit/db";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -262,6 +263,14 @@ export function commitCitationInsert(
   return true;
 }
 
+export class CitationRenderError extends Schema.TaggedError<
+  CitationRenderError,
+  { readonly brand: unique symbol }
+>()("CitationRenderError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
 export type CitationInsertOutcome =
   | { kind: "insert"; text: string }
   | { kind: "notice"; message: string };
@@ -275,7 +284,10 @@ export async function resolveCitationInsert(
   variant: CitationVariant,
 ): Promise<CitationInsertOutcome | null> {
   const exit = await deps.bridge.runPromiseExit(
-    Effect.gen(function* (): Effect.gen.Return<CitationInsertOutcome> {
+    Effect.gen(function* (): Effect.gen.Return<
+      CitationInsertOutcome,
+      CitationRenderError
+    > {
       const citationKey =
         "citationKey" in hit.item.fields ? hit.item.fields.citationKey : null;
       if (!citationKey) {
@@ -312,17 +324,24 @@ export async function resolveCitationInsert(
         };
       }
 
-      return yield* Effect.try((): CitationInsertOutcome => {
-        const rendered = deps.citationTemplate.renderCitation(
-          [{ citationKey, item: hit.item }],
-          variant,
-        );
-        if (rendered === null)
-          return { kind: "notice", message: m.notice_template_not_ready() };
-        return typeof rendered === "string"
-          ? { kind: "insert", text: rendered }
-          : { kind: "notice", message: rendered.inert };
-      }).pipe(Effect.catch(({ cause }) => Effect.die(cause)));
+      return yield* Effect.try({
+        try: (): CitationInsertOutcome => {
+          const rendered = deps.citationTemplate.renderCitation(
+            [{ citationKey, item: hit.item }],
+            variant,
+          );
+          if (rendered === null)
+            return { kind: "notice", message: m.notice_template_not_ready() };
+          return typeof rendered === "string"
+            ? { kind: "insert", text: rendered }
+            : { kind: "notice", message: rendered.inert };
+        },
+        catch: (cause) =>
+          CitationRenderError.make({
+            message: formatErrorMessage(cause),
+            cause,
+          }),
+      });
     }),
   );
   return valueOr(exit, null);

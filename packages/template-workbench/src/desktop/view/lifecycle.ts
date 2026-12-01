@@ -1,13 +1,19 @@
-import type { Cause } from "effect";
 import { Effect, Semaphore } from "effect";
+
+import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
 
 export class WorkbenchLifecycle {
   readonly #closing = Promise.withResolvers<void>();
   readonly #saveLock = Semaphore.makeUnsafe(1);
 
-  save(write: () => Promise<void>): Effect.Effect<void, Cause.UnknownError> {
+  save(write: () => Promise<void>): Effect.Effect<void, ObsidianViewFailed> {
     return this.#saveLock.withPermit(
-      Effect.uninterruptible(Effect.tryPromise(() => write())),
+      Effect.uninterruptible(
+        Effect.tryPromise({
+          try: () => write(),
+          catch: (cause) => ObsidianViewFailed.make({ cause }),
+        }),
+      ),
     );
   }
 

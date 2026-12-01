@@ -1,8 +1,12 @@
-import { Data, Schema } from "effect";
+import { Schema } from "effect";
 
-export class ExcerptImageError extends Data.TaggedError("ExcerptImageError")<{
-  readonly message: string;
-}> {}
+export class ExcerptImageError extends Schema.TaggedError<
+  ExcerptImageError,
+  { readonly brand: unique symbol }
+>()("ExcerptImageError", {
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
 
 export class ExcerptCacheWriteError extends Schema.TaggedError<
   ExcerptCacheWriteError,

@@ -115,22 +115,28 @@ const itemQueryReads = Effect.fnUntraced(function* (copy: Copy) {
 describe("validateClient and Item Query", () => {
   it.effect.each(READABLE)("both read $name", (copy) =>
     Effect.gen(function* () {
-      expect(yield* zoteroReadsValidates(copy)).toBe(true);
-      expect(yield* itemQueryReads(copy)).toBe(true);
+      const zoteroReadsValidatesResult = yield* zoteroReadsValidates(copy);
+      expect(zoteroReadsValidatesResult).toBe(true);
+      const itemQueryReadsResult = yield* itemQueryReads(copy);
+      expect(itemQueryReadsResult).toBe(true);
     }),
   );
 
   it.effect.each(UNREADABLE)("both refuse $name", (copy) =>
     Effect.gen(function* () {
-      expect(yield* zoteroReadsValidates(copy)).toBe(false);
-      expect(yield* itemQueryReads(copy)).toBe(false);
+      const zoteroReadsValidatesResult = yield* zoteroReadsValidates(copy);
+      expect(zoteroReadsValidatesResult).toBe(false);
+      const itemQueryReadsResult = yield* itemQueryReads(copy);
+      expect(itemQueryReadsResult).toBe(false);
     }),
   );
 
   it.effect.each(NOT_ZOTERO)("both refuse $name", (copy) =>
     Effect.gen(function* () {
-      expect(yield* zoteroReadsValidates(copy)).toBe(false);
-      expect(yield* itemQueryReads(copy)).toBe(false);
+      const zoteroReadsValidatesResult = yield* zoteroReadsValidates(copy);
+      expect(zoteroReadsValidatesResult).toBe(false);
+      const itemQueryReadsResult = yield* itemQueryReads(copy);
+      expect(itemQueryReadsResult).toBe(false);
     }),
   );
 
@@ -152,9 +158,10 @@ describe("validateClient and Item Query", () => {
       Effect.gen(function* () {
         using scenario = open(UNREADABLE[0]!);
 
-        expect(
-          yield* Effect.flip(validateClient(nodeClient(scenario.db))),
-        ).toMatchObject({
+        const error = yield* Effect.flip(
+          validateClient(nodeClient(scenario.db)),
+        );
+        expect(error).toMatchObject({
           _tag: "ItemQueryLayoutError",
           missing: [{ table: "fieldsCombined", column: "custom" }],
         });
@@ -195,9 +202,8 @@ describe("the source identity of the Web API source", () => {
         userID: null,
         username: null,
       });
-      expect(
-        yield* Schema.decodeEffect(SourceIdentitySchema)(identity),
-      ).toEqual(identity);
+      const result = yield* Schema.decodeEffect(SourceIdentitySchema)(identity);
+      expect(result).toEqual(identity);
     }),
   );
 

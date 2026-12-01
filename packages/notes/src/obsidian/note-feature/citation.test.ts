@@ -80,8 +80,10 @@ describe("renderCitation", () => {
         renderCitation([{ citationKey: "smith2024" }], variant).pipe(
           Effect.provide(layer),
         );
-      expect(yield* render("main")).toBe("<smith2024>");
-      expect(yield* render("alt")).toBe("~smith2024~");
+      const renderResult = yield* render("main");
+      expect(renderResult).toBe("<smith2024>");
+      const renderResult2 = yield* render("alt");
+      expect(renderResult2).toBe("~smith2024~");
     }),
   );
 

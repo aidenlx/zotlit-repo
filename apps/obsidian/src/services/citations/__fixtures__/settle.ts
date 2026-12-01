@@ -1,5 +1,6 @@
-import { delay } from "@std/async";
 import { DateTime, Duration } from "effect";
+
+import { delay } from "@zotlit/shared/async";
 
 export async function settleOn(
   changed: () => Promise<void>,

@@ -52,7 +52,8 @@ layer(NodeFileSystem.layer)("reapExcerptTemps", (it) => {
       yield* entry("old.png", 8 * DAY);
       yield* entry("recent.png", 6 * DAY);
       yield* reapExcerptTemps({ parent });
-      expect(yield* names).toEqual(["recent.png"]);
+      const namesResult = yield* names;
+      expect(namesResult).toEqual(["recent.png"]);
     }),
   );
 
@@ -62,7 +63,8 @@ layer(NodeFileSystem.layer)("reapExcerptTemps", (it) => {
       yield* entry(".writing.part", 0);
       yield* entry("kept.png", 2 * HOUR);
       yield* reapExcerptTemps({ parent });
-      expect(yield* names).toEqual([".writing.part", "kept.png"]);
+      const namesResult = yield* names;
+      expect(namesResult).toEqual([".writing.part", "kept.png"]);
     }),
   );
 
@@ -70,10 +72,12 @@ layer(NodeFileSystem.layer)("reapExcerptTemps", (it) => {
     Effect.gen(function* () {
       yield* entry("image.png", 6 * DAY);
       yield* reapExcerptTemps({ parent });
-      expect(yield* names).toEqual(["image.png"]);
+      const namesResult = yield* names;
+      expect(namesResult).toEqual(["image.png"]);
       yield* TestClock.adjust("2 days");
       yield* reapExcerptTemps({ parent });
-      expect(yield* names).toEqual([]);
+      const namesResult2 = yield* names;
+      expect(namesResult2).toEqual([]);
     }),
   );
 

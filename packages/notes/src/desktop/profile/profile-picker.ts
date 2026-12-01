@@ -66,9 +66,10 @@ export function profilePickerChoices(
     choice.candidate = options.candidates?.includes(choice.id)
       ? (options.matchContext ?? "item")
       : undefined;
-    choice.preselected = options.candidates?.length
-      ? choice.candidate !== undefined
-      : choice.id === (options.preselected ?? DEFAULT_PROFILE);
+    choice.preselected =
+      (options.candidates?.length ?? 0) > 0
+        ? choice.candidate !== undefined
+        : choice.id === (options.preselected ?? DEFAULT_PROFILE);
     choice.current = choice.id === options.current;
     choice.source = choice.preselected ? options.source : undefined;
     choice.reason = choice.preselected ? options.reason : undefined;
@@ -119,7 +120,7 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
       );
     this.#resolve = options.resolve;
     this.setPlaceholder(
-      options.candidates?.length
+      (options.candidates?.length ?? 0) > 0
         ? m.modal_profile_overlap_placeholder()
         : m.modal_profile_choose_placeholder(),
     );

@@ -46,9 +46,9 @@ it("controls pauses and keys through the CLI and exposes the same operations on 
   await cli("unavailable");
   expect((await get()).status).toBe(503);
   await cli("hold");
-  expect(JSON.parse(lines.at(-1)!).held).toBe(true);
+  expect(JSON.parse(lines.at(-1)!)).toHaveProperty("held", true);
   await cli("release");
-  expect(JSON.parse(lines.at(-1)!).held).toBe(false);
+  expect(JSON.parse(lines.at(-1)!)).toHaveProperty("held", false);
   await cli("revoke-key", "--key", "reader-key");
   expect((await get()).status).toBe(403);
   await cli("add-key", "--key", "reader-key", "--user-id", "100");

@@ -26,6 +26,7 @@ import type {
   FeatureContext,
   ShellPluginInstance,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import { shellProvided } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { runFeatureHooks } from "@zotlit/plugin-shell/obsidian/runtime.ts";
 import {
   newQueryFileText,
@@ -102,8 +103,8 @@ it("renders the rows of a Query Block in a note from the online library on the M
       { queryJobs: makeQueryJobRunner({ meter: {} }) },
     ),
   );
-  const original = new Map<unknown, Feature<any, any, any>>();
-  const features = mobileFeatures.map((feature) => {
+  const original = new Map<unknown, Feature>();
+  const replacedFeatures: readonly Feature[] = mobileFeatures.map((feature) => {
     if (
       !feature.services.some(({ provides }) => provides.includes(ZoteroReads))
     )
@@ -118,7 +119,8 @@ it("renders the rows of a Query Block in a note from the online library on the M
     };
     original.set(replaced, feature);
     return replaced;
-  }) as unknown as typeof mobileFeatures;
+  });
+  const features = replacedFeatures as typeof mobileFeatures;
   const host = { ...mobileHost, features };
   const runtime = buildRuntime(
     pluginRegistrations(host).pipe(
@@ -138,9 +140,9 @@ it("renders the rows of a Query Block in a note from the online library on the M
     }),
     metadataCache: stubService<App["metadataCache"]>("MetadataCache", {}),
     metadataTypeManager: undefined,
-    workspace: Object.assign(new Events(), {
+    workspace: Object.assign(new Events() as App["workspace"], {
       onLayoutReady: () => {},
-    }) as unknown as App["workspace"],
+    }),
   });
   const manifest = stubService<PluginManifest>("PluginManifest", {
     id: "zotlit",
@@ -170,14 +172,13 @@ it("renders the rows of a Query Block in a note from the online library on the M
     stack,
     runtime,
     bridge: effectBridge(runtime),
-    read: (effect) => runtime.runSync(effect),
+    read: (effect) => runtime.runSync(shellProvided(effect)),
     handlesOf: (feature) => handles.get(feature) as never,
   };
   for (const feature of host.features) {
     const value = feature.handles(context);
     for (
-      let named: Feature<any, any, any> | undefined =
-        original.get(feature) ?? feature;
+      let named: Feature | undefined = original.get(feature) ?? feature;
       named;
       named = named.base
     )

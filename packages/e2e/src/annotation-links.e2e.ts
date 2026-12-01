@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import { ATTACHMENTS } from "@zotlit/scripts/fixture";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import {
   annotationAttachment,
@@ -346,7 +347,7 @@ async function follow({
   const reply = await obRun(
     run.vaultId,
     async (
-      { app, zotlit, page },
+      { app, zotlit, page, require },
       {
         observedPdfPath,
         fileUrlPath,
@@ -1417,7 +1418,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
     expect(outcome).toMatchObject({
       reader: null,
-      passed: [expect.objectContaining({ url })],
+      passed: [objectContaining({ url })],
     });
   }, 120000);
 
@@ -1433,7 +1434,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
     expect(outcome).toMatchObject({
       reader: null,
-      passed: [expect.objectContaining({ url })],
+      passed: [objectContaining({ url })],
     });
   }, 120000);
 
@@ -1458,7 +1459,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
     expect(outcome).toMatchObject({
       reader: null,
-      passed: [expect.objectContaining({ url })],
+      passed: [objectContaining({ url })],
     });
   }, 120000);
 
@@ -1543,7 +1544,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
         expect(outcome).toEqual({
           drawn: false,
           reader: null,
-          passed: [expect.objectContaining({ url })],
+          passed: [objectContaining({ url })],
           notices: [],
         });
       },
@@ -1562,7 +1563,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
       expect(outcome).toMatchObject({
         reader: null,
-        passed: [expect.objectContaining({ url })],
+        passed: [objectContaining({ url })],
       });
     }, 120000);
 
@@ -1578,7 +1579,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
       expect(outcome).toMatchObject({
         reader: null,
-        passed: [expect.objectContaining({ url })],
+        passed: [objectContaining({ url })],
       });
     }, 120000);
 

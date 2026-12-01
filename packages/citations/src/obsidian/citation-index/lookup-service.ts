@@ -145,7 +145,7 @@ export const layerCitationLookup = Layer.effect(
           if ((yield* current).stopped) return yield* Effect.interrupt;
           if ((yield* reads.current).state === "degraded") {
             yield* setStatus("failed");
-            return yield* new DbUnavailable({
+            return yield* DbUnavailable.make({
               message: "ZoteroReads is unavailable",
             });
           }
@@ -158,11 +158,9 @@ export const layerCitationLookup = Layer.effect(
               annotationKeys,
             }),
           );
-          if (
-            JSON.stringify(selected) !==
-            JSON.stringify(yield* libraryScope.effective)
-          )
-            continue;
+          const selectedJson = JSON.stringify(selected);
+          const effective = yield* libraryScope.effective;
+          if (selectedJson !== JSON.stringify(effective)) continue;
           if (result._tag === "Failure") {
             yield* setStatus("failed");
             return yield* result.failure;

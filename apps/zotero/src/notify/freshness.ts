@@ -1,4 +1,4 @@
-import { debounce } from "@std/async";
+import { debounce } from "@zotlit/shared/async";
 
 import type { Send } from "./send.ts";
 

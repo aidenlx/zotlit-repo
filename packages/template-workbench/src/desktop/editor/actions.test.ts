@@ -52,7 +52,7 @@ it.effect("logs a failed action under its operation and shows a notice", () =>
     const record = recorder();
     yield* templateWorkbenchAction(
       "open-editor",
-      Effect.fail(new LegacyPortError({ step: "open", cause: "disk full" })),
+      Effect.fail(LegacyPortError.make({ step: "open", cause: "disk full" })),
     ).pipe(Effect.provide(record.layer));
     expect(record.notices()).toEqual([[m.notice_profile_action_failed()]]);
     expect(record.errors).toMatchObject([{ operation: "open-editor" }]);

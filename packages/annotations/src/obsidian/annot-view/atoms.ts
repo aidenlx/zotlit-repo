@@ -112,7 +112,8 @@ export const makeTargetRead = (target: LoadTarget, mode: FollowMode) =>
         ],
         { concurrency: "unbounded" },
       );
-      const item = target.itemKey && items?.get(target.itemKey);
+      const item =
+        target.itemKey === null ? undefined : items?.get(target.itemKey);
       return {
         attachments,
         itemDisplay:
@@ -347,7 +348,8 @@ export const makeLibraryTagNamesCommand = () =>
   viewRuntime.fn(
     (request: { key: string; complete: (names: readonly string[]) => void }) =>
       Effect.gen(function* () {
-        return yield* libraryTagNames(yield* ZoteroReads, request.key);
+        const zoteroReads = yield* ZoteroReads;
+        return yield* libraryTagNames(zoteroReads, request.key);
       }).pipe(
         Effect.onExit((exit) =>
           Effect.sync(() =>

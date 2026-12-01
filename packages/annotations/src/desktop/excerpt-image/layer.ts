@@ -13,7 +13,7 @@ import type {
   PdfStamp,
 } from "#obsidian/excerpt-image/service.ts";
 import type { ExcerptStore } from "#obsidian/excerpt-image/store.ts";
-import type { Cause, PlatformError } from "effect";
+import type { PlatformError } from "effect";
 import {
   Context,
   Effect,
@@ -57,6 +57,14 @@ import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 const logged = withLogCategory("excerpt-image");
 const debug = (message: string, fields?: Record<string, unknown>) =>
   Effect.logDebug(message).pipe(Effect.annotateLogs(fields ?? {}), logged);
+const attempt = <A>(
+  message: string,
+  run: (signal: AbortSignal) => PromiseLike<A>,
+) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => ExcerptImageError.make({ message, cause }),
+  });
 export interface ExcerptDeps {
   cache?: ExcerptCache;
   openStore?: () => Promise<ExcerptStore>;
@@ -143,7 +151,7 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
       let cache = deps.cache;
       if (deps.openStore) {
         const store = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => deps.openStore!()),
+          attempt("Excerpt cache did not open", () => deps.openStore!()),
         ).pipe(
           Effect.catch((error) =>
             debug("Excerpt cache open failed", { error }).pipe(
@@ -158,9 +166,9 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
       const stamp = Effect.fnUntraced(function* (path: string, key: string) {
         const reading: Effect.Effect<
           PdfStamp,
-          Cause.UnknownError | PlatformError.PlatformError
+          ExcerptImageError | PlatformError.PlatformError
         > = deps.stamp
-          ? Effect.tryPromise(() => deps.stamp!(path))
+          ? attempt("Excerpt PDF stamp unreadable", () => deps.stamp!(path))
           : fs.stat(path).pipe(Effect.map((info) => pdfStamp(info)));
         return yield* reading.pipe(
           Effect.catch((error) =>
@@ -180,7 +188,7 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
         const annotation = excerptAnnotationRecord(request);
         const demand = demands.get(annotation);
         if (demand && demand.fingerprint !== reference.fingerprint) return;
-        yield* Effect.tryPromise(() =>
+        yield* attempt("Excerpt latest reference write failed", () =>
           store.putLatest!(annotation, reference),
         ).pipe(
           Effect.catch((error) =>
@@ -218,7 +226,9 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
         if (retained) return { pdf, retained, cached: undefined };
         const store = request.sourceScope ? cache : undefined;
         const cached = store
-          ? yield* Effect.tryPromise(() => store.get(key, pdf)).pipe(
+          ? yield* attempt("Excerpt cache read failed", () =>
+              store.get(key, pdf),
+            ).pipe(
               Effect.catch((error) =>
                 debug("Excerpt cache read failed", { key, error }).pipe(
                   Effect.as(undefined),
@@ -232,14 +242,15 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
         const file = yield* openExcerptFile(path).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
         );
-        const { size } = pdfStamp(yield* file.stat);
+        const statResult = yield* file.stat;
+        const { size } = pdfStamp(statResult);
         if (size > MAX_FALLBACK_BYTES)
-          return yield* new ExcerptImageError({
+          return yield* ExcerptImageError.make({
             message: "Zotero image exceeds byte limit",
           });
         const bytes = yield* readBounded(file, size + 1);
         if (bytes.length > size)
-          return yield* new ExcerptImageError({
+          return yield* ExcerptImageError.make({
             message: "Zotero image changed while reading",
           });
         return bytes;
@@ -247,7 +258,8 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
       const renderHost = (request: ExcerptRequest) =>
         Effect.suspend(() => {
           let running: Promise<ExcerptImage> | undefined;
-          return Effect.tryPromise(
+          return attempt(
+            "Excerpt rendering failed",
             (signal) => (running = deps.render!(request, signal)),
           ).pipe(
             Effect.onInterrupt(() =>
@@ -333,9 +345,9 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
         if (request.zoteroPngPath) {
           const reading: Effect.Effect<
             Uint8Array,
-            Cause.UnknownError | ExcerptImageError | PlatformError.PlatformError
+            ExcerptImageError | PlatformError.PlatformError
           > = deps.read
-            ? Effect.tryPromise((signal) =>
+            ? attempt("Zotero excerpt read failed", (signal) =>
                 deps.read!(request.zoteroPngPath!, signal),
               )
             : fallbackRead(request.zoteroPngPath);
@@ -548,8 +560,9 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
           const store = request.sourceScope ? cache : undefined;
           if (!store?.latest) return null;
           const annotation = excerptAnnotationRecord(request);
-          const reference = yield* Effect.tryPromise(() =>
-            store.latest!(annotation),
+          const reference = yield* attempt(
+            "Excerpt latest reference read failed",
+            () => store.latest!(annotation),
           ).pipe(
             Effect.catch((error) =>
               debug("Excerpt latest reference read failed", {
@@ -559,7 +572,7 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
             ),
           );
           if (!reference) return null;
-          const entry = yield* Effect.tryPromise(() =>
+          const entry = yield* attempt("Excerpt latest image read failed", () =>
             store.get(reference.key, reference.pdf ?? undefined),
           ).pipe(
             Effect.catch((error) =>
@@ -583,7 +596,7 @@ export const layerExcerptImage = (deps: ExcerptDeps = {}) =>
         clear: Effect.suspend(() => {
           generation++;
           return clearing.withPermit(
-            Effect.tryPromise(async () => {
+            attempt("Excerpt cache clear failed", async () => {
               if (deps.openStore && !cache)
                 throw new Error("Excerpt cache could not be opened");
               await cache?.clear?.();

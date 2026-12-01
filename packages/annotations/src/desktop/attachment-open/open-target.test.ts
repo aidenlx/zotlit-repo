@@ -1,5 +1,5 @@
 import type { OpenTarget } from "#obsidian/attachment-open/open-target.ts";
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, expect, it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { join, sep } from "node:path";
@@ -30,12 +30,11 @@ describe("open", () => {
       Effect.gen(function* () {
         const { opener, opened, handed } = yield* openerFixture();
 
-        expect(
-          yield* opener.open(
-            { kind: "attachment", attachmentKey: "PDFSTR22" },
-            "tab",
-          ),
-        ).toEqual({ kind: "reader" });
+        const openResult = yield* opener.open(
+          { kind: "attachment", attachmentKey: "PDFSTR22" },
+          "tab",
+        );
+        expect(openResult).toEqual({ kind: "reader" });
 
         expect(opened).toEqual([
           {
@@ -78,7 +77,8 @@ describe("open", () => {
     () =>
       Effect.gen(function* () {
         const { opener, opened, service } = yield* openerFixture();
-        expect(yield* service.resolve(FILES.rougier)).toMatchObject({
+        const resolveResult = yield* service.resolve(FILES.rougier);
+        expect(resolveResult).toMatchObject({
           attachmentKey: "RGRPDF24",
         });
 
@@ -97,12 +97,11 @@ describe("open", () => {
     Effect.gen(function* () {
       const { opener, opened, handed } = yield* openerFixture();
 
-      expect(
-        yield* opener.open(
-          { kind: "attachment", attachmentKey: "EPUBSTR2" },
-          "tab",
-        ),
-      ).toEqual({
+      const openResult = yield* opener.open(
+        { kind: "attachment", attachmentKey: "EPUBSTR2" },
+        "tab",
+      );
+      expect(openResult).toEqual({
         kind: "zotero",
         url: "zotero://open/library/items/EPUBSTR2",
       });
@@ -153,7 +152,8 @@ describe("open", () => {
           missing: [FILES.rougier],
         });
 
-        expect(yield* opener.open(ANNOTATION, "tab")).toEqual({
+        const openResult = yield* opener.open(ANNOTATION, "tab");
+        expect(openResult).toEqual({
           kind: "zotero",
           url: "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2",
         });
@@ -191,14 +191,14 @@ describe("open", () => {
       const { opener, opened, handed, service } = yield* openerFixture({
         prime: false,
       });
-      expect(yield* service.lookup("RGRPDF24")).toEqual({ kind: "pending" });
+      const lookupResult = yield* service.lookup("RGRPDF24");
+      expect(lookupResult).toEqual({ kind: "pending" });
 
-      expect(
-        yield* opener.open(
-          { kind: "attachment", attachmentKey: "RGRPDF24" },
-          false,
-        ),
-      ).toEqual({ kind: "reader" });
+      const openResult = yield* opener.open(
+        { kind: "attachment", attachmentKey: "RGRPDF24" },
+        false,
+      );
+      expect(openResult).toEqual({ kind: "reader" });
       expect(opened).toHaveLength(1);
       expect(handed).toEqual([]);
     }),
@@ -218,7 +218,8 @@ describe("open", () => {
       expect(handed).toEqual([]);
       yield* TestClock.adjust(1);
 
-      expect(yield* Fiber.join(outcome)).toEqual({
+      const outcomeResult = yield* Fiber.join(outcome);
+      expect(outcomeResult).toEqual({
         kind: "zotero",
         url: "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2",
       });
@@ -252,7 +253,8 @@ describe("open", () => {
         broken: [FILES.rougier],
       });
 
-      expect(yield* opener.open(ANNOTATION, false)).toEqual({
+      const openResult = yield* opener.open(ANNOTATION, false);
+      expect(openResult).toEqual({
         kind: "failed",
       });
 
@@ -272,12 +274,11 @@ describe("open", () => {
         },
       });
 
-      expect(
-        yield* opener.open(
-          { kind: "attachment", attachmentKey: "EPUBSTR2" },
-          false,
-        ),
-      ).toEqual({ kind: "failed" });
+      const openResult = yield* opener.open(
+        { kind: "attachment", attachmentKey: "EPUBSTR2" },
+        false,
+      );
+      expect(openResult).toEqual({ kind: "failed" });
 
       expect(notices.map(({ messages }) => messages)).toEqual([
         [m.notice_attachment_open_failed()],
@@ -289,12 +290,11 @@ describe("open", () => {
     Effect.gen(function* () {
       const { opener, opened, handed } = yield* openerFixture();
 
-      expect(
-        yield* opener.open(
-          { kind: "attachment", attachmentKey: "not a key" },
-          false,
-        ),
-      ).toEqual({ kind: "unknown" });
+      const openResult = yield* opener.open(
+        { kind: "attachment", attachmentKey: "not a key" },
+        false,
+      );
+      expect(openResult).toEqual({ kind: "unknown" });
 
       expect(opened).toEqual([]);
       expect(handed).toEqual([]);
@@ -310,7 +310,8 @@ describe("open", () => {
         settings: { ...defaults, [key]: false },
       });
 
-      expect(yield* opener.open(ANNOTATION, false)).toEqual({
+      const openResult = yield* opener.open(ANNOTATION, false);
+      expect(openResult).toEqual({
         kind: "zotero",
         url: "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2",
       });
@@ -334,12 +335,11 @@ describe("open", () => {
           },
         });
 
-        expect(
-          yield* opener.open(
-            { kind: "attachment", attachmentKey: "PDFSTR22" },
-            false,
-          ),
-        ).toEqual({ kind: "reader" });
+        const openResult = yield* opener.open(
+          { kind: "attachment", attachmentKey: "PDFSTR22" },
+          false,
+        );
+        expect(openResult).toEqual({ kind: "reader" });
 
         expect(opened).toHaveLength(1);
         expect(handed).toEqual([]);
@@ -357,7 +357,7 @@ const followed = Effect.fnUntraced(function* (
   pane: Parameters<typeof opener.follow>[1],
 ) {
   const open = yield* opener.follow(url, pane);
-  if (open === null) throw new Error(`the opener left ${url} to the caller`);
+  assert(open !== null, `the opener left ${url} to the caller`);
   return yield* open;
 });
 
@@ -387,7 +387,8 @@ describe("follow", () => {
     Effect.gen(function* () {
       const { opener, opened, handed } = yield* openerFixture();
 
-      expect(yield* opener.follow(url, false)).toBeNull();
+      const followResult = yield* opener.follow(url, false);
+      expect(followResult).toBeNull();
 
       expect(opened).toEqual([]);
       expect(handed).toEqual([]);
@@ -398,8 +399,10 @@ describe("follow", () => {
     Effect.gen(function* () {
       const { opener } = yield* openerFixture({ prime: false });
 
-      expect(yield* opener.follow(STORED_LINK, false)).toBeNull();
-      expect(yield* opener.follow(DURABLE, false)).toBeNull();
+      const followResult = yield* opener.follow(STORED_LINK, false);
+      expect(followResult).toBeNull();
+      const followResult2 = yield* opener.follow(DURABLE, false);
+      expect(followResult2).toBeNull();
     }),
   );
 
@@ -420,9 +423,12 @@ describe("follow", () => {
       Effect.gen(function* () {
         const { opener, opened } = yield* openerFixture();
 
-        expect(
-          yield* followed(opener, `${STORED_LINK}#page=7`, "split"),
-        ).toEqual({ kind: "reader" });
+        const followedResult = yield* followed(
+          opener,
+          `${STORED_LINK}#page=7`,
+          "split",
+        );
+        expect(followedResult).toEqual({ kind: "reader" });
 
         expect(opened).toEqual([
           {
@@ -462,7 +468,8 @@ describe("follow", () => {
           missing: [FILES.stored],
         });
 
-        expect(yield* followed(opener, STORED_LINK, false)).toEqual({
+        const followedResult = yield* followed(opener, STORED_LINK, false);
+        expect(followedResult).toEqual({
           kind: "file-missing",
         });
 
@@ -477,7 +484,8 @@ describe("follow", () => {
     Effect.gen(function* () {
       const { opener, opened } = yield* openerFixture();
 
-      expect(yield* followed(opener, DURABLE, "tab")).toEqual({
+      const followedResult = yield* followed(opener, DURABLE, "tab");
+      expect(followedResult).toEqual({
         kind: "reader",
       });
 
@@ -507,7 +515,8 @@ describe("follow", () => {
           },
         });
 
-        expect(yield* opener.follow(DURABLE, false)).toBeNull();
+        const followResult = yield* opener.follow(DURABLE, false);
+        expect(followResult).toBeNull();
         expect(opened).toEqual([]);
         expect(handed).toEqual([]);
       }),
@@ -573,7 +582,8 @@ describe("follow", () => {
         const link =
           "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=iv";
 
-        expect(yield* followed(opener, link, false)).toEqual({
+        const followedResult = yield* followed(opener, link, false);
+        expect(followedResult).toEqual({
           kind: "zotero",
           url: link,
         });
@@ -590,7 +600,8 @@ describe("follow", () => {
           broken: [FILES.stored],
         });
 
-        expect(yield* followed(opener, STORED_LINK, false)).toEqual({
+        const followedResult = yield* followed(opener, STORED_LINK, false);
+        expect(followedResult).toEqual({
           kind: "failed",
         });
 

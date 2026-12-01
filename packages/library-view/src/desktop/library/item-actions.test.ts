@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
-import { Deferred, Effect, Layer, DateTime } from "effect";
+import { Cause, Deferred, Effect, Layer, DateTime } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type {
   App,
@@ -17,6 +17,7 @@ import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
@@ -129,6 +130,8 @@ function workspaceFixture() {
 
 async function setup(
   before: (fixture: ReturnType<typeof workspaceFixture>) => void = () => {},
+  renderCitation: ItemActionsDeps["noteFeature"]["renderCitation"] = (cites) =>
+    cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
 ) {
   const fixture = workspaceFixture();
   before(fixture);
@@ -196,10 +199,7 @@ async function setup(
       registry: host.registry,
       noteFeature: stubService<ItemActionsDeps["noteFeature"]>(
         "NoteFeatureHandle",
-        {
-          renderCitation: (cites: { citationKey: string }[]) =>
-            cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
-        },
+        { renderCitation },
       ),
     }),
   );
@@ -289,6 +289,36 @@ it("inserts into a new tab that became active before it opened its note", async 
   await env.actions.insertCitation(KEY);
   expect(fresh.text()).toBe("[@vaswani2017]LEFT RIGHT");
   expect(earlier.text()).toBe("LEFT RIGHT");
+});
+
+it("logs a Citation Template failure as a failed Item action and inserts nothing", async () => {
+  const broken = new Error("The template engine failed");
+  const env = await setup(undefined, () => {
+    throw broken;
+  });
+  const draft = env.note("Draft.md");
+  env.activate(draft);
+  env.activate(env.library);
+  const logs = captureLogRecords();
+  cleanup.defer(logs.release);
+
+  await env.actions.insertCitation(KEY);
+
+  expect(draft.text()).toBe("LEFT RIGHT");
+  expect(env.record).not.toHaveBeenCalled();
+  const warnings = logs.records.filter(
+    (record) =>
+      record.rawMessage === "The Library View could not run an Item action",
+  );
+  expect(warnings).toHaveLength(1);
+  const [{ error }] = warnings[0]!.properties["details"] as [
+    { error: Cause.Cause<unknown> },
+  ];
+  expect(Cause.hasFails(error)).toBe(true);
+  expect(Cause.squash(error)).toMatchObject({
+    _tag: "CitationRenderFailed",
+    cause: broken,
+  });
 });
 
 it("passes over a note in Reading view, which shows no editor, and inserts nowhere where it finds no note", async () => {

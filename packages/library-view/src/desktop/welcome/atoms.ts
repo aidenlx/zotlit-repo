@@ -1,4 +1,4 @@
-import { Cause, Effect } from "effect";
+import { Cause, Effect, Schema } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import { TemplateMigration } from "@zotlit/notes/desktop/template/migration.ts";
@@ -15,6 +15,13 @@ import type { SettingsPatch } from "@zotlit/plugin-services/obsidian/settings/se
 import { templateMigrationNotice } from "./migration-notice.ts";
 
 import { Release } from "#obsidian/release/service.ts";
+
+class DataDirDialogFailed extends Schema.TaggedError<
+  DataDirDialogFailed,
+  { readonly brand: unique symbol }
+>()("DataDirDialogFailed", {
+  cause: Schema.Defect(),
+}) {}
 
 export const keepWelcomeCommand = viewRuntime.fn(
   (patch: SettingsPatch) =>
@@ -126,13 +133,15 @@ export const locateZoteroCommand = viewRuntime.fn(() =>
   Effect.gen(function* () {
     const pref = yield* ZoteroPref;
     const current = yield* pref.current;
-    const result = yield* Effect.tryPromise(() =>
-      requireDialog().showOpenDialog({
-        title: m.settings_db_data_dir_dialog_title(),
-        defaultPath: current.dataDir,
-        properties: ["openDirectory"],
-      }),
-    );
+    const result = yield* Effect.tryPromise({
+      try: () =>
+        requireDialog().showOpenDialog({
+          title: m.settings_db_data_dir_dialog_title(),
+          defaultPath: current.dataDir,
+          properties: ["openDirectory"],
+        }),
+      catch: (cause) => DataDirDialogFailed.make({ cause }),
+    });
     if (!result.canceled && result.filePaths.length > 0)
       yield* pref.setDataDir(result.filePaths[0]!);
   }).pipe(

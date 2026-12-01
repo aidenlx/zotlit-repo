@@ -242,7 +242,7 @@ it("meets the host scanner and worker budgets", async () => {
         );
     }
   for (const cell of cells) {
-    if (cell.workerMs.length)
+    if (cell.workerMs.length > 0)
       check(
         `1M worker ms: dense=${cell.dense}, links=${cell.links}`,
         median(cell.workerMs),
@@ -278,10 +278,9 @@ it("meets the host scanner and worker budgets", async () => {
       dense: cell.dense,
       links: cell.links,
       parseMs: median(cell.parseMs),
-      workerMs: cell.workerMs.length ? median(cell.workerMs) : null,
-      hostPostApplyMs: cell.hostPostApplyMs.length
-        ? median(cell.hostPostApplyMs)
-        : null,
+      workerMs: cell.workerMs.length > 0 ? median(cell.workerMs) : null,
+      hostPostApplyMs:
+        cell.hostPostApplyMs.length > 0 ? median(cell.hostPostApplyMs) : null,
     })),
   );
   console.table(

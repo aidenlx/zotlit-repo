@@ -63,14 +63,15 @@ async function inflate(packed: string): Promise<Uint8Array<ArrayBuffer>> {
 
 function classify(cause: unknown): PdfLoadError {
   if (cause instanceof PasswordException) {
-    return new PdfLoadError(
-      cause.code === PasswordResponses.INCORRECT_PASSWORD
-        ? "password-incorrect"
-        : "password-required",
-      { cause },
-    );
+    return PdfLoadError.make({
+      reason:
+        cause.code === PasswordResponses.INCORRECT_PASSWORD
+          ? "password-incorrect"
+          : "password-required",
+      cause,
+    });
   }
-  return new PdfLoadError("invalid", { cause });
+  return PdfLoadError.make({ reason: "invalid", cause });
 }
 
 export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
@@ -145,9 +146,10 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       const script = (workerScript ??= inflate(workerSource));
       const data = yield* Effect.tryPromise({
         try: (signal) => source.read(signal),
-        catch: (cause) => new PdfLoadError("unreadable", { cause }),
+        catch: (cause) => PdfLoadError.make({ reason: "unreadable", cause }),
       });
-      const worker = pdfWorker(yield* Effect.promise(() => script));
+      const scriptResult = yield* Effect.promise(() => script);
+      const worker = pdfWorker(scriptResult);
       const task = getDocument({
         data,
         password: access.password,
@@ -191,7 +193,8 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
 
   return {
     async load(source, loadOptions = {}) {
-      if (disposal.signal.aborted) throw new PdfLoadError("engine-disposed");
+      if (disposal.signal.aborted)
+        throw PdfLoadError.make({ reason: "engine-disposed" });
       const exit = await Effect.runPromiseExitWith(readerServices)(
         open(source, loadOptions),
         {
@@ -204,11 +207,14 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
       const failure = Cause.findErrorOption(exit.cause);
       if (Option.isSome(failure)) throw failure.value;
       if (Cause.hasInterrupts(exit.cause)) {
-        throw new PdfLoadError(
-          disposal.signal.aborted ? "engine-disposed" : "aborted",
-        );
+        throw PdfLoadError.make({
+          reason: disposal.signal.aborted ? "engine-disposed" : "aborted",
+        });
       }
-      throw new PdfLoadError("invalid", { cause: Cause.squash(exit.cause) });
+      throw PdfLoadError.make({
+        reason: "invalid",
+        cause: Cause.squash(exit.cause),
+      });
     },
     [Symbol.dispose]() {
       if (disposal.signal.aborted) return;

@@ -125,18 +125,21 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
           ),
         },
   );
-  const searchIndex = yield* Ref.make(yield* searchIndexOf);
+  const searchIndexOfResult = yield* searchIndexOf;
+  const searchIndex = yield* Ref.make(searchIndexOfResult);
   const configuration = Effect.gen(function* () {
     const current = yield* settings.current;
+    const currentResult = yield* pref.current;
     return {
-      ...sourceOf(yield* pref.current),
+      ...sourceOf(currentResult),
       readMode: current["zotero.read-mode"],
       autoRefresh: current["zotero.auto-refresh"],
       searchIndex: yield* Ref.get(searchIndex),
       logLevel: current["log.level"],
     } satisfies FileReadsConfig;
   });
-  const config = yield* Ref.make<FileReadsConfig>(yield* configuration);
+  const configurationResult = yield* configuration;
+  const config = yield* Ref.make<FileReadsConfig>(configurationResult);
   const opening = yield* Ref.make<"waiting" | "held" | "ready">("waiting");
   const reads = yield* makeWorkerReads(
     connectWorker(workerSource, Ref.get(config), {

@@ -221,7 +221,7 @@ describe("readReferenceSources", () => {
               ...client,
               AttachmentsOf: (() =>
                 Effect.fail(
-                  new DbUnavailable({ message: "Attachment read failed." }),
+                  DbUnavailable.make({ message: "Attachment read failed." }),
                 )) as typeof client.AttachmentsOf,
             }),
           },

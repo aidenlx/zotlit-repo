@@ -62,7 +62,7 @@ export function registerWelcomeView(
   };
   const apply = (signal: NotFoundSignal) => {
     const change = notFoundNoticeChange(signal, {
-      shown: notice?.noticeEl.isConnected ?? false,
+      shown: notice?.messageEl.isConnected ?? false,
       libraryOpen:
         runner.runSync(workspace.leavesOfType(LIBRARY_VIEW_TYPE)).length > 0,
     });

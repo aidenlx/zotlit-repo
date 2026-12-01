@@ -26,6 +26,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
 import { LogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import {
+  arrayContaining,
+  objectContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 
 import type { TempSweepOptions } from "./temp-sweep.ts";
 import {
@@ -129,7 +133,8 @@ describe("sweepTempDirectory", () => {
               name.startsWith("drop") && path === join(directory, name),
             ),
         });
-        expect(yield* names).toEqual(["keep"]);
+        const namesResult = yield* names;
+        expect(namesResult).toEqual(["keep"]);
       }),
     ),
   );
@@ -171,7 +176,8 @@ describe("sweepTempDirectory", () => {
             Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
           ).toBe(true);
         }
-        expect(yield* names).toEqual(["drop", "other"]);
+        const namesResult = yield* names;
+        expect(namesResult).toEqual(["drop", "other"]);
       }),
     ),
   );
@@ -222,12 +228,11 @@ describe("sweepTempDirectory", () => {
             ["Debug", join(directory, "b-drop")],
           ]);
           expect(records.find(({ level }) => level === "Warn")).toMatchObject({
-            message: expect.arrayContaining([
-              "Failed to check a ZotLit temp entry",
-            ]),
+            message: arrayContaining(["Failed to check a ZotLit temp entry"]),
             category: ["temp-sweep"],
           });
-          expect(yield* names).toEqual(["a-unreadable"]);
+          const namesResult = yield* names;
+          expect(namesResult).toEqual(["a-unreadable"]);
         }),
       ),
   );
@@ -243,9 +248,9 @@ describe("sweepTempDirectory", () => {
           isResidue: () => Effect.succeed(true),
         });
         expect(records).toEqual([
-          expect.objectContaining({
+          objectContaining({
             level: "Warn",
-            message: expect.arrayContaining([
+            message: arrayContaining([
               "Failed to sweep a ZotLit temp directory",
             ]),
             category: ["temp-sweep"],
@@ -281,11 +286,10 @@ describe("sweepTempDirectory", () => {
           expect(
             records.find(({ level }) => level === "Warn")?.message,
           ).toEqual(
-            expect.arrayContaining([
-              "Failed to reap a stale ZotLit temp entry",
-            ]),
+            arrayContaining(["Failed to reap a stale ZotLit temp entry"]),
           );
-          expect(yield* names).toEqual(["b-locked"]);
+          const namesResult = yield* names;
+          expect(namesResult).toEqual(["b-locked"]);
         }),
       ),
   );
@@ -302,8 +306,10 @@ describe("isOlderThan", () => {
         yield* Effect.promise(() => utimes(path, STAMP, STAMP));
         yield* TestClock.setTime(STAMP * 1000);
         yield* TestClock.adjust(Duration.hours(2));
-        expect(yield* isOlderThan(path, Duration.hours(1))).toBe(true);
-        expect(yield* isOlderThan(path, Duration.hours(3))).toBe(false);
+        const isOlderThanResult = yield* isOlderThan(path, Duration.hours(1));
+        expect(isOlderThanResult).toBe(true);
+        const isOlderThanResult2 = yield* isOlderThan(path, Duration.hours(3));
+        expect(isOlderThanResult2).toBe(false);
       }),
     ),
   );
@@ -311,9 +317,11 @@ describe("isOlderThan", () => {
   it.effect("calls an entry that vanished not older than anything", () =>
     onDisk(
       Effect.gen(function* () {
-        expect(yield* isOlderThan(join(directory, "gone"), Duration.zero)).toBe(
-          false,
+        const isOlderThanResult = yield* isOlderThan(
+          join(directory, "gone"),
+          Duration.zero,
         );
+        expect(isOlderThanResult).toBe(false);
       }),
     ),
   );
@@ -322,14 +330,17 @@ describe("isOlderThan", () => {
 describe("isProcessLive", () => {
   it.effect("calls this process and its parent live", () =>
     Effect.gen(function* () {
-      expect(yield* isProcessLive(process.pid)).toBe(true);
-      expect(yield* isProcessLive(process.ppid)).toBe(true);
+      const isProcessLiveResult = yield* isProcessLive(process.pid);
+      expect(isProcessLiveResult).toBe(true);
+      const isProcessLiveResult2 = yield* isProcessLive(process.ppid);
+      expect(isProcessLiveResult2).toBe(true);
     }),
   );
 
   it.effect("calls a process id that no process holds not live", () =>
     Effect.gen(function* () {
-      expect(yield* isProcessLive(4_194_305)).toBe(false);
+      const isProcessLiveResult = yield* isProcessLive(4_194_305);
+      expect(isProcessLiveResult).toBe(false);
     }),
   );
 });

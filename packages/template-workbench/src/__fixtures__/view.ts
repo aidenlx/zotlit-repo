@@ -9,7 +9,10 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { MetadataEvent } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import {
+  RevealLeafFailed,
+  Workspace,
+} from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -401,7 +404,7 @@ export function makeWorkbenchHost<Unread = never>(
             Effect.tryPromise({
               try: () => deps.noteFeature!.updateNote(file, options),
               catch: (cause) =>
-                new NoteWriteAborted({ path: file.path, cause }),
+                NoteWriteAborted.make({ path: file.path, cause }),
             }),
           ),
       }),
@@ -415,7 +418,11 @@ export function makeWorkbenchHost<Unread = never>(
         trigger: (name, ...args) =>
           Effect.sync(() => deps.app!.workspace.trigger(name, ...args)),
         revealLeaf: (leaf) =>
-          Effect.tryPromise(() => deps.app!.workspace.revealLeaf(leaf)),
+          Effect.tryPromise({
+            try: () => deps.app!.workspace.revealLeaf(leaf),
+            catch: (cause) =>
+              RevealLeafFailed.make({ message: String(cause), cause }),
+          }),
         setActiveLeaf: (leaf, options) =>
           Effect.sync(() => deps.app!.workspace.setActiveLeaf(leaf, options)),
         changes: Stream.unwrap(

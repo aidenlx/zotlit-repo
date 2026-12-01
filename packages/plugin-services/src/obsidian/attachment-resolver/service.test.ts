@@ -74,12 +74,12 @@ it.effect(
           }),
         ),
       );
-      expect(
-        yield* resolver.resolve(
-          `${DATA_DIR}/storage/PDFSTR22/sakimas-song.pdf`,
-        ),
-      ).toEqual({ kind: "unresolved" });
-      expect(yield* resolver.lookup("PDFSTR22")).toEqual({
+      const resolveResult = yield* resolver.resolve(
+        `${DATA_DIR}/storage/PDFSTR22/sakimas-song.pdf`,
+      );
+      expect(resolveResult).toEqual({ kind: "unresolved" });
+      const lookupResult = yield* resolver.lookup("PDFSTR22");
+      expect(lookupResult).toEqual({
         kind: "unresolved",
       });
     }),
@@ -103,9 +103,14 @@ it.effect(
         `${VAULT_DIR}/attachments/never-imported.pdf`,
       ];
 
-      expect(
-        yield* Effect.forEach(paths, (path) => resolver.resolve(path)),
-      ).toEqual([
+      const results = yield* Effect.forEach(
+        paths,
+        (path) => resolver.resolve(path),
+        {
+          concurrency: 1,
+        },
+      );
+      expect(results).toEqual([
         {
           kind: "resolved",
           serverID: null,
@@ -154,12 +159,12 @@ it.effect(
     Effect.gen(function* () {
       const { service: resolver } = yield* setup({ baseAttachmentPath: null });
 
-      expect(
-        yield* Effect.forEach(
-          ["RGRPDF24", "HTMLSNAP", "LINKURL2", "IANPDF25", "ZZZZZZZZ"],
-          (key) => resolver.lookup(key),
-        ),
-      ).toEqual([
+      const results = yield* Effect.forEach(
+        ["RGRPDF24", "HTMLSNAP", "LINKURL2", "IANPDF25", "ZZZZZZZZ"],
+        (key) => resolver.lookup(key),
+        { concurrency: 1 },
+      );
+      expect(results).toEqual([
         {
           ...ROUGIER,
           absolutePath: `${VAULT_DIR}/attachments/rougier-2014.pdf`,
@@ -197,7 +202,8 @@ it.effect(
     `,
       });
 
-      expect(yield* resolver.lookup("RGRGRUP9g4200309")).toEqual({
+      const lookupResult = yield* resolver.lookup("RGRGRUP9g4200309");
+      expect(lookupResult).toEqual({
         kind: "resolved",
         serverID: null,
         attachmentKey: "RGRGRUP9g4200309",
@@ -205,7 +211,8 @@ it.effect(
         openable: true,
         absolutePath: `${DATA_DIR}/storage/RGRGRUP9/shared.pdf`,
       });
-      expect(yield* resolver.lookup("RGRGRUP9")).toEqual({
+      const lookupResult2 = yield* resolver.lookup("RGRGRUP9");
+      expect(lookupResult2).toEqual({
         kind: "unresolved",
       });
     }),
@@ -217,11 +224,10 @@ it.effect(
     Effect.gen(function* () {
       const { service: resolver } = yield* setup({ baseAttachmentPath: null });
 
-      expect(
-        yield* resolver.resolve(
-          `${BASE_ATTACHMENT_DIR}/ioannidis-2005/ioannidis-2005.pdf`,
-        ),
-      ).toEqual({ kind: "unresolved" });
+      const resolveResult = yield* resolver.resolve(
+        `${BASE_ATTACHMENT_DIR}/ioannidis-2005/ioannidis-2005.pdf`,
+      );
+      expect(resolveResult).toEqual({ kind: "unresolved" });
     }),
 );
 
@@ -242,11 +248,10 @@ it.effect(
     `,
       });
 
-      expect(
-        yield* resolver.resolve(
-          "C:/Users/me/zt-fixture-vault/attachments/rougier-2014.pdf",
-        ),
-      ).toEqual(ROUGIER);
+      const resolveResult = yield* resolver.resolve(
+        "C:/Users/me/zt-fixture-vault/attachments/rougier-2014.pdf",
+      );
+      expect(resolveResult).toEqual(ROUGIER);
     }),
 );
 
@@ -258,9 +263,10 @@ it.effect.each<[OperatingSystem, object]>([
   Effect.gen(function* () {
     const { service: resolver } = yield* setup({ platform });
 
-    expect(
-      yield* resolver.resolve(`${VAULT_DIR}/Attachments/Rougier-2014.PDF`),
-    ).toEqual(expected);
+    const resolveResult = yield* resolver.resolve(
+      `${VAULT_DIR}/Attachments/Rougier-2014.PDF`,
+    );
+    expect(resolveResult).toEqual(expected);
   }),
 );
 
@@ -291,9 +297,10 @@ it.effect(
     `,
       });
 
-      expect(
-        yield* resolver.resolve(`${VAULT_DIR}/attachments/rougier-2014.pdf`),
-      ).toEqual({
+      const resolveResult = yield* resolver.resolve(
+        `${VAULT_DIR}/attachments/rougier-2014.pdf`,
+      );
+      expect(resolveResult).toEqual({
         kind: "resolved",
         serverID: null,
         attachmentKey: "RGREARL8",
@@ -325,7 +332,8 @@ it.effect(
     Effect.gen(function* () {
       const { service: resolver } = yield* setup({ rows: SHARED_FILE_ROWS });
 
-      expect(yield* resolver.lookup("RGRPDF24")).toEqual({
+      const lookupResult = yield* resolver.lookup("RGRPDF24");
+      expect(lookupResult).toEqual({
         ...ROUGIER,
         absolutePath: `${VAULT_DIR}/attachments/rougier-2014.pdf`,
       });
@@ -337,10 +345,12 @@ it.effect("resolves a shared file to the Attachment the opener named", () =>
     const { service: resolver } = yield* setup({ rows: SHARED_FILE_ROWS });
     const path = `${VAULT_DIR}/attachments/rougier-2014.pdf`;
 
-    expect(
-      yield* resolver.resolve(path, { attachmentKey: "RGRPDF24" }),
-    ).toEqual(ROUGIER);
-    expect(yield* resolver.resolve(path)).toMatchObject({
+    const resolveResult = yield* resolver.resolve(path, {
+      attachmentKey: "RGRPDF24",
+    });
+    expect(resolveResult).toEqual(ROUGIER);
+    const resolveResult2 = yield* resolver.resolve(path);
+    expect(resolveResult2).toMatchObject({
       attachmentKey: "RGREARL8",
     });
   }),
@@ -352,16 +362,20 @@ it.effect(
     Effect.gen(function* () {
       const { service: resolver } = yield* setup({ rows: SHARED_FILE_ROWS });
 
-      expect(
-        yield* resolver.resolve(`${VAULT_DIR}/attachments/rougier-2014.pdf`, {
+      const resolveResult = yield* resolver.resolve(
+        `${VAULT_DIR}/attachments/rougier-2014.pdf`,
+        {
           attachmentKey: "PDFSTR22",
-        }),
-      ).toMatchObject({ attachmentKey: "RGREARL8" });
-      expect(
-        yield* resolver.resolve(`${VAULT_DIR}/attachments/rougier-2014.pdf`, {
+        },
+      );
+      expect(resolveResult).toMatchObject({ attachmentKey: "RGREARL8" });
+      const resolveResult2 = yield* resolver.resolve(
+        `${VAULT_DIR}/attachments/rougier-2014.pdf`,
+        {
           attachmentKey: "ZZZZZZZZ",
-        }),
-      ).toMatchObject({ attachmentKey: "RGREARL8" });
+        },
+      );
+      expect(resolveResult2).toMatchObject({ attachmentKey: "RGREARL8" });
     }),
 );
 
@@ -440,18 +454,22 @@ it.effect(
       });
       const path = `${VAULT_DIR}/attachments/rougier-2014.pdf`;
 
-      expect(yield* resolver.resolve(path)).toEqual({ kind: "pending" });
+      const resolveResult = yield* resolver.resolve(path);
+      expect(resolveResult).toEqual({ kind: "pending" });
       yield* Stream.runHead(
         reads.changes.pipe(Stream.filter(({ state }) => state === "degraded")),
       );
-      expect(yield* resolver.resolve(path)).toEqual({ kind: "pending" });
-      expect(yield* resolver.lookup("RGRPDF24")).toEqual({ kind: "pending" });
+      const resolveResult2 = yield* resolver.resolve(path);
+      expect(resolveResult2).toEqual({ kind: "pending" });
+      const lookupResult = yield* resolver.lookup("RGRPDF24");
+      expect(lookupResult).toEqual({ kind: "pending" });
 
       const announced = yield* nextAnnouncement(resolver);
       yield* reads.refresh;
       yield* Fiber.join(announced);
 
-      expect(yield* resolver.resolve(path)).toEqual(ROUGIER);
+      const resolveResult3 = yield* resolver.resolve(path);
+      expect(resolveResult3).toEqual(ROUGIER);
     }),
 );
 
@@ -469,7 +487,8 @@ it.effect(
       yield* resolver.warm;
       expect(queries.client.isFetching()).toBe(1);
       yield* Fiber.join(indexed);
-      expect(yield* resolver.lookup("RGRPDF24")).toMatchObject({
+      const lookupResult = yield* resolver.lookup("RGRPDF24");
+      expect(lookupResult).toMatchObject({
         kind: "resolved",
       });
     }),
@@ -483,7 +502,8 @@ it.effect("builds the first index when warmed, before any lookup", () =>
     yield* resolver.warm;
     yield* Fiber.join(announced);
 
-    expect(yield* resolver.lookup("RGRPDF24")).toEqual({
+    const lookupResult = yield* resolver.lookup("RGRPDF24");
+    expect(lookupResult).toEqual({
       ...ROUGIER,
       absolutePath: `${VAULT_DIR}/attachments/rougier-2014.pdf`,
     });
@@ -500,9 +520,11 @@ it.effect("announces the first index to a caller that was told pending", () =>
       Effect.forkScoped({ startImmediately: true }),
     );
 
-    expect(yield* resolver.resolve(path)).toEqual({ kind: "pending" });
+    const resolveResult = yield* resolver.resolve(path);
+    expect(resolveResult).toEqual({ kind: "pending" });
 
-    expect(yield* Fiber.join(announced)).toEqual(Option.some(ROUGIER));
+    const announcedResult = yield* Fiber.join(announced);
+    expect(announcedResult).toEqual(Option.some(ROUGIER));
   }),
 );
 
@@ -524,18 +546,21 @@ it.effect(
         ],
       });
 
-      expect(yield* resolver.resolve(path)).toEqual({ kind: "unresolved" });
+      const resolveResult = yield* resolver.resolve(path);
+      expect(resolveResult).toEqual({ kind: "unresolved" });
 
       const held = gate();
       const announced = yield* nextAnnouncement(resolver);
       yield* reads.refresh;
       yield* Effect.promise(() => held.waiting);
 
-      expect(yield* resolver.resolve(path)).toEqual({ kind: "unresolved" });
+      const resolveResult2 = yield* resolver.resolve(path);
+      expect(resolveResult2).toEqual({ kind: "unresolved" });
       held.release();
       yield* Fiber.join(announced);
 
-      expect(yield* resolver.resolve(path)).toEqual({
+      const resolveResult3 = yield* resolver.resolve(path);
+      expect(resolveResult3).toEqual({
         kind: "resolved",
         serverID: null,
         attachmentKey: "IANPDF25",
@@ -569,16 +594,19 @@ it.effect(
       yield* Fiber.join(failed);
       expect(f.failures).toBe(1);
 
-      expect(yield* f.service.resolve(path)).toEqual({ kind: "unresolved" });
+      const resolveResult = yield* f.service.resolve(path);
+      expect(resolveResult).toEqual({ kind: "unresolved" });
       expect(f.failures).toBe(1);
 
       f.failReads(false);
       yield* TestClock.adjust("10 seconds");
       const announced = yield* nextAnnouncement(f.service);
-      expect(yield* f.service.resolve(path)).toEqual({ kind: "unresolved" });
+      const resolveResult2 = yield* f.service.resolve(path);
+      expect(resolveResult2).toEqual({ kind: "unresolved" });
       yield* Fiber.join(announced);
 
-      expect(yield* f.service.resolve(path)).toMatchObject({
+      const resolveResult3 = yield* f.service.resolve(path);
+      expect(resolveResult3).toMatchObject({
         kind: "resolved",
         serverID: null,
         attachmentKey: "IANPDF25",
@@ -591,13 +619,15 @@ it.effect("rebuilds after the resolved Zotero paths changed", () =>
     const { service: resolver, moveDataDir } = yield* setup();
     const path = "/moved-zotero/storage/PDFSTR22/sakimas-song.pdf";
 
-    expect(yield* resolver.resolve(path)).toEqual({ kind: "unresolved" });
+    const resolveResult = yield* resolver.resolve(path);
+    expect(resolveResult).toEqual({ kind: "unresolved" });
 
     const announced = yield* nextAnnouncement(resolver);
     yield* moveDataDir("/moved-zotero");
     yield* Fiber.join(announced);
 
-    expect(yield* resolver.resolve(path)).toEqual({
+    const resolveResult2 = yield* resolver.resolve(path);
+    expect(resolveResult2).toEqual({
       kind: "resolved",
       serverID: null,
       attachmentKey: "PDFSTR22",
@@ -660,9 +690,10 @@ it.effect("resolves a vault file through the vault's path of the file", () =>
   Effect.gen(function* () {
     const { service: resolver } = yield* setup();
 
-    expect(
-      yield* resolver.resolveFile(fileAt("attachments/rougier-2014.pdf")),
-    ).toEqual(ROUGIER);
+    const file = yield* resolver.resolveFile(
+      fileAt("attachments/rougier-2014.pdf"),
+    );
+    expect(file).toEqual(ROUGIER);
   }),
 );
 
@@ -672,9 +703,10 @@ it.effect(
     Effect.gen(function* () {
       const { service: resolver } = yield* setup({ withoutVaultDisk: true });
 
-      expect(
-        yield* resolver.resolveFile(fileAt("attachments/rougier-2014.pdf")),
-      ).toEqual({ kind: "unresolved" });
+      const file = yield* resolver.resolveFile(
+        fileAt("attachments/rougier-2014.pdf"),
+      );
+      expect(file).toEqual({ kind: "unresolved" });
     }),
 );
 
@@ -688,7 +720,8 @@ it.effect(
         TExternalFile,
       );
 
-      expect(yield* resolver.resolveFile(file)).toMatchObject({
+      const fileResult = yield* resolver.resolveFile(file);
+      expect(fileResult).toMatchObject({
         kind: "resolved",
         attachmentKey: "PDFSTR22",
       });
@@ -702,10 +735,12 @@ it.effect(
       const { service: resolver } = yield* setup({ rows: SHARED_FILE_ROWS });
       const file = fileAt("attachments/rougier-2014.pdf");
 
-      expect(
-        yield* resolver.resolveFile(file, { attachmentKey: "RGRPDF24" }),
-      ).toEqual(ROUGIER);
-      expect(yield* resolver.resolveFile(file)).toMatchObject({
+      const fileResult = yield* resolver.resolveFile(file, {
+        attachmentKey: "RGRPDF24",
+      });
+      expect(fileResult).toEqual(ROUGIER);
+      const fileResult2 = yield* resolver.resolveFile(file);
+      expect(fileResult2).toMatchObject({
         attachmentKey: "RGREARL8",
       });
     }),
@@ -718,10 +753,12 @@ it.effect(
       const { service: resolver } = yield* setup({ prime: false });
       const file = fileAt("attachments/rougier-2014.pdf");
 
-      expect(yield* resolver.resolveFile(file)).toEqual({ kind: "pending" });
-      expect(yield* resolver.resolveFile(file, { wait: "2 seconds" })).toEqual(
-        ROUGIER,
-      );
+      const fileResult = yield* resolver.resolveFile(file);
+      expect(fileResult).toEqual({ kind: "pending" });
+      const fileResult2 = yield* resolver.resolveFile(file, {
+        wait: "2 seconds",
+      });
+      expect(fileResult2).toEqual(ROUGIER);
     }),
 );
 
@@ -741,7 +778,8 @@ it.effect(
 
       yield* TestClock.adjust("2 seconds");
 
-      expect(yield* Fiber.join(waiting)).toEqual({ kind: "pending" });
+      const waitingResult = yield* Fiber.join(waiting);
+      expect(waitingResult).toEqual({ kind: "pending" });
     }),
 );
 

@@ -1,7 +1,7 @@
 import type { ParseReply, ParseRequest } from "#core/citation-parse/client.ts";
 import { it } from "@effect/vitest";
 import { Stream } from "effect";
-import { Effect, Layer, Scope } from "effect";
+import { Effect, Layer, Schema, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
@@ -439,7 +439,7 @@ it.effect(
             if (connections === 1) {
               started.resolve();
               await failed.promise;
-              throw new ParseWorkerDied({ message: "worker crashed" });
+              throw ParseWorkerDied.make({ message: "worker crashed" });
             }
             return Effect.runPromise(inProcessParseClient.parse(request), {
               signal,
@@ -727,7 +727,7 @@ async function recoveringClient(connect: () => PromiseParseConnection) {
       Effect.gen(function* () {
         const connection = yield* Effect.try({
           try: connect,
-          catch: (error) => new ParseWorkerDied({ message: String(error) }),
+          catch: (error) => ParseWorkerDied.make({ message: String(error) }),
         });
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => connection[Symbol.dispose]()),
@@ -735,21 +735,21 @@ async function recoveringClient(connect: () => PromiseParseConnection) {
         return {
           died: Effect.tryPromise({
             try: () => connection.died,
-            catch: (error) => new ParseWorkerDied({ message: String(error) }),
+            catch: (error) => ParseWorkerDied.make({ message: String(error) }),
           }).pipe(
             Effect.match({
               onFailure: (error) => error,
               onSuccess: () =>
-                new ParseWorkerDied({ message: "Worker terminated" }),
+                ParseWorkerDied.make({ message: "Worker terminated" }),
             }),
           ),
           parse: (request: ParseRequest) =>
             Effect.tryPromise({
               try: (signal) => connection.parse(request, signal),
               catch: (error) =>
-                error instanceof ParseWorkerDied
+                Schema.is(ParseWorkerDied)(error)
                   ? error
-                  : new ParseFailed({ message: String(error) }),
+                  : ParseFailed.make({ message: String(error) }),
             }),
         };
       }),
@@ -787,7 +787,7 @@ it.effect(
             entered.resolve();
             await Promise.race([release.promise, died.promise]);
             if (stopped)
-              throw new ParseWorkerDied({ message: "Worker terminated" });
+              throw ParseWorkerDied.make({ message: "Worker terminated" });
             return Effect.runPromise(inProcessParseClient.parse(request), {
               signal,
             });
@@ -879,7 +879,7 @@ it.effect.each([0, 10_000])(
             if (blocked) {
               if (request.path === "neighbour.md") queued.resolve();
               await died.promise;
-              throw new ParseWorkerDied({
+              throw ParseWorkerDied.make({
                 message: "Blocked worker terminated",
               });
             }
@@ -948,7 +948,7 @@ it.effect("replaces a blocked connection after its only note is deleted", () =>
           }
           if (blocked) {
             await died.promise;
-            throw new ParseWorkerDied({
+            throw ParseWorkerDied.make({
               message: "Blocked worker terminated",
             });
           }
@@ -1046,7 +1046,7 @@ it.effect.each([SCANNER_REVISION, 0])(
             if (request.path === "draft.md") {
               attempts[count++]?.resolve();
               died.resolve();
-              throw new ParseWorkerDied({
+              throw ParseWorkerDied.make({
                 message: "This note crashed the worker",
               });
             }

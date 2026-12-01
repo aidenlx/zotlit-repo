@@ -77,7 +77,10 @@ export class PdfTextStructure {
     ]);
     if (page === CLOSED)
       throw new Error("The PDF closed before its page was read");
-    if (!page.chars.length && !this.#emptyPagesLogged.has(page.pageIndex)) {
+    if (
+      page.chars.length === 0 &&
+      !this.#emptyPagesLogged.has(page.pageIndex)
+    ) {
       this.#emptyPagesLogged.add(page.pageIndex);
       logLibrary({
         level: "debug",

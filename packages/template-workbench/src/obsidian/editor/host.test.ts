@@ -47,7 +47,7 @@ function setup() {
     run: Effect.runFork,
     render: () =>
       Effect.fail(
-        new WorkbenchHostError({
+        WorkbenchHostError.make({
           cause: new Error("This test renders nothing."),
         }),
       ),

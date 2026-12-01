@@ -1,5 +1,13 @@
 import { it } from "@effect/vitest";
-import { Cause, Data, Deferred, Effect, Exit, Fiber, Stream } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Schema,
+  Stream,
+} from "effect";
 import type { Scope } from "effect";
 import { describe, expect } from "vitest";
 
@@ -19,7 +27,10 @@ export interface ExportFilesHarness {
   readonly folder: Effect.Effect<ExportFolder, never, Scope.Scope>;
 }
 
-class DocumentFailed extends Data.TaggedError("DocumentFailed") {}
+class DocumentFailed extends Schema.TaggedError<
+  DocumentFailed,
+  { readonly brand: unique symbol }
+>()("DocumentFailed", {}) {}
 
 const encoder = new TextEncoder();
 const NAME = "answer.json";
@@ -53,9 +64,11 @@ export function describeExportFilesContract(
           folder.path(NAME),
           Stream.fromIterable(chunks),
         );
-        expect(yield* folder.read(NAME)).toEqual(joined(chunks));
+        const readResult = yield* folder.read(NAME);
+        expect(readResult).toEqual(joined(chunks));
         expect(bytes).toBe(joined(chunks).byteLength);
-        expect(yield* folder.names).toEqual([NAME]);
+        const names = yield* folder.names;
+        expect(names).toEqual([NAME]);
       }),
     );
 
@@ -69,8 +82,10 @@ export function describeExportFilesContract(
           files.write(folder.path(NAME), Stream.fromIterable(splitDocument())),
         );
         expect(error).toBeInstanceOf(ExportFileError);
-        expect(yield* folder.read(NAME)).toEqual(before);
-        expect(yield* folder.names).toEqual([NAME]);
+        const readResult = yield* folder.read(NAME);
+        expect(readResult).toEqual(before);
+        const names = yield* folder.names;
+        expect(names).toEqual([NAME]);
       }),
     );
 
@@ -79,13 +94,14 @@ export function describeExportFilesContract(
         const files = yield* harness.files;
         const folder = yield* harness.folder;
         const document = Stream.fromIterable(splitDocument()).pipe(
-          Stream.concat(Stream.fail(new DocumentFailed())),
+          Stream.concat(Stream.fail(DocumentFailed.make())),
         );
         const error = yield* Effect.flip(
           files.write(folder.path(NAME), document),
         );
         expect(error).toBeInstanceOf(DocumentFailed);
-        expect(yield* folder.names).toEqual([]);
+        const names = yield* folder.names;
+        expect(names).toEqual([]);
       }),
     );
 
@@ -113,7 +129,8 @@ export function describeExportFilesContract(
         expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(
           true,
         );
-        expect(yield* folder.names).toEqual([]);
+        const names = yield* folder.names;
+        expect(names).toEqual([]);
       }),
     );
 
@@ -122,10 +139,11 @@ export function describeExportFilesContract(
         const files = yield* harness.files;
         const folder = yield* harness.folder;
         const error = yield* Effect.flip(
-          files.write(folder.missing(NAME), Stream.fail(new DocumentFailed())),
+          files.write(folder.missing(NAME), Stream.fail(DocumentFailed.make())),
         );
         expect(error).toBeInstanceOf(DocumentFailed);
-        expect(yield* folder.names).toEqual([]);
+        const names = yield* folder.names;
+        expect(names).toEqual([]);
       }),
     );
 
@@ -140,7 +158,8 @@ export function describeExportFilesContract(
           ),
         );
         expect(error).toBeInstanceOf(ExportFileError);
-        expect(yield* folder.names).toEqual([]);
+        const names = yield* folder.names;
+        expect(names).toEqual([]);
       }),
     );
 
@@ -152,7 +171,8 @@ export function describeExportFilesContract(
           files.write(folder.path(NAME), Stream.empty),
         );
         expect(Exit.hasDies(exit)).toBe(true);
-        expect(yield* folder.names).toEqual([]);
+        const names = yield* folder.names;
+        expect(names).toEqual([]);
       }),
     );
   });

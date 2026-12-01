@@ -27,7 +27,7 @@ async function openTemplate(
           Effect.try({
             try: () => render(refs, variant),
             catch: (cause) =>
-              new TemplateRenderError({ message: String(cause), cause }),
+              TemplateRenderError.make({ message: String(cause), cause }),
           }),
       }),
       Layer.mock(Profile, { loaded: Effect.succeed(true) }),
@@ -64,9 +64,9 @@ it.effect(
   () =>
     Effect.promise(async () => {
       const broken = new Error("engine failed");
-      let fault: Error = new InertTemplateError(
-        "The Citation Template is inert",
-      );
+      let fault: Error = InertTemplateError.make({
+        message: "The Citation Template is inert",
+      });
       const handle = await openTemplate(() => {
         throw fault;
       });

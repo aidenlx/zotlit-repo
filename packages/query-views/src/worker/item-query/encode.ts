@@ -55,7 +55,8 @@ export function encodeAnswer<E>(
 ): Effect.Effect<AnswerEncoder<E>, E> {
   const { emit, onAnswerStep } = options;
   return Effect.gen(function* () {
-    const now = monotonicMillis(yield* Clock.Clock);
+    const clock = yield* Clock.Clock;
+    const now = monotonicMillis(clock);
     const grouped = result.groups !== undefined;
     const rowsFormat =
       document.format === "json"

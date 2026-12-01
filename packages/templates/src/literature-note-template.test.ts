@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { anyOf, stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import type { FrontmatterField } from "./constants.ts";
 import {
   DEFAULT_ANNOTATION_ETA as annotationEta,
@@ -31,11 +33,11 @@ function expectInvalidFrontmatter(frontmatter: string, target: string): void {
   const facade = new TemplateFacade();
   expect(() =>
     facade.parseLiteratureNoteTemplate(documentWithFrontmatter(frontmatter)),
-  ).toThrowError(
-    expect.objectContaining<Partial<LiteratureNoteTemplateError>>({
+  ).toThrow(
+    expect.objectContaining({
       code: "invalid-manifest",
-      message: expect.stringContaining(target),
-      recovery: expect.any(String),
+      message: stringContaining(target),
+      recovery: anyOf(String),
     }),
   );
 }
@@ -132,11 +134,11 @@ describe("Literature Note Template document", () => {
         },
         { note: {}, filename: {} },
       ),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         code: "unsupported-legacy-template",
         difference: "content insertion",
-        recovery: expect.any(String),
+        recovery: anyOf(String),
       }),
     );
   });
@@ -309,7 +311,7 @@ describe("Literature Note Template document", () => {
         },
         { note: {}, filename: {} },
       ),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         code: "unsupported-legacy-template",
         difference: "template language",
@@ -400,7 +402,7 @@ describe("Literature Note Template document", () => {
           { ...legacy, annotation: { source: "Changed", language } },
           data,
         ),
-      ).toThrowError(
+      ).toThrow(
         expect.objectContaining({
           code: "legacy-render-mismatch",
           difference: "create output",
@@ -434,7 +436,7 @@ describe("Literature Note Template document", () => {
         },
         { note: {}, filename: {}, annotation: { text: "Excerpt" } },
       ),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         code: "legacy-render-mismatch",
         difference: "annotation output",
@@ -502,7 +504,7 @@ filename: note
 ${binding}
 ---
 Body\n--- zotlit:annotation ---\nAnnotation`),
-    ).toThrowError(expect.objectContaining({ code: "invalid-manifest" }));
+    ).toThrow(expect.objectContaining({ code: "invalid-manifest" }));
   });
 
   it("accepts optional envelope fields and rejects retired profileDefaults", () => {
@@ -522,7 +524,7 @@ Body\n--- zotlit:annotation ---\nAnnotation`;
       facade.parseLiteratureNoteTemplate(
         source.replace("contract: 2", "contract: 2\nprofileDefaults: {}"),
       ),
-    ).toThrowError(expect.objectContaining({ code: "invalid-manifest" }));
+    ).toThrow(expect.objectContaining({ code: "invalid-manifest" }));
   });
 
   it("parses the manifest, body, and Managed Block", () => {
@@ -624,11 +626,11 @@ contract: 2
 filename: note
 ---
 Body`),
-    ).toThrowError(
-      expect.objectContaining<Partial<LiteratureNoteTemplateError>>({
+    ).toThrow(
+      expect.objectContaining({
         code: "missing-annotation-section",
-        message: expect.stringContaining("--- zotlit:annotation ---"),
-        recovery: expect.any(String),
+        message: stringContaining("--- zotlit:annotation ---"),
+        recovery: anyOf(String),
       }),
     );
   });
@@ -775,10 +777,10 @@ ${body}\n--- zotlit:annotation ---\nAnnotation`);
 
     expect(() =>
       facade.renderLiteratureNoteTemplateForCreate(document, {}),
-    ).toThrowError(
-      expect.objectContaining<Partial<LiteratureNoteTemplateError>>({
+    ).toThrow(
+      expect.objectContaining({
         code: "invalid-managed-block",
-        recovery: expect.stringContaining("top level"),
+        recovery: stringContaining("top level"),
       }),
     );
   });
@@ -842,10 +844,10 @@ filename: note
 {% managed %}First{% endmanaged %}
 {% managed %}Second{% endmanaged %}
 --- zotlit:annotation ---\nAnnotation`),
-    ).toThrowError(
-      expect.objectContaining<Partial<LiteratureNoteTemplateError>>({
+    ).toThrow(
+      expect.objectContaining({
         code: "duplicate-managed-block",
-        message: expect.stringContaining("Duplicate {% managed %} block"),
+        message: stringContaining("Duplicate {% managed %} block"),
       }),
     );
   });
@@ -864,10 +866,10 @@ contract: 2
 filename: note
 ---
 --- zotlit:annotation ---\nFirst\n--- zotlit:annotation ---\nSecond`),
-    ).toThrowError(
-      expect.objectContaining<Partial<LiteratureNoteTemplateError>>({
+    ).toThrow(
+      expect.objectContaining({
         code: "duplicate-annotation-section",
-        message: expect.stringContaining("Duplicate Annotation Section"),
+        message: stringContaining("Duplicate Annotation Section"),
       }),
     );
   });
@@ -976,7 +978,7 @@ filename: note
 language: javascript
 ---
 Body`),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<LiteratureNoteTemplateError>>({
         code: "invalid-manifest",
       }),
@@ -998,7 +1000,7 @@ minAppVerison: 2.3.0
 filename: note
 ---
 Body`),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<LiteratureNoteTemplateError>>({
         code: "invalid-manifest",
       }),
@@ -1128,7 +1130,7 @@ describe("Annotation Section boundary", () => {
     expect(document.body).toBe(`${line}\n`);
     expect(() =>
       facade.parseLiteratureNoteTemplate(blockDocument(line, "missing")),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         code: "missing-annotation-section",
         manifestId: "missing",
@@ -1147,11 +1149,11 @@ describe("Annotation Section boundary", () => {
       facade.parseLiteratureNoteTemplate(
         blockDocument(`--- zotlit:annotation ---\n${header}`, "unknown"),
       ),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({
         code: "unknown-section-header",
         manifestId: "unknown",
-        recovery: expect.stringContaining("exact standalone"),
+        recovery: stringContaining("exact standalone"),
       }),
     );
   });
@@ -1195,7 +1197,7 @@ describe("Annotation Section boundary", () => {
         facade.parseLiteratureNoteTemplate(
           `${source}\n--- zotlit:annotation ---`,
         ),
-      ).toThrowError(
+      ).toThrow(
         expect.objectContaining({ code: "duplicate-annotation-section" }),
       );
       expect(rendersForCreate(facade, document)).toBe(bodyRenders);
@@ -1210,11 +1212,11 @@ describe("Annotation Section boundary", () => {
       "filename: note",
       "filename: note\npartials:\n  - name: annotation\n    language: liquid\n    source: Global",
     );
-    expect(() => facade.parseLiteratureNoteTemplate(source)).toThrowError(
+    expect(() => facade.parseLiteratureNoteTemplate(source)).toThrow(
       expect.objectContaining({
         code: "reserved-annotation-partial",
         manifestId: "reserved",
-        recovery: expect.stringContaining("Rename"),
+        recovery: stringContaining("Rename"),
       }),
     );
   });
@@ -1582,7 +1584,7 @@ Annotation`;
     ).toThrow(
       expect.objectContaining({
         code: "invalid-manifest",
-        message: expect.stringContaining("Default Profile carries no match"),
+        message: stringContaining("Default Profile carries no match"),
         manifestPath: ["match"],
       }),
     );

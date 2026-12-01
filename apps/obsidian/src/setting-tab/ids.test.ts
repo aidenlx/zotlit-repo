@@ -22,6 +22,7 @@ import {
   settingDefinitions,
   settingTabContext,
 } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { profileRowServices, testSettingTab } from "./__fixtures__.ts";
 
@@ -38,7 +39,10 @@ function ctx(): SettingTabContext {
         Context.add(
           LibraryScope,
           LibraryScope.of({
-            state: Effect.die("unread"),
+            state: cannotFail(
+              "The id test reads no Library Scope",
+              "state was read",
+            ),
             changes: Stream.empty,
             current: Effect.succeed(null),
             settled: Effect.void,
@@ -46,7 +50,11 @@ function ctx(): SettingTabContext {
             invalid: Effect.succeed(false),
             libraries: Effect.succeed([]),
             libraryRows: Effect.succeed(null),
-            resolveLibraries: () => Effect.die("unread"),
+            resolveLibraries: () =>
+              cannotFail(
+                "The id test resolves no Library Scope",
+                "resolveLibraries was called",
+              ),
           }),
         ),
         Context.add(

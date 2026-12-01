@@ -36,5 +36,6 @@ export function replicaStamp({
       : [REPLICA_SEARCH_SHAPE, REPLICA_SEARCH_INDEX_DDL, tokenizerVersion],
     pageSize,
   ]);
-  return djb2a(shape) >>> 2 || 1;
+  const hash = djb2a(shape) >>> 2;
+  return hash !== 0 ? hash : 1;
 }

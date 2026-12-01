@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import type {
   AnnotationCitation,
@@ -72,17 +72,17 @@ export const renderAnnotationCitationWith = Effect.fn(
   return { kind: "citation", text } satisfies AnnotationCitation;
 });
 
-export const inertCitationAnswer = <R>(
-  citation: Effect.Effect<AnnotationCitation, unknown, R>,
-): Effect.Effect<AnnotationCitation | InertCitationTemplate, unknown, R> =>
+export const inertCitationAnswer = <E, R>(
+  citation: Effect.Effect<AnnotationCitation, E, R>,
+): Effect.Effect<AnnotationCitation | InertCitationTemplate, E, R> =>
   citation.pipe(
     Effect.catch((cause) => {
       const error = plainTemplateError(cause);
-      return error instanceof InertTemplateError
+      return Schema.is(InertTemplateError)(error)
         ? Effect.succeed<InertCitationTemplate>({
             kind: "inert-template",
             message: error.message,
           })
-        : Effect.fail(error);
+        : Effect.fail(cause);
     }),
   );

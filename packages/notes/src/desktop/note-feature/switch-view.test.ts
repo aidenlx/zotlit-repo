@@ -81,7 +81,8 @@ it.effect(
         m.modal_profile_switch_confirm({ label: "Papers" }),
       );
       dialog.click.mock.calls[0]![0]({} as MouseEvent);
-      expect(yield* Fiber.join(decision)).toEqual({
+      const decisionResult = yield* Fiber.join(decision);
+      expect(decisionResult).toEqual({
         confirmed: true,
         move: false,
         importedNotes: false,
@@ -103,7 +104,8 @@ it.effect(
         m.modal_profile_switch_imported_notes({ count: 0 }),
       ]);
       (dialog.opened.mock.instances[0] as ConfirmationModal).close();
-      expect(yield* Fiber.join(decision)).toEqual({
+      const decisionResult = yield* Fiber.join(decision);
+      expect(decisionResult).toEqual({
         confirmed: false,
         move: false,
         importedNotes: false,
@@ -127,7 +129,8 @@ it.effect(
       );
       expect(dialog.checkbox).not.toHaveBeenCalled();
       (dialog.opened.mock.instances[0] as ConfirmationModal).close();
-      expect(yield* Fiber.join(decision)).toMatchObject({ confirmed: false });
+      const decisionResult = yield* Fiber.join(decision);
+      expect(decisionResult).toMatchObject({ confirmed: false });
     }),
 );
 
@@ -146,7 +149,8 @@ it.effect(
       );
       expect(dialog.checkbox).not.toHaveBeenCalled();
       dialog.click.mock.calls[0]![0]({} as MouseEvent);
-      expect(yield* Fiber.join(decision)).toEqual({
+      const decisionResult = yield* Fiber.join(decision);
+      expect(decisionResult).toEqual({
         confirmed: true,
         move: false,
         importedNotes: false,
@@ -162,7 +166,8 @@ it.effect("closes the consent dialog when the switch is interrupted", () =>
       requested: "Papers",
       importedCount: 0,
     });
-    expect(yield* interruptedWithin(decision)).toBe(true);
+    const interruptedWithinResult = yield* interruptedWithin(decision);
+    expect(interruptedWithinResult).toBe(true);
     expect(dialog.closed).toHaveBeenCalledOnce();
   }),
 );
@@ -346,7 +351,8 @@ it.effect.each(["new", "import"] as const)(
         Effect.forkDetach({ startImmediately: true }),
       );
       yield* Deferred.await(opened);
-      expect(yield* interruptedWithin(task)).toBe(true);
+      const interruptedWithinResult = yield* interruptedWithin(task);
+      expect(interruptedWithinResult).toBe(true);
       expect(close).toHaveBeenCalledOnce();
       expect(switchNoteProfile).not.toHaveBeenCalled();
     }),

@@ -8,6 +8,7 @@ import {
   Layer,
   PubSub,
   Queue,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -132,6 +133,10 @@ export const FIXTURE_ROWS = `
 
 export const REMEMBERED_KEY = "XmplApiKey0000000000000000000001";
 
+export const sentBody = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
 export async function writable(
   stack: AsyncDisposableStack,
   answers: ZoteroAnswers = {},
@@ -219,9 +224,9 @@ export async function setup(
     },
   };
   const unavailable = (error: unknown) =>
-    error instanceof DbUnavailable
+    Schema.is(DbUnavailable)(error)
       ? error
-      : new DbUnavailable({
+      : DbUnavailable.make({
           message: error instanceof Error ? error.message : String(error),
         });
   const readsService = stubService<ZoteroReads["Service"]>("ZoteroReads", {
@@ -637,7 +642,7 @@ export function nextChangeOf(
 
 export const switchServiceToLocalApi = Effect.fnUntraced(function* (
   service: Shape,
-  attachmentKey = "RGRPDF24",
+  attachmentKey: string = "RGRPDF24",
 ) {
   const announced = yield* nextChangeOf(service);
   yield* service.read(attachmentKey);

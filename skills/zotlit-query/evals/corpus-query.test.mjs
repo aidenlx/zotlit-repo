@@ -158,7 +158,7 @@ await test("every case oracle matches a real query over the seeded Fixture", asy
             vault: { path: join(root, "zt-fixture-vault") },
           },
           libraries: libraries.map((l) =>
-            l.groupID
+            l.groupID !== null && l.groupID !== 0
               ? { type: "group", groupID: l.groupID }
               : { type: "personal" },
           ),

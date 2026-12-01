@@ -120,12 +120,12 @@ export function noteLinks(
     ObsidianApp | Scope.Scope
   > = noteLinkPorts,
 ) {
-  const link = <const A extends string>(
+  const link = <const A extends string, E>(
     action: A,
     handle: (
       data: ObsidianProtocolData,
       deps: NoteLinkPorts,
-    ) => Effect.Effect<NoteLinkOutcome, unknown, NoteLinkServices>,
+    ) => Effect.Effect<NoteLinkOutcome, E, NoteLinkServices>,
   ) =>
     protocolHandler(action, (data) =>
       Effect.gen(function* () {
@@ -155,13 +155,7 @@ export interface NoteLinkRequests {
 }
 
 export const registerNoteLinkRequests = Effect.fn("registerNoteLinkRequests")(
-  function* (
-    ports: Effect.Effect<
-      NoteLinkPorts,
-      never,
-      ObsidianApp | Scope.Scope
-    > = noteLinkPorts,
-  ) {
+  function* <R>(ports: Effect.Effect<NoteLinkPorts, never, R>) {
     const deps = yield* ports;
     const runs = yield* FiberSet.make();
     const outcomes = yield* PubSub.unbounded<NoteLinkOutcome>();
@@ -197,7 +191,7 @@ export const registerNoteLinkRequests = Effect.fn("registerNoteLinkRequests")(
 );
 
 export const layerNoteLinkRequests = Layer.effectDiscard(
-  registerNoteLinkRequests(),
+  registerNoteLinkRequests(noteLinkPorts),
 );
 
 function importPorts(deps: NoteLinkPorts): BatchImportPorts {

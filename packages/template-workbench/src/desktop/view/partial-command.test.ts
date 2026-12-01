@@ -38,26 +38,24 @@ it.effect.each(["interrupt", "failure"] as const)(
         name: "authors",
         open: false,
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.mock(Template, {
-              getPartialNames: Effect.succeed([]),
-              createPartial: () =>
-                reason === "interrupt"
-                  ? Effect.interrupt
-                  : Effect.fail(templateFailure(new Error("disk full"))),
+        Effect.provide([
+          Layer.mock(Template, {
+            getPartialNames: Effect.succeed([]),
+            createPartial: () =>
+              reason === "interrupt"
+                ? Effect.interrupt
+                : Effect.fail(templateFailure(new Error("disk full"))),
+          }),
+          Layer.mock(Workspace, {}),
+          Layer.mock(Vault, {}),
+          Layer.mock(Profile, {}),
+          Layer.succeed(Notifier, notifier.service),
+          Logger.layer([
+            Logger.make(({ logLevel, message }) => {
+              if (logLevel === "Error") errors.push(message);
             }),
-            Layer.mock(Workspace, {}),
-            Layer.mock(Vault, {}),
-            Layer.mock(Profile, {}),
-            Layer.succeed(Notifier, notifier.service),
-            Logger.layer([
-              Logger.make(({ logLevel, message }) => {
-                if (logLevel === "Error") errors.push(message);
-              }),
-            ]),
-          ),
-        ),
+          ]),
+        ]),
       );
       const opened = yield* Deferred.make<Modal>();
       const open = Reflect.get<Modal, "open">(Modal.prototype, "open");

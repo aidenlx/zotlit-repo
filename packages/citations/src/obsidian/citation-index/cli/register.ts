@@ -44,14 +44,14 @@ export const layerCitationsCli: Layer.Layer<
     const vaultDisk = yield* VaultDiskOption;
     if (Option.isNone(vaultDisk)) return;
     const host = yield* PluginHost;
+    const vaultName = (yield* ObsidianEnv).vaultName;
+    const citationIndex = yield* CitationIndex;
+    const context = yield* Effect.context<ZoteroReads>();
     registerCitationsCli(host, {
-      vaultName: (yield* ObsidianEnv).vaultName,
+      vaultName,
       vaultDisk: vaultDisk.value,
-      citationIndex: yield* CitationIndex,
-      readSource: Effect.provideContext(
-        readSourceIdentity,
-        yield* Effect.context<ZoteroReads>(),
-      ),
+      citationIndex,
+      readSource: Effect.provideContext(readSourceIdentity, context),
     });
   }),
 );

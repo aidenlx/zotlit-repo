@@ -60,6 +60,7 @@ import { createRoot } from "react-dom/client";
 import { bibliographyRevisionAtom } from "@zotlit/citations/obsidian/pandoc/atoms.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { updateNoteToast } from "@zotlit/notes/desktop/note-feature/update-single.ts";
+import type { UpdateNoteError } from "@zotlit/notes/desktop/note-feature/write-pipeline.ts";
 import {
   defaultProfilePathAtom,
   profilesAtom,
@@ -108,6 +109,7 @@ import type {
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
+import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import type { ItemSearchDeps } from "@zotlit/plugin-services/obsidian/item-lookup/search-modal.ts";
@@ -141,7 +143,7 @@ import {
   makeFieldsPanelModel,
 } from "./fields-panel.tsx";
 import { ViewItemRow } from "./item-row.tsx";
-import { openWorkbenchLayout, setLeafState } from "./layout.ts";
+import { openWorkbenchLayout, setLeafState, viewCall } from "./layout.ts";
 import { WorkbenchLifecycle } from "./lifecycle.ts";
 import type { TemplateWorkbenchModel } from "./model.ts";
 import {
@@ -208,6 +210,7 @@ import {
   templatePartialName,
   templateWorkbenchTitle,
 } from "#obsidian/view/document-kind.ts";
+import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
 import { fieldsActionHost } from "#obsidian/view/fields-popover.tsx";
 import { createMatchData } from "#obsidian/view/match-data.ts";
 import {
@@ -366,7 +369,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   readonly #customizing: InFlightSlot<void, never>;
   readonly #styles: InFlightSlot<void, never>;
 
-  #saveFile(clear?: boolean): Effect.Effect<void, Cause.UnknownError> {
+  #saveFile(clear?: boolean): Effect.Effect<void, ObsidianViewFailed> {
     const write = () => super.save(clear);
     return this.#lifecycle.save(write);
   }
@@ -392,7 +395,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   > {
     return this.#originActions.updates.join;
   }
-  #act(operation: string, action: Effect.Effect<void, unknown, ViewServices>) {
+  #act<E>(operation: string, action: Effect.Effect<void, E, ViewServices>) {
     this.#start(Effect.ignore(templateWorkbenchAction(operation, action)));
   }
   startNoteUpdate(): void {
@@ -421,7 +424,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
           originatingNoteUpdateNotice(this.app, result) ?? undefined,
         error: (error) =>
           updateNoteToast("full", { app: this.app }).error(
-            error instanceof OriginatingNoteUpdateError ? error.cause : error,
+            Schema.is(OriginatingNoteUpdateError)(error) ? error.cause : error,
           ),
       });
     });
@@ -436,7 +439,10 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     OriginatingNoteUpdateError,
     ViewServices
   > {
-    return updateOriginatingNote<ViewServices>({
+    return updateOriginatingNote<
+      ViewServices,
+      ObsidianViewFailed | VaultError | UpdateNoteError
+    >({
       origin: () => this.registry.get(this.model.origin),
       template: () => this.file,
       source: () => this.getViewData(),
@@ -827,7 +833,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   revealSlice(slice: "advanced" | "annotation" | `entry:${number}`): void {
     const range = this.#controller.sliceRange(slice);
     for (const listener of this.#revealListeners)
-      listener({ slice, ...(range ? { range } : {}) });
+      listener({ slice, ...(range != null ? { range } : {}) });
     this.#runner.run(
       Workspace.use((workspace) => workspace.revealLeaf(this.leaf)),
     );
@@ -1015,14 +1021,14 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   #loadFile(
     file: TFile,
     clear: boolean,
-  ): Effect.Effect<void, Cause.UnknownError> {
+  ): Effect.Effect<void, ObsidianViewFailed> {
     const loadBase = (receiver: this, reset: boolean) =>
       super.loadFileInternal.call(receiver, file, reset);
     return Effect.suspend(() => {
       const initial = this.#sourceExchange.beginRead(clear);
       let reset = clear;
       let stopped = false;
-      const read = (): Effect.Effect<void, Cause.UnknownError> =>
+      const read = (): Effect.Effect<void, ObsidianViewFailed> =>
         Effect.suspend(() => {
           if (file !== this.file) return Effect.void;
           const attempt = this.#sourceExchange.attempt(
@@ -1030,7 +1036,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
             this.lastSavedData,
           );
           const receiver = new Proxy(this, {
-            get(target, property) {
+            get(target, property): unknown {
               const value = Reflect.get(target, property, target);
               return typeof value === "function" ? value.bind(target) : value;
             },
@@ -1043,16 +1049,16 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
                   baseline: this.lastSavedData,
                 })
               )
-                throw new StaleSourceRead();
+                throw StaleSourceRead.make();
               return Reflect.set(target, property, value, target);
             },
           });
           return Effect.tryPromise({
             try: () => loadBase(receiver, reset),
             catch: (cause) =>
-              cause instanceof StaleSourceRead
+              Schema.is(StaleSourceRead)(cause)
                 ? cause
-                : new Cause.UnknownError(cause),
+                : ObsidianViewFailed.make({ cause }),
           }).pipe(
             Effect.catchTag("StaleSourceRead", () =>
               Effect.gen({ self: this }, function* () {
@@ -1175,7 +1181,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   }
   #restoreState(state: unknown, result: ViewStateResult) {
     const restoreBase = (state: unknown) =>
-      Effect.tryPromise(() => super.setState(state, result));
+      viewCall(() => super.setState(state, result));
     return Effect.gen({ self: this }, function* () {
       const value = readSavedWorkbench(state);
       if (value) {
@@ -1202,7 +1208,8 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
           restoreBase({ ...state, file: null }),
         );
         this.#defaultDraft = true;
-        this.setViewData(yield* builtInSource, true);
+        const builtInSourceResult = yield* builtInSource;
+        this.setViewData(builtInSourceResult, true);
       } else {
         if (
           !this.#bindingDraft &&
@@ -2043,7 +2050,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
   refreshStyles(): Effect.Effect<void> {
     return this.#styles.join;
   }
-  #openMarkdown(): Effect.Effect<void, Cause.UnknownError> {
+  #openMarkdown(): Effect.Effect<void, ObsidianViewFailed> {
     return Effect.gen({ self: this }, function* () {
       const file = this.file;
       if (!file) return;
@@ -2079,7 +2086,7 @@ export class TemplateWorkbenchView extends TextFileView implements HoverParent {
     command: Atom.AtomResultFn<
       Effect.Effect<A | null, never, ViewServices>,
       A | null,
-      unknown
+      never
     >,
     open: () => Effect.Effect<A | null, never, ViewServices>,
   ): Effect.Effect<A | null> {

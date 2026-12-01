@@ -312,10 +312,23 @@ async function syncVersions(
   staged.add(versionsPath);
 }
 
+function isPackageJson(
+  value: unknown,
+): value is Record<string, unknown> & { version: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "version" in value &&
+    typeof value.version === "string"
+  );
+}
+
 async function readPackageJson(
   path: string,
 ): Promise<Record<string, unknown> & { version: string }> {
-  return JSON.parse(await readFile(path, "utf-8"));
+  const pkg: unknown = JSON.parse(await readFile(path, "utf-8"));
+  if (!isPackageJson(pkg)) throw new Error(`${path} has no version`);
+  return pkg;
 }
 
 async function writePackageVersion(

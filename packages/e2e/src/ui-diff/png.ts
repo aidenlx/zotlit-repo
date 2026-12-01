@@ -72,7 +72,8 @@ export function decodePng(buf: Buffer): Image {
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  for (let k = 0; k < 8; k++)
+    c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
   return c >>> 0;
 });
 
@@ -161,7 +162,7 @@ export function diffImages(
   return {
     total: a.width * a.height,
     differing,
-    box: differing ? [x0, y0, x1, y1] : undefined,
+    box: differing !== 0 ? [x0, y0, x1, y1] : undefined,
     mask,
   };
 }

@@ -7,6 +7,7 @@ import { countStatements } from "@zotlit/db-testing";
 import type {
   WebApiCollection,
   WebApiGroup,
+  WebApiGroupData,
   WebApiItem,
 } from "@zotlit/zotero-types/web-api";
 
@@ -177,11 +178,17 @@ function longestRun(sources: string[], steps: Generator<unknown>) {
   return Math.max(longest, sources.length - mark);
 }
 
-const GROUP = {
+const GROUP: WebApiGroup = {
   id: 77,
   version: 1,
-  data: { id: 77, version: 1, name: "New group", type: "Private", owner: 7 },
-} as unknown as WebApiGroup;
+  data: {
+    id: 77,
+    version: 1,
+    name: "New group",
+    type: "Private",
+    owner: 7,
+  } satisfies Partial<WebApiGroupData> as WebApiGroupData,
+};
 
 function manyRecords(
   count: number,

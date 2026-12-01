@@ -56,10 +56,8 @@ export const layerNoteImportCommands = (ports: {
     Effect.gen(function* () {
       const host = yield* PluginHost;
       const bridge = yield* scopedBridge;
-      const start = importStarter(
-        bridge,
-        yield* Effect.context<ImportCommandServices>(),
-      );
+      const context = yield* Effect.context<ImportCommandServices>();
+      const start = importStarter(bridge, context);
       const importPorts = { view: ports.view, bridge };
       yield* host.addCommand({
         id: "import-child-notes",

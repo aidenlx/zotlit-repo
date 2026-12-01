@@ -81,13 +81,13 @@ describe("onOpenNote", () => {
 
   function openNote(entry: ReferenceEntry) {
     const openIndexedKey = vi.fn();
-    const openLinkText = vi.fn();
+    const openLinkText =
+      vi.fn<(linkpath: string, sourcePath: string) => void>();
     createReferenceActions({
       app: stubService<App>("App", {
         workspace: stubService<App["workspace"]>("Workspace", {
-          openLinkText: (
-            ...args: Parameters<App["workspace"]["openLinkText"]>
-          ) => openLinkText(...args),
+          openLinkText: async (linktext: string, sourcePath: string) =>
+            openLinkText(linktext, sourcePath),
         }),
       }),
       getSourcePath: () => "notes/tidal.md",

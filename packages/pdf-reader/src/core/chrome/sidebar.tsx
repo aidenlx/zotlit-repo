@@ -155,7 +155,7 @@ function OutlineItem(props: {
   const [pageIndex, setPageIndex] = useState<number | null>(null);
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!node.dest) return;
+    if (node.dest === null || node.dest === "") return;
     let live = true;
     void actions.pageOf(node.dest).then((index) => {
       if (live) setPageIndex(index);
@@ -176,7 +176,8 @@ function OutlineItem(props: {
     props.onActivate(path);
     if (node.url) actions.openUrl(node.url);
     else if (node.action) actions.runAction(node.action);
-    else if (node.dest) actions.goToDestination(node.dest);
+    else if (node.dest !== null && node.dest !== "")
+      actions.goToDestination(node.dest);
     else if (children) props.onToggle(path);
   };
   return (
@@ -188,7 +189,7 @@ function OutlineItem(props: {
         className="zpr:flex zpr:items-center zpr:gap-1 zpr:rounded-sm zpr:px-1 zpr:py-0.5 zpr:text-sm zpr:text-muted zpr:hover:bg-hover zpr:hover:text-foreground zpr:data-active:bg-active zpr:data-active:text-foreground"
         onContextMenu={(event) => {
           event.preventDefault();
-          if (!node.dest) return;
+          if (node.dest === null || node.dest === "") return;
           const at = event;
           void actions.sectionSubpath(node.dest).then((subpath) => {
             if (subpath) {
@@ -276,7 +277,9 @@ function Outline(): JSX.Element | null {
     if (!revealed || !nodes) return;
     let live = true;
     const { pageIndex } = registry.get(state);
-    const entries = flatten(nodes).filter((entry) => entry.node.dest);
+    const entries = flatten(nodes).filter(
+      (entry) => entry.node.dest != null && entry.node.dest !== "",
+    );
     void Promise.all(
       entries.map((entry) => actions.pageOf(entry.node.dest!)),
     ).then((pages) => {

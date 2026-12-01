@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
+
 import { clearNotices, obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
 import {
   APP_NAME,
@@ -43,9 +45,7 @@ import {
 import { verifyPdfReadSource } from "./pdf-read-source.ts";
 import { openPdfWithAnnotationView } from "./reader-gestures.ts";
 
-const KEY_SHAPE = expect.stringMatching(
-  /^[0-9A-Za-z]{32}$/,
-) as unknown as string;
+const KEY_SHAPE = stringMatching(/^[0-9A-Za-z]{32}$/);
 
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
@@ -108,10 +108,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
     const saved = await obRun(
       vaultId!,
       async ({ app }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          ledger: app.loadLocalStorage("zotlit-use-ledger") ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          ledger: JSON.stringify(
+            app.loadLocalStorage("zotlit-use-ledger") ?? null,
+          ),
+        };
       },
       undefined,
     );
@@ -119,8 +121,11 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
     cleanup.defer(async () => {
       await obRun(
         vaultId!,
-        async ({ app, zotlit }, { saved }: { saved: string }) => {
-          await app.workspace.changeLayout(JSON.parse(saved).layout);
+        async (
+          { app, zotlit },
+          { saved }: { saved: { layout: string; ledger: string } },
+        ) => {
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
           app.workspace.requestActiveLeafEvents.run();
           const oldServices = zotlit.services;
           await app.plugins.disablePlugin("zotlit");
@@ -141,8 +146,11 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
       } finally {
         await obRun(
           vaultId!,
-          async ({ app }, { saved }: { saved: string }) => {
-            app.saveLocalStorage("zotlit-use-ledger", JSON.parse(saved).ledger);
+          async (
+            { app },
+            { saved }: { saved: { layout: string; ledger: string } },
+          ) => {
+            app.saveLocalStorage("zotlit-use-ledger", JSON.parse(saved.ledger));
             await app.plugins.enablePlugin("zotlit");
           },
           { saved },

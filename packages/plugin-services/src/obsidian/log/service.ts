@@ -15,6 +15,7 @@ import type {
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { consoleLogSink } from "@zotlit/plugin-kernel/log-console.ts";
 
+import type { LogFileError } from "./vault-sink.ts";
 import { openVaultFileSink } from "./vault-sink.ts";
 
 import { PluginSettings } from "#obsidian/settings/service.ts";
@@ -31,7 +32,7 @@ export class LogOutput extends Context.Service<
     readonly reset: Effect.Effect<void, unknown>;
     readonly openFile: Effect.Effect<
       Logger.Logger<LogRecord, void>,
-      unknown,
+      LogFileError,
       Scope.Scope
     >;
   }

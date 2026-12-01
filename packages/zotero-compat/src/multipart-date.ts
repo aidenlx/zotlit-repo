@@ -70,18 +70,21 @@ function strToDate(
     let y = year ? Number.parseInt(year, 10) : undefined;
     let d = day ? Number.parseInt(day, 10) : undefined;
     let mo = month ? Number.parseInt(month, 10) : undefined;
-    if (mo && mo > 12) [d, mo] = [mo, d];
+    if (mo !== undefined && mo !== 0 && mo > 12) [d, mo] = [mo, d];
 
-    if ((!mo || mo <= 12) && (!d || d <= 31)) {
-      if (y && y < 100 && !longYear) {
+    if (
+      (mo === undefined || mo === 0 || mo <= 12) &&
+      (d === undefined || d === 0 || d <= 31)
+    ) {
+      if (y !== undefined && y !== 0 && y < 100 && !longYear) {
         const twoDigitYear = currentYear % 100;
         const century = currentYear - twoDigitYear;
         y = y <= twoDigitYear ? century + y : century - 100 + y;
       }
       date = {};
-      if (y) date.year = y;
-      if (mo) date.month = mo - 1;
-      if (d) date.day = d;
+      if (y !== undefined && y !== 0) date.year = y;
+      if (mo !== undefined && mo !== 0) date.month = mo - 1;
+      if (d !== undefined && d !== 0) date.day = d;
       parts.push({ part: m[1] }, { part: m[7] });
     } else {
       date = {};
@@ -91,7 +94,7 @@ function strToDate(
     parts.push({ part: string });
   }
 
-  if (!date.year) {
+  if (date.year === undefined || date.year === "" || date.year === 0) {
     for (const [i, { part }] of parts.entries()) {
       const found = YEAR_RE.exec(String(part));
       if (found) {
@@ -113,7 +116,7 @@ function strToDate(
     }
   }
 
-  if (!date.day) {
+  if (date.day === undefined || date.day === 0) {
     for (const [i, { part }] of parts.entries()) {
       const text = String(part);
       const found = locale.dayRe.exec(text);
@@ -253,7 +256,7 @@ function parseEdtfBegin(input: string): EdtfDate | false {
   const circa = CIRCA_PREFIX_RE.test(value);
   if (circa) value = value.replace(CIRCA_PREFIX_RE, "");
   const era = eraToEDTF(value);
-  if (era) value = era;
+  if (era !== false && era !== "") value = era;
   if (!/^[-0-9]\S*$/.test(value)) return false;
   value = value.replaceAll(
     /(^|\/)-([0-9]{1,3})(?=[-~?%/]|$)/g,
@@ -273,10 +276,10 @@ function parseEdtfBegin(input: string): EdtfDate | false {
 
   const [beginText = "", endText] = value.split("/");
   const begin = parseEdtfDate(beginText);
-  if (!begin) return false;
+  if (begin === false) return false;
   if (endText !== undefined) {
     const end = parseEdtfDate(endText);
-    if (!end) return false;
+    if (end === false) return false;
     const comparable = (date: EdtfDate) =>
       date.year * 10000 +
       (date.month !== undefined ? (date.month + 1) * 100 : 0) +
@@ -298,7 +301,7 @@ export function strToMultipart(
   if (!value) return "";
   let parts: DateParts;
   const edtf = parseEdtfBegin(value);
-  if (edtf) parts = edtf;
+  if (edtf !== false) parts = edtf;
   else if (
     hasEraNotation(normalizeDashes(value.trim()).replace(CIRCA_PREFIX_RE, ""))
   )
@@ -308,6 +311,6 @@ export function strToMultipart(
   let year = parts.year === undefined ? "" : `${parts.year}`;
   if (!/^[0-9]{1,4}$/.test(year)) year = "";
   const month = parts.month === undefined ? "" : `${parts.month + 1}`;
-  const day = parts.day ? `${parts.day}` : "";
+  const day = parts.day !== undefined && parts.day !== 0 ? `${parts.day}` : "";
   return `${year ? year.padStart(4, "0") : "0000"}-${month.padStart(2, "0")}-${day.padStart(2, "0")} ${value}`;
 }

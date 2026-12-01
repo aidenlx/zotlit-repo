@@ -123,7 +123,10 @@ it.effect("reads a long Relation List in keyset pages of 500 rows", () =>
 
     const files = yield* run(readItemAttachments([paper]));
     expect(keys(files)).toEqual(["BULKPDF2", ...fileKeys]);
-    expect(yield* run(readItemAttachments([paper], files.at(-1)))).toEqual([]);
+    const itemAttachments = yield* run(
+      readItemAttachments([paper], files.at(-1)),
+    );
+    expect(itemAttachments).toEqual([]);
   }),
 );
 

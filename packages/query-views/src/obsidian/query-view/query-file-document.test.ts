@@ -27,6 +27,8 @@ const UNNAMED = `views:
     limit: 3
 `;
 
+const nodeWindow: object = globalThis;
+
 function open(
   text: string | null,
   host: Partial<DocumentHost> = {},
@@ -48,7 +50,7 @@ function open(
     {
       show: () => shows++,
       saveFailed: (value) => failed.push(value),
-      win: () => globalThis as unknown as Window,
+      win: () => nodeWindow as Window,
     },
   );
   document.selectView(wanted);

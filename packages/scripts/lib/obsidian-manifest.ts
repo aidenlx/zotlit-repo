@@ -21,9 +21,15 @@ export const PluginManifestSchema = Schema.Struct({
   isDesktopOnly: Schema.Boolean,
 });
 
-export function parseMinElectronVersion(data: any): string {
+function field(data: unknown, name: string): unknown {
+  return typeof data === "object" && data !== null
+    ? Reflect.get(data, name)
+    : undefined;
+}
+
+export function parseMinElectronVersion(data: unknown): string {
   return Schema.decodeUnknownSync(semverSchema)(
-    data?.obsidian?.minElectronVersion,
+    field(field(data, "obsidian"), "minElectronVersion"),
   );
 }
 
@@ -34,9 +40,9 @@ const MobileFloorSchema = Schema.Struct({
 
 export type MobileFloor = typeof MobileFloorSchema.Type;
 
-export function parseMobileFloor(data: any): MobileFloor {
+export function parseMobileFloor(data: unknown): MobileFloor {
   return Schema.decodeUnknownSync(MobileFloorSchema)(
-    data?.obsidian?.mobileFloor,
+    field(field(data, "obsidian"), "mobileFloor"),
   );
 }
 
@@ -44,24 +50,19 @@ export function mobileFloorTargets(floor: MobileFloor): string[] {
   return [`chrome${floor.androidWebView}`, `safari${floor.ios}`];
 }
 
-export function parseManifest(data: any) {
-  const {
-    obsidian: { id, name, minAppVersion, fundingUrl, isDesktopOnly } = {},
-    version,
-    description,
-    author,
-    authorUrl,
-  } = data;
+export function parseManifest(data: unknown) {
+  const obsidian = field(data, "obsidian");
 
-  return Schema.decodeSync(PluginManifestSchema)({
-    id,
-    name,
-    version,
-    minAppVersion: process.env.MIN_APP_VERSION ?? minAppVersion,
-    description,
-    author,
-    authorUrl,
-    fundingUrl,
-    isDesktopOnly,
+  return Schema.decodeUnknownSync(PluginManifestSchema)({
+    id: field(obsidian, "id"),
+    name: field(obsidian, "name"),
+    version: field(data, "version"),
+    minAppVersion:
+      process.env.MIN_APP_VERSION ?? field(obsidian, "minAppVersion"),
+    description: field(data, "description"),
+    author: field(data, "author"),
+    authorUrl: field(data, "authorUrl"),
+    fundingUrl: field(obsidian, "fundingUrl"),
+    isDesktopOnly: field(obsidian, "isDesktopOnly"),
   });
 }

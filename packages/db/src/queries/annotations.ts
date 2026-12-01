@@ -170,7 +170,7 @@ export function getAnnotationsByKey(
     ? annotationsByKeysQuery
     : legacyAnnotationsByKeysQuery;
   return byKeys(db, keys, { params: { libraryID } }).flatMap((row) =>
-    row.parentAttachment ? [toAnnotation(row)] : [],
+    row.parentAttachment != null ? [toAnnotation(row)] : [],
   );
 }
 

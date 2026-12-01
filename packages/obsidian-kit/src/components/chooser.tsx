@@ -816,7 +816,12 @@ function RowShell({
           className={cn("zt:shrink-0", !icon && "zt:invisible")}
         />
       )}
-      <span className={cn("zt:truncate", end && "zt:min-w-0 zt:flex-1")}>
+      <span
+        className={cn(
+          "zt:truncate",
+          end != null && end !== false && end !== "" && "zt:min-w-0 zt:flex-1",
+        )}
+      >
         {children}
       </span>
       {end}

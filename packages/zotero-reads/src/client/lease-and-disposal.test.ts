@@ -95,8 +95,10 @@ it.effect("keeps throwing state and event listeners subscribed", () =>
     const first = service.bridge.runPromise(service.refresh);
     const second = service.bridge.runPromise(service.refresh);
     yield* Effect.promise(() => Promise.all([first, second]));
-    expect(yield* Queue.take(states)).toBe("ready");
-    expect(yield* Queue.take(states)).toBe("ready");
+    const item = yield* Queue.take(states);
+    expect(item).toBe("ready");
+    const item2 = yield* Queue.take(states);
+    expect(item2).toBe("ready");
     expect(requests).toEqual(["refresh", "refresh"]);
     stop();
     stop();
@@ -119,13 +121,15 @@ it.effect(
         Stream.filter(service.changes, (state) => state.state === "ready"),
       );
       yield* runtime.disposeEffect;
-      expect(yield* service.current).toMatchObject({
+      const current = yield* service.current;
+      expect(current).toMatchObject({
         state: "ready",
         error: null,
         moved: false,
       });
       for (const operation of [service.notifyExternalChange, service.refresh]) {
-        expect(yield* Effect.exit(operation)).toEqual(Exit.void);
+        const exit = yield* Effect.exit(operation);
+        expect(exit).toEqual(Exit.void);
       }
       yield* Effect.promise(() =>
         expect(service.acquireRead()).rejects.toBeInstanceOf(DbUnavailable),

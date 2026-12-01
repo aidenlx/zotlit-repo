@@ -234,13 +234,12 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
         if (candidates) {
           const itemIDs = [...candidates].sort((a, b) => a - b);
           for (let start = 0; start < itemIDs.length; start += scanPageSize) {
-            yield* takePage(
-              index,
-              yield* run.readUniverseRows({
+            yield* run
+              .readUniverseRows({
                 libraryID,
                 itemIDs: itemIDs.slice(start, start + scanPageSize),
-              }),
-            );
+              })
+              .pipe(Effect.flatMap((rows) => takePage(index, rows)));
           }
         } else {
           let afterItemID: number | null = 0;
@@ -308,7 +307,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
           if (next.done) break;
           for (const row of next.value) {
             if (row.group !== group || pending.length === hydrateChunkSize) {
-              if (pending.length) yield* flush();
+              if (pending.length > 0) yield* flush();
               pending = [];
             }
             if (row.group !== group) {
@@ -318,7 +317,7 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
             pending.push(row);
           }
         }
-        if (pending.length) yield* flush();
+        if (pending.length > 0) yield* flush();
         return yield* consumer.end;
       }
       const groupOrder = allMatches<GroupMatches<I["scan"]>>(
@@ -419,7 +418,9 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
 }
 
 function compareGroups(a: GroupValue, b: GroupValue) {
-  return a === b ? 0 : compareScalars(a, b) || (String(a) < String(b) ? -1 : 1);
+  if (a === b) return 0;
+  const order = compareScalars(a, b);
+  return order !== 0 ? order : String(a) < String(b) ? -1 : 1;
 }
 
 function sizeWithin(size: number, limit: number): number {

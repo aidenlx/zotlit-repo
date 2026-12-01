@@ -7,6 +7,7 @@ import { openWasmClient } from "@zotlit/db/client/wasm";
 import { closeState } from "@zotlit/db/replica";
 import { replicaViolations } from "@zotlit/db/replica/invariants";
 import type { ReplicaCheckOptions } from "@zotlit/db/replica/invariants";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { FakeRequest } from "@zotlit/web-library/fake-zotero-api";
 import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api/scenario";
 
@@ -129,7 +130,8 @@ const world = Effect.gen(function* () {
     username: "someone else",
   });
   api.api.addKey(NO_ACCESS_KEY, {}, ACCOUNT);
-  const kept = keptEngine(yield* Effect.promise(() => loadMemoryEngine()));
+  const memoryEngine = yield* Effect.promise(() => loadMemoryEngine());
+  const kept = keptEngine(memoryEngine);
   return { api, engine: Effect.succeed(kept.engine), sqlite: kept.engine };
 });
 
@@ -216,7 +218,10 @@ const runSequence = (
         cut.kind === "apply"
           ? Effect.andThen(
               Deferred.succeed(applying, undefined),
-              Effect.die("the app stops inside the apply transaction"),
+              cannotFail(
+                "The test stops the app inside the apply transaction",
+                "the app stops inside the apply transaction",
+              ),
             )
           : Effect.void,
     });
@@ -242,7 +247,8 @@ describe("crash points of the Web API source (P1: no account's data is deleted a
         const state = yield* world;
         const { api } = state;
         const started = yield* runSequence(sequence, cut.step, state);
-        expect(yield* staging(state)).toEqual([]);
+        const stagingResult = yield* staging(state);
+        expect(stagingResult).toEqual([]);
         const kept = cut.kept[sequence];
         const language = restart.changed ? other(started) : started;
         const key = {
@@ -283,12 +289,14 @@ describe("crash points of the Web API source (P1: no account's data is deleted a
           zoteroLocale: language,
         });
         yield* converged.connection.refresh;
-        expect(yield* readable(converged)).toEqual({
+        const readableResult = yield* readable(converged);
+        expect(readableResult).toEqual({
           date: DATES[language],
           marker: language,
         });
         yield* converged.crash;
-        expect(yield* staging(state, { complete: true })).toEqual([]);
+        const stagingResult2 = yield* staging(state, { complete: true });
+        expect(stagingResult2).toEqual([]);
       }),
   );
 });
@@ -308,7 +316,8 @@ it.effect(
         scope,
       );
       yield* Context.get(context, Connection).refresh;
-      expect(yield* Context.get(context, WebLibrarySync).status).toMatchObject({
+      const status = yield* Context.get(context, WebLibrarySync).status;
+      expect(status).toMatchObject({
         unconsentedUserID: 42,
         problem: null,
       });
@@ -330,9 +339,8 @@ describe("a language rebuild stopped inside its close", () => {
         api.api
           .library({ type: "user", id: 42 })
           .updateItem("MAIN2345", { date: "01/02/2020" });
-        const kept = keptEngine(
-          yield* Effect.promise(() => loadSearchEngine()),
-        );
+        const searchEngine = yield* Effect.promise(() => loadSearchEngine());
+        const kept = keptEngine(searchEngine);
         const sqlite = kept.engine;
         let stopping = false;
         let full = false;
@@ -371,7 +379,10 @@ describe("a language rebuild stopped inside its close", () => {
                 slicing: { sliceMillis: 0 },
                 betweenSlices: Effect.suspend(() =>
                   stopping && ++slices === 4
-                    ? Effect.die("the app stops inside the close")
+                    ? cannotFail(
+                        "The test stops the app inside the close",
+                        "the app stops inside the close",
+                      )
                     : Effect.void,
                 ),
               }),
@@ -404,32 +415,28 @@ describe("a language rebuild stopped inside its close", () => {
         full = true;
         const failing = yield* start("en-GB");
         yield* Effect.exit(failing.connection.refresh);
-        expect(yield* failing.sync.status).toMatchObject({
+        const status = yield* failing.sync.status;
+        expect(status).toMatchObject({
           state: "ready",
           zoteroLocale: "en-US",
           problem: { _tag: "storage" },
         });
-        expect(
-          yield* Effect.scoped(
-            Effect.map(failing.connection.borrow, (client) =>
-              storedDate(client),
-            ),
-          ),
-        ).toBe(DATES["en-US"]);
+        const borrowResult = yield* Effect.scoped(
+          Effect.map(failing.connection.borrow, (client) => storedDate(client)),
+        );
+        expect(borrowResult).toBe(DATES["en-US"]);
         full = false;
         yield* failing.connection.refresh;
-        expect(yield* failing.sync.status).toMatchObject({
+        const status2 = yield* failing.sync.status;
+        expect(status2).toMatchObject({
           state: "ready",
           zoteroLocale: "en-GB",
           problem: null,
         });
-        expect(
-          yield* Effect.scoped(
-            Effect.map(failing.connection.borrow, (client) =>
-              storedDate(client),
-            ),
-          ),
-        ).toBe(DATES["en-GB"]);
+        const borrowResult2 = yield* Effect.scoped(
+          Effect.map(failing.connection.borrow, (client) => storedDate(client)),
+        );
+        expect(borrowResult2).toBe(DATES["en-GB"]);
         yield* failing.crash;
       }),
     60_000,
@@ -442,9 +449,8 @@ describe("a language rebuild stopped inside its download", () => {
     () =>
       Effect.gen(function* () {
         const api = syntheticApi(syntheticLibrary(1_000), ACCOUNT);
-        const kept = keptEngine(
-          yield* Effect.promise(() => loadMemoryEngine()),
-        );
+        const memoryEngine = yield* Effect.promise(() => loadMemoryEngine());
+        const kept = keptEngine(memoryEngine);
         let staged = 0;
         let watching = false;
         const staging = Deferred.makeUnsafe<void>();
@@ -516,9 +522,8 @@ describe("a language rebuild stopped inside its download", () => {
         ]);
         const rebuilt = rows(REPLICA_FILES[1]);
 
-        const fresh = keptEngine(
-          yield* Effect.promise(() => loadMemoryEngine()),
-        );
+        const memoryEngine2 = yield* Effect.promise(() => loadMemoryEngine());
+        const fresh = keptEngine(memoryEngine2);
         const scope = yield* Scope.make();
         const context = yield* Layer.buildWithScope(
           memoryWebApiSource(api, {
@@ -553,7 +558,8 @@ describe("a first build stopped after each commit of its close (D38)", () => {
 
   const searchWorld = Effect.gen(function* () {
     const api = seededApi(SEED, ACCOUNT);
-    const kept = keptEngine(yield* Effect.promise(() => loadSearchEngine()));
+    const searchEngine = yield* Effect.promise(() => loadSearchEngine());
+    const kept = keptEngine(searchEngine);
     return { api, engine: Effect.succeed(kept.engine), sqlite: kept.engine };
   });
   type SearchWorld = Effect.Success<typeof searchWorld>;
@@ -624,7 +630,10 @@ describe("a first build stopped after each commit of its close (D38)", () => {
         state,
         Effect.suspend(() =>
           ++calls === step
-            ? Effect.die("the app stops after a step of the close")
+            ? cannotFail(
+                "The test stops the app after a step of the close",
+                "the app stops after a step of the close",
+              )
             : Effect.void,
         ),
       );
@@ -646,7 +655,8 @@ describe("a first build stopped after each commit of its close (D38)", () => {
           }),
         );
         yield* plain.connection.refresh;
-        expect(yield* served(plain)).toBe(true);
+        const servedResult = yield* served(plain);
+        expect(servedResult).toBe(true);
         yield* plain.crash;
         const reference = yield* facts(whole);
         expect(reference.close).toBe("none");
@@ -656,7 +666,8 @@ describe("a first build stopped after each commit of its close (D38)", () => {
 
         const states = new Map<string, number>();
         for (let step = 1; step <= steps; step++) {
-          const persisted = yield* facts(yield* stoppedAt(step));
+          const stoppedAtResult = yield* stoppedAt(step);
+          const persisted = yield* facts(stoppedAtResult);
           if (persisted.close === "started")
             states.set(JSON.stringify(persisted), step);
         }
@@ -665,21 +676,22 @@ describe("a first build stopped after each commit of its close (D38)", () => {
           const resumed = yield* stoppedAt(step);
           const worker = yield* start(resumed);
           yield* worker.connection.refresh;
-          expect(yield* served(worker), `plain resume after step ${step}`).toBe(
-            true,
-          );
+          const servedResult = yield* served(worker);
+          expect(servedResult, `plain resume after step ${step}`).toBe(true);
           yield* worker.crash;
-          expect(
-            yield* facts(resumed),
-            `plain resume after step ${step}`,
-          ).toEqual(reference);
-          expect(yield* staging(resumed, { complete: true })).toEqual([]);
+          const factsResult = yield* facts(resumed);
+          expect(factsResult, `plain resume after step ${step}`).toEqual(
+            reference,
+          );
+          const stagingResult = yield* staging(resumed, { complete: true });
+          expect(stagingResult).toEqual([]);
 
           const lostGroup = yield* stoppedAt(step);
           lostGroup.api.api.addKey(lostGroup.api.key, PERSONAL_ONLY, ACCOUNT);
           const personal = yield* start(lostGroup);
           yield* personal.connection.refresh;
-          expect(yield* served(personal)).toBe(true);
+          const servedResult2 = yield* served(personal);
+          expect(servedResult2).toBe(true);
           yield* personal.crash;
           const only = (rows: readonly { libraryID: number }[] | null) =>
             rows?.filter((row) => Number(row.libraryID) === 1);
@@ -690,7 +702,8 @@ describe("a first build stopped after each commit of its close (D38)", () => {
           expect(afterGroup.search, `lost group after step ${step}`).toEqual(
             only(reference.search),
           );
-          expect(yield* staging(lostGroup, { complete: true })).toEqual([]);
+          const stagingResult2 = yield* staging(lostGroup, { complete: true });
+          expect(stagingResult2).toEqual([]);
 
           const lostNotes = yield* stoppedAt(step);
           lostNotes.api.api.addKey(lostNotes.api.key, WITHOUT_NOTES, ACCOUNT);
@@ -701,16 +714,17 @@ describe("a first build stopped after each commit of its close (D38)", () => {
           });
           const failing = yield* start(lostNotes);
           yield* Effect.exit(failing.connection.refresh);
-          expect(yield* served(failing), `lost notes after step ${step}`).toBe(
-            false,
-          );
+          const servedResult3 = yield* served(failing);
+          expect(servedResult3, `lost notes after step ${step}`).toBe(false);
           yield* failing.crash;
           const recovered = yield* start(lostNotes);
           yield* recovered.connection.refresh;
-          expect(yield* served(recovered)).toBe(true);
+          const servedResult4 = yield* served(recovered);
+          expect(servedResult4).toBe(true);
           yield* recovered.crash;
           expect((yield* facts(lostNotes)).notes).toBe(0);
-          expect(yield* staging(lostNotes, { complete: true })).toEqual([]);
+          const stagingResult3 = yield* staging(lostNotes, { complete: true });
+          expect(stagingResult3).toEqual([]);
 
           const stopping = yield* stoppedAt(step);
           const release = stopping.api.api.hold(
@@ -727,19 +741,23 @@ describe("a first build stopped after each commit of its close (D38)", () => {
             ),
           );
           const status = yield* held.sync.status;
-          expect(
-            yield* held.sync.stopSync(status.syncId ?? Number.NaN),
-            `a stop in the later sync after step ${step}`,
-          ).toBe(true);
+          const sync = yield* held.sync.stopSync(status.syncId ?? Number.NaN);
+          expect(sync, `a stop in the later sync after step ${step}`).toBe(
+            true,
+          );
           release();
-          expect(Exit.isFailure(yield* Fiber.await(refreshing))).toBe(true);
-          expect(yield* served(held)).toBe(false);
+          const refreshingResult = yield* Fiber.await(refreshing);
+          expect(Exit.isFailure(refreshingResult)).toBe(true);
+          const servedResult5 = yield* served(held);
+          expect(servedResult5).toBe(false);
           yield* held.crash;
           const converged = yield* start(stopping);
           yield* converged.connection.refresh;
-          expect(yield* served(converged)).toBe(true);
+          const servedResult6 = yield* served(converged);
+          expect(servedResult6).toBe(true);
           yield* converged.crash;
-          expect(yield* facts(stopping)).toEqual(reference);
+          const factsResult2 = yield* facts(stopping);
+          expect(factsResult2).toEqual(reference);
         }
       }),
     120_000,

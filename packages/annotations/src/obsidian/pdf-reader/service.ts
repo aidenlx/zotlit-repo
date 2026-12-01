@@ -11,7 +11,6 @@ import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type { AttachmentResolution } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 
-import type { ViewStateHost } from "./viewer.ts";
 import {
   embedsInReader,
   OBSIDIAN_PDF_VIEW_TYPE,
@@ -70,7 +69,8 @@ export const layerZotlitPdfReader: Layer.Layer<
     const attachments = yield* AttachmentResolver;
     const vault = yield* Vault;
     const bridge = yield* scopedBridge;
-    const connectionScopes = yield* Scope.fork(yield* Effect.scope);
+    const scope = yield* Effect.scope;
+    const connectionScopes = yield* Scope.fork(scope);
     const attachmentOf = (
       path: string,
     ): AttachmentResolution | Promise<AttachmentResolution> => {
@@ -86,27 +86,30 @@ export const layerZotlitPdfReader: Layer.Layer<
     yield* whileConnected(connection, connectionScopes, (api) =>
       Effect.andThen(
         attachments.warm,
-        Effect.all([
-          Effect.acquireDisposable(
-            Effect.sync(() =>
-              registerViewerRouting(
-                WorkspaceLeaf.prototype as unknown as ViewStateHost,
-                { viewType: api.viewType, attachmentOf },
+        Effect.all(
+          [
+            Effect.acquireDisposable(
+              Effect.sync(() =>
+                registerViewerRouting(WorkspaceLeaf.prototype, {
+                  viewType: api.viewType,
+                  attachmentOf,
+                }),
               ),
             ),
-          ),
-          Effect.acquireRelease(
-            Effect.sync(() =>
-              api.routeEmbeds((file, subpath) =>
-                embedsInReader(
-                  subpath,
-                  bridge.runSync(attachments.resolveFile(file)),
+            Effect.acquireRelease(
+              Effect.sync(() =>
+                api.routeEmbeds((file, subpath) =>
+                  embedsInReader(
+                    subpath,
+                    bridge.runSync(attachments.resolveFile(file)),
+                  ),
                 ),
               ),
+              (stop) => Effect.sync(stop),
             ),
-            (stop) => Effect.sync(stop),
-          ),
-        ]),
+          ],
+          { concurrency: 1 },
+        ),
       ),
     );
     return ZotlitPdfReader.of({
@@ -123,7 +126,7 @@ export const layerZotlitPdfReader: Layer.Layer<
           if (viewer === "reader" && state.status === "connected") {
             return yield* Effect.tryPromise({
               try: () => state.api.open(file, { subpath, pane }),
-              catch: (cause) => new ReaderOpenFailed({ cause }),
+              catch: (cause) => ReaderOpenFailed.make({ cause }),
             });
           }
           const leaf = yield* workspace.getLeaf(pane);
@@ -138,7 +141,7 @@ export const layerZotlitPdfReader: Layer.Layer<
                 },
                 subpath ? { subpath } : undefined,
               ),
-            catch: (cause) => new ReaderOpenFailed({ cause }),
+            catch: (cause) => ReaderOpenFailed.make({ cause }),
           });
           const status = readerStatus(state, readerInstalled(app));
           if (status !== "connected")

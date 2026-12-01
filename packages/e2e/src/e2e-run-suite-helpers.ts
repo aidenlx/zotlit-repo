@@ -392,13 +392,15 @@ async function quickSwitchCreate(
     await obRun(
       targetVaultId,
       async ({ app }) => {
-        if (app.workspace.getLeavesOfType("zotlit-template-workbench").length) {
+        if (
+          app.workspace.getLeavesOfType("zotlit-template-workbench").length > 0
+        ) {
           using resources = new DisposableStack();
           await new Promise<void>((resolve, reject) => {
             const ref = app.workspace.on("layout-change", () => {
               if (
-                !app.workspace.getLeavesOfType("zotlit-template-workbench")
-                  .length &&
+                app.workspace.getLeavesOfType("zotlit-template-workbench")
+                  .length === 0 &&
                 app.workspace.activeLeaf &&
                 app.workspace.isAttached(app.workspace.activeLeaf)
               )

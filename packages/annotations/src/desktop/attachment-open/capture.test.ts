@@ -33,7 +33,8 @@ async function host(
   }: { enabled?: boolean; missing?: readonly string[] } = {},
 ) {
   const native = vi.fn((..._args: Parameters<Window["open"]>) => null);
-  const target = { open: native } as unknown as Window;
+  const members: Pick<Window, "open"> = { open: native };
+  const target = members as Window;
   const { opener, service, opened, bridge } = await openerHarness(stack, {
     missing,
     native: (url) => void target.open(url, EXTERNAL_TARGET),

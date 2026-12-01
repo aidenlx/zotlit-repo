@@ -18,7 +18,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
   beforeAll(restorePairedFixture, 120000);
 
-  describe.skipIf(!debuggerPort || !vaultId)(
+  describe.skipIf(debuggerPort === null || debuggerPort === 0 || !vaultId)(
     "excerpt rendering with readers closed",
     () => {
       it("renders the deterministic matrix with Zotero open and no reader", async () => {

@@ -12,9 +12,14 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase, ItemQueryLayoutError } from "@zotlit/db/item-query";
 import type { StatementRun } from "@zotlit/db/item-query";
+import {
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 
 import type { RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { isItemQueryError } from "./error.ts";
 import type {
   ItemQuery,
   ItemQueryRequest,
@@ -842,9 +847,9 @@ describe("collectQuery(ITEMS) failures", () => {
 
     expect(error).toMatchObject({
       _tag: "ItemQueryDatabaseError",
-      query: expect.stringContaining("deletedItems"),
-      cause: expect.objectContaining({
-        message: expect.stringContaining("deletedItems"),
+      query: stringContaining("deletedItems"),
+      cause: objectContaining({
+        message: stringContaining("deletedItems"),
       }),
     });
   });
@@ -876,7 +881,7 @@ describe("collectQuery(ITEMS) on the layout of the Zotero database", () => {
     expect(error).toMatchObject({
       _tag: "ItemQueryLayoutError",
       missing: [{ table: "fieldsCombined", column: "custom" }],
-      message: expect.stringContaining("Update ZotLit"),
+      message: stringContaining("Update ZotLit"),
     });
   });
 
@@ -3252,7 +3257,7 @@ it("keeps invalid group paths and corrections on the group argument", async () =
   using scenario = openScenarioDatabase(connectClient);
   for (const group of ["titl", 'custom["review.statu"]']) {
     const error = await failure(scenario, { libraries: [personal], group });
-    if (!(error instanceof ItemQueryError)) throw error;
+    if (!isItemQueryError(error)) throw error;
     expect(error.diagnostic.location).toMatchObject({
       argument: "group",
       path: "group",
@@ -3331,6 +3336,8 @@ it("orders Last Activity by Zotero work and request Uses before applying the lim
   ]);
 });
 
+const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
 it("Last Activity follows child edits and additions and names its signal, with nulls last and stable ties", async () => {
   using scenario = openScenarioDatabase(connectClient, { annotations: true });
   scenario.sqlite
@@ -3348,11 +3355,7 @@ it("Last Activity follows child edits and additions and names its signal, with n
     sort: [{ field: "lastActivity", direction: "desc" }],
   };
   const project = async (uses?: Record<string, number>) =>
-    JSON.parse(
-      JSON.stringify(
-        (await result(scenario, uses ? { ...request, uses } : request)).rows,
-      ),
-    );
+    wire((await result(scenario, uses ? { ...request, uses } : request)).rows);
   expect(await project()).toEqual([
     {
       indexedKey: "ART2FULL",
@@ -3376,7 +3379,7 @@ it("Last Activity follows child edits and additions and names its signal, with n
   scenario.sqlite.exec(
     "UPDATE items SET dateModified = '2024-01-04 00:00:00' WHERE key = 'NTE2CHLD'",
   );
-  expect((await project())[0]).toEqual({
+  expect(await project()).toHaveProperty([0], {
     indexedKey: "ART2FULL",
     values: {
       lastActivity: "2024-01-04T00:00:00Z",
@@ -3400,10 +3403,14 @@ it("Last Activity follows child edits and additions and names its signal, with n
   scenario.sqlite.exec(
     "UPDATE itemAttachments SET lastRead = 1704326400 WHERE itemID = (SELECT itemID FROM items WHERE key = 'PDF2LIVE')",
   );
-  expect((await project())[0].values.lastActivitySource).toBe("read");
-  expect(
-    (await project({ ART2FULL: 1704326400000 }))[0].values.lastActivitySource,
-  ).toBe("use");
+  expect(await project()).toHaveProperty(
+    [0, "values", "lastActivitySource"],
+    "read",
+  );
+  expect(await project({ ART2FULL: 1704326400000 })).toHaveProperty(
+    [0, "values", "lastActivitySource"],
+    "use",
+  );
   const added = await result(scenario, {
     ...request,
     filter: 'lastActivitySource == "added"',
@@ -3417,17 +3424,15 @@ it("Last Activity reads the read time of link modes 0 to 3, leaves out trashed c
     .exec(`UPDATE items SET dateAdded = '2024-01-01 00:00:00', dateModified = '2020-01-01 00:00:00';
     UPDATE itemAttachments SET lastRead = NULL;`);
   const source = async () =>
-    JSON.parse(
-      JSON.stringify(
-        (
-          await result(scenario, {
-            libraries: [personal],
-            fields: ["lastActivity", "lastActivitySource"],
-            filter: 'key == "ART2FULL"',
-          })
-        ).rows,
-      ),
-    )[0].values;
+    wire(
+      (
+        await result(scenario, {
+          libraries: [personal],
+          fields: ["lastActivity", "lastActivitySource"],
+          filter: 'key == "ART2FULL"',
+        })
+      ).rows![0]!.values,
+    );
   const set = (statement: string) => scenario.sqlite.exec(statement);
   expect(await source()).toEqual({
     lastActivity: "2024-01-01T00:00:00Z",
@@ -3444,7 +3449,7 @@ it("Last Activity reads the read time of link modes 0 to 3, leaves out trashed c
   set(
     "UPDATE items SET dateModified = '2024-01-01 00:00:00' WHERE key = 'ANN2HGHT'",
   );
-  expect((await source()).lastActivitySource).toBe("note");
+  expect(await source()).toHaveProperty("lastActivitySource", "note");
   set(
     "UPDATE items SET dateModified = '2024-01-02 00:00:00' WHERE key = 'ANN2HGHT'",
   );

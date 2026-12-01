@@ -122,12 +122,15 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const reader = yield* readerOver(true);
-      expect(yield* shownAs(ZOTERO_PDF)).toBe("pdf");
+      const shownAsResult = yield* shownAs(ZOTERO_PDF);
+      expect(shownAsResult).toBe("pdf");
 
       yield* reader.connect();
 
-      expect(yield* shownAs(ZOTERO_PDF)).toBe(READER);
-      expect(yield* shownAs(OTHER_PDF)).toBe("pdf");
+      const shownAsResult2 = yield* shownAs(ZOTERO_PDF);
+      expect(shownAsResult2).toBe(READER);
+      const shownAsResult3 = yield* shownAs(OTHER_PDF);
+      expect(shownAsResult3).toBe("pdf");
     }),
 );
 
@@ -138,7 +141,8 @@ it.effect(
       const reader = yield* readerOver(false);
       yield* reader.connect();
 
-      expect(yield* shownAs(ZOTERO_PDF)).toBe(READER);
+      const shownAsResult = yield* shownAs(ZOTERO_PDF);
+      expect(shownAsResult).toBe(READER);
     }),
 );
 
@@ -148,7 +152,8 @@ it.effect("stops choosing the view when its layer closes", () =>
     yield* reader.connect();
     yield* reader.close;
 
-    expect(yield* shownAs(ZOTERO_PDF)).toBe("pdf");
+    const shownAsResult = yield* shownAs(ZOTERO_PDF);
+    expect(shownAsResult).toBe("pdf");
   }),
 );
 

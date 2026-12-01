@@ -75,6 +75,11 @@ function pdfView(path: string | null, reader: FakeReader = pdfReader()) {
 
 type ReaderView = ReturnType<typeof pdfView>;
 
+function asView(view: ReaderView): View {
+  const members: Partial<View> = view;
+  return members as View;
+}
+
 const openViews = new WeakMap<App, ReaderView[]>();
 
 function PdfAnnotationEditor(
@@ -92,7 +97,7 @@ function workspace(views: { view: ReaderView }[]) {
       getLeavesOfType: () =>
         views.map(({ view }) =>
           stubService<WorkspaceLeaf>("WorkspaceLeaf", {
-            view: view as unknown as View,
+            view: asView(view),
           }),
         ),
       offref,
@@ -968,7 +973,7 @@ it("interrupts a blocked keystroke's probe when its PDF view closes, and says no
     kind: "read-only",
     reason: "zotero-unavailable",
   });
-  const interrupted = vi.fn();
+  const interrupted = vi.fn<() => void>();
   annotations.probeRuns.mockReturnValueOnce(
     Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(interrupted))),
   );
@@ -1067,7 +1072,7 @@ it("lands on the Annotation an undo changed, and reports one Zotero moved", asyn
 
 function heldStep() {
   const { promise, resolve } = Promise.withResolvers<HistoryOutcome>();
-  const interrupted = vi.fn();
+  const interrupted = vi.fn<() => void>();
   return {
     step: Effect.promise(() => promise).pipe(
       Effect.onInterrupt(() => Effect.sync(interrupted)),
@@ -1153,7 +1158,7 @@ it("records a read of the other Attachment an open names in a restored tab", asy
       named?.attachmentKey === SHARED.attachmentKey ? SHARED : RESOLVED,
     ),
   );
-  const recordRead = vi.fn();
+  const recordRead = vi.fn<(itemKey: string) => void>();
 
   await using service = await PdfAnnotationEditor({
     app,

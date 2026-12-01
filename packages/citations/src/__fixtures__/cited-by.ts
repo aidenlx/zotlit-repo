@@ -13,6 +13,7 @@ import { layerUnreadViewServices } from "./view-atoms.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
 import type { CitedBySnapshot } from "#obsidian/citation-index/service.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 export interface CitedByHost {
   readonly registry: AtomRegistry.AtomRegistry;
@@ -47,7 +48,8 @@ export async function makeCitedByHost(
   const observers = new Map<string, (snapshot: CitedBySnapshot) => void>();
   const parse =
     options.getParsedNote ??
-    ((file: TFile) => Effect.die(new Error(`no parse for ${file.path}`)));
+    ((file: TFile) =>
+      cannotFail("The test supplies no parse for this note", file.path));
   let pendingPreviewReads = 0;
   const idleWaiters = new Set<() => void>();
   const stack = new AsyncDisposableStack();

@@ -1,4 +1,7 @@
 import { Effect, Layer, Queue } from "effect";
+
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import { noticeFibers, Notifier } from "#notifier.ts";
 import type { NoticeContent, NoticeMessage } from "#notice.ts";
 
@@ -75,7 +78,10 @@ export function testNotifier() {
     service: Notifier.of({
       ...base,
       track: () =>
-        Effect.die(new Error("A tracked notice needs testNotifier().layer")),
+        cannotFail(
+          "A test that tracks a notice uses testNotifier().layer",
+          new Error("A tracked notice needs testNotifier().layer"),
+        ),
     }),
     layer: Layer.effect(Notifier, noticeFibers(base)),
   };

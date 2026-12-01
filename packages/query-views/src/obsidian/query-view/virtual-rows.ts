@@ -205,7 +205,13 @@ export function useVirtualRows({
     for (const { index, key } of virtualizer.getVirtualItems()) {
       const kind = kindOf(index);
       const size = virtualizer.itemSizeCache.get(key);
-      if (kind === null || !size || learned.has(kind)) continue;
+      if (
+        kind === null ||
+        size === undefined ||
+        size === 0 ||
+        learned.has(kind)
+      )
+        continue;
       const sizes =
         samples.current.get(kind) ?? new Map<VirtualItem["key"], number>();
       sizes.set(key, size);

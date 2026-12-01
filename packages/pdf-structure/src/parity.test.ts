@@ -289,7 +289,7 @@ describe.skipIf(skip)("text ranges", () => {
           page.viewBox,
           zoteroChars(page.items),
         );
-        if (!chars.length) continue;
+        if (chars.length === 0) continue;
         for (const [anchor, head] of pairs(chars.length)) {
           const where = `${asset} page ${pageIndex} ${anchor}-${head}`;
           const expected = zotero.extractRange({
@@ -303,7 +303,7 @@ describe.skipIf(skip)("text ranges", () => {
           want.push(
             `${where} ${JSON.stringify(expected.position.rects)} ${expected.text}`,
           );
-          if (!range.rects.length) continue;
+          if (range.rects.length === 0) continue;
 
           const byRects = zotero.extractRangeByRects({
             chars,
@@ -358,7 +358,7 @@ describe.skipIf(skip)("dragged range ends", () => {
               pageIndex,
               char: chars[(from + i * step) % chars.length]!,
             })),
-            ...(next.length
+            ...(next.length > 0
               ? [{ pageIndex: pageIndex + 1, char: next[i % next.length]! }]
               : []),
           ];
@@ -471,7 +471,7 @@ describe.skipIf(skip)("stepped range ends", () => {
                 } | null,
               ) =>
                 answer === null ||
-                (!answer.nextPageRects?.length &&
+                ((answer.nextPageRects?.length ?? 0) === 0 &&
                   (round(answer.rects) === round(position.rects) ||
                     round(answer.rects) ===
                       round(reread?.position.rects ?? [])))
@@ -507,7 +507,7 @@ function zoteroDrag(
   },
 ): { rects: Rect[]; nextPageRects: Rect[]; text: string } | null {
   let ranges = zotero.getSelectionRangesByPosition(pages, position);
-  if (!ranges.length) return null;
+  if (ranges.length === 0) return null;
   if (end === "start") ranges = zotero.getReversedSelectionRanges(ranges);
   const moved = zotero
     .getModifiedSelectionRanges(pages, ranges, head)

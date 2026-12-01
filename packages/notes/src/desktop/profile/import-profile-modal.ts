@@ -144,7 +144,7 @@ export class ImportProfileModal extends Modal {
       footer,
       m.profile_import_replace(),
       () => this.#save(plan, button, error),
-    ).setWarning();
+    ).setDestructive();
     footerButton(footer, m.profile_import_cancel(), () => this.close());
   }
   #fresh(source: string, initial: PreparedProfileImport): void {
@@ -392,7 +392,7 @@ export function profileImportPartials(plan: PreparedProfileImport["partials"]) {
     ["other-case", m.profile_import_partials_other_case],
   ] as const) {
     const matching = names(verdict);
-    if (matching.length)
+    if (matching.length > 0)
       summaries.push(message({ names: matching.join(", ") }));
   }
   return { summaries, conflicts: names("conflict") };

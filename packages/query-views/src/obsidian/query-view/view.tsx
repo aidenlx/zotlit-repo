@@ -554,8 +554,8 @@ export class QueryView extends Component implements HistorySurface {
     return this.#document.flush();
   }
 
-  runTask(
-    task: Effect.Effect<void, unknown, ViewServices>,
+  runTask<E>(
+    task: Effect.Effect<void, E, ViewServices>,
     failed: () => NoticeMessage | undefined = () => undefined,
   ): () => void {
     const fiber = this.#tasks.run(

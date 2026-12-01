@@ -11,6 +11,7 @@
         "name": "@effect/language-service",
         "effectFn": ["inferred-span"],
         "allowedUnstableApis": [
+          "effect/crypto/SecureRandom#uuidV4Unsafe",
           "@effect/platform-browser",
           "@effect/platform-node",
           "@effect/vitest",

@@ -46,7 +46,10 @@ export const layerRequestUrlHttpClient: Layer.Layer<HttpClient.HttpClient> =
 
 function requestBody(
   request: HttpClientRequest.HttpClientRequest,
-): Effect.Effect<Option.Option<string | ArrayBuffer>> {
+): Effect.Effect<
+  Option.Option<string | ArrayBuffer>,
+  HttpClientError.HttpClientError
+> {
   const { body } = request;
   switch (body._tag) {
     case "Empty":
@@ -55,8 +58,19 @@ function requestBody(
       return Effect.succeedSome(new Uint8Array(body.body).buffer);
     case "Raw":
       if (typeof body.body === "string") return Effect.succeedSome(body.body);
+      break;
+    case "FormData":
+    case "Stream":
+      break;
   }
-  return Effect.die(new Error(`requestUrl cannot send a ${body._tag} body`));
+  return Effect.fail(
+    new HttpClientError.HttpClientError({
+      reason: new HttpClientError.EncodeError({
+        request,
+        description: `requestUrl cannot send a ${body._tag} body`,
+      }),
+    }),
+  );
 }
 
 function webResponse(

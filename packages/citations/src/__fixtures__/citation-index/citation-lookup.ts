@@ -58,7 +58,7 @@ export class CitationLookupStub implements LookupService {
         if (!answer) throw new Error("Citation Lookup is unavailable");
         return answer;
       },
-      catch: (cause) => new DbUnavailable({ message: cause instanceof Error ? cause.message : String(cause) }),
+      catch: (cause) => DbUnavailable.make({ message: cause instanceof Error ? cause.message : String(cause) }),
     });
   }
 

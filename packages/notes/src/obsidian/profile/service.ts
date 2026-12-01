@@ -202,15 +202,13 @@ export type ProfileDocumentWrite =
       readonly currentRevision?: string;
     };
 
-class ProfileDocumentConflict extends Error {
-  readonly current: string;
-
-  constructor(current: string) {
-    super("The Profile document changed since it was read.");
-    this.name = "ProfileDocumentConflict";
-    this.current = current;
-  }
-}
+class ProfileDocumentConflict extends Schema.TaggedError<
+  ProfileDocumentConflict,
+  { readonly brand: unique symbol }
+>()("ProfileDocumentConflict", {
+  message: Schema.String,
+  current: Schema.String,
+}) {}
 
 export interface ProfileDeletionTarget {
   profile: ResolvedProfile;
@@ -308,7 +306,11 @@ const makeProfileEngine = Effect.fnUntraced(function* (
   const profileOf = Effect.fn("Profile.profileOf")(function* (
     file?: TFile,
   ): Effect.fn.Return<NoteProfile, ProfileOperationError> {
-    const stamped = file && profileStampOf(yield* metadata.fileCache(file));
+    let stamped: ReturnType<typeof profileStampOf>;
+    if (file) {
+      const cache = yield* metadata.fileCache(file);
+      stamped = profileStampOf(cache);
+    }
     const profile =
       stamped === undefined
         ? yield* resolveProfile(DEFAULT_PROFILE)
@@ -403,7 +405,8 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     if (bindings.folder === undefined) inherited.push("folder");
     if (bindings.citationStyle === undefined) inherited.push("citationStyle");
     if (!differs) inherited.push("look");
-    const profile = bindProfile(yield* settings.current, {
+    const current = yield* settings.current;
+    const profile = bindProfile(current, {
       selector: id,
       document: entry.document,
       entry,
@@ -445,7 +448,8 @@ const makeProfileEngine = Effect.fnUntraced(function* (
         new Error(m.settings_profile_source_unavailable({ profile: selector })),
       );
     if (profile.document) {
-      const file = yield* vault.getFileByPath(yield* documentPath(profile));
+      const documentPathResult = yield* documentPath(profile);
+      const file = yield* vault.getFileByPath(documentPathResult);
       if (!file)
         return yield* operationError(
           new Error(
@@ -479,8 +483,9 @@ const makeProfileEngine = Effect.fnUntraced(function* (
             ),
           );
         return yield* Effect.gen(function* () {
+          const documentPathResult = yield* documentPath(profile);
           const write = yield* writeDocument(
-            yield* documentPath(profile),
+            documentPathResult,
             source,
             expected,
           );
@@ -520,12 +525,15 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     if (expected.state === "absent") return yield* documentExists(path);
     const conflict = yield* rewrite(file, (current) => {
       if (profileRevision(current) !== expected.revision)
-        throw new ProfileDocumentConflict(current);
+        throw ProfileDocumentConflict.make({
+          message: "The Profile document changed since it was read.",
+          current,
+        });
       return source;
     }).pipe(
       Effect.as(undefined as string | undefined),
       Effect.catchTag("LiveTextRewriteFailed", (error) =>
-        error.cause instanceof ProfileDocumentConflict
+        Schema.is(ProfileDocumentConflict)(error.cause)
           ? Effect.succeed(error.cause.current)
           : Effect.fail(error),
       ),
@@ -551,16 +559,13 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     path: string,
   ): Effect.fn.Return<ProfileDocumentWrite, VaultError> {
     const file = yield* vault.getFileByPath(path);
+    const text = file
+      ? yield* readText(file).pipe(Effect.interruptible)
+      : undefined;
     return {
       state: "refused",
       reason: "document-exists",
-      ...(file
-        ? {
-            currentRevision: profileRevision(
-              yield* readText(file).pipe(Effect.interruptible),
-            ),
-          }
-        : {}),
+      ...(text === undefined ? {} : { currentRevision: profileRevision(text) }),
     };
   });
   const setMatch = Effect.fn("Profile.setMatch")(function* (
@@ -657,11 +662,10 @@ const makeProfileEngine = Effect.fnUntraced(function* (
           copyLabel = `${base} ${number++}`;
         const id = mintId() as ProfileId;
         const source = yield* getSource(selector);
-        return yield* persist(
-          copyLabel,
-          id,
-          yield* attempt(() => profileSource(source, { id, label: copyLabel })),
+        const attemptResult = yield* attempt(() =>
+          profileSource(source, { id, label: copyLabel }),
         );
+        return yield* persist(copyLabel, id, attemptResult);
       }),
     );
   });
@@ -688,14 +692,15 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     ) as ProfileBindings;
     const missingPartials = new Set<string>();
     const effectiveSource = yield* getSource(selector);
+    const attemptResult = yield* attempt(() =>
+      updateProfilePackMetadata(effectiveSource, {
+        id,
+        name: label,
+        ...bindings,
+      }),
+    );
     const source = yield* template.exportLiteratureNotePackSource(
-      yield* attempt(() =>
-        updateProfilePackMetadata(effectiveSource, {
-          id,
-          name: label,
-          ...bindings,
-        }),
-      ),
+      attemptResult,
       {
         includeFolders: true,
         onMissingPartial: (name) => missingPartials.add(name),
@@ -909,13 +914,14 @@ const makeProfileEngine = Effect.fnUntraced(function* (
       kind: decision.kind,
       partials: partials.map(({ name, verdict }) => `${name}:${verdict}`),
     });
+    const currentResult = yield* settings.current;
     return {
       ...decision,
       manifest,
       source: content,
       path,
       partials,
-      profile: bindProfile(yield* settings.current, {
+      profile: bindProfile(currentResult, {
         selector: id,
         document,
         entry,
@@ -977,7 +983,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
                 yield* vault.create(path, importedContent).pipe(
                   Effect.catchTag("FileExists", (error) =>
                     Effect.fail(
-                      new ProfileImportChanged({
+                      ProfileImportChanged.make({
                         message: m.profile_import_changed(),
                         cause: error,
                       }),
@@ -1018,7 +1024,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     const held = (yield* Ref.get(registry)).profiles.find(
       (profile) => profile.id === id,
     );
-    if (matches.length > 1 || (matches.length && !held))
+    if (matches.length > 1 || (matches.length > 0 && !held))
       return yield* operationError(new Error(m.profile_import_excluded()));
     return held;
   });
@@ -1048,20 +1054,17 @@ const makeProfileEngine = Effect.fnUntraced(function* (
     > {
       const path = yield* defaultDocumentPath();
       yield* ensureParent(path);
-      const { file, created } = yield* vault
-        .create(path, yield* getBuiltInSource())
-        .pipe(
-          Effect.map((file) => ({ file, created: true })),
-          Effect.catchTag(
-            "FileExists",
-            Effect.fnUntraced(function* (error) {
-              const existing = yield* vault.getFileByPath(error.path);
-              return existing
-                ? { file: existing, created: false }
-                : yield* error;
-            }),
-          ),
-        );
+      const builtInSource = yield* getBuiltInSource();
+      const { file, created } = yield* vault.create(path, builtInSource).pipe(
+        Effect.map((file) => ({ file, created: true })),
+        Effect.catchTag(
+          "FileExists",
+          Effect.fnUntraced(function* (error) {
+            const existing = yield* vault.getFileByPath(error.path);
+            return existing ? { file: existing, created: false } : yield* error;
+          }),
+        ),
+      );
       yield* settle();
       return { file, created };
     },
@@ -1122,6 +1125,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
         ];
         return [{ profile, files }];
       }),
+      { concurrency: 1 },
     ).pipe(Effect.map((entries) => entries.flat()));
     yield* log("Prepared Profile deletion", {
       id,
@@ -1153,7 +1157,7 @@ const makeProfileEngine = Effect.fnUntraced(function* (
         );
         if (
           !destination &&
-          (plan.literatureNotes.length || plan.importedNotes.length)
+          (plan.literatureNotes.length > 0 || plan.importedNotes.length > 0)
         )
           return yield* operationError(
             new Error("Select an available target Profile before deleting"),
@@ -1674,9 +1678,9 @@ export class Profile extends Context.Service<
   }
 >()("zotlit/profile/Profile") {}
 const operationError = (cause: unknown) =>
-  cause instanceof ProfileOperationError
+  Schema.is(ProfileOperationError)(cause)
     ? cause
-    : new ProfileOperationError({
+    : ProfileOperationError.make({
         message: cause instanceof Error ? cause.message : String(cause),
         cause,
       });
@@ -1707,16 +1711,19 @@ export const layerProfile = (profileRevision: ProfileRevision) =>
           ...(failure ? { failure } : {}),
         } satisfies ProfileState;
       });
-      const state = yield* SubscriptionRef.make(yield* snapshot());
+      const snapshotResult = yield* snapshot();
+      const state = yield* SubscriptionRef.make(snapshotResult);
       const publish = Effect.fnUntraced(function* (): Effect.fn.Return<void> {
-        yield* SubscriptionRef.set(state, yield* snapshot());
+        const snapshotResult = yield* snapshot();
+        yield* SubscriptionRef.set(state, snapshotResult);
       });
       const scan = engine.scan().pipe(
         Effect.catchCause((cause) =>
           Cause.hasInterruptsOnly(cause)
             ? Effect.interrupt
             : Effect.gen(function* () {
-                yield* SubscriptionRef.set(state, yield* snapshot(cause));
+                const snapshotResult = yield* snapshot(cause);
+                yield* SubscriptionRef.set(state, snapshotResult);
                 yield* Effect.logWarning("Profile scan failed", cause);
               }),
         ),

@@ -26,7 +26,7 @@ export function Hero() {
       }
     };
     const queue = () => {
-      if (!raf) raf = requestAnimationFrame(apply);
+      if (raf === 0) raf = requestAnimationFrame(apply);
     };
     const move = (e: PointerEvent) => {
       if (!fine.matches || still.matches) return;

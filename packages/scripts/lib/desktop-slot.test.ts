@@ -11,6 +11,7 @@ import {
   MEMORY_GATE_ADMITTED_ENV,
   MEMORY_GATE_ENV,
 } from "@zotlit/config/memory-gate";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import type { FakeProcess, SlotMachine } from "./__fixtures__/slot-machine.ts";
 import {
@@ -691,7 +692,7 @@ describe("one Desktop Slot", () => {
     );
     await machine.advance(MINUTE);
     expect(await error).toMatchObject({
-      message: expect.stringContaining(`pid ${old.pid} (holder)`),
+      message: stringContaining(`pid ${old.pid} (holder)`),
     });
 
     const child = machine.process({ env: { [DESKTOP_SLOT_ENV]: "legacy" } });
@@ -1326,7 +1327,9 @@ held.release();`,
         owner,
       ]);
 
-      const [code] = await once(run.child, "close");
+      const code = await new Promise<number | null>((resolve) =>
+        run.child.once("close", resolve),
+      );
       expect(run.output().trim()).toBe("held token");
       expect(code).toBe(7);
       expect(await exists(owner)).toBe(false);

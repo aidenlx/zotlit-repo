@@ -47,7 +47,7 @@ import {
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
 
-  describe.skipIf(!debuggerPort || !vaultId)(
+  describe.skipIf(debuggerPort === null || debuggerPort === 0 || !vaultId)(
     "ZotLit and Zotero on one Fixture",
     () => {
       registerPairedReaderSession();
@@ -2735,8 +2735,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           const before = await heldAnnotationKeys(rdp, ATTACHMENT_ITEM);
           const apiKey = await obRun(
             vaultId!,
-            async ({ app }) => {
-              return JSON.parse(
+            async ({ app, page }) => {
+              return page.json<{ key: string }>(
                 app.secretStorage.getSecret(
                   "zotlit-zotero-write-authorization",
                 )!,
@@ -2800,7 +2800,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   }: { attachmentPath: string; textKey: string },
                 ) => {
                   const view = pageHelpers.pdfView(attachmentPath)!;
-                  if (!view) return "no view";
+                  if (view == null) return "no view";
                   void view.reader!.navigate({ pageIndex: 0 });
                   const mark =
                     view.containerEl.querySelector<SVGGraphicsElement>(

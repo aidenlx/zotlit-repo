@@ -21,6 +21,7 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import { sha256Hex } from "@zotlit/resource-pack/sha256.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import type { WebWorkerPack } from "@zotlit/zotero-reads/client/web-worker.ts";
 
@@ -79,9 +80,9 @@ async function pack(): Promise<WebWorkerPack> {
   };
 }
 
-const eventually = <A>(
-  changed: Effect.Effect<unknown, unknown>,
-  read: Effect.Effect<A, unknown>,
+const eventually = <A, EChanged, ERead>(
+  changed: Effect.Effect<unknown, EChanged>,
+  read: Effect.Effect<A, ERead>,
   done: (value: A) => boolean,
 ) =>
   Effect.gen(function* () {
@@ -111,7 +112,7 @@ describe("the Zotero language through the online library", () => {
         const secrets = new Map([["zotero-reading-key", scenario.key]]);
         const packed = yield* Effect.promise(() => pack());
 
-        const dates = yield* Effect.gen(function* () {
+        const datesEffect = Effect.gen(function* () {
           const settings = yield* SubscriptionRef.make<Readonly<Settings>>({
             ...databaseSettings.defaults,
             "zotero.language": "en-GB",
@@ -132,7 +133,7 @@ describe("the Zotero language through the online library", () => {
               spawn: (url) => floorWorker(url, floorOf(), scenario.api),
             });
             return { kind: "ready", client } satisfies WebStart;
-          }, Effect.orDie);
+          }, cannotFail("The floor Worker of this test starts"));
           const context = yield* Layer.build(
             withReplicaRoot(layerWebLibrarySource)({
               startWeb,
@@ -190,6 +191,7 @@ describe("the Zotero language through the online library", () => {
           );
           return { british, american };
         });
+        const dates = yield* datesEffect;
 
         expect(dates.british).toBe("2020-02-01 01/02/2020");
         expect(dates.american).toBe("2020-01-02 01/02/2020");

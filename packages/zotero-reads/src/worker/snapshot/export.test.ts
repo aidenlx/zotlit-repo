@@ -9,6 +9,7 @@ import annotationSchema from "@zotlit/db/contract/annotation.schema.json";
 import filenameSchema from "@zotlit/db/contract/filename.schema.json";
 import noteSchema from "@zotlit/db/contract/note.schema.json";
 import { planItemFilter, queryItemFrom } from "@zotlit/item-query";
+import { anyOf, arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
 import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
 
 import { MARKER_KEYS } from "./allowlist.ts";
@@ -69,13 +70,11 @@ describe("exportItemSnapshot", () => {
       },
       descriptors: {
         note: {
-          stringCoercions: expect.arrayContaining([
-            { path: ["date"], value: "2026" },
-          ]),
-          temporalValues: expect.arrayContaining([
+          stringCoercions: arrayContaining([{ path: ["date"], value: "2026" }]),
+          temporalValues: arrayContaining([
             { path: ["dateAdded"], type: "Temporal.Instant" },
           ]),
-          graphReferences: expect.any(Array),
+          graphReferences: anyOf(Array),
         },
       },
     });

@@ -17,6 +17,7 @@ import { replicaViolations } from "@zotlit/db/replica/invariants";
 import type { ReplicaCheckOptions } from "@zotlit/db/replica/invariants";
 import { openNodeReplica } from "@zotlit/db/replica/parity-pair";
 import type { ReplicaClient } from "@zotlit/db/replica/parity-pair";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { WebApiKey } from "@zotlit/zotero-types/web-api";
 
 import { startFakeZoteroServer } from "./fake-zotero-server.ts";
@@ -91,16 +92,17 @@ export function downloadTo(db: ZoteroDatabase, options: DownloadOptions) {
     build: isBuilding(db),
     ...options,
   }).pipe(
-    Effect.tap((report) =>
-      Effect.sync(() => {
-        const most = Math.max(0, ...appended);
-        if (most > 1)
-          throw new Error(
-            `One staging transaction appended ${most} inbox rows`,
-          );
+    Effect.tap((report) => {
+      const most = Math.max(0, ...appended);
+      if (most > 1)
+        return cannotFail(
+          "A staging transaction appends at most one inbox row",
+          new Error(`One staging transaction appended ${most} inbox rows`),
+        );
+      return Effect.sync(() => {
         downloads.set(db, report);
-      }),
-    ),
+      });
+    }),
   );
 }
 
@@ -168,7 +170,7 @@ export function applyDownloaded(
   downloads.delete(db);
   let applied: AppliedLibrary[] = [];
   if (isBuilding(db)) {
-    if (!report?.built.length && closeState(db) !== "started") return [];
+    if ((report?.built.length ?? 0) === 0 && closeState(db) !== "started") return [];
     applied =
       runClose(db, {
         now,

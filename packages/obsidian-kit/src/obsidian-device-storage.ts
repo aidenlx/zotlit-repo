@@ -14,7 +14,7 @@ export function appDeviceStorageSource(
   app: Pick<App, "appId" | "loadLocalStorage" | "saveLocalStorage">,
 ): DeviceStorageSource {
   return {
-    loadLocalStorage: (key) => app.loadLocalStorage(key),
+    loadLocalStorage: (key): unknown => app.loadLocalStorage(key),
     saveLocalStorage: (key, value) => app.saveLocalStorage(key, value),
     keys: () => {
       const vaultPrefix = `${app.appId}-`;
@@ -49,7 +49,7 @@ export class DeviceStorage extends Context.Service<
 const storageError =
   (operation: DeviceStorageError["operation"], key?: string) =>
   (cause: unknown): DeviceStorageError =>
-    new DeviceStorageError({
+    DeviceStorageError.make({
       operation,
       key,
       message: cause instanceof Error ? cause.message : String(cause),
@@ -91,6 +91,7 @@ export const layerDeviceStorage: Layer.Layer<
 > = Layer.effect(
   DeviceStorage,
   Effect.gen(function* () {
-    return makeDeviceStorage(appDeviceStorageSource(yield* ObsidianApp));
+    const obsidianApp = yield* ObsidianApp;
+    return makeDeviceStorage(appDeviceStorageSource(obsidianApp));
   }),
 );

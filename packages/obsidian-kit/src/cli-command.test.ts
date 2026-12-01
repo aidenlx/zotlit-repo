@@ -13,7 +13,7 @@ function pluginUnload(): AbortController {
 
 const runnerFixture = Effect.gen(function* () {
   const stack = yield* Effect.acquireDisposable(
-    Effect.tryPromise(async () => new AsyncDisposableStack()),
+    Effect.promise(async () => new AsyncDisposableStack()),
   );
   const runtime = buildRuntime(Layer.empty, stack);
   yield* Effect.promise(() => runtime.context());
@@ -25,14 +25,21 @@ const runnerFixture = Effect.gen(function* () {
   };
 });
 
+const rejectionOf = (pending: () => Promise<string>) =>
+  Effect.promise(() =>
+    pending().then(
+      () => undefined,
+      (reason: unknown) => reason,
+    ),
+  );
+
 describe("cliRunner", () => {
   it.effect("resolves with the text a command prints", () =>
     Effect.gen(function* () {
       const { run } = yield* runnerFixture;
 
-      expect(yield* Effect.promise(() => run(Effect.succeed("done")))).toBe(
-        "done",
-      );
+      const result = yield* Effect.promise(() => run(Effect.succeed("done")));
+      expect(result).toBe("done");
     }),
   );
 
@@ -41,11 +48,9 @@ describe("cliRunner", () => {
       const { run } = yield* runnerFixture;
       const error = new TypeError("bad parameter");
 
-      const rejected = yield* Effect.flip(
-        Effect.tryPromise(() => run(Effect.fail(error))),
-      );
+      const rejected = yield* rejectionOf(() => run(Effect.fail(error)));
 
-      expect(rejected.cause).toBe(error);
+      expect(rejected).toBe(error);
     }),
   );
 
@@ -60,8 +65,8 @@ describe("cliRunner", () => {
       yield* Deferred.await(started);
       unload.abort(new Error("Plugin unloaded"));
 
-      const rejected = yield* Effect.flip(Effect.tryPromise(() => pending));
-      expect(rejected.cause).toBe(unload.signal.reason);
+      const rejected = yield* rejectionOf(() => pending);
+      expect(rejected).toBe(unload.signal.reason);
     }),
   );
 
@@ -72,22 +77,20 @@ describe("cliRunner", () => {
 
       unload.abort(new Error("Plugin unloaded"));
       yield* Effect.promise(() => stack.disposeAsync());
-      const rejected = yield* Effect.flip(
-        Effect.tryPromise(() =>
-          run(
-            Effect.yieldNow.pipe(
-              Effect.andThen(
-                Effect.sync(() => {
-                  ran = true;
-                  return "done";
-                }),
-              ),
+      const rejected = yield* rejectionOf(() =>
+        run(
+          Effect.yieldNow.pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                ran = true;
+                return "done";
+              }),
             ),
           ),
         ),
       );
 
-      expect(rejected.cause).toBe(unload.signal.reason);
+      expect(rejected).toBe(unload.signal.reason);
       expect(ran).toBe(false);
     }),
   );

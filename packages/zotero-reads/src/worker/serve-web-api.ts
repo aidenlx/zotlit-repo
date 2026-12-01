@@ -7,6 +7,7 @@ import {
   layerLibraryLogPort,
   makePortLogger,
 } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 import type { WebApiFetch } from "@zotlit/web-library";
 
@@ -73,7 +74,9 @@ export function serveWebApiReads<S extends WebApiInit>(
 ): void {
   const handlers = Layer.unwrap(
     RpcWorker.initialMessage(root.init).pipe(
-      Effect.orDie,
+      cannotFail(
+        "The host sends the initial message that this Worker's schema decodes, in the same build",
+      ),
       Effect.map((init) => {
         const budgetBytes = init.budgetBytes ?? fallbackBudget;
         const level = Ref.makeUnsafe(init.config.logLevel);

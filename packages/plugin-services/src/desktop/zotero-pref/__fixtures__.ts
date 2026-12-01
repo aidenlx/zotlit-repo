@@ -55,7 +55,8 @@ export const zoteroPrefFixture = Effect.fn("zoteroPrefFixture")(function* (
     ),
     (resource) => Effect.promise(() => resource.close()),
   );
-  const pref = Context.get(yield* runtime.contextEffect, ZoteroPref);
+  const contextResult = yield* runtime.contextEffect;
+  const pref = Context.get(contextResult, ZoteroPref);
   return { pref, runtime, saved: () => saved };
 });
 

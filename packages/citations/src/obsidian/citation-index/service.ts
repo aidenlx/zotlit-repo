@@ -13,6 +13,7 @@ import {
   Option,
   PubSub,
   Queue,
+  Schema,
   Scope,
   Stream,
   SubscriptionRef,
@@ -199,6 +200,22 @@ export function documentCitationErrorsEqual(
 }
 
 const BACKFILL_CONCURRENCY = 4;
+
+class CitationStoreError extends Schema.TaggedError<
+  CitationStoreError,
+  { readonly brand: unique symbol }
+>()("CitationStoreError", { cause: Schema.Defect() }) {}
+
+class CitedByObserverError extends Schema.TaggedError<
+  CitedByObserverError,
+  { readonly brand: unique symbol }
+>()("CitedByObserverError", { cause: Schema.Defect() }) {}
+
+const storeCall = <A>(run: () => PromiseLike<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => CitationStoreError.make({ cause }),
+  });
 export interface CitationIndexState {
   readonly backfilled: boolean;
   readonly backfillFailed: boolean;
@@ -238,7 +255,8 @@ function makeCitationIndex(
     const settings = yield* PluginSettings;
     const lookupService = yield* CitationLookup;
     const parser = yield* CitationParse;
-    const scope = yield* Scope.fork(yield* Scope.Scope);
+    const scopeResult = yield* Scope.Scope;
+    const scope = yield* Scope.fork(scopeResult);
     const bridge = yield* scopedBridge;
     const indexedKeyOf = Effect.fnUntraced(function* (
       linkpath: string,
@@ -398,8 +416,10 @@ function makeCitationIndex(
         for (const occurrence of [
           ...wikilinks.occurrences,
           ...wikilinks.malformed.map(({ occurrence }) => occurrence),
-        ])
-          local.set(occurrence, yield* resolve(occurrence, file.path));
+        ]) {
+          const resolveResult = yield* resolve(occurrence, file.path);
+          local.set(occurrence, resolveResult);
+        }
         const lookup = yield* lookupService.read({
           citekeys: [
             ...citekeys.map((occurrence) => occurrence.raw),
@@ -422,8 +442,14 @@ function makeCitationIndex(
           ...wikilinks.occurrences,
           ...annotations,
         ].sort((a, b) => a.position.start.offset - b.position.start.offset);
-        for (const occurrence of [...citekeys, ...annotations])
-          local.set(occurrence, yield* resolve(occurrence, file.path, lookup));
+        for (const occurrence of [...citekeys, ...annotations]) {
+          const resolvedWithLookup = yield* resolve(
+            occurrence,
+            file.path,
+            lookup,
+          );
+          local.set(occurrence, resolvedWithLookup);
+        }
         const citations = groupCitations(
           ordered,
           (occurrence) => local.get(occurrence) ?? null,
@@ -591,23 +617,29 @@ function makeCitationIndex(
         );
         if (previous && citedBySnapshotsEqual(previous, next)) return;
         previous = next;
-        yield* Effect.try(() => callback(next)).pipe(
+        yield* Effect.try({
+          try: () => callback(next),
+          catch: (cause) => CitedByObserverError.make({ cause }),
+        }).pipe(
           Effect.catch((error) =>
             log("warn", "Cited-by observer failed", { error }),
           ),
         );
       });
-      yield* Effect.all([
-        forkEach(events, () => Effect.sync(onChange)),
-        forkEach(changes, () => Effect.sync(onChange)),
-        forkEach(
-          lookupService.changes.pipe(
-            Stream.map((value) => value.status),
-            Stream.changes,
+      yield* Effect.all(
+        [
+          forkEach(events, () => Effect.sync(onChange)),
+          forkEach(changes, () => Effect.sync(onChange)),
+          forkEach(
+            lookupService.changes.pipe(
+              Stream.map((value) => value.status),
+              Stream.changes,
+            ),
+            () => Effect.sync(onChange),
           ),
-          () => Effect.sync(onChange),
-        ),
-      ]).pipe(Scope.provide(observationScope));
+        ],
+        { concurrency: 1 },
+      ).pipe(Scope.provide(observationScope));
       yield* Scope.provide(
         Effect.addFinalizer(() =>
           Effect.sync(() => {
@@ -820,7 +852,7 @@ function makeCitationIndex(
             included.push(occurrence);
           else omitted.add(occurrence.kind);
         }
-        if (included.length) groups.push({ path, occurrences: included });
+        if (included.length > 0) groups.push({ path, occurrences: included });
       }
       return {
         kind: "ready",
@@ -868,7 +900,7 @@ function makeCitationIndex(
         syntaxes: CitationSyntaxes,
       ) {
         const omitted: CitationSyntax[] = [];
-        if (syntaxes.citekey === "excluded" && scan?.citekeys.length)
+        if (syntaxes.citekey === "excluded" && (scan?.citekeys.length ?? 0) > 0)
           omitted.push("citekey");
         if (
           syntaxes.wikilink === "excluded" &&
@@ -880,13 +912,14 @@ function makeCitationIndex(
               ) ?? []),
             ],
             (occurrence) => resolve(occurrence, path),
+            { concurrency: 1 },
           )).some((note) => note !== null)
         )
           omitted.push("wikilink");
         if (
           syntaxes.annotation === "excluded" &&
           (scan?.annotations.some(({ form }) => form === "citation") ||
-            scan?.malformedAnnotationCitations.length)
+            (scan?.malformedAnnotationCitations.length ?? 0) > 0)
         )
           omitted.push("annotation");
         return omitted;
@@ -933,7 +966,7 @@ function makeCitationIndex(
       backfillFailed = false;
       yield* emit("cited-by-invalidated");
       if (store)
-        yield* Effect.tryPromise(() => store!.clear()).pipe(
+        yield* storeCall(() => store!.clear()).pipe(
           Effect.catch((error) =>
             log("warn", "Failed to clear citation scans", { error }),
           ),
@@ -969,8 +1002,9 @@ function makeCitationIndex(
     const backfill = Effect.fn("CitationIndex.backfill")(function* (
       build: number,
     ) {
+      const markdownFiles = yield* vault.getMarkdownFiles;
       yield* Effect.forEach(
-        yield* vault.getMarkdownFiles,
+        markdownFiles,
         (file) =>
           Effect.gen(function* () {
             if (stale(build)) return;
@@ -1144,8 +1178,8 @@ function makeCitationIndex(
 
     const coverFile = Effect.fnUntraced(function* (
       file: TFile,
-      fresh = false,
-      build = activeBuildNumber,
+      fresh: boolean = false,
+      build: number = activeBuildNumber,
     ): Effect.fn.Return<
       FileScan | null,
       VaultError | ParseFailed | ParseWorkerDied
@@ -1230,7 +1264,7 @@ function makeCitationIndex(
     const persist = Effect.fnUntraced(function* (record: CitekeyRecord) {
       if (stopped || !store) return;
       const target = store;
-      yield* Effect.tryPromise(() => target.put(record)).pipe(
+      yield* storeCall(() => target.put(record)).pipe(
         Effect.catch((error) =>
           log("error", "Failed to persist a citation scan", {
             path: record.path,
@@ -1244,7 +1278,7 @@ function makeCitationIndex(
     const forget = Effect.fnUntraced(function* (path: string) {
       if (stopped || !store) return;
       const target = store;
-      yield* Effect.tryPromise(() => target.drop(path)).pipe(
+      yield* storeCall(() => target.drop(path)).pipe(
         Effect.catch((error) =>
           log("error", "Failed to drop a citation scan", { path, error }),
         ),
@@ -1542,11 +1576,15 @@ function makeCitationIndex(
     yield* forkEach(settings.changes, applySettings).pipe(Scope.provide(scope));
     const restore = Effect.gen(function* () {
       const opened = yield* Effect.acquireRelease(
-        Effect.tryPromise(() => openStore(appId)),
-        (opened) => Effect.try(() => opened[Symbol.dispose]()).pipe(recover),
+        storeCall(() => openStore(appId)),
+        (opened) =>
+          Effect.try({
+            try: () => opened[Symbol.dispose](),
+            catch: (cause) => CitationStoreError.make({ cause }),
+          }).pipe(recover),
       ).pipe(Scope.provide(scope));
       store = opened;
-      const loaded = yield* Effect.tryPromise(() => opened.load());
+      const loaded = yield* storeCall(() => opened.load());
       const restoredPaths = new Set<string>();
       for (const { path, ...scan } of loaded) {
         if (!scans.has(path) && !restoreInvalidated?.has(path)) {
@@ -1649,11 +1687,11 @@ function compareOccurrences(
   a: CitationOccurrence,
   b: CitationOccurrence,
 ): number {
-  return (
-    a.position.start.offset - b.position.start.offset ||
-    a.position.end.offset - b.position.end.offset ||
-    comparePaths(a.raw, b.raw)
-  );
+  return a.position.start.offset - b.position.start.offset !== 0
+    ? a.position.start.offset - b.position.start.offset
+    : a.position.end.offset - b.position.end.offset !== 0
+      ? a.position.end.offset - b.position.end.offset
+      : comparePaths(a.raw, b.raw);
 }
 
 function scanContentEqual(

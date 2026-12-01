@@ -13,6 +13,7 @@ import {
 import { TestClock } from "effect/testing";
 import { describe, expect, vi } from "vitest";
 
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import { logLibrary } from "@zotlit/shared/logging";
 
 import { LogCategory, withLogCategory } from "#effect-log.ts";
@@ -101,12 +102,13 @@ describe("Effect log port", () => {
               Effect.annotateLogs({ itemID: 7, library: "ABCD" }),
             ),
           );
-          expect(yield* Queue.take(captured)).toEqual({
+          const item = yield* Queue.take(captured);
+          expect(item).toEqual({
             level: "Info",
             message: ["Opened database", { mode: "copy" }],
             category: ["zotero-reads"],
             annotations: { itemID: 7, library: "ABCD" },
-            timestamp: expect.any(Number),
+            timestamp: anyOf(Number),
           });
         }),
       ).pipe(Effect.provide(Logger.layer([captureLogger(captured)])));
@@ -183,12 +185,10 @@ describe("Effect log port", () => {
             timestamp: LIBRARY_LOG_TIME,
           });
         }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              Logger.layer([makePortLogger(ports.worker, level)]),
-              layerLibraryLogPort,
-            ),
-          ),
+          Effect.provide([
+            Logger.layer([makePortLogger(ports.worker, level)]),
+            layerLibraryLogPort,
+          ]),
         ),
       ).pipe(Effect.provide(Logger.layer([captureLogger(captured)])));
     }),
@@ -234,7 +234,7 @@ describe("Effect log port", () => {
           details: [
             {
               kept: 42,
-              loop: ["[Circular]", "[Circular]", expect.any(String)],
+              loop: ["[Circular]", "[Circular]", anyOf(String)],
             },
           ],
         },
@@ -299,7 +299,7 @@ describe("Effect log port", () => {
 
       expect(postMessage).toHaveBeenCalledTimes(failures.length);
       expect(consoleError).toHaveBeenCalledTimes(2);
-      expect(consoleError.mock.calls.map(([, kind]) => kind)).toEqual([
+      expect(consoleError.mock.calls.map(([, kind]): unknown => kind)).toEqual([
         "TypeError: port closed",
         "RangeError: port detached",
       ]);
@@ -331,7 +331,8 @@ describe("Effect log port", () => {
             Effect.provideService(LogCategory, ["citation-index"]),
             Effect.annotateLogs({ itemID: 9 }),
           );
-          expect(yield* Queue.take(captured)).toMatchObject({
+          const item = yield* Queue.take(captured);
+          expect(item).toMatchObject({
             level: "Error",
             message: ["Citation lookup failed"],
             category: ["citation-index"],
@@ -361,7 +362,8 @@ describe("Effect log port", () => {
           yield* Effect.logInfo("before close").pipe(
             Effect.provide(Logger.layer([makePortLogger(ports.worker, level)])),
           );
-          expect(yield* Queue.take(captured)).toMatchObject({
+          const item = yield* Queue.take(captured);
+          expect(item).toMatchObject({
             message: ["before close"],
           });
         }),
@@ -374,7 +376,8 @@ describe("Effect log port", () => {
         Effect.provide(Logger.layer([makePortLogger(ports.worker, level)])),
       );
       expect(ports.worker.posted).toHaveLength(2);
-      expect(yield* Queue.clear(captured)).toEqual([]);
+      const result = yield* Queue.clear(captured);
+      expect(result).toEqual([]);
     }),
   );
 });

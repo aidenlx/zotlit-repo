@@ -26,7 +26,7 @@ const workerAnswering = (
 
 const runsOf = () =>
   makeSyncRuns<FakeWorker>({
-    stopped: () => new DbUnavailable({ message: "The Worker stopped" }),
+    stopped: () => DbUnavailable.make({ message: "The Worker stopped" }),
     changed: Effect.void,
   });
 
@@ -77,9 +77,8 @@ it.effect(
 
       runs.detach(worker);
       expect(runs.current(worker)).toBeNull();
-      expect(yield* Effect.flip(Deferred.await(run.done))).toBeInstanceOf(
-        DbUnavailable,
-      );
+      const error = yield* Effect.flip(Deferred.await(run.done));
+      expect(error).toBeInstanceOf(DbUnavailable);
 
       yield* Deferred.succeed(answer, undefined);
       yield* Fiber.join(stopping);

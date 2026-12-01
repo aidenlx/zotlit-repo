@@ -72,12 +72,14 @@ export function nearCollectionMatches(
         distance: Math.min(whole, editDistance(leaf(needle), leaf(value))),
       };
     })
-    .toSorted(
-      (a, b) =>
-        Number(b.caseMatch) - Number(a.caseMatch) ||
-        a.distance - b.distance ||
-        a.whole - b.whole ||
-        a.index - b.index,
+    .toSorted((a, b) =>
+      Number(b.caseMatch) - Number(a.caseMatch) !== 0
+        ? Number(b.caseMatch) - Number(a.caseMatch)
+        : a.distance - b.distance !== 0
+          ? a.distance - b.distance
+          : a.whole - b.whole !== 0
+            ? a.whole - b.whole
+            : a.index - b.index,
     )
     .slice(0, 3)
     .map(({ candidate }) => candidate);

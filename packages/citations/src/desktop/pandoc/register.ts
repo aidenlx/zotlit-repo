@@ -30,6 +30,8 @@ import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { resolveLiteratureNoteIn } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { encodePrettyJson } from "@zotlit/shared/json";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { CslResponse, DocumentStyleRead } from "./csl.ts";
@@ -199,7 +201,9 @@ export function registerPandocResolve(
             },
           },
         });
-        return JSON.stringify(response, null, 2);
+        return yield* encodePrettyJson(response).pipe(
+          cannotFail("the Pandoc resolve answer is plain data"),
+        );
       },
       catchRejection((rejection) =>
         JSON.stringify(
@@ -225,7 +229,8 @@ export function registerPandocResolve(
         });
         const { dataDir } = yield* deps.zoteroPref.current;
         const settings = yield* deps.settings.current;
-        const run = Effect.runSyncWith(yield* Effect.context<never>());
+        const context = yield* Effect.context<never>();
+        const run = Effect.runSyncWith(context);
         const profile = profileReaderOf(deps.profile, run);
         const ports = {
           resolve: (styleId: string) =>
@@ -248,7 +253,9 @@ export function registerPandocResolve(
                   absolutePath,
                 ),
             });
-        return JSON.stringify(response, null, 2);
+        return yield* encodePrettyJson(response).pipe(
+          cannotFail("the Pandoc CSL answer is plain data"),
+        );
       },
       catchRejection((rejection) =>
         JSON.stringify(flagsInvalidResponse(rejectionText(rejection)), null, 2),

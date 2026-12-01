@@ -1,6 +1,7 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  promiseBridge,
   jsPlugin,
   nodeAllowed,
   datePattern,
@@ -10,7 +11,7 @@ import baseConfig, {
 } from "@zotlit/config/oxlint";
 
 const hostAgnostic =
-  "The reader core imports @zotlit/pdfjs and no other ZotLit package. Reach the host through ReaderHost (src/core/host.ts), and put the import in an adapter such as src/obsidian/.";
+  "The reader core imports @zotlit/pdfjs and @zotlit/ui (the key module ime.ts) and no other ZotLit package. Reach the host through ReaderHost (src/core/host.ts), and put the import in an adapter such as src/obsidian/.";
 
 const coreImports = (allowed: string[]) => ({
   patterns: [
@@ -31,6 +32,8 @@ export default defineConfig({
   extends: [baseConfig],
   jsPlugins: [jsPlugin("oxlint-plugin-obsidian-css.ts")],
   overrides: [
+    // The disposal signal races the Promises of pdf.js tasks.
+    promiseBridge(["src/core/engine/engine.ts"]),
     // Build scripts and test support run in Node.
     nodeAllowed(["build/**", "test/**"]),
     {
@@ -48,7 +51,10 @@ export default defineConfig({
     {
       files: ["src/core/**"],
       rules: {
-        "no-restricted-imports": ["error", coreImports(["@zotlit/pdfjs"])],
+        "no-restricted-imports": [
+          "error",
+          coreImports(["@zotlit/pdfjs", "@zotlit/ui"]),
+        ],
       },
     },
     {
@@ -59,6 +65,7 @@ export default defineConfig({
           "error",
           coreImports([
             "@zotlit/pdfjs",
+            "@zotlit/ui",
             "@zotlit/scripts",
             "@zotlit/electron-renderer",
           ]),

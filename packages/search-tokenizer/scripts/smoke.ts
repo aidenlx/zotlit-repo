@@ -31,6 +31,11 @@ function value(sql: Sql, query: string, params: readonly string[]): unknown {
   return Object.values(sql.rows(query, params)[0] ?? {})[0];
 }
 
+function parsed(text: unknown): unknown {
+  const result: unknown = JSON.parse(String(text));
+  return result;
+}
+
 function unspacedRuns(sql: Sql, title: string): string[] {
   const bytes = new TextEncoder().encode(title);
   const decoder = new TextDecoder();
@@ -65,7 +70,7 @@ function outcome(sql: Sql, smoke: Smoke): Outcome {
   );
   sql.exec("CREATE VIRTUAL TABLE smoke_vocabulary USING fts5vocab(smoke, row)");
   const tokens = smoke.documents.map((document) =>
-    JSON.parse(String(value(sql, "SELECT zot_tokens(?)", [document]))),
+    parsed(value(sql, "SELECT zot_tokens(?)", [document])),
   );
   const vocabulary = sql
     .rows("SELECT term, doc, cnt FROM smoke_vocabulary ORDER BY term", [])
@@ -81,13 +86,11 @@ function outcome(sql: Sql, smoke: Smoke): Outcome {
         .map(({ id, marked }) => [
           id,
           marked,
-          JSON.parse(
-            String(
-              value(sql, "SELECT zot_highlight(?, ?)", [
-                smoke.documents[Number(id) - 1] ?? "",
-                words,
-              ]),
-            ),
+          parsed(
+            value(sql, "SELECT zot_highlight(?, ?)", [
+              smoke.documents[Number(id) - 1] ?? "",
+              words,
+            ]),
           ),
         ]);
       return [query, hits];
@@ -217,11 +220,7 @@ function typedWordFailures(sql: Sql): string[] {
       )
       .map(({ id, title }) => [
         Number(id),
-        JSON.parse(
-          String(
-            value(sql, "SELECT zot_highlight(?, ?)", [String(title), word]),
-          ),
-        ),
+        parsed(value(sql, "SELECT zot_highlight(?, ?)", [String(title), word])),
       ]);
     if (JSON.stringify(got) !== JSON.stringify(want))
       failures.push(

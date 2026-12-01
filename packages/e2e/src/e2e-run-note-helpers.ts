@@ -250,30 +250,18 @@ async function pressPromptKey(
   key: "Enter" | "Escape",
   modifiers: { altKey?: boolean } = {},
 ): Promise<void> {
-  const keyCode = key === "Enter" ? 13 : 27;
   await obRun(
     vaultId,
-    async (_context, { keyEventInit }) => {
-      Array.from(activeDocument.querySelectorAll(".prompt"))
-        .at(-1)!
-        .querySelector("input")!
-        .dispatchEvent(
-          new (activeWindow as Window & typeof globalThis).KeyboardEvent(
-            "keydown",
-            keyEventInit,
-          ),
-        );
-    },
-    {
-      keyEventInit: {
+    async ({ page }, { key, modifiers }) => {
+      page.input.legacyKeydown(
+        Array.from(activeDocument.querySelectorAll(".prompt"))
+          .at(-1)!
+          .querySelector("input")!,
         key,
-        code: key,
-        keyCode,
-        which: keyCode,
-        bubbles: true,
-        ...modifiers,
-      },
+        modifiers,
+      );
     },
+    { key, modifiers },
   );
 }
 
@@ -523,11 +511,9 @@ async function signalDatabaseUpdated(vaultId: string): Promise<void> {
 async function rendererHeap(vaultId: string): Promise<number> {
   return await obRun(
     vaultId,
-    async (_context) => {
+    async ({ require }) => {
       require("v8").setFlagsFromString("--expose-gc");
-      const gc = (require("vm") as typeof import("node:vm")).runInNewContext(
-        "gc",
-      ) as () => void;
+      const gc = require("vm").runInNewContext("gc") as () => void;
       gc();
       gc();
       return process.memoryUsage().heapUsed;

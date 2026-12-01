@@ -196,6 +196,8 @@ export interface FilterRegistry<Item, Needs = FieldNeeds> {
   readonly equalityField?: (name: string, literal: string) => string;
 }
 
+const anyItemRegistry: FilterRegistry<never, unknown> = itemFilterRegistry;
+
 export interface PlanFilterOptions<Item, Needs> {
   readonly registry?: FilterRegistry<Item, Needs>;
   readonly context?: QueryContext | undefined;
@@ -213,7 +215,7 @@ export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
 export function planFilter<Item = QueryItem, Needs = FieldNeeds>(
   text: string,
   {
-    registry = itemFilterRegistry as FilterRegistry<any, any>,
+    registry = anyItemRegistry as FilterRegistry<Item, Needs>,
     context,
     formula,
   }: PlanFilterOptions<Item, Needs> = {},
@@ -250,7 +252,7 @@ export function planSubexpression<Item, Needs>(
   text: string,
   at: Span,
   {
-    registry = itemFilterRegistry as FilterRegistry<any, any>,
+    registry = anyItemRegistry as FilterRegistry<Item, Needs>,
     context,
     formula,
   }: PlanFilterOptions<Item, Needs>,
@@ -1323,7 +1325,7 @@ function literal(
 }
 
 function literalValues(
-  nodes: readonly FilterNode<any>[],
+  nodes: readonly FilterNode<never>[],
 ): FilterValue[] | undefined {
   const values: FilterValue[] = [];
   for (const node of nodes) {

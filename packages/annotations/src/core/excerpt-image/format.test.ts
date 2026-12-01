@@ -50,14 +50,15 @@ it("rejects metadata that disagrees with its own format", () => {
       format: { ...PNG_FORMAT, extension: "webp" },
     }),
   ).toBe(false);
+  const avif: Record<keyof ExcerptImageFormat, string> = {
+    format: "avif",
+    mimeType: "image/avif",
+    extension: "avif",
+  };
   expect(
     isExcerptImage({
       bytes: redPng,
-      format: {
-        format: "avif",
-        mimeType: "image/avif",
-        extension: "avif",
-      } as unknown as ExcerptImageFormat,
+      format: avif as ExcerptImageFormat,
     }),
   ).toBe(false);
 });

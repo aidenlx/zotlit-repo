@@ -54,7 +54,7 @@ const readCached = Effect.fnUntraced(function* <Row>(
   let missing = [...new Set(ids)]
     .filter((id) => !cache.has(id))
     .sort((a, b) => a - b);
-  if (missing.length) {
+  if (missing.length > 0) {
     const groups = new Map<number, Row[]>(missing.map((id) => [id, []]));
     let after: Row | undefined;
     for (;;) {

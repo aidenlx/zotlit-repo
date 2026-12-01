@@ -5,6 +5,7 @@ import type { AnnotationDraft } from "@zotlit/annotations/obsidian/annotation-re
 import { ANNOTATIONS } from "@zotlit/scripts/fixture";
 
 import { clearNotices, obRun, obRunUntil, waitFor } from "./obsidian-cli.ts";
+import type { JsonValue } from "./page-context.ts";
 import type { PairedScope } from "./page-paired-types.ts";
 import {
   annotationKeys,
@@ -48,7 +49,7 @@ import { armToolOnFirstPage, reopenPdfView } from "./reader-gestures.ts";
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
 
-  describe.skipIf(!debuggerPort || !vaultId)(
+  describe.skipIf(debuggerPort === null || debuggerPort === 0 || !vaultId)(
     "ZotLit and Zotero on one Fixture",
     () => {
       registerPairedReaderSession();
@@ -152,7 +153,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               }: { attachmentPath: string; historyKey: "PUPR5FG5" },
             ) => {
               const view = pageHelpers.pdfView(attachmentPath)!;
-              if (!view) return "no view";
+              if (view == null) return "no view";
               void view.reader!.navigate({ pageIndex: 0 });
               const rect = pageHelpers
                 .pdfView(attachmentPath)!
@@ -460,8 +461,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             vaultId!,
             async ({ page: pageHelpers }, { text }: { text: string }) => {
               pageHelpers.popupEditor()!.focus();
-              document.execCommand("selectAll");
-              document.execCommand("insertText", false, text);
+              pageHelpers.input.replaceText(document, text);
               return String(true);
             },
             { text },
@@ -543,8 +543,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             ) => {
               const editor = pageHelpers.popupEditor();
               editor!.focus();
-              document.execCommand("selectAll");
-              document.execCommand("insertText", false, "Typed once and twice");
+              pageHelpers.input.replaceText(document, "Typed once and twice");
               const typed = editor!.textContent;
               const make = () =>
                 new KeyboardEvent("keydown", {
@@ -1325,7 +1324,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                     `.zt-pdf-annotation-mark[data-zotero-annotation-key=${JSON.stringify(noteKey)}]`,
                   );
                 return {
-                  selected: JSON.parse(selected),
+                  selected: JSON.parse(selected) as JsonValue,
                   mark: !!mark,
                 };
               },

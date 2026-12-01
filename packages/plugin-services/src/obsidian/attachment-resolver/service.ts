@@ -328,8 +328,7 @@ function byPreference(
   a: AttachmentWithParentKey,
   b: AttachmentWithParentKey,
 ): number {
-  return (
-    Number(a.groupID !== null) - Number(b.groupID !== null) ||
-    a.itemID - b.itemID
-  );
+  return Number(a.groupID !== null) - Number(b.groupID !== null) !== 0
+    ? Number(a.groupID !== null) - Number(b.groupID !== null)
+    : a.itemID - b.itemID;
 }

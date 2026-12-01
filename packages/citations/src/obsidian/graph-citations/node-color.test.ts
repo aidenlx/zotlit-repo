@@ -255,11 +255,15 @@ describe("stampNodeColors", () => {
 describe("installNodeColors", () => {
   function fakeRenderer() {
     const handedOff: GraphData[] = [];
-    const setData = (data: GraphData) => {
+    const setData = (data: GraphData): unknown => {
       handedOff.push(data);
       return "native";
     };
-    const renderer = { setData } as unknown as GraphLeafMembers["renderer"];
+    const renderer = {
+      setData,
+    } satisfies Partial<
+      GraphLeafMembers["renderer"]
+    > as GraphLeafMembers["renderer"];
     return { handedOff, native: setData, renderer };
   }
 

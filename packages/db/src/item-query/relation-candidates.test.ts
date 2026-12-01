@@ -57,17 +57,15 @@ it.effect(
           new Set(rows.map((row) => row.itemID)),
         );
         expect(new Set(itemIDs).size).toBe(itemIDs.length);
-        expect(
-          yield* run(
-            readRelationCandidateSet({ relation, libraryID: -1, itemIDs: ids }),
-          ),
-        ).toEqual([]);
+        const relationCandidateSet = yield* run(
+          readRelationCandidateSet({ relation, libraryID: -1, itemIDs: ids }),
+        );
+        expect(relationCandidateSet).toEqual([]);
         statements.length = 0;
-        expect(
-          yield* run(
-            readRelationCandidateSet({ relation, libraryID: 1, itemIDs: [] }),
-          ),
-        ).toEqual([]);
+        const relationCandidateSet2 = yield* run(
+          readRelationCandidateSet({ relation, libraryID: 1, itemIDs: [] }),
+        );
+        expect(relationCandidateSet2).toEqual([]);
         expect(statements).toEqual([]);
       }
     }),
@@ -112,11 +110,13 @@ it.effect.each([
       expect((yield* run(read({ libraryID: 1, budget: 1 }))).exhausted).toBe(
         true,
       );
-      expect(yield* run(read({ libraryID: -1, budget: 1 }))).toEqual({
+      const result = yield* run(read({ libraryID: -1, budget: 1 }));
+      expect(result).toEqual({
         itemIDs: [],
         exhausted: false,
       });
-      expect(yield* run(read({ libraryID: -1 }))).toEqual({
+      const result2 = yield* run(read({ libraryID: -1 }));
+      expect(result2).toEqual({
         itemIDs: [],
         exhausted: false,
       });

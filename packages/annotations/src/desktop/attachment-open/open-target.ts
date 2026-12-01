@@ -35,6 +35,11 @@ export class SystemOpenFailed extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+class InvalidFileUrl extends Schema.TaggedError<
+  InvalidFileUrl,
+  { readonly brand: unique symbol }
+>()("InvalidFileUrl", { cause: Schema.Defect() }) {}
+
 export type NativeOpener = (url: string) => void;
 
 export interface TargetOpenerPorts<R, E> {
@@ -90,7 +95,7 @@ export function layerTargetOpener<R, E>({
       const toZotero = (url: string) =>
         Effect.try({
           try: () => native(url),
-          catch: (cause) => new SystemOpenFailed({ url, cause }),
+          catch: (cause) => SystemOpenFailed.make({ url, cause }),
         }).pipe(Effect.as<OpenOutcome>({ kind: "zotero", url }));
 
       const read = Effect.fnUntraced(function* (
@@ -139,9 +144,10 @@ export function layerTargetOpener<R, E>({
       const followFile = Effect.fnUntraced(function* (
         parsed: URL,
       ): Effect.fn.Return<Claim | null> {
-        const absolutePath = yield* Effect.try(() =>
-          fileURLToPath(parsed),
-        ).pipe(Effect.orElseSucceed(() => null));
+        const absolutePath = yield* Effect.try({
+          try: () => fileURLToPath(parsed),
+          catch: (cause) => InvalidFileUrl.make({ cause }),
+        }).pipe(Effect.orElseSucceed(() => null));
         if (absolutePath === null) return null;
         const resolution = yield* attachments.resolve(absolutePath);
         if (resolution.kind !== "resolved" || !resolution.openable) return null;

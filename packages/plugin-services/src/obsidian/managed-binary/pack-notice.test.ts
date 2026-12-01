@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { afterEach, describe, vi } from "vitest";
 
 import {
@@ -28,14 +28,14 @@ const session = Effect.fnUntraced(function* (
   statuses: readonly (PackBinaryStatus | null)[],
 ) {
   const notifier = testNotifier();
-  yield* Effect.forEach(statuses, (status) => packNotice(status)).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        notifier.layer,
-        layerDeviceStorageFrom(storage),
-        testPluginHost({ manifest: { id: "zotlit" } }).layer,
-      ),
-    ),
+  yield* Effect.forEach(statuses, (status) => packNotice(status), {
+    concurrency: 1,
+  }).pipe(
+    Effect.provide([
+      notifier.layer,
+      layerDeviceStorageFrom(storage),
+      testPluginHost({ manifest: { id: "zotlit" } }).layer,
+    ]),
   );
   return notifier.notices.map(({ messages }) => noticeContentOf(messages[0]));
 }, Effect.scoped);

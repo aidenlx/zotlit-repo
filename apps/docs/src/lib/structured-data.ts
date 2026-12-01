@@ -217,7 +217,11 @@ export function breadcrumbListSchema(
       ...crumb,
       url: getPageLocaleState(crumb.url, locale).canonicalPath,
     }))
-    .filter((crumb) => !seen.has(crumb.url) && seen.add(crumb.url));
+    .filter((crumb) => {
+      if (seen.has(crumb.url)) return false;
+      seen.add(crumb.url);
+      return true;
+    });
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",

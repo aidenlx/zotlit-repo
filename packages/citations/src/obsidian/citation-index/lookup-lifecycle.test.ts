@@ -15,6 +15,8 @@ import { expect } from "vitest";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { layerLibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessClient,
   memoryOpener,
@@ -44,7 +46,7 @@ it.effect("builds without waiting for the initial Citation Lookup read", () =>
       ),
       (client) =>
         client.Libraries({}).pipe(
-          Effect.orDie,
+          cannotFail("The in-memory database answers Libraries"),
           Effect.as({
             ...client,
             CitationLookup: () => Effect.never,
@@ -68,11 +70,13 @@ it.effect("builds without waiting for the initial Citation Lookup read", () =>
       ),
     );
     const service = Context.get(context, CitationLookup);
-    expect(yield* service.current).toMatchObject({
+    const current = yield* service.current;
+    expect(current).toMatchObject({
       status: "pending",
       stopped: false,
     });
-    expect(yield* Stream.runHead(service.changes)).toMatchObject({
+    const head = yield* Stream.runHead(service.changes);
+    expect(head).toMatchObject({
       value: { status: "pending", stopped: false },
     });
   }),
@@ -109,7 +113,7 @@ it.effect(
       expect(view.current).toBeNull();
       const late = yield* Stream.runCollect(f.service.changes);
       expect(late).toEqual([
-        { status, revision: expect.any(String), stopped: true },
+        { status, revision: anyOf(String), stopped: true },
       ]);
       expect(f.service.bridge.runSync(f.service.current).status).toBe(status);
       yield* Effect.promise(() =>
@@ -169,14 +173,16 @@ it.effect("publishes a first answer after startup on the test Clock", () =>
       ),
     );
     yield* Deferred.await(started);
-    expect(yield* f.service.current).toMatchObject({
+    const current = yield* f.service.current;
+    expect(current).toMatchObject({
       status: "pending",
       revision: null,
     });
     yield* TestClock.adjust("1 second");
     yield* f.service.whenResolved;
-    expect(yield* Stream.runHead(f.service.changes)).toMatchObject({
-      value: { status: "fresh", revision: expect.any(String) },
+    const head = yield* Stream.runHead(f.service.changes);
+    expect(head).toMatchObject({
+      value: { status: "fresh", revision: anyOf(String) },
     });
   }),
 );
@@ -205,7 +211,7 @@ it.effect(
               ...args: Parameters<typeof client.CitationLookup>
             ) =>
               Deferred.succeed(
-                args[0].citekeys?.length ? started : initial,
+                (args[0].citekeys?.length ?? 0) > 0 ? started : initial,
                 undefined,
               ).pipe(
                 Effect.andThen(Effect.never),

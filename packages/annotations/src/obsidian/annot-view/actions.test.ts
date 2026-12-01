@@ -405,11 +405,10 @@ describe("the colour of a group", () => {
       entry(openMenu(actions, QUOTED), m.annot_view_card_color()).disabled,
     ).toBe(true);
     Menu.instances.length = 0;
+    const target: HTMLElement = document.createElement("button");
     expect(
       actions.onColorMenu(
-        {
-          currentTarget: document.createElement("button"),
-        } as unknown as MouseEvent<HTMLElement>,
+        { currentTarget: target } as MouseEvent<HTMLElement>,
         QUOTED,
       ),
     ).toEqual(NOT_RUNNING);

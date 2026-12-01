@@ -17,7 +17,8 @@ const shownStatuses = (value: unknown): readonly string[] =>
 export const fallbackNotice = Effect.fn("ReaderConnection.fallbackNotice")(
   function* (status: Exclude<ReaderStatus, "connected">) {
     const storage = yield* DeviceStorage;
-    const shown = shownStatuses(yield* storage.load(FALLBACK_NOTICE_KEY));
+    const loadResult = yield* storage.load(FALLBACK_NOTICE_KEY);
+    const shown = shownStatuses(loadResult);
     if (shown.includes(status)) return;
     yield* storage.save(FALLBACK_NOTICE_KEY, [...shown, status]);
     const copy = readerStatusCopy(status);

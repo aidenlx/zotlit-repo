@@ -92,7 +92,7 @@ it("answers no key for another Zotero database, and leaves the record alone", as
 
   expect(await store.read(OTHER_SERVER_ID)).toBeNull();
 
-  expect(JSON.parse(secrets.get(RECORD_ID)!).key).toBe(KEY);
+  expect(JSON.parse(secrets.get(RECORD_ID)!)).toMatchObject({ key: KEY });
   expect(await store.read(SERVER_ID)).toBe(KEY);
 });
 

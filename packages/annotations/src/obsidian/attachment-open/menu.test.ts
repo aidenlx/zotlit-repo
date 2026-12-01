@@ -191,12 +191,16 @@ describe("Literature Note attachment-open file menu", () => {
     fileMenuHandler()(obsidianMenu(menu), markdownFile(), "more-options");
 
     const rect = anchorRect();
-    const evt = {
+    const press: {
+      detail: number;
+      currentTarget: { getBoundingClientRect: () => DOMRect } | null;
+    } = {
       detail: 0,
       currentTarget: { getBoundingClientRect: () => rect },
-    } as unknown as MouseEvent;
+    };
+    const evt = press as MouseEvent;
     expect(() => menu.items[0]!.click(evt)).not.toThrow();
-    (evt as unknown as { currentTarget: unknown }).currentTarget = null;
+    press.currentTarget = null;
 
     await vi.waitFor(() => expect(Menu.instances).toHaveLength(2));
     expect(Menu.instances[1]!.position).toStrictEqual({

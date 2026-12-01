@@ -26,7 +26,9 @@ export function rankSuggestions(
       };
     })
     .filter(({ score }) => Number.isFinite(score))
-    .sort((a, b) => a.score - b.score || a.order - b.order)
+    .sort((a, b) =>
+      a.score - b.score !== 0 ? a.score - b.score : a.order - b.order,
+    )
     .map(({ option }) => option)
     .concat(pinned);
 }

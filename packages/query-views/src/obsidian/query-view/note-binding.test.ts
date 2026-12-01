@@ -51,10 +51,7 @@ it.effect(
       });
       metadata.change(source, {});
 
-      expect(Array.from(yield* Fiber.join(values))).toEqual([
-        "RUGIER24",
-        "SMITHJ25",
-        null,
-      ]);
+      const valuesResult = yield* Fiber.join(values);
+      expect(Array.from(valuesResult)).toEqual(["RUGIER24", "SMITHJ25", null]);
     }).pipe(Effect.scoped),
 );

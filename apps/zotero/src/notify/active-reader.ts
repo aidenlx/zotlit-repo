@@ -123,7 +123,9 @@ export function registerActiveReaderNotify(send: Send): Disposable {
   stack.defer(() => Services.wm.removeListener(windowMediatorListener));
   stack.defer(() => {
     disposed = true;
-    for (const win of Services.wm.getEnumerator("zotero:reader"))
+    for (const win of Services.wm.getEnumerator(
+      "zotero:reader",
+    ) as Iterable<Window>)
       windowTeardowns.get(win)?.();
     for (const win of Zotero.getMainWindows()) windowTeardowns.get(win)?.();
   });
@@ -134,7 +136,7 @@ export function registerActiveReaderNotify(send: Send): Disposable {
     flushReader(startupWindow.reader);
   } else {
     const mainWin = Zotero.getMainWindow();
-    if (mainWin)
+    if (mainWin != null)
       flushReader(Zotero.Reader.getByTabID(mainWin.Zotero_Tabs.selectedID));
   }
 

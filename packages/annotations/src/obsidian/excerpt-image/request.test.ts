@@ -14,6 +14,7 @@ import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import {
   inProcessReadsService,
   sharedClientOpener,
@@ -115,14 +116,12 @@ async function fixture(serverID: string | null = SERVER_ID): Promise<
 }
 
 const fixtureDb = (serverID?: string | null) =>
-  Effect.acquireDisposable(Effect.tryPromise(() => fixture(serverID)));
+  Effect.acquireDisposable(Effect.promise(() => fixture(serverID)));
 
 const serviceOf = (
   options: ConstructorParameters<typeof ExcerptImageService>[0],
 ) =>
-  Effect.acquireDisposable(
-    Effect.tryPromise(() => Promise.resolve(new ExcerptImageService(options))),
-  );
+  Effect.acquireDisposable(Effect.sync(() => new ExcerptImageService(options)));
 
 describe("Saved excerpt request", () => {
   it.effect(
@@ -148,13 +147,15 @@ describe("Saved excerpt request", () => {
             ),
           );
 
-        expect(yield* read(apiSource)).toMatchObject({
+        const apiRequest = yield* read(apiSource);
+        expect(apiRequest).toMatchObject({
           annotation: { key: ANNOTATION },
           source: apiSource,
           attachmentKey: ATTACHMENT,
           sourceScope: paths.dataDir,
         });
-        expect(yield* read(null)).toBeNull();
+        const noSourceRequest = yield* read(null);
+        expect(noSourceRequest).toBeNull();
       }),
   );
 
@@ -162,7 +163,7 @@ describe("Saved excerpt request", () => {
     Effect.gen(function* () {
       const db = yield* fixtureDb();
       const bridge = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() => Promise.resolve(openTestBridge())),
+        Effect.sync(() => openTestBridge()),
       );
       const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
         snapshot: Effect.succeed(db.reads),
@@ -211,7 +212,7 @@ describe("Saved excerpt request", () => {
       Effect.gen(function* () {
         const db = yield* fixtureDb();
         const bridge = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => Promise.resolve(openTestBridge())),
+          Effect.sync(() => openTestBridge()),
         );
         let started = false;
         const requestOver = savedExcerptRequestOver({
@@ -233,11 +234,10 @@ describe("Saved excerpt request", () => {
           bridge,
         });
 
-        expect(
-          yield* Effect.promise(() =>
-            requestOver({ annotation, source: apiSource }),
-          ),
-        ).toBeNull();
+        const over = yield* Effect.promise(() =>
+          requestOver({ annotation, source: apiSource }),
+        );
+        expect(over).toBeNull();
       }),
   );
 
@@ -262,7 +262,8 @@ describe("Saved excerpt request", () => {
         const pending = requestOver({ annotation, source: apiSource });
         yield* Effect.promise(() => bridge[Symbol.asyncDispose]());
 
-        expect(yield* Effect.promise(() => pending)).toBeNull();
+        const pendingResult = yield* Effect.promise(() => pending);
+        expect(pendingResult).toBeNull();
       }),
   );
 
@@ -276,7 +277,7 @@ describe("Saved excerpt request", () => {
         let interrupted = false;
         let released = false;
         const reads = new Proxy(db.reads, {
-          get(target, key, receiver) {
+          get(target, key, receiver): unknown {
             return key === "DatabaseIdentity"
               ? () =>
                   Deferred.succeed(started, undefined).pipe(
@@ -311,7 +312,8 @@ describe("Saved excerpt request", () => {
         yield* Deferred.await(started);
         yield* Effect.promise(() => bridge[Symbol.asyncDispose]());
 
-        expect(yield* Effect.promise(() => pending)).toBeNull();
+        const pendingResult = yield* Effect.promise(() => pending);
+        expect(pendingResult).toBeNull();
         expect(interrupted).toBe(true);
         expect(released).toBe(true);
       }),
@@ -383,15 +385,15 @@ describe("Excerpt request verification", () => {
               }),
           },
         });
-        expect(
-          yield* Effect.promise(() => service.resolve(fromApi)),
-        ).toMatchObject({
+        const rendered = yield* Effect.promise(() => service.resolve(fromApi));
+        expect(rendered).toMatchObject({
           provenance: "rendered",
           bytes,
         });
-        expect(
-          yield* Effect.promise(() => service.resolve(fromDatabase)),
-        ).toMatchObject({
+        const cached = yield* Effect.promise(() =>
+          service.resolve(fromDatabase),
+        );
+        expect(cached).toMatchObject({
           provenance: "cache",
           bytes,
           identity: {
@@ -434,11 +436,10 @@ describe("Excerpt request verification", () => {
         },
       });
       yield* Effect.promise(() => service.resolve(user));
-      expect(yield* Effect.promise(() => service.resolve(group))).toMatchObject(
-        {
-          provenance: "rendered",
-        },
-      );
+      const rendered = yield* Effect.promise(() => service.resolve(group));
+      expect(rendered).toMatchObject({
+        provenance: "rendered",
+      });
       expect(render).toHaveBeenCalledTimes(2);
     }),
   );
@@ -457,9 +458,11 @@ describe("Excerpt request verification", () => {
       };
       const request = yield* excerptRequest(standalone);
       expect(request).not.toBeNull();
-      expect(
-        yield* excerptRequest({ ...standalone, source: apiSource }),
-      ).toBeNull();
+      const otherServerRequest = yield* excerptRequest({
+        ...standalone,
+        source: apiSource,
+      });
+      expect(otherServerRequest).toBeNull();
       expect(excerptKey(request!, fakeReaderEngine)).not.toBe(
         excerptKey(
           (yield* excerptRequest({
@@ -481,36 +484,33 @@ describe("Excerpt request verification", () => {
         reads: db.reads,
         paths,
       };
-      expect(
-        yield* excerptRequest({
-          ...options,
-          source: { ...apiSource, serverID: "OTHER1234567" },
-        }),
-      ).toBeNull();
+      const otherServerRequest = yield* excerptRequest({
+        ...options,
+        source: { ...apiSource, serverID: "OTHER1234567" },
+      });
+      expect(otherServerRequest).toBeNull();
       for (const database of [
         { ...databaseSource.database, serverID: "OTHER1234567" },
         { ...databaseSource.database, serverID: null },
         { ...databaseSource.database, localUserKey: "OTHER" },
         { ...databaseSource.database, userID: null },
-      ])
-        expect(
-          yield* excerptRequest({
-            ...options,
-            source: { ...databaseSource, database },
-          }),
-        ).toBeNull();
-      expect(
-        yield* excerptRequest({
+      ]) {
+        const otherDatabaseRequest = yield* excerptRequest({
           ...options,
-          source: { ...databaseSource, libraryID: 2 },
-        }),
-      ).toBeNull();
-      expect(
-        yield* excerptRequest({
-          ...options,
-          annotation: { ...annotation, key: "ANNOT001" },
-        }),
-      ).toBeNull();
+          source: { ...databaseSource, database },
+        });
+        expect(otherDatabaseRequest).toBeNull();
+      }
+      const otherLibraryRequest = yield* excerptRequest({
+        ...options,
+        source: { ...databaseSource, libraryID: 2 },
+      });
+      expect(otherLibraryRequest).toBeNull();
+      const otherAnnotationRequest = yield* excerptRequest({
+        ...options,
+        annotation: { ...annotation, key: "ANNOT001" },
+      });
+      expect(otherAnnotationRequest).toBeNull();
     }),
   );
 });
@@ -521,7 +521,7 @@ describe("Excerpt request for an Indexed Key", () => {
 
   const scenarioReads = (wrap?: InProcessReadsOptions["wrap"]) =>
     Effect.acquireDisposable(
-      Effect.tryPromise(async () => {
+      Effect.promise(async () => {
         await using stack = new AsyncDisposableStack();
         const scenario = stack.use(
           openScenarioDatabase(connectClient, { annotations: true }),
@@ -544,29 +544,32 @@ describe("Excerpt request for an Indexed Key", () => {
       Effect.gen(function* () {
         const db = yield* scenarioReads();
         const noFiles = { dataDir: null, baseAttachmentPath: null };
-        const answer = JSON.parse(
-          yield* answerAnnotationImage(
-            { key },
-            {
-              read: (key) =>
-                excerptRequestForKey({ reads: db.reads, key, paths: noFiles }),
-              resolve: () => {
-                throw new Error("No file source, so nothing is resolved");
-              },
-              publish: () => {
-                throw new Error("No file source, so nothing is published");
-              },
-              exists: () => {
-                throw new Error("No file source, so no file is read");
-              },
+        const answerAnnotationImageResult = yield* answerAnnotationImage(
+          { key },
+          {
+            read: (key) =>
+              excerptRequestForKey({ reads: db.reads, key, paths: noFiles }),
+            resolve: () => {
+              throw new Error("No file source, so nothing is resolved");
             },
-          ),
+            publish: () => {
+              throw new Error("No file source, so nothing is published");
+            },
+            exists: () => {
+              throw new Error("No file source, so no file is read");
+            },
+          },
         );
+        const answer: unknown = JSON.parse(answerAnnotationImageResult);
         expect(answer).toMatchObject({ ok: false, diagnostic: { code } });
         if (code === "file-unavailable")
-          expect(answer.diagnostic.hint).toContain(
-            "select Zotero on this computer as the library source",
-          );
+          expect(answer).toMatchObject({
+            diagnostic: {
+              hint: stringContaining(
+                "select Zotero on this computer as the library source",
+              ),
+            },
+          });
       }),
   );
 
@@ -623,22 +626,21 @@ describe("Excerpt request for an Indexed Key", () => {
           annotation: { key: "ANN2HGHT", type: "highlight" },
           zoteroPngPath: null,
         });
-        const answer = JSON.parse(
-          yield* answerAnnotationImage(
-            { key: "ANN2HGHT" },
-            {
-              read: (key) =>
-                excerptRequestForKey({ reads: db.reads, key, paths: keyPaths }),
-              resolve: () => {
-                throw new Error("A non-image Annotation is never resolved");
-              },
-              publish: () => {
-                throw new Error("A non-image Annotation is never published");
-              },
-              exists: () => Effect.succeed(false),
+        const answerAnnotationImageResult = yield* answerAnnotationImage(
+          { key: "ANN2HGHT" },
+          {
+            read: (key) =>
+              excerptRequestForKey({ reads: db.reads, key, paths: keyPaths }),
+            resolve: () => {
+              throw new Error("A non-image Annotation is never resolved");
             },
-          ),
+            publish: () => {
+              throw new Error("A non-image Annotation is never published");
+            },
+            exists: () => Effect.succeed(false),
+          },
         );
+        const answer: unknown = JSON.parse(answerAnnotationImageResult);
         expect(answer).toMatchObject({
           ok: false,
           diagnostic: { code: "not-an-image-annotation" },
@@ -653,9 +655,12 @@ describe("Excerpt request for an Indexed Key", () => {
     Effect.gen(function* () {
       const db = yield* scenarioReads();
 
-      expect(
-        yield* excerptRequestForKey({ reads: db.reads, key, paths: keyPaths }),
-      ).toBeNull();
+      const excerptRequestForKeyResult = yield* excerptRequestForKey({
+        reads: db.reads,
+        key,
+        paths: keyPaths,
+      });
+      expect(excerptRequestForKeyResult).toBeNull();
     }),
   );
 
@@ -665,7 +670,7 @@ describe("Excerpt request for an Indexed Key", () => {
         ...client,
         AnnotationSources: (() =>
           Effect.fail(
-            new DbUnavailable({ message: "database disk is locked" }),
+            DbUnavailable.make({ message: "database disk is locked" }),
           )) as typeof client.AnnotationSources,
       }));
 
@@ -702,13 +707,10 @@ describe("savedExcerptRequestFor", () => {
 
   it.effect("answers null where the database cannot answer", () =>
     Effect.gen(function* () {
-      expect(
-        yield* resolve(
-          Effect.fail(
-            new DbUnavailable({ message: "database disk is locked" }),
-          ),
-        ),
-      ).toBeNull();
+      const rendered = yield* resolve(
+        Effect.fail(DbUnavailable.make({ message: "database disk is locked" })),
+      );
+      expect(rendered).toBeNull();
     }),
   );
 

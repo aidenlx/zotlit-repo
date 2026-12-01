@@ -7,7 +7,7 @@ import type {
 import type { QueryOperators } from "#queries/_shared.ts";
 import type { AnyColumn, Query, SQL } from "drizzle-orm";
 import { fillPlaceholders, sql } from "drizzle-orm";
-import { Context, Data, Effect } from "effect";
+import { Context, Effect, Schema } from "effect";
 
 import type { ItemQueryLayoutError } from "./layout.ts";
 import { layoutErrorOf } from "./layout.ts";
@@ -22,13 +22,14 @@ import {
 } from "#layout/index.ts";
 import { defineQuery } from "#queries/_shared.ts";
 
-export class ItemQueryDatabaseError extends Data.TaggedError(
-  "ItemQueryDatabaseError",
-)<{
-  readonly query: string;
-  readonly params: readonly unknown[];
-  readonly cause: unknown;
-}> {
+export class ItemQueryDatabaseError extends Schema.TaggedError<
+  ItemQueryDatabaseError,
+  { readonly brand: unique symbol }
+>()("ItemQueryDatabaseError", {
+  query: Schema.String,
+  params: Schema.Array(Schema.Unknown),
+  cause: Schema.Defect(),
+}) {
   override get message(): string {
     return `Failed query: ${this.query}\nparams: ${JSON.stringify(this.params, (_, value: unknown) => (typeof value === "bigint" ? String(value) : value))}`;
   }
@@ -38,7 +39,7 @@ export const sortOperation = <A>(read: () => A) =>
   Effect.try({
     try: read,
     catch: (cause) =>
-      new ItemQueryDatabaseError({
+      ItemQueryDatabaseError.make({
         query: "order Item Query matches",
         params: [],
         cause,
@@ -178,7 +179,7 @@ function uncheckedStatement<TParams extends Record<string, unknown>, TRow>(
   const query = defineQuery<TParams>()(build);
   const failure = (client: ZoteroDatabase, params: TParams, cause: unknown) => {
     const { sql, params: slots } = query(client).toSQL();
-    return new ItemQueryDatabaseError({
+    return ItemQueryDatabaseError.make({
       query: sql,
       params: fillPlaceholders(slots, params),
       cause,
@@ -224,7 +225,8 @@ export const readLayout: Effect.Effect<
   const { client } = yield* ItemQueryDatabase;
   const known = knownLayout(client);
   if (known) return known;
-  const columns = columnsByTable(yield* columnsStatement.all({}));
+  const all = yield* columnsStatement.all({});
+  const columns = columnsByTable(all);
   const versionRows = hasVersionStamps(columns)
     ? yield* versionsStatement.all({})
     : [];

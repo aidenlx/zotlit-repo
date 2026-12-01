@@ -35,7 +35,8 @@ export function syntaxFault(input: string, tree: Tree): ExpressionSyntaxError {
     const mapped = DISPLAY[name];
     if (mapped) for (const value of mapped) expected.add(value);
     else if (name.startsWith('"') || name.startsWith('identifier/"')) {
-      const literal: string = JSON.parse(name.slice(name.indexOf('"')));
+      const literal: unknown = JSON.parse(name.slice(name.indexOf('"')));
+      if (typeof literal !== "string") continue;
       expected.add(
         (literal === '"' || literal === "'") && opened?.closer !== literal
           ? "a string"
@@ -58,7 +59,13 @@ export function syntaxFault(input: string, tree: Tree): ExpressionSyntaxError {
     expected: [...expected].sort((a, b) => {
       const word = (value: string) =>
         value.charCodeAt(0) >= 97 && value.charCodeAt(0) <= 122;
-      return Number(word(a)) - Number(word(b)) || (a < b ? -1 : a > b ? 1 : 0);
+      return Number(word(a)) - Number(word(b)) !== 0
+        ? Number(word(a)) - Number(word(b))
+        : a < b
+          ? -1
+          : a > b
+            ? 1
+            : 0;
     }),
     opened,
   };
@@ -99,7 +106,7 @@ function tokenEnd(input: string, from: number): number {
         end = Math.max(end, node.to);
     },
   });
-  return from + (end || (input.codePointAt(from)! > 0xffff ? 2 : 1));
+  return from + (end !== 0 ? end : input.codePointAt(from)! > 0xffff ? 2 : 1);
 }
 
 function findOpened(

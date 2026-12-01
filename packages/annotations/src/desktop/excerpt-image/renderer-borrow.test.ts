@@ -14,16 +14,16 @@ import { join } from "node:path";
 import type { Mock } from "vitest";
 import { afterEach, expect, it, vi } from "vitest";
 
-import type { HeadlessDocument } from "@zotlit/pdf-reader";
-
 import { excerptKey } from "./key.ts";
 
+import { fakeCanvas } from "#__fixtures__/excerpt-image/canvas.ts";
 import { NodeExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerpt-image/node-service.ts";
 import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
 import {
   fakePdfEngine,
   fakeReaderApi,
   fakeReaderEngine,
+  headlessDocument,
   layerReaderLoading,
 } from "#__fixtures__/pdf-engine.ts";
 import { OBSIDIAN_PDFJS_ENGINE } from "#obsidian/excerpt-image/obsidian-pdfjs.ts";
@@ -115,7 +115,7 @@ function cropPage(
   return {
     page: Object.assign(page, {
       _intentStates: new Map([[1, { renderTasks }]]),
-    }) as unknown as ExcerptCropPage & { cleanup: Mock },
+    }) satisfies LoadedCropPage,
     tasks,
     readerTask,
     cleanup,
@@ -135,13 +135,11 @@ function canvasFixture() {
       height: 0,
       getContext: () => ({}),
       toBlob(callback: (blob: Blob) => void) {
-        callback(
-          new Blob([sizedWebp(this.width, this.height) as unknown as BlobPart]),
-        );
+        callback(new Blob([sizedWebp(this.width, this.height) as BlobPart]));
       },
     };
     canvases.push(created);
-    return created as unknown as HTMLCanvasElement;
+    return fakeCanvas(created);
   };
   return { canvas, canvases };
 }
@@ -153,13 +151,7 @@ function detachedLibrary(options: { page?: () => LoadedCropPage } = {}) {
     options.page ? options.page() : cropPage().page,
   );
   const destroy = vi.fn(async () => undefined);
-  const load = vi.fn(
-    async () =>
-      ({
-        page: pages,
-        [Symbol.asyncDispose]: destroy,
-      }) as unknown as HeadlessDocument,
-  );
+  const load = vi.fn(async () => headlessDocument(pages, destroy));
   const engine = fakePdfEngine(load);
   return { load, engine, pages, destroy };
 }

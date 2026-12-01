@@ -369,7 +369,7 @@ export async function typeKeys(
   pid: number,
   steps: (
     | { text: string }
-    | { keyCode: number }
+    | { virtualKey: number }
     | { key: string; modifiers: ("command" | "shift" | "option")[] }
     | { delay: number }
   )[],
@@ -378,8 +378,8 @@ export async function typeKeys(
   const lines = steps.map((step) =>
     "text" in step
       ? `keystroke ${JSON.stringify(step.text)}`
-      : "keyCode" in step
-        ? `key code ${step.keyCode}`
+      : "virtualKey" in step
+        ? `key code ${step.virtualKey}`
         : "key" in step
           ? `keystroke ${JSON.stringify(step.key)} using {${step.modifiers.map((m) => `${m} down`).join(", ")}}`
           : `delay ${step.delay}`,

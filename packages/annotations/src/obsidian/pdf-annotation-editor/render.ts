@@ -67,7 +67,7 @@ export function groupAnnotationsByPage(
       case "pdf-rects": {
         const { pageIndex, rects, nextPageRects } = position;
         const placement = { annotation, position };
-        return nextPageRects?.length
+        return nextPageRects !== undefined && nextPageRects.length > 0
           ? [
               { ...placement, pageIndex, rects },
               { ...placement, pageIndex: pageIndex + 1, rects: nextPageRects },

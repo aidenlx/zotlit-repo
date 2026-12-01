@@ -623,7 +623,9 @@ function Banner({
           </div>
           {children}
         </div>
-        {action && <div className="zt:flex zt:justify-end">{action}</div>}
+        {action != null && action !== false && action !== "" && (
+          <div className="zt:flex zt:justify-end">{action}</div>
+        )}
       </div>
       {onDismiss && (
         <IconButton

@@ -51,7 +51,7 @@ export function CitationPopoverContent({
       {profileFailure && (
         <ProfileFailure failure={profileFailure} actions={actions} />
       )}
-      {note?.length ? (
+      {note !== undefined && note.length > 0 ? (
         <NoteCitation
           note={note}
           blocks={blocks}

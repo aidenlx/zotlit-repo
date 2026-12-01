@@ -104,14 +104,14 @@ function planRelatedCandidates(
                 libraryID,
                 leaf,
                 budget,
-                limit: parents.length ? budget + 1 : limit,
+                limit: parents.length > 0 ? budget + 1 : limit,
               });
               if (
                 result.exhausted &&
-                (parents.length || result.itemIDs.length < limit)
+                (parents.length > 0 || result.itemIDs.length < limit)
               )
                 return "parent-page-budget-exhausted";
-              if (!parents.length) return result.itemIDs;
+              if (parents.length === 0) return result.itemIDs;
               return yield* ancestorCandidates(result.itemIDs, parents, {
                 libraryID,
                 limit,
@@ -136,9 +136,10 @@ function planRelatedCandidates(
       return read
         ? {
             kind: "leaf",
-            leaf: parents.length
-              ? parentCandidates(read, parents, relationPageBudget)
-              : read,
+            leaf:
+              parents.length > 0
+                ? parentCandidates(read, parents, relationPageBudget)
+                : read,
           }
         : null;
     },
@@ -242,7 +243,7 @@ function relationSelection(node: Node, dataset: CandidateDataset) {
     node.operator === "!" &&
     node.operand.kind === "method" &&
     node.operand.name === "isEmpty" &&
-    !node.operand.args.length
+    node.operand.args.length === 0
   )
     filtered = node.operand.subject;
   if (

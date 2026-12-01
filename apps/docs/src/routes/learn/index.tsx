@@ -66,12 +66,16 @@ function nextLesson(
   if (Object.keys(progress).length === 0) return undefined;
   const begun = course.find(
     (entry) =>
-      !progress[entry.slug]?.done && (progress[entry.slug]?.ticks.length ?? 0),
+      !progress[entry.slug]?.done &&
+      (progress[entry.slug]?.ticks.length ?? 0) > 0,
   );
   const lesson = begun ?? course.find((entry) => !progress[entry.slug]?.done);
   if (!lesson) return undefined;
   const step = firstOpenStep(progress[lesson.slug]?.ticks ?? [], lesson.steps);
-  return { lesson, hash: begun && step ? String(step) : undefined };
+  return {
+    lesson,
+    hash: begun && step !== undefined && step !== 0 ? String(step) : undefined,
+  };
 }
 
 function Course() {

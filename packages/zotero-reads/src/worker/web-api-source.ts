@@ -261,6 +261,7 @@ export function layerWebApiSource(
                     to: describe(next.state),
                   }),
               Effect.forEach(next.commands, (command) => run(command), {
+                concurrency: 1,
                 discard: true,
               }),
             ),
@@ -276,7 +277,7 @@ export function layerWebApiSource(
       };
 
       const unavailableError = (problem: WebSyncProblem) =>
-        new DbUnavailable({ message: problem.message });
+        DbUnavailable.make({ message: problem.message });
 
       const storage = <A>(what: string, run: () => A) =>
         Effect.try({
@@ -308,7 +309,8 @@ export function layerWebApiSource(
         Effect.gen(function* () {
           const entry = running;
           if (entry) entry.applying = true;
-          const now = toInstant(yield* DateTime.now);
+          const nowResult = yield* DateTime.now;
+          const now = toInstant(nowResult);
           const changes = report.changes ?? { libraries: [], removed: [] };
           return yield* apply({
             steps: (db) =>
@@ -353,7 +355,7 @@ export function layerWebApiSource(
       ) =>
         Effect.andThen(
           store.report().state === "unavailable" ? Effect.void : step(event),
-          Effect.fail(new DbUnavailable({ message: event.problem.message })),
+          Effect.fail(DbUnavailable.make({ message: event.problem.message })),
         );
       const refuse = (problem: WebSyncProblem) =>
         settle({ _tag: "refused", problem });
@@ -536,7 +538,8 @@ export function layerWebApiSource(
           changed = resumed.success;
         }
         const builds = firstBuild && close === "none";
-        const startedAt = toInstant(yield* DateTime.now);
+        const now = yield* DateTime.now;
+        const startedAt = toInstant(now);
         const download = yield* Effect.exit(
           downloadReplica(target.stage, {
             budgetBytes,
@@ -616,7 +619,7 @@ export function layerWebApiSource(
               store.report().committed.complete,
           });
         if (store.report().state === "unavailable")
-          return yield* new DbUnavailable({
+          return yield* DbUnavailable.make({
             message: "The replica is not available",
           });
         yield* step({ _tag: "finished", changed });
@@ -646,7 +649,7 @@ export function layerWebApiSource(
                   done,
                   Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
                     ? Exit.fail(
-                        new DbUnavailable({
+                        DbUnavailable.make({
                           message: "The sync stopped before it finished",
                         }),
                       )

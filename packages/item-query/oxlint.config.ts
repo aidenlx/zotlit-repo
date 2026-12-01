@@ -1,6 +1,7 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  jsonWireText,
   datePattern,
   itemQuerySchemaPaths,
   parentImportPattern,
@@ -39,6 +40,13 @@ export default defineConfig({
     ],
   },
   overrides: [
+    // diagnostics quote a key or argument as JSON text, and the text sweep keys its cache by a JSON array of strings and numbers
+    jsonWireText(["src/request.ts", "src/text-sweep.ts"]),
+    {
+      // thrown and caught inside this file, never an Effect failure
+      files: ["src/filter-plan.ts"],
+      rules: { "effecttsgo/extends-native-error": "off" },
+    },
     {
       // Static vocabulary generation owns these values.
       files: [

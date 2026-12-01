@@ -6,7 +6,6 @@ import type {
   WorkbenchItemChoice,
 } from "#obsidian/workbench-ui/index.tsx";
 import type { ChooserScope } from "#obsidian/workbench-ui/suggester.ts";
-import type { Cause } from "effect";
 import { Effect } from "effect";
 import type { Menu, ViewStateResult, WorkspaceLeaf } from "obsidian";
 import { ItemView, setIcon } from "obsidian";
@@ -85,6 +84,7 @@ import {
   selectionViewTitle,
   updateSelectionTitle,
 } from "#obsidian/editor/selection.tsx";
+import { ObsidianViewFailed } from "#obsidian/view/errors.ts";
 import {
   visibleSectionIds,
   WorkbenchHostProvider,
@@ -242,10 +242,11 @@ export class TemplateDataExplorerView extends ItemView {
   #restoreState(
     state: unknown,
     result: ViewStateResult,
-  ): Effect.Effect<void, Cause.UnknownError, ViewServices> {
-    return Effect.tryPromise(() => super.setState(state, result)).pipe(
-      Effect.map(() => this.#applySaved(state)),
-    );
+  ): Effect.Effect<void, ObsidianViewFailed, ViewServices> {
+    return Effect.tryPromise({
+      try: () => super.setState(state, result),
+      catch: (cause) => ObsidianViewFailed.make({ cause }),
+    }).pipe(Effect.map(() => this.#applySaved(state)));
   }
   #applySaved(state: unknown): void {
     const saved = readSavedExplorer(state);
@@ -394,13 +395,11 @@ export class TemplateDataExplorerView extends ItemView {
           const file = yield* Workspace.use(
             (workspace) => workspace.getActiveFile,
           );
-          return file
-            ? itemKeyFromFrontmatter(
-                yield* MetadataCache.use((metadata) =>
-                  metadata.fileCache(file),
-                ),
-              )
-            : null;
+          if (!file) return null;
+          const fileCache = yield* MetadataCache.use((metadata) =>
+            metadata.fileCache(file),
+          );
+          return itemKeyFromFrontmatter(fileCache);
         }),
       );
       if (key) this.#setTarget({ id: key, title: key }, "note");

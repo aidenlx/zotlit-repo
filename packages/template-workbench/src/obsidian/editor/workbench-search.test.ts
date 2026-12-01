@@ -51,7 +51,8 @@ it.effect(
         _tag: "Incomplete",
         problem: "disk I/O error",
       });
-      expect(yield* search.items("Engelbart")).toMatchObject([
+      const items = yield* search.items("Engelbart");
+      expect(items).toMatchObject([
         {
           id: "search-notice",
           label: m.item_search_index_incomplete_row(),
@@ -59,7 +60,8 @@ it.effect(
           inert: false,
         },
       ]);
-      expect(yield* search.pick("search-notice")).toBeNull();
+      const pickResult = yield* search.pick("search-notice");
+      expect(pickResult).toBeNull();
       expect(targets).toEqual([
         { kind: "setting", row: "settings_search_index" },
       ]);
@@ -75,7 +77,8 @@ it.effect(
         done: 120,
         total: 7000,
       });
-      expect(yield* search.items("Engelbart")).toMatchObject([
+      const items = yield* search.items("Engelbart");
+      expect(items).toMatchObject([
         {
           id: "search-notice",
           label: m.item_search_index_building({ done: 120, total: 7000 }),
@@ -89,7 +92,8 @@ it.effect(
           .pipe(Effect.flatMap((rows) => Queue.offer(answers, rows))),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* SubscriptionRef.set(state, { _tag: "Ready", updating: false });
-      expect(yield* Queue.take(answers)).toMatchObject([{ id: "PAPER234" }]);
+      const item = yield* Queue.take(answers);
+      expect(item).toMatchObject([{ id: "PAPER234" }]);
     }).pipe(Effect.scoped),
 );
 
@@ -102,7 +106,8 @@ it.effect(
         component: "search-tokenizer",
         cause: { kind: "pack-absent" },
       });
-      expect(yield* search.items("流域")).toMatchObject([
+      const items = yield* search.items("流域");
+      expect(items).toMatchObject([
         { id: "search-notice", label: m.item_search_component_missing() },
       ]);
       const answers = yield* Queue.unbounded<readonly { id: string }[]>();
@@ -112,10 +117,13 @@ it.effect(
           .pipe(Effect.flatMap((rows) => Queue.offer(answers, rows))),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* SubscriptionRef.set(state, { _tag: "Idle" });
-      expect(yield* Queue.take(answers)).toEqual([]);
+      const item = yield* Queue.take(answers);
+      expect(item).toEqual([]);
       yield* SubscriptionRef.set(state, { _tag: "Ready", updating: false });
-      expect(yield* Queue.take(answers)).toMatchObject([{ id: "PAPER234" }]);
-      expect(yield* search.pick("PAPER234")).toMatchObject({
+      const item2 = yield* Queue.take(answers);
+      expect(item2).toMatchObject([{ id: "PAPER234" }]);
+      const pickResult = yield* search.pick("PAPER234");
+      expect(pickResult).toMatchObject({
         id: "PAPER234",
         title: "First paper",
       });

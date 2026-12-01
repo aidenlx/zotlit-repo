@@ -12,6 +12,7 @@ import {
   Layer,
   PubSub,
   Redacted,
+  Schema,
   Scope,
   Stream,
   SubscriptionRef,
@@ -26,6 +27,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type {
   ChangeEvent,
   WebApiReadsConfig,
@@ -60,6 +62,13 @@ import { ReplicaFolderRefused } from "./stored-replica.ts";
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
 import { ResourcePackPlatform } from "#obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
+
+type WebOverrides = {
+  readonly [K in keyof WebReadsClient]?: (...args: never[]) => unknown;
+};
+
+const webClientOf = (overrides: WebOverrides): WebReadsClient =>
+  overrides as WebReadsClient;
 
 const KEY = "invented0key0for0tests00";
 const OTHER_KEY = "another0invented0key000";
@@ -251,7 +260,11 @@ const setup = Effect.fn("setup")(function* (
       starts++;
       device.writes.push("startWeb");
       crossed();
-      if (behaviour.die) return yield* Effect.die("the Worker module failed");
+      if (behaviour.die)
+        return yield* cannotFail(
+          "The test makes the Worker module fail",
+          "the Worker module failed",
+        );
       if (answer === "code-unreadable") return { kind: answer } as const;
       if (answer !== "ready")
         return answer === "failed"
@@ -263,11 +276,7 @@ const setup = Effect.fn("setup")(function* (
       const worker: Worker = {
         push: (next) => Effect.asVoid(PubSub.publish(progress, next)),
         refreshing: Effect.andThen(
-          until(
-            Effect.sync(() => {
-              if (listeners < 2) throw new Error("the changes are not watched");
-            }),
-          ),
+          until(Effect.sync(() => expect(listeners).toBeGreaterThanOrEqual(2))),
           Effect.suspend(() =>
             Effect.asVoid(
               PubSub.publish(events, { _tag: "refreshing", active: true }),
@@ -280,7 +289,7 @@ const setup = Effect.fn("setup")(function* (
         breakChanges: Effect.asVoid(
           Deferred.fail(
             broken,
-            new DbUnavailable({ message: "the Worker port closed" }),
+            DbUnavailable.make({ message: "the Worker port closed" }),
           ),
         ),
       };
@@ -350,7 +359,7 @@ const setup = Effect.fn("setup")(function* (
           device.writes.push(`download:${keyUserID}:${replica.locale}`);
         }
       });
-      const client = {
+      const client = webClientOf({
         Changes: () =>
           Stream.concat(
             Stream.succeed<ChangeEvent>({
@@ -377,7 +386,9 @@ const setup = Effect.fn("setup")(function* (
               Effect.suspend(() => {
                 const refused = problem ?? behaviour.status.problem;
                 return refused
-                  ? Effect.fail(new DbUnavailable({ message: refused.message }))
+                  ? Effect.fail(
+                      DbUnavailable.make({ message: refused.message }),
+                    )
                   : Effect.void;
               }),
             ),
@@ -452,7 +463,7 @@ const setup = Effect.fn("setup")(function* (
               );
             }),
           ),
-      } as unknown as WebReadsClient;
+      });
       return { kind: "ready", client } as const;
     });
   const build = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
@@ -560,17 +571,9 @@ const setup = Effect.fn("setup")(function* (
   yield* Stream.runForEach(source.viewChanges, () => Effect.sync(crossed)).pipe(
     Effect.forkScoped({ startImmediately: true }),
   );
-  const idle = until(
-    Effect.sync(() => {
-      if (busy > 0) throw new Error("the library source is busy");
-    }),
-  );
+  const idle = until(Effect.sync(() => expect(busy).toBe(0)));
   if (options.webOnly || source.active !== "file") {
-    yield* until(
-      Effect.sync(() => {
-        if (watching < 2) throw new Error("the changes are not watched yet");
-      }),
-    );
+    yield* until(Effect.sync(() => expect(watching).toBeGreaterThanOrEqual(2)));
     if (!options.startUnawaited) yield* idle;
   }
   return {
@@ -632,7 +635,8 @@ it.effect(
   "answers the sync status of the running Worker, and fails with the shown reason when no Worker runs",
   () =>
     Effect.gen(function* () {
-      const waiting = yield* serviceOf(yield* setup({ source: "web-api" }));
+      const setupResult = yield* setup({ source: "web-api" });
+      const waiting = yield* serviceOf(setupResult);
       expect((yield* Effect.flip(waiting.syncStatus)).message).toBe(
         statusText({ kind: "no-key" }, formatSyncTime),
       );
@@ -643,7 +647,8 @@ it.effect(
         Stream.runHead,
       );
       built.behaviour.status = { ...SYNCED, syncing: true };
-      expect(yield* source.syncStatus).toMatchObject({
+      const syncStatusResult = yield* source.syncStatus;
+      expect(syncStatusResult).toMatchObject({
         syncing: true,
         libraries: SYNCED.libraries,
       });
@@ -696,7 +701,8 @@ it.effect(
       const source = yield* serviceOf(built);
       expect((yield* source.view).status).toEqual({ kind: "no-key" });
       expect(built.workers).toEqual([]);
-      expect(yield* Effect.flip(source.reads.Libraries({}))).toMatchObject({
+      const error = yield* Effect.flip(source.reads.Libraries({}));
+      expect(error).toMatchObject({
         _tag: "DbUnavailable",
       });
 
@@ -711,14 +717,14 @@ it.effect(
           expect((yield* source.view).status).toMatchObject({ account: "ada" });
         }),
       );
-      expect(yield* source.keySecret).toBe(SECRET_NAME);
+      const keySecret = yield* source.keySecret;
+      expect(keySecret).toBe(SECRET_NAME);
       expect(built.device.loadLocalStorage(WEB_API_KEY_SECRET_KEY)).toBe(
         SECRET_NAME,
       );
       expect([...built.device.values.values()].join("\n")).not.toContain(KEY);
-      expect(
-        JSON.stringify(yield* SubscriptionRef.get(built.settings)),
-      ).not.toContain(KEY);
+      const settingsValue = yield* SubscriptionRef.get(built.settings);
+      expect(JSON.stringify(settingsValue)).not.toContain(KEY);
       const [worker] = built.workers;
       const config = worker!.configs[0]!;
       expect(Redacted.value(config.apiKey)).toBe(KEY);
@@ -798,7 +804,8 @@ it.effect(
       expect(built.removed).toEqual(["/zotlit/test-vault"]);
       expect(built.runningAtRemoval).toEqual([0]);
       expect(built.secrets.get(SECRET_NAME)).toBe(KEY);
-      expect(yield* source.keySecret).toBeNull();
+      const keySecret = yield* source.keySecret;
+      expect(keySecret).toBeNull();
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBeNull();
       expect(built.device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBeNull();
       expect((yield* source.view).status).toEqual({ kind: "no-key" });
@@ -825,7 +832,8 @@ it.effect(
         kind: "pack",
         refusal: { kind: "pack-absent" },
       });
-      expect(yield* Effect.flip(source.reads.Libraries({}))).toMatchObject({
+      const error = yield* Effect.flip(source.reads.Libraries({}));
+      expect(error).toMatchObject({
         _tag: "DbUnavailable",
       });
       built.setAnswer("ready");
@@ -879,7 +887,8 @@ it.effect(
       const source = yield* serviceOf(built);
       yield* source.removeData;
       expect(built.removed).toEqual(["/zotlit/test-vault"]);
-      expect(yield* source.keySecret).toBeNull();
+      const keySecret = yield* source.keySecret;
+      expect(keySecret).toBeNull();
       expect(built.secrets.get(SECRET_NAME)).toBe(KEY);
       expect((yield* source.view).status).toEqual({ kind: "no-key" });
     }).pipe(Effect.scoped),
@@ -946,7 +955,8 @@ it.effect(
       yield* built.packChanged;
       yield* until(Effect.sync(() => expect(built.starts()).toBe(2)));
       yield* Deferred.succeed(gate, undefined);
-      expect(Exit.isSuccess(yield* Fiber.join(read))).toBe(true);
+      const readResult = yield* Fiber.join(read);
+      expect(Exit.isSuccess(readResult)).toBe(true);
       expect(built.workers.map((worker) => worker.stopped)).toEqual([
         true,
         false,
@@ -977,7 +987,8 @@ const ACCOUNT_CHANGED: WebSyncStatus = {
   },
 };
 
-const failed = (message: string) => Effect.fail(new DbUnavailable({ message }));
+const failed = (message: string) =>
+  Effect.fail(DbUnavailable.make({ message }));
 
 it.effect(
   "removes the stored online library while the file source is still active, and reports a removal that fails",
@@ -988,11 +999,15 @@ it.effect(
       yield* source.select("web-api");
       yield* source.removeData;
       expect(built.removed).toEqual(["/zotlit/test-vault"]);
-      expect(yield* source.keySecret).toBeNull();
+      const keySecret = yield* source.keySecret;
+      expect(keySecret).toBeNull();
       expect((yield* source.view).status).toEqual({ kind: "file-source" });
 
-      built.failRemoval(new DbUnavailable({ message: "the folder is locked" }));
-      expect(yield* Effect.flip(source.removeData)).toMatchObject({
+      built.failRemoval(
+        DbUnavailable.make({ message: "the folder is locked" }),
+      );
+      const error = yield* Effect.flip(source.removeData);
+      expect(error).toMatchObject({
         _tag: "DbUnavailable",
       });
     }).pipe(Effect.scoped),
@@ -1008,12 +1023,14 @@ it.effect(
       const refusal = m.settings_online_data_this_remove_refused({
         id: "0123456789abcdef",
       });
-      built.failRemoval(new ReplicaFolderRefused({ message: refusal }));
-      expect(yield* Effect.flip(source.removeData)).toMatchObject({
+      built.failRemoval(ReplicaFolderRefused.make({ message: refusal }));
+      const error = yield* Effect.flip(source.removeData);
+      expect(error).toMatchObject({
         message: refusal,
       });
       expect(built.device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBeNull();
-      expect(yield* source.keySecret).toBeNull();
+      const keySecret = yield* source.keySecret;
+      expect(keySecret).toBeNull();
     }).pipe(Effect.scoped),
 );
 
@@ -1050,7 +1067,8 @@ it.effect(
           expect(built.workers[0]!.stopped).toBe(true);
         }),
       );
-      expect(yield* Effect.flip(source.reads.Libraries({}))).toMatchObject({
+      const error = yield* Effect.flip(source.reads.Libraries({}));
+      expect(error).toMatchObject({
         _tag: "DbUnavailable",
       });
       yield* source.syncNow;
@@ -1150,7 +1168,7 @@ it.effect(
           startWeb: () =>
             Effect.succeed({
               kind: "ready",
-              client: {
+              client: webClientOf({
                 Changes: () => Stream.never,
                 Refresh: () =>
                   Effect.sync(() => {
@@ -1164,7 +1182,7 @@ it.effect(
                     userID: 42,
                     username: "ada",
                   }),
-              } as unknown as WebReadsClient,
+              }),
             }),
           poolDirectory: Effect.succeed("/zotlit/test-vault"),
           systemLanguage: Effect.succeed("en-US"),
@@ -1265,7 +1283,7 @@ it.effect(
           });
         }),
       );
-      answer = Effect.die("offline");
+      answer = cannotFail("The test makes the server unreachable", "offline");
       yield* source.syncNow;
       expect(asked).toBe(3);
     }).pipe(Effect.scoped),
@@ -1342,7 +1360,8 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: OTHER_KEY });
       const source = yield* serviceOf(built);
-      expect(yield* Effect.flip(source.syncNow)).toMatchObject({
+      const error = yield* Effect.flip(source.syncNow);
+      expect(error).toMatchObject({
         message: "another account",
       });
       yield* until(
@@ -1399,7 +1418,8 @@ it.effect(
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
       built.device.refused.add(WEB_API_KEY_SECRET_KEY);
-      expect(yield* Effect.flip(source.removeData)).toMatchObject({
+      const error = yield* Effect.flip(source.removeData);
+      expect(error).toMatchObject({
         _tag: "DbUnavailable",
       });
       expect(built.workers[0]!.stopped).toBe(true);
@@ -1443,8 +1463,9 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
-      built.failRemoval(new DbUnavailable({ message: "the folder is busy" }));
-      expect(yield* Effect.flip(source.removeData)).toMatchObject({
+      built.failRemoval(DbUnavailable.make({ message: "the folder is busy" }));
+      const error = yield* Effect.flip(source.removeData);
+      expect(error).toMatchObject({
         _tag: "DbUnavailable",
       });
       expect(built.device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBe(
@@ -1541,7 +1562,8 @@ it.effect(
       expect(
         built.workers[1]!.calls.filter((call) => call === "Refresh").length,
       ).toBeGreaterThan(0);
-      expect(Exit.isFailure(yield* Fiber.join(stale))).toBe(true);
+      const staleResult = yield* Fiber.join(stale);
+      expect(Exit.isFailure(staleResult)).toBe(true);
     }).pipe(Effect.scoped),
 );
 
@@ -1585,14 +1607,16 @@ it.effect(
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: OTHER_KEY });
       const source = yield* serviceOf(built);
-      expect(yield* Effect.flip(source.syncNow)).toMatchObject({
+      const error = yield* Effect.flip(source.syncNow);
+      expect(error).toMatchObject({
         message: "another account",
       });
       const gate = yield* Deferred.make<void>();
       built.behaviour.refresh = Deferred.await(gate);
       built.secrets.set("third-key", THIRD_KEY);
       yield* source.selectKeySecret("third-key");
-      expect(yield* Effect.flip(source.replaceData(99))).toMatchObject({
+      const error2 = yield* Effect.flip(source.replaceData(99));
+      expect(error2).toMatchObject({
         message: m.settings_online_replace_stale(),
       });
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
@@ -1602,7 +1626,8 @@ it.effect(
           expect((yield* source.view).actions.replace).toBe(7);
         }),
       );
-      expect(yield* Effect.flip(source.replaceData(99))).toMatchObject({
+      const error3 = yield* Effect.flip(source.replaceData(99));
+      expect(error3).toMatchObject({
         message: m.settings_online_replace_stale(),
       });
       yield* source.replaceData(7);
@@ -1646,11 +1671,13 @@ it.effect(
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
       built.device.refused.add(PENDING_REMOVAL_KEY);
-      expect(yield* Effect.flip(source.removeData)).toMatchObject({
+      const error = yield* Effect.flip(source.removeData);
+      expect(error).toMatchObject({
         message: m.settings_online_remove_not_started(),
       });
       expect(built.workers[0]!.stopped).toBe(false);
-      expect(yield* source.keySecret).toBe(SECRET_NAME);
+      const keySecret = yield* source.keySecret;
+      expect(keySecret).toBe(SECRET_NAME);
     }).pipe(Effect.scoped),
 );
 
@@ -1680,7 +1707,8 @@ it.effect(
       built.secrets.set("second-key", OTHER_KEY);
       yield* source.selectKeySecret("second-key");
       yield* Deferred.succeed(gate, undefined);
-      expect(Exit.isSuccess(yield* Fiber.join(waiting))).toBe(true);
+      const waitingResult = yield* Fiber.join(waiting);
+      expect(Exit.isSuccess(waitingResult)).toBe(true);
       yield* until(
         Effect.sync(() => {
           expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(99);
@@ -1878,7 +1906,10 @@ it.effect(
               built.behaviour.refresh = failed("offline");
               break;
             case "refresh-dies":
-              built.behaviour.refresh = Effect.die("the request broke");
+              built.behaviour.refresh = cannotFail(
+                "The test makes the refresh request crash",
+                "the request broke",
+              );
               break;
             case "lost": {
               const worker = built.workers.at(-1);
@@ -1893,6 +1924,7 @@ it.effect(
           }
           if (next() < 0.5)
             yield* Effect.forEach(calls, ({ fiber }) => Fiber.await(fiber), {
+              concurrency: 1,
               discard: true,
             });
         }
@@ -1900,6 +1932,7 @@ it.effect(
         built.behaviour.refresh = Effect.void;
         built.setAnswer("ready");
         yield* Effect.forEach(calls, ({ fiber }) => Fiber.await(fiber), {
+          concurrency: 1,
           discard: true,
         });
         const at = `${sequence} ${trace.join(" ")}`;
@@ -1912,7 +1945,7 @@ it.effect(
               problems.push(`${at}: ${name} has no answer ${when}`);
             else if (
               Exit.isFailure(answer) &&
-              !(Cause.squash(answer.cause) instanceof DbUnavailable)
+              !Schema.is(DbUnavailable)(Cause.squash(answer.cause))
             )
               problems.push(`${at}: ${name} is not typed`);
           }
@@ -1934,7 +1967,7 @@ it.effect(
           else if (
             message !== undefined &&
             Exit.isFailure(answer) &&
-            Cause.squash(answer.cause) instanceof DbUnavailable &&
+            Schema.is(DbUnavailable)(Cause.squash(answer.cause)) &&
             (Cause.squash(answer.cause) as DbUnavailable).message !== message
           )
             problems.push(`${at}: ${what} answered another reason`);
@@ -2174,7 +2207,8 @@ it.effect(
           expect((yield* source.view).actions.replace).toBeNull();
         }),
       );
-      expect(yield* Effect.flip(source.replaceData(99))).toMatchObject({
+      const error = yield* Effect.flip(source.replaceData(99));
+      expect(error).toMatchObject({
         message: m.settings_online_replace_stale(),
       });
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
@@ -2261,7 +2295,8 @@ it.effect(
           expect(built.workers[0]!.stopped).toBe(true);
         }),
       );
-      expect(yield* Effect.flip(source.reads.Libraries({}))).toMatchObject({
+      const error = yield* Effect.flip(source.reads.Libraries({}));
+      expect(error).toMatchObject({
         _tag: "DbUnavailable",
       });
     }).pipe(Effect.scoped),
@@ -2284,7 +2319,8 @@ it.effect(
       );
       yield* Deferred.await(configuring);
       yield* built.workers[0]!.breakChanges;
-      expect(yield* Fiber.join(configure)).toMatchObject({
+      const configureResult = yield* Fiber.join(configure);
+      expect(configureResult).toMatchObject({
         _tag: "RpcClientError",
         reason: { cause: { _tag: "DbUnavailable" } },
       });
@@ -2300,7 +2336,7 @@ const crashSequences: Readonly<
       readonly replica: () => Replica;
       readonly act: (
         built: Effect.Success<ReturnType<typeof setup>>,
-      ) => Effect.Effect<void, unknown>;
+      ) => Effect.Effect<void, DbUnavailable | UserCancelled>;
       readonly before: readonly number[];
       readonly after: readonly number[];
       readonly removes?: true;
@@ -2599,7 +2635,8 @@ it.effect.each([
         yield* TestClock.adjust("5 minutes");
       } else if (stop === "the data is removed") yield* source.removeData;
       else yield* Scope.close(lifetime, Exit.void);
-      expect(yield* Fiber.join(reading)).toBeInstanceOf(DbUnavailable);
+      const readingResult = yield* Fiber.join(reading);
+      expect(readingResult).toBeInstanceOf(DbUnavailable);
     }).pipe(Effect.scoped),
 );
 
@@ -2618,7 +2655,8 @@ it.effect(
       yield* source.removeData;
 
       expect(built.workers[0]!.calls).toContain("RemoveReplica");
-      expect(yield* Fiber.join(reading)).toBeInstanceOf(DbUnavailable);
+      const readingResult = yield* Fiber.join(reading);
+      expect(readingResult).toBeInstanceOf(DbUnavailable);
     }).pipe(Effect.scoped),
 );
 
@@ -2648,7 +2686,8 @@ it.effect(
       yield* worker.push({ phase: "download", done: 10, total: 100 });
       yield* until(
         Effect.gen(function* () {
-          expect(yield* progressOf).toEqual({
+          const progressOfResult = yield* progressOf;
+          expect(progressOfResult).toEqual({
             phase: "download",
             done: 10,
             total: 100,
@@ -2657,11 +2696,13 @@ it.effect(
       );
       yield* worker.push({ phase: "download", done: 20, total: 100 });
       yield* worker.push({ phase: "download", done: 30, total: 100 });
-      expect(yield* progressOf).toMatchObject({ done: 10 });
+      const progressOfResult = yield* progressOf;
+      expect(progressOfResult).toMatchObject({ done: 10 });
       yield* TestClock.adjust("250 millis");
       yield* until(
         Effect.gen(function* () {
-          expect(yield* progressOf).toEqual({
+          const progressOfResult = yield* progressOf;
+          expect(progressOfResult).toEqual({
             phase: "download",
             done: 30,
             total: 100,
@@ -2669,13 +2710,15 @@ it.effect(
         }),
       );
       yield* TestClock.adjust("1 second");
-      expect(yield* progressOf).toMatchObject({ done: 30 });
+      const progressOfResult2 = yield* progressOf;
+      expect(progressOfResult2).toMatchObject({ done: 30 });
       built.behaviour.status = SYNCED;
       yield* Deferred.succeed(gate, undefined);
       yield* Fiber.join(syncing);
       yield* until(
         Effect.gen(function* () {
-          expect(yield* progressOf).toBeNull();
+          const progressOfResult = yield* progressOf;
+          expect(progressOfResult).toBeNull();
         }),
       );
     }).pipe(Effect.scoped),
@@ -2700,7 +2743,8 @@ it.effect(
       );
       yield* until(
         Effect.gen(function* () {
-          expect(yield* syncingNow).toBe(true);
+          const syncingNowResult = yield* syncingNow;
+          expect(syncingNowResult).toBe(true);
         }),
       );
       built.behaviour.status = SYNCED;
@@ -2708,7 +2752,8 @@ it.effect(
       yield* Fiber.join(syncing);
       yield* until(
         Effect.gen(function* () {
-          expect(yield* syncingNow).toBe(false);
+          const syncingNowResult = yield* syncingNow;
+          expect(syncingNowResult).toBe(false);
         }),
       );
     }).pipe(Effect.scoped),
@@ -2742,19 +2787,21 @@ it.effect(
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
       built.behaviour.refresh = Effect.fail(
-        new DbUnavailable({ message: "The sync stopped before it finished" }),
+        DbUnavailable.make({ message: "The sync stopped before it finished" }),
       );
       built.behaviour.status = {
         ...SYNCED,
         problem: { _tag: "stopped", message: "stopped" },
       };
-      expect(yield* Effect.flip(source.syncNow)).toBeInstanceOf(UserCancelled);
+      const error = yield* Effect.flip(source.syncNow);
+      expect(error).toBeInstanceOf(UserCancelled);
 
       built.behaviour.refresh = Effect.fail(
-        new DbUnavailable({ message: "offline" }),
+        DbUnavailable.make({ message: "offline" }),
       );
       built.behaviour.status = SYNCED;
-      expect(yield* Effect.flip(source.syncNow)).toBeInstanceOf(DbUnavailable);
+      const error2 = yield* Effect.flip(source.syncNow);
+      expect(error2).toBeInstanceOf(DbUnavailable);
     }).pipe(Effect.scoped),
 );
 
@@ -2777,12 +2824,15 @@ it.effect(
           problem: { _tag: "stopped", message: "stopped" },
         };
         return Effect.fail(
-          new DbUnavailable({ message: "The sync stopped before it finished" }),
+          DbUnavailable.make({
+            message: "The sync stopped before it finished",
+          }),
         );
       });
       built.secrets.set("working-key", KEY);
       yield* source.selectKeySecret("working-key");
-      expect(yield* Effect.flip(source.syncNow)).toBeInstanceOf(UserCancelled);
+      const error = yield* Effect.flip(source.syncNow);
+      expect(error).toBeInstanceOf(UserCancelled);
       expect(refreshes).toBe(2);
       expect(built.device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBe(42);
     }).pipe(Effect.scoped),
@@ -2797,7 +2847,8 @@ it.effect(
       yield* syncingAs(built, 7);
       built.behaviour.stop = Effect.succeed(true);
       yield* source.stopSync;
-      expect(yield* stopOf(source)).toEqual({ syncId: 7, state: "confirmed" });
+      const ofResult = yield* stopOf(source);
+      expect(ofResult).toEqual({ syncId: 7, state: "confirmed" });
 
       yield* source.selectKeySecret(null);
       yield* source.selectKeySecret(SECRET_NAME);
@@ -2807,12 +2858,14 @@ it.effect(
         kind: "running",
         sync: { syncing: true, syncId: 7 },
       });
-      expect(yield* stopOf(source)).toBeNull();
+      const ofResult2 = yield* stopOf(source);
+      expect(ofResult2).toBeNull();
       yield* source.stopSync;
       expect(
         built.workers[1]!.calls.filter((call) => call.startsWith("StopSync")),
       ).toEqual(["StopSync:7"]);
-      expect(yield* stopOf(source)).toEqual({ syncId: 7, state: "confirmed" });
+      const ofResult3 = yield* stopOf(source);
+      expect(ofResult3).toEqual({ syncId: 7, state: "confirmed" });
     }).pipe(Effect.scoped),
 );
 
@@ -2833,7 +2886,8 @@ it.effect(
         startImmediately: true,
       });
       yield* Deferred.await(entered);
-      expect(yield* stopOf(source)).toEqual({ syncId: 7, state: "requested" });
+      const ofResult = yield* stopOf(source);
+      expect(ofResult).toEqual({ syncId: 7, state: "requested" });
       const second = yield* Effect.forkChild(source.stopSync, {
         startImmediately: true,
       });
@@ -2843,7 +2897,8 @@ it.effect(
       expect(
         built.workers[0]!.calls.filter((call) => call.startsWith("StopSync")),
       ).toEqual(["StopSync:7"]);
-      expect(yield* stopOf(source)).toEqual({ syncId: 7, state: "confirmed" });
+      const ofResult2 = yield* stopOf(source);
+      expect(ofResult2).toEqual({ syncId: 7, state: "confirmed" });
     }).pipe(Effect.scoped),
 );
 
@@ -2864,11 +2919,13 @@ it.effect(
       });
       yield* Deferred.await(entered);
       yield* Fiber.interrupt(stopping);
-      expect(yield* stopOf(source)).toEqual({ syncId: 3, state: "failed" });
+      const ofResult = yield* stopOf(source);
+      expect(ofResult).toEqual({ syncId: 3, state: "failed" });
 
       built.behaviour.stop = Effect.succeed(true);
       yield* source.stopSync;
-      expect(yield* stopOf(source)).toEqual({ syncId: 3, state: "confirmed" });
+      const ofResult2 = yield* stopOf(source);
+      expect(ofResult2).toEqual({ syncId: 3, state: "confirmed" });
       expect(
         built.workers[0]!.calls.filter((call) => call.startsWith("StopSync")),
       ).toEqual(["StopSync:3", "StopSync:3"]);
@@ -2882,13 +2939,18 @@ it.effect(
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
       yield* syncingAs(built, 4);
-      built.behaviour.stop = Effect.die(new Error("the Worker port closed"));
+      built.behaviour.stop = cannotFail(
+        "The test closes the Worker port",
+        new Error("the Worker port closed"),
+      );
       yield* source.stopSync;
-      expect(yield* stopOf(source)).toEqual({ syncId: 4, state: "failed" });
+      const ofResult = yield* stopOf(source);
+      expect(ofResult).toEqual({ syncId: 4, state: "failed" });
 
       built.behaviour.stop = Effect.succeed(false);
       yield* source.stopSync;
-      expect(yield* stopOf(source)).toEqual({ syncId: 4, state: "refused" });
+      const ofResult2 = yield* stopOf(source);
+      expect(ofResult2).toEqual({ syncId: 4, state: "refused" });
     }).pipe(Effect.scoped),
 );
 
@@ -2910,7 +2972,8 @@ it.effect("drops the answer to a stop of a sync that has ended", () =>
     yield* syncingAs(built, 6);
     yield* Deferred.succeed(answer, undefined);
     yield* Fiber.join(stopping);
-    expect(yield* stopOf(source)).toBeNull();
+    const ofResult = yield* stopOf(source);
+    expect(ofResult).toBeNull();
   }).pipe(Effect.scoped),
 );
 
@@ -2937,10 +3000,12 @@ it.effect(
         others: [GONE_VAULT, OTHER_GONE_VAULT],
       });
       const source = yield* serviceOf(built);
-      expect(yield* source.otherData).toEqual({ kind: "unread" });
+      const otherData = yield* source.otherData;
+      expect(otherData).toEqual({ kind: "unread" });
 
       yield* source.readOtherData;
-      expect(yield* source.otherData).toEqual({
+      const otherData2 = yield* source.otherData;
+      expect(otherData2).toEqual({
         kind: "listed",
         scope: "gone-vaults",
         folders: [GONE_VAULT, OTHER_GONE_VAULT],
@@ -2949,7 +3014,8 @@ it.effect(
       const writes = [...built.device.writes];
       yield* source.removeOtherData(GONE_VAULT.id);
       expect(built.otherRemovals).toEqual([GONE_VAULT.id]);
-      expect(yield* source.otherData).toEqual({
+      const otherData3 = yield* source.otherData;
+      expect(otherData3).toEqual({
         kind: "listed",
         scope: "gone-vaults",
         folders: [OTHER_GONE_VAULT],
@@ -2968,13 +3034,14 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const built = yield* setup({
-        othersUnreadable: new DbUnavailable({
+        othersUnreadable: DbUnavailable.make({
           message: "ZotLit could not read the vault list of Obsidian",
         }),
       });
       const source = yield* serviceOf(built);
       yield* source.readOtherData;
-      expect(yield* source.otherData).toEqual({
+      const otherData = yield* source.otherData;
+      expect(otherData).toEqual({
         kind: "unreadable",
         message: "ZotLit could not read the vault list of Obsidian",
       });

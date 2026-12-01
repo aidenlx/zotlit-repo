@@ -1,5 +1,7 @@
+import type { FormulaIssue } from "#obsidian/query-view/results.ts";
 import { describe, expect, it } from "vitest";
 
+import { nameDictionary } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { annotationQueryState } from "./query-state.ts";
@@ -21,7 +23,7 @@ const failed = (keptResults: boolean, filterIssue: boolean) => ({
     filterIssue: filterIssue
       ? { section: "view" as const, path: [0], message: "Unknown field." }
       : null,
-    formulaIssues: Object.create(null),
+    formulaIssues: nameDictionary<FormulaIssue>(),
   },
   results: keptResults
     ? {
@@ -33,7 +35,7 @@ const failed = (keptResults: boolean, filterIssue: boolean) => ({
         truncated: false,
         ranked: false,
         warnings: [],
-        formulaIssues: Object.create(null),
+        formulaIssues: nameDictionary<FormulaIssue>(),
       }
     : null,
 });

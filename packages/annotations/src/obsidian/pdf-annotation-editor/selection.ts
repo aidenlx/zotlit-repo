@@ -23,7 +23,10 @@ import type {
   AnnotationRepository,
   GeometryInput,
 } from "#obsidian/annotation-repository/service.ts";
-import type { WriteFailure } from "#obsidian/annotation-repository/write.ts";
+import type {
+  MutationState,
+  WriteFailure,
+} from "#obsidian/annotation-repository/write.ts";
 import { Effect } from "effect";
 import type { App } from "obsidian";
 import { Keymap, setIcon } from "obsidian";
@@ -821,10 +824,10 @@ export class MarkSelection implements Disposable {
     }
     const record = this.#record();
     const page =
-      record &&
-      isEditablePosition(record.position) &&
-      this.#deps.pageAt(record.position.pageIndex);
-    if (adjust?.phase === "dragging" && record && page) {
+      record && isEditablePosition(record.position)
+        ? this.#deps.pageAt(record.position.pageIndex)
+        : null;
+    if (adjust?.phase === "dragging" && record && page !== null) {
       update(
         surface,
         moveAdjust(
@@ -1230,8 +1233,8 @@ export class MarkSelection implements Disposable {
     update(this.#deps.surface, stepStack);
   }
 
-  #write(
-    write: Parameters<typeof reportWrite>[1],
+  #write<E>(
+    write: Effect.Effect<MutationState, E>,
     message?: (failure: WriteFailure, now: CopyInstant) => string,
   ): void {
     this.#runReport(
@@ -1243,7 +1246,10 @@ export class MarkSelection implements Disposable {
     );
   }
 
-  #writes(writes: Parameters<typeof reportWrites>[1], verb: string): void {
+  #writes<E>(
+    writes: Effect.Effect<readonly MutationState[], E>,
+    verb: string,
+  ): void {
     this.#runReport(
       reportWrites(this.#deps.notifier, writes, {
         verb,
@@ -1252,9 +1258,7 @@ export class MarkSelection implements Disposable {
     );
   }
 
-  #runReport(
-    report: Parameters<MarkSelectionDeps["bridge"]["runAndForget"]>[0],
-  ): void {
+  #runReport<A, E>(report: Effect.Effect<A, E>): void {
     this.#deps.bridge.runAndForget(logReportFailure(report));
   }
 

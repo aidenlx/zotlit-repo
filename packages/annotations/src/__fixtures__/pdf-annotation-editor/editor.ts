@@ -131,7 +131,7 @@ export function editorFixtureLayer(options: EditorFixtureOptions) {
     : layer;
 }
 
-export interface OpenReaderView {
+export interface OpenReaderView extends Partial<View> {
   readonly fake: FakeReader;
   readonly file: unknown;
 }
@@ -161,10 +161,11 @@ export function attachReader(
     kept?: KeptValues;
   } = {},
 ): Disposable | void {
+  const members: Partial<View> = view;
   return editor.extension.attach?.({
     reader: view.fake.reader as PdfReader,
     host: stubService<ObsidianHostContext>("ObsidianHostContext", {
-      view: view as unknown as PdfReaderView,
+      view: members as PdfReaderView,
       file: view.file as TFile,
       restored,
       kept,

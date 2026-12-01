@@ -2227,11 +2227,10 @@ describe("CitationIndex one-shot reads", () => {
       expect(outcome).toBe("timeout");
       yield* Effect.promise(() => pending);
       workspace.layoutReady();
-      expect(
-        yield* Effect.promise(() =>
-          index.bridge.runPromise(index.waitUntilSettled(1_000)),
-        ),
-      ).toBe("settled");
+      const waitUntilSettledResult = yield* Effect.promise(() =>
+        index.bridge.runPromise(index.waitUntilSettled(1_000)),
+      );
+      expect(waitUntilSettledResult).toBe("settled");
       expect(
         (yield* Effect.promise(() =>
           index.bridge.runPromise(index.getCitedBy(KEY_A)),
@@ -2279,7 +2278,7 @@ describe("CitationIndex parsed notes", () => {
 
   it.effect("keeps the parser failure of a parsed-document read", () =>
     Effect.gen(function* () {
-      const refused = new ParseFailed({
+      const refused = ParseFailed.make({
         message: "The scanner rejected this note",
       });
       const { runtime, draft } = yield* Effect.promise(() =>
@@ -2291,7 +2290,8 @@ describe("CitationIndex parsed notes", () => {
         ),
       );
       const index = runtime.runSync(CitationIndex);
-      expect(yield* Effect.flip(index.getParsedDocument(draft))).toBe(refused);
+      const error = yield* Effect.flip(index.getParsedDocument(draft));
+      expect(error).toBe(refused);
     }),
   );
 

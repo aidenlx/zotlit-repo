@@ -16,6 +16,7 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import { testEvents } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import {
   lookupAnswer,
   lookupForWorks,
@@ -177,7 +178,7 @@ function workRequest(work: WorkHoverRequest["work"]): WorkHoverRequest {
 }
 
 function target(win: Window = {} as Window): HTMLElement {
-  return { win } as unknown as HTMLElement;
+  return { win } satisfies Partial<HTMLElement> as HTMLElement;
 }
 
 describe("source-less Citation Popover reads", () => {
@@ -211,7 +212,7 @@ describe("source-less Citation Popover reads", () => {
     ]);
     expect(readBibliography).toHaveBeenCalledWith(
       [expect.objectContaining({ title: "Alpha kernels" })],
-      { signal: expect.any(AbortSignal) },
+      { signal: anyOf(AbortSignal) },
     );
   });
 
@@ -597,11 +598,8 @@ describe("Citation Popover visit coordination", () => {
       {
         logs: captured.logs,
         openPopover: (parent, targetEl) =>
-          new FakePopover(
-            parent,
-            targetEl,
-            failure,
-          ) as unknown as CitationHoverPopover,
+          new FakePopover(parent, targetEl, failure) as FakePopover &
+            CitationHoverPopover,
       },
     );
 
@@ -661,7 +659,7 @@ describe("Citation Popover visit coordination", () => {
         openPopover: (parent, targetEl) => {
           const popover = new FakePopover(parent, targetEl);
           popovers.push(popover);
-          return popover as unknown as CitationHoverPopover;
+          return popover as FakePopover & CitationHoverPopover;
         },
       },
     );
@@ -742,7 +740,7 @@ describe("Citation Popover visit coordination", () => {
         openPopover: (parent, targetEl) => {
           const popover = new FakePopover(parent, targetEl);
           popovers.push(popover);
-          return popover as unknown as CitationHoverPopover;
+          return popover as FakePopover & CitationHoverPopover;
         },
       },
     );
@@ -806,7 +804,7 @@ describe("Citation Popover visit coordination", () => {
         openPopover: (parent, targetEl) => {
           const popover = new FakePopover(parent, targetEl);
           popovers.push(popover);
-          return popover as unknown as CitationHoverPopover;
+          return popover as FakePopover & CitationHoverPopover;
         },
       },
     );
@@ -844,7 +842,7 @@ describe("Citation Popover visit coordination", () => {
         openPopover: (parent, targetEl) => {
           const popover = new FakePopover(parent, targetEl);
           popovers.push(popover);
-          return popover as unknown as CitationHoverPopover;
+          return popover as FakePopover & CitationHoverPopover;
         },
       },
     );
@@ -902,7 +900,7 @@ describe("Citation Popover visit coordination", () => {
         openPopover: (parent, targetEl) => {
           const popover = new FakePopover(parent, targetEl);
           popovers.push(popover);
-          return popover as unknown as CitationHoverPopover;
+          return popover as FakePopover & CitationHoverPopover;
         },
       },
     );
@@ -938,7 +936,7 @@ describe("Citation Popover visit coordination", () => {
         openPopover: (parent, targetEl) => {
           const popover = new FakePopover(parent, targetEl);
           popovers.push(popover);
-          return popover as unknown as CitationHoverPopover;
+          return popover as FakePopover & CitationHoverPopover;
         },
       },
     );
@@ -992,7 +990,7 @@ describe("Citation Popover visit coordination", () => {
         openPopover: (parent, targetEl) => {
           const popover = new FakePopover(parent, targetEl);
           popovers.push(popover);
-          return popover as unknown as CitationHoverPopover;
+          return popover as FakePopover & CitationHoverPopover;
         },
       },
     );
@@ -1024,7 +1022,7 @@ describe("Citation Popover visit coordination", () => {
       openPopover: (parent, targetEl) => {
         const popover = new FakePopover(parent, targetEl);
         popovers.push(popover);
-        return popover as unknown as CitationHoverPopover;
+        return popover as FakePopover & CitationHoverPopover;
       },
     }).fixture;
     const parent: HoverParent = { hoverPopover: null };

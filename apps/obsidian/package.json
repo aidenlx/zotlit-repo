@@ -35,7 +35,6 @@
   "dependencies": {
     "@effect/platform-browser": "catalog:",
     "@effect/platform-node": "catalog:",
-    "@std/async": "catalog:",
     "@uiw/react-codemirror": "^4.25.11",
     "@zotlit/annotations": "workspace:*",
     "@zotlit/citations": "workspace:*",

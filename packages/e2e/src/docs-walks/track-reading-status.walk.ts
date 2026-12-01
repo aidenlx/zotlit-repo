@@ -266,9 +266,9 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             const b = name.getBoundingClientRect();
             await pointer.park(b.right - 20, b.bottom + 24);
             await pointer.keys(plan, (ch) =>
-              document.execCommand("insertText", false, ch),
+              page.input.insertText(document, ch),
             );
-          } else document.execCommand("insertText", false, plan);
+          } else page.input.insertText(document, plan);
           const created = await page.until("file name", () => {
             const t = modal.querySelector("[role=status]")!.textContent;
             return t.includes(planFile) && t;
@@ -301,7 +301,8 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             10000,
           );
           await pointer?.look([
-            (view.leaf as unknown as { tabHeaderEl: HTMLElement }).tabHeaderEl,
+            (view.leaf as typeof view.leaf & { tabHeaderEl: HTMLElement })
+              .tabHeaderEl,
             ...view.contentEl.querySelectorAll("[data-query-papers-row]"),
           ]);
           return {
@@ -438,9 +439,9 @@ describe.skipIf(!reachable)("Lesson 5: Track what you have read", () => {
             const b = popup.getBoundingClientRect();
             await pointer.park(b.right + 30, b.top + 20);
             await pointer.keys(property, (ch) =>
-              document.execCommand("insertText", false, ch),
+              page.input.insertText(document, ch),
             );
-          } else document.execCommand("insertText", false, property);
+          } else page.input.insertText(document, property);
           await page.until("add entries", () =>
             popup.querySelector(
               '[data-query-properties-action="add-vault-property"]',

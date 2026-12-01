@@ -1,5 +1,5 @@
 import type { Scope } from "effect";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import type { RpcClientError, RpcGroup } from "effect/rpc";
 import { RpcClient, RpcServer } from "effect/rpc";
 
@@ -19,8 +19,9 @@ export type ParseRpcClient = RpcClient.RpcClient<
 export const makeInProcessClient = Effect.fnUntraced(
   function* (): Effect.fn.Return<ParseRpcClient, never, Scope.Scope> {
     const protocols = yield* makeInMemoryRpcProtocols;
+    const handlers = yield* Layer.build(layerParseHandlers);
     yield* RpcServer.make(CitationParseRpc, { disableTracing: true }).pipe(
-      Effect.provide(layerParseHandlers),
+      Effect.provideContext(handlers),
       Effect.provideService(RpcServer.Protocol, protocols.server),
       Effect.forkScoped,
     );
@@ -34,11 +35,13 @@ export const inProcessParseClient: ParseClient = {
   parse: (request) =>
     Effect.flatMap(makeInProcessClient(), (client) =>
       client.Parse(request).pipe(
-        Effect.mapError((error) => new ParseFailed({ message: String(error) })),
+        Effect.mapError((error) =>
+          ParseFailed.make({ message: String(error) }),
+        ),
         Effect.flatMap((json) =>
           Effect.try({
             try: () => decodeParseReply(json),
-            catch: (error) => new ParseFailed({ message: String(error) }),
+            catch: (error) => ParseFailed.make({ message: String(error) }),
           }),
         ),
       ),

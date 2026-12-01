@@ -59,11 +59,11 @@ export function buildOrder<G extends GroupNode>(
   return order;
 }
 
-export function stackGroups(
-  base: Layer.Layer<any>,
-  groups: readonly Layer.Layer<any, never, any>[],
-): Layer.Layer<any> {
-  return groups.reduce<Layer.Layer<any>>(
+export function stackGroups<R>(
+  base: Layer.Layer<never, never, R>,
+  groups: readonly Layer.Layer<never, never, R>[],
+): Layer.Layer<never, never, R> {
+  return groups.reduce<Layer.Layer<never, never, R>>(
     (below, group) => group.pipe(Layer.provideMerge(below)),
     base,
   );

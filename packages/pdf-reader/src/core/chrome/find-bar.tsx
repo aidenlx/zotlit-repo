@@ -6,6 +6,8 @@ import { useAtomValue } from "@effect/atom-react";
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
+import { composing } from "@zotlit/ui/ime.ts";
+
 import { Icon, IconButton } from "./controls.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
@@ -105,7 +107,7 @@ export function FindBar(): JSX.Element {
             actions.set({ find: { query: event.currentTarget.value } })
           }
           onKeyDown={(event) => {
-            if (event.isComposing || event.keyCode === 229) return;
+            if (composing(event)) return;
             if (event.key === "Enter") {
               event.preventDefault();
               actions.command(event.shiftKey ? "find-previous" : "find-next");

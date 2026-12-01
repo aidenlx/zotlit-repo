@@ -40,7 +40,11 @@ it.effect(
       });
       api.schemaVersion = 99;
       const sizes: number[] = [];
-      expect(yield* readServerSchemaVersion(sendTo(api, sizes), BASE)).toBe(99);
+      const serverSchemaVersion = yield* readServerSchemaVersion(
+        sendTo(api, sizes),
+        BASE,
+      );
+      expect(serverSchemaVersion).toBe(99);
       expect(api.requests).toMatchObject([
         { method: "HEAD", path: "/itemTypes", key: "absent" },
       ]);
@@ -57,9 +61,26 @@ it.effect("reads no schema version from an answer that is not a success", () =>
     });
     api.schemaVersion = 99;
     const sizes: number[] = [];
-    expect(
-      yield* readServerSchemaVersion(sendTo(api, sizes), `${BASE}/missing`),
-    ).toBeNull();
+    const serverSchemaVersion = yield* readServerSchemaVersion(
+      sendTo(api, sizes),
+      `${BASE}/missing`,
+    );
+    expect(serverSchemaVersion).toBeNull();
     expect(api.requests.map((request) => request.status)).toEqual([400]);
   }),
+);
+
+it.effect(
+  "fails with SchemaVersionUnread when the request cannot reach the server",
+  () =>
+    Effect.gen(function* () {
+      const offline = new TypeError("net::ERR_INTERNET_DISCONNECTED");
+      const error = yield* Effect.flip(
+        readServerSchemaVersion(() => Promise.reject(offline), BASE),
+      );
+      expect(error).toMatchObject({
+        _tag: "SchemaVersionUnread",
+        cause: offline,
+      });
+    }),
 );

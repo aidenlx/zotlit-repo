@@ -1,12 +1,25 @@
-import type { Cause } from "effect";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import type { Plugin } from "obsidian";
+
+export class PluginDataError extends Schema.TaggedError<
+  PluginDataError,
+  { readonly brand: unique symbol }
+>()("PluginDataError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+const pluginDataError = (cause: unknown) =>
+  PluginDataError.make({
+    message: Error.isError(cause) ? cause.message : String(cause),
+    cause,
+  });
 
 export class PluginData extends Context.Service<
   PluginData,
   {
-    readonly load: Effect.Effect<unknown, Cause.UnknownError>;
-    save(data: unknown): Effect.Effect<void, Cause.UnknownError>;
+    readonly load: Effect.Effect<unknown, PluginDataError>;
+    save(data: unknown): Effect.Effect<void, PluginDataError>;
   }
 >()("zotlit/obsidian/PluginData") {}
 
@@ -16,9 +29,15 @@ export function layerPluginData(
   return Layer.succeed(
     PluginData,
     PluginData.of({
-      load: Effect.tryPromise((): Promise<unknown> => plugin.loadData()),
+      load: Effect.tryPromise({
+        try: (): Promise<unknown> => plugin.loadData(),
+        catch: pluginDataError,
+      }),
       save: Effect.fn("PluginData.save")((data) =>
-        Effect.tryPromise(() => plugin.saveData(data)),
+        Effect.tryPromise({
+          try: () => plugin.saveData(data),
+          catch: pluginDataError,
+        }),
       ),
     }),
   );

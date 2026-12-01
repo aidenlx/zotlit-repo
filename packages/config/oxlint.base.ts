@@ -126,8 +126,6 @@ export const baseImports = {
   paths: [...itemQuerySchemaPaths, ...uniqueIdPaths, fileSystemAdapterPath],
 };
 
-const adoptionReason = "decided in C1-C4 of the Effect practices adoption";
-
 const effectV3Reason = "Effect v3 API";
 
 type EffectRuleDecision = "error" | readonly ["off", reason: string];
@@ -136,7 +134,7 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/abort-controller-in-effect": "error",
   "effecttsgo/acquire-release-disposable": "error",
   "effecttsgo/all-of-map-to-for-each": "error",
-  "effecttsgo/any-unknown-in-error-context": ["off", adoptionReason],
+  "effecttsgo/any-unknown-in-error-context": "error",
   "effecttsgo/api-stability-leak": [
     "off",
     "the maintainers preset checks the public API of a published Effect library",
@@ -157,11 +155,14 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/catch-to-or-else-succeed": "error",
   "effecttsgo/catch-unfailable-effect": "error",
   "effecttsgo/class-self-mismatch": "error",
-  "effecttsgo/crypto-random-uuid": ["off", adoptionReason],
-  "effecttsgo/crypto-random-uuid-in-effect": ["off", adoptionReason],
-  "effecttsgo/deterministic-keys": ["off", adoptionReason],
+  "effecttsgo/crypto-random-uuid": "error",
+  "effecttsgo/crypto-random-uuid-in-effect": "error",
+  "effecttsgo/deterministic-keys": [
+    "off",
+    "its keys follow the file path; ZotLit names service ids zotlit/<module>/<Name> (zotlit-services/service-tag-id), which e2e journeys and tests also read",
+  ],
   "effecttsgo/duplicate-package": "error",
-  "effecttsgo/effect-do-notation": ["off", adoptionReason],
+  "effecttsgo/effect-do-notation": "error",
   "effecttsgo/effect-fn-iife": "error",
   "effecttsgo/effect-fn-implicit-any": "error",
   "effecttsgo/effect-fn-opportunity": "error",
@@ -173,10 +174,10 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/effect-sleep-zero-to-yield-now": "error",
   "effecttsgo/effect-succeed-with-undefined": "error",
   "effecttsgo/effect-succeed-with-void": "error",
-  "effecttsgo/effect-try-without-catch": ["off", adoptionReason],
+  "effecttsgo/effect-try-without-catch": "error",
   "effecttsgo/error-payload-shadows-name": "error",
   "effecttsgo/experimental-api-usage": "error",
-  "effecttsgo/extends-native-error": ["off", adoptionReason],
+  "effecttsgo/extends-native-error": "error",
   "effecttsgo/fail-cause-to-constructor": "error",
   "effecttsgo/flat-map-conditional-to-filter-or-fail": "error",
   "effecttsgo/flat-map-identity-to-flatten": "error",
@@ -187,7 +188,7 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/flat-map-to-tap": "error",
   "effecttsgo/floating-effect": "error",
   "effecttsgo/floating-effect-in-vitest": "error",
-  "effecttsgo/for-loop-push-to-for-each": ["off", adoptionReason],
+  "effecttsgo/for-loop-push-to-for-each": "error",
   "effecttsgo/generic-effect-services": ["off", effectV3Reason],
   "effecttsgo/global-console": [
     "off",
@@ -201,42 +202,60 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/global-date-in-effect": "error",
   "effecttsgo/global-error-in-effect-catch": "error",
   "effecttsgo/global-error-in-effect-failure": "error",
-  "effecttsgo/global-fetch": ["off", adoptionReason],
+  "effecttsgo/global-fetch": [
+    "off",
+    "global-fetch-in-effect covers Effect code; plain code calls the fetch of the Obsidian, Zotero and Node hosts",
+  ],
   "effecttsgo/global-fetch-in-effect": "error",
-  "effecttsgo/global-json": ["off", adoptionReason],
-  "effecttsgo/global-json-in-effect": ["off", adoptionReason],
-  "effecttsgo/global-random": ["off", adoptionReason],
-  "effecttsgo/global-random-in-effect": ["off", adoptionReason],
-  "effecttsgo/global-timers": ["off", adoptionReason],
-  "effecttsgo/global-timers-in-effect": ["off", adoptionReason],
-  "effecttsgo/instance-of-schema": ["off", adoptionReason],
+  "effecttsgo/global-json": [
+    "off",
+    "plain JSON.parse and JSON.stringify are the wire format of the Obsidian, Zotero and Node hosts; 1,721 of its hits sit outside Effect code",
+  ],
+  "effecttsgo/global-json-in-effect": "error",
+  "effecttsgo/global-random": [
+    "off",
+    "global-random-in-effect covers Effect code; the 3 plain hits are test fixtures",
+  ],
+  "effecttsgo/global-random-in-effect": "error",
+  "effecttsgo/global-timers": [
+    "off",
+    "global-timers-in-effect and zotlit-services/timer-in-effect cover Effect code; plain code needs the host timers",
+  ],
+  "effecttsgo/global-timers-in-effect": "error",
+  "effecttsgo/instance-of-schema": "error",
   "effecttsgo/layer-merge-all-with-dependencies": "error",
   "effecttsgo/lazy-effect": "error",
   "effecttsgo/lazy-promise-in-effect-sync": "error",
   "effecttsgo/leaking-requirements": "error",
   "effecttsgo/manual-metric-tap-to-track": "error",
   "effecttsgo/map-const-to-as": "error",
-  "effecttsgo/map-map-error-to-map-both": ["off", adoptionReason],
+  "effecttsgo/map-map-error-to-map-both": "error",
   "effecttsgo/map-some-catch-no-such-element": "error",
   "effecttsgo/map-some-to-as-some": "error",
   "effecttsgo/match-boolean-to-is-success": "error",
   "effecttsgo/match-effect-to-map-both": "error",
   "effecttsgo/match-effect-to-match": "error",
   "effecttsgo/match-to-result-or-option": "error",
-  "effecttsgo/missed-pipeable-opportunity": ["off", adoptionReason],
-  "effecttsgo/missing-concurrency-option": ["off", adoptionReason],
+  "effecttsgo/missed-pipeable-opportunity": [
+    "off",
+    "no autofix; 240 hits flag nested calls such as Effect.succeed(f(x)) that read as well nested, with no bug class",
+  ],
+  "effecttsgo/missing-concurrency-option": "error",
   "effecttsgo/missing-effect-context": "error",
   "effecttsgo/missing-effect-error": "error",
   "effecttsgo/missing-effect-service-dependency": ["off", effectV3Reason],
   "effecttsgo/missing-layer-context": "error",
-  "effecttsgo/missing-pipeable-signature": ["off", adoptionReason],
+  "effecttsgo/missing-pipeable-signature": [
+    "off",
+    "ZotLit exports plain functions that no caller pipes; 2,206 hits would add overloads without a bug class",
+  ],
   "effecttsgo/missing-return-yield-star": "error",
   "effecttsgo/missing-star-in-yield-effect-gen": "error",
   "effecttsgo/multiple-catch-tag": "error",
   "effecttsgo/multiple-effect-provide": "error",
-  "effecttsgo/nested-effect-gen-yield": ["off", adoptionReason],
-  "effecttsgo/new-promise": ["off", adoptionReason],
-  "effecttsgo/new-schema-class": ["off", adoptionReason],
+  "effecttsgo/nested-effect-gen-yield": "error",
+  "effecttsgo/new-promise": "error",
+  "effecttsgo/new-schema-class": "error",
   "effecttsgo/node-builtin-import": [
     "off",
     "zotlit-runtime/no-node-builtin rejects Node imports outside the Node runtime zones",
@@ -248,24 +267,42 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/option-match-to-from-option": "error",
   "effecttsgo/outdated-api": "error",
   "effecttsgo/overridden-schema-constructor": "error",
-  "effecttsgo/prefer-barrel-import": ["off", adoptionReason],
-  "effecttsgo/prefer-effect-array": ["off", adoptionReason],
-  "effecttsgo/prefer-effect-record": ["off", adoptionReason],
-  "effecttsgo/prefer-effect-string": ["off", adoptionReason],
-  "effecttsgo/prefer-namespace-import": ["off", adoptionReason],
-  "effecttsgo/prefer-schema-over-json": ["off", adoptionReason],
-  "effecttsgo/prefer-schema-tagged-error": ["off", adoptionReason],
-  "effecttsgo/prefer-schema-type-property": ["off", adoptionReason],
+  "effecttsgo/prefer-barrel-import": [
+    "off",
+    "it reads barrelImportPackages from the tsgo plugin options, which ZotLit does not set, so it reports nothing",
+  ],
+  "effecttsgo/prefer-effect-array": [
+    "off",
+    "native methods suffice; 18,500 rewrites, about 5,200 change a type or value, no bug class gained; bench in .scratch/effect-collections/RESULT.md",
+  ],
+  "effecttsgo/prefer-effect-record": [
+    "off",
+    "native methods suffice; 18,500 rewrites, about 5,200 change a type or value, no bug class gained; bench in .scratch/effect-collections/RESULT.md",
+  ],
+  "effecttsgo/prefer-effect-string": [
+    "off",
+    "native methods suffice; 18,500 rewrites, about 5,200 change a type or value, no bug class gained; bench in .scratch/effect-collections/RESULT.md",
+  ],
+  "effecttsgo/prefer-namespace-import": [
+    "off",
+    "it reads namespaceImportPackages from the tsgo plugin options, which ZotLit does not set, so it reports nothing",
+  ],
+  "effecttsgo/prefer-schema-over-json": "error",
+  "effecttsgo/prefer-schema-tagged-error": "error",
+  "effecttsgo/prefer-schema-type-property": "error",
   "effecttsgo/prefer-succeed-some-or-none": "error",
   "effecttsgo/prefer-typed-schema-decoder": "error",
   "effecttsgo/prefer-unsafe-constructor": "error",
-  "effecttsgo/process-env": ["off", adoptionReason],
+  "effecttsgo/process-env": [
+    "off",
+    "process-env-in-effect covers Effect code; plain code reads Node scripts and build config",
+  ],
   "effecttsgo/process-env-in-effect": "error",
-  "effecttsgo/promise-all-in-effect": ["off", adoptionReason],
+  "effecttsgo/promise-all-in-effect": "error",
   "effecttsgo/promise-in-effect-success": "error",
-  "effecttsgo/promise-race-in-effect": ["off", adoptionReason],
+  "effecttsgo/promise-race-in-effect": "error",
   "effecttsgo/provide-layer-succeed-to-provide-service": "error",
-  "effecttsgo/provide-merge-all-to-array": ["off", adoptionReason],
+  "effecttsgo/provide-merge-all-to-array": "error",
   "effecttsgo/race-first-with-sleep-to-timeout": "error",
   "effecttsgo/redundant-map-error": "error",
   "effecttsgo/redundant-or-die": "error",
@@ -280,23 +317,23 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/schema-number": "error",
   "effecttsgo/schema-opaque-instance-member": "error",
   "effecttsgo/schema-struct-with-tag": "error",
-  "effecttsgo/schema-sync": [
-    "off",
-    "schema-sync-in-effect already covers the case that matters",
-  ],
+  "effecttsgo/schema-sync": "error",
   "effecttsgo/schema-sync-in-effect": "error",
   "effecttsgo/schema-union-of-literals": ["off", effectV3Reason],
   "effecttsgo/scope-in-layer-effect": ["off", effectV3Reason],
-  "effecttsgo/service-not-as-class": ["off", adoptionReason],
-  "effecttsgo/strict-boolean-expressions": ["off", adoptionReason],
-  "effecttsgo/strict-effect-provide": ["off", adoptionReason],
+  "effecttsgo/service-not-as-class": "error",
+  "effecttsgo/strict-boolean-expressions": [
+    "off",
+    "with default options it reports 8,800 hits, mostly string and nullable-object conditions that read clearly; probe in .scratch/effect-rule-probe/RESULT.md",
+  ],
+  "effecttsgo/strict-effect-provide": "error",
   "effecttsgo/suspend-fail-to-fail-sync": "error",
   "effecttsgo/sync-to-succeed": "error",
   "effecttsgo/timeout-catch-tag-to-timeout-or-else": "error",
   "effecttsgo/try-catch-in-effect-gen": "error",
-  "effecttsgo/type-union-to-schema-union": ["off", adoptionReason],
+  "effecttsgo/type-union-to-schema-union": "error",
   "effecttsgo/unknown-in-effect-catch": "error",
-  "effecttsgo/unnecessary-arrow-block": ["off", adoptionReason],
+  "effecttsgo/unnecessary-arrow-block": "error",
   "effecttsgo/unnecessary-effect-gen": "error",
   "effecttsgo/unnecessary-fail-yieldable-error": "error",
   "effecttsgo/unnecessary-pipe": "error",
@@ -304,7 +341,7 @@ const effectRuleDecisions: Record<string, EffectRuleDecision> = {
   "effecttsgo/unnecessary-typeof-type": "error",
   "effecttsgo/unsafe-effect-type-assertion": "error",
   "effecttsgo/unstable-api-usage": "error",
-  "effecttsgo/yield-in-call-argument": ["off", adoptionReason],
+  "effecttsgo/yield-in-call-argument": "error",
 };
 
 const installedEffectRules = Object.keys(
@@ -340,7 +377,33 @@ const effectRules = Object.fromEntries(
   ]),
 );
 
-export default defineConfig({
+const testSupportFiles = [
+  "**/*.{test,spec,bench,browser-test}.{ts,tsx,js,mjs}",
+  "**/*.e2e.ts",
+  "**/__fixtures__/**",
+  "**/__fixtures__.ts",
+  "**/__mocks__/**",
+  "**/bench/**",
+];
+
+export function jsonWireText(files: string[]): OxlintOverride {
+  return {
+    files,
+    rules: {
+      "effecttsgo/global-json-in-effect": "off",
+      "effecttsgo/prefer-schema-over-json": "off",
+    },
+  };
+}
+
+export function promiseBridge(files: string[]): OxlintOverride {
+  return {
+    files,
+    rules: { "effecttsgo/new-promise": "off" },
+  };
+}
+
+const baseConfig = defineConfig({
   extends: [recommended],
   options: {
     typeAware: true,
@@ -361,16 +424,24 @@ export default defineConfig({
     join(import.meta.dirname, "oxlint-plugin-build.ts"),
     join(import.meta.dirname, "oxlint-plugin-classes.ts"),
     join(import.meta.dirname, "oxlint-plugin-comments.ts"),
+    join(import.meta.dirname, "oxlint-plugin-errors.ts"),
+    join(import.meta.dirname, "oxlint-plugin-keyboard.ts"),
     join(import.meta.dirname, "oxlint-plugin-messages.ts"),
     join(import.meta.dirname, "oxlint-plugin-regex.ts"),
     join(import.meta.dirname, "oxlint-plugin-runtime.ts"),
+    join(import.meta.dirname, "oxlint-plugin-types.ts"),
   ],
   rules: {
     "zotlit-build/no-undeclared-env": "error",
     "zotlit-build/no-app-path": "error",
     "zotlit-classes/no-ts-private": "error",
     "zotlit-comments/no-tracker-reference": "error",
+    "zotlit-errors/no-effect-die": "error",
+    "zotlit-errors/no-effect-or-die": "error",
+    "zotlit-errors/no-throw-in-effect": "error",
+    "zotlit-keyboard/no-key-event-property": "error",
     "zotlit-messages/no-computed-message": "error",
+    "zotlit-types/no-chained-type-assertions": "error",
     "react/refs": "error",
     "react/immutability": "error",
     "react/set-state-in-effect": "error",
@@ -423,7 +494,30 @@ export default defineConfig({
     "eslint/no-shadow-restricted-names": "error",
     "eslint/no-constant-binary-expression": "error",
     "typescript/no-non-null-assertion": "off",
-    "typescript/no-explicit-any": "off",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      { considerDefaultExhaustiveForUnions: true },
+    ],
+    "typescript/no-deprecated": "error",
+    "typescript/strict-boolean-expressions": [
+      "error",
+      {
+        allowString: true,
+        allowNumber: false,
+        allowNullableObject: true,
+        allowNullableBoolean: true,
+        allowNullableString: true,
+        allowNullableNumber: false,
+        allowNullableEnum: false,
+        allowAny: true,
+      },
+    ],
     "typescript/ban-ts-comment": "off",
     "typescript/prefer-readonly": "error",
     "typescript/no-redundant-type-constituents": "error",
@@ -460,6 +554,118 @@ export default defineConfig({
   },
   overrides: [
     nodeAllowed(nodeExemptFiles),
+    // A test provides its layer to the Effect under test: it.effect with Effect.provide is the repo's test pattern, and a test file is the entry point of its Effect.
+    {
+      files: [
+        "**/*.{test,spec,bench,browser-test}.{ts,tsx}",
+        "**/__fixtures__/**",
+        "**/__fixtures__.ts",
+        "**/__mocks__/**",
+      ],
+      rules: { "effecttsgo/strict-effect-provide": "off" },
+    },
+    // These packages are not Effect programs (under 12% of their files import effect); the defect rules stay on in Effect programs.
+    {
+      files: [
+        ...[
+          "drizzle-sqlite-wasm",
+          "db-testing",
+          "e2e",
+          "templates",
+          "reader-messages",
+          "pdfjs",
+          "pdf-structure",
+          "filter-expression",
+          "reader-api",
+          "zotero-types",
+          "search-tokenizer",
+          "electron-renderer",
+          "zotero-compat",
+          "paraglide-vite",
+          "obsidian-i18n",
+          "ui",
+          "resource-pack",
+          "scripts",
+          "plugin-messages",
+          "config",
+        ].map((name) => `**/packages/${name}/**`),
+        ...["zotero", "docs", "resources", "reader"].map(
+          (name) => `**/apps/${name}/**`,
+        ),
+      ],
+      rules: {
+        "zotlit-errors/no-effect-die": "off",
+        "zotlit-errors/no-effect-or-die": "off",
+        "zotlit-errors/no-throw-in-effect": "off",
+      },
+    },
+    {
+      // Tests build deferred Promises, decode fixtures with decodeSync and read or write fixture JSON, where a throw fails the test.
+      files: testSupportFiles,
+      rules: {
+        "effecttsgo/global-json-in-effect": "off",
+        "effecttsgo/new-promise": "off",
+        "effecttsgo/prefer-schema-over-json": "off",
+        "effecttsgo/schema-sync": "off",
+      },
+    },
+    {
+      // plain JavaScript files carry no type information, so every value in them has type any
+      files: ["**/*.{js,mjs,cjs}"],
+      rules: {
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/no-unsafe-argument": "off",
+      },
+    },
+    {
+      // vendored and generated sources stay byte-identical to their upstream or generator output
+      files: ["packages/pdf-structure/src/vendor/**", "**/src/generated/**"],
+      rules: {
+        "typescript/strict-boolean-expressions": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/no-unsafe-argument": "off",
+      },
+    },
+    {
+      files: ["packages/e2e/src/**"],
+      rules: {
+        "typescript/no-deprecated": [
+          "error",
+          {
+            allow: [
+              // e2e page callbacks read raw runtime state, including private leaf state, in serialized callbacks
+              { from: "package", package: "obsidian", name: "activeLeaf" },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // the key module reads keyCode, which and isComposing for the IME keyCode 229 check, and its tests build those events
+      files: [
+        "**/ui/src/ime.ts",
+        "**/ui/src/ime.test.ts",
+        "**/src/core/find/find.browser-test.ts",
+      ],
+      rules: {
+        "zotlit-keyboard/no-key-event-property": "off",
+        "typescript/no-deprecated": "off",
+      },
+    },
+    {
+      // the e2e input module builds the synthetic key, IME and text events that journeys send through page.input, with the legacy keyCode, which, isComposing and execCommand
+      files: ["packages/e2e/src/page-input.ts"],
+      rules: {
+        "zotlit-keyboard/no-key-event-property": "off",
+        "typescript/no-deprecated": "off",
+      },
+    },
     {
       files: ["**/*.{ts,tsx,mts}"],
       // Real browser timing is the subject of browser tests.
@@ -555,4 +761,18 @@ export default defineConfig({
       },
     },
   ],
+});
+
+export default baseConfig;
+
+export const nonEffectConfig = defineConfig({
+  extends: [baseConfig],
+  rules: {
+    // this package holds no Effect program: its errors are thrown and caught as plain exceptions
+    "effecttsgo/any-unknown-in-error-context": "off",
+    "effecttsgo/effect-try-without-catch": "off",
+    "effecttsgo/extends-native-error": "off",
+    "effecttsgo/instance-of-schema": "off",
+    "effecttsgo/prefer-schema-tagged-error": "off",
+  },
 });

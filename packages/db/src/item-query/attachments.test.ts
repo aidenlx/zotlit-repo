@@ -34,16 +34,16 @@ it.effect(
         "WEB2LIVE",
         "PDF2LINK",
       ]);
-      expect(
-        yield* run(
-          readAttachmentScanPage({
-            libraryID: 1,
-            afterItemID: rows[0]!.itemID,
-            size: 1,
-          }),
-        ),
-      ).toEqual([rows[1]]);
-      expect(yield* run(readAttachmentRowCount(1))).toBe(4);
+      const attachmentScanPage = yield* run(
+        readAttachmentScanPage({
+          libraryID: 1,
+          afterItemID: rows[0]!.itemID,
+          size: 1,
+        }),
+      );
+      expect(attachmentScanPage).toEqual([rows[1]]);
+      const attachmentRowCount = yield* run(readAttachmentRowCount(1));
+      expect(attachmentRowCount).toBe(4);
       expect(
         (yield* run(
           readAttachmentScanPage({
@@ -57,9 +57,10 @@ it.effect(
           itemID: number;
         }[]
       ).map((row) => row.itemID);
-      expect(
-        yield* run(readAttachmentUniverseRows({ libraryID: 1, itemIDs: ids })),
-      ).toEqual(rows);
+      const attachmentUniverseRows = yield* run(
+        readAttachmentUniverseRows({ libraryID: 1, itemIDs: ids }),
+      );
+      expect(attachmentUniverseRows).toEqual(rows);
       const hydrated = yield* run(
         readAttachmentHydrateChunk({ rows, details: true, tags: true }),
       );
@@ -95,15 +96,14 @@ it.effect(
           readAttachmentUniverseRows({ libraryID: 1, itemIDs: ids }),
         )).map((row) => row.key),
       ).toEqual(["PDF2LINK"]);
-      expect(
-        yield* run(
-          readAttachmentCandidateSet({
-            libraryID: 1,
-            leaf: { kind: "contentType", value: "application/pdf" },
-            limit: 1,
-          }),
-        ),
-      ).toHaveLength(1);
+      const attachmentCandidateSet = yield* run(
+        readAttachmentCandidateSet({
+          libraryID: 1,
+          leaf: { kind: "contentType", value: "application/pdf" },
+          limit: 1,
+        }),
+      );
+      expect(attachmentCandidateSet).toHaveLength(1);
     }),
 );
 
@@ -137,12 +137,16 @@ it.effect(
           );
           return rows.map((row) => row.key);
         });
-      expect(yield* live({ kind: "tag", value: "attachment-method" })).toEqual([
-        "PDF2LINK",
-      ]);
-      expect(yield* live({ kind: "linkMode", value: "linked_url" })).toEqual([
-        "URL2LIVE",
-      ]);
+      const liveResult = yield* live({
+        kind: "tag",
+        value: "attachment-method",
+      });
+      expect(liveResult).toEqual(["PDF2LINK"]);
+      const liveResult2 = yield* live({
+        kind: "linkMode",
+        value: "linked_url",
+      });
+      expect(liveResult2).toEqual(["URL2LIVE"]);
       expect(
         (yield* run(
           readAttachmentUniverseRows({
@@ -200,25 +204,23 @@ it.effect(
           );
           return rows.map((row) => row.key);
         });
-      expect(
-        yield* live(1, {
-          kind: "keys",
-          keys: [
-            "PDF2LIVE",
-            "PDF2TRSH",
-            "PDF2SOLO",
-            "PDF2DEAD",
-            "PDF2CHLD",
-            "PDF2GRUP",
-          ],
-        }),
-      ).toEqual(["PDF2LIVE"]);
-      expect(
-        yield* live(SCENARIO_LIBRARIES.group.libraryID, {
-          kind: "keys",
-          keys: ["PDF2LIVE", "PDF2GRUP"],
-        }),
-      ).toEqual(["PDF2GRUP"]);
+      const liveResult = yield* live(1, {
+        kind: "keys",
+        keys: [
+          "PDF2LIVE",
+          "PDF2TRSH",
+          "PDF2SOLO",
+          "PDF2DEAD",
+          "PDF2CHLD",
+          "PDF2GRUP",
+        ],
+      });
+      expect(liveResult).toEqual(["PDF2LIVE"]);
+      const liveResult2 = yield* live(SCENARIO_LIBRARIES.group.libraryID, {
+        kind: "keys",
+        keys: ["PDF2LIVE", "PDF2GRUP"],
+      });
+      expect(liveResult2).toEqual(["PDF2GRUP"]);
       expect(
         (yield* run(
           readAttachmentUniverseRows({
@@ -235,7 +237,8 @@ it.effect(
           }),
         )).map((row) => row.key),
       ).toEqual(["PDF2LIVE", "URL2LIVE", "WEB2LIVE", "PDF2LINK"]);
-      expect(yield* live(1, { kind: "keys", keys: [] })).toEqual([]);
+      const liveResult3 = yield* live(1, { kind: "keys", keys: [] });
+      expect(liveResult3).toEqual([]);
       expect(
         (yield* run(
           readParentCandidateSet({

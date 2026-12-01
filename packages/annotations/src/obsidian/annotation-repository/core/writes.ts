@@ -523,7 +523,7 @@ const command = Effect.fnUntraced(function* (
   const operation = mutation.execute(proposal);
   const answer = Effect.tryPromise({
     try: () => operation,
-    catch: (cause) => new WriteRunFailed({ cause }),
+    catch: (cause) => WriteRunFailed.make({ cause }),
   });
   core.operations.set(mutation, answer);
   if (proposal) {
@@ -809,17 +809,16 @@ const firstHeldLockRefusal = Effect.fnUntraced(function* (
   failure: LockedFailure;
 } | null> {
   const verb: LockedVerb = kind === "existence" ? "delete" : kind;
-  const refused = Option.getOrNull(
-    yield* Effect.findFirstFilter(annotationKeys, (annotationKey) =>
-      writeLock(core, annotationKey).pipe(
-        Effect.map((lock) =>
-          lock && lockRefuses(lock, verb)
-            ? Result.succeed({ annotationKey, lock })
-            : Result.fail(undefined),
-        ),
+  const found = yield* Effect.findFirstFilter(annotationKeys, (annotationKey) =>
+    writeLock(core, annotationKey).pipe(
+      Effect.map((lock) =>
+        lock && lockRefuses(lock, verb)
+          ? Result.succeed({ annotationKey, lock })
+          : Result.fail(undefined),
       ),
     ),
   );
+  const refused = Option.getOrNull(found);
   if (!refused) return null;
   const { annotationKey, lock } = refused;
   yield* Effect.logDebug("A lock refused a write").pipe(
@@ -850,14 +849,13 @@ const writeBlocked = Effect.fnUntraced(function* (
     case "authorization-required":
     case "authorizing":
       return { kind: "unauthorized" };
-    case "cooldown":
+    case "cooldown": {
+      const now = yield* DateTime.now;
       return {
         kind: "cooldown",
-        retryAfter: DateTime.distance(
-          yield* DateTime.now,
-          capability.retryAfter,
-        ),
+        retryAfter: DateTime.distance(now, capability.retryAfter),
       };
+    }
     case "read-only":
       if (
         capability.reason === "probing" ||

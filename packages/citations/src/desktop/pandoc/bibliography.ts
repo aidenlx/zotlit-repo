@@ -10,6 +10,8 @@ import {
 } from "@zotlit/plugin-kernel/zotero-http.ts";
 import type { ZoteroRequest } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { ZOTERO_HTTP_PORT_PREF } from "@zotlit/plugin-services/desktop/zotero-pref/prefs-file.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { encodeJson } from "@zotlit/shared/json";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 export const LOCAL_API_PREF = "httpServer.localAPI.enabled";
@@ -221,7 +223,9 @@ const callJsonRpc = Effect.fn("Bibliography.callJsonRpc")(
       path: JSON_RPC_PATH,
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", method, params, id: 1 }),
+      body: yield* encodeJson({ jsonrpc: "2.0", method, params, id: 1 }).pipe(
+        cannotFail("a JSON-RPC request is plain data"),
+      ),
     });
     if (response === "unreachable" || response === "timeout")
       return { ok: false, reason: response };

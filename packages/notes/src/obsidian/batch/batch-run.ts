@@ -219,7 +219,8 @@ export function runBatchWith<R = never>(
 export const modalRunner = Effect.fnUntraced(function* <R>(
   bridge: Pick<EffectBridge, "runPromiseExit">,
 ) {
-  const runExit = exitOver(bridge, yield* Effect.context<R>());
+  const context = yield* Effect.context<R>();
+  const runExit = exitOver(bridge, context);
   return {
     run: runBatchWith(runExit),
     settle: async <A, E>(

@@ -3,6 +3,8 @@ import { Context, Effect, Exit, Scope } from "effect";
 import { Component } from "obsidian";
 import { expect } from "vitest";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import { componentScope } from "#component-scope.ts";
 
 class Probe extends Context.Service<Probe, string>()(
@@ -72,7 +74,10 @@ it.effect("componentScope closes even when a finalizer fails", () =>
       scope,
       Effect.sync(() => released++),
     );
-    yield* Scope.addFinalizer(scope, Effect.die(new Error("boom")));
+    yield* Scope.addFinalizer(
+      scope,
+      cannotFail("The test finalizer dies on purpose", new Error("boom")),
+    );
     expect(() => component.unload()).not.toThrow();
     expect(released).toBe(1);
   }),

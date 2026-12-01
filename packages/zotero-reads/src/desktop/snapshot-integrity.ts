@@ -1,5 +1,5 @@
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { RpcClient, RpcClientError } from "effect/rpc";
 import { WorkerError } from "effect/workers/WorkerError";
 
@@ -14,8 +14,12 @@ import { DbUnavailable } from "#contract/db-unavailable.ts";
 import { SNAPSHOT_INTEGRITY_WORKER } from "#contract/worker-signal.ts";
 import { spawnWorker } from "#worker/worker-launch.ts";
 
+const isDbUnavailable = Schema.is(DbUnavailable);
+const isRpcClientError = Schema.is(RpcClientError.RpcClientError);
+const isWorkerError = Schema.is(WorkerError);
+
 const invalidReply = () =>
-  new DbUnavailable({
+  DbUnavailable.make({
     message: "Invalid database snapshot verification reply",
   });
 
@@ -46,19 +50,20 @@ const verifySnapshotInWorker = Effect.fnUntraced(
           (worker) => Effect.sync(() => worker.terminate()),
         );
         const check = Effect.gen(function* () {
-          const protocol = yield* RpcClient.makeProtocolWorker({ size: 1 });
+          const workerPlatform = yield* Layer.build(
+            BrowserWorker.layer(() => worker),
+          );
+          const protocol = yield* RpcClient.makeProtocolWorker({
+            size: 1,
+          }).pipe(Effect.provideContext(workerPlatform));
           const client = yield* RpcClient.make(SnapshotIntegrity, {
             disableTracing: true,
           }).pipe(Effect.provideService(RpcClient.Protocol, protocol));
           yield* client.Check({ path, check: level });
         }).pipe(
-          Effect.provide(BrowserWorker.layer(() => worker)),
           Effect.mapError((error) => {
-            if (error instanceof DbUnavailable) return error;
-            if (
-              error instanceof RpcClientError.RpcClientError &&
-              "cause" in error.reason
-            )
+            if (isDbUnavailable(error)) return error;
+            if (isRpcClientError(error) && "cause" in error.reason)
               return snapshotFailure(error.reason.cause ?? error);
             return snapshotFailure(error);
           }),
@@ -68,7 +73,7 @@ const verifySnapshotInWorker = Effect.fnUntraced(
             duration: "60 seconds",
             orElse: () =>
               Effect.fail(
-                new DbUnavailable({
+                DbUnavailable.make({
                   message: "Database snapshot verification timed out",
                 }),
               ),
@@ -82,9 +87,7 @@ const verifySnapshotInWorker = Effect.fnUntraced(
       Schema.isSchemaError(error)
         ? invalidReply()
         : snapshotFailure(
-            error instanceof WorkerError
-              ? (error.reason.cause ?? error)
-              : error,
+            isWorkerError(error) ? (error.reason.cause ?? error) : error,
           ),
     ),
   ),
@@ -94,7 +97,7 @@ function workerFailure(worker: Worker) {
   return Effect.callback<never, DbUnavailable>((resume) => {
     const onError = (event: ErrorEvent) => {
       event.preventDefault();
-      fail(new DbUnavailable({ message: event.message }));
+      fail(DbUnavailable.make({ message: event.message }));
     };
     const onMessageError = () => fail(invalidReply());
     const clear = () => {

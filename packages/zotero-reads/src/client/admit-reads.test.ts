@@ -1,8 +1,8 @@
-import type { ZoteroReadsClient } from "#contract/rpc.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Stream } from "effect";
 import { expect } from "vitest";
 
+import { clientOf } from "#__fixtures__/reads.ts";
 import { admitReads } from "#contract/admit-reads.ts";
 import { ReadTooLarge } from "#contract/db-unavailable.ts";
 
@@ -11,7 +11,7 @@ it.effect("cancels a waiting read before the RPC method makes a payload", () =>
     const began = yield* Deferred.make<void>();
     const end = yield* Deferred.make<void>();
     let called = 0;
-    const raw = {
+    const raw = clientOf({
       ItemType: () => {
         called++;
         return Effect.andThen(
@@ -20,7 +20,7 @@ it.effect("cancels a waiting read before the RPC method makes a payload", () =>
         );
       },
       Ping: () => Effect.void,
-    } as unknown as ZoteroReadsClient;
+    });
     const client = admitReads(raw);
     const send = () => client.ItemType({ indexedKey: "MAIN2345" });
     const first = yield* Effect.forkChild(send(), { startImmediately: true });
@@ -40,7 +40,7 @@ it.effect("pins one snapshot across byte-limited hydration retries", () =>
   Effect.gen(function* () {
     const pages: string[][] = [];
     const leases: string[] = [];
-    const raw = {
+    const raw = clientOf({
       ItemHydrationSizes: ({ indexedKeys }: { indexedKeys: string[] }) =>
         Effect.succeed(new Map(indexedKeys.map((k) => [k, 4096]))),
       Snapshot: () => Stream.concat(Stream.make("lease"), Stream.never),
@@ -53,13 +53,13 @@ it.effect("pins one snapshot across byte-limited hydration retries", () =>
       }) => {
         if (indexedKeys.length > 1)
           return Effect.fail(
-            new ReadTooLarge({ reason: "request", maximumItemKeys: 1 }),
+            ReadTooLarge.make({ reason: "request", maximumItemKeys: 1 }),
           );
         pages.push(indexedKeys);
         leases.push(snapshot!);
         return Effect.succeed(new Map(indexedKeys.map((k) => [k, { key: k }])));
       },
-    } as unknown as ZoteroReadsClient;
+    });
     const client = admitReads(raw);
     const result = yield* client.ItemsByIndexedKeys({
       indexedKeys: ["A", "B", "A"],
@@ -73,7 +73,7 @@ it.effect("pins one snapshot across byte-limited hydration retries", () =>
 it.effect("refuses a complete map before hydrating the first page", () =>
   Effect.gen(function* () {
     let reads = 0;
-    const raw = {
+    const raw = clientOf({
       Snapshot: () => Stream.concat(Stream.make("lease"), Stream.never),
       ItemHydrationSizes: ({ indexedKeys }: { indexedKeys: string[] }) =>
         Effect.succeed(new Map(indexedKeys.map((key) => [key, 1024 * 1024]))),
@@ -81,7 +81,7 @@ it.effect("refuses a complete map before hydrating the first page", () =>
         reads++;
         return Effect.succeed(new Map());
       },
-    } as unknown as ZoteroReadsClient;
+    });
     const client = admitReads(raw);
     const rows = Array.from({ length: 160 }, (_, i) => String(i));
     const answer = yield* Effect.result(
@@ -97,9 +97,9 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const raw = {
+        const raw = clientOf({
           ItemFacets: () => Stream.toQueue(Stream.make([]), { capacity: 0 }),
-        } as unknown as ZoteroReadsClient;
+        });
         const client = admitReads(raw);
         for (let i = 0; i < 12; i++) {
           const queue = yield* client.ItemFacets(
@@ -117,7 +117,7 @@ it.effect("charges queued query inputs until the Worker answers", () =>
     const began = yield* Deferred.make<void>();
     const end = yield* Deferred.make<void>();
     let sent = 0;
-    const raw = {
+    const raw = clientOf({
       ItemQuery: () => {
         sent++;
         return Effect.andThen(
@@ -125,13 +125,14 @@ it.effect("charges queued query inputs until the Worker answers", () =>
           Deferred.await(end),
         );
       },
-    } as unknown as ZoteroReadsClient;
+    });
     const client = admitReads(raw);
     const send = () =>
       client.ItemQuery({ job: { id: "x".repeat(1_200_000), command: "view" } });
     const first = yield* Effect.forkChild(send());
     yield* Deferred.await(began);
-    expect(yield* Effect.flip(send())).toMatchObject({
+    const error = yield* Effect.flip(send());
+    expect(error).toMatchObject({
       _tag: "ReadTooLarge",
       reason: "queue",
     });
@@ -148,7 +149,7 @@ it.effect("cancels an unsent job while both reply slots are occupied", () =>
     const occupied = yield* Deferred.make<void>();
     const delivered = yield* Deferred.make<void>();
     let sent = 0;
-    const raw = {
+    const raw = clientOf({
       ItemQuery: () =>
         Effect.gen(function* () {
           if (++sent === 2) yield* Deferred.succeed(occupied, undefined);
@@ -156,7 +157,7 @@ it.effect("cancels an unsent job while both reply slots are occupied", () =>
           return { command: "view" };
         }),
       CancelItemQuery: () => Effect.void,
-    } as unknown as ZoteroReadsClient;
+    });
     const client = admitReads(raw);
     const send = (id: string) =>
       client.ItemQuery({ job: { id, command: "view" } });
@@ -168,7 +169,8 @@ it.effect("cancels an unsent job while both reply slots are occupied", () =>
       startImmediately: true,
     });
     yield* client.CancelItemQuery({ id: "third" });
-    expect(yield* Fiber.join(queued)).toEqual({
+    const queuedResult = yield* Fiber.join(queued);
+    expect(queuedResult).toEqual({
       command: "view",
       cancelled: true,
     });

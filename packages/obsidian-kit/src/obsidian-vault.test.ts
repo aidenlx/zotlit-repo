@@ -1,4 +1,4 @@
-import type { VaultEvent } from "#obsidian-vault.ts";
+import type { VaultEvent, VaultSource } from "#obsidian-vault.ts";
 import { it } from "@effect/vitest";
 import {
   Context,
@@ -25,8 +25,13 @@ import { ensureVaultFolder, ensureVaultParentFolder } from "#vault-folder.ts";
 
 const NAMES = ["create", "modify", "rename", "delete"] as const;
 
+function appVault(source: VaultSource): VaultApi {
+  return source as VaultApi;
+}
+
 const open = Effect.fnUntraced(function* (layer: Layer.Layer<Vault>) {
-  const scope = yield* Scope.fork(yield* Effect.scope);
+  const scopeResult = yield* Effect.scope;
+  const scope = yield* Scope.fork(scopeResult);
   const context = yield* Layer.buildWithScope(layer, scope);
   return { scope, vault: Context.get(context, Vault) };
 });
@@ -56,18 +61,24 @@ it.effect("reads the live layer's vault from ObsidianApp", () =>
           Layer.succeed(
             ObsidianApp,
             stubService<ObsidianApp["Service"]>("ObsidianApp", {
-              vault: source as unknown as VaultApi,
+              vault: appVault(source),
             }),
           ),
         ),
       ),
     );
-    expect(yield* vault.getFileByPath("a.md")).toBe(note);
-    expect(yield* vault.getFileByPath("b.md")).toBeNull();
-    expect(yield* vault.getFolderByPath("notes")).toBe(folder);
-    expect(yield* vault.getFolderByPath("a.md")).toBeNull();
-    expect(yield* vault.read(note)).toBe("text");
-    expect(yield* vault.cachedRead(note)).toBe("text");
+    const fileByPath = yield* vault.getFileByPath("a.md");
+    expect(fileByPath).toBe(note);
+    const fileByPath2 = yield* vault.getFileByPath("b.md");
+    expect(fileByPath2).toBeNull();
+    const folderByPath = yield* vault.getFolderByPath("notes");
+    expect(folderByPath).toBe(folder);
+    const folderByPath2 = yield* vault.getFolderByPath("a.md");
+    expect(folderByPath2).toBeNull();
+    const readResult = yield* vault.read(note);
+    expect(readResult).toBe("text");
+    const cachedRead = yield* vault.cachedRead(note);
+    expect(cachedRead).toBe("text");
   }),
 );
 
@@ -78,7 +89,8 @@ it.effect(
       const source = new MemoryVault();
       source.contents.set("raw.md", "on disk");
       const { vault } = yield* open(layerVaultFrom(source));
-      expect(yield* vault.readPath("raw.md")).toBe("on disk");
+      const path = yield* vault.readPath("raw.md");
+      expect(path).toBe("on disk");
       const error = yield* Effect.flip(vault.readPath("gone.md"));
       expect(error).toMatchObject({
         _tag: "FileNotFound",
@@ -113,7 +125,8 @@ it.effect("lists the vault's Markdown files", () =>
     const note = Object.assign(source.add("a.md"), { extension: "md" });
     Object.assign(source.add("b.pdf"), { extension: "pdf" });
     const { vault } = yield* open(layerVaultFrom(source));
-    expect(yield* vault.getMarkdownFiles).toEqual([note]);
+    const markdownFiles = yield* vault.getMarkdownFiles;
+    expect(markdownFiles).toEqual([note]);
   }),
 );
 
@@ -123,7 +136,8 @@ it.effect("writes through process, create and trash", () =>
     const { vault } = yield* open(layerVaultFrom(source));
     const note = yield* vault.create("a.md", "one");
     expect(source.getFileByPath("a.md")).toBe(note);
-    expect(yield* vault.process(note, (text) => `${text} two`)).toBe("one two");
+    const processResult = yield* vault.process(note, (text) => `${text} two`);
+    expect(processResult).toBe("one two");
     expect(source.contents.get("a.md")).toBe("one two");
     yield* vault.trash(note, false);
     expect(source.trashed).toEqual([note]);
@@ -253,7 +267,10 @@ it.effect("streams the events of every name in Obsidian's order", () =>
     source.modify(note, "text");
     source.remove("b.md");
     const tags = [];
-    for (let i = 0; i < 4; i++) tags.push(yield* Queue.take(received));
+    for (let i = 0; i < 4; i++) {
+      const item = yield* Queue.take(received);
+      tags.push(item);
+    }
     expect(tags).toEqual(["create", "rename", "modify", "delete"]);
   }),
 );

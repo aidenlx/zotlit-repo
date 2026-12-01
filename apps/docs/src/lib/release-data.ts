@@ -103,7 +103,7 @@ function newestRelease(releases: GhReleases, channel: ReleaseChannel) {
         (release) =>
           !release.draft &&
           release.prerelease === (channel === "pre-release") &&
-          valid(release.tag_name),
+          valid(release.tag_name) !== null,
       )
       .sort((a, b) => rcompare(a.tag_name, b.tag_name))
       .at(0) ?? null

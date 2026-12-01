@@ -252,7 +252,7 @@ async function download(url: string, destination: string): Promise<void> {
 
 async function sha256(path: string): Promise<string | undefined> {
   const hash = createHash("sha256");
-  const source = createReadStream(path);
+  const source: AsyncIterable<Buffer> = createReadStream(path);
   try {
     for await (const chunk of source) hash.update(chunk);
     return hash.digest("hex");

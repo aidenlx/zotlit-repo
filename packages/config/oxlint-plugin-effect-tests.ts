@@ -4,6 +4,7 @@ import {
   declaredName,
   definitionOf,
   importOf,
+  isAstNode,
   isMemberOf,
   resolveSource,
   subjectOf,
@@ -420,7 +421,9 @@ export const serviceStub: Rule = {
   create(context) {
     return {
       TSAsExpression(node) {
-        const cast = node as unknown as TsNode;
+        const value: unknown = node;
+        if (!isAstNode(value)) return;
+        const cast: TsNode = value;
         if (cast.parent?.type === "TSAsExpression") return;
         if (isServiceType(cast.typeAnnotation) && castObject(cast.expression))
           context.report({ node, messageId: "stub" });
@@ -567,7 +570,9 @@ export const typedFake: Rule = {
         }
       },
       TSAsExpression(node) {
-        const cast = node as unknown as TsNode;
+        const value: unknown = node;
+        if (!isAstNode(value)) return;
+        const cast: TsNode = value;
         if (cast.parent?.type === "TSAsExpression") return;
         const target = cast.typeAnnotation;
         if (

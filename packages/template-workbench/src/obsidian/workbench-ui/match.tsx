@@ -430,7 +430,7 @@ function Group<Row extends LabelledRow>({
   return (
     <div
       data-part="group"
-      data-state={path.length ? "nested" : "root"}
+      data-state={path.length > 0 ? "nested" : "root"}
       className={look("group", matchGroup)}
       {...reorder.group(path, group.conditions.length)}
     >
@@ -612,7 +612,11 @@ function Row<Row extends LabelledRow>({
           {!isExpression(condition) && (
             <div
               data-part="predicate"
-              data-state={kind?.icon ? "icon" : undefined}
+              data-state={
+                kind?.icon != null && kind?.icon !== false && kind?.icon !== ""
+                  ? "icon"
+                  : undefined
+              }
               className={look("predicate", matchPredicate)}
             >
               <MatchSelect

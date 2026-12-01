@@ -1,4 +1,4 @@
-import type { SchemaIssue } from "effect";
+import type { SchemaIssue, Stream } from "effect";
 import { Effect, Predicate, Schema, SchemaGetter } from "effect";
 import type { RpcClient, RpcClientError } from "effect/rpc";
 import { Rpc, RpcGroup } from "effect/rpc";
@@ -844,3 +844,9 @@ export type ZoteroReadsClient = RpcClient.RpcClient<
   RpcGroup.Rpcs<typeof ZoteroReads>,
   RpcClientError.RpcClientError
 >;
+
+export type ClientFailure<Client> = {
+  readonly [K in keyof Client]: Client[K] extends (...args: never[]) => infer R
+    ? Effect.Error<R> | Stream.Error<R>
+    : never;
+}[keyof Client];

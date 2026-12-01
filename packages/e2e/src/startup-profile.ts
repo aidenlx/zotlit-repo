@@ -103,7 +103,7 @@ export function splitProfile(
     profile.samples.forEach((id, index) => {
       const at = toMs(stamps[index]!);
       if (at < start || at >= end) return;
-      const weight = (profile.timeDeltas[index + 1] ?? 0) || 0;
+      const weight = profile.timeDeltas[index + 1] ?? 0;
       const node = byId.get(id)!;
       if (node.callFrame.functionName === "(idle)") return;
       busyUs += weight;

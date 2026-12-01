@@ -709,7 +709,7 @@ export class LibraryView extends ItemView {
   #revealCard(): void {
     const card = this.#cardEl;
     const column = this.#columnEl;
-    if (!card || !column || card.hidden) return;
+    if (!card || !column || card.hidden !== false) return;
     const below =
       card.getBoundingClientRect().bottom -
       column.getBoundingClientRect().bottom;

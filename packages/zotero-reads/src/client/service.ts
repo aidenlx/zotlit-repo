@@ -11,6 +11,7 @@ import {
   Layer,
   PubSub,
   Pull,
+  Schema,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -20,6 +21,8 @@ import { RpcSchema } from "effect/rpc";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import { DbUnavailable, ZoteroReads as ZoteroReadsRpc } from "#contract/rpc.ts";
+
+const isDbUnavailable = Schema.is(DbUnavailable);
 
 const LIFECYCLE_OPERATIONS = new Set([
   "Changes",
@@ -93,7 +96,7 @@ function bindReads(client: ZoteroReadsClient, snapshot?: SnapshotId) {
         stream ? { streamBufferSize: 0, ...options } : options,
       );
   }
-  return reads as unknown as ZoteroReadsApi;
+  return reads as ZoteroReadsApi;
 }
 
 export function layerZoteroReads<R>(
@@ -158,6 +161,9 @@ export function layerZoteroReads<R>(
               moved: event.moved,
             }));
             break;
+          case "refreshing":
+          case "search-index":
+            break;
         }
         if (event._tag !== "state") yield* PubSub.publish(events, event);
         yield* Deferred.succeed(seeded, undefined);
@@ -175,7 +181,7 @@ export function layerZoteroReads<R>(
             );
             yield* apply({
               _tag: "degraded",
-              error: new DbUnavailable({
+              error: DbUnavailable.make({
                 message: "The connection to the Zotero database was lost",
               }),
             });
@@ -192,12 +198,14 @@ export function layerZoteroReads<R>(
       );
       const snapshot = Effect.gen(function* () {
         if (closed)
-          return yield* new DbUnavailable({ message: "ZoteroReads is closed" });
+          return yield* DbUnavailable.make({
+            message: "ZoteroReads is closed",
+          });
         const pull = yield* Stream.toPull(client.Snapshot());
         const [id] = yield* pull.pipe(
           Pull.catchDone(() =>
             Effect.fail(
-              new DbUnavailable({ message: "The Snapshot ended unopened" }),
+              DbUnavailable.make({ message: "The Snapshot ended unopened" }),
             ),
           ),
         );
@@ -214,10 +222,9 @@ export function layerZoteroReads<R>(
               const error = Cause.squash(cause);
               yield* apply({
                 _tag: "degraded",
-                error:
-                  error instanceof DbUnavailable
-                    ? error
-                    : new DbUnavailable({ message: String(error) }),
+                error: isDbUnavailable(error)
+                  ? error
+                  : DbUnavailable.make({ message: String(error) }),
               });
             }),
           ),

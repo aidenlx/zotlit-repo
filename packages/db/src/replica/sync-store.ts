@@ -465,10 +465,10 @@ export function readReplicaCommit(db: ZoteroDatabase): ReplicaCommit {
           : Temporal.Instant.fromEpochMilliseconds(library.lastSync),
       retained: { deferred: library.deferred, skipped: library.skipped },
     }))
-    .toSorted(
-      (a, b) =>
-        b.library.type.localeCompare(a.library.type) ||
-        a.library.id - b.library.id,
+    .toSorted((a, b) =>
+      b.library.type.localeCompare(a.library.type) !== 0
+        ? b.library.type.localeCompare(a.library.type)
+        : a.library.id - b.library.id,
     );
   return {
     libraries,

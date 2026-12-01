@@ -1,5 +1,5 @@
+import type { OpenExcerptFile } from "#__fixtures__/excerpt-image/files.ts";
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
-import type { open } from "node:fs/promises";
 
 import { createPdfEngine } from "@zotlit/pdf-reader";
 import type { PdfEngine } from "@zotlit/pdf-reader";
@@ -74,7 +74,7 @@ function countWorkers(): void {
   };
 }
 
-export function memoryOpen(pdf: Uint8Array): typeof open {
+export function memoryOpen(pdf: Uint8Array): OpenExcerptFile {
   const handle = {
     stat: async () => ({ size: pdf.length, mtimeMs: 1 }),
     read: async (
@@ -91,7 +91,7 @@ export function memoryOpen(pdf: Uint8Array): typeof open {
     },
     close: async () => {},
   };
-  return (async () => handle) as unknown as typeof open;
+  return async () => handle;
 }
 
 export function request(

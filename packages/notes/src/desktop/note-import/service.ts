@@ -53,6 +53,7 @@ import type {
 } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   MAX_SEGMENT_BYTES,
   normalizeFilename,
@@ -226,7 +227,8 @@ const writeScoped = (
         run: {
           reads: options.reads,
           settings: profile.settings,
-          attachmentFolderCache: options.attachmentFolderCache ?? new Map(),
+          attachmentFolderCache:
+            options.attachmentFolderCache ?? new Map<string, string>(),
           profile,
           reportExcerpts: options.reportExcerpts,
           outcomes: yield* outcomeScope(options.outcomes),
@@ -369,7 +371,7 @@ const writeNote = Effect.fnUntraced(function* (
       annotations: templateMode,
     });
     const annotations = inputs.annotations?.annotations;
-    if (annotations?.length) {
+    if (annotations !== undefined && annotations.length > 0) {
       const prepared = yield* (yield* ExcerptPreparation).forNote({
         reads: run.reads,
         notePath: path,
@@ -416,7 +418,7 @@ const writeNote = Effect.fnUntraced(function* (
           attachmentImport: batch,
           renderAnnotationParagraph,
         }),
-      catch: (cause) => new NoteImportParseError({ cause }),
+      catch: (cause) => NoteImportParseError.make({ cause }),
     });
   }
 
@@ -449,7 +451,10 @@ const writeNote = Effect.fnUntraced(function* (
       } else {
         yield* processLiveText(mode.file, () => content).pipe(
           Effect.catchTag("LiveTextRewriteFailed", (error) =>
-            Effect.die(error),
+            cannotFail(
+              "The overwrite writes the rendered note text, which cannot throw",
+              error,
+            ),
           ),
         );
         outcome = "overwritten";
@@ -556,7 +561,7 @@ export class NoteImportProfileError extends Schema.TaggedError<
     context: { path?: string; indexedKey?: string; imported?: boolean },
   ): NoteImportProfileError {
     const { imported = true, ...diagnosticContext } = context;
-    return new NoteImportProfileError({
+    return NoteImportProfileError.make({
       diagnostic: unknownProfileDiagnostic(stamp, diagnosticContext),
       imported,
     });
@@ -597,7 +602,7 @@ const mintImportPath = Effect.fnUntraced(function* (
   const name = `${base}_${randomFilenameId(SUFFIX_LENGTH)}.md`;
   const path = joinFolderPath(folder, name);
   if ((yield* (yield* Vault).getAbstractFileByPath(path)) !== null)
-    return yield* new NoteImportMintError({ path });
+    return yield* NoteImportMintError.make({ path });
   return path;
 });
 

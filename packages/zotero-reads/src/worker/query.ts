@@ -35,10 +35,10 @@ export function cleanQuery(input: string): string {
 }
 
 function compareRecent(a: RecentRecord, b: RecentRecord): number {
-  return (
-    (b.lastActivity ?? -Infinity) - (a.lastActivity ?? -Infinity) ||
-    (a.indexedKey < b.indexedKey ? -1 : a.indexedKey > b.indexedKey ? 1 : 0)
-  );
+  const byActivity =
+    (b.lastActivity ?? -Infinity) - (a.lastActivity ?? -Infinity);
+  if (byActivity !== 0 && !Number.isNaN(byActivity)) return byActivity;
+  return a.indexedKey < b.indexedKey ? -1 : a.indexedKey > b.indexedKey ? 1 : 0;
 }
 
 export interface RecentRecord {
@@ -75,10 +75,13 @@ export function pickRecent<R extends RecentRecord>(
     }
   }
   return [...candidates.values()]
-    .sort(
-      (a, b) =>
-        Number(citedKeys.has(b.indexedKey)) -
-          Number(citedKeys.has(a.indexedKey)) || compareRecent(a, b),
+    .sort((a, b) =>
+      Number(citedKeys.has(b.indexedKey)) -
+        Number(citedKeys.has(a.indexedKey)) !==
+      0
+        ? Number(citedKeys.has(b.indexedKey)) -
+          Number(citedKeys.has(a.indexedKey))
+        : compareRecent(a, b),
     )
     .slice(0, limit);
 }

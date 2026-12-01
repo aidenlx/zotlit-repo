@@ -63,7 +63,7 @@ function servicesWith(
   );
 }
 
-const unavailable = new DbUnavailable({ message: "database unavailable" });
+const unavailable = DbUnavailable.make({ message: "database unavailable" });
 
 describe("Import all notes", () => {
   it.effect("answers the import's outcome", () =>

@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import type {
   AnnotationInsertOutcome,
@@ -72,7 +72,7 @@ export const commitAnnotation = Effect.fn("AnnotationNoteActions.insert")(
     let outcome: AnnotationInsertOutcome;
     if (result.kind === "error") {
       const { error } = result;
-      if (error instanceof ProfileAnnotationError)
+      if (Schema.is(ProfileAnnotationError)(error))
         outcome = {
           kind: "profile-error",
           error,

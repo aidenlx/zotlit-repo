@@ -160,7 +160,8 @@ const storedExcerptWithBlockedRenders = Effect.fnUntraced(function* (
   count: number,
 ) {
   const f = yield* fixture();
-  expect(yield* f.service.resolve(request)).toMatchObject({
+  const resolveResult = yield* f.service.resolve(request);
+  expect(resolveResult).toMatchObject({
     provenance: "rendered",
   });
   const gate = Promise.withResolvers<ExcerptImage>();
@@ -178,6 +179,7 @@ const storedExcerptWithBlockedRenders = Effect.fnUntraced(function* (
           annotation: { ...request.annotation, key: `ANNOT${index}` },
         })
         .pipe(Effect.forkChild({ startImmediately: true })),
+    { concurrency: 1 },
   );
   yield* Effect.promise(() => started.promise);
   return { ...f, pending, release: () => gate.resolve(rendered) };
@@ -194,7 +196,8 @@ describe("Excerpt Image resolution", () => {
           },
           read: async () => corruptPng(kind),
         });
-        expect(yield* service.resolve(request)).toEqual({
+        const resolveResult = yield* service.resolve(request);
+        expect(resolveResult).toEqual({
           kind: "unavailable",
         });
       }),
@@ -219,12 +222,15 @@ describe("Excerpt Image resolution", () => {
                 annotation: { ...request.annotation, key: `ANNOT${index}` },
               })
               .pipe(Effect.forkChild({ startImmediately: true })),
+          { concurrency: 1 },
         );
         yield* Effect.promise(() => started.promise);
         expect(render).toHaveBeenCalledTimes(1);
         gate.resolve(rendered);
-        const outcomes = yield* Effect.forEach(pending, (fiber) =>
-          Fiber.join(fiber),
+        const outcomes = yield* Effect.forEach(
+          pending,
+          (fiber) => Fiber.join(fiber),
+          { concurrency: 1 },
         );
         expect(outcomes.every((result) => result.kind === "available")).toBe(
           true,
@@ -253,6 +259,7 @@ describe("Excerpt Image resolution", () => {
                 annotation: { ...request.annotation, key: `BLOCKED${index}` },
               })
               .pipe(Effect.forkChild({ startImmediately: true })),
+          { concurrency: 1 },
         );
         yield* Effect.promise(() => started.promise);
 
@@ -264,7 +271,8 @@ describe("Excerpt Image resolution", () => {
         const waiting = yield* service
           .resolve(waitingRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* queueEntry(records, yield* service.key(waitingRequest));
+        const key = yield* service.key(waitingRequest);
+        yield* queueEntry(records, key);
         expect(service.queueDiagnostics).toMatchObject({ awaiting: 1 });
         yield* Fiber.interrupt(waiting);
         yield* assertRejected(waiting, { name: "AbortError" });
@@ -274,9 +282,9 @@ describe("Excerpt Image resolution", () => {
         });
         gate.resolve(rendered);
         expect(
-          (yield* Effect.forEach(blocked, (fiber) => Fiber.join(fiber))).every(
-            (outcome) => outcome.kind === "available",
-          ),
+          (yield* Effect.forEach(blocked, (fiber) => Fiber.join(fiber), {
+            concurrency: 1,
+          })).every((outcome) => outcome.kind === "available"),
         ).toBe(true);
         expect(render).toHaveBeenCalledTimes(128);
       }),
@@ -302,10 +310,12 @@ describe("Excerpt Image resolution", () => {
               annotation: { ...request.annotation, key: `BLOCKED${index}` },
             })
             .pipe(Effect.forkChild({ startImmediately: true })),
+        { concurrency: 1 },
       );
       try {
         yield* Effect.promise(() => started.promise);
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult = yield* service.resolve(request);
+        expect(resolveResult).toMatchObject({
           provenance: "cache",
           bytes: generated,
         });
@@ -313,9 +323,9 @@ describe("Excerpt Image resolution", () => {
         gate.resolve(rendered);
       }
       expect(
-        (yield* Effect.forEach(blocked, (fiber) => Fiber.join(fiber))).every(
-          (result) => result.kind === "available",
-        ),
+        (yield* Effect.forEach(blocked, (fiber) => Fiber.join(fiber), {
+          concurrency: 1,
+        })).every((result) => result.kind === "available"),
       ).toBe(true);
     }),
   );
@@ -350,7 +360,8 @@ describe("Excerpt Image resolution", () => {
         }
 
         release.resolve();
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult = yield* service.resolve(request);
+        expect(resolveResult).toMatchObject({
           provenance: "rendered",
         });
         expect(render).toHaveBeenCalledTimes(2);
@@ -396,18 +407,17 @@ describe("Excerpt Image resolution", () => {
           .pipe(Effect.forkChild({ startImmediately: true }));
         try {
           yield* Effect.promise(() => cleanupStarted.promise);
-          yield* queueEntry(
-            records,
-            yield* service.key({
-              ...request,
-              annotation: { ...request.annotation, key: "SECOND" },
-            }),
-          );
+          const key = yield* service.key({
+            ...request,
+            annotation: { ...request.annotation, key: "SECOND" },
+          });
+          yield* queueEntry(records, key);
           expect(render).toHaveBeenCalledTimes(1);
         } finally {
           release.resolve();
         }
-        expect(yield* Fiber.join(second)).toMatchObject({
+        const secondResult = yield* Fiber.join(second);
+        expect(secondResult).toMatchObject({
           provenance: "rendered",
         });
         expect(render).toHaveBeenCalledTimes(2);
@@ -466,7 +476,8 @@ describe("Excerpt Image resolution", () => {
         expect(excerptKey(edited, fakeReaderEngine)).toBe(
           excerptKey(inkRequest, fakeReaderEngine),
         );
-        expect(yield* service.resolve(edited)).toMatchObject({
+        const resolveResult = yield* service.resolve(edited);
+        expect(resolveResult).toMatchObject({
           provenance: "cache",
         });
         expect(f.render).toHaveBeenCalledTimes(1);
@@ -499,12 +510,15 @@ describe("Excerpt Image resolution", () => {
               paths: [[10, 20, 30, 41]],
             },
           },
-        ])
-          expect(
-            yield* service.resolve({ ...edited, annotation }),
-          ).toMatchObject({
+        ]) {
+          const resolveResult2 = yield* service.resolve({
+            ...edited,
+            annotation,
+          });
+          expect(resolveResult2).toMatchObject({
             provenance: "rendered",
           });
+        }
         expect(f.render).toHaveBeenCalledTimes(5);
       }),
   );
@@ -556,14 +570,16 @@ describe("Excerpt Image resolution", () => {
         const third = yield* service
           .resolve(thirdRequest)
           .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* queueEntry(records, yield* service.key(thirdRequest));
+        const keyResult = yield* service.key(thirdRequest);
+        yield* queueEntry(records, keyResult);
         expect(service.queueDiagnostics.queued).toBe(1);
         secondCheck.resolve();
         yield* queueEntry(records, secondKey);
         expect(service.queueDiagnostics.queued).toBe(2);
         old.resolve(rendered);
         for (const fiber of [first, second, third]) {
-          expect(yield* Fiber.join(fiber)).toMatchObject({
+          const fiberResult = yield* Fiber.join(fiber);
+          expect(fiberResult).toMatchObject({
             kind: "available",
             provenance: "rendered",
           });
@@ -583,17 +599,21 @@ describe("Excerpt Image resolution", () => {
           render,
           read: async () => fallback,
         });
-        expect(yield* service.resolve(inkRequest)).toMatchObject({
+        const resolveResult = yield* service.resolve(inkRequest);
+        expect(resolveResult).toMatchObject({
           provenance: "zotero",
           freshness: "uncertain",
         });
-        expect(yield* service.resolve(inkRequest)).toMatchObject({
+        const resolveResult2 = yield* service.resolve(inkRequest);
+        expect(resolveResult2).toMatchObject({
           provenance: "zotero",
           freshness: "uncertain",
         });
-        expect(
-          yield* service.resolve({ ...inkRequest, zoteroPngPath: null }),
-        ).toEqual({ kind: "unavailable" });
+        const resolveResult3 = yield* service.resolve({
+          ...inkRequest,
+          zoteroPngPath: null,
+        });
+        expect(resolveResult3).toEqual({ kind: "unavailable" });
         expect(render).toHaveBeenCalledTimes(3);
       }),
   );
@@ -636,10 +656,12 @@ describe("Excerpt Image resolution", () => {
           .resolve(request)
           .pipe(Effect.forkChild({ startImmediately: true }));
         gate.resolve(rendered);
-        expect(yield* Fiber.join(old)).toMatchObject({
+        const oldResult = yield* Fiber.join(old);
+        expect(oldResult).toMatchObject({
           provenance: "rendered",
         });
-        expect(yield* Fiber.join(current)).toMatchObject({
+        const currentResult = yield* Fiber.join(current);
+        expect(currentResult).toMatchObject({
           provenance: "rendered",
         });
         expect(render).toHaveBeenCalledTimes(2);
@@ -667,12 +689,14 @@ describe("Excerpt Image resolution", () => {
           put: () => Effect.sync(() => {}),
         },
       });
-      expect(yield* service.resolve(request)).toMatchObject({
+      const resolveResult = yield* service.resolve(request);
+      expect(resolveResult).toMatchObject({
         provenance: "cache",
         freshness: "unchecked",
       });
       expect(render).not.toHaveBeenCalled();
-      expect(yield* service.resolve(request)).toMatchObject({
+      const resolveResult2 = yield* service.resolve(request);
+      expect(resolveResult2).toMatchObject({
         provenance: "rendered",
         freshness: "checked",
       });
@@ -691,10 +715,12 @@ describe("Excerpt Image resolution", () => {
             throw new Error("blocked");
           },
         });
-        expect(yield* failedOpen.resolve(request)).toMatchObject({
+        const resolveResult = yield* failedOpen.resolve(request);
+        expect(resolveResult).toMatchObject({
           provenance: "rendered",
         });
         yield* assertRejected(failedOpen.clear, {
+          _tag: "ExcerptImageError",
           cause: expect.objectContaining({
             message: "Excerpt cache could not be opened",
           }),
@@ -708,14 +734,17 @@ describe("Excerpt Image resolution", () => {
           stamp: async () => ({ size: 1, mtimeMs: 1 }),
           cache: { get, put },
         });
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult2 = yield* service.resolve(request);
+        expect(resolveResult2).toMatchObject({
           provenance: "rendered",
         });
         get.mockClear();
         put.mockClear();
-        expect(
-          yield* service.resolve({ ...request, sourceScope: "" }),
-        ).toMatchObject({ provenance: "rendered" });
+        const resolveResult3 = yield* service.resolve({
+          ...request,
+          sourceScope: "",
+        });
+        expect(resolveResult3).toMatchObject({ provenance: "rendered" });
         expect(get).not.toHaveBeenCalled();
         expect(put).not.toHaveBeenCalled();
       }),
@@ -730,7 +759,8 @@ describe("Excerpt Image resolution", () => {
         },
         read: async () => bytes,
       });
-      expect(yield* service.resolve(request)).toEqual({ kind: "unavailable" });
+      const resolveResult = yield* service.resolve(request);
+      expect(resolveResult).toEqual({ kind: "unavailable" });
     }),
   );
   it.effect(
@@ -740,11 +770,11 @@ describe("Excerpt Image resolution", () => {
         const stack = yield* Effect.acquireDisposable(
           Effect.sync(() => new AsyncDisposableStack()),
         );
-        const folder = stack.adopt(
-          yield* Effect.promise(() =>
-            mkdtemp(join(tmpdir(), "zotlit-excerpt-")),
-          ),
-          (folder) => rm(folder, { recursive: true, force: true }),
+        const mkdtempResult = yield* Effect.promise(() =>
+          mkdtemp(join(tmpdir(), "zotlit-excerpt-")),
+        );
+        const folder = stack.adopt(mkdtempResult, (folder) =>
+          rm(folder, { recursive: true, force: true }),
         );
         const path = join(folder, "image.png");
         const file = yield* Effect.acquireDisposable(
@@ -757,9 +787,11 @@ describe("Excerpt Image resolution", () => {
             throw new Error("render failed");
           },
         });
-        expect(
-          yield* service.resolve({ ...request, zoteroPngPath: path }),
-        ).toEqual({
+        const resolveResult = yield* service.resolve({
+          ...request,
+          zoteroPngPath: path,
+        });
+        expect(resolveResult).toEqual({
           kind: "unavailable",
         });
       }),
@@ -788,7 +820,8 @@ describe("Excerpt Image resolution", () => {
         const rejection = assertRejected(cancelled, {
           name: "AbortError",
         });
-        yield* queueEntry(records, yield* service.key(cancelledRequest));
+        const key = yield* service.key(cancelledRequest);
+        yield* queueEntry(records, key);
         expect(service.queueDiagnostics.queued).toBe(1);
         yield* Fiber.interrupt(cancelled);
         yield* rejection;
@@ -796,8 +829,10 @@ describe("Excerpt Image resolution", () => {
           .resolve({ ...request, attachmentKey: "THIRD" })
           .pipe(Effect.forkChild({ startImmediately: true }));
         gate.resolve(rendered);
-        expect(yield* Fiber.join(first)).toMatchObject({ kind: "available" });
-        expect(yield* Fiber.join(last)).toMatchObject({ kind: "available" });
+        const firstResult = yield* Fiber.join(first);
+        expect(firstResult).toMatchObject({ kind: "available" });
+        const lastResult = yield* Fiber.join(last);
+        expect(lastResult).toMatchObject({ kind: "available" });
         expect(render).toHaveBeenCalledTimes(2);
       }),
   );
@@ -807,19 +842,23 @@ describe("Excerpt Image resolution", () => {
       Effect.gen(function* () {
         const f = yield* fixture();
         const service = f.service;
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult = yield* service.resolve(request);
+        expect(resolveResult).toMatchObject({
           provenance: "rendered",
           freshness: "checked",
           bytes: generated,
         });
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult2 = yield* service.resolve(request);
+        expect(resolveResult2).toMatchObject({
           provenance: "cache",
         });
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult3 = yield* service.resolve(request);
+        expect(resolveResult3).toMatchObject({
           provenance: "cache",
         });
         f.changePdf();
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult4 = yield* service.resolve(request);
+        expect(resolveResult4).toMatchObject({
           provenance: "rendered",
         });
         expect(f.render).toHaveBeenCalledTimes(2);
@@ -877,11 +916,13 @@ describe("Excerpt Image resolution", () => {
         yield* Effect.promise(() => probed.promise);
         pdf = { size: 101, mtimeMs: 11 };
         gate.resolve();
-        expect(yield* Fiber.join(first)).toMatchObject({
+        const firstResult = yield* Fiber.join(first);
+        expect(firstResult).toMatchObject({
           provenance: "rendered",
           identity: { pdf: { size: 100, mtimeMs: 10 } },
         });
-        expect(yield* Fiber.join(late)).toMatchObject({
+        const lateResult = yield* Fiber.join(late);
+        expect(lateResult).toMatchObject({
           provenance: "rendered",
           bytes: replacement,
           identity: { pdf: { size: 101, mtimeMs: 11 } },
@@ -892,7 +933,8 @@ describe("Excerpt Image resolution", () => {
           size: 101,
           mtimeMs: 11,
         });
-        expect(yield* service.resolve(lateRequest)).toMatchObject({
+        const resolveResult = yield* service.resolve(lateRequest);
+        expect(resolveResult).toMatchObject({
           provenance: "cache",
           bytes: replacement,
         });
@@ -915,7 +957,8 @@ describe("Excerpt Image resolution", () => {
           put: () => Effect.sync(() => {}),
         },
       });
-      expect(yield* service.resolve(request)).toMatchObject({
+      const resolveResult = yield* service.resolve(request);
+      expect(resolveResult).toMatchObject({
         provenance: "cache",
         freshness: "unchecked",
       });
@@ -1016,13 +1059,15 @@ describe("Excerpt Image resolution", () => {
           })
           .pipe(Effect.forkChild({ startImmediately: true }));
         yield* Effect.promise(() => started.promise);
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult = yield* service.resolve(request);
+        expect(resolveResult).toMatchObject({
           provenance: "cache",
           bytes: generated,
         });
         expect(f.render).toHaveBeenCalledTimes(2);
         gate.resolve(rendered);
-        expect(yield* Fiber.join(blocked)).toMatchObject({
+        const blockedResult = yield* Fiber.join(blocked);
+        expect(blockedResult).toMatchObject({
           provenance: "rendered",
         });
       }),
@@ -1035,7 +1080,8 @@ describe("Excerpt Image resolution", () => {
         const f = yield* storedExcerptWithBlockedRenders(128);
         const service = f.service;
         try {
-          expect(yield* service.resolve(request)).toMatchObject({
+          const resolveResult = yield* service.resolve(request);
+          expect(resolveResult).toMatchObject({
             provenance: "cache",
             bytes: generated,
           });
@@ -1044,9 +1090,9 @@ describe("Excerpt Image resolution", () => {
           f.release();
         }
         expect(
-          (yield* Effect.forEach(f.pending, (fiber) =>
-            Fiber.join(fiber),
-          )).every((result) => result.kind === "available"),
+          (yield* Effect.forEach(f.pending, (fiber) => Fiber.join(fiber), {
+            concurrency: 1,
+          })).every((result) => result.kind === "available"),
         ).toBe(true);
         expect(f.render).toHaveBeenCalledTimes(129);
       }),
@@ -1093,6 +1139,7 @@ describe("Excerpt Image resolution", () => {
         const outcomes = yield* Effect.forEach(
           [first, second, ...f.pending],
           (fiber) => Fiber.join(fiber),
+          { concurrency: 1 },
         );
         expect(outcomes.every((outcome) => outcome.kind === "available")).toBe(
           true,
@@ -1133,7 +1180,8 @@ describe("Excerpt Image resolution", () => {
         yield* Fiber.interrupt(database);
         yield* rejection;
         gate.resolve(rendered);
-        expect(yield* Fiber.join(api)).toMatchObject({
+        const apiResult = yield* Fiber.join(api);
+        expect(apiResult).toMatchObject({
           provenance: "rendered",
           bytes: generated,
         });
@@ -1197,11 +1245,13 @@ describe("Excerpt Image resolution", () => {
         key: excerptKey(request, fakeReaderEngine),
         fingerprint: excerptFingerprint(request.annotation),
       };
-      expect(yield* service.resolve(request)).toMatchObject({
+      const resolveResult = yield* service.resolve(request);
+      expect(resolveResult).toMatchObject({
         provenance: "rendered",
         identity: { ...identity, pdf: { size: 100, mtimeMs: 10 } },
       });
-      expect(yield* service.resolve(request)).toMatchObject({
+      const resolveResult2 = yield* service.resolve(request);
+      expect(resolveResult2).toMatchObject({
         provenance: "cache",
         identity: { ...identity, pdf: { size: 100, mtimeMs: 10 } },
       });
@@ -1214,7 +1264,8 @@ describe("Excerpt Image resolution", () => {
           put: () => Effect.sync(() => {}),
         },
       });
-      expect(yield* unreadable.resolve(request)).toMatchObject({
+      const resolveResult3 = yield* unreadable.resolve(request);
+      expect(resolveResult3).toMatchObject({
         provenance: "cache",
         identity: { ...identity, pdf: null },
       });
@@ -1224,7 +1275,8 @@ describe("Excerpt Image resolution", () => {
         },
         read: async () => fallback,
       });
-      expect(yield* fallbackOnly.resolve(request)).toMatchObject({
+      const resolveResult4 = yield* fallbackOnly.resolve(request);
+      expect(resolveResult4).toMatchObject({
         provenance: "zotero",
         identity: { ...identity, pdf: null },
       });
@@ -1238,13 +1290,15 @@ describe("Excerpt Image resolution", () => {
         const f = yield* fixture();
         const service = f.service;
         f.render.mockRejectedValueOnce(new Error("broken PDF"));
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult = yield* service.resolve(request);
+        expect(resolveResult).toMatchObject({
           provenance: "zotero",
           freshness: "uncertain",
           bytes: fallback,
         });
         expect(f.entries.size).toBe(0);
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult2 = yield* service.resolve(request);
+        expect(resolveResult2).toMatchObject({
           provenance: "rendered",
           bytes: generated,
         });
@@ -1264,23 +1318,21 @@ describe("Excerpt Image resolution", () => {
             throw new Error("missing");
           },
         });
-        expect(yield* failed.resolve(request)).toEqual({ kind: "unavailable" });
+        const resolveResult = yield* failed.resolve(request);
+        expect(resolveResult).toEqual({ kind: "unavailable" });
         const working = yield* excerptImageFixture({
           stamp: async () => ({ size: 1, mtimeMs: 1 }),
           render: async () => rendered,
           cache: {
             get: async () => undefined,
             put: () =>
-              Effect.try(() => {
-                throw new Error("quota");
-              }).pipe(
-                Effect.mapError(
-                  (error) => new ExcerptCacheWriteError({ cause: error.cause }),
-                ),
+              Effect.fail(
+                ExcerptCacheWriteError.make({ cause: new Error("quota") }),
               ),
           },
         });
-        expect(yield* working.resolve(request)).toMatchObject({
+        const resolveResult2 = yield* working.resolve(request);
+        expect(resolveResult2).toMatchObject({
           provenance: "rendered",
           bytes: generated,
         });
@@ -1315,7 +1367,8 @@ describe("Excerpt Image resolution", () => {
         yield* Fiber.interrupt(first);
         yield* rejected;
         gate.resolve(rendered);
-        expect(yield* Fiber.join(second)).toMatchObject({
+        const secondResult = yield* Fiber.join(second);
+        expect(secondResult).toMatchObject({
           provenance: "rendered",
         });
         expect(render).toHaveBeenCalledTimes(1);
@@ -1358,7 +1411,8 @@ describe("Excerpt Image resolution", () => {
         yield* Fiber.interrupt(pending);
         yield* rejection;
         yield* Effect.promise(() => released.promise);
-        expect(yield* service.resolve(request)).toMatchObject({
+        const resolveResult = yield* service.resolve(request);
+        expect(resolveResult).toMatchObject({
           provenance: "rendered",
         });
       }),
@@ -1429,19 +1483,17 @@ describe("Excerpt latest references", () => {
 
         const saved = recolor("#00ff00");
         f.render.mockRejectedValueOnce(new Error("PDF unavailable"));
-        yield* Effect.gen(function* () {
-          expect(yield* service.resolve(saved)).toMatchObject({
-            kind: "available",
-            provenance: "zotero",
-            freshness: "uncertain",
-          });
+        const resolveResult = yield* service.resolve(saved);
+        expect(resolveResult).toMatchObject({
+          kind: "available",
+          provenance: "zotero",
+          freshness: "uncertain",
         });
         expect(f.references.get(record)).toBe(previous);
 
-        yield* Effect.gen(function* () {
-          expect(yield* service.resolve(saved)).toMatchObject({
-            provenance: "rendered",
-          });
+        const resolveResult2 = yield* service.resolve(saved);
+        expect(resolveResult2).toMatchObject({
+          provenance: "rendered",
         });
         expect(f.references.get(record)?.fingerprint).toBe(
           excerptFingerprint(saved.annotation),
@@ -1492,7 +1544,9 @@ describe("Excerpt latest references", () => {
           .resolve(latest)
           .pipe(Effect.forkChild({ startImmediately: true }));
         gate.resolve(rendered);
-        yield* Effect.forEach([a, b, joined], (fiber) => Fiber.join(fiber));
+        yield* Effect.forEach([a, b, joined], (fiber) => Fiber.join(fiber), {
+          concurrency: 1,
+        });
 
         expect(references.get(record)).toMatchObject({
           key: excerptKey(latest, fakeReaderEngine),
@@ -1552,11 +1606,10 @@ describe("Excerpt latest references", () => {
         );
 
         gate.resolve();
-        yield* Effect.gen(function* () {
-          expect(yield* Fiber.join(late)).toMatchObject({
-            provenance: "cache",
-            bytes: generated,
-          });
+        const lateResult = yield* Fiber.join(late);
+        expect(lateResult).toMatchObject({
+          provenance: "cache",
+          bytes: generated,
         });
         expect(references.get(record)?.fingerprint).toBe(
           excerptFingerprint(saved.annotation),
@@ -1588,20 +1641,18 @@ describe("Excerpt latest references", () => {
         });
 
         const saved = recolor("#00ff00", 2);
-        yield* Effect.gen(function* () {
-          expect(yield* service.resolve(saved)).toMatchObject({
-            provenance: "rendered",
-          });
+        const resolveResult = yield* service.resolve(saved);
+        expect(resolveResult).toMatchObject({
+          provenance: "rendered",
         });
         expect(references.get(record)?.fingerprint).toBe(
           excerptFingerprint(saved.annotation),
         );
 
         const stale = recolor("#ff0000", 1);
-        yield* Effect.gen(function* () {
-          expect(yield* service.resolve(stale)).toMatchObject({
-            provenance: "rendered",
-          });
+        const resolveResult2 = yield* service.resolve(stale);
+        expect(resolveResult2).toMatchObject({
+          provenance: "rendered",
         });
         expect(references.get(record)?.fingerprint).toBe(
           excerptFingerprint(saved.annotation),
@@ -1628,11 +1679,10 @@ describe("Excerpt latest references", () => {
 
         yield* service.clear;
         gate.resolve(rendered);
-        yield* Effect.gen(function* () {
-          expect(yield* Fiber.join(pending)).toMatchObject({
-            kind: "available",
-            provenance: "rendered",
-          });
+        const pendingResult = yield* Fiber.join(pending);
+        expect(pendingResult).toMatchObject({
+          kind: "available",
+          provenance: "rendered",
         });
         expect(f.entries.size).toBe(0);
         expect(f.references.size).toBe(0);
@@ -1646,11 +1696,11 @@ describe("Excerpt latest references", () => {
         const stack = yield* Effect.acquireDisposable(
           Effect.sync(() => new AsyncDisposableStack()),
         );
-        const folder = stack.adopt(
-          yield* Effect.promise(() =>
-            mkdtemp(join(tmpdir(), "zotlit-excerpt-clear-")),
-          ),
-          (folder) => rm(folder, { recursive: true, force: true }),
+        const mkdtempResult = yield* Effect.promise(() =>
+          mkdtemp(join(tmpdir(), "zotlit-excerpt-clear-")),
+        );
+        const folder = stack.adopt(mkdtempResult, (folder) =>
+          rm(folder, { recursive: true, force: true }),
         );
         const asset = join(folder, "excerpt.webp");
         const zoteroImage = join(folder, "ANNOT001.png");
@@ -1664,12 +1714,10 @@ describe("Excerpt latest references", () => {
         yield* service.clear;
         expect(f.entries.size).toBe(0);
         expect(f.references.size).toBe(0);
-        expect(yield* Effect.promise(() => readFile(asset))).toEqual(
-          Buffer.from(generated),
-        );
-        expect(yield* Effect.promise(() => readFile(zoteroImage))).toEqual(
-          Buffer.from(fallback),
-        );
+        const file = yield* Effect.promise(() => readFile(asset));
+        expect(file).toEqual(Buffer.from(generated));
+        const file2 = yield* Effect.promise(() => readFile(zoteroImage));
+        expect(file2).toEqual(Buffer.from(fallback));
       }),
   );
 
@@ -1680,7 +1728,8 @@ describe("Excerpt latest references", () => {
         const f = yield* fixture();
         const service = f.service;
         yield* service.resolve(inkRequest);
-        expect(yield* service.stored(inkRequest)).toMatchObject({
+        const stored = yield* service.stored(inkRequest);
+        expect(stored).toMatchObject({
           kind: "available",
           provenance: "cache",
           freshness: "unchecked",
@@ -1697,7 +1746,8 @@ describe("Excerpt latest references", () => {
         ).toBe(excerptFingerprint(inkRequest.annotation));
 
         f.entries.clear();
-        expect(yield* service.stored(inkRequest)).toBeNull();
+        const stored2 = yield* service.stored(inkRequest);
+        expect(stored2).toBeNull();
         const bare = yield* excerptImageFixture({
           cache: {
             get: async () => undefined,
@@ -1705,7 +1755,8 @@ describe("Excerpt latest references", () => {
           },
         });
         const _bare = bare;
-        expect(yield* bare.stored(inkRequest)).toBeNull();
+        const stored3 = yield* bare.stored(inkRequest);
+        expect(stored3).toBeNull();
       }),
   );
 });
@@ -1736,12 +1787,11 @@ it.effect(
       yield* TestClock.adjust(5_000);
       const exit = yield* Fiber.join(fiber);
       expect(Exit.isFailure(exit)).toBe(true);
-      expect(
-        yield* service.resolve({
-          ...request,
-          annotation: { ...request.annotation, key: "SECOND" },
-        }),
-      ).toEqual({ kind: "unavailable" });
+      const resolveResult = yield* service.resolve({
+        ...request,
+        annotation: { ...request.annotation, key: "SECOND" },
+      });
+      expect(resolveResult).toEqual({ kind: "unavailable" });
       expect(render).toHaveBeenCalledTimes(1);
     }),
 );
@@ -1782,23 +1832,24 @@ it.effect("keeps capacity waits open beyond a preflight deadline", () =>
             annotation: { ...request.annotation, key: `ANNOT${index}` },
           })
           .pipe(Effect.forkChild({ startImmediately: true })),
+      { concurrency: 1 },
     );
     yield* Effect.promise(() => started.promise);
-    yield* queueEntry(
-      records,
-      yield* service.key({
-        ...request,
-        annotation: { ...request.annotation, key: "ANNOT128" },
-      }),
-    );
+    const key = yield* service.key({
+      ...request,
+      annotation: { ...request.annotation, key: "ANNOT128" },
+    });
+    yield* queueEntry(records, key);
     expect(service.queueDiagnostics.awaiting).toBe(1);
     yield* TestClock.adjust(20_000);
     first.resolve(rendered);
     yield* Effect.promise(() => secondStarted.promise);
     yield* TestClock.adjust(20_000);
     second.resolve(rendered);
-    const outcomes = yield* Effect.forEach(fibers, (fiber) =>
-      Fiber.join(fiber),
+    const outcomes = yield* Effect.forEach(
+      fibers,
+      (fiber) => Fiber.join(fiber),
+      { concurrency: 1 },
     );
     expect(outcomes.every((outcome) => outcome.kind === "available")).toBe(
       true,
@@ -1855,7 +1906,8 @@ it.effect(
       expect(render).not.toHaveBeenCalled();
       release.resolve();
       yield* Fiber.join(interrupted);
-      expect(yield* Fiber.join(resolving)).toMatchObject({
+      const resolvingResult = yield* Fiber.join(resolving);
+      expect(resolvingResult).toMatchObject({
         provenance: "rendered",
       });
     }),

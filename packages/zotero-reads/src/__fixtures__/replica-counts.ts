@@ -193,15 +193,22 @@ function library(items: number, rich: boolean) {
     for (const [param, parentOf] of [
       [
         "collectionKey",
-        (key: string) =>
-          api.user.collections.get(key)?.data.parentCollection || undefined,
+        (key: string) => {
+          const parent = api.user.collections.get(key)?.data.parentCollection;
+          return typeof parent === "string" && parent !== "" ? parent : undefined;
+        },
       ],
       ["itemKey", (key: string) => api.user.items.get(key)?.data.parentItem],
     ] as const) {
       const batch = query.get(param)?.split(",") ?? [];
       for (const key of batch) {
         const parent = parentOf(key);
-        if (parent && !listed.has(parent) && !batch.includes(parent))
+        if (
+          typeof parent === "string" &&
+          parent !== "" &&
+          !listed.has(parent) &&
+          !batch.includes(parent)
+        )
           deferred++;
       }
       for (const key of batch) listed.add(key);
@@ -492,8 +499,7 @@ export function describeReplicaCounts(
           ] as const) {
             const clock = yield* Clock.Clock;
             let tick = 0n;
-            batches.push(
-              yield* Effect.scoped(
+            const costs = yield* Effect.scoped(
                 Effect.gen(function* () {
                   const setup = yield* Effect.acquireRelease(
                     Effect.promise(() => suite.setup()),
@@ -516,8 +522,8 @@ export function describeReplicaCounts(
                   sleep: (d) => clock.sleep(d),
                   monotonicTimeNanosUnsafe: () => (tick += 1000000n),
                 }),
-              ),
-            );
+              );
+            batches.push(costs);
           }
           const issues: string[] = [];
           const scale = (

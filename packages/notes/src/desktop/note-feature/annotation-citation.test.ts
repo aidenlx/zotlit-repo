@@ -9,6 +9,10 @@ import { createClient } from "@zotlit/db/client/node";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import {
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import { inlineCitation } from "@zotlit/templates";
 import { TemplateFacade } from "@zotlit/templates/facade";
 import type { TemplateLanguage } from "@zotlit/templates/facade";
@@ -86,28 +90,24 @@ const render = Effect.fn(function* (
   );
   const template = options.template ?? citationTemplate();
   return yield* renderAnnotationCitation(annotationKey).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        layerZoteroReads(
-          inProcessClient(layerRcRef(sharedClientOpener(client))),
+    Effect.provide([
+      layerZoteroReads(inProcessClient(layerRcRef(sharedClientOpener(client)))),
+      Layer.mock(Template, {
+        renderCitation: (refs, variant) =>
+          Effect.try({
+            try: () => template(refs, variant),
+            catch: templateFailure,
+          }),
+      }),
+      Layer.mock(ZoteroPref, {
+        current: Effect.succeed(
+          stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
+            dataDir: "/zotero",
+            baseAttachmentPath: null,
+          }),
         ),
-        Layer.mock(Template, {
-          renderCitation: (refs, variant) =>
-            Effect.try({
-              try: () => template(refs, variant),
-              catch: templateFailure,
-            }),
-        }),
-        Layer.mock(ZoteroPref, {
-          current: Effect.succeed(
-            stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-              dataDir: "/zotero",
-              baseAttachmentPath: null,
-            }),
-          ),
-        }),
-      ),
-    ),
+      }),
+    ]),
   );
 }, Effect.scoped);
 
@@ -116,9 +116,10 @@ describe("renderAnnotationCitation", () => {
     "produces a page-pinned Pandoc cite from the parent item and page label",
     () =>
       Effect.gen(function* () {
-        expect(yield* render("ANNT2345")).toEqual({
+        const renderResult = yield* render("ANNT2345");
+        expect(renderResult).toEqual({
           kind: "citation",
-          text: expect.stringContaining("[@Hensher2011, {p. 62}]"),
+          text: stringContaining("[@Hensher2011, {p. 62}]"),
         });
       }),
   );
@@ -134,13 +135,14 @@ describe("renderAnnotationCitation", () => {
           ),
         );
 
-        expect(yield* render("ANNT2345", { template })).toEqual({
+        const renderResult = yield* render("ANNT2345", { template });
+        expect(renderResult).toEqual({
           kind: "citation",
-          text: expect.stringContaining("{{Hensher2011|62}}"),
+          text: stringContaining("{{Hensher2011|62}}"),
         });
         expect(template).toHaveBeenCalledWith(
           [
-            expect.objectContaining({
+            objectContaining({
               citationKey: "Hensher2011",
               label: "page",
               locator: "62",
@@ -153,22 +155,22 @@ describe("renderAnnotationCitation", () => {
 
   it.effect("fails with the Citation Template's render failure", () =>
     Effect.gen(function* () {
-      const failure = new TemplateRenderError({
+      const failure = TemplateRenderError.make({
         message: "The Citation Template failed",
         cause: new Error("The Citation Template failed"),
       });
       const template = () => {
         throw failure;
       };
-      expect(yield* Effect.flip(render("ANNT2345", { template }))).toBe(
-        failure,
-      );
+      const error = yield* Effect.flip(render("ANNT2345", { template }));
+      expect(error).toBe(failure);
     }),
   );
 
   it.effect("answers no citation key when the parent item has none", () =>
     Effect.gen(function* () {
-      expect(yield* render("ANNT2345", { citekey: null })).toEqual({
+      const renderResult = yield* render("ANNT2345", { citekey: null });
+      expect(renderResult).toEqual({
         kind: "no-citation-key",
       });
     }),
@@ -178,7 +180,8 @@ describe("renderAnnotationCitation", () => {
     "answers not in the database for an Annotation the database does not hold",
     () =>
       Effect.gen(function* () {
-        expect(yield* render("MISS2345")).toEqual({ kind: "not-in-database" });
+        const renderResult = yield* render("MISS2345");
+        expect(renderResult).toEqual({ kind: "not-in-database" });
       }),
   );
 });

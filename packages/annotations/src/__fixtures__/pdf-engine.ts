@@ -1,6 +1,7 @@
 import type { Layer } from "effect";
 
-import type { ReaderApi } from "@zotlit/reader-api";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { HeadlessDocument, PdfPage, ReaderApi } from "@zotlit/reader-api";
 
 import {
   readerEngineId,
@@ -17,6 +18,16 @@ export interface FakePdfEngine {
 
 export function fakePdfEngine(load: ReaderApi["loadDocument"]): FakePdfEngine {
   return { load };
+}
+
+export function headlessDocument(
+  page: (pageIndex: number) => Promise<object | null>,
+  dispose: () => Promise<void>,
+): HeadlessDocument {
+  return stubService<HeadlessDocument>("HeadlessDocument", {
+    page: page as (pageIndex: number) => Promise<PdfPage | null>,
+    [Symbol.asyncDispose]: dispose,
+  });
 }
 
 export function fakeReaderApi(

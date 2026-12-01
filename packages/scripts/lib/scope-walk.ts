@@ -132,6 +132,8 @@ function bindingsOf(node: Node): Map<string, Binding> {
     case "ClassExpression":
       names(node.id);
       break;
+    default:
+      break;
   }
   return scope;
 }

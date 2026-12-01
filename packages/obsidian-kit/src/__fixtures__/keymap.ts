@@ -59,14 +59,7 @@ export function dispatchKey(
 }
 
 function handleKey(scope: Scope, event: KeyboardEvent): unknown {
-  const { handlers, parent } = scope as unknown as {
-    handlers: {
-      modifiers: Modifier[] | null;
-      key: string | null;
-      func: (evt: KeyboardEvent) => boolean | void;
-    }[];
-    parent?: Scope;
-  };
+  const { handlers = [], parent } = scope;
   for (const { modifiers, key, func } of handlers) {
     if (key !== null && key.toLowerCase() !== event.key.toLowerCase()) continue;
     if (!heldModifiers(modifiers, event)) continue;

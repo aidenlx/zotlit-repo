@@ -28,7 +28,6 @@ export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-services.ts"),
   plugin("oxlint-plugin-effect-tests.ts"),
   plugin("oxlint-plugin-logging.ts"),
-  plugin("oxlint-plugin-errors.ts"),
   plugin("oxlint-plugin-effect-style.ts"),
   plugin("oxlint-plugin-keyboard.ts"),
   plugin("oxlint-plugin-obsidian.ts"),

@@ -3,7 +3,6 @@ import type {
   ColorMarkKind,
   HighlightOptions,
 } from "#core/note-import/turndown/color-mark.ts";
-import { distinct } from "@std/collections";
 import { Effect } from "effect";
 import type TurndownService from "turndown";
 
@@ -174,8 +173,8 @@ export function noteReferences(
     ...schema.container.querySelectorAll("img[data-attachment-key]"),
   ].flatMap((el) => el.getAttribute("data-attachment-key") || []);
   return {
-    citedIndexedKeys: distinct(citedIndexedKeys),
-    attachmentKeys: distinct(attachmentKeys),
+    citedIndexedKeys: [...new Set(citedIndexedKeys)],
+    attachmentKeys: [...new Set(attachmentKeys)],
   };
 }
 
@@ -193,11 +192,13 @@ export function noteAnnotationKeys(html: string): string[] {
   const root = new DOMParser().parseFromString(html, "text/html");
   const schema = parseNoteSchema(root);
   return schema.supported
-    ? distinct(
-        [...findAnnotationParagraphs(schema.container)].map(
-          (p) => p.annotationKey,
+    ? [
+        ...new Set(
+          [...findAnnotationParagraphs(schema.container)].map(
+            (p) => p.annotationKey,
+          ),
         ),
-      )
+      ]
     : [];
 }
 
@@ -207,9 +208,9 @@ function subsumeAnnotationParagraphs(
 ): void {
   const paragraphs = [...findAnnotationParagraphs(container)];
   if (paragraphs.length === 0) return;
-  const callouts = render(
-    distinct(paragraphs.map(({ annotationKey }) => annotationKey)),
-  );
+  const callouts = render([
+    ...new Set(paragraphs.map(({ annotationKey }) => annotationKey)),
+  ]);
   for (const { paragraph, annotationKey } of paragraphs) {
     const raw = callouts.get(annotationKey);
     if (raw === undefined) continue;

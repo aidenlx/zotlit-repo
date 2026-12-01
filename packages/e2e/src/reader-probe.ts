@@ -32,7 +32,7 @@ export async function installReaderProbe(vaultPath: string): Promise<void> {
         formats: ["cjs"],
         fileName: () => "main.js",
       },
-      rollupOptions: { external: ["obsidian", "electron"] },
+      rolldownOptions: { external: ["obsidian", "electron"] },
     },
   });
   await copyFile(join(fixtureDir, "layout.css"), join(pluginDir, "styles.css"));

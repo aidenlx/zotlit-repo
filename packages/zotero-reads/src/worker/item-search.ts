@@ -75,15 +75,15 @@ export interface FullTextOptions {
 export const unanswered = (state: SearchIndexState) => {
   switch (state._tag) {
     case "Building":
-      return new SearchIndexBuilding({ done: state.done, total: state.total });
+      return SearchIndexBuilding.make({ done: state.done, total: state.total });
     case "Incomplete":
-      return new SearchIndexIncomplete({
+      return SearchIndexIncomplete.make({
         message: `The search index is not complete: ${state.problem}`,
       });
     case "ComponentMissing":
-      return new SearchComponentMissing({ component: state.component });
+      return SearchComponentMissing.make({ component: state.component });
     case "Unavailable":
-      return new DbUnavailable({ message: state.problem });
+      return DbUnavailable.make({ message: state.problem });
     default:
       return null;
   }
@@ -111,7 +111,8 @@ export const layerFullTextItemSearch = (
           return yield* Effect.scoped(
             Effect.gen(function* () {
               const client = yield* connection.borrow;
-              const refused = unanswered(yield* state);
+              const stateResult = yield* state;
+              const refused = unanswered(stateResult);
               if (refused !== null) return yield* refused;
               return yield* read(client, (c) =>
                 hitsWithItems(
@@ -141,7 +142,7 @@ export const layerAbsentItemSearch: Layer.Layer<ItemSearch> = Layer.succeed(
 )(
   ItemSearch.of({
     search: Effect.fn("ItemSearch.absent.search")(function* () {
-      return yield* new SearchComponentMissing({
+      return yield* SearchComponentMissing.make({
         component: "search-tokenizer",
       });
     }),

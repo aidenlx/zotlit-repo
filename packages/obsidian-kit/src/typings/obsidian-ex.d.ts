@@ -1,7 +1,7 @@
 import "obsidian";
 
 declare global {
-  const TurndownService: typeof import("turndown").default;
+  const TurndownService: typeof import("turndown");
 
   interface Window {
     createEl<K extends keyof HTMLElementTagNameMap>(
@@ -87,14 +87,14 @@ declare module "obsidian" {
       callback: (
         menu: Menu,
         info: import("../menu-events.ts").ZotLitMenuEvents[E],
-      ) => any,
-      ctx?: any,
+      ) => unknown,
+      ctx?: unknown,
     ): EventRef;
 
     on(
       name: "quick-preview",
       callback: (file: TFile, source: string) => void,
-      ctx?: any,
+      ctx?: unknown,
     ): EventRef;
   }
   interface MetadataCache {
@@ -174,7 +174,7 @@ declare module "obsidian" {
     query: string;
     color: GraphColor | null;
   }
-  type GraphOptionListener = (value?: any) => any;
+  type GraphOptionListener = (value?: unknown) => unknown;
   interface GraphRenderer {
     nodes?: GraphDrawnNode[];
     onNodeClick?: GraphNodeCallback;
@@ -354,6 +354,14 @@ declare module "obsidian" {
   interface Menu {
     addSections(sections: readonly string[]): this;
     scope: Scope;
+  }
+  interface Scope {
+    handlers?: {
+      modifiers: Modifier[] | null;
+      key: string | null;
+      func: (evt: KeyboardEvent) => boolean | void;
+    }[];
+    parent?: Scope;
   }
   interface EditorSuggest<T> {
     suggestions: { useSelectedItem(evt: KeyboardEvent | MouseEvent): void };

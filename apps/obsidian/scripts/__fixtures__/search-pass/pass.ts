@@ -194,7 +194,7 @@ export async function runPass(
             hits: hits.map((hit) => [hit.item.key, hit.matches] as const),
           });
         },
-      ),
+      ), { concurrency: 1 },
     );
   const finalAnswers: { q: string; hits: (readonly [string, unknown])[] }[] =
     [];
@@ -291,7 +291,7 @@ export async function runPass(
                   q,
                   hits: hits.map((hit) => [hit.item.key, hit.matches] as const),
                 });
-              }),
+              }), { concurrency: 1 },
             ),
           );
           if (job.update === 0) return;

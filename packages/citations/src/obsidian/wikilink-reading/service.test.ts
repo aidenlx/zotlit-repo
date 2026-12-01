@@ -131,7 +131,8 @@ const harness = Effect.fnUntraced(function* ({
       return postProcessor;
     },
   });
-  const scope = yield* Scope.fork(yield* Scope.Scope);
+  const scopeResult = yield* Scope.Scope;
+  const scope = yield* Scope.fork(scopeResult);
   yield* Layer.buildWithScope(
     layerWikilinkReading.pipe(
       Layer.provide(

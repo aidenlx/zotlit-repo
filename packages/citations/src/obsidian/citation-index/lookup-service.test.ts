@@ -8,6 +8,7 @@ import { afterEach, describe, expect, vi } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessClient,
   memoryOpener,
@@ -63,7 +64,9 @@ async function fixture(
     Effect.gen(function* () {
       yield* Effect.promise(() => options.opening ?? Promise.resolve());
       const client = yield* inProcessClient(layerRcRef(opener.open));
-      yield* client.Libraries({}).pipe(Effect.orDie);
+      yield* client
+        .Libraries({})
+        .pipe(cannotFail("The in-memory database answers Libraries"));
       return options.wrap?.(client) ?? client;
     }),
   );
@@ -251,7 +254,7 @@ it.effect(
         wrap: (client) => ({
           ...client,
           CitationLookup: (payload, options) =>
-            !payload.citekeys?.length
+            (payload.citekeys?.length ?? 0) === 0
               ? client.CitationLookup(payload, options)
               : Effect.sync(() => {
                   started += 1;
@@ -916,7 +919,7 @@ it.live(
         wrap: (client) => ({
           ...client,
           CitationLookup: (payload, options) => {
-            if (payload.citekeys?.length) requested += 1;
+            if ((payload.citekeys?.length ?? 0) > 0) requested += 1;
             return client.CitationLookup(payload, options);
           },
         }),

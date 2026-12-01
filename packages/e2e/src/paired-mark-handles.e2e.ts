@@ -48,7 +48,7 @@ import { READER_VIEW_TYPE } from "./reader-handle.ts";
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
 
-  describe.skipIf(!debuggerPort || !vaultId)(
+  describe.skipIf(debuggerPort === null || debuggerPort === 0 || !vaultId)(
     "ZotLit and Zotero on one Fixture",
     () => {
       registerPairedReaderSession();
@@ -249,7 +249,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               }: { attachmentPath: string; imageKey: "FDRFQ7C2" },
             ) => {
               const view = pageHelpers.pdfView(attachmentPath)!;
-              if (!view) return "no view";
+              if (view == null) return "no view";
               void view.reader!.navigate({ pageIndex: 1 });
               const rect = pageHelpers
                 .pdfView(attachmentPath)
@@ -440,8 +440,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           );
           const key = await obRun(
             vaultId!,
-            async ({ app }) => {
-              return JSON.parse(
+            async ({ app, page }) => {
+              return page.json<{ key: string }>(
                 app.secretStorage.getSecret(
                   "zotlit-zotero-write-authorization",
                 )!,
@@ -1171,7 +1171,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             { attachmentPath }: { attachmentPath: string },
           ) => {
             const view = pageHelpers.pdfView(attachmentPath)!;
-            if (!view) return "no view";
+            if (view == null) return "no view";
             void view.reader!.navigate({ pageIndex: 0 });
             return (
               (pageHelpers
@@ -1476,7 +1476,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             { attachmentPath }: { attachmentPath: string },
           ) => {
             const view = pageHelpers.pdfView(attachmentPath)!;
-            if (!view) return "no view";
+            if (view == null) return "no view";
             void view.reader!.navigate({ pageIndex: 0 });
             return (
               (pageHelpers
@@ -1676,7 +1676,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             { attachmentPath }: { attachmentPath: string },
           ) => {
             const view = pageHelpers.pdfView(attachmentPath)!;
-            if (!view) return "no view";
+            if (view == null) return "no view";
             void view.reader!.navigate({ pageIndex: 0 });
             return (
               (pageHelpers
@@ -1840,7 +1840,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               }: { attachmentPath: string; inkKey: "4PE492KU" },
             ) => {
               const view = pageHelpers.pdfView(attachmentPath)!;
-              if (!view) return "no view";
+              if (view == null) return "no view";
               void view.reader!.navigate({ pageIndex: 0 });
               const mark = pageHelpers
                 .pdfView(attachmentPath)
@@ -2066,7 +2066,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               }: { attachmentPath: string; inkKey: "4PE492KU" },
             ) => {
               const view = pageHelpers.pdfView(attachmentPath)!;
-              if (!view) return "no view";
+              if (view == null) return "no view";
               void view.reader!.navigate({ pageIndex: 0 });
               const mark = pageHelpers
                 .pdfView(attachmentPath)
@@ -2277,7 +2277,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               { attachmentPath, key }: { attachmentPath: string; key: string },
             ) => {
               const view = pageHelpers.pdfView(attachmentPath)!;
-              if (!view) return "no view";
+              if (view == null) return "no view";
               void view.reader!.navigate({ pageIndex: 0 });
               const mark = pageHelpers
                 .pdfView(attachmentPath)
@@ -2417,10 +2417,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                       ...view.containerEl.querySelectorAll<HTMLElement>(
                         ".zt-pdf-annotation-handle",
                       ),
-                    ].map((node) => {
+                    ].map((node): [string, { x: number; y: number }] => {
                       const rect = node.getBoundingClientRect();
                       return [
-                        (node as HTMLElement | SVGElement).dataset.ztGrip,
+                        (node as HTMLElement | SVGElement).dataset.ztGrip!,
                         {
                           x: rect.left + rect.width / 2,
                           y: rect.top + rect.height / 2,
@@ -2722,7 +2722,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               }: { attachmentPath: string; highlightKey: "Q8ZR4TDH" },
             ) => {
               const view = pageHelpers.pdfView(attachmentPath)!;
-              if (!view) return "no view";
+              if (view == null) return "no view";
               void view.reader!.navigate({ pageIndex: 0 });
               const rect = [
                 ...pageHelpers

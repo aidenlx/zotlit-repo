@@ -1,5 +1,6 @@
 import type { Scope } from "effect";
 import { Cause, Deferred, Effect, Exit, Fiber } from "effect";
+import type { RpcClientError } from "effect/rpc";
 
 import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import type { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
@@ -10,7 +11,7 @@ import type { SyncStop, SyncStopState } from "./status.ts";
 export interface SyncWorker {
   StopSync(request: {
     readonly syncId: number;
-  }): Effect.Effect<boolean, unknown>;
+  }): Effect.Effect<boolean, RpcClientError.RpcClientError>;
 }
 
 export type SyncOutcome = Exit.Exit<void, DbUnavailable | UserCancelled>;
@@ -27,7 +28,7 @@ export const refreshOutcome = (
   if (Exit.isSuccess(checked) && checked.value.problem?._tag === "stopped")
     return Effect.andThen(
       Effect.logDebug("The sync ended on the user's stop"),
-      Effect.fail(new UserCancelled()),
+      Effect.fail(UserCancelled.make()),
     );
   return Effect.failCause(refreshed.cause);
 };

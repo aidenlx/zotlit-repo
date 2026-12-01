@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { datePattern, dateGlobals, dateTypes } from "@zotlit/config/oxlint";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 const oxlint = join(
   dirname(createRequire(import.meta.url).resolve("oxlint/package.json")),
@@ -90,7 +91,7 @@ function lintAll(): ReadonlyMap<string, { code: string; text: string }[]> {
   return byFile;
 }
 
-const fix = expect.stringContaining("Temporal outside Effect and DateTime");
+const fix = stringContaining("Temporal outside Effect and DateTime");
 const rules = {
   global: "eslint(no-restricted-globals)",
   type: "typescript(no-restricted-types)",

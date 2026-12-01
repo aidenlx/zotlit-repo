@@ -1,10 +1,12 @@
-import type { WebRootOptions } from "#worker/serve-web-api.ts";
+import type { QueryJobRunner } from "#worker/handlers.ts";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect } from "vitest";
+
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { serveZoteroReadsReplica } from "./serve-replica.ts";
 
@@ -21,7 +23,7 @@ const startReads = (api: ReturnType<typeof seededApi>, replicaFolder: string) =>
     const channel = yield* workerChannel;
     serveZoteroReadsReplica(channel.scope, {
       fetch: api.fetch,
-      queryJobs: undefined as unknown as WebRootOptions["queryJobs"],
+      queryJobs: stubService<QueryJobRunner>("QueryJobRunner", {}),
     });
     return yield* startReplicaWorker("/* worker */", {
       config: webApiConfig(api.key),

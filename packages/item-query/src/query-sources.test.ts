@@ -26,9 +26,11 @@ it("reads Query Sources lazily and keeps completed reads for one query", async (
       const sources = yield* openQuerySources;
       expect(readers).toEqual([]);
       const vocabulary = yield* sources.vocabulary();
-      expect(yield* sources.vocabulary()).toBe(vocabulary);
+      const vocabularyResult = yield* sources.vocabulary();
+      expect(vocabularyResult).toBe(vocabulary);
       const paths = yield* sources.collectionPaths(personal);
-      expect(yield* sources.collectionPaths({ ...personal })).toBe(paths);
+      const collectionPaths = yield* sources.collectionPaths({ ...personal });
+      expect(collectionPaths).toBe(paths);
       expect([...paths.values()]).toContainEqual(["Thesis", "Methods"]);
       const other = yield* openQuerySources;
       yield* other.vocabulary();
@@ -156,13 +158,19 @@ it("checks Collection warnings directly through Query Sources", async () => {
         sort: [],
       });
       const sources = yield* openQuerySources;
-      expect(
-        yield* collectionWarnings(plan.filter!.root, [personal], sources),
-      ).toEqual([]);
+      const collectionWarningsResult = yield* collectionWarnings(
+        plan.filter!.root,
+        [personal],
+        sources,
+      );
+      expect(collectionWarningsResult).toEqual([]);
       yield* sources.collectionPaths(personal);
-      expect(
-        yield* collectionWarnings(plan.filter!.root, [personal], sources),
-      ).toEqual([]);
+      const collectionWarningsResult2 = yield* collectionWarnings(
+        plan.filter!.root,
+        [personal],
+        sources,
+      );
+      expect(collectionWarningsResult2).toEqual([]);
     }),
     { client: scenario.db },
   );

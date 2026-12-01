@@ -66,7 +66,7 @@ function fakeRender() {
             }),
           ),
         reject: (error) =>
-          resume(Effect.fail(new WorkbenchHostError({ cause: error }))),
+          resume(Effect.fail(WorkbenchHostError.make({ cause: error }))),
         get interrupted() {
           return interrupted;
         },

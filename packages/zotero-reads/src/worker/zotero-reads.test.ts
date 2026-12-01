@@ -1,4 +1,4 @@
-import type { ZoteroReadsClient } from "#contract/rpc.ts";
+import type { ClientFailure, ZoteroReadsClient } from "#contract/rpc.ts";
 import type { ChangeEvent, ReadsConfig } from "#contract/rpc.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
@@ -12,6 +12,8 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase, readLibraries } from "@zotlit/db/item-query";
+import { anyOf, stringMatching } from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { ConnectionOpener } from "./connection.ts";
 import { layerRcRef } from "./connection.ts";
@@ -69,17 +71,14 @@ function fixtureOpener(extra: (open: number) => string | null = () => "") {
     sqlite.prepare = (source: string) => {
       compiles += 1;
       const statement = prepare(source);
-      const methods = statement as unknown as Record<
-        "all" | "get" | "run" | "iterate",
-        (...args: unknown[]) => unknown
-      >;
       for (const method of ["all", "get", "run", "iterate"] as const) {
-        const run = methods[method].bind(statement);
-        methods[method] = (...args) => {
+        const run = statement[method].bind(statement);
+        Reflect.set(statement, method, (...args: unknown[]): unknown => {
           statements += 1;
           runs.push({ open: id, sql: source });
-          return run(...args);
-        };
+          const answer: unknown = Reflect.apply(run, undefined, args);
+          return answer;
+        });
       }
       return statement;
     };
@@ -140,9 +139,10 @@ it.effect(
       expect(local.some((name) => name.length === 1200000)).toBe(true);
       for (const mib of [32, 64, 128]) {
         const opts = { budgetBytes: mib * 1024 ** 2 };
-        expect(
-          yield* Effect.flip(withReads(fixture.open, names, opts)),
-        ).toMatchObject({
+        const requestError = yield* Effect.flip(
+          withReads(fixture.open, names, opts),
+        );
+        expect(requestError).toMatchObject({
           _tag: "ReadTooLarge",
           reason: "request",
         });
@@ -150,17 +150,18 @@ it.effect(
           Stream.runDrain(
             client.ItemFacets({ items: [{ itemID: 300, libraryID: 2 }] }),
           );
-        expect(
-          yield* Effect.flip(withReads(fixture.open, facets, opts)),
-        ).toMatchObject({
+        const recordError = yield* Effect.flip(
+          withReads(fixture.open, facets, opts),
+        );
+        expect(recordError).toMatchObject({
           _tag: "ReadTooLarge",
           reason: "record",
         });
         const small = (client: ZoteroReadsClient) =>
           client.ConnectionReadout({});
-        expect(yield* withReads(fixture.open, small, opts)).toEqual(
-          yield* withReads(fixture.open, small),
-        );
+        const budgeted = yield* withReads(fixture.open, small, opts);
+        const unbudgeted = yield* withReads(fixture.open, small);
+        expect(budgeted).toEqual(unbudgeted);
       }
     }),
 );
@@ -224,7 +225,7 @@ const itemIDs = Effect.gen(function* () {
         "select key, itemID from items",
       ),
     ),
-  ).pipe(Effect.orDie);
+  ).pipe(cannotFail("The seeded source answers a read"));
   const ids = new Map(rows.map((row) => [row.key, Number(row.itemID)]));
   return (key: string): number => {
     const found = ids.get(key);
@@ -276,7 +277,7 @@ const libraryQueryJobs: QueryJobRunner = {
   run: (job, { client }) =>
     readLibraries.pipe(
       Effect.provideService(ItemQueryDatabase, { client }),
-      Effect.orDie,
+      cannotFail("The seeded source reads its libraries"),
       Effect.map((libraries) => {
         const answer = {
           command: job.command,
@@ -289,7 +290,7 @@ const libraryQueryJobs: QueryJobRunner = {
     Stream.fromEffect(
       readLibraries.pipe(
         Effect.provideService(ItemQueryDatabase, { client }),
-        Effect.orDie,
+        cannotFail("The seeded source reads its libraries"),
       ),
     ).pipe(
       Stream.flatMap((libraries) =>
@@ -324,7 +325,7 @@ function describeReadOperations(source: ReadsSource) {
           {
             libraryID: 1,
             type: "user",
-            version: web ? expect.any(Number) : 1,
+            version: web ? anyOf(Number) : 1,
             clientVersion: web ? 0 : 3,
             groupID: null,
             name: null,
@@ -332,7 +333,7 @@ function describeReadOperations(source: ReadsSource) {
           {
             libraryID: 2,
             type: "group",
-            version: web ? expect.any(Number) : 4,
+            version: web ? anyOf(Number) : 4,
             clientVersion: web ? 0 : 2,
             groupID: 900,
             name: "Lab",
@@ -472,11 +473,14 @@ function describeReadOperations(source: ReadsSource) {
     it.effect("ItemFamily returns related items and child notes", () =>
       Effect.gen(function* () {
         const [family, unknown, main] = yield* withSource("", (reads, id) =>
-          Effect.all([
-            reads.ItemFamily({ itemID: id("MAIN2345") }),
-            reads.ItemFamily({ itemID: 999 }),
-            Effect.succeed(id("MAIN2345")),
-          ]),
+          Effect.all(
+            [
+              reads.ItemFamily({ itemID: id("MAIN2345") }),
+              reads.ItemFamily({ itemID: 999 }),
+              Effect.succeed(id("MAIN2345")),
+            ],
+            { concurrency: 1 },
+          ),
         );
         expect(family.relatedItems.map((item) => item.key).sort()).toEqual([
           "RELA2345",
@@ -499,11 +503,14 @@ function describeReadOperations(source: ReadsSource) {
           const [source, missing, attachmentID] = yield* withSource(
             "",
             (reads, id) =>
-              Effect.all([
-                reads.NoteSource({ itemID: id("MAIN2345") }),
-                reads.NoteSource({ itemID: 999 }),
-                Effect.succeed(id("ATCH2345")),
-              ]),
+              Effect.all(
+                [
+                  reads.NoteSource({ itemID: id("MAIN2345") }),
+                  reads.NoteSource({ itemID: 999 }),
+                  Effect.succeed(id("ATCH2345")),
+                ],
+                { concurrency: 1 },
+              ),
           );
           expect(missing).toBeNull();
           expect(source!.username).toBe("reader");
@@ -546,19 +553,22 @@ function describeReadOperations(source: ReadsSource) {
                 book: id("RELB2345"),
                 group: id("GRPITEMS"),
               };
-              return Effect.all([
-                Stream.runCollect(
-                  reads.ItemFacets({
-                    items: [
-                      { itemID: ids.book, libraryID: 1 },
-                      { itemID: ids.main, libraryID: 1 },
-                      { itemID: ids.group, libraryID: 2 },
-                      { itemID: 999, libraryID: 1 },
-                    ],
-                  }),
-                ),
-                Effect.succeed(ids),
-              ]);
+              return Effect.all(
+                [
+                  Stream.runCollect(
+                    reads.ItemFacets({
+                      items: [
+                        { itemID: ids.book, libraryID: 1 },
+                        { itemID: ids.main, libraryID: 1 },
+                        { itemID: ids.group, libraryID: 2 },
+                        { itemID: 999, libraryID: 1 },
+                      ],
+                    }),
+                  ),
+                  Effect.succeed(ids),
+                ],
+                { concurrency: 1 },
+              );
             },
             { sliceSize: 2 },
           );
@@ -599,13 +609,16 @@ function describeReadOperations(source: ReadsSource) {
       () =>
         Effect.gen(function* () {
           const [sources, annotationID] = yield* withSource("", (reads, id) =>
-            Effect.all([
-              reads.AnnotationSources({
-                libraryID: 1,
-                keys: ["ANNT2345", "MISS2345"],
-              }),
-              Effect.succeed(id("ANNT2345")),
-            ]),
+            Effect.all(
+              [
+                reads.AnnotationSources({
+                  libraryID: 1,
+                  keys: ["ANNT2345", "MISS2345"],
+                }),
+                Effect.succeed(id("ANNT2345")),
+              ],
+              { concurrency: 1 },
+            ),
           );
           expect(sources.annotations.map((a) => a.key)).toEqual(["ANNT2345"]);
           expect(sources.annotations[0]!.position).toEqual({
@@ -626,10 +639,13 @@ function describeReadOperations(source: ReadsSource) {
       () =>
         Effect.gen(function* () {
           const [found, unknown] = yield* withSource("", (reads) =>
-            Effect.all([
-              reads.AnnotationsOfAttachment({ attachmentKey: "ATCH2345" }),
-              reads.AnnotationsOfAttachment({ attachmentKey: "MISS2345" }),
-            ]),
+            Effect.all(
+              [
+                reads.AnnotationsOfAttachment({ attachmentKey: "ATCH2345" }),
+                reads.AnnotationsOfAttachment({ attachmentKey: "MISS2345" }),
+              ],
+              { concurrency: 1 },
+            ),
           );
           expect(found.attachment).toMatchObject({
             key: "ATCH2345",
@@ -651,10 +667,15 @@ function describeReadOperations(source: ReadsSource) {
     it.effect("AttachmentsOf lists the attachments of the given items", () =>
       Effect.gen(function* () {
         const [attachments, main] = yield* withSource("", (reads, id) =>
-          Effect.all([
-            reads.AttachmentsOf({ itemIDs: [id("MAIN2345"), id("RELB2345")] }),
-            Effect.succeed(id("MAIN2345")),
-          ]),
+          Effect.all(
+            [
+              reads.AttachmentsOf({
+                itemIDs: [id("MAIN2345"), id("RELB2345")],
+              }),
+              Effect.succeed(id("MAIN2345")),
+            ],
+            { concurrency: 1 },
+          ),
         );
         expect(attachments).toMatchObject([
           {
@@ -675,15 +696,18 @@ function describeReadOperations(source: ReadsSource) {
           const [slices, main, group] = yield* withSource(
             "",
             (reads, id) =>
-              Effect.all([
-                Stream.runCollect(
-                  reads.DisplayRefs({
-                    itemIDs: [id("MAIN2345"), id("GRPITEMS"), 999],
-                  }),
-                ),
-                Effect.succeed(id("MAIN2345")),
-                Effect.succeed(id("GRPITEMS")),
-              ]),
+              Effect.all(
+                [
+                  Stream.runCollect(
+                    reads.DisplayRefs({
+                      itemIDs: [id("MAIN2345"), id("GRPITEMS"), 999],
+                    }),
+                  ),
+                  Effect.succeed(id("MAIN2345")),
+                  Effect.succeed(id("GRPITEMS")),
+                ],
+                { concurrency: 1 },
+              ),
             { sliceSize: 2 },
           );
           expect(slices).toEqual([
@@ -778,10 +802,13 @@ function describeReadOperations(source: ReadsSource) {
           values (11, null, 0, 'storage:loose.pdf');
       `,
             (reads, id) =>
-              Effect.all([
-                Stream.runCollect(reads.AttachmentPathIndex({})),
-                Effect.succeed(id),
-              ]),
+              Effect.all(
+                [
+                  Stream.runCollect(reads.AttachmentPathIndex({})),
+                  Effect.succeed(id),
+                ],
+                { concurrency: 1 },
+              ),
             { sliceSize: 1 },
           );
           const [slices, id] = result;
@@ -814,14 +841,20 @@ function describeReadOperations(source: ReadsSource) {
           values (201, 200, 0, 'image/png', 'storage:figure.png');
       `,
             (reads, id) =>
-              Effect.all([
-                reads.AttachmentsByKeys({
-                  libraryID: 1,
-                  keys: ["IMGE2345", "ATCH2345", "MISS2345"],
-                }),
-                reads.AttachmentsByKeys({ libraryID: 2, keys: ["IMGE2345"] }),
-                Effect.succeed({ note: id("NTE22345"), main: id("MAIN2345") }),
-              ]),
+              Effect.all(
+                [
+                  reads.AttachmentsByKeys({
+                    libraryID: 1,
+                    keys: ["IMGE2345", "ATCH2345", "MISS2345"],
+                  }),
+                  reads.AttachmentsByKeys({ libraryID: 2, keys: ["IMGE2345"] }),
+                  Effect.succeed({
+                    note: id("NTE22345"),
+                    main: id("MAIN2345"),
+                  }),
+                ],
+                { concurrency: 1 },
+              ),
           );
           expect(
             found.map((a) => [a.key, a.parentItemID, a.contentType]),
@@ -850,7 +883,7 @@ function describeReadOperations(source: ReadsSource) {
             web
               ? {
                   userID: 42,
-                  localUserKey: expect.stringMatching(/^replica-[0-9a-z]{16}$/),
+                  localUserKey: stringMatching(/^replica-[0-9a-z]{16}$/),
                   serverID: null,
                 }
               : {
@@ -879,19 +912,22 @@ function describeReadOperations(source: ReadsSource) {
             key: "MAIN2345",
           } as const;
           const [snapshot, replicaExport] = yield* withSource("", (reads) =>
-            Effect.all([
-              reads.ItemSnapshot({ selection, ...options }),
-              Effect.flatMap(Connection, (connection) =>
-                Effect.scoped(
-                  Effect.map(connection.borrow, (client) =>
-                    exportItemSnapshot(client, selection, {
-                      ...options,
-                      revision: snapshotRevision,
-                    }),
+            Effect.all(
+              [
+                reads.ItemSnapshot({ selection, ...options }),
+                Effect.flatMap(Connection, (connection) =>
+                  Effect.scoped(
+                    Effect.map(connection.borrow, (client) =>
+                      exportItemSnapshot(client, selection, {
+                        ...options,
+                        revision: snapshotRevision,
+                      }),
+                    ),
                   ),
                 ),
-              ),
-            ]),
+              ],
+              { concurrency: 1 },
+            ),
           );
 
           const direct = createClient(":memory:");
@@ -934,14 +970,17 @@ function describeReadOperations(source: ReadsSource) {
       () =>
         Effect.gen(function* () {
           const types = yield* withSource("", (reads) =>
-            Effect.all([
-              reads.ItemType({ indexedKey: "MAIN2345" }),
-              reads.ItemType({ indexedKey: "ATCH2345" }),
-              reads.ItemType({ indexedKey: "NTE22345" }),
-              reads.ItemType({ indexedKey: "ANNT2345" }),
-              reads.ItemType({ indexedKey: "GRPITEMSg900" }),
-              reads.ItemType({ indexedKey: "MISS2345" }),
-            ]),
+            Effect.all(
+              [
+                reads.ItemType({ indexedKey: "MAIN2345" }),
+                reads.ItemType({ indexedKey: "ATCH2345" }),
+                reads.ItemType({ indexedKey: "NTE22345" }),
+                reads.ItemType({ indexedKey: "ANNT2345" }),
+                reads.ItemType({ indexedKey: "GRPITEMSg900" }),
+                reads.ItemType({ indexedKey: "MISS2345" }),
+              ],
+              { concurrency: 1 },
+            ),
           );
           expect(types).toEqual([
             { libraryID: 1, key: "MAIN2345", itemType: "journalArticle" },
@@ -966,27 +1005,30 @@ function describeReadOperations(source: ReadsSource) {
           values (11, null, 0, 'application/pdf', 'storage:loose.pdf');
       `,
             (reads, id) =>
-              Effect.all([
-                reads.AnnotViewAttachments({
-                  libraryID: 1,
-                  key: "MAIN2345",
-                  standalone: false,
-                }),
-                reads.AnnotViewAttachments({
-                  libraryID: 1,
-                  key: "LOOS2345",
-                  standalone: true,
-                }),
-                reads.AnnotViewAttachments({
-                  libraryID: 1,
-                  key: "MISS2345",
-                  standalone: true,
-                }),
-                Effect.succeed({
-                  attachment: id("ATCH2345"),
-                  loose: id("LOOS2345"),
-                }),
-              ]),
+              Effect.all(
+                [
+                  reads.AnnotViewAttachments({
+                    libraryID: 1,
+                    key: "MAIN2345",
+                    standalone: false,
+                  }),
+                  reads.AnnotViewAttachments({
+                    libraryID: 1,
+                    key: "LOOS2345",
+                    standalone: true,
+                  }),
+                  reads.AnnotViewAttachments({
+                    libraryID: 1,
+                    key: "MISS2345",
+                    standalone: true,
+                  }),
+                  Effect.succeed({
+                    attachment: id("ATCH2345"),
+                    loose: id("LOOS2345"),
+                  }),
+                ],
+                { concurrency: 1 },
+              ),
           );
           expect(ofItem).toEqual([
             {
@@ -1013,13 +1055,16 @@ function describeReadOperations(source: ReadsSource) {
       () =>
         Effect.gen(function* () {
           const [named, unknown] = yield* withSource("", (reads, id) =>
-            Effect.all([
-              reads.ReaderTargetKeys({
-                attachmentID: id("ATCH2345"),
-                selected: [id("ANNT2346"), 999],
-              }),
-              reads.ReaderTargetKeys({ attachmentID: 999, selected: [] }),
-            ]),
+            Effect.all(
+              [
+                reads.ReaderTargetKeys({
+                  attachmentID: id("ATCH2345"),
+                  selected: [id("ANNT2346"), 999],
+                }),
+                reads.ReaderTargetKeys({ attachmentID: 999, selected: [] }),
+              ],
+              { concurrency: 1 },
+            ),
           );
           expect(named).toEqual({
             attachmentKey: "ATCH2345",
@@ -1037,21 +1082,27 @@ function describeReadOperations(source: ReadsSource) {
           const [items, filed, notes, unknown, id] = yield* withSource(
             "",
             (reads, id) =>
-              Effect.all([
-                reads.ScopeItemIDs({ kind: "literature-items", libraryID: 1 }),
-                reads.ScopeItemIDs({
-                  kind: "literature-items",
-                  libraryID: 1,
-                  collectionKey: "CLL22345",
-                }),
-                reads.ScopeItemIDs({ kind: "notes", libraryID: 1 }),
-                reads.ScopeItemIDs({
-                  kind: "notes",
-                  libraryID: 1,
-                  collectionKey: "MISS2345",
-                }),
-                Effect.succeed(id),
-              ]),
+              Effect.all(
+                [
+                  reads.ScopeItemIDs({
+                    kind: "literature-items",
+                    libraryID: 1,
+                  }),
+                  reads.ScopeItemIDs({
+                    kind: "literature-items",
+                    libraryID: 1,
+                    collectionKey: "CLL22345",
+                  }),
+                  reads.ScopeItemIDs({ kind: "notes", libraryID: 1 }),
+                  reads.ScopeItemIDs({
+                    kind: "notes",
+                    libraryID: 1,
+                    collectionKey: "MISS2345",
+                  }),
+                  Effect.succeed(id),
+                ],
+                { concurrency: 1 },
+              ),
           );
           expect(items).toEqual(["MAIN2345", "RELA2345", "RELB2345"].map(id));
           expect(filed).toEqual(["MAIN2345", "RELB2345"].map(id));
@@ -1072,10 +1123,16 @@ function describeReadOperations(source: ReadsSource) {
             (700, 1, '2024-01-01 00:00:00', '2024-01-02 00:00:00', 1, 'AAAA2345');
       `,
             (reads, id) =>
-              Effect.all([
-                reads.ScopeItemIDs({ kind: "literature-items", libraryID: 1 }),
-                Effect.succeed(id),
-              ]),
+              Effect.all(
+                [
+                  reads.ScopeItemIDs({
+                    kind: "literature-items",
+                    libraryID: 1,
+                  }),
+                  Effect.succeed(id),
+                ],
+                { concurrency: 1 },
+              ),
           );
           expect(items).toEqual(
             ["NEWE2345", "MAIN2345", "RELA2345", "AAAA2345", "RELB2345"].map(
@@ -1103,14 +1160,17 @@ function describeReadOperations(source: ReadsSource) {
                 trashed: id("TRSH2345"),
                 main: id("MAIN2345"),
               };
-              return Effect.all([
-                Stream.runCollect(
-                  reads.NoteRefs({
-                    itemIDs: [ids.note, ids.trashed, ids.main],
-                  }),
-                ),
-                Effect.succeed(ids),
-              ]);
+              return Effect.all(
+                [
+                  Stream.runCollect(
+                    reads.NoteRefs({
+                      itemIDs: [ids.note, ids.trashed, ids.main],
+                    }),
+                  ),
+                  Effect.succeed(ids),
+                ],
+                { concurrency: 1 },
+              );
             },
             { sliceSize: 2 },
           );
@@ -1148,12 +1208,15 @@ function describeReadOperations(source: ReadsSource) {
                 book: id("RELB2345"),
                 note: id("NTE22345"),
               };
-              return Effect.all([
-                Stream.runCollect(
-                  reads.ChildNoteRefs({ itemIDs: [ids.main, ids.book, 999] }),
-                ),
-                Effect.succeed(ids),
-              ]);
+              return Effect.all(
+                [
+                  Stream.runCollect(
+                    reads.ChildNoteRefs({ itemIDs: [ids.main, ids.book, 999] }),
+                  ),
+                  Effect.succeed(ids),
+                ],
+                { concurrency: 1 },
+              );
             },
             { sliceSize: 2 },
           );
@@ -1180,12 +1243,15 @@ function describeReadOperations(source: ReadsSource) {
           const [own, children, none, attachment] = yield* withSource(
             "",
             (reads, id) =>
-              Effect.all([
-                reads.AttachmentsAt({ itemID: id("ATCH2345") }),
-                reads.AttachmentsAt({ itemID: id("MAIN2345") }),
-                reads.AttachmentsAt({ itemID: 999 }),
-                Effect.succeed(id("ATCH2345")),
-              ]),
+              Effect.all(
+                [
+                  reads.AttachmentsAt({ itemID: id("ATCH2345") }),
+                  reads.AttachmentsAt({ itemID: id("MAIN2345") }),
+                  reads.AttachmentsAt({ itemID: 999 }),
+                  Effect.succeed(id("ATCH2345")),
+                ],
+                { concurrency: 1 },
+              ),
           );
           expect(own).toMatchObject([{ itemID: attachment, key: "ATCH2345" }]);
           expect(children).toMatchObject([
@@ -1236,12 +1302,15 @@ function describeReadOperations(source: ReadsSource) {
       () =>
         Effect.gen(function* () {
           const [sources, main] = yield* withSource("", (reads, id) =>
-            Effect.all([
-              reads.AttachmentSources({
-                attachmentKeys: ["ATCH2345", "MISS2345"],
-              }),
-              Effect.succeed(id("MAIN2345")),
-            ]),
+            Effect.all(
+              [
+                reads.AttachmentSources({
+                  attachmentKeys: ["ATCH2345", "MISS2345"],
+                }),
+                Effect.succeed(id("MAIN2345")),
+              ],
+              { concurrency: 1 },
+            ),
           );
           expect(sources.annotations).toEqual([]);
           expect(sources.attachments.map((a) => a.indexedKey)).toEqual([
@@ -1268,11 +1337,14 @@ function describeReadOperations(source: ReadsSource) {
             `insert into tags (tagID, name) values (4, 'Alpha');
         insert into itemTags (itemID, tagID, type) values (300, 4, 0);`,
             (reads) =>
-              Effect.all({
-                user: reads.TagNames({ libraryID: 1 }),
-                group: reads.TagNames({ libraryID: 2 }),
-                all: reads.TagNames({}),
-              }),
+              Effect.all(
+                {
+                  user: reads.TagNames({ libraryID: 1 }),
+                  group: reads.TagNames({ libraryID: 2 }),
+                  all: reads.TagNames({}),
+                },
+                { concurrency: 1 },
+              ),
           );
           expect(names).toEqual({
             user: ["claim", "method", "zt"],
@@ -1290,10 +1362,13 @@ function describeReadOperations(source: ReadsSource) {
             `insert into collections (collectionID, collectionName, libraryID, key, parentCollectionID)
         values (501, 'Theory', 1, 'CLL32345', 500), (502, 'Lab Notes', 2, 'CLL42345', null);`,
             (reads) =>
-              Effect.all({
-                user: reads.CollectionPaths({ libraryIDs: [1] }),
-                both: reads.CollectionPaths({ libraryIDs: [1, 2] }),
-              }),
+              Effect.all(
+                {
+                  user: reads.CollectionPaths({ libraryIDs: [1] }),
+                  both: reads.CollectionPaths({ libraryIDs: [1, 2] }),
+                },
+                { concurrency: 1 },
+              ),
           );
           expect(paths).toEqual({
             user: [["Reading"], ["Reading", "Theory"]],
@@ -1310,15 +1385,18 @@ function describeReadOperations(source: ReadsSource) {
         Effect.gen(function* () {
           const everything = { libraryIDs: [1, 2], query: "", limit: 10 };
           const [all, used, titled] = yield* withSource("", (reads) =>
-            Effect.all([
-              reads.SearchItems(everything),
-              reads.SearchItems({
-                ...everything,
-                limit: 1,
-                uses: { RELB2345: 2208988800000 },
-              }),
-              reads.SearchItems({ ...everything, query: "alpha" }),
-            ]),
+            Effect.all(
+              [
+                reads.SearchItems(everything),
+                reads.SearchItems({
+                  ...everything,
+                  limit: 1,
+                  uses: { RELB2345: 2208988800000 },
+                }),
+                reads.SearchItems({ ...everything, query: "alpha" }),
+              ],
+              { concurrency: 1 },
+            ),
           );
           expect(all.map((hit) => hit.item.indexedKey)).toEqual([
             "GRPITEMSg900",
@@ -1373,7 +1451,8 @@ describe("SourceIdentity over the Zotero file source", () => {
         yield* connection.configure(
           fileConfig("/zotero/zotero.sqlite", "source-1"),
         );
-        expect(yield* connection.identity(client)).toEqual({
+        const identity = yield* connection.identity(client);
+        expect(identity).toEqual({
           kind: "file",
           id: null,
           databasePath: null,
@@ -1417,7 +1496,7 @@ describe("ZoteroReads operations on the file source", () => {
     (
       reads: ZoteroReadsClient,
       size: "one" | "many",
-    ) => Effect.Effect<unknown, unknown>,
+    ) => Effect.Effect<unknown, ClientFailure<ZoteroReadsClient>>,
   ];
   const sliceOpener = () =>
     fixtureOpener(
@@ -1587,9 +1666,9 @@ describe("ZoteroReads operations on the file source", () => {
             return count() - before;
           });
         for (const request of requests) yield* cost(request);
-        const costs: number[] = [];
-        for (const request of requests) costs.push(yield* cost(request));
-        return costs;
+        return yield* Effect.forEach(requests, (request) => cost(request), {
+          concurrency: 1,
+        });
       }),
     );
   };
@@ -1604,7 +1683,8 @@ describe("ZoteroReads operations on the file source", () => {
         expect(fifty).toHaveLength(50);
         const [oneCost, fiftyCost] = yield* keyReadCosts([one, fifty]);
         expect(fiftyCost).toBe(oneCost);
-        expect(yield* keyReadCosts([one, fifty], "compiles")).toEqual([0, 0]);
+        const compileCosts = yield* keyReadCosts([one, fifty], "compiles");
+        expect(compileCosts).toEqual([0, 0]);
       }),
   );
 
@@ -1779,7 +1859,7 @@ describe("ZoteroReads connection lifetime", () => {
         const { open, statements } = fixtureOpener();
         const counts = yield* withReads(open, (reads) =>
           Effect.gen(function* () {
-            const cost = (read: Effect.Effect<unknown, unknown>) =>
+            const cost = <E>(read: Effect.Effect<unknown, E>) =>
               Effect.gen(function* () {
                 const before = statements();
                 yield* read;
@@ -1840,10 +1920,12 @@ describe("ZoteroReads connection lifetime", () => {
                   });
 
                   yield* Scope.close(snapshotScope, Exit.void);
-                  expect(yield* Deferred.await(released)).toBe(id);
-                  expect(
-                    yield* Effect.flip(reads.Libraries({ snapshot: id })),
-                  ).toBeInstanceOf(SnapshotExpired);
+                  const value = yield* Deferred.await(released);
+                  expect(value).toBe(id);
+                  const error = yield* Effect.flip(
+                    reads.Libraries({ snapshot: id }),
+                  );
+                  expect(error).toBeInstanceOf(SnapshotExpired);
                   const logAfterSnapshotEnd = [...log];
 
                   const rest = yield* take(slices, 4);
@@ -2025,7 +2107,7 @@ describe("ZoteroReads connection lifetime", () => {
       Effect.gen(function* () {
         const { open, statements } = fixtureOpener();
         const service = yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () =>
+          Effect.promise(async () =>
             inProcessReadsService(open, {
               handlers: { sliceSize: 1 },
             }),
@@ -2105,7 +2187,8 @@ describe("Connection databaseGeneration", () => {
   const generationNow = Effect.scoped(
     Effect.gen(function* () {
       const connection = yield* Connection;
-      return connection.databaseGeneration(yield* connection.borrow);
+      const client = yield* connection.borrow;
+      return connection.databaseGeneration(client);
     }),
   );
 

@@ -193,8 +193,19 @@ export const layerAttachmentImport: Layer.Layer<
       );
     const link = yield* markdownLinker;
 
+    const loadApprovedFoldersResult = yield* loadApprovedFolders.pipe(
+      Effect.catch((error) =>
+        Effect.logWarning(
+          "The approved folders are unreadable; starting with none",
+        ).pipe(
+          Effect.annotateLogs({ error: error.message }),
+          logged,
+          Effect.as<readonly string[]>([]),
+        ),
+      ),
+    );
     const approved = yield* SubscriptionRef.make<readonly string[]>(
-      yield* Effect.orDie(loadApprovedFolders),
+      loadApprovedFoldersResult,
     );
     const roots = yield* SubscriptionRef.make<CanonicalRoots>(NO_ROOTS);
     const rebuildRoots = SubscriptionRef.updateEffect(roots, () =>
@@ -217,11 +228,14 @@ export const layerAttachmentImport: Layer.Layer<
     const nudges = yield* Queue.unbounded<void>();
     const skipped = yield* PubSub.unbounded<AttachmentSkipSummary>();
     yield* Effect.addFinalizer(() =>
-      Effect.all([
-        PubSub.shutdown(approved.pubsub),
-        PubSub.shutdown(roots.pubsub),
-        PubSub.shutdown(skipped),
-      ]),
+      Effect.all(
+        [
+          PubSub.shutdown(approved.pubsub),
+          PubSub.shutdown(roots.pubsub),
+          PubSub.shutdown(skipped),
+        ],
+        { concurrency: 1 },
+      ),
     );
     yield* forkEach(
       Stream.fromQueue(nudges).pipe(Stream.debounce(SKIP_SUMMARY_DEBOUNCE)),
@@ -380,12 +394,11 @@ export const layerAttachmentImport: Layer.Layer<
               const copies = yield* copyAttachments(
                 confirmation.confirmed,
               ).pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new AttachmentCopyError({
-                      message: cause.message,
-                      cause,
-                    }),
+                Effect.mapError((cause) =>
+                  AttachmentCopyError.make({
+                    message: cause.message,
+                    cause,
+                  }),
                 ),
               );
               return { ...confirmation, copied: copies };

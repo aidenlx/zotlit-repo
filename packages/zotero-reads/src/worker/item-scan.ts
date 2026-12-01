@@ -52,15 +52,11 @@ export const scanIndexedItems = (client: ZoteroDatabase, libraryID: number) =>
 
 export const readIndexedItemIDs = Effect.fn("readIndexedItemIDs")(
   function* (client: ZoteroDatabase, libraryID: number) {
-    const sorted = makeSortedRuns<IndexedItemScanRow>(
-      (a, b) =>
-        (a.dateModified < b.dateModified
-          ? 1
-          : a.dateModified > b.dateModified
-            ? -1
-            : 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
-      MERGE_STEP_ROWS,
-    );
+    const sorted = makeSortedRuns<IndexedItemScanRow>((a, b) => {
+      if (a.dateModified !== b.dateModified)
+        return a.dateModified < b.dateModified ? 1 : -1;
+      return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+    }, MERGE_STEP_ROWS);
     yield* Stream.runForEach(scanIndexedItems(client, libraryID), (rows) =>
       Effect.sync(() => sorted.add(rows)),
     );

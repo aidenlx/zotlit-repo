@@ -221,7 +221,8 @@ describe.skipIf(LIBRARY === null)("the library page on the replica", () => {
     () =>
       Effect.gen(function* () {
         const { api, connection } = yield* openReplica;
-        expect(yield* connection.recentRows!).toBe(true);
+        const recentRows = yield* connection.recentRows!;
+        expect(recentRows).toBe(true);
         const uses = {
           TIE2BBBB: epochMillis("2050-01-01T00:00:00Z"),
         };

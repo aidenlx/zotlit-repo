@@ -43,7 +43,8 @@ export async function regrade(root) {
 
 async function main() {
   const roots = process.argv.slice(2);
-  if (!roots.length) throw new Error("usage: node regrade.mjs <run-folder>...");
+  if (roots.length === 0)
+    throw new Error("usage: node regrade.mjs <run-folder>...");
   const verdicts = [];
   for (const root of roots)
     verdicts.push(

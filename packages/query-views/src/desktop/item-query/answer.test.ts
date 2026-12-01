@@ -18,6 +18,12 @@ import { connectClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
 import {
+  anyOf,
+  arrayContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import {
   DEFAULT_LIBRARY_SCOPE,
   MY_LIBRARY_SCOPE,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
@@ -367,7 +373,7 @@ describe("zotlit:query library", () => {
           ok: false,
           diagnostic: {
             code: "library-not-found",
-            report: { 0: expect.stringContaining("999") },
+            report: { 0: stringContaining("999") },
             details: { parameter: "library" },
           },
         });
@@ -513,7 +519,7 @@ describe("zotlit:query libraries", () => {
           ok: false,
           diagnostic: {
             code: "library-not-found",
-            report: { 0: expect.stringContaining("999") },
+            report: { 0: stringContaining("999") },
             details: { parameter: "library" },
           },
         });
@@ -606,7 +612,7 @@ describe("zotlit:query default Libraries", () => {
           ok: false,
           diagnostic: {
             code: "no-library-available",
-            hint: expect.stringContaining("library="),
+            hint: stringContaining("library="),
           },
         });
       }),
@@ -683,7 +689,7 @@ describe("zotlit:query fields", () => {
           code: "unknown-field",
           location: { argument: "fields", index: 1 },
           found: "nope",
-          hint: expect.any(String),
+          hint: anyOf(String),
         },
       });
     }),
@@ -768,7 +774,7 @@ describe("zotlit:query filter and sort", () => {
           diagnostic: {
             code: "wrong-argument-type",
             location: { argument: "filter", span: { from: 17, to: 18 } },
-            hint: expect.any(String),
+            hint: anyOf(String),
           },
         });
       }),
@@ -846,7 +852,7 @@ describe("zotlit:query borrowed source", () => {
           diagnostic: {
             code: "database-error",
             severity: "error",
-            hint: expect.any(String),
+            hint: anyOf(String),
           },
         });
       }),
@@ -870,8 +876,8 @@ describe("zotlit:query borrowed source", () => {
           ok: false,
           diagnostic: {
             code: "unsupported-database-layout",
-            report: { 0: expect.stringContaining("fieldsCombined.custom") },
-            hint: expect.any(String),
+            report: { 0: stringContaining("fieldsCombined.custom") },
+            hint: anyOf(String),
           },
         });
         expect((answer.diagnostic as Diagnostic).report[0]).toContain(
@@ -887,7 +893,8 @@ describe("zotlit:query borrowed source", () => {
         const scenario = yield* scenarioOf();
         const defect = new TypeError("boom");
         const { run } = setup(scenario, {
-          instrument: () => Effect.die(defect),
+          instrument: () =>
+            cannotFail("The test provokes a defect in the query", defect),
         });
 
         const exit = yield* Effect.exit(run());
@@ -899,7 +906,7 @@ describe("zotlit:query borrowed source", () => {
         expect(() => {
           throw error;
         }).toThrow("ZotLit Query failed with an internal error.");
-        expect(error).toMatchObject({ cause: defect });
+        expect(error).toMatchObject({ cause: { cause: defect } });
         expect(error).not.toMatchObject({ name: "AbortError" });
       }),
   );
@@ -953,9 +960,8 @@ describe("zotlit:query cancellation", () => {
 
       interrupt();
 
-      expectInterrupted(
-        yield* exitOf(query({ library: "personal" }), interrupt),
-      );
+      const exit = yield* exitOf(query({ library: "personal" }), interrupt);
+      expectInterrupted(exit);
     }),
   );
 
@@ -1037,7 +1043,7 @@ describe("zotlit:query-schema", () => {
         expect(schema).toMatchObject({
           ok: true,
           contractVersion: 4,
-          datasets: { [dataset]: { fields: expect.arrayContaining(fields) } },
+          datasets: { [dataset]: { fields: arrayContaining(fields) } },
         });
       }),
   );
@@ -1059,7 +1065,7 @@ describe("zotlit:query-schema", () => {
           ok: false,
           diagnostic: {
             code: "unsupported-database-layout",
-            report: { 0: expect.stringContaining("fieldsCombined.custom") },
+            report: { 0: stringContaining("fieldsCombined.custom") },
           },
         });
       }),
@@ -1113,7 +1119,7 @@ it.effect(
       const scenario = yield* scenarioOf();
       const { run, query } = setup(scenario);
       const text = yield* query({ filter: 'tags == "bulk"' });
-      const answer = JSON.parse(text);
+      const answer: unknown = JSON.parse(text);
       expect(answer).toMatchObject({
         ok: true,
         rows: [],

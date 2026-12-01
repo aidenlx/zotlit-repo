@@ -250,7 +250,7 @@ export const layerHostLogPort = (
 ): Layer.Layer<never> =>
   Layer.effectDiscard(
     Effect.gen(function* () {
-      const records = yield* Queue.unbounded<LogPortRecord, Cause.Done>();
+      const records = yield* Queue.unbounded<unknown, Cause.Done>();
       const receive = ({ data }: MessageEvent) => {
         Queue.offerUnsafe(records, data);
       };
@@ -266,7 +266,7 @@ export const layerHostLogPort = (
       );
       yield* Stream.fromQueue(records).pipe(
         Stream.runForEach((data) => {
-          const record = Schema.decodeOption(LogPortRecordSchema)(data);
+          const record = Schema.decodeUnknownOption(LogPortRecordSchema)(data);
           return Option.match(record, {
             onNone: () =>
               Effect.logWarning(malformedMessage).pipe(

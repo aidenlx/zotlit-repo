@@ -3,6 +3,8 @@ import { and, count, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import type { TagCandidateLeaf, KeysCandidateLeaf } from "./candidate-leaf.ts";
 import { candidateTag, candidateKeys } from "./candidate-predicates.ts";
 import type {
@@ -122,10 +124,12 @@ export function readAttachmentUniverseRows(chunk: {
   itemIDs: readonly number[];
 }) {
   if (chunk.itemIDs.length > SCAN_PAGE_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query reads an Attachment universe in chunks of at most ${SCAN_PAGE_SIZE} IDs`,
       new RangeError("An Attachment universe chunk holds at most 500 IDs."),
     );
-  if (!chunk.itemIDs.length) return Effect.succeed([] as AttachmentScanRow[]);
+  if (chunk.itemIDs.length === 0)
+    return Effect.succeed([] as AttachmentScanRow[]);
   return universeRows.all({
     libraryID: chunk.libraryID,
     ...universeSlots.bind(chunk.itemIDs),
@@ -168,10 +172,11 @@ export function readItemAttachments(
   after?: AttachmentScanRow,
 ) {
   if (itemIDs.length > HYDRATE_CHUNK_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query reads attachments in relation chunks of at most ${HYDRATE_CHUNK_SIZE} parent IDs`,
       new RangeError("A relation chunk holds at most 250 parent IDs."),
     );
-  if (!itemIDs.length) return Effect.succeed([] as AttachmentScanRow[]);
+  if (itemIDs.length === 0) return Effect.succeed([] as AttachmentScanRow[]);
   return itemAttachmentsStatement.all({
     ...slots.bind(itemIDs),
     afterParentID: after?.parent.itemID ?? 0,
@@ -265,7 +270,8 @@ export function readAttachmentHydrateChunk(chunk: {
   ItemQueryDatabase
 > {
   if (chunk.rows.length > HYDRATE_CHUNK_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query hydrates Attachments in chunks of at most ${HYDRATE_CHUNK_SIZE} rows`,
       new RangeError("An Attachment hydrate chunk holds at most 250 rows."),
     );
   return Effect.gen(function* () {
@@ -275,7 +281,7 @@ export function readAttachmentHydrateChunk(chunk: {
     >();
     for (const row of chunk.rows)
       result.set(row.itemID, chunk.tags ? { tags: [] } : {});
-    if (!chunk.rows.length) return result;
+    if (chunk.rows.length === 0) return result;
     const bound = slots.bind(chunk.rows.map((row) => row.itemID));
     if (chunk.details) {
       for (const row of yield* details.all(bound)) {

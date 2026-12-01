@@ -96,13 +96,16 @@ export function liveUpdatesItems(
           Effect.gen(function* () {
             const server = yield* LocalServer;
             const settings = yield* PluginSettings;
-            const state = Effect.all({
-              port: server.effectivePort,
-              enabled: Effect.map(
-                settings.current,
-                (current) => current["server.enabled"],
-              ),
-            });
+            const state = Effect.all(
+              {
+                port: server.effectivePort,
+                enabled: Effect.map(
+                  settings.current,
+                  (current) => current["server.enabled"],
+                ),
+              },
+              { concurrency: 1 },
+            );
             yield* paintEach(
               Stream.merge(
                 settings.changes,

@@ -119,7 +119,8 @@ describe("savePandocIntegrationFiles", () => {
               })
             : fileSystem.rename(from, to),
       });
-      const scope = yield* Scope.fork(yield* Scope.Scope);
+      const scopeResult = yield* Scope.Scope;
+      const scope = yield* Scope.fork(scopeResult);
       yield* savePandocIntegrationFiles({
         folder: FOLDER,
         files: pandocIntegrationFiles(),
@@ -148,7 +149,8 @@ describe("savePandocIntegrationFiles", () => {
       const fileSystem = new MemoryFileSystem();
       fileSystem.files.set(FILTER_PATH, "old filter");
       const confirmReplacement = vi.fn(() => Effect.succeed(false));
-      expect(yield* save(fileSystem, confirmReplacement)).toEqual({
+      const saveResult = yield* save(fileSystem, confirmReplacement);
+      expect(saveResult).toEqual({
         kind: "cancelled",
       });
       expect(confirmReplacement).toHaveBeenCalledWith([PANDOC_FILTER_FILENAME]);
@@ -163,7 +165,8 @@ describe("savePandocIntegrationFiles", () => {
       Effect.gen(function* () {
         const fileSystem = new MemoryFileSystem();
         const confirmReplacement = vi.fn(() => Effect.succeed(true));
-        expect(yield* save(fileSystem, confirmReplacement)).toEqual({
+        const saveResult = yield* save(fileSystem, confirmReplacement);
+        expect(saveResult).toEqual({
           kind: "saved",
           folder: FOLDER,
         });
@@ -180,7 +183,8 @@ describe("savePandocIntegrationFiles", () => {
         const fileSystem = new MemoryFileSystem();
         fileSystem.files.set(DEFAULTS_PATH, "old defaults");
         const confirmReplacement = vi.fn(() => Effect.succeed(true));
-        expect(yield* save(fileSystem, confirmReplacement)).toMatchObject({
+        const saveResult = yield* save(fileSystem, confirmReplacement);
+        expect(saveResult).toMatchObject({
           kind: "saved",
         });
         expect(confirmReplacement).toHaveBeenCalledExactlyOnceWith([
@@ -197,7 +201,8 @@ describe("savePandocIntegrationFiles", () => {
       fileSystem.files.set(FILTER_PATH, "old filter");
       fileSystem.files.set(DEFAULTS_PATH, "old defaults");
       fileSystem.failRenameTo = DEFAULTS_PATH;
-      expect(yield* save(fileSystem)).toMatchObject({
+      const saveResult = yield* save(fileSystem);
+      expect(saveResult).toMatchObject({
         kind: "failed",
         restored: true,
         error: {

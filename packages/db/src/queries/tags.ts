@@ -1,6 +1,5 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { ItemTag, Tag } from "#lib/zt-tag.ts";
-import { distinct } from "@std/collections";
 
 import type { FindManyOptions } from "./_shared.ts";
 import { defineQuery, defineKeyedQuery } from "./_shared.ts";
@@ -73,12 +72,14 @@ const allTagNamesQuery = defineQuery<void>()((db) =>
 );
 
 export function getAllTagNames(db: ZoteroDatabase): string[] {
-  return distinct(
-    allTagNamesQuery
-      .prepared(db)
-      .all()
-      .map((row) => row.name),
-  ).toSorted((a, b) => a.localeCompare(b));
+  return [
+    ...new Set(
+      allTagNamesQuery
+        .prepared(db)
+        .all()
+        .map((row) => row.name),
+    ),
+  ].toSorted((a, b) => a.localeCompare(b));
 }
 
 const libraryTagNamesQuery = defineQuery<{ libraryID: number }>()(
@@ -96,10 +97,12 @@ export function getLibraryTagNames(
   db: ZoteroDatabase,
   libraryID: number,
 ): string[] {
-  return distinct(
-    libraryTagNamesQuery
-      .prepared(db)
-      .all({ libraryID })
-      .map((row) => row.tag.name),
-  ).toSorted((a, b) => a.localeCompare(b));
+  return [
+    ...new Set(
+      libraryTagNamesQuery
+        .prepared(db)
+        .all({ libraryID })
+        .map((row) => row.tag.name),
+    ),
+  ].toSorted((a, b) => a.localeCompare(b));
 }

@@ -90,7 +90,7 @@ describe("formatPandocCitation", () => {
   it.each(["", "Doe 2024", "line\nbreak"])(
     "rejects the unrepresentable citation key %j",
     (citationKey) => {
-      expect(() => formatPandocCitation([item(citationKey)])).toThrowError(
+      expect(() => formatPandocCitation([item(citationKey)])).toThrow(
         expect.objectContaining({
           name: "PandocCitationError",
           code: "unrepresentable-value",
@@ -187,7 +187,7 @@ describe("formatPandocCitation", () => {
     (property, prefix, suffix) => {
       expect(() =>
         formatPandocCitation([item("doe2024", { prefix, suffix })]),
-      ).toThrowError(
+      ).toThrow(
         expect.objectContaining({
           code: "unsafe-affix",
           itemIndex: 0,
@@ -206,9 +206,7 @@ describe("formatPandocCitation", () => {
     ["locator.value", { label: "p.", value: "3-5; appendix" }],
     ["locator.value", { label: "p.", value: "3\n4" }],
   ] as const)("rejects an unsafe %s", (property, locator) => {
-    expect(() =>
-      formatPandocCitation([item("doe2024", { locator })]),
-    ).toThrowError(
+    expect(() => formatPandocCitation([item("doe2024", { locator })])).toThrow(
       expect.objectContaining({
         code: "unsafe-locator",
         itemIndex: 0,
@@ -222,17 +220,15 @@ describe("formatPandocCitation", () => {
     ["items", {}],
     ["items", [{ citationKey: "doe2024" }]],
   ] as const)("rejects invalid %s input", (property, input) => {
-    expect(() =>
-      formatPandocCitation(input as unknown as PandocCitationItem[]),
-    ).toThrowError(
-      expect.objectContaining({ code: "invalid-input", property }),
-    );
+    expect(() => {
+      Reflect.apply(formatPandocCitation, undefined, [input]);
+    }).toThrow(expect.objectContaining({ code: "invalid-input", property }));
   });
 
   it("rejects an unknown form", () => {
     expect(() =>
       formatPandocCitation([item("doe2024")], "author-in-text" as "normal"),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining({ code: "invalid-input", property: "form" }),
     );
   });

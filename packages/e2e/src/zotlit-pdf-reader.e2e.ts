@@ -70,7 +70,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app, zotlit, page }, { path, attachmentKey, otherPath }) => {
           await using cleanup = new AsyncDisposableStack();
           const services = () => zotlit.services;
-          const registries = app as unknown as Registries;
+          const registries = app as typeof app & Registries;
           const coreEmbed = registries.embedRegistry.embedByExtension.pdf;
           const embedOf = (target: string) => {
             const creator = registries.embedRegistry.embedByExtension.pdf as (
@@ -218,10 +218,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ) => {
           await using cleanup = new AsyncDisposableStack();
           const s = zotlit.services;
-          const vault = app.vault as unknown as {
-            getConfig(key: string): unknown;
-            setConfig(key: string, value: unknown): void;
-          };
+          const vault = app.vault;
           const focusNewTab = vault.getConfig("focusNewTab");
           cleanup.defer(() => vault.setConfig("focusNewTab", focusNewTab));
           const savedDocument = s.bridge.runSync(s.settings.current)[

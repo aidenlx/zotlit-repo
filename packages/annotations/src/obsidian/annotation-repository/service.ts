@@ -511,7 +511,7 @@ export function layerAnnotationRepository(options: {
           })),
         ),
       });
-    }).pipe(Effect.orDie, withLogCategory("annotation-repository")),
+    }).pipe(withLogCategory("annotation-repository")),
   );
 }
 

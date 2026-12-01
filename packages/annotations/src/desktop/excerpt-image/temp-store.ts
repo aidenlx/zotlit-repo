@@ -13,7 +13,7 @@ export const publishExcerptPng = Effect.fnUntraced(
   function* (
     fingerprint: string,
     bytes: Uint8Array,
-    directory = excerptTempDirectory(),
+    directory: string = excerptTempDirectory(),
   ) {
     const fs = yield* FileSystem.FileSystem;
     yield* fs.makeDirectory(directory, { recursive: true });

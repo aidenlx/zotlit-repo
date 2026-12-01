@@ -40,8 +40,8 @@ export const openQuerySources = Effect.sync(() => {
   ) {
     const { dataset, filter, paths, group, formulas = [] } = plan;
     if (
-      !filter?.customFields.length &&
-      !formulas.some((formula) => formula.plan.customFields.length) &&
+      (filter?.customFields.length ?? 0) === 0 &&
+      !formulas.some((formula) => formula.plan.customFields.length > 0) &&
       !paths.some((path) => path.customField !== null) &&
       !(group && group.customField !== null)
     )
@@ -149,7 +149,7 @@ function unknownCustomField(
 ): Effect.Effect<never, ItemQueryError> {
   const { location, argumentText } = use;
   return Effect.fail(
-    new ItemQueryError({
+    ItemQueryError.make({
       dataset,
       location,
       ...(argumentText === undefined ? {} : { argumentText }),

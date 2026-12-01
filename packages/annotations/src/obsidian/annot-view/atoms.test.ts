@@ -78,7 +78,8 @@ it.effect("interrupts an attachment read when its leaf closes", () =>
     yield* Effect.promise(() => started.promise);
     read[Symbol.dispose]();
     yield* Effect.promise(() => cancelled.promise);
-    expect(yield* Effect.promise(() => read.promise)).toBeNull();
+    const promise = yield* Effect.promise(() => read.promise);
+    expect(promise).toBeNull();
   }),
 );
 
@@ -120,13 +121,11 @@ it.effect(
       });
       expect(started).toEqual(["FIRSTAAA", "SECNDBBB"]);
       second.resolve();
-      expect(yield* Effect.promise(() => b.promise)).toEqual([
-        { kind: "idle" },
-      ]);
+      const promise = yield* Effect.promise(() => b.promise);
+      expect(promise).toEqual([{ kind: "idle" }]);
       first.resolve();
-      expect(yield* Effect.promise(() => a.promise)).toEqual([
-        { kind: "idle" },
-      ]);
+      const promise2 = yield* Effect.promise(() => a.promise);
+      expect(promise2).toEqual([{ kind: "idle" }]);
     }),
 );
 
@@ -197,9 +196,11 @@ it.effect("resolves two card image requests at the same time", () =>
     });
     expect(started).toEqual([0, 1]);
     second.resolve([]);
-    expect(yield* Effect.promise(() => b.promise)).toBeNull();
+    const promise = yield* Effect.promise(() => b.promise);
+    expect(promise).toBeNull();
     first.resolve([]);
-    expect(yield* Effect.promise(() => a.promise)).toBeNull();
+    const promise2 = yield* Effect.promise(() => a.promise);
+    expect(promise2).toBeNull();
   }),
 );
 
@@ -275,9 +276,11 @@ it.effect("resolves suggestions for two tag editors at the same time", () =>
     yield* Effect.promise(() => bothStarted.promise);
     expect(started).toBe(2);
     second.resolve(["second"]);
-    expect(yield* Effect.promise(() => b.promise)).toEqual(["second"]);
+    const promise = yield* Effect.promise(() => b.promise);
+    expect(promise).toEqual(["second"]);
     first.resolve(["first"]);
-    expect(yield* Effect.promise(() => a.promise)).toEqual(["first"]);
+    const promise2 = yield* Effect.promise(() => a.promise);
+    expect(promise2).toEqual(["first"]);
   }),
 );
 
@@ -320,9 +323,8 @@ it.effect("finishes a submitted card write after the last leaf closes", () =>
     host.registry.get(sentinel);
     yield* Effect.promise(() => expired.promise);
     saved.resolve();
-    expect(yield* Effect.promise(() => answer.promise)).toEqual([
-      { kind: "idle" },
-    ]);
+    const promise = yield* Effect.promise(() => answer.promise);
+    expect(promise).toEqual([{ kind: "idle" }]);
   }),
 );
 
@@ -377,7 +379,8 @@ it.effect(
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
-      expect(yield* service.canRedo("RGRPDF24")).toBe(true);
+      const canRedo = yield* service.canRedo("RGRPDF24");
+      expect(canRedo).toBe(true);
       expect(zotero.held?.color).toBe("#2ea8e5");
     }),
 );

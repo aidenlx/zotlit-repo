@@ -39,7 +39,7 @@ export function sha256Hex(text: string): string {
       const s1 = rotate(w2, 17) ^ rotate(w2, 19) ^ (w2 >>> 10);
       words[i] = (words[i - 16]! + s0 + words[i - 7]! + s1) >>> 0;
     }
-    let [a, b, c, d, e, f, g, h] = hash as unknown as number[];
+    let [a, b, c, d, e, f, g, h] = Array.from(hash);
     for (let i = 0; i < 64; i++) {
       const s1 = rotate(e!, 6) ^ rotate(e!, 11) ^ rotate(e!, 25);
       const choice = (e! & f!) ^ (~e! & g!);

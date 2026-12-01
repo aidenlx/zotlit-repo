@@ -72,7 +72,7 @@ export function pointerDrag({
       if (at(event) !== origin) moved = true;
       if (!moved) return;
       delta = at(event) - origin;
-      if (frame) return;
+      if (frame !== 0) return;
       frame = win.requestAnimationFrame(() => {
         frame = 0;
         move(delta);

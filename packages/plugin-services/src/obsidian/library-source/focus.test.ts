@@ -28,18 +28,24 @@ it.effect("counts a focused popout window of the app as focus", () =>
       windowFocus(Stream.fromPubSub(changes), Effect.succeed([main]), main),
       (on) => Queue.offer(seen, on),
     ).pipe(Effect.forkChild({ startImmediately: true }));
-    expect(yield* Queue.take(seen)).toBe(true);
+    const item = yield* Queue.take(seen);
+    expect(item).toBe(true);
     main.blur();
-    expect(yield* Queue.take(seen)).toBe(false);
+    const item2 = yield* Queue.take(seen);
+    expect(item2).toBe(false);
     popout.focused = true;
     yield* PubSub.publish(changes, { _tag: "window-open", window: popout });
-    expect(yield* Queue.take(seen)).toBe(true);
+    const item3 = yield* Queue.take(seen);
+    expect(item3).toBe(true);
     popout.blur();
-    expect(yield* Queue.take(seen)).toBe(false);
+    const item4 = yield* Queue.take(seen);
+    expect(item4).toBe(false);
     popout.focus();
-    expect(yield* Queue.take(seen)).toBe(true);
+    const item5 = yield* Queue.take(seen);
+    expect(item5).toBe(true);
     yield* PubSub.publish(changes, { _tag: "window-close", window: popout });
-    expect(yield* Queue.take(seen)).toBe(false);
+    const item6 = yield* Queue.take(seen);
+    expect(item6).toBe(false);
     yield* Fiber.interrupt(fiber);
   }),
 );
@@ -53,9 +59,11 @@ it.effect("counts a popout window that was open before the subscription", () =>
       windowFocus(Stream.never, Effect.succeed([main, popout]), main),
       (on) => Queue.offer(seen, on),
     ).pipe(Effect.forkChild({ startImmediately: true }));
-    expect(yield* Queue.take(seen)).toBe(false);
+    const item = yield* Queue.take(seen);
+    expect(item).toBe(false);
     popout.focus();
-    expect(yield* Queue.take(seen)).toBe(true);
+    const item2 = yield* Queue.take(seen);
+    expect(item2).toBe(true);
     yield* Fiber.interrupt(fiber);
   }),
 );

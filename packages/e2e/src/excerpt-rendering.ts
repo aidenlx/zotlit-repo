@@ -79,7 +79,7 @@ async function waitForPlugin(vaultId: string): Promise<void> {
   await obRunUntil(
     vaultId,
     async ({ zotlit }) => {
-      return !!zotlit.services.excerptImage;
+      return zotlit.services.excerptImage != null;
     },
     undefined,
     {
@@ -95,7 +95,7 @@ async function resolveDigest(
 ): Promise<PixelResult> {
   return await obRun(
     vaultId,
-    async ({ app, zotlit }, { entry, relative, caseIndex }) => {
+    async ({ app, zotlit, require }, { entry, relative, caseIndex }) => {
       const outcome = await zotlit.services.bridge.runPromise(
         zotlit.services.excerptImage.resolve(
           (() => {
@@ -177,7 +177,7 @@ async function disposeRenderProbe(vaultId: string): Promise<void> {
     vaultId,
     async ({ page: helpers }) => {
       const state = helpers.scratch.__zotlitExcerptProbe!;
-      if (!state) return "absent";
+      if (state == null) return "absent";
       state.controller.abort();
       state.diagnostics.release();
       void state.completion!.catch(() => {
@@ -206,7 +206,7 @@ async function disposeRenderProbe(vaultId: string): Promise<void> {
     vaultId,
     async ({ page: helpers }) => {
       const state = helpers.scratch.__zotlitExcerptProbe!;
-      if (!state)
+      if (state == null)
         return {
           snapshot: {
             phase: "idle",
@@ -350,8 +350,16 @@ async function startRenderProbe(
           (value) => {
             state.outcome = { kind: value.kind };
           },
-          (error) => {
-            state.outcome = { name: error?.name ?? String(error) };
+          (error: unknown) => {
+            state.outcome = {
+              name:
+                typeof error === "object" &&
+                error !== null &&
+                "name" in error &&
+                typeof error.name === "string"
+                  ? error.name
+                  : String(error),
+            };
           },
         )
         .then(async () => {
@@ -415,7 +423,7 @@ async function startRenderProbe(
     retry: () =>
       obRun(
         vaultId,
-        async ({ page: helpers }) => {
+        async ({ page: helpers, require }) => {
           const state = helpers.scratch.__zotlitExcerptProbe!;
           state.diagnostics.release();
           const outcome = await state.bridge.runPromise(
@@ -525,7 +533,7 @@ export async function verifyExcerptRendering(
     await obRun(
       vaultId,
       async (
-        { app, zotlit, page: helpers },
+        { app, zotlit, page: helpers, require },
         { failuresToCheck, relative, EXCERPT_RENDERING_VAULT_DIR },
       ) => {
         const acceptance = helpers.scratch.__zotlitExcerptAcceptance;
@@ -755,8 +763,10 @@ export async function verifyExcerptRendering(
               electron: { before, during, after },
             };
           })()
-            .catch((error) => {
-              acceptance.error = error?.stack ?? String(error);
+            .catch((error: unknown) => {
+              acceptance.error =
+                (error instanceof Error ? error.stack : undefined) ??
+                String(error);
             })
             .finally(() => {
               acceptance.settled = true;
@@ -801,7 +811,10 @@ export async function verifyExcerptRendering(
 
   expect(result.cold).toHaveLength(EXCERPT_RENDERING_CASES.length);
   expect(
-    result.cold.every(({ kind, bytes }) => kind === "available" && !!bytes),
+    result.cold.every(
+      ({ kind, bytes }) =>
+        kind === "available" && bytes !== undefined && bytes !== 0,
+    ),
   ).toBe(true);
   expect(result.cold.every(({ sha256 }) => typeof sha256 === "string")).toBe(
     true,
@@ -996,7 +1009,7 @@ export async function verifyZoteroExcerptParity(
   const keys = ["FDRFQ7C2", "TYY6Z6ZF", "4PE492KU"];
   const result = await obRun(
     vaultId,
-    async ({ app, zotlit }, { keys }) => {
+    async ({ app, zotlit, require }, { keys }) => {
       const services = zotlit.services;
       await services.bridge.runPromise(services.zoteroReads.refresh);
       const list = await services.bridge.runPromise(
@@ -1120,7 +1133,7 @@ export async function verifyZoteroExcerptParity(
             height: bitmap.height,
             foreground: foreground / (bitmap.width * bitmap.height),
             quadrants: counts.map((value) =>
-              foreground ? value / foreground : 0,
+              foreground !== 0 ? value / foreground : 0,
             ),
             annotationColor: rgb
               ? annotationColor / (bitmap.width * bitmap.height)

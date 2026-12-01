@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noLayerCheck } from "./oxlint-plugin-keyboard.ts";
+import { noKeyEventProperty, noLayerCheck } from "./oxlint-plugin-keyboard.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -68,5 +68,24 @@ tester.run("no-layer-check", noLayerCheck, {
       code: "const MENU = 'menuitem';\nscope.register([], 'Enter', (e) => e.target.closest(`[role=\"${MENU}\"]`));",
       errors: layerCheck,
     },
+  ],
+});
+
+const keyEventProperty = [{ messageId: "keyEventProperty" }];
+
+tester.run("no-key-event-property", noKeyEventProperty, {
+  valid: [
+    "if (composing(event)) return;",
+    'const init = { key: "Escape", isComposing: true };',
+    "const code = event.code;",
+  ],
+  invalid: [
+    { code: "if (event.isComposing) return;", errors: keyEventProperty },
+    {
+      code: "if (event.nativeEvent.keyCode === 229) return;",
+      errors: keyEventProperty,
+    },
+    { code: "const key = event.which;", errors: keyEventProperty },
+    { code: "const { isComposing } = event;", errors: keyEventProperty },
   ],
 });

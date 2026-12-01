@@ -42,15 +42,18 @@ describe("the read gate", () => {
             yield* TestClock.adjust("10 millis");
             return yield* Fiber.join(writer);
           });
-        expect(yield* closedFor("300 millis")).toBe(310);
-        expect(yield* closedFor("1500 millis")).toBe(10);
+        const closed = yield* closedFor("300 millis");
+        expect(closed).toBe(310);
+        const closed2 = yield* closedFor("1500 millis");
+        expect(closed2).toBe(10);
       }),
   );
 
   it.effect("runs the exclusive step at once when no reader holds it", () =>
     Effect.gen(function* () {
       const gate = yield* makeReadGate("1 second");
-      expect(yield* gate.exclusive(Effect.succeed("ran"))).toBe("ran");
+      const exclusive = yield* gate.exclusive(Effect.succeed("ran"));
+      expect(exclusive).toBe("ran");
     }),
   );
 
@@ -63,13 +66,16 @@ describe("the read gate", () => {
         .exclusive(Deferred.succeed(ran, undefined))
         .pipe(Effect.forkChild(started));
       expect(gate.waiting()).toBe(true);
-      expect(yield* Deferred.isDone(ran)).toBe(false);
+      const isDone = yield* Deferred.isDone(ran);
+      expect(isDone).toBe(false);
       yield* TestClock.adjust("10 seconds");
       yield* Effect.scoped(gate.enter);
-      expect(yield* Deferred.isDone(ran)).toBe(false);
+      const isDone2 = yield* Deferred.isDone(ran);
+      expect(isDone2).toBe(false);
       yield* Scope.close(reader, Exit.void);
       yield* Fiber.join(writer);
-      expect(yield* Deferred.isDone(ran)).toBe(true);
+      const isDone3 = yield* Deferred.isDone(ran);
+      expect(isDone3).toBe(true);
       expect(gate.waiting()).toBe(false);
     }),
   );
@@ -144,7 +150,9 @@ describe("the read gate", () => {
             ),
           ).pipe(Effect.forkChild, Effect.andThen(Effect.sleep("100 millis"))),
         ).pipe(Effect.forkChild);
-        const streams = yield* Effect.all([stream, stream, stream]);
+        const streams = yield* Effect.all([stream, stream, stream], {
+          concurrency: 1,
+        });
         yield* TestClock.adjust("1 second");
         const writer = yield* gate
           .exclusive(Deferred.succeed(entered, undefined))
@@ -154,12 +162,15 @@ describe("the read gate", () => {
           Effect.forkChild({ startImmediately: true }),
         );
         yield* TestClock.adjust("300 millis");
-        expect(Option.isSome(yield* Fiber.join(waited))).toBe(true);
+        const waitedResult = yield* Fiber.join(waited);
+        expect(Option.isSome(waitedResult)).toBe(true);
         yield* Fiber.join(writer);
         const before = reads;
         yield* TestClock.adjust("1 second");
         expect(reads).toBeGreaterThan(before);
-        yield* Effect.forEach(streams, Fiber.interrupt);
+        yield* Effect.forEach(streams, (fiber) => Fiber.interrupt(fiber), {
+          concurrency: 1,
+        });
       }),
   );
 

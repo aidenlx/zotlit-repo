@@ -63,8 +63,9 @@ export function layoutRows(
     .sort(
       (a, b) =>
         sign *
-        (compareStrings(groups.get(a)!.label, groups.get(b)!.label) ||
-          compareStrings(a, b)),
+        (compareStrings(groups.get(a)!.label, groups.get(b)!.label) !== 0
+          ? compareStrings(groups.get(a)!.label, groups.get(b)!.label)
+          : compareStrings(a, b)),
     );
   if (groups.has(null)) order.push(null);
   let hidden: QueryFileGroupValue[] = [];

@@ -12,6 +12,12 @@ export type CellContentModel =
     }
   | { readonly kind: "list"; readonly entries: readonly CellContentModel[] };
 
+export function isValueList(
+  value: QueryViewValue | undefined,
+): value is readonly QueryViewValue[] {
+  return Array.isArray(value);
+}
+
 export function cellText(
   property: string,
   value: QueryViewValue | undefined,
@@ -32,8 +38,7 @@ export function cellContentModel(
       code: error.code,
       message: error.message,
     };
-  if (!Array.isArray(value) || !holdsError(value))
-    return { kind: "text", text };
+  if (!isValueList(value) || !holdsError(value)) return { kind: "text", text };
   return {
     kind: "list",
     entries: value
@@ -45,6 +50,6 @@ export function cellContentModel(
 export function holdsError(value: QueryViewValue | undefined): boolean {
   return (
     errorCell(value) !== null ||
-    (Array.isArray(value) && value.some((entry) => holdsError(entry)))
+    (isValueList(value) && value.some((entry) => holdsError(entry)))
   );
 }

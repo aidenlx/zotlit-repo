@@ -260,17 +260,17 @@ export class ReplicaWriter {
       options,
     );
     const refused = new Set(normalized.problems.map((problem) => problem.key));
-    if (normalized.problems.length)
+    if (normalized.problems.length > 0)
       yield* this.#skip(db, normalized.problems, { libraryID, report });
     const waiting = yield* this.#splitPending(db, items, {
       libraryID,
       report,
       refused,
     });
-    const batch = waiting.size ? without(normalized, waiting) : normalized;
-    if (batch.collections.length)
+    const batch = waiting.size > 0 ? without(normalized, waiting) : normalized;
+    if (batch.collections.length > 0)
       yield* this.#writeCollections(db, batch, { libraryID, report });
-    if (batch.items.length) {
+    if (batch.items.length > 0) {
       yield* this.#writeItems(db, batch, { libraryID, report });
       yield* this.#release(db, {
         libraryID,
@@ -336,7 +336,11 @@ export class ReplicaWriter {
     );
     const parents = new Set<string>();
     for (const { data } of byKey.values())
-      if (data.parentItem && !byKey.has(data.parentItem))
+      if (
+        typeof data.parentItem === "string" &&
+        data.parentItem !== "" &&
+        !byKey.has(data.parentItem)
+      )
         parents.add(data.parentItem);
     if (parents.size === 0) return new Set();
     const missing = new Set(
@@ -351,7 +355,12 @@ export class ReplicaWriter {
     if (missing.size === 0) return new Set();
     const waits = (item: WebApiItem, seen: Set<string>): boolean => {
       const parent = item.data.parentItem;
-      if (!parent || seen.has(item.data.key)) return false;
+      if (
+        typeof parent !== "string" ||
+        parent === "" ||
+        seen.has(item.data.key)
+      )
+        return false;
       seen.add(item.data.key);
       if (missing.has(parent)) return true;
       const inside = byKey.get(parent);
@@ -436,7 +445,7 @@ export class ReplicaWriter {
       this.#facts.lastCollectionID,
       ...stored.values(),
     );
-    if (existing.length) {
+    if (existing.length > 0) {
       db.run(restoreCollections(list(existing)));
       yield;
     }
@@ -483,7 +492,7 @@ export class ReplicaWriter {
     const trashed = batch.collections
       .filter((row) => row[4] === 1)
       .map(([key]) => stored.get(key));
-    if (trashed.length) {
+    if (trashed.length > 0) {
       db.run(sql`insert or replace into deletedCollections (collectionID, dateDeleted)
         select value, ${writtenAt} from json_each(${json(trashed)})`);
       yield;
@@ -590,7 +599,7 @@ export class ReplicaWriter {
       this.#facts.lastItemID,
       ...itemIDs.values(),
     );
-    if (existing.length) {
+    if (existing.length > 0) {
       const members = delta
         ? batch.members.map(([key, collection]) => [id(key), collection])
         : null;
@@ -600,14 +609,14 @@ export class ReplicaWriter {
         removing: false,
       });
     }
-    if (batch.fields.length) {
+    if (batch.fields.length > 0) {
       const first = this.#facts.nextValueID;
       const rows = batch.fields
         .map(([key, fieldID, value]) => [id(key), fieldID, value])
-        .sort(
-          (a, b) =>
-            (a[0] as number) - (b[0] as number) ||
-            (a[1] as number) - (b[1] as number),
+        .sort((a, b) =>
+          (a[0] as number) - (b[0] as number) !== 0
+            ? (a[0] as number) - (b[0] as number)
+            : (a[1] as number) - (b[1] as number),
         )
         .map((row, index) => [...row, first + index]);
       this.#facts.nextValueID += rows.length;
@@ -619,7 +628,7 @@ export class ReplicaWriter {
         select value ->> 0, value ->> 1, value ->> 3 from json_each(${text})`);
       yield;
     }
-    if (batch.creators.length) {
+    if (batch.creators.length > 0) {
       const first = this.#facts.nextCreatorID;
       const text = json(
         batch.creators.map(([key, ...rest], index) => [
@@ -636,7 +645,7 @@ export class ReplicaWriter {
         select value ->> 0, value ->> 6, value ->> 4, value ->> 5 from json_each(${text})`);
       yield;
     }
-    if (batch.tags.length) {
+    if (batch.tags.length > 0) {
       const text = json(batch.tags.map(([key, ...rest]) => [id(key), ...rest]));
       db.run(
         sql`insert or ignore into tags (name) select value ->> 1 from json_each(${text})`,
@@ -647,7 +656,7 @@ export class ReplicaWriter {
         join tags as t on t.name = j.value ->> 1`);
       yield;
     }
-    if (batch.relations.length) {
+    if (batch.relations.length > 0) {
       const text = json(
         batch.relations.map(([key, ...rest]) => [id(key), ...rest]),
       );
@@ -660,7 +669,7 @@ export class ReplicaWriter {
         join relationPredicates as p on p.predicate = j.value ->> 1`);
       yield;
     }
-    if (batch.members.length) {
+    if (batch.members.length > 0) {
       const text = json(
         batch.members.map(([key, collection]) => [id(key), collection]),
       );
@@ -685,13 +694,13 @@ export class ReplicaWriter {
       yield;
     }
     const parentOf = sql`(select p.itemID from items as p where p.libraryID = ${libraryID} and p.key = j.value ->> 1)`;
-    if (batch.notes.length) {
+    if (batch.notes.length > 0) {
       db.run(sql`insert into itemNotes (itemID, parentItemID, note, title)
         select j.value ->> 0, ${parentOf}, j.value ->> 2, j.value ->> 3
         from json_each(${json(batch.notes.map(([key, ...rest]) => [id(key), ...rest]))}) as j`);
       yield;
     }
-    if (batch.attachments.length) {
+    if (batch.attachments.length > 0) {
       db.run(sql`insert into itemAttachments (itemID, parentItemID, linkMode, contentType, charsetID, path, syncState, lastRead)
         select j.value ->> 0, ${parentOf}, j.value ->> 2, j.value ->> 3,
           (select charsetID from charsets where charset = j.value ->> 4), j.value ->> 5, 0, j.value ->> 6
@@ -701,32 +710,32 @@ export class ReplicaWriter {
         for (const [key] of batch.attachments)
           this.#groupAttachments.add(id(key));
     }
-    if (batch.annotations.length) {
+    if (batch.annotations.length > 0) {
       db.run(sql`insert into itemAnnotations (itemID, parentItemID, type, authorName, text, comment, color, pageLabel, sortIndex, position, isExternal)
         select j.value ->> 0, ${parentOf}, j.value ->> 2, j.value ->> 3, j.value ->> 4, j.value ->> 5,
           j.value ->> 6, j.value ->> 7, j.value ->> 8, j.value ->> 9, 0
         from json_each(${json(batch.annotations.map(([key, ...rest]) => [id(key), ...rest]))}) as j`);
       yield;
     }
-    if (batch.trash.length) {
+    if (batch.trash.length > 0) {
       db.run(sql`insert into deletedItems (itemID, dateDeleted)
         select value, ${writtenAt} from json_each(${json(batch.trash.map(id))})`);
       yield;
     }
-    if (batch.users.length) {
+    if (batch.users.length > 0) {
       db.run(sql`insert into users (userID, name) select value ->> 0, value ->> 1 from json_each(${json(batch.users)}) where true
         on conflict (userID) do update set name = excluded.name`);
       yield;
     }
-    if (batch.groupItems.length) {
+    if (batch.groupItems.length > 0) {
       db.run(sql`insert into groupItems (itemID, createdByUserID, lastModifiedByUserID)
         select value ->> 0, value ->> 1, value ->> 2
         from json_each(${json(batch.groupItems.map(([key, ...rest]) => [id(key), ...rest]))})`);
       yield;
     }
-    if (search && batch.search.length) {
+    if (search && batch.search.length > 0) {
       const names = new Map<string, string[]>();
-      if (batch.searchCreators.length) {
+      if (batch.searchCreators.length > 0) {
         for (const { item, name } of db.all<{
           item: string;
           name: string | null;
@@ -871,7 +880,7 @@ export class ReplicaWriter {
   ): Generator<void, WaveReport> {
     const { libraryID } = keys;
     const items = keys.items ?? [];
-    if (items.length) {
+    if (items.length > 0) {
       const doomed = db.all<{ id: number; key: string }>(
         sql`with recursive doomed(itemID) as (
           select itemID from items where libraryID = ${libraryID} and key in ${list(items)}
@@ -914,7 +923,7 @@ export class ReplicaWriter {
       yield* this.#forget(db, { libraryID, keys: items });
     }
     const collections = keys.collections ?? [];
-    if (collections.length) {
+    if (collections.length > 0) {
       const doomed = db.all<{ id: number; key: string }>(
         sql`with recursive doomed(collectionID) as (
           select collectionID from collections where libraryID = ${libraryID} and key in ${list(collections)}

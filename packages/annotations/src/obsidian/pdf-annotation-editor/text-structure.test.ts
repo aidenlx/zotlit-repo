@@ -44,7 +44,7 @@ async function trialData() {
   return {
     pdfs: Object.fromEntries(
       await Promise.all(
-        PDFS.map(async (name) => [
+        PDFS.map(async (name): Promise<[string, string]> => [
           name,
           (await readFile(resolve(assets, name))).toString("base64"),
         ]),

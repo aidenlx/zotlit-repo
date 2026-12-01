@@ -237,12 +237,16 @@ const prepareCreationPreviews = Effect.fnUntraced(function* (
   items: readonly Item[],
   options: { reads: ZoteroReadsApi; create: CreateAtGate },
 ) {
-  const profiles = yield* Effect.forEach(yield* selectableProfiles, (profile) =>
-    Effect.map(resolveProfileDocument(profile), (document) => ({
-      profile,
-      document,
-      reserved: new Set<string>(),
-    })),
+  const selectableProfilesResult = yield* selectableProfiles;
+  const profiles = yield* Effect.forEach(
+    selectableProfilesResult,
+    (profile) =>
+      Effect.map(resolveProfileDocument(profile), (document) => ({
+        profile,
+        document,
+        reserved: new Set<string>(),
+      })),
+    { concurrency: 1 },
   );
   const itemsByID = new Map(items.map((item) => [item.itemID, item]));
   const facetsByID = new Map<number, ItemFacets>();
@@ -314,12 +318,12 @@ const prepareCreationPreviews = Effect.fnUntraced(function* (
   for (const item of items) {
     const facets = facetsByID.get(item.itemID);
     if (!facets) continue;
-    previews.set(
-      item.itemID,
-      yield* Effect.forEach(profiles, (entry) =>
-        previewOf(item, facets, entry),
-      ),
+    const results = yield* Effect.forEach(
+      profiles,
+      (entry) => previewOf(item, facets, entry),
+      { concurrency: 1 },
     );
+    previews.set(item.itemID, results);
   }
   yield* Effect.logDebug("Prepared creation previews for {count} Items").pipe(
     Effect.annotateLogs({ count: items.length }),
@@ -334,8 +338,10 @@ const selectableProfiles = Effect.gen(function* () {
     DEFAULT_PROFILE,
     ...(yield* profiles.profiles).map(({ id }) => id),
   ];
-  const resolved = yield* Effect.forEach(selectors, (selector) =>
-    profiles.resolveProfile(selector),
+  const resolved = yield* Effect.forEach(
+    selectors,
+    (selector) => profiles.resolveProfile(selector),
+    { concurrency: 1 },
   );
   return resolved.filter(
     (profile): profile is ResolvedProfile => profile !== undefined,
@@ -440,17 +446,22 @@ const prepareProfileNote = Effect.fnUntraced(function* (
   }: { create: CreateAtGate } & Pick<ComposeNoteDeps, "events">,
 ) {
   const { profile, document, note, filename } = options;
+  const renderDocumentFilenameResult = yield* renderDocumentFilename(
+    document,
+    filename,
+  );
   const preparedPath = yield* resolveRenderedNotePath(
     profile.bindings["note.literature-folder"],
-    yield* renderDocumentFilename(document, filename),
+    renderDocumentFilenameResult,
   );
+  const now = yield* DateTime.now;
   const prepared = prepareManagedFrontmatter(
     document.frontmatter,
     note,
-    toInstant(yield* DateTime.now),
+    toInstant(now),
   );
   if ("failures" in prepared)
-    return yield* new ManagedFrontmatterRefused({
+    return yield* ManagedFrontmatterRefused.make({
       fields: prepared.failures.map(({ key }) => key),
     });
   const frontmatterFields =
@@ -481,7 +492,7 @@ const prepareProfileNote = Effect.fnUntraced(function* (
         const reads = yield* (yield* ZoteroReads).snapshot;
         const item = yield* readItem(reads, note.indexedKey);
         if (!item)
-          return yield* new ItemNotFound({
+          return yield* ItemNotFound.make({
             indexedKey: note.indexedKey,
             message: m.notice_protocol_item_not_found(),
           });
@@ -506,13 +517,15 @@ const getImportedNotesForItem = Effect.fnUntraced(function* (
       const reads = yield* (yield* ZoteroReads).snapshot;
       const item = yield* readItem(reads, indexedKey);
       if (!item)
-        return yield* new ItemNotFound({
+        return yield* ItemNotFound.make({
           indexedKey,
           message: `Zotero item not found: ${indexedKey}`,
         });
       const { childNotes } = yield* reads.ItemFamily({ itemID: item.itemID });
-      const notes = yield* Effect.forEach(childNotes, (note) =>
-        noteIndex.getImportedNoteByNoteKey(note.indexedKey),
+      const notes = yield* Effect.forEach(
+        childNotes,
+        (note) => noteIndex.getImportedNoteByNoteKey(note.indexedKey),
+        { concurrency: 1 },
       );
       return notes.flat();
     }),
@@ -525,7 +538,7 @@ const prepareProfileSwitch = Effect.fnUntraced(function* (file: TFile) {
   const imported = noteKeyFromFrontmatter(cache) !== null;
   const indexedKey = itemKeyFromFrontmatter(cache);
   if (!imported && !indexedKey)
-    return yield* new NotLiteratureNote({ path: file.path });
+    return yield* NotLiteratureNote.make({ path: file.path });
   const source = relocationSource(current);
   const profiles = (yield* selectableProfiles).map((profile) => ({
     ...profilePreview(

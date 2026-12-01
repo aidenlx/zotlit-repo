@@ -20,14 +20,17 @@ export async function verifyPdfReads(
   const saved = await obRun(
     vaultId,
     async ({ app, zotlit, page }) => {
-      return JSON.stringify({
-        layout: app.workspace.getLayout(),
-        settings: zotlit.services.bridge.runSync(
-          zotlit.services.settings.current,
-        ),
+      return {
+        layout: JSON.stringify(app.workspace.getLayout()),
+        document:
+          zotlit.services.bridge.runSync(zotlit.services.settings.current)[
+            "library.document"
+          ] ?? null,
         takeover: page.reader.takeover(),
-        ledger: app.loadLocalStorage("zotlit-use-ledger") ?? null,
-      });
+        ledger: JSON.stringify(
+          app.loadLocalStorage("zotlit-use-ledger") ?? null,
+        ),
+      };
     },
     undefined,
   );
@@ -52,7 +55,7 @@ export async function verifyPdfReads(
         for (let i = 0; i < 200 && stillOpen(); i++)
           await new Promise((r) => setTimeout(r, 25));
         if (stillOpen()) throw new Error("The ZotLit services did not close");
-        app.saveLocalStorage("zotlit-use-ledger", JSON.parse(saved).ledger);
+        app.saveLocalStorage("zotlit-use-ledger", JSON.parse(saved.ledger));
         await app.plugins.enablePlugin("zotlit");
         return JSON.stringify(
           Object.fromEntries(
@@ -72,7 +75,7 @@ export async function verifyPdfReads(
       },
       { saved },
     );
-    expect(JSON.parse(restored)).toEqual(JSON.parse(saved).ledger ?? {});
+    expect(JSON.parse(restored)).toEqual(JSON.parse(saved.ledger) ?? {});
   });
   cleanup.defer(async () => {
     db.prepare("UPDATE itemAttachments SET parentItemID=? WHERE itemID=?").run(
@@ -81,7 +84,7 @@ export async function verifyPdfReads(
     );
     await obRun(
       vaultId,
-      async ({ app, zotlit, page }, { savedJson }) => {
+      async ({ app, zotlit, page }, { saved }) => {
         const s = zotlit.services;
         (
           app.workspace.getLeavesOfType(
@@ -90,18 +93,17 @@ export async function verifyPdfReads(
             view: PagePdfReaderView;
           })[]
         ).forEach((l) => l.detach());
-        const saved = JSON.parse(savedJson);
         s.bridge.runSync(
           s.settings.update({
-            "library.document": saved.settings["library.document"] ?? null,
+            "library.document": saved.document,
           }),
         );
         await page.reader.setTakeover(saved.takeover);
         await s.bridge.runPromise(s.settings.flush);
-        await app.workspace.changeLayout(saved.layout);
+        await app.workspace.changeLayout(JSON.parse(saved.layout));
         await s.bridge.runPromise(s.zoteroReads.refresh);
       },
-      { savedJson: saved },
+      { saved },
     );
   });
   await obRun(
@@ -262,14 +264,9 @@ export async function verifyPdfReads(
           .querySelector<HTMLElement>(".prompt .suggestion-item")
           ?.textContent.includes("Ten Simple Rules for Better Figures"),
       );
-      activeDocument.querySelector<HTMLElement>(".prompt input")!.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "Escape",
-          code: "Escape",
-          keyCode: 27,
-          which: 27,
-          bubbles: true,
-        }),
+      page.input.legacyKeydown(
+        activeDocument.querySelector<HTMLElement>(".prompt input")!,
+        "Escape",
       );
     },
     undefined,

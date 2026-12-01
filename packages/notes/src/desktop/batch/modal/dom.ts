@@ -1,4 +1,5 @@
 import type { BatchFailure } from "#obsidian/batch/batch-run.ts";
+import { SecureRandom } from "effect/crypto";
 import type { App } from "obsidian";
 import { setIcon, setTooltip } from "obsidian";
 
@@ -46,7 +47,7 @@ export function profileChoiceControl(
         cls: cn(
           "zt:text-xs zt:leading-normal zt:text-pretty zt:text-(--text-muted)",
         ),
-        attr: { id: `zt-profile-choice-${crypto.randomUUID()}` },
+        attr: { id: `zt-profile-choice-${SecureRandom.uuidV4Unsafe()}` },
       })
     : undefined;
   const picker = container.createDiv({
@@ -107,6 +108,8 @@ function profileChoiceLabel({ count = 0, scope }: BatchProfileChoice) {
       return m.batch_profile_affected_label({ count });
     case "all-new":
       return m.batch_profile_override_all_label();
+    case undefined:
+      return undefined;
   }
 }
 

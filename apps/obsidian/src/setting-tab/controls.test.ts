@@ -20,6 +20,7 @@ import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-b
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ShellSettingTab } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { scopedSettingTab } from "./__fixtures__.ts";
 
@@ -119,7 +120,12 @@ it.effect(
           Layer.provide([
             Layer.succeed(
               ZoteroFileSource,
-              ZoteroFileSource.of({ reads: Effect.die("unread") }),
+              ZoteroFileSource.of({
+                reads: cannotFail(
+                  "The controls test reads no Zotero files",
+                  "reads was read",
+                ),
+              }),
             ),
             layerDeviceStorageFrom(device),
             Layer.succeed(PluginSettings, settings),

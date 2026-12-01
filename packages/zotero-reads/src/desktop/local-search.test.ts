@@ -52,6 +52,8 @@ import { ZOTERO_DB_READ_TEMP_PREFIX } from "@zotlit/plugin-kernel/constants.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { LogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { layerLocalItemSearch } from "./local-search.ts";
 import { loadSearchTokenizer } from "./search-tokenizer.ts";
@@ -177,8 +179,8 @@ const drainsOf = (reads: ZoteroReadsClient) =>
     const drained = Effect.gen(function* () {
       for (;;) {
         const ended = yield* subscribedIndexReady(reads);
-        if (!draining(yield* reads.SearchIndexStatus()))
-          return yield* Fiber.interrupt(ended);
+        const searchIndexStatus = yield* reads.SearchIndexStatus();
+        if (!draining(searchIndexStatus)) return yield* Fiber.interrupt(ended);
         yield* Fiber.join(ended);
       }
     }).pipe(
@@ -205,7 +207,10 @@ const searchUntilBuilt = (reads: ZoteroReadsClient, query: string) =>
         return { keys: answer.success.map((hit) => hit.item.key), progress };
       }
       if (answer.failure._tag !== "SearchIndexBuilding")
-        return yield* Effect.die(answer.failure);
+        return yield* cannotFail(
+          "The search fails only while the index builds",
+          answer.failure,
+        );
       progress.push(answer.failure.total);
       yield* Fiber.join(ready);
     }
@@ -344,17 +349,17 @@ describe.skipIf(LIBRARY === null)(
           );
           const { endedAt } = yield* drainsOf(reads);
 
-          expect(
-            yield* Effect.flip(
-              reads.SearchItems({ libraryIDs: [1], query: "", limit: 50 }),
-            ),
-          ).toMatchObject({ _tag: "SearchIndexBuilding" });
+          const error = yield* Effect.flip(
+            reads.SearchItems({ libraryIDs: [1], query: "", limit: 50 }),
+          );
+          expect(error).toMatchObject({ _tag: "SearchIndexBuilding" });
           yield* endedAt(1);
           yield* reads.Refresh();
           yield* clones.removedAfter(1);
           yield* reads.Refresh();
           yield* clones.removedAfter(2);
-          expect(yield* keysOf(reads, "kahneman", [1])).toContain("GAZZZZZY");
+          const keys = yield* keysOf(reads, "kahneman", [1]);
+          expect(keys).toContain("GAZZZZZY");
           yield* reads.Refresh();
           yield* clones.removedAfter(3);
 
@@ -377,8 +382,10 @@ describe.skipIf(LIBRARY === null)(
           expect(new Set(built.progress)).toEqual(new Set([LIBRARY_ROWS + 1]));
           expect(built.keys).not.toContain("TRASH001");
           expect(built.keys).not.toContain("ATTACH01");
-          expect(yield* keysOf(reads, "lecture slides", [1])).toEqual([]);
-          expect(yield* keysOf(reads, "deleted", [1])).toEqual([]);
+          const keys = yield* keysOf(reads, "lecture slides", [1]);
+          expect(keys).toEqual([]);
+          const keys2 = yield* keysOf(reads, "deleted", [1]);
+          expect(keys2).toEqual([]);
         }).pipe(Effect.scoped),
     );
 
@@ -392,10 +399,14 @@ describe.skipIf(LIBRARY === null)(
             localConfig(databasePath, { library: LIBRARY!, version: 1, path }),
           );
           yield* searchUntilBuilt(reads, "yangtze");
-          expect(yield* keysOf(reads, "yangtze", [1])).toEqual([]);
-          expect(yield* keysOf(reads, "yangtze", [2])).toEqual(["GROUP001"]);
-          expect(yield* keysOf(reads, "yangtze", [1, 2])).toEqual(["GROUP001"]);
-          expect(yield* keysOf(reads, "kahneman", [2])).toEqual([]);
+          const keys = yield* keysOf(reads, "yangtze", [1]);
+          expect(keys).toEqual([]);
+          const keys2 = yield* keysOf(reads, "yangtze", [2]);
+          expect(keys2).toEqual(["GROUP001"]);
+          const keys3 = yield* keysOf(reads, "yangtze", [1, 2]);
+          expect(keys3).toEqual(["GROUP001"]);
+          const keys4 = yield* keysOf(reads, "kahneman", [2]);
+          expect(keys4).toEqual([]);
           expect(
             (yield* keysOf(reads, "kahneman", [1, 2])).slice(0, 1),
           ).toEqual(["GAZZZZZ2"]);
@@ -672,15 +683,14 @@ describe.skipIf(LIBRARY === null)(
               path: join(databasePath, "..", "search.sqlite"),
             }),
           );
-          expect(
-            yield* Effect.flip(
-              reads.SearchItems({
-                libraryIDs: [1],
-                query: "kahneman",
-                limit: 10,
-              }),
-            ),
-          ).toMatchObject({ _tag: "SearchIndexIncomplete" });
+          const error = yield* Effect.flip(
+            reads.SearchItems({
+              libraryIDs: [1],
+              query: "kahneman",
+              limit: 10,
+            }),
+          );
+          expect(error).toMatchObject({ _tag: "SearchIndexIncomplete" });
           copyFileSync(LIBRARY!, library);
           {
             using db = new DatabaseSync(databasePath);
@@ -716,11 +726,12 @@ describe.skipIf(LIBRARY === null)(
           );
           expect(failed).toMatchObject({
             _tag: "SearchIndexIncomplete",
-            message: expect.stringContaining("missing-library"),
+            message: stringContaining("missing-library"),
           });
-          expect(yield* reads.SearchIndexStatus()).toMatchObject({
+          const searchIndexStatus = yield* reads.SearchIndexStatus();
+          expect(searchIndexStatus).toMatchObject({
             _tag: "Incomplete",
-            problem: expect.stringContaining("missing-library"),
+            problem: stringContaining("missing-library"),
           });
         }).pipe(Effect.scoped),
     );
@@ -741,7 +752,8 @@ describe.skipIf(LIBRARY === null)(
             _tag: "SearchComponentMissing",
             component: "search-tokenizer",
           });
-          expect(yield* reads.SearchIndexStatus()).toEqual({
+          const searchIndexStatus = yield* reads.SearchIndexStatus();
+          expect(searchIndexStatus).toEqual({
             _tag: "ComponentMissing",
             component: "search-tokenizer",
           });
@@ -1619,7 +1631,10 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
             );
           }
           if (waits) yield* drained;
-          else expect(draining(yield* reads.SearchIndexStatus())).toBe(false);
+          else {
+            const searchIndexStatus = yield* reads.SearchIndexStatus();
+            expect(draining(searchIndexStatus)).toBe(false);
+          }
           const after = indexState(reader);
           expect(after.records).toEqual(storedRecords(scenario.path));
           expect(
@@ -1725,7 +1740,8 @@ describe.skipIf(LIBRARY === null)(`a change in Zotero${skip}`, () => {
         expect(later.filter((phase) => phase === "started").length).toBe(
           later.filter((phase) => phase === "ended").length,
         );
-        expect(yield* reads.SearchIndexStatus()).toEqual({
+        const searchIndexStatus = yield* reads.SearchIndexStatus();
+        expect(searchIndexStatus).toEqual({
           _tag: "Ready",
           updating: false,
         });

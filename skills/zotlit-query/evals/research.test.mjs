@@ -431,7 +431,7 @@ await test("Collection discovery requires a returned path before a matching quer
     [{ ...discovery, exitCode: 1 }, query],
     [{ ...discovery, discovered: [] }, query],
   ])
-    assert.ok(checkCollectionDiscovery(spec, calls).length);
+    assert.ok(checkCollectionDiscovery(spec, calls).length > 0);
 });
 
 await test("tag groups overlap: a paper in two groups is one paper of the count", async () => {

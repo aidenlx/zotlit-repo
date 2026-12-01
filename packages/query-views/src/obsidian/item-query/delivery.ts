@@ -10,8 +10,18 @@ import type {
   WorkerMeasurement,
 } from "#worker/item-query/trace.ts";
 import type { Scope } from "effect";
-import { Cause, Clock, Data, Effect, Exit, Fiber, Pull, Stream } from "effect";
+import {
+  Cause,
+  Clock,
+  Effect,
+  Exit,
+  Fiber,
+  Pull,
+  Schema,
+  Stream,
+} from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 
@@ -28,10 +38,17 @@ export type AnswerTarget =
       readonly format: QueryOutputFormat;
     };
 
-export class DeliveryFailure extends Data.TaggedError("DeliveryFailure")<{
-  readonly code: "result-too-large" | "output-error" | "export-unavailable";
-  readonly message: string;
-}> {}
+export class DeliveryFailure extends Schema.TaggedError<
+  DeliveryFailure,
+  { readonly brand: unique symbol }
+>()("DeliveryFailure", {
+  code: Schema.Literals([
+    "result-too-large",
+    "output-error",
+    "export-unavailable",
+  ]),
+  message: Schema.String,
+}) {}
 
 export interface AnswerDelivery<E> {
   readonly command: QueryCliCommand;
@@ -50,7 +67,7 @@ export const deliverAnswer = <E>({
 }: AnswerDelivery<E>): Effect.Effect<string, E | DeliveryFailure> => {
   if (target.kind === "file" && files === undefined)
     return Effect.fail(
-      new DeliveryFailure({
+      DeliveryFailure.make({
         code: "export-unavailable",
         message: "This device cannot write an export file.",
       }),
@@ -75,7 +92,7 @@ export const deliverAnswer = <E>({
   }).pipe(
     Effect.tapError((error) =>
       Effect.sync(() => {
-        if (error instanceof QueryFailed && error.measurement)
+        if (Schema.is(QueryFailed)(error) && error.measurement)
           observer?.completed(error.measurement);
       }),
     ),
@@ -121,13 +138,13 @@ const toFile = <E>({
         ),
       ),
     );
-    const bytes = yield* files.write(target.path, document).pipe(
-      Effect.catchIf(
-        (error) => error instanceof ExportFileError,
-        ({ message }) =>
-          Effect.fail(new DeliveryFailure({ code: "output-error", message })),
-      ),
-    );
+    const bytes = yield* files
+      .write(target.path, document)
+      .pipe(
+        Effect.catchIf(Schema.is(ExportFileError), ({ message }) =>
+          Effect.fail(DeliveryFailure.make({ code: "output-error", message })),
+        ),
+      );
     const { summary, trace } = yield* read;
     const measurement = yield* trace;
     if (measurement) observer?.completed(measurement);
@@ -149,7 +166,7 @@ const inline = <E>(
         bytes += part.byteLength;
         if (bytes > INLINE_MAX_BYTES)
           return Effect.fail(
-            new DeliveryFailure({
+            DeliveryFailure.make({
               code: "result-too-large",
               message: `The JSON response exceeds the inline limit of ${INLINE_MAX_BYTES} bytes.`,
             }),
@@ -224,7 +241,8 @@ const readAnswer = <E>(
   });
 
 const outOfOrder = (part: QueryAnswerPart | undefined): Effect.Effect<never> =>
-  Effect.die(
+  cannotFail(
+    "The Worker sends a ZotLit Query answer as its head, its chunks and at most one trace, in this order",
     new Error(
       `A ZotLit Query answer stream has ${part?._tag ?? "its end"} out of order`,
     ),

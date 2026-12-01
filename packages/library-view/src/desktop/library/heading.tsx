@@ -110,7 +110,7 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
     );
   if (results?.truncated)
     counts.push(m.library_view_heading_first_shown({ count: results.count }));
-  if (unread && !searching)
+  if (unread !== null && unread !== 0 && !searching)
     counts.push(m.library_view_heading_unread({ count: unread }));
   return (
     <div

@@ -39,7 +39,8 @@ function leave(
   annotationKey: string,
   { write, state }: Outcome,
 ): MutationState {
-  const outcomes = core.outcomes.get(annotationKey) ?? new Map();
+  const outcomes =
+    core.outcomes.get(annotationKey) ?? new Map<OutcomeWrite, MutationState>();
   outcomes.delete(write);
   if (state.kind === "failed" || state.kind === "conflict") {
     outcomes.set(write, state);

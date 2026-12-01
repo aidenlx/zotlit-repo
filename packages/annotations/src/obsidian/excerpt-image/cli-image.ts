@@ -1,6 +1,6 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { PlatformError } from "effect";
-import { Cause, Data, Effect, Result, Schema } from "effect";
+import { Cause, Effect, Result, Schema } from "effect";
 import type { CliData } from "obsidian";
 
 import { renderDiagnostic } from "@zotlit/item-query";
@@ -21,7 +21,7 @@ import type {
   ExcerptFilesUnavailable,
   ExcerptSourceUnavailable,
 } from "./request.ts";
-import type { ExcerptOutcome } from "./service.ts";
+import type { ExcerptError, ExcerptOutcome } from "./service.ts";
 
 const contractVersion = 2;
 
@@ -57,7 +57,7 @@ export interface AnnotationImagePorts {
     ExcerptRequest | ExcerptFilesUnavailable | null,
     ExcerptSourceUnavailable
   >;
-  resolve(request: ExcerptRequest): Effect.Effect<ExcerptOutcome, unknown>;
+  resolve(request: ExcerptRequest): Effect.Effect<ExcerptOutcome, ExcerptError>;
   publish(
     fingerprint: string,
     bytes: Uint8Array,
@@ -65,14 +65,15 @@ export interface AnnotationImagePorts {
   exists(path: string): Effect.Effect<boolean>;
 }
 
-class ImageAnswerError extends Data.TaggedError("ImageAnswerError")<{
-  readonly cause: unknown;
-}> {}
+class ImageAnswerError extends Schema.TaggedError<
+  ImageAnswerError,
+  { readonly brand: unique symbol }
+>()("ImageAnswerError", { cause: Schema.Defect() }) {}
 
 const attempt = <A>(run: (signal: AbortSignal) => PromiseLike<A>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) => new ImageAnswerError({ cause }),
+    catch: (cause) => ImageAnswerError.make({ cause }),
   });
 
 function envelope(tail: object): string {
@@ -147,7 +148,7 @@ const imageAnswer = Effect.fn("AnnotationImageCli.image")(function* ({
 }) {
   const outcome = yield* ports
     .resolve(request)
-    .pipe(Effect.mapError((cause) => new ImageAnswerError({ cause })));
+    .pipe(Effect.mapError((cause) => ImageAnswerError.make({ cause })));
   if (outcome.kind === "available") {
     const path =
       outcome.provenance === "zotero"
@@ -157,7 +158,7 @@ const imageAnswer = Effect.fn("AnnotationImageCli.image")(function* ({
               ports
                 .publish(outcome.identity.key, bytes)
                 .pipe(
-                  Effect.mapError((cause) => new ImageAnswerError({ cause })),
+                  Effect.mapError((cause) => ImageAnswerError.make({ cause })),
                 ),
             ),
           );
@@ -232,7 +233,7 @@ function pngBytes(
     canvas.height = bitmap.height;
     const context = canvas.getContext("2d");
     if (!context)
-      return yield* new ImageAnswerError({
+      return yield* ImageAnswerError.make({
         cause: new Error("Cannot create the Excerpt Image canvas"),
       });
     context.drawImage(bitmap, 0, 0);
@@ -248,6 +249,7 @@ function pngBytes(
           ),
         ),
     );
-    return new Uint8Array(yield* attempt(() => blob.arrayBuffer()));
+    const attemptResult = yield* attempt(() => blob.arrayBuffer());
+    return new Uint8Array(attemptResult);
   }).pipe(Effect.scoped);
 }

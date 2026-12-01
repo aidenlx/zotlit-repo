@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
 import { Deferred, Effect, Exit } from "effect";
-import { expect, vi } from "vitest";
+import { assert, expect, vi } from "vitest";
 
 import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 import { ShareProfileModal } from "@zotlit/notes/obsidian/profile/share-profile-modal.ts";
@@ -73,7 +73,7 @@ effectIt.effect.each(["default", id] as const)(
         "type" in item && item.type === "list" ? (item.items ?? []) : [item],
       );
       const row = rows.find((item) => "name" in item && item.name === label);
-      if (!row) throw new Error("Profile row missing");
+      assert(row, "Profile row missing");
       const setting = renderRow(row);
       const more = setting.components
         .filter((control) => control instanceof ExtraButtonComponent)

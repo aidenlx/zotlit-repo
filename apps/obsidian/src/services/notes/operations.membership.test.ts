@@ -37,6 +37,11 @@ import { buildQueryService } from "@zotlit/query-views/__fixtures__/item-query.t
 import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
 import { layerItemMatchQuery } from "@zotlit/query-views/obsidian/item-query/item-matches.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
+import {
+  arrayContaining,
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import type { MatchTree } from "@zotlit/templates/facade";
 import {
   inProcessReadsService,
@@ -189,7 +194,8 @@ function sleepsOf(clock: Clock.Clock) {
 
 const debounced = (change: () => void) =>
   Effect.gen(function* () {
-    const sleeps = sleepsOf(yield* Clock.Clock);
+    const clock = yield* Clock.Clock;
+    const sleeps = sleepsOf(clock);
     const armed = SubscriptionRef.getUnsafe(sleeps) + 1;
     change();
     yield* SubscriptionRef.changes(sleeps).pipe(
@@ -270,9 +276,9 @@ async function harness(
   const create = vault.create.bind(vault);
   vault.create = async (path, content) => {
     const file = await create(path, content);
-    const indexedKey =
+    const indexedKey: unknown =
       app.metadataCache.getFileCache(file)?.frontmatter?.[FIELD_ZOTERO_KEY];
-    if (indexedKey)
+    if (typeof indexedKey === "string" && indexedKey)
       notesByKey.set(indexedKey, [...(notesByKey.get(indexedKey) ?? []), file]);
     return file;
   };
@@ -371,7 +377,9 @@ async function harness(
             profileDocument(id, match),
           ),
         );
-        expect(yield* fixture.template.waitUntilSettled(5000)).toBe("settled");
+        const waitUntilSettledResult =
+          yield* fixture.template.waitUntilSettled(5000);
+        expect(waitUntilSettledResult).toBe("settled");
       }),
     deleteProfile: (id: ProfileId) =>
       debounced(() => vault.deleteFile(`templates/zotlit-profile.${id}.md`)),
@@ -397,7 +405,8 @@ describe("Profile document matches at creation preparation", () => {
     () =>
       Effect.gen(function* () {
         const empty = yield* acquireHarness();
-        expect(yield* empty.select(personalBook)).toEqual({
+        const selectResult = yield* empty.select(personalBook);
+        expect(selectResult).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: false,
@@ -408,11 +417,13 @@ describe("Profile document matches at creation preparation", () => {
           [papers]:
             'library == "group:118" && tags.isEmpty() && collections.contains("Project")',
         });
-        expect(yield* f.select(personalBook)).toMatchObject({
+        const selectResult2 = yield* f.select(personalBook);
+        expect(selectResult2).toMatchObject({
           selector: books,
           source: "match",
         });
-        expect(yield* f.select(groupBook)).toMatchObject({
+        const selectResult3 = yield* f.select(groupBook);
+        expect(selectResult3).toMatchObject({
           selector: papers,
           source: "match",
         });
@@ -466,21 +477,37 @@ describe("Profile document matches at creation preparation", () => {
           overlap.problem?.kind === "overlap" &&
             overlap.problem.candidates.map(({ id }) => id),
         ).toEqual([books, papers]);
-        expect(yield* f.select(personalBook, { headless: manual })).toEqual({
+        const selectResult = yield* f.select(personalBook, {
+          headless: manual,
+        });
+        expect(selectResult).toEqual({
           selector: manual,
           source: "headless",
           shouldAsk: true,
         });
-        expect(
-          yield* f.select(personalBook, { headless: books, asked: "default" }),
-        ).toEqual({ selector: "default", source: "asked", shouldAsk: true });
+        const selectResult2 = yield* f.select(personalBook, {
+          headless: books,
+          asked: "default",
+        });
+        expect(selectResult2).toEqual({
+          selector: "default",
+          source: "asked",
+          shouldAsk: true,
+        });
         yield* f.editMatch(manual, 'library == "group:999"');
-        expect(
-          yield* f.select(personalBook, { asked: manual, headless: papers }),
-        ).toEqual({ selector: manual, source: "asked", shouldAsk: true });
-        expect(
-          yield* f.select(personalBook, { headless: manual }),
-        ).toMatchObject({
+        const selectResult3 = yield* f.select(personalBook, {
+          asked: manual,
+          headless: papers,
+        });
+        expect(selectResult3).toEqual({
+          selector: manual,
+          source: "asked",
+          shouldAsk: true,
+        });
+        const selectResult4 = yield* f.select(personalBook, {
+          headless: manual,
+        });
+        expect(selectResult4).toMatchObject({
           selector: manual,
           source: "headless",
         });
@@ -629,7 +656,8 @@ describe("Profile document matches at creation preparation", () => {
           [manual, "evaluable", "false"],
           [papers, "all", m.profile_match_all()],
         ]);
-        expect(yield* f.select(article)).toMatchObject({
+        const selectResult = yield* f.select(article);
+        expect(selectResult).toMatchObject({
           selector: papers,
           source: "match",
         });
@@ -640,7 +668,8 @@ describe("Profile document matches at creation preparation", () => {
             .find(({ id }) => id === papers)?.match.state,
         ).toBe("all");
         yield* f.editMatch(papers, undefined);
-        expect(yield* f.select(article)).toEqual({
+        const selectResult2 = yield* f.select(article);
+        expect(selectResult2).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
@@ -667,17 +696,21 @@ describe("Profile document matches at creation preparation", () => {
           entry.match.state === "unevaluable" ? entry.match.problem : "";
         expect(problem).not.toBe("");
         expect(entry.match.summary).toBe(m.profile_match_problem({ problem }));
-        expect(yield* f.profileService.diagnostics).toEqual([]);
-        expect(yield* f.select(personalBook)).toEqual({
+        const diagnostics = yield* f.profileService.diagnostics;
+        expect(diagnostics).toEqual([]);
+        const selectResult = yield* f.select(personalBook);
+        expect(selectResult).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
         });
-        expect(yield* f.select(groupBook)).toMatchObject({
+        const selectResult2 = yield* f.select(groupBook);
+        expect(selectResult2).toMatchObject({
           selector: papers,
           source: "match",
         });
-        expect(yield* f.select(groupBook, { headless: books })).toMatchObject({
+        const selectResult3 = yield* f.select(groupBook, { headless: books });
+        expect(selectResult3).toMatchObject({
           selector: books,
           source: "headless",
         });
@@ -694,22 +727,26 @@ describe("Profile document matches at creation preparation", () => {
       expect(f.profile.bridge.runSync(f.profile.profiles)[0]?.match.state).toBe(
         "evaluable",
       );
-      for (const item of [personalBook, groupBook, article])
-        expect(yield* f.select(item)).toMatchObject({
+      for (const item of [personalBook, groupBook, article]) {
+        const selectResult = yield* f.select(item);
+        expect(selectResult).toMatchObject({
           selector: "default",
           source: "bound",
         });
+      }
     }),
   );
 
   it.effect("tests any Item field", () =>
     Effect.gen(function* () {
       const f = yield* acquireHarness({ [books]: 'key == "BKPA2222"' });
-      expect(yield* f.select(personalBook)).toMatchObject({
+      const selectResult = yield* f.select(personalBook);
+      expect(selectResult).toMatchObject({
         selector: books,
         source: "match",
       });
-      expect(yield* f.select(article)).toMatchObject({ source: "bound" });
+      const selectResult2 = yield* f.select(article);
+      expect(selectResult2).toMatchObject({ source: "bound" });
     }),
   );
 
@@ -719,14 +756,16 @@ describe("Profile document matches at creation preparation", () => {
         [books]: "true",
         [papers]: 'itemType == "book"',
       });
-      expect(yield* f.select(personalBook)).toMatchObject({
+      const selectResult = yield* f.select(personalBook);
+      expect(selectResult).toMatchObject({
         shouldAsk: true,
         problem: { kind: "overlap" },
       });
       vi.spyOn(f.query, "run").mockReturnValue(
         Effect.succeed({ kind: "cancelled" }),
       );
-      expect(yield* f.select(personalBook)).toEqual({
+      const selectResult2 = yield* f.select(personalBook);
+      expect(selectResult2).toEqual({
         selector: "default",
         source: "bound",
         shouldAsk: true,
@@ -760,25 +799,25 @@ describe("Profile document matches at creation preparation", () => {
         expect(
           f.profile.bridge.runSync(f.profile.resolveProfile("default")),
         ).toBeUndefined();
-        expect(yield* f.profileService.diagnostics).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({
+        const diagnostics = yield* f.profileService.diagnostics;
+        expect(diagnostics).toEqual(
+          arrayContaining([
+            objectContaining({
               path: "templates/zotlit-profile.default.md",
-              message: expect.stringContaining(
-                "Default Profile carries no match",
-              ),
+              message: stringContaining("Default Profile carries no match"),
             }),
-            expect.objectContaining({
+            objectContaining({
               path: "templates/zotlit-profile.duplicate.md",
               code: "duplicate-profile-id",
             }),
-            expect.objectContaining({
+            objectContaining({
               path: "templates/zotlit-profile.invalid.md",
               code: "invalid-profile-document",
             }),
           ]),
         );
-        expect(yield* f.select(personalBook)).toMatchObject({
+        const selectResult = yield* f.select(personalBook);
+        expect(selectResult).toMatchObject({
           source: "bound",
         });
       }),
@@ -791,21 +830,27 @@ describe("Profile document matches at creation preparation", () => {
         const f = yield* acquireHarness({
           [books]: 'collections.within("Project")',
         });
-        for (const item of [personalBook, groupBook, article])
-          expect(yield* f.select(item)).toMatchObject({
+        for (const item of [personalBook, groupBook, article]) {
+          const selectResult = yield* f.select(item);
+          expect(selectResult).toMatchObject({
             selector: books,
             source: "match",
           });
+        }
         yield* f.editMatch(books, 'collections.contains("Project")');
-        expect(yield* f.select(personalBook)).toMatchObject({
+        const selectResult2 = yield* f.select(personalBook);
+        expect(selectResult2).toMatchObject({
           source: "bound",
         });
-        expect(yield* f.select(article)).toMatchObject({ selector: books });
+        const selectResult3 = yield* f.select(article);
+        expect(selectResult3).toMatchObject({ selector: books });
         yield* f.editMatch(books, 'collections.contains("Other")');
-        expect(yield* f.select(personalBook)).toMatchObject({
+        const selectResult4 = yield* f.select(personalBook);
+        expect(selectResult4).toMatchObject({
           selector: books,
         });
-        expect(yield* f.select(groupBook)).toMatchObject({ source: "bound" });
+        const selectResult5 = yield* f.select(groupBook);
+        expect(selectResult5).toMatchObject({ source: "bound" });
       }),
   );
 
@@ -819,14 +864,16 @@ describe("Profile document matches at creation preparation", () => {
         expect(
           f.profile.bridge.runSync(f.profile.profiles)[0]?.match.state,
         ).toBe("evaluable");
-        expect(yield* f.select(personalBook)).toMatchObject({
+        const selectResult = yield* f.select(personalBook);
+        expect(selectResult).toMatchObject({
           source: "bound",
         });
         yield* f.editMatch(books, 'collections.contains("Project/Drafts")');
         f.client.$client.exec(
           "update collections set collectionName = 'Manuscripts' where collectionID = 101",
         );
-        expect(yield* f.select(personalBook)).toMatchObject({
+        const selectResult2 = yield* f.select(personalBook);
+        expect(selectResult2).toMatchObject({
           source: "bound",
         });
         expect(
@@ -839,10 +886,12 @@ describe("Profile document matches at creation preparation", () => {
         f.client.$client.exec(
           "insert into deletedCollections (collectionID) values (100)",
         );
-        expect(yield* f.select(personalBook)).toMatchObject({
+        const selectResult3 = yield* f.select(personalBook);
+        expect(selectResult3).toMatchObject({
           source: "bound",
         });
-        expect(yield* f.select(groupBook)).toMatchObject({ selector: books });
+        const selectResult4 = yield* f.select(groupBook);
+        expect(selectResult4).toMatchObject({ selector: books });
       }),
   );
 
@@ -862,7 +911,8 @@ describe("Profile document matches at creation preparation", () => {
         const preview = (yield* f.previews(item)).find(
           ({ selector }) => selector === selection.selector,
         )!;
-        expect(yield* preview.create()).toMatchObject({
+        const createResult = yield* preview.create();
+        expect(createResult).toMatchObject({
           outcome: "created",
           file: { path: `Reading/${titles[item.itemID]}.md` },
         });
@@ -895,6 +945,7 @@ describe("Profile document matches at creation preparation", () => {
         const selections = yield* Effect.forEach(
           [article, groupBook, personalBook],
           (item) => f.select(item),
+          { concurrency: 1 },
         );
         expect(selections.map(({ selector }) => selector)).toEqual([
           papers,
@@ -931,16 +982,18 @@ describe("Profile document matches at creation preparation", () => {
           outcome: "created",
           file: { path: "Reading/BOOK0001.md" },
         });
-        expect(yield* f.select(personalBook)).toMatchObject({
+        const selectResult = yield* f.select(personalBook);
+        expect(selectResult).toMatchObject({
           selector: papers,
         });
         expect(
           created.outcome === "created" &&
             f.profile.bridge.runSync(f.profile.profileOf(created.file)),
         ).toMatchObject({ ok: true, profile: { selector: books } });
-        expect(
-          yield* f.feature.createNote(personalBook, { profile: papers }),
-        ).toMatchObject({
+        const note = yield* f.feature.createNote(personalBook, {
+          profile: papers,
+        });
+        expect(note).toMatchObject({
           outcome: "refused",
           diagnostic: { code: "literature-note-exists" },
         });
@@ -958,7 +1011,8 @@ describe("Profile document matches at creation preparation", () => {
         ({ selector }) => selector === books,
       )!;
       yield* f.deleteProfile(books);
-      expect(yield* preview.create()).toMatchObject({
+      const createResult = yield* preview.create();
+      expect(createResult).toMatchObject({
         outcome: "refused",
         diagnostic: { code: "unknown-literature-note-profile" },
       });

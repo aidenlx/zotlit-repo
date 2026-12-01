@@ -6,6 +6,7 @@ import type {
 import type { LibraryScope } from "#contract/library-scope.ts";
 import type { DbUnavailable } from "#contract/rpc.ts";
 import { Effect, Fiber, Option, Ref, Scope, Stream } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import {
   getLastItemID,
@@ -44,7 +45,7 @@ export const makeCitationLookup = Effect.fnUntraced(function* (
   windowSize: number,
 ) {
   const lifetime = yield* Scope.Scope;
-  const incarnation = crypto.randomUUID();
+  const incarnation = SecureRandom.uuidV4Unsafe();
   const serial = yield* Ref.make(0);
   const published = yield* Ref.make<Published | undefined>(undefined);
   const candidate = yield* Ref.make<Candidate | undefined>(undefined);

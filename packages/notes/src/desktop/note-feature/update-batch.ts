@@ -203,7 +203,7 @@ export const batchUpdateItems = Effect.fn("batchUpdateItems")(function* (
   yield* (yield* NoteIndex).whenIndexed;
   const profiles = yield* Profile;
   if (profile !== undefined && !(yield* profiles.resolveProfile(profile))) {
-    return yield* new BatchUpdateRefusedError({
+    return yield* BatchUpdateRefusedError.make({
       diagnostic: unknownProfileDiagnostic(profile),
     });
   }
@@ -254,9 +254,10 @@ const updateNote = Effect.fnUntraced(function* (
     profile,
   }: { scope: UpdateScope; create: boolean; profile?: ProfileSelector },
 ) {
-  const file = yield* literatureNoteWithWarning(
-    yield* (yield* NoteIndex).getNotesByItemKey(ref.indexedKey),
+  const notesByItemKey = yield* (yield* NoteIndex).getNotesByItemKey(
+    ref.indexedKey,
   );
+  const file = yield* literatureNoteWithWarning(notesByItemKey);
 
   if (!file) {
     if (!create) return updateResult({ outcome: "metadata-no-note" });
@@ -264,9 +265,8 @@ const updateNote = Effect.fnUntraced(function* (
     return updateResult({ outcome: "single-update" });
   }
 
-  const itemKey = itemKeyFromFrontmatter(
-    yield* (yield* MetadataCache).fileCache(file),
-  );
+  const fileCache = yield* (yield* MetadataCache).fileCache(file);
+  const itemKey = itemKeyFromFrontmatter(fileCache);
   if (!itemKey) return updateResult({ outcome: "single-update" });
 
   yield* updateWithNotice(
@@ -540,7 +540,7 @@ function fallbackSelection(
     if (selection?.problem?.kind === "overlap")
       for (const candidate of selection.problem.candidates)
         candidates.set(candidate.id, candidate);
-  if (candidates.size)
+  if (candidates.size > 0)
     return {
       selector: DEFAULT_PROFILE,
       source: "bound",
@@ -645,9 +645,10 @@ const classifyActions = Effect.fnUntraced(function* (
         },
       );
       for (const { itemID, ref } of refs) {
-        const file = yield* literatureNoteWithWarning(
-          yield* noteIndex.getNotesByItemKey(ref.indexedKey),
+        const notesByItemKey = yield* noteIndex.getNotesByItemKey(
+          ref.indexedKey,
         );
+        const file = yield* literatureNoteWithWarning(notesByItemKey);
         const label = itemLabel(ref.title, itemID);
         const row = {
           itemID,
@@ -689,8 +690,9 @@ const classifyActions = Effect.fnUntraced(function* (
         }
       }
 
+      const librariesResult = yield* reads.Libraries({});
       const libraries = batchLibraries(
-        yield* reads.Libraries({}),
+        librariesResult,
         new Set(actions.map((action) => action.libraryID)),
       );
 
@@ -800,7 +802,7 @@ const runAction = Effect.fnUntraced(function* (
   });
   const item = items.get(action.indexedKey);
   if (!item)
-    return yield* new BatchRowRefused({
+    return yield* BatchRowRefused.make({
       message: m.batch_update_unknown_item({ id: action.itemID }),
     });
 
@@ -814,7 +816,7 @@ const runAction = Effect.fnUntraced(function* (
       outcomes: run.outcomes,
     });
     if (updated.diagnostic) {
-      return yield* new BatchUpdateRefusedError({
+      return yield* BatchUpdateRefusedError.make({
         diagnostic: updated.diagnostic,
       });
     }
@@ -822,31 +824,29 @@ const runAction = Effect.fnUntraced(function* (
     return outcome;
   }
   if (action.selection?.problem)
-    return yield* new BatchRowRefused({
+    return yield* BatchRowRefused.make({
       message: describeSelectionProblem(action.selection.problem),
     });
   const prepared = action.prepared;
   if (prepared) {
     if (!(yield* run.profiles.resolveProfile(prepared.selector)))
-      return yield* new BatchUpdateRefusedError({
+      return yield* BatchUpdateRefusedError.make({
         diagnostic: unknownProfileDiagnostic(prepared.selector),
       });
-    return yield* batchCreateOutcome(
-      yield* prepared.create({
-        reportExcerpts: run.reportExcerpts,
-        outcomes: run.outcomes,
-        reads: run.reads,
-      }),
-    );
-  }
-  return yield* batchCreateOutcome(
-    yield* run.noteFeature.createNote(item, {
+    const createResult = yield* prepared.create({
       reportExcerpts: run.reportExcerpts,
-      profile: action.selection?.selector ?? run.profile,
       outcomes: run.outcomes,
       reads: run.reads,
-    }),
-  );
+    });
+    return yield* batchCreateOutcome(createResult);
+  }
+  const note = yield* run.noteFeature.createNote(item, {
+    reportExcerpts: run.reportExcerpts,
+    profile: action.selection?.selector ?? run.profile,
+    outcomes: run.outcomes,
+    reads: run.reads,
+  });
+  return yield* batchCreateOutcome(note);
 });
 
 class BatchRowRefused extends Schema.TaggedError<
@@ -889,7 +889,7 @@ export function batchCreateOutcome(
 ): Effect.Effect<"created", BatchCreateRefusedError> {
   return result.outcome === "refused"
     ? Effect.fail(
-        new BatchCreateRefusedError({ diagnostic: result.diagnostic }),
+        BatchCreateRefusedError.make({ diagnostic: result.diagnostic }),
       )
     : Effect.succeed("created");
 }

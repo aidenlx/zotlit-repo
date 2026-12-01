@@ -142,21 +142,28 @@ const smokeFailures = (library: string) => {
 describe("the Search Tokenizer on desktop", () => {
   it.effect("names the platform when the pack has no library for it", () =>
     Effect.gen(function* () {
-      const tokenizer = yield* startTokenizer(
-        yield* installed(
-          { [ENTRY]: NOT_A_LIBRARY },
-          yield* Effect.promise(() => acceptedPins({ [ENTRY]: NOT_A_LIBRARY })),
-        ),
-        { ...thisDevice(), platform: "linux", arch: "ia32" },
+      const acceptedPinsResult = yield* Effect.promise(() =>
+        acceptedPins({ [ENTRY]: NOT_A_LIBRARY }),
       );
+      const installedResult = yield* installed(
+        { [ENTRY]: NOT_A_LIBRARY },
+        acceptedPinsResult,
+      );
+      const tokenizer = yield* startTokenizer(installedResult, {
+        ...thisDevice(),
+        platform: "linux",
+        arch: "ia32",
+      });
 
-      expect(yield* tokenizer.check).toEqual({
+      const checkResult = yield* tokenizer.check;
+      expect(checkResult).toEqual({
         kind: "failed",
         detail: m.settings_search_tokenizer_unsupported({
           platform: "Linux ia32",
         }),
       });
-      expect(yield* tokenizer.library).toBeNull();
+      const library = yield* tokenizer.library;
+      expect(library).toBeNull();
     }).pipe(Effect.scoped),
   );
 
@@ -173,7 +180,8 @@ describe("the Search Tokenizer on desktop", () => {
           },
         );
 
-        expect(yield* tokenizer.check).toEqual({ kind: "pack-absent" });
+        const checkResult = yield* tokenizer.check;
+        expect(checkResult).toEqual({ kind: "pack-absent" });
       }).pipe(Effect.scoped),
   );
 
@@ -184,15 +192,17 @@ describe("the Search Tokenizer on desktop", () => {
         const blocker = join(root, `blocker-${++devices}`);
         writeFileSync(blocker, "a file where a folder should be");
         const folder = join(blocker, "zotlit", "bin");
-        const tokenizer = yield* startTokenizer(
-          yield* installed(
-            { [ENTRY]: NOT_A_LIBRARY },
-            yield* Effect.promise(() =>
-              acceptedPins({ [ENTRY]: NOT_A_LIBRARY }),
-            ),
-          ),
-          { ...thisDevice(), binDirectory: Effect.succeed(folder) },
+        const acceptedPinsResult = yield* Effect.promise(() =>
+          acceptedPins({ [ENTRY]: NOT_A_LIBRARY }),
         );
+        const installedResult = yield* installed(
+          { [ENTRY]: NOT_A_LIBRARY },
+          acceptedPinsResult,
+        );
+        const tokenizer = yield* startTokenizer(installedResult, {
+          ...thisDevice(),
+          binDirectory: Effect.succeed(folder),
+        });
 
         const status = yield* tokenizer.check;
         const detail = status.kind === "failed" ? status.detail : "";
@@ -202,7 +212,8 @@ describe("the Search Tokenizer on desktop", () => {
           ),
         ).toBe(true);
         expect(detail).toContain("ENOTDIR");
-        expect(yield* tokenizer.library).toBeNull();
+        const library = yield* tokenizer.library;
+        expect(library).toBeNull();
       }).pipe(Effect.scoped),
   );
 });
@@ -213,12 +224,11 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
     () =>
       Effect.gen(function* () {
         const device = thisDevice();
-        const tokenizer = yield* startTokenizer(
-          yield* installed({ [ENTRY]: BYTES }),
-          device,
-        );
+        const installedResult = yield* installed({ [ENTRY]: BYTES });
+        const tokenizer = yield* startTokenizer(installedResult, device);
 
-        expect(yield* tokenizer.check).toEqual({
+        const checkResult = yield* tokenizer.check;
+        expect(checkResult).toEqual({
           kind: "ready",
           version: "1.2.0",
         });
@@ -251,10 +261,8 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
     "writes the file again from the pack when one byte of it changed",
     () =>
       Effect.gen(function* () {
-        const tokenizer = yield* startTokenizer(
-          yield* installed({ [ENTRY]: BYTES }),
-          thisDevice(),
-        );
+        const installedResult = yield* installed({ [ENTRY]: BYTES });
+        const tokenizer = yield* startTokenizer(installedResult, thisDevice());
         const { library } = (yield* tokenizer.library)!;
         const changed = readFileSync(library);
         changed[4096] = changed[4096]! ^ 0xff;
@@ -270,10 +278,8 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
     "leaves the file that a running window holds unchanged when it writes the library again",
     () =>
       Effect.gen(function* () {
-        const tokenizer = yield* startTokenizer(
-          yield* installed({ [ENTRY]: BYTES }),
-          thisDevice(),
-        );
+        const installedResult = yield* installed({ [ENTRY]: BYTES });
+        const tokenizer = yield* startTokenizer(installedResult, thisDevice());
         const { library } = (yield* tokenizer.library)!;
         const changed = readFileSync(library);
         changed[4096] = changed[4096]! ^ 0xff;
@@ -296,8 +302,9 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
         const device = thisDevice();
         const renaming = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
+        const installedResult = yield* installed({ [ENTRY]: BYTES });
         const tokenizer = yield* startTokenizer(
-          yield* installed({ [ENTRY]: BYTES }),
+          installedResult,
           device,
           layerNodeFileSystemWith((fs) => ({
             rename: (from, to) =>
@@ -327,13 +334,15 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
     () =>
       Effect.gen(function* () {
         const device = thisDevice();
+        const installedResult = yield* installed({ [ENTRY]: BYTES });
         const tokenizer = yield* startTokenizer(
-          yield* installed({ [ENTRY]: BYTES }),
+          installedResult,
           device,
           renameRefusedOver(BYTES),
         );
 
-        expect(yield* tokenizer.check).toEqual({
+        const checkResult = yield* tokenizer.check;
+        expect(checkResult).toEqual({
           kind: "ready",
           version: "1.2.0",
         });
@@ -349,8 +358,9 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
     () =>
       Effect.gen(function* () {
         const device = thisDevice();
+        const installedResult = yield* installed({ [ENTRY]: BYTES });
         const tokenizer = yield* startTokenizer(
-          yield* installed({ [ENTRY]: BYTES }),
+          installedResult,
           device,
           renameRefusedOver(NOT_A_LIBRARY),
         );
@@ -366,7 +376,8 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
           ),
         ).toBe(true);
         expect(detail).toContain("EPERM");
-        expect(yield* tokenizer.library).toBeNull();
+        const library = yield* tokenizer.library;
+        expect(library).toBeNull();
         expect(readdirSync(device.folder)).toEqual([`${SHA256}${SUFFIX}`]);
       }).pipe(Effect.scoped),
   );
@@ -378,13 +389,13 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
         const device = thisDevice();
         const other = new Uint8Array(BYTES);
         other[4096] = other[4096]! ^ 0xff;
-        const tokenizer = yield* startTokenizer(
-          yield* installed({ [ENTRY]: other }),
-          device,
-        );
+        const installedResult = yield* installed({ [ENTRY]: other });
+        const tokenizer = yield* startTokenizer(installedResult, device);
 
-        expect(yield* tokenizer.check).toEqual({ kind: "pack-damaged" });
-        expect(yield* tokenizer.library).toBeNull();
+        const checkResult = yield* tokenizer.check;
+        expect(checkResult).toEqual({ kind: "pack-damaged" });
+        const library = yield* tokenizer.library;
+        expect(library).toBeNull();
         expect(existsSync(device.folder)).toBe(false);
       }).pipe(Effect.scoped),
   );
@@ -408,19 +419,18 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
             ],
           }),
         );
+        const acceptedPinsResult = yield* Effect.promise(() =>
+          acceptedPins({ [ENTRY]: BYTES }, "1.2"),
+        );
         const tokenizer = yield* startTokenizer(
-          packDevice(
-            file,
-            "1.2.0",
-            yield* Effect.promise(() =>
-              acceptedPins({ [ENTRY]: BYTES }, "1.2"),
-            ),
-          ),
+          packDevice(file, "1.2.0", acceptedPinsResult),
           device,
         );
 
-        expect(yield* tokenizer.check).toEqual({ kind: "pack-outdated" });
-        expect(yield* tokenizer.library).toBeNull();
+        const checkResult = yield* tokenizer.check;
+        expect(checkResult).toEqual({ kind: "pack-outdated" });
+        const library = yield* tokenizer.library;
+        expect(library).toBeNull();
         expect(existsSync(device.folder)).toBe(false);
       }).pipe(Effect.scoped),
   );
@@ -430,13 +440,14 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
     () =>
       Effect.gen(function* () {
         const garbage = NOT_A_LIBRARY;
-        const tokenizer = yield* startTokenizer(
-          yield* installed(
-            { [ENTRY]: garbage },
-            yield* Effect.promise(() => acceptedPins({ [ENTRY]: garbage })),
-          ),
-          thisDevice(),
+        const acceptedPinsResult = yield* Effect.promise(() =>
+          acceptedPins({ [ENTRY]: garbage }),
         );
+        const installedResult = yield* installed(
+          { [ENTRY]: garbage },
+          acceptedPinsResult,
+        );
+        const tokenizer = yield* startTokenizer(installedResult, thisDevice());
         const name = `${yield* Effect.promise(() => sha256Hex(garbage))}${SUFFIX}`;
 
         const status = yield* tokenizer.check;
@@ -447,7 +458,8 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
         );
         expect(detail).toContain(name);
         expect(detail).not.toContain(`${name}${SUFFIX}`);
-        expect(yield* tokenizer.library).toBeNull();
+        const library = yield* tokenizer.library;
+        expect(library).toBeNull();
       }).pipe(Effect.scoped),
   );
 
@@ -457,12 +469,15 @@ describe.skipIf(LIBRARY === null)(HOST_CASES, () => {
       Effect.gen(function* () {
         const ports = packDevice(null, "1.2.0", PINS);
         const tokenizer = yield* startTokenizer(ports, thisDevice());
-        expect(yield* tokenizer.check).toEqual({ kind: "pack-absent" });
-        expect(yield* tokenizer.library).toBeNull();
+        const checkResult = yield* tokenizer.check;
+        expect(checkResult).toEqual({ kind: "pack-absent" });
+        const library = yield* tokenizer.library;
+        expect(library).toBeNull();
 
-        ports.install(
-          yield* Effect.promise(() => packFile({ [ENTRY]: BYTES })),
+        const packFileResult = yield* Effect.promise(() =>
+          packFile({ [ENTRY]: BYTES }),
         );
+        ports.install(packFileResult);
         ports.announce();
         const ready = yield* Stream.runHead(
           Stream.filter(tokenizer.changes, ({ kind }) => kind === "ready"),

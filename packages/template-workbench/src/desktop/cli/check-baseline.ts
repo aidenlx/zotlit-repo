@@ -5,6 +5,7 @@ import { parseProfileStamp } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
+import { attempt } from "./check-plain-document.ts";
 import { sourceRevision } from "./inspect.ts";
 
 import { previewBaseline } from "#obsidian/cli/preview-baseline.ts";
@@ -72,7 +73,7 @@ export const selectCheckBaseline = Effect.fnUntraced(function* (input: {
     }
   }
   const stamp = yield* Effect.result(
-    Effect.try(() =>
+    attempt(() =>
       parseProfileStamp(
         previewBaseline(source, "", null).frontmatter[
           FIELD_LITERATURE_NOTE_PROFILE

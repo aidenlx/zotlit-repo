@@ -82,11 +82,10 @@ describe("facadeApp", () => {
       "Draft.md": { missing: 1 },
       "Other.md": { [citedWorkNodeId("typo2024")]: 1 },
     });
-    expect(
-      (
-        facade.metadataCache as unknown as { getCachedFiles(): string[] }
-      ).getCachedFiles(),
-    ).toEqual(["Draft.md", "Other.md"]);
+    expect(facade.metadataCache.getCachedFiles!()).toEqual([
+      "Draft.md",
+      "Other.md",
+    ]);
     expect(facade.vault).toBe(app.vault);
     expect(cache.resolvedLinks).toEqual({ "Draft.md": { "Other.md": 1 } });
   });
@@ -197,11 +196,7 @@ describe("facadeApp under the Filters rows", () => {
       additionsOf({ survivingPaths: new Set(["Draft.md"]) }),
     );
 
-    expect(
-      (
-        facade.metadataCache as unknown as { getCachedFiles(): string[] }
-      ).getCachedFiles(),
-    ).toEqual(["Draft.md"]);
+    expect(facade.metadataCache.getCachedFiles!()).toEqual(["Draft.md"]);
   });
 
   it("answers no metadata while Citation-connected only is on, so a surviving note's tags draw no node", () => {

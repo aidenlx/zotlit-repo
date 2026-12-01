@@ -29,9 +29,13 @@ export function searchMatchHighlights(
   const sets = sources.filter((source) => typeof source !== "function");
   const matches: DocRange[] = [];
   for (const range = RangeSet.iter(sets); range.value !== null; range.next()) {
+    const spec: unknown = range.value.spec;
     if (
       !range.value.point &&
-      range.value.spec.class === SEARCH_MATCH_HIGHLIGHT
+      typeof spec === "object" &&
+      spec !== null &&
+      "class" in spec &&
+      spec.class === SEARCH_MATCH_HIGHLIGHT
     ) {
       matches.push({ from: range.from, to: range.to });
     }

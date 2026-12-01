@@ -63,7 +63,7 @@ import { reloadWindow } from "./window-reload.ts";
 describe.skipIf(!baseUrl)("Paired Run", () => {
   registerPairedRun();
 
-  describe.skipIf(!debuggerPort || !vaultId)(
+  describe.skipIf(debuggerPort === null || debuggerPort === 0 || !vaultId)(
     "ZotLit and Zotero on one Fixture",
     () => {
       registerPairedReaderSession();
@@ -505,7 +505,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             }: { attachmentPath: string; createdKey: string },
           ) => {
             const view = pageHelpers.pdfView(attachmentPath)!;
-            if (!view) return "no view";
+            if (view == null) return "no view";
             void view.reader!.navigate({ pageIndex: 0 });
             const rect = pageHelpers
               .pdfView(attachmentPath)
@@ -729,7 +729,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await obRun(
           vaultId!,
           async (
-            { app },
+            { app, page },
             {
               createdKey,
               shortcutComment,
@@ -748,8 +748,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               .find(Boolean)!
               .querySelector<HTMLElement>(".cm-content");
             editor!.focus();
-            editor!.doc.execCommand("selectAll");
-            editor!.doc.execCommand("insertText", false, shortcutComment);
+            page.input.replaceText(editor!.doc, shortcutComment);
           },
           { createdKey, shortcutComment },
         );
@@ -822,7 +821,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         await obRun(
           vaultId!,
           async (
-            { app },
+            { app, page },
             {
               createdKey,
               escapeComment,
@@ -841,8 +840,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               .find(Boolean)!
               .querySelector<HTMLElement>(".cm-content");
             editor!.focus();
-            editor!.doc.execCommand("selectAll");
-            editor!.doc.execCommand("insertText", false, escapeComment);
+            page.input.replaceText(editor!.doc, escapeComment);
             editor!.dispatchEvent(
               new (editor!.win as Window & typeof globalThis).KeyboardEvent(
                 "keydown",
@@ -1443,7 +1441,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           ) => {
             const file = app.vault.getFileByPath(attachmentPath);
             const s = zotlit.services;
-            if (!app.workspace.getLeavesOfType(page.reader.viewType).length)
+            if (
+              app.workspace.getLeavesOfType(page.reader.viewType).length === 0
+            )
               await s.bridge.runPromise(s.pdfReader.open(file!, "", "tab"));
             app.commands.executeCommandById("zotlit:open-annot-view");
             app.commands.executeCommandById(
@@ -1663,7 +1663,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         const prepared = await obRun(
           vaultId!,
           async (
-            { app, zotlit },
+            { app, require, zotlit },
             {
               literaturePath,
               importedPath,
@@ -1990,8 +1990,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         expect(
           await obRun(
             vaultId!,
-            async ({ app }) => {
-              return !!JSON.parse(
+            async ({ app, page }) => {
+              return !!page.json<{ key?: string }>(
                 app.secretStorage.getSecret(
                   "zotlit-zotero-write-authorization",
                 ) ?? "{}",
@@ -2092,8 +2092,8 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         expect(
           await obRun(
             vaultId!,
-            async ({ app }) => {
-              return !!JSON.parse(
+            async ({ app, page }) => {
+              return !!page.json<{ key?: string }>(
                 app.secretStorage.getSecret(
                   "zotlit-zotero-write-authorization",
                 ) ?? "{}",
@@ -2149,14 +2149,14 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         ) => {
           const state = await obRunUntil(
             vaultId!,
-            async ({ app, zotlit }, { attachmentKey, title }) => {
+            async ({ app, zotlit, page }, { attachmentKey, title }) => {
               const { annotationRepository: repository, bridge } =
                 zotlit.services;
               await bridge.runPromise(repository.probe);
               const capability = bridge.runSync(
                 repository.capabilityFor(attachmentKey),
               );
-              const record = JSON.parse(
+              const record = page.json<{ key?: string }>(
                 app.secretStorage.getSecret(
                   "zotlit-zotero-write-authorization",
                 ) ?? "{}",
@@ -2208,11 +2208,11 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
         const earlierGrant = () =>
           obRun(
             vaultId!,
-            async ({ app, zotlit }, { attachmentKey }) => {
+            async ({ app, zotlit, page }, { attachmentKey }) => {
               const { annotationRepository: repository, bridge } =
                 zotlit.services;
               await bridge.runPromise(repository.probe);
-              const record = JSON.parse(
+              const record = page.json<{ key?: string; confirmed?: true }>(
                 app.secretStorage.getSecret(
                   "zotlit-zotero-write-authorization",
                 ) ?? "{}",

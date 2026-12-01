@@ -17,7 +17,7 @@ import { renderContractTableMarkdown } from "#lib/template-contract/gfm.ts";
 import { sectionOf } from "#lib/template-contract/model.ts";
 import * as m from "#paraglide/messages.js";
 
-const model = pageModel as unknown as Pick<PageModel, "sections">;
+const model = pageModel as Pick<PageModel, "sections">;
 
 export function ContractTable({ section }: { section: string }) {
   if (asMarkdown()) return renderContractTableMarkdown(model, section);

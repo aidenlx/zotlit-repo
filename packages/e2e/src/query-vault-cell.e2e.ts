@@ -29,7 +29,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
         );
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(notePath)!,
-          (fm) =>
+          (fm: Record<string, unknown>) =>
             Object.assign(fm, {
               "review-status": "read",
               "review-other": "",
@@ -294,11 +294,9 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           );
         };
         const composing = (input: HTMLElement) => {
-          for (const opts of [{ isComposing: true }, { keyCode: 229 }])
+          for (const form of ["flag", "keyCode"] as const)
             for (const key of ["Enter", "Escape"])
-              input.dispatchEvent(
-                new KeyboardEvent("keydown", { key, bubbles: true, ...opts }),
-              );
+              page.input.imeKeydown(input, key, { form });
         };
         const key = (input: HTMLElement, key: string) =>
           input.dispatchEvent(
@@ -416,7 +414,7 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
   it("opens the chip menu at the pointer and keyboard target, copies a value and distinguishes immediate and pending removals", async () => {
     const result = await obRun(
       run.vaultId,
-      async ({ app, page }, { notePath, actions }) => {
+      async ({ app, page, require }, { notePath, actions }) => {
         const el =
           app.workspace.getLeavesOfType("zotlit-query-file")[0]!.view
             .containerEl;
@@ -478,15 +476,13 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           e.querySelector("svg")?.getAttribute("class"),
         );
         pick(first, actions.copy);
-        const clipboard = (window as Window & { require: NodeRequire }).require(
-          "electron",
-        ).clipboard;
+        const clipboard = require("electron").clipboard;
         await page.until(
           "the copied chip on the clipboard",
           () => clipboard.readText() === "Poe",
         );
         pick(await open("Poe", false), actions.remove);
-        const fm = () =>
+        const fm = (): unknown =>
           app.metadataCache.getCache(notePath)?.frontmatter?.["review-list"];
         await page.until(
           "removal at rest is saved",
@@ -508,7 +504,12 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           "the pending removal is visible",
           () => !list().querySelector('[data-query-vault-chip="Doe, J"]'),
         );
-        const pending = fm();
+        const listed = fm();
+        const pending =
+          Array.isArray(listed) &&
+          listed.every((value): value is string => typeof value === "string")
+            ? listed
+            : null;
         input.dispatchEvent(
           new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
         );

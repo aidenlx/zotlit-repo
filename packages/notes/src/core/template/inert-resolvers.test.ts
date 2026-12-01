@@ -373,7 +373,7 @@ describe("buildInertNoteResolvers over a real fetchNoteContext tree", () => {
     visited.add(value);
     for (const key of Object.keys(value)) {
       const desc = Object.getOwnPropertyDescriptor(value, key)!;
-      const child = desc.get ? desc.get.call(value) : desc.value;
+      const child: unknown = desc.get ? desc.get.call(value) : desc.value;
       fullyWalk(child, visited);
     }
   }
@@ -383,22 +383,16 @@ describe("buildInertNoteResolvers over a real fetchNoteContext tree", () => {
     seedFullContext(client.$client);
 
     const noteIndex = {
-      getNotesByItemKey: (indexedKey: string) => {
-        return indexedKey === MAIN_KEY ? [{ path: MAIN_NOTE_PATH }] : [];
-      },
-      getImportedNoteByNoteKey: (_noteKey: string) => {
-        return [];
-      },
+      getNotesByItemKey: (indexedKey: string) =>
+        indexedKey === MAIN_KEY ? [{ path: MAIN_NOTE_PATH }] : [],
+      getImportedNoteByNoteKey: (_noteKey: string) => [],
     };
     const vault = {
-      getFileByPath: (_path: string) => {
-        return null;
-      },
+      getFileByPath: (_path: string) => null,
     };
     const fileManager = {
-      generateMarkdownLink: (...args: unknown[]) => {
-        return makeFakeFileManager().generateMarkdownLink(...args);
-      },
+      generateMarkdownLink: (...args: unknown[]) =>
+        makeFakeFileManager().generateMarkdownLink(...args),
     };
 
     const resolvers = buildInertNoteResolvers(

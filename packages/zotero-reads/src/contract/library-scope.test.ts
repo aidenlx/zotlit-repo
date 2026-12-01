@@ -263,7 +263,8 @@ describe("selectorKeySchema", () => {
     ["group:4815", { type: "group", groupID: 4815 }],
   ] as const)("decodes %s to its selector", ([text, selector]) =>
     Effect.gen(function* () {
-      expect(yield* decode(text)).toEqual(selector);
+      const decodeResult = yield* decode(text);
+      expect(decodeResult).toEqual(selector);
     }),
   );
 

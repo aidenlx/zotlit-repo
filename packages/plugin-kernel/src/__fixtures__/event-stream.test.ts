@@ -14,7 +14,8 @@ describe("testEvent", () => {
       ).pipe(Effect.forkChild({ startImmediately: true }));
       yield* subscribed;
       source.emit(7);
-      expect(yield* Deferred.await(seen)).toBe(7);
+      const valueResult = yield* Deferred.await(seen);
+      expect(valueResult).toBe(7);
       const released = source.awaitSubscribers((count) => count === 0);
       yield* Fiber.interrupt(fiber);
       yield* released;

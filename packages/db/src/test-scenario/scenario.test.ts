@@ -112,8 +112,10 @@ describe("scenario seed", () => {
     if (!found) throw new Error(`no live top-level Item ${name}`);
     return found;
   };
-  const fieldOf = (found: Item, name: string): string | null =>
-    (found.fields as object as Partial<Record<string, string>>)[name] ?? null;
+  const fieldOf = (found: Item, name: string): string | null => {
+    const value: unknown = Reflect.get(found.fields, name);
+    return typeof value === "string" ? value : null;
+  };
   const isTrashed = (
     scenario: ScenarioDatabase<NodeDatabaseClient>,
     name: ScenarioItemName,
@@ -267,9 +269,10 @@ describe("scenario seed", () => {
     const nameOf = new Map(nodes.map((n) => [n.collectionID, n]));
     const paths = nodes
       .map((n) => {
-        const parent = n.parentCollectionID
-          ? nameOf.get(n.parentCollectionID)
-          : undefined;
+        const parent =
+          n.parentCollectionID !== null && n.parentCollectionID !== 0
+            ? nameOf.get(n.parentCollectionID)
+            : undefined;
         return parent
           ? `${parent.collectionName}/${n.collectionName}`
           : n.collectionName;

@@ -1,5 +1,5 @@
 import type { WorkbenchIdentity } from "#worker/cli/workbench-identity.ts";
-import { Effect, Result } from "effect";
+import { Effect, Result, Schema } from "effect";
 import type { CliData } from "obsidian";
 
 import type { CitationVariant, ContractRoot } from "@zotlit/db";
@@ -35,8 +35,11 @@ import {
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { LiteratureNoteTemplateError } from "@zotlit/templates/facade";
 
+import type { CheckSourceThrew } from "./check-plain-document.ts";
+import { attempt, thrown } from "./check-plain-document.ts";
 import type {
   Diagnostic,
   DiagnosticCode,
@@ -148,26 +151,19 @@ interface TemplateWorkbenchDeps {
           "renderForCreate" | "renderForUpdate"
         >
       | undefined,
-      unknown
+      TemplateFailure
     >;
     renderSource: (
       source: string,
       data: object,
-    ) => Effect.Effect<{ create: string; update: string | null }, unknown>;
+    ) => Effect.Effect<
+      { create: string; update: string | null },
+      TemplateFailure
+    >;
   };
 }
 
-export type TemplateWorkbenchHandlers = Record<
-  | typeof TEMPLATE_STATUS_COMMAND
-  | typeof TEMPLATE_DATA_COMMAND
-  | typeof TEMPLATE_DOCUMENT_RENDER_COMMAND
-  | typeof TEMPLATE_GUIDE_COMMAND,
-  CliCommandHandler
->;
-
-export function createTemplateWorkbenchHandlers(
-  deps: TemplateWorkbenchDeps,
-): TemplateWorkbenchHandlers {
+export function createTemplateWorkbenchHandlers(deps: TemplateWorkbenchDeps) {
   const settleTimeoutMs = deps.settleTimeoutMs ?? DEFAULT_SETTLE_TIMEOUT_MS;
 
   const settleDiagnostic = (
@@ -181,14 +177,11 @@ export function createTemplateWorkbenchHandlers(
   const waitUntilSettled = () =>
     deps.templates.waitUntilSettled(settleTimeoutMs);
 
-  const gated = <T extends object>(
+  const gated = <T extends object, E>(
     { command, span }: { command: WorkbenchCommand; span: string },
     parse: (params: CliData) => Effect.Effect<T, CliRejection>,
-    run: (
-      request: T,
-      identity: WorkbenchIdentity,
-    ) => Effect.Effect<string, unknown>,
-  ): CliCommandHandler =>
+    run: (request: T, identity: WorkbenchIdentity) => Effect.Effect<string, E>,
+  ) =>
     Effect.fn(span)(function* (params: CliData) {
       const request = yield* parse(params);
 
@@ -304,7 +297,7 @@ export function createTemplateWorkbenchHandlers(
           }
 
           const read = yield* Effect.result(
-            Effect.try(() =>
+            attempt(() =>
               request.full
                 ? {
                     full: true as const,
@@ -334,7 +327,10 @@ export function createTemplateWorkbenchHandlers(
                 }),
                 withLogCategory("template-workbench"),
               );
-              return yield* Effect.die(error);
+              return yield* cannotFail(
+                "Template data holds only the fields that the generated contract describes",
+                error,
+              );
             }
             return envelope(TEMPLATE_DATA_COMMAND, {
               ok: false,
@@ -396,7 +392,7 @@ export function createTemplateWorkbenchHandlers(
               create: string;
               update: string | null;
             },
-            unknown
+            TemplateFailure | CheckSourceThrew
           >;
           let document: { name: string; source?: string };
           if ("source" in request) {
@@ -427,7 +423,7 @@ export function createTemplateWorkbenchHandlers(
                 ok: false,
                 ...echoed,
                 diagnostic: literatureNoteDocumentDiagnostic(
-                  lookup.failure,
+                  thrown(lookup.failure),
                   document,
                 ),
               });
@@ -441,10 +437,10 @@ export function createTemplateWorkbenchHandlers(
               });
             }
             render = (data) =>
-              Effect.try(() => ({
+              attempt(() => ({
                 create: resolved.renderForCreate(data),
                 update: resolved.renderForUpdate(data),
-              })).pipe(Effect.mapError(({ cause }) => cause));
+              }));
           }
 
           const result = yield* loadFailure(deps.loadData(request.key, "note"));
@@ -461,7 +457,7 @@ export function createTemplateWorkbenchHandlers(
               ok: false,
               ...echoed,
               diagnostic: literatureNoteDocumentDiagnostic(
-                rendered.failure,
+                thrown(rendered.failure),
                 document,
               ),
             });
@@ -479,11 +475,31 @@ export function createTemplateWorkbenchHandlers(
         Effect.map((topic) => renderGuide(topic)),
         answerRejection(TEMPLATE_GUIDE_COMMAND),
       ),
-  };
+  } satisfies Record<
+    | typeof TEMPLATE_STATUS_COMMAND
+    | typeof TEMPLATE_DATA_COMMAND
+    | typeof TEMPLATE_DOCUMENT_RENDER_COMMAND
+    | typeof TEMPLATE_GUIDE_COMMAND,
+    CliCommandHandler
+  >;
 }
 
+class TemplateDataLoadError extends Schema.TaggedError<
+  TemplateDataLoadError,
+  { readonly brand: unique symbol }
+>()("TemplateDataLoadError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
 const loadFailure = <A>(load: Effect.Effect<A, TemplateDataError>) =>
-  Effect.mapError(load, ({ cause }) => cause);
+  Effect.mapError(load, ({ cause }) =>
+    TemplateDataLoadError.make({
+      message:
+        cause instanceof Error ? cause.message || cause.name : String(cause),
+      cause,
+    }),
+  );
 
 const answerRejection = (command: WorkbenchCommand) =>
   catchRejection((rejected) =>
@@ -601,7 +617,7 @@ function literatureNoteDocumentDiagnostic(
   error: unknown,
   document?: { name: string; source?: string },
 ): Diagnostic {
-  if (error instanceof InertTemplateError) {
+  if (Schema.is(InertTemplateError)(error)) {
     return diagnostic("ETA_OPT_IN_REQUIRED", error.message);
   }
   if (error instanceof LiteratureNoteTemplateError) {
@@ -639,7 +655,7 @@ function literatureNoteDocumentDiagnosticCode(
   const source = document?.source;
   const value = faultDiagnostic(code, fault.message, {
     ...(fault.recovery === undefined ? {} : { hint: fault.recovery }),
-    ...(fault.manifestPath?.length
+    ...(fault.manifestPath !== undefined && fault.manifestPath.length > 0
       ? { path: manifestPathText(fault.manifestPath) }
       : {}),
     ...(span !== undefined && source !== undefined

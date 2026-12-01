@@ -39,7 +39,7 @@ Repaired annotation.`;
     const ok = await obRun(
       run.vaultId,
       async (
-        { app, page },
+        { app, page, require },
         { path, source, report, item, missing, copy, expected },
       ) => {
         await using cleanup = new AsyncDisposableStack();
@@ -81,9 +81,7 @@ Repaired annotation.`;
               (b) => b.textContent === copy,
             ),
         );
-        const clipboard = (window as Window & { require: NodeRequire }).require(
-          "electron",
-        ).clipboard;
+        const { clipboard } = require("electron");
         clipboard.writeText("");
         page.press(button, copy);
         return await page.until(

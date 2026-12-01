@@ -19,6 +19,7 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQuerySliceObserver } from "@zotlit/item-query";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 import {
   inProcessClient,
   sharedClientOpener,
@@ -211,7 +212,7 @@ describe("Query Job", () => {
       expect(failed).toMatchObject({
         _tag: "QueryFailed",
         diagnostic: { code: "unknown-field" },
-        measurement: { workerMs: expect.any(Number) },
+        measurement: { workerMs: anyOf(Number) },
       });
     }),
   );
@@ -376,7 +377,7 @@ describe("the Query Job runner", () => {
         let reads = 0;
         const failing = Effect.suspend(() => {
           reads++;
-          return Effect.fail(new DbUnavailable({ message: "settings gone" }));
+          return Effect.fail(DbUnavailable.make({ message: "settings gone" }));
         });
         const cli = yield* Effect.flip(
           answerOf(
@@ -451,7 +452,8 @@ describe("the Query Job runner", () => {
             sort: [{ field: "dateModified", direction: "desc" }],
           }),
         });
-        if (view.view?.kind !== "result") throw new Error(view.view?.kind);
+        expect(view.view?.kind).toBe("result");
+        if (view.view?.kind !== "result") return;
         expect(lines[0]).toBe(`${String.fromCharCode(0xfeff)}indexedKey,title`);
         expect(lines.slice(1, -1).map((line) => line.split(",")[0])).toEqual(
           view.view.result.rows?.map((row) => row.indexedKey),

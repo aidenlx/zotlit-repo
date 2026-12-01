@@ -79,7 +79,7 @@ it("resolves with the created note", async () => {
 });
 
 it("rejects with what the plan failed with", async () => {
-  const failure = new DbUnavailable({ message: "the read failed" });
+  const failure = DbUnavailable.make({ message: "the read failed" });
   const { runtime, handle } = handleOver(() => Effect.fail(failure));
 
   await expect(handle.createNoteInteractively(ITEM)).rejects.toBe(failure);

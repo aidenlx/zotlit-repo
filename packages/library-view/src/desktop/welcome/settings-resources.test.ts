@@ -1,14 +1,11 @@
 // @vitest-environment happy-dom
 import { Context, Effect } from "effect";
-import type {
-  Setting as ObsidianSetting,
-  SettingGroup,
-  WorkspaceLeaf,
-} from "obsidian";
+import type { SettingGroup, WorkspaceLeaf } from "obsidian";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 import {
   ButtonComponent,
+  obsidianSetting,
   Setting,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -43,7 +40,7 @@ function renderResources(
         : (item.desc?.textContent ?? ""),
     );
     item.render(
-      setting as unknown as ObsidianSetting,
+      obsidianSetting(setting),
       stubService<SettingGroup>("SettingGroup", {}),
     );
     for (const component of setting.components) {
@@ -176,7 +173,7 @@ function mountMigrationReminder() {
     acknowledgeMigration: Effect.tryPromise({
       try: () => save.promise,
       catch: (cause) =>
-        new SettingsMutationError({ message: "Save failed", cause }),
+        SettingsMutationError.make({ message: "Save failed", cause }),
     }).pipe(
       Effect.tap(() =>
         Effect.sync(() => {

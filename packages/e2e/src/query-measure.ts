@@ -382,7 +382,7 @@ let vaultId = "";
 async function isVisible(): Promise<boolean> {
   const state = await obRun(
     vaultId,
-    async (_context) => {
+    async ({ require }) => {
       const win = require("@electron/remote").getCurrentWindow();
       return String(
         document.visibilityState === "visible" &&
@@ -904,9 +904,11 @@ function findings(rawTiers: RawTier[], tiers: TierMeasurement[]): string[] {
 async function environment(): Promise<string[]> {
   const versions = await obRun(
     vaultId,
-    async ({ app }) => {
+    async ({ app, require }) => {
+      const obsidian: unknown =
+        require("electron").ipcRenderer.sendSync("version");
       return JSON.stringify({
-        obsidian: require("electron").ipcRenderer.sendSync("version"),
+        obsidian,
         electron: process.versions.electron,
         chrome: process.versions.chrome,
         zotlit: app.plugins.manifests.zotlit!.version,

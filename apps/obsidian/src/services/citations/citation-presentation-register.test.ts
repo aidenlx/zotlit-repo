@@ -32,6 +32,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { defaults } from "#obsidian/settings/schema.ts";
 
@@ -48,7 +49,7 @@ const styles = FileSystem.makeNoop({
 });
 
 const setup = Effect.fn("citationPresentationTest")(function* (
-  text = "A draft.\n",
+  text: string = "A draft.\n",
 ) {
   const host = createObsidianHost({ "draft.md": text });
   const file = host.file("draft.md");
@@ -120,7 +121,11 @@ const setup = Effect.fn("citationPresentationTest")(function* (
     }),
     deps,
   );
-  if (!command) throw new Error("Command was not registered");
+  if (!command)
+    return yield* cannotFail(
+      "registerCitationPresentation adds the palette command",
+      "no command",
+    );
   const palette = command;
   return {
     host,
@@ -130,7 +135,9 @@ const setup = Effect.fn("citationPresentationTest")(function* (
     scope,
     notifier,
     listed: Effect.promise(() => runs.at(-1)!),
-    finished: Effect.promise(() => Promise.all(runs)),
+    finished: Effect.forEach(runs, (run) => Effect.promise(() => run), {
+      concurrency: "unbounded",
+    }),
     offered: () => palette.checkCallback?.(true),
     perform: () => palette.checkCallback?.(false),
     menu: (source = "more-options") => {
@@ -150,8 +157,9 @@ const setup = Effect.fn("citationPresentationTest")(function* (
             },
             setIcon: () => item,
             onClick: (clicked) => {
-              recorded.click = () =>
+              recorded.click = () => {
                 clicked(stubService<MouseEvent>("MouseEvent", {}));
+              };
               return item;
             },
           });
@@ -268,7 +276,8 @@ describe("Set citation presentation", () => {
       dialog().language.setValue("de-DE");
       dialog().modal.close();
       yield* Effect.promise(() => pending);
-      expect(yield* vault.read).toBe("A draft.\n");
+      const readResult = yield* vault.read;
+      expect(readResult).toBe("A draft.\n");
       expect(vault.notifier.notices).toEqual([]);
     }),
   );
@@ -283,7 +292,8 @@ describe("Set citation presentation", () => {
       dialog().language.setValue("de-DE");
       dialog().confirm();
       yield* Effect.promise(() => pending);
-      expect(yield* vault.read).toBe("A draft.\n");
+      const readResult = yield* vault.read;
+      expect(readResult).toBe("A draft.\n");
       expect(vault.notifier.notices.map((notice) => notice.messages)).toEqual([
         [m.notice_citation_presentation_failed()],
       ]);
@@ -318,12 +328,14 @@ describe("Set citation presentation", () => {
         yield* Effect.promise(() => pending);
         expect(view.saving).toBe(false);
         if (failed) {
-          expect(yield* vault.read).toBe("A draft.\n");
+          const readResult = yield* vault.read;
+          expect(readResult).toBe("A draft.\n");
           expect(
             vault.notifier.notices.map((notice) => notice.messages),
           ).toEqual([[m.notice_citation_presentation_failed()]]);
         } else {
-          expect(yield* vault.read).toContain("lang: de-DE");
+          const readResult = yield* vault.read;
+          expect(readResult).toContain("lang: de-DE");
           expect(vault.notifier.notices).toEqual([]);
         }
       }),
@@ -339,7 +351,8 @@ describe("Set citation presentation", () => {
       yield* Scope.close(vault.scope, Exit.void);
       expect(opened.modal.isOpen).toBe(false);
       yield* Effect.promise(() => pending);
-      expect(yield* vault.read).toBe("A draft.\n");
+      const readResult = yield* vault.read;
+      expect(readResult).toBe("A draft.\n");
       expect(vault.notifier.notices).toEqual([]);
     }),
   );

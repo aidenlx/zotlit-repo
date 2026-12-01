@@ -13,7 +13,7 @@ it.effect(
     Effect.gen(function* () {
       const report = readRefusalNotice();
       const show = (reason: ReadTooLarge["reason"]) =>
-        report(new ReadTooLarge({ reason }));
+        report(ReadTooLarge.make({ reason }));
       const start = Notice.instances.length;
       yield* show("queue");
       const notice = Notice.instances[start]!;

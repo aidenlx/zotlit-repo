@@ -159,7 +159,7 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
         try: () => source.adapter.read(path),
         catch: (cause) =>
           isErrno(cause, "ENOENT")
-            ? new FileNotFound({ path, cause })
+            ? FileNotFound.make({ path, cause })
             : vaultError("readPath", path)(cause),
       }),
     ),
@@ -169,7 +169,7 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     create: Effect.fn("Vault.create")(
       (path, data, options): Effect.Effect<TFile, FileExists | VaultError> => {
         const held = heldInAnyCase(path);
-        if (held) return Effect.fail(new FileExists({ path: held.path }));
+        if (held) return Effect.fail(FileExists.make({ path: held.path }));
         const target = underHeldParent(path);
         return call("create", target, () =>
           source.create(target, data, options),

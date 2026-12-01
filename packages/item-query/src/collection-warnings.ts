@@ -81,6 +81,12 @@ export const collectionWarnings = Effect.fnUntraced(function* <Item>(
         visit(node.subject);
         visit(node.index);
         break;
+      case "binding":
+      case "custom-field":
+      case "field":
+      case "formula":
+      case "literal":
+        break;
     }
   };
   if (root) visit(root);

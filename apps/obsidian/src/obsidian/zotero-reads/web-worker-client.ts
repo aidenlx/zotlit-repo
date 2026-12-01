@@ -62,7 +62,7 @@ export const layerZoteroReadsWebWorker = Layer.succeed(
     start: Effect.fn("ZoteroReadsWebWorker.start")(function* (engine, options) {
       const { startWebWorker, code } = yield* Effect.tryPromise({
         try: () => loadWebWorker(),
-        catch: (cause) => new WebWorkerCodeUnreadable({ cause }),
+        catch: (cause) => WebWorkerCodeUnreadable.make({ cause }),
       });
       return yield* startWebWorker({ code, ...engine }, options);
     }),

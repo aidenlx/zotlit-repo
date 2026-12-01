@@ -9,6 +9,7 @@ import { createContext, useContext } from "react";
 
 import type { WorkbenchReportContext } from "@zotlit/notes/core/template/render-report.ts";
 import { scheduleBrowserTask } from "@zotlit/plugin-kernel/browser-scheduler.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { useUniqueId } from "@zotlit/ui";
 
 import type { WorkbenchHost, WorkbenchHostError } from "./host.tsx";
@@ -132,7 +133,8 @@ function inertModel(): WorkbenchModel {
     controller: new Controller(""),
     runtime: Atom.runtime(Layer.empty),
     host: { matchData: NO_MATCH_DATA },
-    render: () => Effect.die("An inert Workbench never renders."),
+    render: (request) =>
+      cannotFail("An inert Workbench never renders", request),
     failed: (result) => result,
   });
   return inert;

@@ -1,9 +1,10 @@
-import type { WebRootOptions } from "#worker/serve-web-api.ts";
+import type { QueryJobRunner } from "#worker/handlers.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Stream } from "effect";
 import { readFileSync } from "node:fs";
 import { describe, expect } from "vitest";
 
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { startWebWorker } from "./web-worker.ts";
@@ -20,7 +21,7 @@ const startReads = (api: ReturnType<typeof seededApi>) =>
     const channel = yield* workerChannel;
     serveZoteroReadsWeb(channel.scope, {
       fetch: api.fetch,
-      queryJobs: undefined as unknown as WebRootOptions["queryJobs"],
+      queryJobs: stubService<QueryJobRunner>("QueryJobRunner", {}),
     });
     return yield* startWebWorker(
       {
@@ -100,11 +101,10 @@ describe("the Web Worker client", () => {
         const { syncId } = yield* reads
           .SyncStatus()
           .pipe(Effect.timeout("10 seconds"));
-        expect(
-          yield* reads
-            .StopSync({ syncId: syncId! })
-            .pipe(Effect.timeout("10 seconds")),
-        ).toBe(true);
+        const stopSync = yield* reads
+          .StopSync({ syncId: syncId! })
+          .pipe(Effect.timeout("10 seconds"));
+        expect(stopSync).toBe(true);
         const stopped = yield* Fiber.join(refreshing).pipe(
           Effect.timeout("10 seconds"),
         );

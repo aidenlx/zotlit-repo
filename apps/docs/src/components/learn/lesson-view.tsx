@@ -387,7 +387,9 @@ function Outcome({
         >
           {lesson.end.title}
         </p>
-        {children && <div className="mt-2.5">{children}</div>}
+        {children != null && children !== false && children !== "" && (
+          <div className="mt-2.5">{children}</div>
+        )}
       </div>
       <StepPicture
         media={lesson.media}

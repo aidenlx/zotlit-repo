@@ -62,7 +62,7 @@ const readPreviousImage = (path: string) =>
       });
       const size = Number((yield* file.stat).size);
       if (size > MAX_PREVIOUS_BYTES)
-        return yield* new ExcerptAssetRefused({
+        return yield* ExcerptAssetRefused.make({
           message: "Previous excerpt exceeds byte limit",
         });
       const buffer = Buffer.alloc(size + 1);
@@ -73,7 +73,7 @@ const readPreviousImage = (path: string) =>
         offset += bytesRead;
       }
       if (offset > size)
-        return yield* new ExcerptAssetRefused({
+        return yield* ExcerptAssetRefused.make({
           message: "Previous excerpt grew during verification",
         });
       return buffer.subarray(0, offset);
@@ -146,12 +146,11 @@ export const retainExcerpt = Effect.fnUntraced(function* (options: {
       const bytes = yield* readPreviousImage(actualPath);
       if (!(yield* usableExternalAsset(bytes))) return false;
       const { zoteroPngPath } = options.request;
-      if (
-        !owned &&
-        (!zoteroPngPath ||
-          !bytes.equals(yield* readPreviousImage(zoteroPngPath)))
-      )
-        return false;
+      if (!owned) {
+        if (!zoteroPngPath) return false;
+        const zoteroPng = yield* readPreviousImage(zoteroPngPath);
+        if (!bytes.equals(zoteroPng)) return false;
+      }
       return true;
     }).pipe(
       recover(
@@ -249,7 +248,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
   const valid = options.valid ?? Effect.succeed(true);
   const assertCurrent = Effect.gen(function* () {
     if (!(yield* valid))
-      return yield* new ExcerptAssetRefused({
+      return yield* ExcerptAssetRefused.make({
         message: "Excerpt insertion target is no longer current",
       });
   });
@@ -316,7 +315,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
         );
         const actual = yield* fs.readFile(destination);
         if (!Buffer.from(actual).equals(outcome.bytes))
-          return yield* new ExcerptAssetRefused({
+          return yield* ExcerptAssetRefused.make({
             message: "Excerpt destination does not match its content identity",
           });
         yield* assertCurrent;
@@ -325,7 +324,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
       yield* disk.reconcileFile(path);
       yield* assertCurrent;
       if (!(yield* vault.getFileByPath(path)))
-        return yield* new ExcerptAssetRefused({
+        return yield* ExcerptAssetRefused.make({
           message: "Published excerpt is not registered in the vault",
         });
       const saved: MaterializedExcerpt = { kind: "saved", path, outcome };

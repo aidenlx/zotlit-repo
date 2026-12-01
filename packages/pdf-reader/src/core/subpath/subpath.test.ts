@@ -106,6 +106,7 @@ it.skipIf(!testElectron)(
       announced: [],
     });
     const pageWidth = report.table["#page=3"]!.scale;
+    const nearPageWidth: unknown = expect.closeTo(pageWidth, 10);
     expect(report.table).toEqual({
       "#page=3": {
         outcome: "shown",
@@ -137,25 +138,25 @@ it.skipIf(!testElectron)(
         outcome: "shown",
         pageIndex: 5,
         zoom: "page-width",
-        scale: expect.closeTo(pageWidth, 10),
+        scale: nearPageWidth,
       },
       "{dest:chapter-six}": {
         outcome: "shown",
         pageIndex: 5,
         zoom: "page-width",
-        scale: expect.closeTo(pageWidth, 10),
+        scale: nearPageWidth,
       },
       "{pageIndex:6}": {
         outcome: "shown",
         pageIndex: 6,
         zoom: "page-width",
-        scale: expect.closeTo(pageWidth, 10),
+        scale: nearPageWidth,
       },
       "{pageIndex:40}": {
         outcome: "out-of-range",
         pageIndex: 6,
         zoom: "page-width",
-        scale: expect.closeTo(pageWidth, 10),
+        scale: nearPageWidth,
       },
     });
 
@@ -171,7 +172,7 @@ it.skipIf(!testElectron)(
         outcome: "shown",
         pageIndex: 1,
         zoom: "page-width",
-        scale: expect.closeTo(pageWidth, 10),
+        scale: nearPageWidth,
       },
       marked: "",
     });

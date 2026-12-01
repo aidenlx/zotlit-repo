@@ -13,14 +13,15 @@ it.effect("publishes the first database connection through state", () =>
       () =>
         "insert into libraries (libraryID, type, version) values (1, 'user', 7);",
     );
-    const service = Context.get(
-      yield* Layer.build(layerZoteroReads(inProcessClient(layerRcRef(open)))),
-      ZoteroReads,
+    const context = yield* Layer.build(
+      layerZoteroReads(inProcessClient(layerRcRef(open))),
     );
+    const service = Context.get(context, ZoteroReads);
     yield* Stream.runHead(
       Stream.filter(service.changes, (state) => state.state === "ready"),
     );
-    expect(yield* service.reads.Libraries({})).toMatchObject([{ version: 7 }]);
+    const libraries = yield* service.reads.Libraries({});
+    expect(libraries).toMatchObject([{ version: 7 }]);
   }),
 );
 
@@ -53,7 +54,8 @@ it.effect(
         Effect.forkChild,
       );
       yield* Deferred.await(started);
-      const service = Context.get(yield* Fiber.join(opening), ZoteroReads);
+      const openingResult = yield* Fiber.join(opening);
+      const service = Context.get(openingResult, ZoteroReads);
       expect(initialState).toBe("loading");
       yield* Deferred.succeed(release, undefined);
       yield* Stream.runHead(

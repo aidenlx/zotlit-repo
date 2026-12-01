@@ -1,4 +1,4 @@
-import type { PDFDocumentProxy, TextContent } from "#/pdfjs.ts";
+import type { PDFDocumentProxy, PDFPageProxy, TextContent } from "#/pdfjs.ts";
 import { resolve } from "node:path";
 import { expect, it, vi, onTestFailed } from "vitest";
 
@@ -109,10 +109,17 @@ it("reads a page's text again after a failed read and keeps the text that succee
     .fn<() => Promise<TextContent>>()
     .mockRejectedValueOnce(failure)
     .mockResolvedValue(text);
-  const proxy = {
-    fingerprints: ["fingerprint"],
-    getPage: () => Promise.resolve({ getTextContent }),
-  } as unknown as PDFDocumentProxy;
+  const page = Object.assign(
+    {} satisfies Partial<PDFPageProxy> as PDFPageProxy,
+    { getTextContent },
+  );
+  const proxy = Object.assign(
+    {} satisfies Partial<PDFDocumentProxy> as PDFDocumentProxy,
+    {
+      fingerprints: ["fingerprint"],
+      getPage: () => Promise.resolve(page),
+    },
+  );
   const { document } = manageDocument(proxy, "key");
 
   await expect(document.textContent(0)).rejects.toBe(failure);

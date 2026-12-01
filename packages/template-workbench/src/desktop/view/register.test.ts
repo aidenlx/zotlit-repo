@@ -39,6 +39,8 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { registerFileMenu } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 
+import { instanceFrom } from "#__fixtures__/instance.ts";
+import { matching } from "#__fixtures__/matching.ts";
 import {
   makeWorkbenchHost,
   workbenchActionContext,
@@ -207,7 +209,6 @@ function setup() {
   const openPopoutLeaf = vi.fn(() => leaf);
   const setActiveLeaf = vi.fn();
   const workspace = stubService<App["workspace"]>("Workspace", {
-    activeLeaf: null,
     rootSplit: stubService<App["workspace"]["rootSplit"]>("WorkspaceRoot", {}),
     getActiveFile: () => file,
     getActiveViewOfType: () => null,
@@ -569,7 +570,7 @@ Annotation`);
     const { app, leaf, setViewState } = setup();
     const customizeDefault = vi.fn(() => Effect.void);
     Object.assign(leaf, {
-      view: Object.assign(Object.create(TemplateWorkbenchView.prototype), {
+      view: Object.assign(instanceFrom(TemplateWorkbenchView.prototype), {
         customizeDefault,
       }),
     });
@@ -692,7 +693,7 @@ Annotation`);
       expect(setViewState).toHaveBeenCalledWith(
         expect.objectContaining({
           type: TEMPLATE_WORKBENCH_VIEW_TYPE,
-          state: expect.objectContaining({ file: file.path }),
+          state: matching(expect.objectContaining({ file: file.path })),
         }),
       );
       expect(fileMenu().items.map(({ title }) => title)).toEqual([
@@ -813,7 +814,11 @@ Annotation`);
         leaf,
       });
       Object.assign(leaf, { view: markdownView });
-      app.workspace.activeLeaf = leaf;
+      Object.assign(app.workspace, {
+        getActiveViewOfType: (
+          type: abstract new (...args: never[]) => unknown,
+        ) => (markdownView instanceof type ? markdownView : null),
+      });
       const popoutSet = Promise.withResolvers<void>();
       const popoutState = vi.fn(async (_state: ViewState) => {
         popoutSet.resolve();
@@ -865,7 +870,10 @@ Annotation`);
     } = setup();
     const markdownView = Object.assign(new MarkdownView(leaf), { file, leaf });
     Object.assign(leaf, { view: markdownView });
-    app.workspace.activeLeaf = leaf;
+    Object.assign(app.workspace, {
+      getActiveViewOfType: (type: abstract new (...args: never[]) => unknown) =>
+        markdownView instanceof type ? markdownView : null,
+    });
     register(plugin, deps);
 
     commands
@@ -913,7 +921,7 @@ Annotation`);
       );
       const customizeDefault = vi.fn(() => Effect.void);
       Object.assign(leaf, {
-        view: Object.assign(Object.create(TemplateWorkbenchView.prototype), {
+        view: Object.assign(instanceFrom(TemplateWorkbenchView.prototype), {
           customizeDefault,
         }),
       });
@@ -962,14 +970,10 @@ Annotation`);
     vi.spyOn(app.metadataCache, "getFileCache").mockReturnValue({
       frontmatter: { "zotero-key": "PAPER234" },
     });
-    deps.profile.profileOf = vi.fn(() =>
-      Effect.succeed({
-        ok: false,
-        stamped: { stamp: "books" },
-      } as unknown as Effect.Success<
-        ReturnType<typeof deps.profile.profileOf>
-      >),
-    );
+    const unknownStamp: Effect.Success<
+      ReturnType<typeof deps.profile.profileOf>
+    > = { ok: false, stamped: { stamp: "books", id: undefined } };
+    deps.profile.profileOf = vi.fn(() => Effect.succeed(unknownStamp));
     const notifier = testNotifier();
     const shown = Promise.withResolvers<void>();
     register(plugin, deps, {
