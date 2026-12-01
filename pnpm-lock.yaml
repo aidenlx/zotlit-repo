@@ -317,6 +317,9 @@ catalogs:
     urlpattern-polyfill:
       specifier: ^10.1.0
       version: 10.1.0
+    valibot:
+      specifier: ^1.5.0
+      version: 1.5.0
     vite:
       specifier: ^8.4.0
       version: 8.4.0
@@ -1031,6 +1034,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
+      valibot:
+        specifier: 'catalog:'
+        version: 1.5.0(typescript@7.0.2)
       vite:
         specifier: 'catalog:'
         version: 8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.0)
@@ -18141,7 +18147,6 @@ snapshots:
   valibot@1.5.0(typescript@7.0.2):
     optionalDependencies:
       typescript: 7.0.2
-    optional: true
 
   validate-npm-package-name@7.0.2: {}
 

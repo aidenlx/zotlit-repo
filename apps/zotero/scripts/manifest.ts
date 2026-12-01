@@ -1,34 +1,34 @@
-import { Schema } from "effect";
 import { basename } from "node:path";
 import { valid } from "semver";
+import * as v from "valibot";
 
-export const ZoteroManifestSchema = Schema.Struct({
-  manifest_version: Schema.Literal(2),
-  name: Schema.String,
-  version: Schema.String.check(
-    Schema.makeFilter(
-      (s: string) => valid(s) !== null || "must be a valid semver version",
-    ),
+export const ZoteroManifestSchema = v.object({
+  manifest_version: v.literal(2),
+  name: v.string(),
+  version: v.pipe(
+    v.string(),
+    v.check((s) => valid(s) !== null, "must be a valid semver version"),
   ),
-  description: Schema.optional(Schema.String),
-  author: Schema.optional(Schema.String),
-  homepage_url: Schema.optional(Schema.String),
-  icons: Schema.Record(Schema.String, Schema.String),
-  applications: Schema.Struct({
-    zotero: Schema.Struct({
-      id: Schema.String,
-      strict_min_version: Schema.String,
-      strict_max_version: Schema.optional(Schema.String),
-      update_url: Schema.String,
+  description: v.optional(v.string()),
+  author: v.optional(v.string()),
+  homepage_url: v.optional(v.string()),
+  icons: v.record(v.string(), v.string()),
+  applications: v.object({
+    zotero: v.object({
+      id: v.string(),
+      strict_min_version: v.string(),
+      strict_max_version: v.optional(v.string()),
+      update_url: v.string(),
     }),
   }),
 });
 
-export type ZoteroManifest = typeof ZoteroManifestSchema.Type;
+export type ZoteroManifest = v.InferOutput<typeof ZoteroManifestSchema>;
 
-const IconSourceSchema = Schema.String.annotate({
-  message: "`zotero.icon` must be a package-relative path to the icon file",
-}).check(Schema.isNonEmpty());
+const IconSourceSchema = v.pipe(
+  v.string("`zotero.icon` must be a package-relative path to the icon file"),
+  v.nonEmpty(),
+);
 
 export function iconEntryPath(iconSource: string): string {
   return `icons/${basename(iconSource)}`;
@@ -43,11 +43,9 @@ export function parseManifest(data: any, updateUrl: string): ZoteroManifest {
     zotero: { id, strict_min_version, strict_max_version, icon } = {},
   } = data;
 
-  const iconEntry = iconEntryPath(
-    Schema.decodeUnknownSync(IconSourceSchema)(icon),
-  );
+  const iconEntry = iconEntryPath(v.parse(IconSourceSchema, icon));
 
-  return Schema.decodeSync(ZoteroManifestSchema)({
+  return v.parse(ZoteroManifestSchema, {
     manifest_version: 2,
     name: "ZotLit",
     version,

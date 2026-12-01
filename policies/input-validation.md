@@ -4,6 +4,8 @@ Scope: text that reaches ZotLit from outside the process — Obsidian CLI parame
 
 ## One schema per entry point
 
+Effect code uses Effect Schema; the Zotero plugin, which is not Effect code, uses valibot.
+
 - Each command, protocol action, or route decodes its input through one Effect Schema that names every parameter it accepts. The schema owns each parameter's form, its default, and the reshape into the typed request; the request type is the schema's output type, declared nowhere else. Pattern: `protocolQuerySchema` and `protocolBatchQuerySchema` in `packages/protocol/src/url.ts`.
 - Express each form inside the schema: `Schema.Literals` for a closed set of words, `Schema.isPattern` then `Schema.decodeTo` for a number or structured text, `Schema.fromJsonString` before the structural schema for a JSON-valued parameter, `Schema.withDecodingDefault` for a default, and `Schema.encodeKeys` to rename a wire parameter in the typed request. The CLI forms are `cliLiterals`, a `Schema.makeFilter` check then `cliMap`, `cliJson`, and `cliDefault`.
 - When the parameters that apply depend on another parameter — one of several selectors, a parameter that one kind of Template takes — declare one variant per case, each listing the parameters that apply to it and reshaping them into its branch of the request through one builder the variants share.
