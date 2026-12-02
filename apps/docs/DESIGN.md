@@ -242,7 +242,9 @@ The page scrolls as one document in a centred column. Sections sit apart by
 generous vertical space and a hairline, and each screen has one focal point.
 Spacing uses Tailwind's scale. Widths, grids and positions belong to each
 surface, so layout values are free; type, colour, radius and shadow come from
-the tokens.
+the tokens. The landing page changes its layout with the window width in CSS,
+with breakpoint variants, so the first client render matches the prerendered
+page.
 
 ## Elevation & Depth
 
@@ -271,7 +273,7 @@ Values follow the `better-ui` skill.
   seconds has a visible pause control.
 - The page scrolls as a document, with no scroll-linked movement.
 - Reduced motion shows the final frame or the poster; the prerendered page
-  shows the same final state (ADR 0006).
+  shows the same final state.
 
 ## Voice & Content Strategy
 

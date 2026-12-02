@@ -41,6 +41,11 @@ as stubs that are empty for every item.
   its ten sections hold one row each in a 340 px sidebar.
 - **Raw keys outside the common fields**: keeps the key an author types
   visible, and mixes "Published in" with `containerTitle` in one category.
+- **One snippet form for both engines**: no wrapping is valid in Liquid and
+  Eta. Liquid invokes a link helper as `{{ zt.fileLink }}` and Eta needs
+  `<%= zt.fileLink() %>`, so one form is wrong in the other engine.
+- **Liquid and Eta submenus when only Liquid is permitted**: a submenu with
+  one entry adds a click for every Liquid-only author.
 
 ## Consequences
 

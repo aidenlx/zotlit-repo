@@ -17,3 +17,5 @@ The PDF in this directory is third-party content licensed under the
 
 - `ioannidis-2005.pdf` is the unmodified PLOS printable PDF. SHA-256:
   `ffc1005680cb620eec4c913437dfabbf311b535cfe16cbaeb2faec1f92afc362`.
+
+The positions of the demo Annotations on this PDF are recorded from Zotero.

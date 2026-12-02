@@ -6,6 +6,8 @@ Rendering `noteLink` never imports a Child Note. When an Imported Note exists fo
 
 The flow is a one-way ticket from Zotero to Obsidian. A Literature Note body and an Imported Note are copies that ZotLit takes when the user asks: at creation, or when an import command runs. There is no automatic sync and no two-way sync: an edit to the copy never goes back to Zotero, and a later edit in Zotero reaches the copy only through an explicit re-import or Overwrite. A Query Block reads Zotero live; it is a view, not a synced copy.
 
+The Template Data Explorer builds its data with display-only resolvers, so browsing an Item writes nothing to the vault.
+
 The shared reason: **the body is the user's, and rendering has no side effects.** The research on branch `research/note-refresh-user-needs` (`docs/research/note-refresh-user-needs.md`, sections "Copy versus live view, after D1 and D2", "Zotero child notes: does anyone need the implicit import?" and "What the needs imply for the managed region") found that:
 
 - users who write in Obsidian do not want ZotLit to rewrite the part of the note that they own;
@@ -16,6 +18,8 @@ The shared reason: **the body is the user's, and rendering has no side effects.*
 
 - **Keep the Managed Block and drop only `## Notes`.** Rejected. The only thing left in the region would be the Query Block, which is already live, so the region would only add markers that the user must not touch.
 - **Keep the implicit import behind a setting.** Rejected. A render that writes other files makes Preview, Update and Overwrite hard to predict, and the explicit commands already cover the need.
+- **Build the Template Data Explorer with the live resolvers.** Rejected. Browsing an Item would import files into the vault without notice. The Explorer uses the [inert resolvers](../../packages/notes/src/core/template/inert-resolvers.ts).
+- **Show the helpers as opaque function nodes in the Explorer.** Rejected. This hides how each link resolves, which is the most useful information the Explorer gives a template author.
 
 ## Consequences
 
