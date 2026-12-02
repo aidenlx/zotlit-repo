@@ -220,9 +220,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     source: "obsidian-pdf",
     navigate: (annotationKey) => void this.#landOn(annotationKey),
     select: (annotationKeys) => {
-      this.#landing = null;
-      this.#landingAsk++;
-      this.#cancelScroll();
+      this.#dropLanding();
       this.#selection?.selectMarks(annotationKeys);
     },
   });
@@ -401,6 +399,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   }
 
   aim(anchor: ParsedAnnotationSubpath | null): void {
+    this.#dropLanding();
     this.#anchor = anchor;
   }
 
@@ -1128,6 +1127,12 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       const page = this.#pageAt(target.pageIndex);
       if (page) scrollMarkIntoView(page, target.annotationKey);
     });
+  }
+
+  #dropLanding(): void {
+    this.#landing = null;
+    this.#landingAsk++;
+    this.#cancelScroll();
   }
 
   #cancelScroll(): void {

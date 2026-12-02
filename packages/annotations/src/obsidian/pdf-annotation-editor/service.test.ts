@@ -3,7 +3,7 @@ import type { HistoryOutcome } from "#obsidian/annotation-repository/service.ts"
 import { DateTime, Effect } from "effect";
 import type { App, EventRef, View, Workspace, WorkspaceLeaf } from "obsidian";
 import { Scope, TExternalFile } from "obsidian";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 // @vitest-environment happy-dom
@@ -787,6 +787,64 @@ it("drops a Landing still waiting on its page when a consumer clears the selecti
   reader.renderFirstPage();
   expect(selectedKeys(reader.page)).toEqual([]);
   expect(binding.session.selected).toEqual([]);
+});
+
+it("drops the scroll to a landed mark when a plain page link opens before the next frame", async () => {
+  const reader = pdfReader();
+  const view = pdfView("attachments/rougier-2014.pdf", reader);
+  const { app } = workspace([{ view }]);
+  vi.useFakeTimers({
+    toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+  });
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  onTestFinished(() => {
+    vi.useRealTimers();
+    scrolled.mockRestore();
+  });
+
+  await using service = await PdfAnnotationEditor({
+    app,
+    attachments: attachmentReads(RESOLVED),
+    annotations: annotationReads([HIGHLIGHT]),
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+  const binding = service.bindings[0]!;
+  await binding.refreshed;
+  reader.renderFirstPage();
+
+  reader.navigateTo("#page=1&zt-annotation=PUPR5FG5");
+  await binding.refreshed;
+  expect(selectedKeys(reader.page)).toEqual(["PUPR5FG5"]);
+  expect(vi.getTimerCount()).toBe(1);
+
+  reader.navigateTo("#page=1");
+  vi.advanceTimersToNextFrame();
+  expect(scrolled).not.toHaveBeenCalled();
+});
+
+it("drops a Landing still waiting on its page when a plain page link opens", async () => {
+  const reader = pdfReader();
+  const view = pdfView("attachments/rougier-2014.pdf", reader);
+  const { app } = workspace([{ view }]);
+
+  await using service = await PdfAnnotationEditor({
+    app,
+    attachments: attachmentReads(RESOLVED),
+    annotations: annotationReads([HIGHLIGHT]),
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+  const binding = service.bindings[0]!;
+  await binding.refreshed;
+
+  reader.navigateTo("#page=1&zt-annotation=PUPR5FG5");
+  await binding.refreshed;
+  expect(reader.navigate).toHaveBeenCalledWith({ pageIndex: 0 });
+
+  reader.navigateTo("#page=2");
+  reader.renderFirstPage();
+  expect(selectedKeys(reader.page)).toEqual([]);
 });
 
 it("stops announcing once the view's binding is gone", async () => {
