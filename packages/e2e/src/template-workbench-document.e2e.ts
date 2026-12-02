@@ -52,12 +52,15 @@ language: liquid
     await obRun(
       run.vaultId,
       async (
-        { app },
+        { app, zotlit },
         { profilePath, profileSource, partialPath, partialSource, defaultPath },
       ) => {
         await app.vault.create(profilePath, profileSource);
         await app.vault.create(partialPath, partialSource);
         await app.vault.create(defaultPath, "---\nid: [");
+        await zotlit.services.bridge.runPromise(
+          zotlit.services.template.refresh,
+        );
         const leaf = app.workspace.getLeaf("tab");
         await leaf.setViewState({
           type: "zotlit-template-workbench",
@@ -507,7 +510,11 @@ language: liquid
             run.m.template_workbench_change_language(),
             run.m.template_workbench_partials(),
           ]),
-          submenu: ["book-details", run.m.workbench_partial_new()],
+          submenu: [
+            "book-details",
+            "workbench-document",
+            run.m.workbench_partial_new(),
+          ],
         },
       },
       restored: { title: result.titles.profile },
