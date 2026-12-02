@@ -4,7 +4,6 @@ import { Effect } from "effect";
 import { resolveIndexedKeyLibraryIn } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import {
-  countMatchesUpTo,
   hasTermWithPrefix,
   nearTerms,
   searchByCitationKeyPrefix,
@@ -20,8 +19,6 @@ import {
   titleHighlights,
 } from "@zotlit/db/search";
 import type {
-  NewestPosition,
-  NewestWindowRows,
   RecentRow,
   SearchRow,
   SearchScope,
@@ -92,26 +89,33 @@ const joinedForm = (
   return joined ? tokens.map(([term]) => term).join("") : null;
 };
 
-const wordClause = (db: ZoteroDatabase, word: string): string => {
-  const joined = joinedForm(word, searchTokens(db, word));
+interface QueryWord {
+  readonly text: string;
+  readonly tokens: readonly SearchToken[];
+}
+
+const wordClause = ({ text, tokens }: QueryWord): string => {
+  const joined = joinedForm(text, tokens);
   return joined === null
-    ? clause(word)
-    : `(${phrase(word)} OR ${phrase(word)}* OR ${phrase(joined)} OR ${phrase(joined)}*)`;
+    ? clause(text)
+    : `(${phrase(text)} OR ${phrase(text)}* OR ${phrase(joined)} OR ${phrase(joined)}*)`;
 };
 
-export function queryWords(db: ZoteroDatabase, cleaned: string): string[] {
+function tokenizedWords(db: ZoteroDatabase, cleaned: string): QueryWord[] {
   return cleaned.split(" ").flatMap((word) => {
     const tokens = searchTokens(db, word);
-    return tokens.length > 0 ? [bounded(word, tokens)] : [];
+    if (tokens.length === 0) return [];
+    const text = bounded(word, tokens);
+    return [{ text, tokens: text === word ? tokens : searchTokens(db, text) }];
   });
 }
 
-const isBroad = (db: ZoteroDatabase, words: readonly string[]): boolean =>
-  words.every((word) => {
-    const [token, ...rest] = searchTokens(db, word);
+const isBroad = (words: readonly QueryWord[]): boolean =>
+  words.every(({ tokens }) => {
+    const [token] = tokens;
     return (
       token !== undefined &&
-      rest.length === 0 &&
+      tokens.length === 1 &&
       Array.from(token[0]).length < SHORT_WORD &&
       LATIN_WORD.test(token[0])
     );
@@ -124,31 +128,20 @@ interface Corrected {
 
 const corrected = Effect.fnUntraced(function* <E>(
   readWith: ReadWith<E>,
-  words: readonly string[],
+  words: readonly QueryWord[],
   { libraryIDs, slipTerms }: FullTextRequest,
 ) {
   let changed = false;
   const marked: string[] = [];
   const clauses: string[] = [];
-  for (const word of words) {
-    const {
-      term,
-      length,
-      single,
-      clause: exact,
-    } = yield* readWith((db) => {
-      const tokens = searchTokens(db, word);
-      const [first] = tokens.map(([text]) => text);
-      return {
-        term: first,
-        length: first === undefined ? 0 : Array.from(first).length,
-        single: tokens.length === 1,
-        clause: wordClause(db, word),
-      };
-    });
+  for (const parsed of words) {
+    const { text: word, tokens } = parsed;
+    const term = tokens[0]?.[0];
+    const length = term === undefined ? 0 : Array.from(term).length;
+    const exact = wordClause(parsed);
     if (
       term === undefined ||
-      !single ||
+      tokens.length !== 1 ||
       length < SLIP_MIN ||
       !LATIN_START.test(term) ||
       (yield* readWith((db) => hasTermWithPrefix(db, term, libraryIDs)))
@@ -179,45 +172,42 @@ const corrected = Effect.fnUntraced(function* <E>(
     : null;
 });
 
-interface NewestRequest extends SearchScope {
-  readonly match: string;
-  readonly paths: NewestPaths;
-}
-
-const newestHits = Effect.fnUntraced(function* <E>(
-  readWith: ReadWith<E>,
-  {
-    match,
+function newestWindow(
+  db: ZoteroDatabase,
+  match: string,
+  { libraryIDs, limit, sparse, window, budget }: SearchScope & NewestPaths,
+): SearchRow[] | null {
+  if (budget === 0) return searchNewest(db, match, { libraryIDs, limit });
+  const page = searchNewestWindow(db, match, {
     libraryIDs,
     limit,
-    paths: { sparse, window, budget },
-  }: NewestRequest,
-) {
-  const sparseRead = readWith((db) =>
-    searchNewest(db, match, { libraryIDs, limit }),
-  );
-  const found = yield* readWith((db) =>
-    countMatchesUpTo(db, match, sparse + 1),
-  );
-  if (found <= sparse) return yield* sparseRead;
+    after: null,
+    sparse,
+    window: window * budget,
+  });
+  return page.rows.length >= limit || page.next === null ? page.rows : null;
+}
+
+function highlighted(
+  db: ZoteroDatabase,
+  candidates: readonly SearchRow[],
+  { words, limit }: { words: readonly string[]; limit: number },
+): FullTextHit[] {
+  const seen = new Set<number>();
   const rows: SearchRow[] = [];
-  let after: NewestPosition | null = null;
-  for (let windows = 0; ; windows++) {
-    if (windows === budget) return yield* sparseRead;
-    const from = after;
-    const page: NewestWindowRows = yield* readWith((db) =>
-      searchNewestWindow(db, match, {
-        libraryIDs,
-        limit: limit - rows.length,
-        after: from,
-        window,
-      }),
-    );
-    rows.push(...page.rows);
-    if (rows.length >= limit || page.next === null) return rows;
-    after = page.next;
+  for (const row of candidates) {
+    if (rows.length >= limit) break;
+    if (seen.has(row.itemID)) continue;
+    seen.add(row.itemID);
+    rows.push(row);
   }
-});
+  const marks = titleHighlights(
+    db,
+    rows.map((row) => row.itemID),
+    words,
+  );
+  return rows.map((row) => ({ ...row, matches: marks.get(row.itemID) ?? [] }));
+}
 
 const recentHits = Effect.fnUntraced(function* <E>(
   readWith: ReadWith<E>,
@@ -279,59 +269,44 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
     if (found.length > 0)
       return found.map((row): FullTextHit => ({ ...row, matches: [] }));
   }
-  const { words, broad, match } = yield* readWith((db) => {
-    const parsed = queryWords(db, cleaned);
-    return {
-      words: parsed,
-      broad: parsed.length > 0 && isBroad(db, parsed),
-      match: parsed.map((word) => wordClause(db, word)).join(" AND "),
-    };
+  const { words, broad, keyed } = yield* readWith((db) => {
+    const parsed = tokenizedWords(db, cleaned);
+    const broad = isBroad(parsed);
+    const keyed: SearchRow[] = [];
+    if (!broad) {
+      for (const prefix of new Set([pasted, cleaned]))
+        if (prefix.length > 0 && !WHITESPACE.test(prefix))
+          keyed.push(...searchByCitationKeyPrefix(db, prefix, scope));
+    }
+    return { words: parsed, broad, keyed };
   });
   if (words.length === 0) return [];
-  const keyed: SearchRow[] = [];
-  if (!broad)
-    for (const prefix of new Set([pasted, cleaned]))
-      if (prefix.length > 0 && !WHITESPACE.test(prefix))
-        keyed.push(
-          ...(yield* readWith((db) =>
-            searchByCitationKeyPrefix(db, prefix, scope),
-          )),
-        );
-  const read = (text: string, within: SearchScope) =>
-    broad
-      ? newestHits(readWith, { ...within, match: text, paths: newestPaths })
-      : Effect.filterOrElse(
-          readWith((db) =>
-            searchRankedWindow(db, text, { ...within, window: rankWindow }),
-          ),
-          (rows) => rows !== null,
-          () => readWith((db) => searchRanked(db, text, within)),
-        );
-  let used: readonly string[] = words;
-  let ranked = yield* read(match, { libraryIDs, limit: limit + keyed.length });
-  if (ranked.length === 0 && keyed.length === 0) {
-    const fixed = yield* corrected(readWith, words, request);
-    if (fixed) {
-      used = fixed.words;
-      ranked = yield* read(fixed.match, scope);
-    }
-  }
-  const seen = new Set<number>();
-  const rows: SearchRow[] = [];
-  for (const row of [...keyed, ...ranked]) {
-    if (seen.has(row.itemID) || rows.length >= limit) continue;
-    seen.add(row.itemID);
-    rows.push(row);
-  }
-  const marks = yield* readWith((db) =>
-    titleHighlights(
-      db,
-      rows.map((row) => row.itemID),
-      used,
-    ),
+  const match = words
+    .map((word) => (broad ? `${phrase(word.text)}*` : wordClause(word)))
+    .join(" AND ");
+  const within = { libraryIDs, limit: limit + keyed.length };
+  const read = (text: string, used: readonly string[]) => {
+    const finish = (db: ZoteroDatabase, rows: SearchRow[]) =>
+      highlighted(db, [...keyed, ...rows], { words: used, limit });
+    return Effect.filterOrElse(
+      readWith((db) => {
+        const rows = broad
+          ? newestWindow(db, text, { ...within, ...newestPaths })
+          : searchRankedWindow(db, text, { ...within, window: rankWindow });
+        return rows === null ? null : finish(db, rows);
+      }),
+      (hits) => hits !== null,
+      () =>
+        readWith((db) =>
+          finish(db, (broad ? searchNewest : searchRanked)(db, text, within)),
+        ),
+    );
+  };
+  const hits = yield* read(
+    match,
+    words.map(({ text }) => text),
   );
-  return rows.map((row): FullTextHit => ({
-    ...row,
-    matches: marks.get(row.itemID) ?? [],
-  }));
+  if (hits.length > 0 || broad) return hits;
+  const fixed = yield* corrected(readWith, words, request);
+  return fixed === null ? hits : yield* read(fixed.match, fixed.words);
 });

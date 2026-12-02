@@ -9,6 +9,7 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { connectClient } from "@zotlit/db/client/node";
 import {
   followLocalSearchIndex,
+  searchNewestWindow,
   writePendingSearchRecords,
 } from "@zotlit/db/search";
 
@@ -208,6 +209,37 @@ const readsOf = (db: ZoteroDatabase, request: Partial<FullTextRequest>) => {
 
 describe("the newest matches of a broad full-text search", () => {
   it.live(
+    "includes every Library tied at the edge and resumes after the whole tie",
+    () =>
+      withDatabase((db) => {
+        db.run(`update itemIndexItems set key = 'TIED2222', modified = '9999-01-01'
+        where key in ('BRDZZZZ2', 'BRDZZZZ6')`);
+        const scope = { libraryIDs: [2, 1], limit: 50, window: 1 };
+        const first = searchNewestWindow(db, '"zq"*', {
+          ...scope,
+          after: null,
+        });
+        expect(
+          first.rows.map(({ libraryID, key }) => [libraryID, key]),
+        ).toEqual([
+          [2, "TIED2222"],
+          [1, "TIED2222"],
+        ]);
+        expect(first.next).toEqual({ modified: "9999-01-01", key: "TIED2222" });
+        const rest = searchNewestWindow(db, '"zq"*', {
+          ...scope,
+          window: 1000,
+          after: first.next,
+        });
+        expect(rest.next).toBeNull();
+        expect(rest.rows.map(({ key }) => key)).toEqual([
+          BROAD_IN_GROUP[1],
+          ...BROAD.slice(1),
+        ]);
+      }),
+  );
+
+  it.live(
     "lists the matches of a short prefix newest modified first on the sparse and the dense path",
     () =>
       withDatabase((db) => {
@@ -248,9 +280,23 @@ describe("the newest matches of a broad full-text search", () => {
   );
 });
 
+describe("the reads of a full-text answer", () => {
+  it.live(
+    "reads the words and citation keys in one turn and returns the rows with their highlights in the next",
+    () =>
+      withDatabase((db) => {
+        for (const query of ["zq", "pellow"]) {
+          const answer = readsOf(db, { query });
+          expect(answer.keys.length).toBeGreaterThan(0);
+          expect(answer.reads).toBe(2);
+        }
+      }),
+  );
+});
+
 describe("the window budget of a broad full-text search", () => {
   it.live(
-    "reads the rest of a scoped search with the sparse statement when the walk spends its budget",
+    "uses one more read when the newest window cannot fill the scoped answer",
     () =>
       withDatabase((db) => {
         const scoped = { libraryIDs: [2] };
@@ -267,7 +313,7 @@ describe("the window budget of a broad full-text search", () => {
         expect(spent.keys).toEqual(BROAD_IN_GROUP);
         expect(walked.keys).toEqual(BROAD_IN_GROUP);
         expect(spent.reads).toBe(sparse.reads + 1);
-        expect(walked.reads).toBeGreaterThan(spent.reads);
+        expect(walked.reads).toBe(sparse.reads);
       }),
   );
 });
@@ -335,32 +381,27 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
 describe.skipIf(FIXTURE_LIBRARY === null)(
   `the statements of a broad full-text search${FIXTURE_LIBRARY === null ? " (skipped: no Search Tokenizer library for this host)" : ""}`,
   () => {
-    it("reads a sparse match set from the full-text index", () => {
-      const [plan, ...rest] = broadPlans(SPARSE);
-      expect(rest).toEqual([]);
-      expect(plan![0]).toMatch(/^SCAN s VIRTUAL TABLE INDEX/u);
-    });
-
-    it("walks the modified index in windows and seeks each row in the full-text index on the dense path", () => {
-      const plans = broadPlans({ sparse: 0, window: 2, budget: 1_000_000 });
-      const walks = plans.filter((plan) =>
-        plan.some((detail) => detail.includes("EXISTS")),
-      );
-      expect(walks.length).toBeGreaterThan(1);
-      for (const walk of walks) {
-        expect(walk[0]).toMatch(/^SEARCH d USING INDEX itemIndexModified/u);
-        expect(walk.find((detail) => detail.includes("VIRTUAL TABLE"))).toMatch(
-          /INDEX 0:=M/u,
+    it("reads sparse matches and the bounded set of newest candidates with one statement", () => {
+      for (const paths of [
+        SPARSE,
+        { sparse: 0, window: 2, budget: 1_000_000 },
+      ]) {
+        const plans = broadPlans(paths);
+        expect(plans).toHaveLength(1);
+        const plan = plans[0]!;
+        expect(plan).toContainEqual(
+          expect.stringContaining("SCAN s VIRTUAL TABLE INDEX"),
         );
-      }
-      expect(
-        plans
-          .flat()
-          .filter(
-            (detail) =>
-              detail.includes("TEMP B-TREE") && !detail.includes("LAST TERM"),
+        expect(plan).toContainEqual(
+          expect.stringContaining(
+            "SEARCH c USING COVERING INDEX itemIndexModified",
           ),
-      ).toEqual([]);
+        );
+        expect(plan).toContainEqual(
+          expect.stringContaining("SEARCH d USING INTEGER PRIMARY KEY"),
+        );
+        expect(plan.some((line) => line.includes(":=M"))).toBe(false);
+      }
     });
   },
 );

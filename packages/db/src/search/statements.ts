@@ -135,25 +135,13 @@ export function searchNewest(
   );
 }
 
-export function countMatchesUpTo(
-  db: ZoteroDatabase,
-  match: string,
-  most: number,
-): number {
-  return Number(
-    db.get<{ found: number }>(
-      sql`select count(*) as found from (select rowid from itemIndex
-        where itemIndex match ${match} order by rowid desc limit ${most})`,
-    )?.found,
-  );
-}
-
 export interface NewestPosition {
   readonly modified: string;
   readonly key: string;
 }
 
 export interface NewestWindow {
+  readonly sparse?: number;
   readonly libraryIDs: readonly number[];
   readonly limit: number;
   readonly after: NewestPosition | null;
@@ -174,27 +162,35 @@ const afterPosition = (after: NewestPosition | null, row: string) =>
 export function searchNewestWindow(
   db: ZoteroDatabase,
   match: string,
-  { libraryIDs, limit, after, window }: NewestWindow,
+  { libraryIDs, limit, after, window, sparse }: NewestWindow,
 ): NewestWindowRows {
-  const edge = db.get<NewestPosition>(
-    sql`select e.modified, e.key from itemIndexItems as e indexed by itemIndexModified
-      where ${afterPosition(after, "e")}
-      order by e.modified desc, e.key limit 1 offset ${window - 1}`,
-  );
-  const within =
-    edge === undefined
+  const edgeLimit =
+    sparse === undefined
       ? sql`1`
-      : sql`d.modified >= ${edge.modified}
-        and (d.modified > ${edge.modified} or d.key <= ${edge.key})`;
-  const rows = rowsOf(
-    db,
-    sql`select d.itemID, d.libraryID, d.key from itemIndexItems as d indexed by itemIndexModified ${requested(libraryIDs)}
-      where ${afterPosition(after, "d")} and ${within}
-        and exists (select 1 from itemIndex where itemIndex match ${match} and rowid = d.itemID)
-      order by ${TIES} limit ${limit}`,
+      : sql`exists (select 1 from itemIndex where itemIndex match ${match} limit 1 offset ${sparse})`;
+  const page = db.all<SearchRow | (NewestPosition & { itemID: null })>(
+    sql`with edge as (
+        select e.modified, e.key from itemIndexItems as e indexed by itemIndexModified
+        where ${afterPosition(after, "e")}
+        order by e.modified desc, e.key limit ${edgeLimit} offset ${window - 1}
+      ), hits as (
+        select d.itemID, d.libraryID, d.key, d.modified, l.key as place
+        from itemIndex as s join itemIndexItems as d on d.itemID = s.rowid ${requested(libraryIDs)}
+        where itemIndex match ${match} and ${afterPosition(after, "d")}
+          and (not exists (select 1 from edge) or +s.rowid in (
+            select c.itemID from edge as e cross join itemIndexItems as c indexed by itemIndexModified
+            where ${afterPosition(after, "c")} and c.modified >= e.modified
+              and (c.modified > e.modified or c.key <= e.key)
+          ))
+        order by ${TIES} limit ${limit}
+      )
+      select itemID, libraryID, key, modified, place from hits
+      union all select null, null, key, modified, null from edge
+      order by modified desc, key, place`,
   );
+  const edge = page.find((row) => row.itemID === null);
   return {
-    rows,
+    rows: searchRows(page.filter((row) => row.itemID !== null)),
     next:
       edge === undefined ? null : { modified: edge.modified, key: edge.key },
   };

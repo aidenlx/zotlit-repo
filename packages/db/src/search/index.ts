@@ -20,7 +20,6 @@ export {
   writeSearchRecords,
 } from "./records.ts";
 export {
-  countMatchesUpTo,
   hasTermWithPrefix,
   nearTerms,
   searchByCitationKeyPrefix,

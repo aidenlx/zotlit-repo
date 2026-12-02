@@ -62,8 +62,8 @@
   },
   "seed 1000 / search": {
     "compiled": 8,
-    "statements": 10,
-    "misses": 39,
+    "statements": 8,
+    "misses": 37,
     "writes": 0,
     "changes": 0,
     "longestRun": 3,
@@ -470,8 +470,8 @@
   },
   "long notes and CJK 1000 / search": {
     "compiled": 8,
-    "statements": 10,
-    "misses": 39,
+    "statements": 8,
+    "misses": 37,
     "writes": 0,
     "changes": 0,
     "longestRun": 3,
