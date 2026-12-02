@@ -140,7 +140,7 @@ describe("the ranked window of a full-text search", () => {
       withDatabase((db) => {
         expect(
           searched(db, { query: "quorn", libraryIDs: [1, 2], rankWindow: 2 }),
-        ).toEqual([...IN_GROUP.toReversed(), "LBRZZZZ2"]);
+        ).toEqual([...IN_GROUP, "LBRZZZZ2"]);
         expect(searched(db, { query: "quorn", rankWindow: 2 })).toEqual([
           "LBRZZZZ2",
         ]);
@@ -148,20 +148,38 @@ describe("the ranked window of a full-text search", () => {
   );
 
   it.live(
-    "orders equal ranks by the newest Item ID on both paths, also at the edge of the window",
+    "orders equal ranks by the last modified Item first on both paths, also at the edge of the window",
     () =>
       withDatabase((db) => {
-        const newest = ["TWNZZZZ4", "TWNZZZZ3"];
+        const latest = ["TWNZZZZ2", "TWNZZZZ3"];
         expect(
           searched(db, { query: "pellow", limit: 2, rankWindow: 2 }),
-        ).toEqual(newest);
+        ).toEqual(latest);
         expect(
           searched(db, { query: "pellow", limit: 2, rankWindow: 0 }),
-        ).toEqual(newest);
+        ).toEqual(latest);
         expect(searched(db, { query: "pellow", rankWindow: 300 })).toEqual([
-          ...newest,
-          "TWNZZZZ2",
+          ...latest,
+          "TWNZZZZ4",
         ]);
+      }),
+  );
+});
+
+describe("the fallback of the ranked window", () => {
+  it.live(
+    "answers from a full window when its last score is better than the worst score of the window, and runs the full ranked statement when the two are equal",
+    () =>
+      withDatabase((db) => {
+        const request = { query: "quorn", libraryIDs: [1, 2] };
+        const open = readsOf(db, { ...request, rankWindow: 300 });
+        const inside = readsOf(db, { ...request, limit: 2, rankWindow: 3 });
+        const edge = readsOf(db, { ...request, limit: 3, rankWindow: 3 });
+        expect(open.keys).toEqual([...IN_GROUP, "LBRZZZZ2"]);
+        expect(inside.keys).toEqual(IN_GROUP);
+        expect(inside.reads).toBe(open.reads);
+        expect(edge.keys).toEqual(open.keys);
+        expect(edge.reads).toBe(open.reads + 1);
       }),
   );
 });
@@ -254,7 +272,11 @@ describe("the window budget of a broad full-text search", () => {
   );
 });
 
-const broadPlans = (newestPaths: NewestPaths) => {
+const plansOf = (
+  request: Partial<FullTextRequest> & Pick<FullTextRequest, "query">,
+  keys: readonly string[],
+  kept: (statement: string) => boolean,
+) => {
   using sqlite = new DatabaseSync(":memory:", { allowExtension: true });
   withSearchTokenizer(sqlite);
   createFixtureSchema(sqlite);
@@ -263,18 +285,14 @@ const broadPlans = (newestPaths: NewestPaths) => {
   const db = connectClient(sqlite, {
     logger: {
       logQuery: (query) => {
-        if (
-          query.includes("from itemIndexItems") ||
-          query.includes("from itemIndex as s")
-        )
-          statements.push(query);
+        if (kept(query)) statements.push(query);
       },
     },
   });
   followLocalSearchIndex(db, searchSource(db));
   while (writePendingSearchRecords(db, 500) > 0);
   statements.length = 0;
-  expect(searched(db, { query: "zq", newestPaths })).toEqual(BROAD);
+  expect(searched(db, request)).toEqual(keys);
   return [...new Set(statements)].map((statement) =>
     sqlite
       .prepare(`explain query plan ${statement}`)
@@ -282,6 +300,37 @@ const broadPlans = (newestPaths: NewestPaths) => {
       .map((row) => String(row.detail)),
   );
 };
+
+const broadPlans = (newestPaths: NewestPaths) =>
+  plansOf(
+    { query: "zq", newestPaths },
+    BROAD,
+    (statement) =>
+      statement.includes("from itemIndexItems") ||
+      statement.includes("from itemIndex as s"),
+  );
+
+const rankedPlans = (rankWindow: number) =>
+  plansOf({ query: "quorn", rankWindow }, ["LBRZZZZ2"], (statement) =>
+    statement.includes("bm25("),
+  );
+
+describe.skipIf(FIXTURE_LIBRARY === null)(
+  `the statements of a ranked full-text search${FIXTURE_LIBRARY === null ? " (skipped: no Search Tokenizer library for this host)" : ""}`,
+  () => {
+    it("opens one sorter and no other temp table in the window statement and in the full statement", () => {
+      const plans = [...rankedPlans(300), ...rankedPlans(0)];
+      expect(plans).toHaveLength(3);
+      for (const plan of plans) {
+        expect(
+          plan.filter((detail) => detail.includes("TEMP B-TREE")),
+          plan.join("\n"),
+        ).toHaveLength(1);
+        expect(plan.join("\n")).not.toMatch(/MATERIALIZE/u);
+      }
+    });
+  },
+);
 
 describe.skipIf(FIXTURE_LIBRARY === null)(
   `the statements of a broad full-text search${FIXTURE_LIBRARY === null ? " (skipped: no Search Tokenizer library for this host)" : ""}`,

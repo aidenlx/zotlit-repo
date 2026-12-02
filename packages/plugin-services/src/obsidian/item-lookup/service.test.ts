@@ -491,7 +491,7 @@ describe("ItemLookup", () => {
 
       const hits = yield* lookup.search("Alpha", { limit: 5 });
 
-      expect(keys(hits)).toEqual(["LIBRARY3", "LIBRARY2"]);
+      expect(keys(hits)).toEqual(["LIBRARY2", "LIBRARY3"]);
       expect(hits[0]!.matches).toEqual([[0, 5]]);
       expect(reads.searches.at(-1)).toEqual({
         libraryIDs: [USER_LIBRARY_ID, 2],
@@ -520,8 +520,8 @@ describe("ItemLookup", () => {
         expect(reads.searches.at(-1)).toMatchObject({ cited });
         const typed = yield* session.search("Alpha", { cited });
         expect(typed.map((hit) => [hit.item.indexedKey, hit.cited])).toEqual([
-          ["LIBRARY3g2", true],
           ["LIBRARY2", false],
+          ["LIBRARY3g2", true],
         ]);
         expect(reads.searches.at(-1)).not.toHaveProperty("cited");
         expect((yield* session.search("")).every((hit) => !hit.cited)).toBe(
@@ -772,7 +772,7 @@ describe("ItemLookup", () => {
       for (const gate of gates) yield* gate.open;
 
       const firstResult = yield* Fiber.join(first);
-      expect(keys(firstResult)).toEqual(["LIBRARY3", "LIBRARY2"]);
+      expect(keys(firstResult)).toEqual(["LIBRARY2", "LIBRARY3"]);
       const secondResult = yield* Fiber.join(second);
       expect(keys(secondResult)).toEqual(["LIBRARY3"]);
       expect(reads.interrupted).toEqual([]);

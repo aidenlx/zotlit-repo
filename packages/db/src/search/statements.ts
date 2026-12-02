@@ -71,7 +71,7 @@ export function searchRanked(
     sql`select d.itemID, d.libraryID, d.key from itemIndex as s
       join itemIndexItems as d on d.itemID = s.rowid ${requested(libraryIDs)}
       where itemIndex match ${match}
-      order by ${BM25}, d.itemID desc, l.key
+      order by ${BM25}, ${TIES}
       limit ${limit}`,
   );
 }
@@ -80,27 +80,44 @@ export interface RankWindow extends SearchScope {
   readonly window: number;
 }
 
+interface WindowRow extends SearchRow {
+  readonly modified: string;
+  readonly place: number;
+  readonly score: number;
+}
+
+type WindowMatch = WindowRow | { readonly place: null; readonly score: number };
+
+const byRank = (a: WindowRow, b: WindowRow) => {
+  if (a.score !== b.score) return a.score - b.score;
+  if (a.modified !== b.modified) return a.modified < b.modified ? 1 : -1;
+  if (a.key !== b.key) return a.key < b.key ? -1 : 1;
+  return Number(a.place) - Number(b.place);
+};
+
 export function searchRankedWindow(
   db: ZoteroDatabase,
   match: string,
   { libraryIDs, limit, window }: RankWindow,
 ): SearchRow[] | null {
-  const rows = db.all<SearchRow & { readonly windowRows: number }>(
-    sql`with t as materialized (
-        select rowid, ${BM25} as score from itemIndex
+  const ranked = db.all<WindowMatch>(
+    sql`select d.itemID, d.libraryID, d.key, d.modified, l.key as place, t.score
+      from (select rowid, ${BM25} as score from itemIndex
         where itemIndex match ${match}
-        order by score, rowid desc limit ${window})
-      select d.itemID, d.libraryID, d.key, (select count(*) from t) as windowRows
-      from t join itemIndexItems as d on d.itemID = t.rowid ${requested(libraryIDs)}
-      order by t.score, t.rowid desc, l.key
-      limit ${limit}`,
+        order by score limit ${window}) as t
+      left join itemIndexItems as d on d.itemID = t.rowid
+      left join json_each(${JSON.stringify(libraryIDs)}) as l on l.value = d.libraryID`,
   );
-  const [first] = rows;
-  if (
-    rows.length < limit &&
-    (first === undefined || Number(first.windowRows) >= window)
-  )
-    return null;
+  const rows = ranked
+    .filter((row) => row.place !== null)
+    .toSorted(byRank)
+    .slice(0, limit);
+  if (ranked.length >= window) {
+    const edge = Math.max(...ranked.map((row) => row.score));
+    const last = rows.at(-1);
+    if (rows.length < limit || last === undefined || last.score >= edge)
+      return null;
+  }
   return searchRows(rows);
 }
 

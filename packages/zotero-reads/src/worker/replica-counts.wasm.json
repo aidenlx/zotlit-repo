@@ -61,12 +61,12 @@
     "filesOpenAtOnce": 1
   },
   "seed 1000 / search": {
-    "compiled": 7,
-    "statements": 9,
+    "compiled": 8,
+    "statements": 10,
     "misses": 39,
     "writes": 0,
     "changes": 0,
-    "longestRun": 9,
+    "longestRun": 3,
     "fileBytes": 1687552,
     "logBytes": 0,
     "peakFileBytes": 1687552,
@@ -469,12 +469,12 @@
     "filesOpenAtOnce": 1
   },
   "long notes and CJK 1000 / search": {
-    "compiled": 7,
-    "statements": 9,
+    "compiled": 8,
+    "statements": 10,
     "misses": 39,
     "writes": 0,
     "changes": 0,
-    "longestRun": 9,
+    "longestRun": 3,
     "fileBytes": 11837440,
     "logBytes": 0,
     "peakFileBytes": 11837440,
