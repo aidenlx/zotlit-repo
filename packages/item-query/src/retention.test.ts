@@ -22,7 +22,10 @@ import { ATTACHMENTS, collectQuery, consumeQuery, ITEMS } from "./index.ts";
 setFlagsFromString("--no-opt");
 setFlagsFromString("--no-maglev");
 setFlagsFromString("--expose-gc");
-const collectGarbage = runInNewContext("gc") as () => void;
+const collectGarbage = runInNewContext("gc") as (options?: {
+  type: "minor";
+}) => void;
+const scavenge = () => collectGarbage({ type: "minor" });
 
 const BULK_ITEMS = 2600;
 const PERSONAL_ITEMS = 10;
@@ -235,6 +238,47 @@ describe("the rows a limited query retains", () => {
     },
   );
 });
+
+it.each([
+  {
+    name: "a scan that loads nothing",
+    request: {
+      fields: [],
+      sort: [{ field: "dateModified", direction: "asc" }],
+    },
+  },
+  {
+    name: "a scan that hydrates every Item for the sort",
+    request: { fields: [], sort: byTitle },
+  },
+] satisfies { name: string; request: Request }[])(
+  "a scavenge frees the rows of a finished page in $name",
+  async ({ request }) => {
+    const scanned: WeakRef<object>[] = [];
+    const run = await runEffect(
+      collectQuery(ITEMS, { libraries: [BULK_LIBRARY], limit: 10, ...request }),
+      {
+        client: scenario.db,
+        keepStatements: false,
+        tuning: { scanPageSize: 50, hydrateChunkSize: 50 },
+        onEvent: (event) => {
+          if (event.type !== "statement") return;
+          const { reader, rows } = event.statement;
+          if (reader !== "scan-page") return;
+          scavenge();
+          for (const row of rows) scanned.push(new WeakRef(row as object));
+        },
+      },
+    );
+    expect(run.exit._tag).toBe("Success");
+    expect(scanned).toHaveLength(BULK_ITEMS);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    scavenge();
+    expect(scanned.filter((row) => row.deref()).length).toBeLessThan(
+      BULK_ITEMS / 10,
+    );
+  },
+);
 
 it.each([undefined, "library"])(
   "incremental delivery retains one projected batch (group: %s)",

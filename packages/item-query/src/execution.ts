@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Array as Arr, Effect } from "effect";
 
 import {
   createSortedQueryPages,
@@ -113,62 +113,69 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
       const matches = retain();
       const groups = new Map<GroupValue, GroupMatches<I["scan"]>>();
       let totalCount = 0;
-      const takeChunk = (library: number, chunk: readonly I["scan"][]) =>
-        Effect.gen(function* () {
-          const items = yield* run.scan.load(chunk, () => libraries[library]!);
-          const adding = (function* () {
-            const matching: Match<I["scan"]>[] = [];
-            const grouped = new Map<GroupValue, Match<I["scan"]>[]>();
-            for (const item of items) {
-              if (!run.matches(item)) continue;
-              const keys = run.keys(item);
-              totalCount++;
-              if (disk) {
-                if (run.groupValues) {
-                  for (const group of run.groupValues(item))
-                    yield* disk.add({ scan: item.scan, keys, library, group });
-                } else yield* disk.add({ scan: item.scan, keys, library });
-                continue;
-              }
-              if (run.groupValues) {
-                for (const value of run.groupValues(item)) {
-                  let group = groups.get(value);
-                  if (!group) {
-                    group = { value, count: 0, matches: retain() };
-                    groups.set(value, group);
-                  }
-                  group.count++;
-                  let chunk = grouped.get(value);
-                  if (!chunk) {
-                    chunk = [];
-                    grouped.set(value, chunk);
-                  }
-                  chunk.push({
-                    scan: item.scan,
-                    keys,
-                    library,
-                  });
-                }
-              } else matching.push({ scan: item.scan, keys, library });
-            }
-            if (query.group === undefined) matches.add(matching);
-            else
-              for (const [value, chunk] of grouped)
-                groups.get(value)!.matches.add(chunk);
-          })();
-          while (
-            !(yield* (disk ? sortOperation : Effect.sync)(() => adding.next()))
-              .done
-          )
-            yield* Effect.yieldNow;
-        });
-      const takePage = (library: number, page: readonly I["scan"][]) =>
-        Effect.gen(function* () {
-          const chunkSize = run.scan.hydrates ? hydrateChunkSize : scanPageSize;
-          for (let start = 0; start < page.length; start += chunkSize) {
-            yield* takeChunk(library, page.slice(start, start + chunkSize));
+      const addChunk = function* (library: number, items: readonly I[]) {
+        const matching: Match<I["scan"]>[] = [];
+        const grouped = new Map<GroupValue, Match<I["scan"]>[]>();
+        for (const item of items) {
+          if (!run.matches(item)) continue;
+          const keys = run.keys(item);
+          totalCount++;
+          if (disk) {
+            if (run.groupValues) {
+              for (const group of run.groupValues(item))
+                yield* disk.add({ scan: item.scan, keys, library, group });
+            } else yield* disk.add({ scan: item.scan, keys, library });
+            continue;
           }
-        });
+          if (run.groupValues) {
+            for (const value of run.groupValues(item)) {
+              let group = groups.get(value);
+              if (!group) {
+                group = { value, count: 0, matches: retain() };
+                groups.set(value, group);
+              }
+              group.count++;
+              let chunk = grouped.get(value);
+              if (!chunk) {
+                chunk = [];
+                grouped.set(value, chunk);
+              }
+              chunk.push({
+                scan: item.scan,
+                keys,
+                library,
+              });
+            }
+          } else matching.push({ scan: item.scan, keys, library });
+        }
+        if (query.group === undefined) matches.add(matching);
+        else
+          for (const [value, chunk] of grouped)
+            groups.get(value)!.matches.add(chunk);
+      };
+      const drain = Effect.fnUntraced(function* (
+        adding: ReturnType<typeof addChunk>,
+      ) {
+        while (
+          !(yield* (disk ? sortOperation : Effect.sync)(() => adding.next()))
+            .done
+        )
+          yield* Effect.yieldNow;
+      });
+      const takeChunk = (library: number, chunk: readonly I["scan"][]) =>
+        Effect.flatMap(
+          run.scan.load(chunk, () => libraries[library]!),
+          (items) => drain(addChunk(library, items)),
+        );
+      const takePage = (library: number, page: readonly I["scan"][]) =>
+        Effect.forEach(
+          Arr.chunksOf(
+            page,
+            run.scan.hydrates ? hydrateChunkSize : scanPageSize,
+          ),
+          (chunk) => takeChunk(library, chunk),
+          { discard: true, concurrency: 1 },
+        );
       const takeScanPage = (
         library: number,
         afterItemID: number,

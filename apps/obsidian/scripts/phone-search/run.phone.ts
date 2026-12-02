@@ -941,6 +941,46 @@ const TABLE_FILE = [
   "",
 ].join("\n");
 
+interface TableVariant {
+  readonly name: string;
+  readonly sort: readonly { property: string; direction: string }[] | null;
+  readonly limit: number;
+  readonly filters?: string;
+}
+const TABLES: readonly TableVariant[] | null = process.env.PHONE_TABLES
+  ? (JSON.parse(process.env.PHONE_TABLES) as TableVariant[])
+  : null;
+const OTHER_SAMPLES = TABLES ? 0 : QUERY_SAMPLES;
+const tablePath = (name: string) => `zotlit-phone-pass/T ${name}.zotquery`;
+const tableFile = ({ sort, limit, filters }: TableVariant) =>
+  [
+    "views:",
+    "  - type: table",
+    "    name: Reading list",
+    "    from: items",
+    ...(filters ? [`    filters: ${filters}`] : []),
+    ...(sort
+      ? [
+          "    sort:",
+          ...sort.flatMap(({ property, direction }) => [
+            `      - property: ${property}`,
+            `        direction: ${direction}`,
+          ]),
+        ]
+      : []),
+    "    order:",
+    "      - title",
+    "      - firstAuthor",
+    "      - date",
+    "      - vault.literatureNote",
+    `    limit: ${limit}`,
+    "",
+  ].join("\n");
+const STAGED_PATHS = [
+  ...Object.values(STAGED),
+  ...(TABLES ?? []).map(({ name }) => tablePath(name)),
+];
+
 describe.runIf(MODE === "query")(
   "the Query View cells of the phone pass",
   () => {
@@ -1015,6 +1055,12 @@ describe.runIf(MODE === "query")(
                   [STAGED.table]: TABLE_FILE,
                   [STAGED.picker]: "",
                   [STAGED.typing]: longNote(state.citekeys),
+                  ...Object.fromEntries(
+                    (TABLES ?? []).map((table) => [
+                      tablePath(table.name),
+                      tableFile(table),
+                    ]),
+                  ),
                 },
               },
               60,
@@ -1041,29 +1087,50 @@ describe.runIf(MODE === "query")(
                 ],
                 launchedAt,
               ).byPhase.open ?? null;
-            for (const [surface, path, selector, preview, detail] of [
-              [
-                "Query Block, Annotations Layout",
-                STAGED.block,
-                ".zt-annot-card",
-                true,
-                `one item with ${state.annotationCount} annotations, the median annotated item`,
-              ],
-              [
-                "Query File, Table",
-                STAGED.table,
-                '[data-query-table-row="item"]',
-                false,
-                "all items by title, limit 100",
-              ],
-              [
-                "Control: a note with no Query View",
-                STAGED.picker,
-                ".markdown-reading-view",
-                true,
-                "an empty note in reading view, the open cost of Obsidian alone",
-              ],
-            ] as const) {
+            const tableSurfaces = (TABLES ?? []).map(
+              (table) =>
+                [
+                  `Table ${table.name}`,
+                  tablePath(table.name),
+                  '[data-query-table-row="item"]',
+                  false,
+                  `sort ${JSON.stringify(table.sort)}, limit ${table.limit}`,
+                ] as const,
+            );
+            for (const [surface, path, selector, preview, detail] of TABLES
+              ? [
+                  ...tableSurfaces,
+                  [
+                    "Control: a note with no Query View",
+                    STAGED.picker,
+                    ".markdown-reading-view",
+                    true,
+                    "an empty note in reading view, the open cost of Obsidian alone",
+                  ] as const,
+                ]
+              : ([
+                  [
+                    "Query Block, Annotations Layout",
+                    STAGED.block,
+                    ".zt-annot-card",
+                    true,
+                    `one item with ${state.annotationCount} annotations, the median annotated item`,
+                  ],
+                  [
+                    "Query File, Table",
+                    STAGED.table,
+                    '[data-query-table-row="item"]',
+                    false,
+                    "all items by title, limit 100",
+                  ],
+                  [
+                    "Control: a note with no Query View",
+                    STAGED.picker,
+                    ".markdown-reading-view",
+                    true,
+                    "an empty note in reading view, the open cost of Obsidian alone",
+                  ],
+                ] as const)) {
               const runs: SurfaceRun[] = [];
               for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
                 const { launchedAt, ready, probe } = await fresh();
@@ -1120,7 +1187,7 @@ describe.runIf(MODE === "query")(
               });
             }
             const pickerRuns: PickerRun[] = [];
-            for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
+            for (let sample = 0; sample < OTHER_SAMPLES; sample++) {
               const { launchedAt, ready, probe } = await fresh();
               const load = loadavg()[0]!;
               const startedAt = Temporal.Now.instant().epochMilliseconds;
@@ -1144,7 +1211,8 @@ describe.runIf(MODE === "query")(
                 load,
               });
             }
-            pickers.push({ items: state.parents, runs: pickerRuns });
+            if (OTHER_SAMPLES > 0)
+              pickers.push({ items: state.parents, runs: pickerRuns });
             if (SCOPED_LIBRARY !== null) {
               const scopedRuns: ScopedRun[] = [];
               for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
@@ -1172,7 +1240,7 @@ describe.runIf(MODE === "query")(
               });
             }
             const typingRuns: ImeRun[] = [];
-            for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
+            for (let sample = 0; sample < OTHER_SAMPLES; sample++) {
               await freshProcess();
               await untilReady(
                 args,
@@ -1201,18 +1269,19 @@ describe.runIf(MODE === "query")(
               );
               typingRuns.push({ ...typed, query, load });
             }
-            ime.push({
-              items: state.parents,
-              method: transport.ime
-                ? "CDP IME composition, one key each 100 ms"
-                : "editor input transactions, one key each 100 ms",
-              runs: typingRuns,
-            });
+            if (OTHER_SAMPLES > 0)
+              ime.push({
+                items: state.parents,
+                method: transport.ime
+                  ? "CDP IME composition, one key each 100 ms"
+                  : "editor input transactions, one key each 100 ms",
+                runs: typingRuns,
+              });
           } finally {
             if (installed) {
               await onPage(
                 args,
-                { step: "unstage", paths: Object.values(STAGED) },
+                { step: "unstage", paths: STAGED_PATHS },
                 60,
               ).catch(() => undefined);
               const restored = await restoreVault(VAULT, server.base);
