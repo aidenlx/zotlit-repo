@@ -111,10 +111,76 @@ export function searchNewest(
 ): SearchRow[] {
   return rowsOf(
     db,
-    sql`select d.itemID, d.libraryID, d.key from itemIndexItems as d indexed by itemIndexModified ${requested(libraryIDs)}
-      where d.itemID in (select rowid from itemIndex where itemIndex match ${match})
+    sql`select d.itemID, d.libraryID, d.key from itemIndex as s
+      join itemIndexItems as d on d.itemID = s.rowid ${requested(libraryIDs)}
+      where itemIndex match ${match}
       order by ${TIES} limit ${limit}`,
   );
+}
+
+export function countMatchesUpTo(
+  db: ZoteroDatabase,
+  match: string,
+  most: number,
+): number {
+  return Number(
+    db.get<{ found: number }>(
+      sql`select count(*) as found from (select rowid from itemIndex
+        where itemIndex match ${match} order by rowid desc limit ${most})`,
+    )?.found,
+  );
+}
+
+export interface NewestPosition {
+  readonly modified: string;
+  readonly key: string;
+}
+
+export interface NewestWindow {
+  readonly libraryIDs: readonly number[];
+  readonly limit: number;
+  readonly after: NewestPosition | null;
+  readonly window: number;
+}
+
+export interface NewestWindowRows {
+  readonly rows: SearchRow[];
+  readonly next: NewestPosition | null;
+}
+
+const afterPosition = (after: NewestPosition | null, row: string) =>
+  after === null
+    ? sql`1`
+    : sql`${sql.raw(row)}.modified <= ${after.modified}
+      and (${sql.raw(row)}.modified < ${after.modified} or ${sql.raw(row)}.key > ${after.key})`;
+
+export function searchNewestWindow(
+  db: ZoteroDatabase,
+  match: string,
+  { libraryIDs, limit, after, window }: NewestWindow,
+): NewestWindowRows {
+  const edge = db.get<NewestPosition>(
+    sql`select e.modified, e.key from itemIndexItems as e indexed by itemIndexModified
+      where ${afterPosition(after, "e")}
+      order by e.modified desc, e.key limit 1 offset ${window - 1}`,
+  );
+  const within =
+    edge === undefined
+      ? sql`1`
+      : sql`d.modified >= ${edge.modified}
+        and (d.modified > ${edge.modified} or d.key <= ${edge.key})`;
+  const rows = rowsOf(
+    db,
+    sql`select d.itemID, d.libraryID, d.key from itemIndexItems as d indexed by itemIndexModified ${requested(libraryIDs)}
+      where ${afterPosition(after, "d")} and ${within}
+        and exists (select 1 from itemIndex where itemIndex match ${match} and rowid = d.itemID)
+      order by ${TIES} limit ${limit}`,
+  );
+  return {
+    rows,
+    next:
+      edge === undefined ? null : { modified: edge.modified, key: edge.key },
+  };
 }
 
 export interface RecentRow extends SearchRow {

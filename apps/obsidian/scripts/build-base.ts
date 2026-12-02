@@ -24,7 +24,15 @@ export const pluginCode = [
     .map(({ root }) => join(root, "src")),
 ];
 
-export function pluginBuildBase(mode: string, runtime: Runtime) {
+export interface PluginBuildOptions {
+  readonly webApiUrlOverride?: boolean;
+}
+
+export function pluginBuildBase(
+  mode: string,
+  runtime: Runtime,
+  { webApiUrlOverride = false }: PluginBuildOptions = {},
+) {
   return {
     resolve: {
       alias: {
@@ -35,6 +43,9 @@ export function pluginBuildBase(mode: string, runtime: Runtime) {
     },
     define: {
       __DEV__: JSON.stringify(mode === "development"),
+      __WEB_API_URL_OVERRIDE__: JSON.stringify(
+        mode === "development" || webApiUrlOverride,
+      ),
       __PLUGIN_ID__: JSON.stringify(packageJson.obsidian.id),
       __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(
         process.env.ANNOTATION_SUGGESTER_ENABLED === "true",

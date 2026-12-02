@@ -6,6 +6,7 @@ import type {
   PickerCell,
   QueryCell,
   QueryPassReport,
+  ScopedCell,
   SurfaceRun,
 } from "./query-report.ts";
 import {
@@ -15,6 +16,7 @@ import {
   queryMarkdown,
   queryProblems,
   refusals,
+  scopedProblems,
   spread,
   workerPeakMiB,
 } from "./query-report.ts";
@@ -186,6 +188,48 @@ describe("the Query View cells of the phone pass", () => {
       "| CDP IME composition | 10000 | 1 x 7 keys | p50 15 / p95 20 | 40 (40–40) | 0 / 1 | 30 | 2 (2–2) |",
     );
     expect(markdown).toContain("No problem.");
+  });
+
+  it("writes the scoped search of one Library and names each run with a Worker stop above 100 ms", () => {
+    const scoped: ScopedCell = {
+      items: 103_000,
+      libraryID: 3,
+      libraryItems: 3000,
+      runs: [
+        {
+          answers: [
+            { q: "a", ms: 120, hits: 20 },
+            { q: "s", ms: 90, hits: 20 },
+          ],
+          worker: { longestStopMs: 80, heapPeakMiB: 20, wasmMiB: 8 },
+          load: 3,
+        },
+        {
+          answers: [{ q: "a", ms: 300, hits: 20 }],
+          worker: { longestStopMs: 130, heapPeakMiB: 20, wasmMiB: 8 },
+          load: 3,
+        },
+      ],
+    };
+    expect(scopedProblems(scoped)).toEqual([
+      "The search of Library 3 alone at 103000 items, run 2: the Worker stopped for 130 ms, above 100 ms",
+    ]);
+    const report: QueryPassReport = {
+      phone: "Pixel 7a",
+      memory: "Renderer PSS + swap PSS",
+      commit: "3be4cbed5",
+      profile: "large",
+      firstSyncMs: {},
+      cells: [],
+      pickers: [],
+      ime: [],
+      scoped: [scoped],
+    };
+    const markdown = queryMarkdown(report, queryProblems(report));
+    expect(markdown).toContain(
+      "| Search of Library 3 alone (3000 items), a short prefix | 103000 | 2 runs, 3 queries | p50 120 / max 300 | 80 (80–130) | 3 (3–3) |",
+    );
+    expect(markdown).toContain(scopedProblems(scoped)[0]);
   });
 
   it("fails the typing on a script over 50 ms in a frame, or on a frame gap where no script is named", () => {

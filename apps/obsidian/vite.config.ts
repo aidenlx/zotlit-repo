@@ -55,7 +55,9 @@ export default defineConfig(({ mode }) => {
     define,
     external,
     rendererPlugins,
-  } = pluginBuildBase(mode, publishedPlugin.runtime);
+  } = pluginBuildBase(mode, publishedPlugin.runtime, {
+    webApiUrlOverride: process.env.ZOTLIT_PHONE_FIXTURE_URL === "true",
+  });
 
   return {
     resolve: resolveConfig,

@@ -62,6 +62,9 @@ import type {
   PickerRun,
   QueryCell,
   QueryPassReport,
+  ScopedAnswer,
+  ScopedCell,
+  ScopedRun,
   SurfaceRun,
 } from "./query-report.ts";
 import { queryMarkdown, queryProblems } from "./query-report.ts";
@@ -482,6 +485,7 @@ const PLUGIN_NAMES = {
   removeRow: m.settings_online_data_this_name(),
   removeAction: m.modal_online_remove_action(),
   pack: "ZotLit Resource Pack",
+  citationInstruction: m.instruction_insert_alternate_citation(),
   refusals: [
     m.online_library_read_large_record(),
     m.online_library_read_queue_full(),
@@ -498,19 +502,47 @@ const PLUGIN_CHECK = {
     .split("@COUNT@")[0]!,
   keyRecord: "zotlit-zotero-web-api-key-secret",
 } as const;
-const PLUGIN_BUILDS = {
-  zotlit: { filter: "@zotlit/obsidian", dir: "apps/obsidian/dist-dev" },
-  "zotlit-resources": {
-    filter: "@zotlit/resources",
-    dir: "apps/resources/dist-dev",
-  },
-} as const;
+const RELEASE = process.env.PHONE_BUILD === "release";
+interface PluginBuild {
+  readonly filter: string;
+  readonly dir: string;
+  readonly command: readonly string[];
+}
+const PLUGIN_BUILDS: Record<"zotlit" | "zotlit-resources", PluginBuild> =
+  RELEASE
+    ? {
+        zotlit: {
+          filter: "@zotlit/obsidian",
+          dir: "apps/obsidian/dist",
+          command: ["exec", "vite", "build"],
+        },
+        "zotlit-resources": {
+          filter: "@zotlit/resources",
+          dir: "apps/resources/dist",
+          command: ["exec", "node", "scripts/build.ts"],
+        },
+      }
+    : {
+        zotlit: {
+          filter: "@zotlit/obsidian",
+          dir: "apps/obsidian/dist-dev",
+          command: ["build:dev"],
+        },
+        "zotlit-resources": {
+          filter: "@zotlit/resources",
+          dir: "apps/resources/dist-dev",
+          command: ["build:dev"],
+        },
+      };
 
 function pluginFiles(): Record<string, Uint8Array<ArrayBuffer>> {
-  for (const { filter } of Object.values(PLUGIN_BUILDS))
-    execFileSync("pnpm", ["--filter", filter, "build:dev"], {
+  for (const { filter, command } of Object.values(PLUGIN_BUILDS))
+    execFileSync("pnpm", ["--filter", filter, ...command], {
       cwd: REPO,
       stdio: "inherit",
+      env: RELEASE
+        ? { ...process.env, ZOTLIT_PHONE_FIXTURE_URL: "true" }
+        : process.env,
     });
   return Object.fromEntries(
     Object.entries(SERVED).flatMap(([plugin, names]) =>
@@ -764,6 +796,11 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
 
 const QUERY_PROFILE = (process.env.PHONE_PROFILE ?? "collector") as ProfileName;
 const QUERY_SAMPLES = Number(process.env.PHONE_SAMPLES ?? "3");
+const SCOPED_LIBRARY =
+  process.env.PHONE_SCOPED_LIBRARY === undefined
+    ? null
+    : Number(process.env.PHONE_SCOPED_LIBRARY);
+const SCOPED_QUERIES = ["a", "s", "m", "c", "t", "re"];
 const STAGED = {
   block: "zotlit-phone-pass/Literature note.md",
   table: "zotlit-phone-pass/Reading list.zotquery",
@@ -823,6 +860,7 @@ function workload(size: number) {
     key: () => key,
     parents: [...items.values()].filter(({ data }) => parentOf(data) === null)
       .length,
+    groupItems: [...api.groups.values()].map((library) => library.items.size),
     annotatedKey,
     annotationCount,
     picks: surnames
@@ -920,6 +958,7 @@ describe.runIf(MODE === "query")(
       const cells: QueryCell[] = [];
       const pickers: PickerCell[] = [];
       const ime: ImeCell[] = [];
+      const scoped: ScopedCell[] = [];
       const report: {
         -readonly [K in keyof QueryPassReport]: QueryPassReport[K];
       } = {
@@ -936,6 +975,7 @@ describe.runIf(MODE === "query")(
         cells,
         pickers,
         ime,
+        scoped,
       };
       try {
         await sampling(log);
@@ -1105,6 +1145,32 @@ describe.runIf(MODE === "query")(
               });
             }
             pickers.push({ items: state.parents, runs: pickerRuns });
+            if (SCOPED_LIBRARY !== null) {
+              const scopedRuns: ScopedRun[] = [];
+              for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
+                const { probe } = await fresh();
+                const load = loadavg()[0]!;
+                const answers = await onPage<ScopedAnswer[]>(
+                  args,
+                  {
+                    step: "scoped",
+                    libraryID: SCOPED_LIBRARY,
+                    queries: SCOPED_QUERIES,
+                  },
+                  300,
+                );
+                const worker = probe
+                  ? await probe.stop().catch(() => null)
+                  : null;
+                scopedRuns.push({ answers, worker, load });
+              }
+              scoped.push({
+                items: state.parents,
+                libraryID: SCOPED_LIBRARY,
+                libraryItems: state.groupItems[SCOPED_LIBRARY - 2] ?? null,
+                runs: scopedRuns,
+              });
+            }
             const typingRuns: ImeRun[] = [];
             for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
               await freshProcess();

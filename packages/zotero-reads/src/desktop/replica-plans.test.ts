@@ -356,7 +356,10 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
         api.addKey(key, READ_ALL_ACCESS);
         const context = yield* Layer.build(
           Layer.provideMerge(
-            layerFullTextItemSearch({ slipTerms: 8 }),
+            layerFullTextItemSearch({
+              slipTerms: 8,
+              newestPaths: { sparse: 0, window: 50, budget: 1_000_000 },
+            }),
             nodeWebApiSource(
               { api, key, fetch },
               {

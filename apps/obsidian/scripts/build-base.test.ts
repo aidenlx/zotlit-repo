@@ -20,6 +20,33 @@ const PLATFORM = resolve(
 );
 
 describe("pluginBuildBase", () => {
+  it("makes the release build of the phone harness differ from the release build only in the Web API address override", () => {
+    const release = pluginBuildBase("production", RUNTIMES.desktopRenderer);
+    const harness = pluginBuildBase("production", RUNTIMES.desktopRenderer, {
+      webApiUrlOverride: true,
+    });
+    expect(release.define.__WEB_API_URL_OVERRIDE__).toBe("false");
+    expect({
+      ...harness.define,
+      __WEB_API_URL_OVERRIDE__: release.define.__WEB_API_URL_OVERRIDE__,
+    }).toEqual(release.define);
+    expect(harness.define["process.env.NODE_ENV"]).toBe('"production"');
+    expect(harness.define.__DEV__).toBe("false");
+    expect(harness.resolve).toEqual(release.resolve);
+    expect(harness.external).toEqual(release.external);
+    const names = (plugins: typeof release.rendererPlugins) =>
+      plugins
+        .flat()
+        .map((plugin) =>
+          typeof plugin === "object" && plugin !== null && "name" in plugin
+            ? plugin.name
+            : null,
+        );
+    expect(names(harness.rendererPlugins)).toEqual(
+      names(release.rendererPlugins),
+    );
+  });
+
   it("gives the Resource Pack platform the hash and version of each pin of the pack as the binary ZotLit accepts", async () => {
     const result = await build({
       configFile: false,

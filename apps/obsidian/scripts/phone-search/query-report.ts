@@ -35,7 +35,14 @@ export interface PickerAnswer {
   readonly q: string;
   readonly openMs: number | null;
   readonly keys: readonly (number | null)[];
+  readonly splits?: readonly KeySplit[];
   readonly rows: number;
+}
+
+export interface KeySplit {
+  readonly callMs: number | null;
+  readonly answerMs: number | null;
+  readonly shownMs: number | null;
 }
 
 export interface PickerRun {
@@ -79,6 +86,25 @@ export interface ImeCell {
   readonly runs: readonly ImeRun[];
 }
 
+export interface ScopedAnswer {
+  readonly q: string;
+  readonly ms: number;
+  readonly hits: number;
+}
+
+export interface ScopedRun {
+  readonly answers: readonly ScopedAnswer[];
+  readonly worker: WorkerSample | null;
+  readonly load: number;
+}
+
+export interface ScopedCell {
+  readonly items: number;
+  readonly libraryID: number;
+  readonly libraryItems: number | null;
+  readonly runs: readonly ScopedRun[];
+}
+
 export interface QueryPassReport {
   readonly phone: string;
   readonly memory: string;
@@ -88,6 +114,7 @@ export interface QueryPassReport {
   readonly cells: readonly QueryCell[];
   readonly pickers: readonly PickerCell[];
   readonly ime: readonly ImeCell[];
+  readonly scoped?: readonly ScopedCell[];
   readonly failure?: string;
 }
 
@@ -230,6 +257,17 @@ export function pickerProblems(cell: PickerCell): string[] {
   ];
 }
 
+export function scopedProblems(cell: ScopedCell): string[] {
+  const what = `The search of Library ${cell.libraryID} alone at ${cell.items} items`;
+  return cell.runs.flatMap(({ worker }, index) =>
+    worker?.longestStopMs != null && worker.longestStopMs > LIMITS.workerStopMs
+      ? [
+          `${what}, run ${index + 1}: the Worker stopped for ${worker.longestStopMs} ms, above ${LIMITS.workerStopMs} ms`,
+        ]
+      : [],
+  );
+}
+
 export function imeProblems(cell: ImeCell): string[] {
   const what = `The typing in the Citation Suggester at ${cell.items} items`;
   return cell.runs.flatMap((run, index) => {
@@ -263,6 +301,7 @@ export function queryProblems(report: QueryPassReport): string[] {
     ...report.cells.flatMap(cellProblems),
     ...report.pickers.flatMap(pickerProblems),
     ...report.ime.flatMap(imeProblems),
+    ...(report.scoped ?? []).flatMap(scopedProblems),
   ];
 }
 
@@ -366,6 +405,37 @@ export function queryMarkdown(
                     ...tasks.map(({ longestScriptMs }) => longestScriptMs),
                   )
                 : "not measured",
+              load(cell.runs),
+            ]);
+          }),
+        ]
+      : []),
+    ...((report.scoped ?? []).length > 0
+      ? [
+          "",
+          row([
+            "Scoped search",
+            "Items",
+            "Samples",
+            "Answer ms",
+            "Longest Worker stop ms",
+            "Load (1 min)",
+          ]),
+          row(Array.from({ length: 6 }, () => "---")),
+          ...(report.scoped ?? []).map((cell) => {
+            const answers = cell.runs.flatMap(({ answers }) =>
+              answers.map(({ ms }) => ms),
+            );
+            return row([
+              `Search of Library ${cell.libraryID} alone (${cell.libraryItems ?? "-"} items), a short prefix`,
+              cell.items,
+              `${cell.runs.length} runs, ${answers.length} queries`,
+              answers.length > 0
+                ? `p50 ${percentile(answers, 0.5)} / max ${Math.max(...answers)}`
+                : "-",
+              spread(
+                cell.runs.map(({ worker }) => worker?.longestStopMs ?? null),
+              ),
               load(cell.runs),
             ]);
           }),

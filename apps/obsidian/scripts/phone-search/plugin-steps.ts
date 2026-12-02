@@ -5,6 +5,7 @@ export interface PluginStepNames {
   readonly removeRow: string;
   readonly removeAction: string;
   readonly pack: string;
+  readonly citationInstruction: string;
   readonly refusals: readonly string[];
 }
 
@@ -48,7 +49,12 @@ export type PluginStep =
       readonly everyMs: number;
       readonly scripted: boolean;
     }
-  | { readonly step: "imeStop" };
+  | { readonly step: "imeStop" }
+  | {
+      readonly step: "scoped";
+      readonly libraryID: number;
+      readonly queries: readonly string[];
+    };
 
 export const BACKUP = "zotlit-phone-pass-backup";
 export const PLUGINS = ["zotlit", "zotlit-resources"] as const;
@@ -195,6 +201,18 @@ const BODIES: Record<PluginStep["step"], string> = {
     }
     return answers;
   `,
+  scoped: String.raw`
+    const lookup = app.plugins.plugins.zotlit?.services?.itemLookup;
+    if (!lookup) throw new Error("ZotLit gives no item lookup");
+    const libraries = [{ libraryID: STEP.libraryID, name: null, selector: { type: "group" } }];
+    const answers = [];
+    for (const q of STEP.queries) {
+      const at = performance.now();
+      const hits = await lookup.search(q, { limit: 20, libraries });
+      answers.push({ q, ms: Math.round(performance.now() - at), hits: hits.length });
+    }
+    return answers;
+  `,
   remove: String.raw`
     const page = await findRow(ARGS.names.removeRow);
     if (!page) throw new Error("Missing: the row " + ARGS.names.removeRow);
@@ -338,12 +356,21 @@ const BODIES: Record<PluginStep["step"], string> = {
     const editor = leaf.view.editor;
     if (!editor) throw new Error("The test note opened with no editor");
     const type = (text) => editor.cm.dispatch({ ...editor.cm.state.replaceSelection(text), userEvent: "input.type" });
-    const suggest = app.workspace.editorSuggest.suggests.find((candidate) => candidate.constructor.name === "CitationEditorSuggest");
+    const suggest = app.workspace.editorSuggest.suggests.find((candidate) => candidate.instructionsEl?.textContent?.includes(ARGS.names.citationInstruction));
     if (!suggest) throw new Error("ZotLit registered no Citation Suggester");
     let shown = null;
+    let called = null;
+    let resolved = null;
     suggest.showSuggestions = function (...parts) {
       const result = Object.getPrototypeOf(suggest).showSuggestions.apply(this, parts);
       shown?.(performance.now());
+      return result;
+    };
+    suggest.getSuggestions = function (...parts) {
+      const at = performance.now();
+      called ??= at;
+      const result = Object.getPrototypeOf(suggest).getSuggestions.apply(this, parts);
+      Promise.resolve(result).then(() => { resolved = performance.now(); }, () => undefined);
       return result;
     };
     const answer = (wait) => new Promise((resolve) => {
@@ -364,20 +391,26 @@ const BODIES: Record<PluginStep["step"], string> = {
         type("[@");
         const open = await opened;
         const keys = [];
+        const splits = [];
         for (const key of q) {
           await sleep(150);
+          called = null;
+          resolved = null;
+          const typedAt = performance.now();
           const next = answer(3000);
           type(key);
           const reply = await next;
           keys.push(reply.ms === null ? null : Math.round(reply.ms));
+          splits.push({ callMs: called === null ? null : Math.round(called - typedAt), answerMs: resolved === null || called === null ? null : Math.round(resolved - called), shownMs: reply.ms === null ? null : Math.round(reply.ms) });
         }
-        answers.push({ q, openMs: open.ms === null ? null : Math.round(open.ms), keys, rows: document.querySelectorAll(".suggestion-container .suggestion-item").length });
+        answers.push({ q, openMs: open.ms === null ? null : Math.round(open.ms), keys, splits, rows: document.querySelectorAll(".suggestion-container .suggestion-item").length });
         editor.setValue("");
         await sleep(300);
       }
     } finally {
       beat.on = false;
       delete suggest.showSuggestions;
+      delete suggest.getSuggestions;
       editor.setValue("");
       leaf.detach();
     }

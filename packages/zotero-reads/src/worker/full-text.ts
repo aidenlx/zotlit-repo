@@ -4,12 +4,14 @@ import { Effect } from "effect";
 import { resolveIndexedKeyLibraryIn } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import {
+  countMatchesUpTo,
   hasTermWithPrefix,
   nearTerms,
   searchByCitationKeyPrefix,
   searchByZoteroKey,
   searchLibraryGroups,
   searchNewest,
+  searchNewestWindow,
   searchRanked,
   searchRankedWindow,
   searchRecent,
@@ -18,6 +20,8 @@ import {
   titleHighlights,
 } from "@zotlit/db/search";
 import type {
+  NewestPosition,
+  NewestWindowRows,
   RecentRow,
   SearchRow,
   SearchScope,
@@ -34,6 +38,13 @@ export interface FullTextRequest extends SearchOptions {
   readonly query: string;
   readonly slipTerms: number;
   readonly rankWindow?: number;
+  readonly newestPaths?: NewestPaths;
+}
+
+export interface NewestPaths {
+  readonly sparse: number;
+  readonly window: number;
+  readonly budget: number;
 }
 
 export interface FullTextHit extends SearchRow {
@@ -41,6 +52,7 @@ export interface FullTextHit extends SearchRow {
 }
 
 const RANK_WINDOW = 300;
+const NEWEST_PATHS: NewestPaths = { sparse: 2000, window: 50, budget: 40 };
 const PHRASE_TOKENS = 12;
 const SHORT_WORD = 3;
 const SLIP_MIN = 4;
@@ -167,6 +179,46 @@ const corrected = Effect.fnUntraced(function* <E>(
     : null;
 });
 
+interface NewestRequest extends SearchScope {
+  readonly match: string;
+  readonly paths: NewestPaths;
+}
+
+const newestHits = Effect.fnUntraced(function* <E>(
+  readWith: ReadWith<E>,
+  {
+    match,
+    libraryIDs,
+    limit,
+    paths: { sparse, window, budget },
+  }: NewestRequest,
+) {
+  const sparseRead = readWith((db) =>
+    searchNewest(db, match, { libraryIDs, limit }),
+  );
+  const found = yield* readWith((db) =>
+    countMatchesUpTo(db, match, sparse + 1),
+  );
+  if (found <= sparse) return yield* sparseRead;
+  const rows: SearchRow[] = [];
+  let after: NewestPosition | null = null;
+  for (let windows = 0; ; windows++) {
+    if (windows === budget) return yield* sparseRead;
+    const from = after;
+    const page: NewestWindowRows = yield* readWith((db) =>
+      searchNewestWindow(db, match, {
+        libraryIDs,
+        limit: limit - rows.length,
+        after: from,
+        window,
+      }),
+    );
+    rows.push(...page.rows);
+    if (rows.length >= limit || page.next === null) return rows;
+    after = page.next;
+  }
+});
+
 const recentHits = Effect.fnUntraced(function* <E>(
   readWith: ReadWith<E>,
   request: FullTextRequest,
@@ -208,7 +260,13 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
   readWith: ReadWith<E>,
   request: FullTextRequest,
 ) {
-  const { libraryIDs, query, limit, rankWindow = RANK_WINDOW } = request;
+  const {
+    libraryIDs,
+    query,
+    limit,
+    rankWindow = RANK_WINDOW,
+    newestPaths = NEWEST_PATHS,
+  } = request;
   if (limit <= 0) return [];
   if (query.trim().length === 0) return yield* recentHits(readWith, request);
   const typed = query.replaceAll("\0", "");
@@ -241,7 +299,7 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
         );
   const read = (text: string, within: SearchScope) =>
     broad
-      ? readWith((db) => searchNewest(db, text, within))
+      ? newestHits(readWith, { ...within, match: text, paths: newestPaths })
       : Effect.filterOrElse(
           readWith((db) =>
             searchRankedWindow(db, text, { ...within, window: rankWindow }),

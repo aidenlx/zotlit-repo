@@ -12,7 +12,7 @@ import { getItemsByKey } from "@zotlit/db";
 import type { Item, ZoteroDatabase } from "@zotlit/db";
 
 import { Connection, read } from "./connection.ts";
-import type { FullTextHit, FullTextRequest } from "./full-text.ts";
+import type { FullTextHit, FullTextRequest, NewestPaths } from "./full-text.ts";
 import { fullTextSearch } from "./full-text.ts";
 import type { ReadWith } from "./item-scan.ts";
 import { withItemQueryScheduler } from "./item-scan.ts";
@@ -87,6 +87,7 @@ export const searchItemHits = Effect.fnUntraced(function* <E>(
 export interface FullTextOptions {
   readonly slipTerms: number;
   readonly rankWindow?: number;
+  readonly newestPaths?: NewestPaths;
 }
 
 export const unanswered = (state: SearchIndexState) => {

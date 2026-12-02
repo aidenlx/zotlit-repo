@@ -377,7 +377,7 @@ const makeLibrarySource = (
     }).pipe(Effect.withSpan("LibrarySource.language"));
 
     const baseUrl =
-      __DEV__ && ports.webApiUrlOverride
+      __WEB_API_URL_OVERRIDE__ && ports.webApiUrlOverride
         ? Effect.gen(function* () {
             const url = yield* ports.webApiUrlOverride!;
             if (typeof url !== "string" || !url) return ZOTERO_WEB_API_URL;
