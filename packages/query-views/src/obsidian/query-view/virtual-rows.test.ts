@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   drawnRows,
   flow,
+  heldRow,
   learn,
   screenRows,
   withPinned,
@@ -32,6 +33,25 @@ describe("flow", () => {
 
   it("leaves the whole list as room where nothing is drawn", () => {
     expect(flow([], 0, 500)).toEqual({ entries: [], after: 500 });
+  });
+});
+
+describe("heldRow", () => {
+  const drawn = [
+    { index: 0, start: 40, end: 70 },
+    { index: 498, start: 14980, end: 15010 },
+    { index: 499, start: 15010, end: 15040 },
+    { index: 500, start: 15040, end: 15070 },
+  ];
+
+  it("names the first entry under the top edge and how far the edge is inside it", () => {
+    expect(heldRow(drawn, 15020)).toEqual({ index: 499, inside: 10 });
+  });
+
+  it("holds no entry of a list at its top, or with no entry under the edge", () => {
+    expect(heldRow(drawn, 0)).toBeNull();
+    expect(heldRow(drawn, 20000)).toBeNull();
+    expect(heldRow([], 300)).toBeNull();
   });
 });
 

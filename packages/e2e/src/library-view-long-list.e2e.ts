@@ -21,6 +21,10 @@ import type { QueryPrintModal } from "./page-query-types.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import type { DragHost } from "./scroll-drag.ts";
 import { dragScrollBar } from "./scroll-drag.ts";
+import {
+  openTableScrolledAtFirstRow,
+  topEdgeThroughLearnedHeights,
+} from "./top-edge-row.ts";
 import { expectEditorSide, openEditorAt } from "./vault-editor-side.ts";
 import {
   clearVault,
@@ -2053,15 +2057,13 @@ describe.skipIf(!reachable)("Library View long lists", () => {
         "",
       ].join("\n"),
     });
-    await obRun(
-      vaultId,
-      async ({ app }, { path }) => {
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.openFile(app.vault.getFileByPath(path)!);
-        app.workspace.setActiveLeaf(leaf, { focus: true });
-      },
-      { path },
-    );
+    await openTableScrolledAtFirstRow(vaultId, path, cleanup);
+    const held = await topEdgeThroughLearnedHeights(vaultId);
+    expect(
+      held.after.index,
+      "the row under the top edge after the heights are learned",
+    ).toBe(held.before.index);
+    expect(held.after.offset).toBeCloseTo(held.before.offset, 0);
     const [middle, last] = await obRunUntil(
       vaultId,
       async ({ app }) => {

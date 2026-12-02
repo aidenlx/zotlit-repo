@@ -47,6 +47,20 @@ export function flow(
   return { entries, after: Math.max(0, end - at) };
 }
 
+export interface HeldRow {
+  readonly index: number;
+  readonly inside: number;
+}
+
+export function heldRow(
+  items: readonly { index: number; start: number; end: number }[],
+  offset: number,
+): HeldRow | null {
+  if (offset <= 0) return null;
+  const under = items.find((item) => item.end > offset);
+  return under ? { index: under.index, inside: offset - under.start } : null;
+}
+
 export function withPinned(range: Range, pinned: readonly number[]): number[] {
   const indexes = new Set(defaultRangeExtractor(range));
   for (const index of pinned)
@@ -242,6 +256,14 @@ export function useVirtualRows({
     };
   }, [enabled, scroller, list, sticky]);
 
+  const held = useRef<HeldRow | null>(null);
+  useLayoutEffect(() => {
+    const row = held.current;
+    held.current = null;
+    const item = row && virtualizer.measurementsCache[row.index];
+    if (scroller && item) scroller.scrollTop = item.start + row.inside;
+  }, [learned, scroller, virtualizer]);
+
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs after each draw on purpose
   useLayoutEffect(() => {
     if (!enabled) return;
@@ -267,6 +289,8 @@ export function useVirtualRows({
     );
     if (next.size === 0) return;
     for (const kind of next.keys()) samples.current.delete(kind);
+    if (scroller)
+      held.current = heldRow(virtualizer.getVirtualItems(), scroller.scrollTop);
     setLearned(new Map([...learned, ...next]));
   });
 
