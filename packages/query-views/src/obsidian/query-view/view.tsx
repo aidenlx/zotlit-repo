@@ -414,7 +414,14 @@ export class QueryView extends Component implements HistorySurface {
   get settled(): Promise<void> {
     return this.#settled
       .then(() => this.#layout.read)
-      .then(() => this.#tasks.settled());
+      .then(() => this.#tasks.settled())
+      .then(() => this.#rowsDrawn());
+  }
+
+  async #rowsDrawn(): Promise<void> {
+    if (!this.#rendered || this.#cardsShown) return;
+    const { phase, results } = this.state.getState();
+    if (phase === "ready" && results !== null) await this.#records.drawn();
   }
 
   async shownIn(el: HTMLElement): Promise<void> {
@@ -426,12 +433,14 @@ export class QueryView extends Component implements HistorySurface {
     await this.settled;
     if (!this.#rendered) return;
     if (this.#cardsShown) return this.#cards.drawn();
-    const { phase, results } = this.state.getState();
-    if (phase === "ready" && results !== null) await this.#records.drawn();
   }
 
   drewRecords(records: ResultSnapshot["records"]): void {
     this.#records.drew(records);
+  }
+
+  holdRows(): () => void {
+    return this.#records.hold();
   }
 
   drewCards(cards: AnnotState["annotations"]): void {

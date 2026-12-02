@@ -273,7 +273,10 @@ function useItemsWindow(
     all: view.printing,
   });
 
-  const { scrollTo } = rows;
+  const { scrollTo, complete } = rows;
+  useLayoutEffect(() => {
+    if (!complete) return view.holdRows();
+  }, [complete, view]);
   useLayoutEffect(() => {
     gestures?.shown({
       keys,

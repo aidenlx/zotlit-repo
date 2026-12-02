@@ -30,6 +30,7 @@ export interface VirtualRows {
   readonly onFocus: (event: { target: EventTarget }) => void;
   readonly learned: ReadonlyMap<string, number>;
   readonly size: number | null;
+  readonly complete: boolean;
 }
 
 export function flow(
@@ -296,12 +297,13 @@ export function useVirtualRows({
   const [drawn, setDrawn] = useState(0);
   const step = screenRows(count, estimateSize, initialHeight);
   const shown = enabled ? count : drawnRows({ count, drawn, step, all });
+  const complete = shown >= count;
   useEffect(() => {
-    if (shown >= count) return;
+    if (complete) return;
     const win = own?.win ?? activeWindow;
     const later = win.setTimeout(() => setDrawn(shown + step), 0);
     return () => win.clearTimeout(later);
-  }, [shown, count, step, own]);
+  }, [complete, shown, step, own]);
 
   const scrollTo = useCallback(
     (index: number) => {
@@ -333,6 +335,7 @@ export function useVirtualRows({
       onFocus,
       learned,
       size: null,
+      complete,
     };
   }
   const { entries, after } = flow(
@@ -349,6 +352,7 @@ export function useVirtualRows({
     onFocus,
     learned,
     size: virtualizer.getTotalSize(),
+    complete,
   };
 }
 
