@@ -44,6 +44,7 @@ export default defineConfig({
     {
       files: ["src/core/**/*.tsx"],
       rules: {
+        "zotlit-css/no-ancestor-has-variant": "error",
         "zotlit-css/no-obsidian-class": "error",
         "zotlit-css/no-setting-in-react": "error",
       },

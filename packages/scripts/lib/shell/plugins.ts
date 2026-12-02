@@ -112,6 +112,7 @@ export interface BuiltRoot {
   readonly zone: ZoneName;
   readonly runtime: Runtime;
   readonly output?: string;
+  readonly stylesheet?: string;
 }
 
 export const BUILT_ROOTS = {
@@ -122,6 +123,7 @@ export const BUILT_ROOTS = {
     zone: "obsidian",
     runtime: RUNTIMES.mobileRenderer,
     output: "dist-mobile/main.js",
+    stylesheet: "dist-mobile/styles.css",
   },
   floor: {
     title: "Mobile floor check",

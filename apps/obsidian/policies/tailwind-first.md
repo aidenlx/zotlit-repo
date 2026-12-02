@@ -14,6 +14,17 @@ tokens, the native wrappers, and the `.zt-root` preflight.
   custom property a utility reads back (`zt:border-s-(--zt-annot-color)`), a finite state is
   a `data-*` attribute a `zt:data-*:` variant reads, and a state a descendant reads travels
   by `group` / `peer`.
+- A selector's cost stays inside ZotLit's DOM. Its right-most compound is a `zt` class,
+  and an ancestor condition is a class, an attribute or `:focus-within` on a ZotLit
+  element: a `group-*` or `group-data-*` variant. An ancestor state that needs `:has()`
+  names the ancestor in an arbitrary variant,
+  `zt:[:where(.zt-annot-card):has(:focus-visible:not(.cm-content))_&]:opacity-100`, which
+  compiles to `:has()` on the ancestor compound, outside `:is()`. Prefer it over
+  `group-has-*` and `in-[…:has()]`: the lint rule `zotlit-css/no-ancestor-has-variant`
+  reports those, and `pnpm check:bundle` reads the selectors of the shipped stylesheets
+  and measures one style recalculation with each sheet on and off. The
+  [host-cost pass](../../../.agents/skills/code-review/host-cost.md) of `/code-review`
+  gives the reason.
 - In a recursive tree — a Match group, an explorer node — an item styles its own state
   with a child selector, `zt:[&:hover>[data-part=handle]]:opacity-100`. A named
   `group-*/name` variant matches every ancestor of that name, so one hover lights every

@@ -11,7 +11,7 @@ Plugin UI should feel like part of Obsidian under whatever theme the user instal
 
 ## Tailwind-first
 
-Use `zt:`-prefixed utilities on the styled element. Feature stylesheets sit beside their owning code when a utility cannot reach host-owned DOM or override host CSS.
+Use `zt:`-prefixed utilities on the styled element. [The Tailwind-first policy](../../../apps/obsidian/policies/tailwind-first.md) gives the place of a feature stylesheet and the selector cost rule: read it before you write `:has()` or a `group-has-*` variant.
 
 - **The `zt:` prefix is on every utility** — `zt:flex`, `zt:gap-2`, `zt:bg-background`, `zt:rounded-md` — and variants chain after it: `zt:hover:opacity-100`, `zt:@md:columns-2`. The prefix keeps the compiled selectors apart from another plugin's output. The `@theme` variables of the kit's theme stylesheet keep their authored names (no prefix).
 - **No token for an Obsidian variable or a component variable** (`--modal-background`, `--button-radius`) → reference it directly with the arbitrary-variable syntax — `zt:bg-(--modal-background)`, `zt:p-(--size-4-3)` — or add a token as the kit guide → Styles says.

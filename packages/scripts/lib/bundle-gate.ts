@@ -1,6 +1,8 @@
 import type { Runtime } from "#runtime-table";
 import type { PublishedPlugin } from "#shell/plugins";
-import { readFile, stat } from "node:fs/promises";
+import type { Selector } from "lightningcss";
+import { transform } from "lightningcss";
+import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { parseSync } from "vite";
 
@@ -167,6 +169,71 @@ function sizeLine(
     : { line };
 }
 
+const SELECTOR_LISTS = new Set(["is", "where", "any", "not"]);
+const ANCESTOR_COMBINATORS = new Set(["descendant", "child"]);
+
+function selectorLists(
+  selector: Selector,
+): { kind: string; list: Selector[] }[] {
+  return selector.flatMap((part) => {
+    if (part.type !== "pseudo-class" || !("selectors" in part)) return [];
+    const selectors = part.selectors ?? [];
+    const list = (
+      Array.isArray(selectors[0]) ? selectors : [selectors]
+    ) as Selector[];
+    return [{ kind: part.kind, list }];
+  });
+}
+
+function holdsHas(selector: Selector): boolean {
+  return selectorLists(selector).some(
+    ({ kind, list }) => kind === "has" || list.some(holdsHas),
+  );
+}
+
+function recalculatesDocument(selector: Selector, nested: boolean): boolean {
+  let has = false;
+  for (const part of selector) {
+    if (part.type === "combinator") {
+      if (nested && has && ANCESTOR_COMBINATORS.has(part.value)) return true;
+      has = false;
+    } else has ||= holdsHas([part]);
+  }
+  return selectorLists(selector).some(({ kind, list }) =>
+    list.some((each) =>
+      recalculatesDocument(each, nested || SELECTOR_LISTS.has(kind)),
+    ),
+  );
+}
+
+export function checkSelectors(file: string, css: string): string[] {
+  const lines = css.split("\n");
+  const failures: string[] = [];
+  transform({
+    filename: file,
+    code: Buffer.from(css),
+    errorRecovery: true,
+    visitor: {
+      Rule: {
+        style({ value: { selectors, loc } }) {
+          const line = lines[loc.line] ?? "";
+          const prelude = line.slice(loc.column - 1).split("{", 1)[0]!;
+          const texts = prelude.split(",");
+          selectors.forEach((selector, index) => {
+            if (!recalculatesDocument(selector, false)) return;
+            const text =
+              texts.length === selectors.length ? texts[index]! : prelude;
+            failures.push(
+              `${file} holds ":has()" inside ":is()", ":where()" or ":not()" with a descendant after it, in ${JSON.stringify(text.trim())}: Chromium then recalculates the whole document after each insert. Name the ancestor outside ":is()", as the arbitrary variant zt:[:where(.zt-owner):has(…)_&]:… does (apps/obsidian/policies/tailwind-first.md).`,
+            );
+          });
+        },
+      },
+    },
+  });
+  return failures;
+}
+
 export async function checkBundle(
   name: string,
   plugin: Pick<
@@ -178,9 +245,9 @@ export async function checkBundle(
   const { profile } = plugin;
   const distDir = join(appDir, "dist");
   const mainJs = await readFile(join(distDir, "main.js"), "utf8");
-  const stylesBytes = profile.builtFiles.includes("styles.css")
-    ? (await stat(join(distDir, "styles.css"))).size
-    : 0;
+  const styles = profile.builtFiles.includes("styles.css")
+    ? await readFile(join(distDir, "styles.css"), "utf8")
+    : "";
   const pack = await profile.checkMain(
     mainJs,
     JSON.parse(await readFile(join(appDir, "package.json"), "utf8")),
@@ -188,7 +255,11 @@ export async function checkBundle(
   );
   const sizes = [
     sizeLine("main.js", Buffer.byteLength(mainJs), plugin.budget.mainJsBytes),
-    sizeLine("styles.css", stylesBytes, plugin.budget.stylesCssBytes),
+    sizeLine(
+      "styles.css",
+      Buffer.byteLength(styles),
+      plugin.budget.stylesCssBytes,
+    ),
   ];
   const requires = checkRequires("main.js", mainJs, plugin.runtime);
   return {
@@ -196,6 +267,7 @@ export async function checkBundle(
     lines: [...sizes.map(({ line }) => line), ...pack.lines],
     failures: [
       ...sizes.flatMap(({ failure }) => (failure ? [failure] : [])),
+      ...checkSelectors("styles.css", styles),
       ...requires.failures,
       ...(plugin.moduleLevelRuntime
         ? checkModuleLevelRequires("main.js", mainJs, plugin.moduleLevelRuntime)

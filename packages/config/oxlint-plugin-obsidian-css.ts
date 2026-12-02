@@ -121,6 +121,38 @@ export const classInCn: Rule = {
   },
 };
 
+const ancestorHasVariant = /(?:^|:)(?:group-has-\S*:\S|in-\[[^\]]*:has\()/;
+
+export const noAncestorHasVariant: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow a group-has-* variant and an in-[…:has()] variant, which compile to :has() inside :is() before a descendant.",
+    },
+    messages: {
+      ancestorHas:
+        '"{{name}}" compiles to ":has()" inside ":is()", and Chromium then recalculates the whole document after each insert. Name the ancestor in an arbitrary variant, zt:[:where(.zt-owner):has(…)_&]:…, or read a state the owner sets, such as group-data-*: (apps/obsidian/policies/tailwind-first.md).',
+    },
+    schema: [],
+  },
+  create(context) {
+    const check = (node: Node, text: string) => {
+      for (const name of text.split(/\s+/))
+        if (ancestorHasVariant.test(name))
+          context.report({ node, messageId: "ancestorHas", data: { name } });
+    };
+    return {
+      Literal(node) {
+        if (typeof node.value === "string") check(node, node.value);
+      },
+      TemplateElement(node) {
+        check(node, node.value.cooked ?? "");
+      },
+    };
+  },
+};
+
 export const noSettingInReact: Rule = {
   meta: {
     type: "suggestion",
@@ -145,6 +177,7 @@ export default {
   meta: { name: "zotlit-css" },
   rules: {
     "class-in-cn": classInCn,
+    "no-ancestor-has-variant": noAncestorHasVariant,
     "no-obsidian-class": noObsidianClass,
     "no-setting-in-react": noSettingInReact,
   },

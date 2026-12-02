@@ -2,8 +2,6 @@
 
 import type { GateHalf, GateStep } from "#gate-halves";
 import { Effect } from "effect";
-import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
@@ -36,12 +34,11 @@ import {
 } from "#gate-shards";
 import { checkGenerated } from "#generated-artifacts";
 import { getWorkspaceRoot } from "#package-roots";
+import { ELECTRON_MISSING, installedElectron } from "#test-electron";
 
 const EXIT_USAGE = 2;
 const CI_CONTINUE = "--continue=dependencies-successful";
 const VERIFY_LOG = join(".scratch", "verify.log");
-const ELECTRON_MISSING =
-  "no Electron binary. Run `node node_modules/electron/install.js` in apps/obsidian, or set ZOTLIT_TEST_ELECTRON_PATH.";
 const {
   release,
   local,
@@ -258,22 +255,27 @@ async function ciSteps(): Promise<void> {
         ...(admitted ? { [MEMORY_GATE_ADMITTED_ENV]: "1" } : {}),
       },
     });
-    const run =
-      electron.ZOTLIT_TEST_ELECTRON_PATH && ci && process.platform === "linux"
-        ? [
-            "xvfb-run",
-            "--auto-servernum",
-            "--server-args=-screen 0 1920x1080x24",
-            "pnpm",
-          ]
-        : ["pnpm"];
+    const run = [
+      ...(electron.ZOTLIT_TEST_ELECTRON_PATH ? xvfbRun() : []),
+      "pnpm",
+    ];
     const excluded = shipped ? await linuxOnlyWorkspaces(root) : [];
     await gated`${run} exec turbo run ${shardTestArgs(shard ?? { index: 1, total: 1 }, { excluded })} ${scope} ${pr ? [CI_CONTINUE] : []} --concurrency=${ci ? 1 : 2}`;
   });
 
   if (last && !shipped) {
-    await gateStep("Bundle", () => sh`pnpm check:bundle`);
+    await gateStep("Bundle", () =>
+      ci && !pr
+        ? sh`pnpm check:bundle --no-style-recalc`
+        : sh`${[...xvfbRun(), "pnpm"]} check:bundle`,
+    );
   }
+}
+
+function xvfbRun(): string[] {
+  return ci && process.platform === "linux"
+    ? ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1920x1080x24"]
+    : [];
 }
 
 async function releaseRuns(): Promise<void> {
@@ -295,7 +297,8 @@ async function releaseRuns(): Promise<void> {
 
 function electronEnv(): { ZOTLIT_TEST_ELECTRON_PATH?: string } {
   if (ci && !pr) return {};
-  const binary = process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron();
+  const binary =
+    process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron(root);
   if (binary) return { ZOTLIT_TEST_ELECTRON_PATH: binary };
   if (ci)
     throw new Error(
@@ -303,17 +306,6 @@ function electronEnv(): { ZOTLIT_TEST_ELECTRON_PATH?: string } {
     );
   console.log(`The Electron renderer tests skip: ${ELECTRON_MISSING}`);
   return {};
-}
-
-function installedElectron(): string | null {
-  try {
-    const binary: unknown = createRequire(
-      join(root, "apps/obsidian/package.json"),
-    )("electron");
-    return typeof binary === "string" && existsSync(binary) ? binary : null;
-  } catch {
-    return null;
-  }
 }
 
 async function gateStep(

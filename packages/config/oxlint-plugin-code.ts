@@ -448,7 +448,10 @@ export function pluginCodeOverrides({
         "**/__fixtures__.{ts,tsx}",
         "**/__mocks__/**",
       ],
-      rules: { "zotlit-css/class-in-cn": "error" },
+      rules: {
+        "zotlit-css/class-in-cn": "error",
+        "zotlit-css/no-ancestor-has-variant": "error",
+      },
     },
     {
       // Tests and configs can import the schema; the other import rules stay.

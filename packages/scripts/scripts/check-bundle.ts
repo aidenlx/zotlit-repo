@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 
+import type { BundleReport } from "#bundle-gate";
 import type { BuiltRoot, PublishedPlugin } from "#shell/plugins";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "zx";
 
@@ -8,10 +11,17 @@ import {
   bundleFile,
   checkBundle,
   checkBundleRuntime,
+  checkSelectors,
   developmentOnlyFailures,
 } from "#bundle-gate";
+import {
+  missingObsidianRuntime,
+  OBSIDIAN_RUNTIME_VERSION,
+} from "#obsidian-runtime";
 import { getWorkspaceRoot } from "#package-roots";
 import { BUILT_ROOTS, PUBLISHED_PLUGINS } from "#shell/plugins";
+import { measureStyleRecalc, recalcFailures } from "#style-recalc";
+import { ELECTRON_MISSING, installedElectron } from "#test-electron";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const plugins = Object.entries<PublishedPlugin>(PUBLISHED_PLUGINS).map(
@@ -23,6 +33,64 @@ await $({
   stdio: "inherit",
 })`pnpm exec turbo run build build:mobile ${plugins.map(({ plugin }) => `--filter=./${plugin.app}`)} --concurrency=2`;
 
+const builtRoots = Object.values<BuiltRoot>(BUILT_ROOTS);
+const rootSheets = await Promise.all(
+  builtRoots.flatMap(({ title, app, stylesheet }) =>
+    stylesheet
+      ? [
+          readFile(join(workspaceRoot, app, stylesheet), "utf8").then(
+            (css) => ({ title, name: `${app}/${stylesheet}`, css }),
+          ),
+        ]
+      : [],
+  ),
+);
+
+function testElectron(): string {
+  const binary =
+    process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron(workspaceRoot);
+  if (!binary || !existsSync(binary))
+    throw new Error(`The style recalculation measure has ${ELECTRON_MISSING}`);
+  return binary;
+}
+
+async function styleRecalcReport(): Promise<BundleReport> {
+  const obsidianCss = join(
+    workspaceRoot,
+    `node_modules/.ob-rev-${OBSIDIAN_RUNTIME_VERSION}/app.css`,
+  );
+  if (!existsSync(obsidianCss))
+    throw new Error(missingObsidianRuntime(obsidianCss));
+  const sheets = [
+    ...(await Promise.all(
+      plugins
+        .filter(({ plugin }) =>
+          plugin.profile.builtFiles.includes("styles.css"),
+        )
+        .map(async ({ plugin }) => {
+          const name = `${plugin.app}/dist/styles.css`;
+          return {
+            name,
+            css: await readFile(join(workspaceRoot, name), "utf8"),
+          };
+        }),
+    )),
+    ...rootSheets,
+  ];
+  const measured = await measureStyleRecalc({
+    electron: testElectron(),
+    obsidianCss,
+    sheets,
+  });
+  return {
+    name: "Style recalculation after one insert, sheet on against off",
+    lines: [...measured.sheets, measured.control].map(
+      ({ name, onMs, offMs }) => `${name} ${(onMs / offMs).toFixed(2)}`,
+    ),
+    failures: recalcFailures(measured.sheets, measured.control),
+  };
+}
+
 const reports = [
   ...(await Promise.all(
     plugins.map(({ name, plugin }) =>
@@ -30,25 +98,42 @@ const reports = [
     ),
   )),
   ...(await Promise.all(
-    Object.values<BuiltRoot>(BUILT_ROOTS).flatMap(
-      ({ title, app, runtime, output }) =>
-        output
-          ? [
-              bundleFile(join(workspaceRoot, app, output)).then((bundle) =>
-                checkBundleRuntime(
-                  title,
-                  {
-                    ...bundle,
-                    developmentOnly: PUBLISHED_PLUGINS.desktop.developmentOnly,
-                  },
-                  runtime,
-                ),
+    builtRoots.flatMap(({ title, app, runtime, output }) =>
+      output
+        ? [
+            bundleFile(join(workspaceRoot, app, output)).then((bundle) =>
+              checkBundleRuntime(
+                title,
+                {
+                  ...bundle,
+                  developmentOnly: PUBLISHED_PLUGINS.desktop.developmentOnly,
+                },
+                runtime,
               ),
-            ]
-          : [],
+            ),
+          ]
+        : [],
     ),
   )),
 ];
+
+for (const { title, name, css } of rootSheets)
+  reports.push({
+    name: `${title} stylesheet`,
+    lines: [`${name} ${Buffer.byteLength(css).toLocaleString("en-US")} B`],
+    failures: checkSelectors(name, css),
+  });
+reports.push(
+  process.argv.includes("--no-style-recalc")
+    ? {
+        name: "Style recalculation",
+        lines: [
+          "not measured (--no-style-recalc): the record PR of each land measures it",
+        ],
+        failures: [],
+      }
+    : await styleRecalcReport(),
+);
 
 const desktop = PUBLISHED_PLUGINS.desktop;
 const packaged = await bundleFile(

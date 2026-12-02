@@ -9,6 +9,7 @@ Review of the diff between `HEAD` and a fixed point the user supplies, along sep
 - **Spec**: does the code faithfully implement the originating issue / spec?
 - **Reuse**: does the code use an established library, a platform API or a pattern the repo already has, where one does the job?
 - **Security**: only when the diff touches the risky surface (step 4).
+- **Host cost**: only when the diff adds work that Obsidian pays for while ZotLit is idle (step 4).
 
 The axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings. Start every sub-agent with a fresh context window.
 
@@ -93,9 +94,11 @@ If the spec is missing, skip the Spec sub-agent and note this in the final repor
 
 Its prompt holds the diff command, the commit list, the finding line format, and the brief: "Report each way the diff lets untrusted input, a credential, or a published artifact do harm, as one finding line with the axis `Security`, and give the steps that exploit it as its reproduction. Under 400 words."
 
+**Host-cost sub-agent**, only when the diff touches a stylesheet, a class list with a `has`, `group`, `peer` or `in` variant, a listener on `window`, `document` or the workspace, an observer, a style or layout read, or a Markdown post-processor or editor extension. Its prompt holds the diff command, the commit list, the finding line format, and the brief of [`host-cost.md`](host-cost.md), pasted in full.
+
 ### 5. Aggregate
 
-Start with the counts: findings per axis, and per severity within each axis. Then present each axis's finding lines under its own `## Standards`, `## Spec`, `## Reuse` (and `## Security`) heading, in the reviewer's order. Keep the findings of each axis apart, because the axes are deliberately separate (see _Why separate axes_).
+Start with the counts: findings per axis, and per severity within each axis. Then present each axis's finding lines under its own `## Standards`, `## Spec`, `## Reuse` (and `## Security`, `## Host cost`) heading, in the reviewer's order. Keep the findings of each axis apart, because the axes are deliberately separate (see _Why separate axes_).
 
 Give each finding that stays unfixed its outcome ([Finding lines](#finding-lines)). A finding that asks for a guard, retry, lock or check against a failure that is speculative or very unlikely ([Speculative robustness](../../../AGENTS.md#speculative-robustness)) takes the outcome `waived: speculative` and nothing else: no fix, no issue, no question to the person.
 
@@ -110,7 +113,7 @@ Each finding is one line, and the Review section of the record file (`pr`) holds
 ```
 
 - **Severity:** `Important` is exactly one of the three blocking kinds, with its proof: (a) a check or test that fails, shown by the command; (b) a spec or ticket line that is missing, partial or wrong, quoted; (c) a defect a user can reach, with its reproduction. Only `Important` findings block a ticket or a land. `Nit` is every other finding, such as a breach of a documented standard without such proof, a smell or a reuse suggestion. `Pre-existing` is a defect in code the diff did not change.
-- **Axis:** `Standards`, `Spec`, `Reuse` or `Security` from this review, `Scan` from the ticket scan of `implement-spec`, `Architecture` from `improve-codebase-architecture` in the deep review of `implement-spec`.
+- **Axis:** `Standards`, `Spec`, `Reuse`, `Security` or `Host cost` from this review, `Scan` from the ticket scan of `implement-spec`, `Architecture` from `improve-codebase-architecture` in the deep review of `implement-spec`.
 - **Location:** `path:line`, relative to the repository root.
 - **Outcome:** `fixed <sha>`, an issue link, `dropped: <reason>`, `decision: <the author's pick>`, or `waived: speculative`. A reviewer writes the first three fields; the author who answers the finding writes the outcome. The record file's Open points list each finding with an issue link, `dropped` or `decision` (`pr` → Open points). An unfixed Security finding takes the private exit of step 5.
 

@@ -43,7 +43,7 @@
     "@zotlit/pdfjs": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "arkregex": "catalog:",
-    "lightningcss": "1.32.0",
+    "lightningcss": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",
     "tailwindcss": "catalog:",

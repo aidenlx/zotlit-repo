@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -12,6 +12,7 @@ import {
   checkModuleLevelRequires,
   checkRequires,
   checkBundleRuntime,
+  checkSelectors,
   bundleFile,
 } from "./bundle-gate.ts";
 import { RUNTIMES } from "./runtime-table.ts";
@@ -129,6 +130,62 @@ describe("checkBundle", () => {
     );
     expect(report.failures).toEqual([
       "main.js does not start with a pack index",
+    ]);
+  });
+});
+
+describe("checkSelectors", () => {
+  const fixture = (name: string) =>
+    readFile(join(import.meta.dirname, "__fixtures__/selectors", name), "utf8");
+
+  it("fails the selector that Tailwind compiled the group-has variant of the Annotation View card to", async () => {
+    const failures = checkSelectors(
+      "styles.css",
+      await fixture("group-has.css"),
+    );
+    expect(failures).toEqual([
+      expect.stringMatching(
+        /^styles\.css holds ":has\(\)" inside ":is\(\)", ":where\(\)" or ":not\(\)" with a descendant after it, in "\.zt.+group-has-.+:is\(:where\(.+\):has\(:focus-visible:not\(\.cm-content\)\) \*\)": Chromium then recalculates the whole document after each insert\. Name the ancestor outside ":is\(\)"/,
+      ),
+    ]);
+  });
+
+  it("fails a child combinator after the ancestor, :where() or :not() around it, and the form of an in-[…:has()] variant", () => {
+    expect(
+      checkSelectors(
+        "styles.css",
+        [
+          ".a:where(.b:has(.c) > .d){opacity:1}",
+          ".a:not(.b:has(.c) .d){opacity:1}",
+          ":where(.a):is(:where(.b:has(.c)) *){opacity:1}",
+        ].join(""),
+      ),
+    ).toHaveLength(3);
+  });
+
+  it("passes the scoped ancestor, a subject :has(), and a sibling after the ancestor", async () => {
+    expect(
+      checkSelectors("styles.css", await fixture("scoped-has.css")),
+    ).toEqual([]);
+  });
+
+  it("joins the stylesheet check to a plugin's report", async () => {
+    const dir = await app(
+      "costly-sheet",
+      {},
+      { "main.js": "", "styles.css": ".a:is(.b:has(.c) *){opacity:1}" },
+    );
+    const report = await checkBundle(
+      "costly-sheet",
+      {
+        profile: bundledPlugin({ resources: "Language Packs" }),
+        budget: { mainJsBytes: 1_000, stylesCssBytes: 1_000 },
+        runtime: OBSIDIAN_MODULE_ONLY,
+      },
+      dir,
+    );
+    expect(report.failures).toEqual([
+      expect.stringContaining('styles.css holds ":has()" inside'),
     ]);
   });
 });
