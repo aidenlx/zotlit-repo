@@ -1,6 +1,6 @@
 # Changes land on `main` through a serial Land Queue
 
-`pnpm land` is the single path that pushes changes to `main`. Each task finishes on a clean task branch in its own worktree and joins one machine-wide FIFO Land Queue (reusing the admission machinery of [ADR 0127](0127-host-desktop-admission-combines-fifo-queue-memory-gate-leases-and-paint-check.md) with one slot, no Memory Gate, a 15 min progress-renewed silence limit, and a 1 h Admission Deadline).
+`pnpm land` is the single path that lands changes on `main`. Each task finishes on a clean task branch in its own worktree and joins one machine-wide FIFO Land Queue (reusing the admission machinery of [ADR 0127](0127-host-desktop-admission-combines-fifo-queue-memory-gate-leases-and-paint-check.md) with one slot, no Memory Gate, a 15 min progress-renewed silence limit, and a 1 h Admission Deadline).
 
 ```text
 task worktree, clean tree
@@ -11,13 +11,13 @@ task worktree, clean tree
             rebase the branch onto it ── conflict? abort, branch as it was, fail
             pnpm verify --local on the rebased tree ── fail? push nothing, branch stays rebased
             push record PR branch & wait for record-pr.yml (ADR 0102)
-            git push origin HEAD:main ── main moved? repeat from fetch (3 attempts)
+            dispatch land.yml: the landing App fast-forwards main ── main moved? repeat from fetch (3 attempts)
             fast-forward local main (if clean); delete remote task branch
 ```
 
 ## Decision
 
-- **Serial Land Turn on the pushed tree.** One machine runs one land gate at a time on the rebased commit that actually lands, catching semantic conflicts with the newest `main` before pushing and returning failures to the active session.
+- **Serial Land Turn on the pushed tree.** One machine runs one land gate at a time on the rebased commit that actually lands, catching semantic conflicts with the newest `main` before `main` moves and returning failures to the active session.
 - **Hook enforcement.** Lefthook runs one shared pre-push command (since Lefthook hands stdin to one command) that enforces the Land Turn token on pushes to `main`, keeps agent-session branches local (`AI_AGENT`, `CLAUDE_CODE`, `CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`), and runs attribution checks (skipping ref deletions). The commit-message hook checks trailers and session credits, and the pre-commit check rejects unstaged files before lint reads the tree.
 - **Observability and test isolation.** Each land appends its wait, outcome, failed step, and attempt count to `waits.jsonl` in the shared queue state directory. Land and hook tests run against real temporary bare Git remotes with isolated Git config and stripped Land Turn credentials.
 

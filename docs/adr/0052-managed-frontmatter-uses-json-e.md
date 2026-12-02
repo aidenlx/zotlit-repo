@@ -30,7 +30,7 @@ The evaluator renders each JSON-e value under an engine-owned envelope
 property, where an omitted property means absent and an own property
 containing `null` means explicit null. A Liquid or JavaScript member that
 returns `undefined` leaves the existing value untouched, preserving legacy
-field behavior verbatim. The JSON-e context exposes `zt` and three audited
+field behavior verbatim. The JSON-e context exposes `zt`, the pinned `now`, and three audited
 host functions — `has`, `uniq`, `basename` — for what the operator language
 cannot reasonably express; plucking, flattening, and branching use JSON-e
 operators.
@@ -66,7 +66,9 @@ operators.
   value can produce the absent state.
 - Legacy settings fields convert structurally — key, merge, order, and
   expression strings verbatim; `language: liquid` becomes `expr` and
-  `language: javascript` becomes `js` — so conversion never refuses a field.
+  `language: javascript` becomes `js` — so conversion never refuses a field for
+  its expression; with the JavaScript Templates gate off, it refuses and names
+  the converted `js` fields.
 - `js` entries stay inert while the JavaScript Templates gate is off; the
   operation is refused with the inert keys named, never partially applied.
 - The JSON-e adapter owns the omission envelope, the shared output-domain

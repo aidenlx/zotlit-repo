@@ -1,6 +1,6 @@
 # Zotero object identity is the Indexed Key; the server ID is Annotation Source data
 
-The annotation research proposed carrying a `{ serverID, library, attachmentKey }` reference through every repository and Reader Session boundary, so that a Zotero Local API restart or a swapped database could never be mistaken for the same object. We keep the Indexed Key — `key` for the personal library, `key + "g" + groupID` for a group — as the one identity of an Attachment or Annotation across the Zotero Local API, the Zotero DB, the Obsidian PDF view, and the Zotero Reader. The `Zotero-Server-ID` lives on the Annotation Source discriminant alone, where it partitions the read cache and classifies a `412` as a version conflict or a changed server. The numeric SQLite `itemID` is adapter data inside the DB read path and the attachment resolver and crosses no other boundary.
+The annotation research proposed carrying a `{ serverID, library, attachmentKey }` reference through every repository and Reader Session boundary, so that a Zotero Local API restart or a swapped database could never be mistaken for the same object. We keep the Indexed Key — `key` for the personal library, `key + "g" + groupID` for a group — as the one identity of an Attachment or Annotation across the Zotero Local API, the Zotero DB, the Obsidian PDF view, and the Zotero Reader. The `Zotero-Server-ID` lives on the Annotation Source discriminant, where it partitions the read cache and classifies a `412` as a version conflict or a changed server. The numeric SQLite `itemID` is adapter data inside the DB read path and the attachment resolver, and it also crosses from Zotero to Obsidian in the Companion's protocol URLs and reader notifications.
 
 ## Considered Options
 
@@ -14,7 +14,7 @@ The annotation research proposed carrying a `{ serverID, library, attachmentKey 
 - A server change invalidates the Zotero Local API cache partition without renaming any object.
 - Two Zotero databases holding the same key for different objects are indistinguishable at the identity level; the source discriminant, not the key, is what detects that case.
 
-Use Indexed Keys on the normalized Annotation and Attachment records. Numeric SQLite item IDs and the parent's content type stay within the database read path. Add the server identity when a draft or write needs to distinguish the same key across databases. [Repository model](../../../../packages/annotations/src/obsidian/annotation-repository/core/model.ts)
+Use Indexed Keys on the normalized Annotation and Attachment records. Numeric SQLite item IDs and the parent's content type stay off those records. Add the server identity when a draft or write needs to distinguish the same key across databases. [Repository model](../../../../packages/annotations/src/obsidian/annotation-repository/core/model.ts)
 
 ### Attachment child read proof
 

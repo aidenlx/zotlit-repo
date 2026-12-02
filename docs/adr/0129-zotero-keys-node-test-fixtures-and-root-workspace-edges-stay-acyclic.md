@@ -25,5 +25,5 @@ Package boundaries keep `@zotlit/db` driver-neutral (usable in a mobile SQLite-W
 
 ## Consequences
 
-- Non-test `@zotlit/db` source imports `node:*` only in `src/client/node.ts` and `src/lib/zt-path.ts`.
+- Non-test `@zotlit/db` source imports `node:*` only in `src/desktop/node-client.ts`.
 - A change to any single workspace package selects only that package and its dependents in `pnpm verify`.

@@ -17,7 +17,7 @@ create a second surface for the same facts.
   `resolved`, `unresolved`, `ambiguous`, `missing`, `unreadable`, `malformed` —
   because the rendered/summary/unrendered distinction only reports Pandoc
   Engine state (and the sidebar's `ineligible` entry reports as `resolved`).
-- `degraded` coverage or resolution, and an `unreadable` database, are settled
+- `degraded` coverage and an `unreadable` database are settled
   data in the payload, not a failure; only the transitional
   `indexing`/`resolving` states gate the settle-wait. A degraded read is
   therefore reported as its own state, never as entries the source no longer

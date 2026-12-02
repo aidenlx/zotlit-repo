@@ -15,9 +15,9 @@ Commit `fbce37433` committed `packages/pdfjs-dist` once, and commit `676074aaf` 
 ## Decision
 
 - **Upstream copies are committed files.** `packages/zotero-types/zotero-schema/schema.json` and `packages/pdfjs-dist/types/` are byte-identical to their pinned upstream commits. A `provenance.json` next to each copy records the repository, the commit and the copied paths.
-- **One script refreshes them.** `node packages/scripts/scripts/vendor-upstream.ts <zotero-schema|pdfjs-dist> [ref]` resolves the ref to a commit through the GitHub API, downloads that commit's archive, replaces the copied paths and writes `provenance.json`. A refresh is a reviewed diff.
+- **One script refreshes them.** `node packages/scripts/scripts/vendor-upstream.ts <zotero-schema|zotero-client|pdfjs-dist> [ref]` resolves the ref to a commit through the GitHub API, downloads that commit's archive, replaces the copied paths and writes `provenance.json`. A refresh is a reviewed diff.
 - **`packages/pdfjs-dist/tsconfig.json` covers `types/`.** The scanner parses the files, and its error-level rules report 0 errors there. oxlint, oxfmt and knip skip the folder.
-- **`video/` is a nested clone that git ignores.** `mise run video:clone` creates it. The `pnpm-workspace.yaml` entry stays. The lockfile keeps an empty `video` importer, so a frozen install passes with and without the clone. The parent no longer records the workbench commit.
+- **`video/` is a nested clone that git ignores.** `mise run video:clone` creates it. The `pnpm-workspace.yaml` entry stays. The lockfile has no `video` importer. The parent no longer records the workbench commit.
 
 ## Consequences
 
@@ -25,7 +25,7 @@ Commit `fbce37433` committed `packages/pdfjs-dist` once, and commit `676074aaf` 
 - The scanner, if it lints this tree, reports about 2,500 warnings and 0 errors for `packages/pdfjs-dist`. Warnings do not block a release.
 - An upstream update is a manual refresh, not a gitlink bump.
 - Removing a worktree deletes its `video/` clone with the folder. Commit and push video work first, as with the deinit before.
-- If the workbench gains dependencies, its lockfile importer must be regenerated with the clone present.
+- If the workbench gains dependencies, its lockfile importer must be added with the clone present.
 
 ## Considered options
 

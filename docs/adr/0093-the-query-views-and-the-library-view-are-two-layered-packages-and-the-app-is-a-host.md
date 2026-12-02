@@ -11,7 +11,7 @@ The next step adds two more hosts, ZotLit Reader and ZotLit Mobile. What stays i
 - **Two packages with a one-way edge.**
   - `@zotlit/query-views` holds ZotLit Query in Obsidian and the views that show its results: the Item Query adapter, the Query View, the sidebar Annotation View (a Query View over the annotation cards), the Annotation Suggester and the PDF view's note button. It is the Obsidian host of `@zotlit/item-query`. The adapter cannot live in `@zotlit/item-query`: that package is host-free, and `@zotlit/zotero-reads` imports it, so the adapter's ZoteroReads client would make a package cycle.
   - `@zotlit/library-view` holds the Library View, the Welcome View, the Release check and the quick switcher. It imports the Query Views; nothing imports it.
-  - The two are separate because a Reader host shows the Annotation View, which needs the Query View, and has no Library View. The work areas are also disjoint: the Query View's layouts and Query Files against the Library View's tree, Reading Card and onboarding.
+  - The two are separate because the planned Reader host was to show the Annotation View, which needs the Query View, and no Library View. The work areas are also disjoint: the Query View's layouts and Query Files against the Library View's tree, Reading Card and onboarding.
 - **The Welcome View and the Release check go with the Library View.** The Welcome View is a banner above the Library View, and the Release check shows its notices there ("Releases and onboarding" in the glossary). The Release service and its notices are one unit of ownership. The quick switcher goes with them: its test runs over the Library View's host fixture, and its "Open in Library" action pairs with the library rows.
 - **Each package has three layer folders**, as the features before them: `core/` host-free, `obsidian/` mobile-safe, `desktop/` Node and Electron, held by lint (`@zotlit/query-views` also has `worker/` for its ZoteroReads worker handler). A file sits in the layer of the closure of what it needs.
 - **The 3-unit cycle is cut, not followed.**
@@ -35,7 +35,7 @@ The next step adds two more hosts, ZotLit Reader and ZotLit Mobile. What stays i
 ## Consequences
 
 - The app holds 32 non-test files (about 5,800 lines), all host composition. The folder-level value graph of the app and its packages has no cycle.
-- A Reader host composes the base, ZoteroReads, the platform services, the annotations, the citations, the notes, the Template Workbench and the Query Views, and leaves out the Library View.
+- ZotLit Reader composes `platformBase`, a vault `FileSystem` group and `@zotlit/reader-feature`, and none of the annotations, citations, notes, Template Workbench, Query Views or Library View packages; ZotLit reaches it through `@zotlit/reader-api` ([ADR 0094](0094-a-host-composes-features-on-the-plugin-shell.md), [ADR 0098](0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md)).
 - Most of the Query View and the Library View is in `desktop/`: they import the attachment opens and the Annotations Layout of `@zotlit/annotations/desktop`, and the note creation of `@zotlit/notes/desktop`. A Mobile host needs those to move to `obsidian/` first.
 
 The Library View's Obsidian feature registers the shared settings, the Show in Library and Release actions, and the protocol handler. The desktop feature extends it with the view registrations and fills the Show in Library and Template Migration Prompt ports once the desktop host is ready.

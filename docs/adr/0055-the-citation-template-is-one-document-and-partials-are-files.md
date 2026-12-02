@@ -96,9 +96,9 @@ partial can have no callers or callers from several roots, so its call
 graph cannot supply one context. Read the caller context and binding
 Profile together. A missing Profile selection uses Default.
 
-Build Citation example references on demand because the browser can
-install Temporal after the module loads, and restoring Sample Item
-dates needs it. Match a live Citation's allowed fields by removing
+Build Citation example references on demand. Restoring Sample Item
+dates needs Temporal, which the plugin installs on a host that lacks it
+before it loads a feature module. Match a live Citation's allowed fields by removing
 note-tier fields from the restored filename root. Keep the bundled
 highlight's page label as the Annotation citation locator. A missing
 label is a fixture defect. Supply the literal leading or trailing

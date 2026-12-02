@@ -2,7 +2,7 @@
 
 ## Context
 
-The shared base of the Obsidian plugin is three layered packages (ADR 0087), and ZoteroReads is its own package (ADR 0088). The services that every feature stands on still lived in `apps/obsidian`: settings, logging, the Language Pack, the Zotero preferences, the Local Server and Zotero Local API, the database actions, the Held Read client, Library Scope, the item search, the Note Index, the Use Ledger, the Managed Binaries, the Chinese Segmenter, the attachment resolver and Attachment Import. A package cannot import the app. The settings schema named the keys of every feature, so the settings service could not move without its features.
+The shared base of the Obsidian plugin is three layered packages (ADR 0087), and ZoteroReads is its own package (ADR 0088). The services that every feature stands on still lived in `apps/obsidian`: settings, logging, the Language Pack, the Zotero preferences, the Local Server and Zotero Local API, the database actions, the Held Read client, Library Scope, the item search, the Note Index, the Use Ledger, the Managed Binaries, the attachment resolver and Attachment Import. A package cannot import the app. The settings schema named the keys of every feature, so the settings service could not move without its features.
 
 ## Decision
 

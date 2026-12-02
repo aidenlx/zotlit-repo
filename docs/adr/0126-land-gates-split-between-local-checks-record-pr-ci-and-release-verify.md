@@ -6,7 +6,7 @@ Quality checks split by cost and environment across `pnpm verify --local`, recor
 task branch ──▶ pnpm land (Land Turn)
                   ├─ local:     pnpm verify --local   (format, generated artifacts, lint, typecheck, snapshot size)
                   ├─ record PR: .github/workflows/record-pr.yml → pnpm verify --pr (affected package tests + bundle budget)
-                  └─ push main once CI passes
+                  └─ landing App fast-forwards main once CI passes
 
 pnpm release ──▶ pnpm verify --release (all packages + pnpm review + desktop e2e) ──▶ main version commit
                                                                                         │
@@ -16,9 +16,9 @@ pnpm release ──▶ pnpm verify --release (all packages + pnpm review + deskt
 ## Decision
 
 - **Local land gate (`pnpm verify --local`).** Runs inside the Land Turn on the rebased tree: formatting, generated contract artifacts and template data page, lint, typecheck, and snapshot size.
-- **Record pull-request CI (`pnpm verify --pr`).** Each land opens a record pull request ([ADR 0102](0102-each-land-opens-a-record-pull-request.md)) whose workflow (`.github/workflows/record-pr.yml`) runs affected package tests and the bundle budget on Linux. The land holds its Land Turn until that check passes, then pushes `main`.
-- **Full local check (`pnpm verify`).** Without a flag, scopes typecheck and tests with Turbo `--affected` against `origin/main` so contributors and agents can run the combined check locally.
-- **Release gate (`pnpm verify --release`).** Checks every package and adds `pnpm review` (the Obsidian guideline ESLint backstop of [ADR 0020](0020-obsidian-guideline-review-runs-on-eslint-at-release.md)). Locally it also runs the full End-to-end Run and `pnpm e2e:worker`; `release.yml` runs `pnpm verify --release` on the merged tree (skipping desktop checks) before publishing.
+- **Record pull-request CI (`pnpm verify --pr`).** Each land opens a record pull request ([ADR 0102](0102-each-land-opens-a-record-pull-request.md)) whose workflow (`.github/workflows/record-pr.yml`) runs affected package tests and the bundle budget on Linux. The land holds its Land Turn until that check passes, then dispatches `.github/workflows/land.yml`, whose landing App fast-forwards `main`.
+- **Full local check (`pnpm verify`).** Without a flag, scopes tests and the `@zotlit/e2e` typecheck with Turbo `--affected` against `origin/main` so contributors and agents can run the combined check locally.
+- **Release gate (`pnpm verify --release`).** Checks every package and adds `pnpm review` (the Obsidian guideline ESLint backstop of [ADR 0020](0020-obsidian-guideline-review-runs-on-eslint-at-release.md)). Locally it also runs the full End-to-end Run and the start-up check (`pnpm --filter @zotlit/e2e measure:startup --check`); `release.yml` runs `pnpm verify --release` on the merged tree (skipping desktop checks) before publishing.
 
 ## Considered Options
 
@@ -29,4 +29,4 @@ pnpm release ──▶ pnpm verify --release (all packages + pnpm review + deskt
 ## Consequences
 
 - A failed `release.yml` `verify` job leaves a version commit on `main` with no release; recovery is to land the fix and re-run `release.yml` via `workflow_dispatch`, where the tag gate publishes only missing products.
-- Timing-sensitive worker-responsiveness checks stay out of pre-commit and run in the quieter release gate.
+- Timing-sensitive worker-responsiveness limits stay out of the land and release gates: the End-to-end Run reports the timings, and `pnpm e2e:performance` on the reference machine enforces the limits ([ADR 0116](0116-e2e-timing-limits-use-a-reference-machine.md)).

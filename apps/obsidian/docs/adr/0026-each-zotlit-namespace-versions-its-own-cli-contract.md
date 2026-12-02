@@ -3,7 +3,8 @@
 Every `zotlit:*` command namespace — citations, Template Workbench, Pandoc
 integration, Item Query, annotation images, Library Scope — versions the wire
 format it answers with, and reports that number as `contractVersion` beside the
-`command` field that names the namespace. The numbers move on their own
+`command` field that names the namespace. The Pandoc filter's command,
+`zotlit:resolve`, answers with neither field. The numbers move on their own
 schedules, so different namespaces answering different numbers states
 independent facts rather than a skew. Each namespace owns its diagnostic codes
 and payload shape, so a change to one leaves the others untouched; the
@@ -27,7 +28,7 @@ read the live guide again, and follow the guide over the skill.
   generated schema `$id` alone. The `zt` data shape and an answer's shape change
   for their own reasons, so each carries its own number.
 - Each guide states the scope of its `contractVersion` and leaves the value to
-  the envelope, which reports it at runtime on every call.
+  the envelope, which reports it at runtime.
 - A skill's pin is the one value a skill restates from the CLI on purpose, as
   the root CLI + skill pair policy states. A change that bumps a namespace's
   version moves the pin of every skill written against it, in the same change.

@@ -324,8 +324,9 @@ authoring:
 - `language/semantics.ts` exports the editor-independent `hoverHint(...)`
   resolver: the source range and property facts, including type, description,
   and sample. The host owns hover timing, geometry, presentation, and dismissal.
-  A native Obsidian adapter can render those facts through `HoverPopover`;
-  see the [native hover research](../../docs/research/obsidian-editor-hover.md).
+  The Obsidian adapter `src/obsidian/editor/hover.tsx` renders those facts
+  through `SingletonHoverPopover`; see the
+  [hover popover policy](../../apps/obsidian/policies/hover-popover.md).
 
 Regenerate the Eta parser after editing `src/core/language/eta.grammar`:
 

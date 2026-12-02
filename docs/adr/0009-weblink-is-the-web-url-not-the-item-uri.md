@@ -15,7 +15,7 @@ Which path the personal-library web URL uses:
 - **Username slug** — `https://www.zotero.org/{slugify(username)}/items/{key}`. The form zotero.org serves (`/{username}` → 200) and the Zotero dataserver emits (`getUserURI($www=true)`). **Chosen.**
 - **Numeric userID path** — `https://www.zotero.org/users/{userID}/items/{key}`. Rejected: zotero.org has no `users/{userID}` web route, so it returns 404 (checked against `users/1` and the signed-in id).
 
-`zt.weblink` is the web library URL. It is a plain derived string field mirroring `backlink` (note main item + related items; skipped on annotations, which have no web page), not a helper.
+`zt.weblink` is the web library URL. It is a plain derived string field mirroring `backlink` (note main item + related items + the annotation template's `zt.parentItem`; skipped on annotations, which have no web page), not a helper.
 
 ## Consequences
 

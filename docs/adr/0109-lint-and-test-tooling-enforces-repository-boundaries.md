@@ -96,9 +96,8 @@ with a disposable polyfill. The Companion's checker also needs Temporal declarat
 for the DB source it reads. Its own runtime does not use Temporal.
 The PDF structure parity test needs those declarations for the Fixture
 Spec. The docs program includes the regular expression API for
-`RegExp.escape`, Temporal for Managed Frontmatter, and `Error.isError`
-for the Workbench code it reads. The Workbench page supplies a Temporal
-polyfill when the browser lacks it. The docs build's Node program
+`RegExp.escape` and Temporal for the `@zotlit/item-query` source that its
+query function reference reads. The docs build's Node program
 supports JSX for Takumi's Open Graph rendering.
 
 The comment ratchet reads JSON scanner token identifiers at runtime.
@@ -174,7 +173,7 @@ Media-store tests use two known video hashes calculated independently of the upl
 
 Build the Library View settings fixtures from the slices that the tests read. A test supplies its own migrations when it exercises old plugin data. Layer the unread service stubs first so a controlled service can replace one. The stub fails if the test starts reading an unprovided member.
 
-Use an in-memory query fixture to isolate Library View behavior. It delegates ordinary predicates to the Item seed evaluator and supplies explicit fixture answers for Attachment and Annotation conditions because a seed has no children. The fake returns bounded Annotation previews and leaves the live Annotation Card query to engine and integration coverage. Keep the worker search's fixture rank different from the list order so the test detects a missed reorder. Inline the React dependencies that must pass through Vite's Preact alias, and provide a Pretext stand-in for the test DOM without canvas.
+Inline the React dependencies that must pass through Vite's Preact alias, and provide a Pretext stand-in for the test DOM without canvas.
 
 The Library View's lint-waiver follow-up tracks the direct workspace accesses and Nano Events fixtures that still trigger reports. [Issue 148](https://github.com/aidenlx/zotlit-repo/issues/148)
 
@@ -184,11 +183,11 @@ The Annotation View's own More options button creates the same menu sections and
 
 Enforce the import direction from desktop code to Obsidian code to host-free code. Core owns Query File data and planning. The Obsidian layer can load on mobile. Desktop owns the Item Query adapter, CLI, and desktop surfaces. Check casts at the private Obsidian API boundary and let its tests supply fake Apps. The Query Views lint follow-up records the confirmed capability, clock, event, and styling reports. [Issue 152](https://github.com/aidenlx/zotlit-repo/issues/152)
 
-The Query View fixture uses the real query layer over controlled worker reads. Decode CLI fixtures at the renderer, then pass them through the worker codec. Cut fake results to the requested Projection Paths so a missing request field produces a test failure. Supply unread service stubs first to fill the view registry, then merge the services a test uses.
+Decode CLI fixtures at the renderer, then pass them through the worker codec. Supply unread service stubs first to fill the view registry, then merge the services a test uses.
 
 Alias the types-only Obsidian package to the test host. Inline the React dependencies that need the same Preact transform as the view. Use placeholder Managed Binary metadata for tests that do not exercise pin resolution. Replace Pretext's canvas measurement in the test DOM with fixed character widths so tests can check line wrapping. The long-list End-to-end Run checks real heights in Obsidian. Run the multi-minute Query Views benchmarks with their own config.
 
-Drive the Query View tests through the host. Simulate performance-independent events such as the repository reporting an Annotation before the database can query it, the host returning the saved text, and a menu loading its key Scope on a later task. Dispatch `focusout` for a React blur test. Exercise both `isComposing` and Chromium's key code 229 so the editor leaves the input method's keys alone. Replace ResizeObserver from the destination window when testing a pop-out. A fake with an infallible Effect signature can use a defect to exercise the host's failure notice.
+Exercise both `isComposing` and Chromium's key code 229 so the editor leaves the input method's keys alone.
 
 Restore changed Template settings through Effect finalization in a test. The generator's JavaScript finally block can be skipped when a yielded Effect fails.
 

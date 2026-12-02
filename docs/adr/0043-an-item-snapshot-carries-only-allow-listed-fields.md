@@ -24,9 +24,10 @@ the public URL. A group link uses its public group ID and remains. Report
 redacted values as unavailable. A Child Note without a vault target
 still links to Zotero. Reject disallowed provenance and vault paths.
 
-Share browser-safe snapshot schemas between hosts. Keep the Item's
-filter row optional so older exports and Items outside the live
-top-level dataset can still load.
+Keep the snapshot schemas browser-safe: the host-free layer of `notes`
+validates its bundled sample Items with them. Keep the Item's filter row
+optional so older exports and Items outside the live top-level dataset can
+still load.
 [Allowlist](../../packages/zotero-reads/src/worker/snapshot/allowlist.ts) · [Snapshot schema](../../packages/zotero-reads/src/contract/snapshot/schema.ts)
 
 When serializing a selected field, keep helper metadata at its original

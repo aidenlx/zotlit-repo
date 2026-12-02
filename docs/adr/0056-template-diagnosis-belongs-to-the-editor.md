@@ -272,8 +272,7 @@ and space to the editor. Automatic checks keep the current disclosure.
 Open on an explicit failed attempt, source marker, or Show problem.
 The explanation scrolls separately from its controls.
 
-Capture parser reports only when the clock is available. In the browser
-a first check can precede the Temporal polyfill. Keep the first report
+Capture parser reports only when the clock is available. Keep the first report
 for each current parser problem and discard its entry when it is no
 longer found. Retain at most the last inspected report after repair,
 so it remains available for copying. The selected problem's report

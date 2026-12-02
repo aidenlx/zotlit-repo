@@ -6,7 +6,7 @@ ADR 0004 established that the Template Data Explorer offers exactly one `zt.…`
 
 - **One shared snippet form (extend copy-path to `{{ … }}`).** Rejected: there is no engine-neutral wrapping. A single form would be wrong in whichever engine it didn't target, and would mis-handle helper auto-invoke.
 - **Always two submenus (Liquid / Eta), even when Eta is off.** Rejected: a one-child submenu is a pointless extra click for the Liquid-only majority. Instead, Liquid Snippets sit inline in the row menu when Liquid alone is active, and collapse into Liquid / Eta submenus only once JavaScript Templates is enabled and both engines apply.
-- **Insert into the active editor instead of copying.** Rejected: the explorer's whole surface (copy-path, copy-value) is clipboard-only and side-effect-free (ADR 0005); Snippets match that.
+- **Insert into the active editor instead of copying.** Rejected for the standalone Explorer: its surface (copy-path, copy-value) is clipboard-only and side-effect-free (ADR 0005); Snippets match that. The Fields Panel of the Template Workbench also inserts them into the edited template (ADR 0081).
 
 ## Consequences
 

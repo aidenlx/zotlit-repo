@@ -29,7 +29,8 @@ Run the package's `generate:fields`, `generate:field-labels`,
 ## Scoped dependency substitutions
 
 The pnpm workspace substitutes registry epubjs and the committed
-pdf.js fork for two GitHub dependency specs of `zotero-types`.
+type definitions of Zotero's pdf.js fork for two GitHub dependency
+specs of `zotero-types`.
 The substitutions are scoped to that parent so the names keep their
 own resolutions elsewhere in the graph. This lets installs keep
 `blockExoticSubdeps` enabled.
