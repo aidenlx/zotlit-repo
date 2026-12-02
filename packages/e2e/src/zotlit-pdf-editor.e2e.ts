@@ -2,6 +2,8 @@ import { join } from "node:path";
 import type { WorkspaceLeaf } from "obsidian";
 import { describe, expect, it } from "vitest";
 
+import { captureContainerWindows } from "./container-screenshot.ts";
+import { dedicatedDesktop } from "./dedicated-desktop.ts";
 import {
   annotationAttachment,
   e2eFixture,
@@ -10,11 +12,18 @@ import {
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { READER_VIEW_TYPE } from "./reader-handle.ts";
+import { e2eResultsDir } from "./results-dir.ts";
 import {
   addSharedFileAttachment,
   reindexed,
   SHARED,
 } from "./shared-attachment.ts";
+
+declare module "./page-helpers.ts" {
+  interface PageScratch {
+    stalledPopupCase?: AsyncDisposableStack;
+  }
+}
 
 const PDF_PATH = annotationAttachment.path!;
 const PASSWORD_PDF = "attachments/pdf-reader/password.pdf";
@@ -873,16 +882,51 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             );
             const container = view.containerEl;
             await view.reader!.navigate({ pageIndex: 0 });
-            await page.until(
-              "the binding and the page 1 text layer",
-              () =>
-                s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(view))
-                  ?.session?.target &&
-                (container.querySelector(
-                  '.page[data-page-number="1"] .textLayer',
-                )?.textContent.length ?? 0) > 0,
-              15000,
-            );
+            const textLayer = () =>
+              container.querySelector('.page[data-page-number="1"] .textLayer');
+            const stalled = async (what: string, ok: () => unknown) => {
+              try {
+                await page.until(what, ok, 15000);
+                return null;
+              } catch (error) {
+                const reader = view.reader!;
+                const binding = s.bridge.runSync(
+                  s.pdfAnnotationEditor.bindingFor(view),
+                );
+                const report = {
+                  stalled: (error as Error).message,
+                  state: {
+                    readerStatus: reader.state.get().status,
+                    documentLoaded: reader.document.get() !== null,
+                    renderedPages: reader.renderedPages().length,
+                    pagesInDom: container.querySelectorAll(".page").length,
+                    page1TextLayer: textLayer() !== null,
+                    page1TextLength: textLayer()?.textContent.length ?? 0,
+                    bound: binding !== null,
+                    session: !!binding?.session,
+                    target: !!binding?.session?.target,
+                    connected: container.isConnected,
+                    shown: container.isShown(),
+                    inPopout: container.win !== window,
+                    focused: container.doc.hasFocus(),
+                  },
+                };
+                page.scratch.stalledPopupCase = cleanup.move();
+                return report;
+              }
+            };
+            const stall =
+              (await stalled(
+                "the binding target",
+                () =>
+                  s.bridge.runSync(s.pdfAnnotationEditor.bindingFor(view))
+                    ?.session?.target,
+              )) ??
+              (await stalled(
+                "the page 1 text layer",
+                () => (textLayer()?.textContent.length ?? 0) > 0,
+              ));
+            if (stall) return stall;
             await page.activateLeafWindow(leaf);
             const doc = container.doc;
             const win = container.win;
@@ -937,6 +981,26 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           { path: PDF_PATH, host, openAll },
           { timeoutMs: 60_000 },
         );
+        if ("stalled" in outcome) {
+          let screenshot = "no screenshot outside the Run Container";
+          try {
+            if (dedicatedDesktop()) {
+              const label = `create-popup-${host.replaceAll(" ", "-")}-${openAll}`;
+              await captureContainerWindows(e2eResultsDir(), label);
+              screenshot = `screenshots/failure-${label}-*.png`;
+            }
+          } catch (error) {
+            screenshot = `no screenshot: ${String(error)}`;
+          } finally {
+            await obRun(run.vaultId, async ({ page }) => {
+              await page.scratch.stalledPopupCase?.disposeAsync();
+              page.scratch.stalledPopupCase = undefined;
+            });
+          }
+          throw new Error(
+            `${outcome.stalled}; ${screenshot}; ${JSON.stringify(outcome.state)}`,
+          );
+        }
         expect(outcome).toEqual({
           inMainWindow: host === "main window",
           viewType: READER_VIEW_TYPE,
