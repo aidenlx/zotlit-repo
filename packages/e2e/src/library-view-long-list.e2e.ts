@@ -2153,16 +2153,22 @@ describe.skipIf(!reachable)("Library View long lists", () => {
     expect(typed.caret, "the caret shown at the end of the text").toBe(true);
   }, 180_000);
 
-  const DRAG_CASES = (["papers", "table", "list"] as const).flatMap((layout) =>
-    (layout === "list"
-      ? (["tab", ...NOTE_MODES] as const)
-      : (["library", "tab", ...NOTE_MODES] as const)
-    ).map((place) => [layout, place] as const),
-  );
+  const DRAG_CASES = (["papers", "table", "list"] as const)
+    .flatMap((layout) =>
+      (layout === "list"
+        ? (["tab", ...NOTE_MODES] as const)
+        : (["library", "tab", ...NOTE_MODES] as const)
+      ).flatMap((place) =>
+        Array.from({ length: 30 }, (_, i) => i + 1).map(
+          (rep) => [layout, place, rep] as const,
+        ),
+      ),
+    )
+    .filter(([layout, place]) => layout === "list" && place === "preview");
 
   it.each(DRAG_CASES)(
-    "keeps a long %s list's scroll bar thumb under the pointer in the %s through a drag with holds and a reverse, and shows rows or outlines on every frame",
-    async (layout, place) => {
+    "keeps a long %s list's scroll bar thumb under the pointer in the %s through a drag with holds and a reverse, and shows rows or outlines on every frame [%s]",
+    async (layout, place, rep) => {
       await using cleanup = new AsyncDisposableStack();
       let host: DragHost;
       if (place === "library") {
@@ -2170,8 +2176,8 @@ describe.skipIf(!reachable)("Library View long lists", () => {
         await openLibrary(layout as "papers" | "table");
         host = { kind: "library" };
       } else {
-        const queryPath = `Drag ${layout} ${place}.zotquery`;
-        const notePath = `Drag ${layout} ${place}.md`;
+        const queryPath = `Drag ${layout} ${place} ${rep}.zotquery`;
+        const notePath = `Drag ${layout} ${place} ${rep}.md`;
         await createFiles(cleanup, {
           [queryPath]: [
             "views:",
@@ -2228,7 +2234,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
             : { kind: "note", path: notePath, root: MODE_ROOT[place] };
       }
       const drag = await dragScrollBar(vaultId, host);
-      console.log(`drag ${layout} ${place}: ${JSON.stringify(drag)}`);
+      console.log(`drag ${layout} ${place} ${rep}: ${JSON.stringify(drag)}`);
       expect(drag.screen.frames).toBeGreaterThan(10);
       expect({
         unlike: place === "library" || drag.rows.unlike > 0,

@@ -50,9 +50,10 @@ export async function dragScrollBar(
   host: DragHost,
   path: readonly DragLeg[] = DRAG_PATH,
 ): Promise<DragRecord> {
+  const profileDir = process.env.ZOTLIT_E2E_RESULTS ?? null;
   const json = await obRun(
     vaultId,
-    async ({ app, page }, { host, boxes, path }) => {
+    async ({ app, page }, { host, boxes, path, profileDir }) => {
       const remote =
         require("@electron/remote") as typeof import("@electron/remote");
       const scope = (() => {
@@ -310,6 +311,59 @@ export async function dragScrollBar(
           ].join(" "),
         );
       };
+      const dbgEvents: (string | number)[][] = [];
+      const dbgDesc = (el: unknown) =>
+        el instanceof Element
+          ? `${el.tagName.toLowerCase()}${typeof el.className === "string" && el.className ? `.${el.className.split(" ").slice(0, 2).join(".")}` : ""}${el === box ? "#BOX" : ""}`
+          : String(el);
+      const dbgOn = (e: Event) =>
+        dbgEvents.push([
+          e.type,
+          Math.round(performance.timeOrigin + e.timeStamp),
+          Math.round((e as MouseEvent).clientY ?? -1),
+          (e as MouseEvent).buttons ?? -1,
+          dbgDesc(e.target),
+        ]);
+      const dbgTypes = [
+        "pointerdown",
+        "pointermove",
+        "pointerup",
+        "pointercancel",
+        "gotpointercapture",
+        "lostpointercapture",
+        "mousedown",
+        "mouseup",
+        "scroll",
+        "blur",
+        "focus",
+        "visibilitychange",
+      ];
+      for (const ty of dbgTypes)
+        doc.addEventListener(ty, dbgOn, { capture: true, passive: true });
+      win.addEventListener("blur", dbgOn);
+      win.addEventListener("focus", dbgOn);
+      const dbgLong: number[][] = [];
+      const dbgPo = new PerformanceObserver((list) => {
+        for (const en of list.getEntries())
+          dbgLong.push([
+            Math.round(performance.timeOrigin + en.startTime),
+            Math.round(en.duration),
+            en.entryType === "longtask" ? 0 : 1,
+          ]);
+      });
+      dbgPo.observe({ type: "longtask", buffered: false });
+      dbgPo.observe({ type: "long-animation-frame", buffered: false });
+      const dbgAtPress = {
+        el: dbgDesc(doc.elementFromPoint(g.x / zoom, g.top / zoom)),
+        hasFocus: doc.hasFocus(),
+        visible: doc.visibilityState,
+        winFocused: remote.getCurrentWindow().isFocused(),
+        active: dbgDesc(doc.activeElement),
+        x: g.x / zoom,
+        y: g.top / zoom,
+        rectRight: g.rect.right,
+        bar: g.bar,
+      };
       let running = true;
       const tick = () => {
         if (!running) return;
@@ -334,6 +388,27 @@ export async function dragScrollBar(
         sends: [number, number, number][];
         shots: [number, number, number][];
       };
+      type ProfNode = {
+        id: number;
+        callFrame: { functionName: string; url: string; lineNumber: number };
+        children?: number[];
+      };
+      type Prof = {
+        nodes: ProfNode[];
+        startTime: number;
+        samples: number[];
+        timeDeltas: number[];
+      };
+      const dbgCdp = contents.debugger;
+      const dbgAttached = !dbgCdp.isAttached();
+      if (dbgAttached) dbgCdp.attach("1.3");
+      await dbgCdp.sendCommand("Profiler.enable");
+      await dbgCdp.sendCommand("Profiler.setSamplingInterval", {
+        interval: 200,
+      });
+      await dbgCdp.sendCommand("Profiler.start");
+      const dbgProfStart = performance.timeOrigin + performance.now();
+      let dbgProf: Prof | null = null;
       try {
         run = page.json<typeof run>(
           await drive({
@@ -350,6 +425,16 @@ export async function dragScrollBar(
       } finally {
         running = false;
         box.removeEventListener("scroll", cells);
+        for (const ty of dbgTypes)
+          doc.removeEventListener(ty, dbgOn, { capture: true });
+        win.removeEventListener("blur", dbgOn);
+        win.removeEventListener("focus", dbgOn);
+        dbgPo.disconnect();
+        dbgProf = (
+          (await dbgCdp.sendCommand("Profiler.stop")) as { profile: Prof }
+        ).profile;
+        await dbgCdp.sendCommand("Profiler.disable");
+        if (dbgAttached) dbgCdp.detach();
       }
       const { shots } = run;
       const starts = run.sends.filter((s) => s[2] === 3).map((s) => s[0]);
@@ -425,6 +510,87 @@ export async function dragScrollBar(
       const heights = [
         ...box.querySelectorAll<HTMLElement>("[data-index]"),
       ].map((el) => el.getBoundingClientRect().height);
+      const dbgT0 = down[0];
+      const dbgRel = (t: number) => Math.round(t - dbgT0);
+      const dbgFailed = holds.some((h) => Math.abs(h) > 3);
+      const dbgWorst = dbgLong
+        .filter(([, d]) => d! >= 150)
+        .toSorted((a, b) => b[1]! - a[1]!)[0];
+      let profSummary: unknown = null;
+      if (dbgWorst !== undefined && dbgProf !== null) {
+        const prof = dbgProf;
+        const parent = new Map<number, number>();
+        const byId = new Map<number, ProfNode>();
+        for (const n of prof.nodes) {
+          byId.set(n.id, n);
+          for (const c of n.children ?? []) parent.set(c, n.id);
+        }
+        const key = (n: ProfNode) =>
+          `${n.callFrame.functionName || "(anon)"} ${n.callFrame.url.split("/").at(-1) ?? ""}:${n.callFrame.lineNumber}`;
+        const self = new Map<string, number>();
+        const incl = new Map<string, number>();
+        let t = 0;
+        let inWindow = 0;
+        const lo = dbgWorst[0]! - 5;
+        const hi = dbgWorst[0]! + dbgWorst[1]! + 5;
+        for (let i = 0; i < prof.samples.length; i++) {
+          t += prof.timeDeltas[i]!;
+          const at = dbgProfStart + t / 1000;
+          if (at < lo || at > hi) continue;
+          inWindow++;
+          const ms = (prof.timeDeltas[i + 1] ?? 200) / 1000;
+          const leaf = byId.get(prof.samples[i]!)!;
+          self.set(key(leaf), (self.get(key(leaf)) ?? 0) + ms);
+          const seen = new Set<string>();
+          for (
+            let id: number | undefined = leaf.id;
+            id !== undefined;
+            id = parent.get(id)
+          ) {
+            const k = key(byId.get(id)!);
+            if (seen.has(k)) continue;
+            seen.add(k);
+            incl.set(k, (incl.get(k) ?? 0) + ms);
+          }
+        }
+        const top = (m: Map<string, number>) =>
+          [...m.entries()]
+            .toSorted((a, b) => b[1] - a[1])
+            .slice(0, 25)
+            .map(([k, v]) => [k, Math.round(v)]);
+        profSummary = {
+          worst: [dbgRel(dbgWorst[0]!), dbgWorst[1], dbgWorst[2]],
+          inWindow,
+          self: top(self),
+          incl: top(incl),
+        };
+        if (profileDir) {
+          const fs = require("node:fs") as typeof import("node:fs");
+          fs.writeFileSync(
+            `${profileDir}/drag-${Math.round(dbgProfStart)}.cpuprofile`,
+            JSON.stringify(prof),
+          );
+        }
+      }
+      const diag = {
+        profSummary,
+        atPress: dbgAtPress,
+        ...(dbgFailed
+          ? {
+              starts: starts.map(dbgRel),
+              sends: sends.map((s) => [dbgRel(s[0]), s[1], s[2]]),
+              frames: during.map((s) => [dbgRel(s[0]), Math.round(s[1]), s[2]]),
+              events: dbgEvents
+                .filter(
+                  (e) =>
+                    e[0] !== "pointermove" || dbgEvents.indexOf(e) % 2 === 0,
+                )
+                .map((e) => [e[0], dbgRel(e[1] as number), e[2], e[3], e[4]]),
+              long: dbgLong.map(([t, d, k]) => [dbgRel(t!), d, k]),
+            }
+          : { events: dbgEvents.length, long: dbgLong.length }),
+      };
+      console.log("[DEBUG-sd774]", JSON.stringify(diag));
       return JSON.stringify({
         box: { length: box.scrollHeight, height: box.clientHeight },
         thumb: Math.round(thumb * 10) / 10,
@@ -445,9 +611,10 @@ export async function dragScrollBar(
           mounted: heights.length,
           unlike: heights.filter((h) => Math.abs(h - row) >= 1).length,
         },
-      } satisfies DragRecord);
+        diag,
+      } satisfies DragRecord & { diag: unknown });
     },
-    { host, boxes: BOXES, path },
+    { host, boxes: BOXES, path, profileDir },
     { timeoutMs: 60_000 },
   );
   return JSON.parse(json) as DragRecord;
