@@ -14,12 +14,15 @@
         "$TURBO_ROOT$/project.inlang/settings.json",
         "$TURBO_ROOT$/messages/**"
       ],
-      "outputs": ["dist/**", ".tanstack/**", ".wrangler/deploy/**"],
+      "outputs": [
+        ".cloudflare/output/**",
+        ".cloudflare/types/**",
+        ".tanstack/**"
+      ],
       "env": [
         "VITE_CF_BEACON_TOKEN",
         "VITE_UMAMI_WEBSITE_ID",
         "VITE_MEDIA_ORIGIN",
-        "CLOUDFLARE_ENV",
         "GITHUB_SHA"
       ]
     },
@@ -38,15 +41,16 @@
       "dependsOn": [
         "$TURBO_EXTENDS$",
         "generate:messages",
-        "cf-typegen:check",
+        "cf-typegen",
         "@zotlit/item-query#generate:schema"
       ]
     },
     "lint": {
       "dependsOn": ["generate:messages"]
     },
-    "cf-typegen:check": {
-      "inputs": ["wrangler.jsonc", "worker-configuration.d.ts"],
+    "cf-typegen": {
+      "inputs": ["cloudflare.config.ts", "package.json"],
+      "outputs": [".cloudflare/types/**"],
       "outputLogs": "errors-only"
     },
     "generate:design-tokens": {

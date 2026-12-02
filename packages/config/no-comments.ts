@@ -26,7 +26,6 @@ const yamlExtensions = new Set([".yaml", ".yml"]);
 const jsonExtensions = new Set([".json", ".jsonc", ".jsonl"]);
 const upstreamOrGenerated = [
   ".agents/skills/shadcn/",
-  "apps/docs/worker-configuration.d.ts",
   "packages/filter-expression/src/generated/",
   "packages/pdf-structure/src/vendor/native-text-selection-map.js",
   "packages/pdf-structure/src/vendor/page-label.js",

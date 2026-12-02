@@ -17,7 +17,7 @@
     "jsx": "react-jsx",
     "isolatedDeclarations": false,
     "noUncheckedSideEffectImports": true,
-    "types": ["./worker-configuration.d.ts", "vite/client", "node"]
+    "types": ["./.cloudflare/types/index.d.ts", "vite/client", "node"]
   },
   "include": ["./src/**/*.ts", "./src/**/*.tsx"],
   "exclude": ["./node_modules", "./dist", "./.tanstack"]

@@ -138,8 +138,7 @@ export default defineConfig({
   ignorePatterns: [
     // Generated code and build output.
     "src/routeTree.gen.ts",
-    "worker-configuration.d.ts",
-    "dist/**",
+    ".cloudflare/**",
     ".tanstack/**",
   ],
 });

@@ -6,7 +6,7 @@ dist-ssr
 *.local
 .env
 .tanstack
-.wrangler
+.cloudflare
 .vinxi
 __unconfig*
 todos.json

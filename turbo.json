@@ -89,7 +89,7 @@
         "@zotlit/item-query#generate:schema",
         "@zotlit/pdf-reader#generate",
         "@zotlit/docs#generate:messages",
-        "@zotlit/docs#cf-typegen:check"
+        "@zotlit/docs#cf-typegen"
       ],
       "outputLogs": "errors-only"
     },

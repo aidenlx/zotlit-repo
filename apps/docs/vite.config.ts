@@ -28,9 +28,9 @@ import type { DocsLine } from "./src/lib/shared.ts";
 const packageRoot = import.meta.dirname;
 let recordings: StoredVideo[] | undefined;
 const videos = () => (recordings ??= scanVideos(packageRoot));
-process.env.MINIFLARE_REGISTRY_PATH ??= resolve(
+process.env.CLOUDFLARE_DEV_REGISTRY_PATH ??= resolve(
   packageRoot,
-  ".wrangler/registry",
+  ".cloudflare/registry",
 );
 const fumadocsServer = fileURLToPath(
   import.meta.resolve("fumadocs-core/server"),
@@ -179,11 +179,13 @@ export default defineConfig(({ command }) => ({
     cloudflare({
       viteEnvironment: { name: "ssr" },
       config(config) {
-        const value = config.vars?.DOCS_LINE;
+        const binding = config.worker.env?.DOCS_LINE;
+        const value = binding?.type === "text" ? binding.value : undefined;
         if (value !== "production" && value !== "beta") {
           throw new Error("DOCS_LINE must be 'production' or 'beta'.");
         }
         docsLine = value;
+        return config;
       },
     }),
     tanstackStart({

@@ -11,6 +11,7 @@
     "./source.config.ts",
     "./content.config.ts",
     "./vite.config.ts",
+    "./cloudflare.config.ts",
     "./vitest.config.ts",
     "./oxlint.config.ts",
     "./oxfmt.config.ts",

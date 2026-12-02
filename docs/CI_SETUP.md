@@ -122,12 +122,12 @@ the commands a real run executes.
 Two workflows deploy the two sites
 ([ADR 0131](adr/0131-main-is-the-one-long-lived-branch.md)):
 
-| Site        | Wrangler environment | Workflow           | Deploys                                                                        |
-| ----------- | -------------------- | ------------------ | ------------------------------------------------------------------------------ |
-| pre-release | `beta`               | `docs-deploy.yml`  | each push to `main` that changes the docs; a dispatch, with an optional `ref`  |
-| production  | top-level config     | `site-release.yml` | a `site-*` tag from `pnpm site:release`, after the maintainer approves the job |
+| Site        | `cf` mode    | Workflow           | Deploys                                                                        |
+| ----------- | ------------ | ------------------ | ------------------------------------------------------------------------------ |
+| pre-release | `beta`       | `docs-deploy.yml`  | each push to `main` that changes the docs; a dispatch, with an optional `ref`  |
+| production  | `production` | `site-release.yml` | a `site-*` tag from `pnpm site:release`, after the maintainer approves the job |
 
-`site-release.yml` builds the tag, uploads it with `wrangler versions upload`
+`site-release.yml` builds the tag, uploads it with `cf workers versions create`
 (tag, message, and version URL `site-<N>-zotlit-docs.<subdomain>.workers.dev`),
 and writes a summary with the live release and the compare link. Its
 `approve` job runs in the `production` environment, so it waits for the
@@ -152,7 +152,7 @@ starts from its own checkout of the ref the gate picked.
 
 The deploy job installs
 `@zotlit/docs` and its dependency closure with a pnpm filter, then runs
-`turbo run build --filter=@zotlit/docs`. The workspace packages export their
+`turbo run build --filter=@zotlit/docs -- --mode beta`. The workspace packages export their
 source, so only the generate tasks the docs build reads run before it.
 
 The docs build reads `GITHUB_SHA`, which GitHub Actions sets for every step and
@@ -164,16 +164,16 @@ generated URLs correct when an earlier `.turbo` directory is restored.
 The docs deployment needs these values in `aidenlx/zotlit-repo`, the repository
 that runs it:
 
-- Secret `CLOUDFLARE_API_TOKEN` — `wrangler deploy`, `wrangler versions
-  upload`, and the deployment reads and writes of `site-deploy.ts`
-- Secret `CLOUDFLARE_ACCOUNT_ID` — `wrangler deploy` and the media upload
+- Secret `CLOUDFLARE_API_TOKEN` — `cf deploy`, `cf workers versions
+  create`, and the deployment reads and writes of `site-deploy.ts`
+- Secret `CLOUDFLARE_ACCOUNT_ID` — `cf deploy` and the media upload
 - Secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` — the S3 key pair of
   the media upload (`pnpm --filter @zotlit/docs upload:media`)
 - Variable `CF_BEACON_TOKEN` — the production line's Web Analytics site token
 - Variable `CF_BEACON_TOKEN_BETA` — the Pre-release Docs line's site token
 
-The `GITHUB_TOKEN` Worker secret is configured separately for each Wrangler
-environment with `wrangler secret put GITHUB_TOKEN`.
+The `GITHUB_TOKEN` Worker secret is configured separately for each Worker with
+`cf workers secrets update GITHUB_TOKEN --worker <name>`.
 
 ## Zotero release host
 
@@ -195,8 +195,8 @@ The production docs site needs two settings before its first site release:
       protection, so create it before the first `site-*` tag.
 - [ ] **Version URLs.** In the Cloudflare dashboard, open the `zotlit-docs`
       Worker, Settings > Domains & Routes, and enable Version URLs. Only
-      `wrangler deploy` applies `preview_urls` from `wrangler.jsonc`, and
-      production takes `wrangler versions upload` alone.
+      `cf deploy` applies `previewUrls` from `cloudflare.config.ts`, and
+      production takes `cf workers versions create` alone.
 
 Then release once with `pnpm site:release --bootstrap --to`, and approve its
 deploy.

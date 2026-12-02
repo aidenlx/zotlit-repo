@@ -1,6 +1,4 @@
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { unstable_readConfig } from "wrangler";
 
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
@@ -8,25 +6,7 @@ import { buildHeaderRules, renderHeadersFile } from "./headers.ts";
 import { chinesePrefix, unlocalizedPath } from "./i18n.ts";
 import { prerenderPages } from "./prerender-pages.ts";
 
-function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) && value.every((item) => typeof item === "string")
-  );
-}
-
-function workerFirstPatterns(wranglerConfig: unknown): string[] {
-  if (
-    typeof wranglerConfig === "object" &&
-    wranglerConfig !== null &&
-    "assets" in wranglerConfig &&
-    typeof wranglerConfig.assets === "object" &&
-    wranglerConfig.assets !== null &&
-    "run_worker_first" in wranglerConfig.assets &&
-    isStringArray(wranglerConfig.assets.run_worker_first)
-  )
-    return wranglerConfig.assets.run_worker_first;
-  throw new Error("Expected the Worker's route patterns");
-}
+import cloudflareConfig from "#cloudflare-config";
 
 function matchesPath(
   pattern: string,
@@ -44,17 +24,13 @@ function matchesPath(
 
 describe("prerendered Chinese assets", () => {
   const packageRoot = getPackageRoot(import.meta.filename);
-  const config = resolve(packageRoot, "wrangler.jsonc");
   const pages = prerenderPages(packageRoot).map(({ path }) => path);
 
   it.each(["production", "beta"] as const)(
     "sets the content language on every Chinese asset on the %s line",
     (docsLine) => {
-      const wranglerConfig: unknown = unstable_readConfig({
-        config,
-        env: docsLine === "beta" ? "beta" : undefined,
-      });
-      const workerFirst = workerFirstPatterns(wranglerConfig);
+      const workerFirst = cloudflareConfig({ isPreview: false, mode: docsLine })
+        .worker.assets.runWorkerFirst;
       const workerPatterns = workerFirst.filter(
         (path) => !path.startsWith("!"),
       );
