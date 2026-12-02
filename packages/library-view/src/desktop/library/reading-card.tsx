@@ -431,7 +431,7 @@ function CardBody({ card }: { card: ReadingCard }) {
     <>
       {close}
       <section
-        className="zt:relative zt:flex zt:h-full zt:min-h-0 zt:flex-col zt:overflow-y-auto zt:px-(--size-4-4) zt:pt-(--size-4-4) zt:pb-(--size-4-8) zt:@2xl/card:grid zt:@2xl/card:grid-cols-2 zt:@2xl/card:content-start zt:@2xl/card:items-start zt:@2xl/card:gap-x-(--size-4-8)"
+        className="zt:relative zt:flex zt:h-full zt:min-h-0 zt:flex-col zt:overflow-y-auto zt:[scrollbar-gutter:stable] zt:px-(--size-4-4) zt:pt-(--size-4-4) zt:pb-(--size-4-8) zt:@2xl/card:grid zt:@2xl/card:grid-cols-2 zt:@2xl/card:content-start zt:@2xl/card:items-start zt:@2xl/card:gap-x-(--size-4-8)"
         aria-labelledby={titleId}
         data-library-card-columns=""
       >

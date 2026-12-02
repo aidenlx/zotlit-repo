@@ -1235,6 +1235,18 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           });
           link.scrollIntoView({ block: "center", behavior: "instant" });
           const box = link.getBoundingClientRect();
+          const input = (
+            require("@electron/remote") as typeof import("@electron/remote")
+          ).getCurrentWebContents().debugger;
+          if (!input.isAttached()) {
+            input.attach("1.3");
+            cleanup.defer(() => input.detach());
+          }
+          await input.sendCommand("Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            x: 1,
+            y: 1,
+          });
           const popovers = new Set(
             leaf.view.containerEl.doc.querySelectorAll(".hover-popover"),
           );

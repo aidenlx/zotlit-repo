@@ -2819,7 +2819,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         if (liveInEditor) app.commands.executeCommandById(command);
         await until("the sidebar as it was", () => sidebar() === editorBefore);
         editor.dispatch({ selection: { anchor: editor.state.doc.length } });
-        await input.click(search()!);
+        await Promise.allSettled(
+          el.doc
+            .getAnimations()
+            .filter(
+              (animation) =>
+                animation.effect?.getComputedTiming().endTime !== Infinity,
+            )
+            .map((animation) => animation.finished),
+        );
+        await input.click(await page.stands(search, "the search"));
         await until(
           "the search focused",
           () => el.doc.activeElement === search(),

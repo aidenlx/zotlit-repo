@@ -6141,9 +6141,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 const worker = receiver;
                 const send = () => Reflect.apply(postTarget, worker, args);
                 const timer = setTimeout(() => {
-                  pending.delete(timer);
-                  delayedReads++;
-                  send();
+                  void Promise.allSettled(
+                    el
+                      .querySelector("[data-query-loading]")
+                      ?.getAnimations()
+                      .map((animation) => animation.finished) ?? [],
+                  ).then(() => {
+                    if (!pending.delete(timer)) return;
+                    delayedReads++;
+                    send();
+                  });
                 }, delay);
                 pending.set(timer, send);
               },
@@ -6165,6 +6172,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               clearTimeout(timer);
               send();
             }
+            pending.clear();
             observer.disconnect();
           }
           press(button, "collapse");

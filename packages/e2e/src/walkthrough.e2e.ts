@@ -2442,6 +2442,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           .leavesOfType("markdown")
           .find((leaf) => leaf.view.file?.path === "Reopen workbench.md");
         await app.workspace.revealLeaf(note!);
+        await page.activateLeafWindow(note!);
         app.workspace.setActiveLeaf(note!, { focus: true });
         return app.commands.executeCommandById(
           "zotlit:open-template-workbench",

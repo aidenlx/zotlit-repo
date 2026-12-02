@@ -299,10 +299,11 @@ Annotation.
         const editor = content.cmTile!.root.view;
         const line = content.querySelector<HTMLElement>(".cm-line")!;
         const box = editor.coordsAtPos(7, 1)!;
+        const next = editor.coordsAtPos(8, -1)!;
         line.dispatchEvent(
           new MouseEvent("mousemove", {
             bubbles: true,
-            clientX: Math.round((box.left + box.right) / 2),
+            clientX: Math.round((box.left + next.right) / 2),
             clientY: Math.round((box.top + box.bottom) / 2),
           }),
         );
