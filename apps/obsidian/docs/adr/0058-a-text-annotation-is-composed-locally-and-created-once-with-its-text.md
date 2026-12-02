@@ -9,6 +9,9 @@ Zotero's reader works the other way: it creates an empty text Annotation at the 
 - **Create empty at the press and patch each keystroke, as Zotero does** (rejected): many writes per box, each through the capability gate and the version check, and an empty Annotation that exists in Zotero until ZotLit deletes it.
 - **Create empty at the press, patch once at the finish** (rejected): still two writes and a delete path for an empty box, and Zotero shows an empty Annotation while the user types.
 - **Compose locally, create once at the finish** (chosen): one write per text Annotation, through the one create path every tool uses; ZotLit never writes an empty text Annotation that it must delete.
+- **One wrap budget of the box width plus one point for the textarea, the fit, and the saved mark** (rejected): saved text can then pass the stored box by one point, which breaks the paired run's check that each saved line fits in the box.
+- **No change** (rejected): a line that measures within one point above the box width wraps at save, which a long word broken into characters makes common.
+- **Render the draft's text with the saved-mark renderer while the textarea only takes input** (rejected): one wrap decision, but the caret and selection can sit on another line than the drawn text near the box edge.
 
 ## Consequences
 
@@ -22,10 +25,19 @@ Zotero's reader works the other way: it creates an empty text Annotation at the 
 `text-draft.ts` uses a plain textarea at one CSS pixel per PDF point and
 scales the whole box to the page. This avoids per-glyph rounding at small
 zoom. The same box, font, rotation, and darkened color guide the saved
-mark. The textarea uses the exact width of the fitted box. When the fit
-sets the width from the widest line of multiline text, it adds one point.
-This allowance absorbs small differences between DOM and canvas measurement.
+mark. The textarea uses the exact width of the fitted box, with no minimum
+width so a narrow fitted box shows at its own width, and the saved mark
+wraps at that same width so saved lines stay inside the stored box. When
+the fit sizes a multiline box to its widest line, it adds one point to
+absorb small differences between DOM and canvas measurement; when a page
+edge, a kept user width, or the 300-point cap sets the width, it adds no
+point ([#58](https://github.com/aidenlx/zotlit-repo/issues/58), [PR 241](https://github.com/aidenlx/zotlit-repo/pull/241)).
 [Zotero textarea](https://github.com/zotero/reader/blob/df215c60334d2d0c7b1fbc9f3959b66afc1ced83/src/pdf/page.js#L860-L947)
+
+Accepted limits:
+
+- A box that the fit sizes to its widest line is one point wider than Zotero's fit of the same text.
+- The DOM measures the textarea and the canvas measures the saved mark. A line whose two measures fall on different sides of the box width can wrap differently after save. The difference is below one pixel.
 
 While focused, the textarea holds its own Scope above the PDF view. Escape
 finishes the draft and leaves the find bar alone. During IME composition
@@ -136,20 +148,3 @@ its size, including after the time a late resize would
 have landed.
 
 [Text and note geometry cases](../../../../packages/e2e/src/paired-mark-handles.e2e.ts)
-
-## Amendment: the draft and the saved mark wrap at one width
-
-Accepted 2026-11-23 with [#58](https://github.com/aidenlx/zotlit-repo/issues/58) and [PR 241](https://github.com/aidenlx/zotlit-repo/pull/241) (`c3f3a9744`). The textarea of the Text Draft uses the exact width of the fitted box, and the saved mark wraps at that same width. The fit adds one point only when it sizes a multiline box to its widest line. When a page edge, a kept user width or the 300-point cap sets the width, the fit adds no point. The draft has no minimum width, so a narrow fitted box shows at its own width. Saved lines stay inside the stored box, as the paired run checks.
-
-Accepted limits:
-
-- A box that the fit sizes to its widest line is one point wider than Zotero's fit of the same text.
-- The DOM measures the textarea and the canvas measures the saved mark. A line whose two measures fall on different sides of the box width can wrap differently after save. The difference is below one pixel.
-
-Rejected:
-
-- **One wrap budget of the box width plus one point for the textarea, the fit and the saved mark:** saved text can then pass the stored box by one point, which breaks the paired run's check that each saved line fits in the box.
-- **The saved-mark renderer draws the draft's text, and the textarea only takes input:** one wrap decision, but the caret and the selection can sit on another line than the drawn text near the box edge.
-- **No change:** a line that measures within one point above the box width wraps at save, which a long word broken into characters makes common.
-
-The maintainer chose "fit adds 1 pt, textarea at the exact width" on 2026-11-23.

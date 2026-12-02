@@ -1,14 +1,10 @@
----
-status: accepted
----
-
 # The Web Library Replica runs on one connection, with a driver for each platform
 
-Amends [ADR 0119](0119-the-online-library-is-a-web-library-replica-in-opfs.md): the desktop stack, the two connections of the apply, and the place of the replica file. Decided in issue #320.
+Decided in issue #320.
 
 ## Context
 
-ADR 0119 runs the replica on `@sqlite.org/sqlite-wasm` with the `opfs-sahpool` VFS on desktop and on Mobile. Since #308, one Worker holds a read connection and a write connection to the one file. Readers read the committed replica during an apply until the changed pages pass a budget of 32 MiB; after that point, new reads wait until the commit.
+The Web Library Replica ([ADR 0119](0119-the-online-library-is-a-web-library-replica-in-opfs.md)) originally ran on `@sqlite.org/sqlite-wasm` with the `opfs-sahpool` VFS on desktop and on Mobile, with one Worker holding a read connection and a write connection to the one file (#308). Readers read the committed replica during an apply until the changed pages passed a budget of 32 MiB; after that point, new reads waited until the commit.
 
 The Zotero clients make no search wait for a sync. Zotero desktop has one SQLite connection and runs reads between write transactions of at most 50 objects (`xpcom/db.js`, `xpcom/sync/syncLocal.js`). Zotero for iOS and Android read Realm snapshots, and each write holds at most 50 items. In each client, a reader can see part of a sync. ZotLit keeps its own rule: a reader never sees part of a library version.
 
@@ -117,6 +113,5 @@ The store gives queued status requests a turn between the last write slice and c
 - Other tools can open the desktop replica only while Obsidian is closed.
 - With exclusive locking and `TRUNCATE`, the empty `-journal` file stays in the pool beside the replica.
 - No migration: no release holds the replica of ADR 0119.
-- The plugin builds one `main.js`, so it carries the web root and the desktop root. The manifest of the beta is desktop-only, and the web root starts on desktop only through the development setting. The desktop root adds 174,694 B to the production `main.js` (5,495,357 B before, 5,670,051 B after, measured in #352), and the `main.js` budget of ADR 0119 rises from 5,520,000 B to 5,700,000 B. Most of the added code is sync code that the web root in `main.js` also holds: the desktop Worker bundle carries the Web API source, the Replica Store, `@zotlit/web-library`, the replica code of `@zotlit/db` and `@zotlit/zotero-compat` as plain text, and the web root carries them deflated. Removing this duplicate is an open point for a separate ticket.
-- ADR 0119 says that the pool uses its slots for the replica and its journal; the second slot is now the empty journal of the one connection (see [Mobile journal mode](#mobile-journal-mode)).
-- These lines of ADR 0119 no longer hold. "Remove online library data deletes the pool directory": on both platforms it closes the replica and deletes the vault's replica folder, so no replica file stays, and the next sync creates the folder again. "Where the bytes ship": desktop reads no `sqlite-engine` Pack Entry.
+- **The plugin builds one `main.js`**, so it carries the web root and the desktop root. The web root starts on desktop only through the development setting. The desktop root added 174,694 B to the production `main.js` (5,495,357 B before, 5,670,051 B after, measured in #352), raising the `main.js` budget from 5,520,000 B to 5,700,000 B (and later to 5,720,000 B in [ADR 0121](0121-the-window-delivers-a-zotlit-query-answer.md)). Most of the added code is sync code that the web root in `main.js` also holds: the desktop Worker bundle carries the Web API source, the Replica Store, `@zotlit/web-library`, the replica code of `@zotlit/db` and `@zotlit/zotero-compat` as plain text, and the web root carries them deflated. Removing this duplicate is an open point for a separate ticket.
+- The OPFS pool uses two of its six slots: the replica and the empty `-journal` of the one connection (see [Mobile journal mode](#mobile-journal-mode)).

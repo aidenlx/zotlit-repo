@@ -23,7 +23,7 @@ host-desktop tool
 
 ## Considered Options
 
-- **Pool of N Desktop Slots for concurrent host-desktop e2e runs** (former ADR 0078): we tried running multiple e2e vaults concurrently inside one host Obsidian app, and dropped it in [ADR 0115](0115-the-end-to-end-run-runs-in-a-container-of-its-own.md) in favor of isolated Run Containers for `pnpm e2e` and an Exclusive Hold for host-desktop tools.
+- **Pool of N Desktop Slots for concurrent host-desktop e2e runs**: we tried running multiple e2e vaults concurrently inside one host Obsidian app, and dropped it in [ADR 0115](0115-the-end-to-end-run-runs-in-a-container-of-its-own.md) in favor of isolated Run Containers for `pnpm e2e` and an Exclusive Hold for host-desktop tools.
 - **Un-deadlined lock (`zotlit-desktop.lock`)**: let a forgotten 4-hour manual hold silently exhaust agent timeouts.
 - **Fixed-duration Leases (`--for`) and `extend`**: killed healthy runs that ran slightly over their guessed limit and left idle manual holds blocking waiters.
 - **Fixed 30 s Memory Gate settle window**: delayed starts under normal memory pressure and let newer runs jump ahead of older waiters.

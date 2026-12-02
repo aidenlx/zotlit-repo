@@ -1,13 +1,14 @@
 # Each `zotlit:*` namespace versions its own CLI Contract
 
 Every `zotlit:*` command namespace — citations, Template Workbench, Pandoc
-integration — versions the wire format it answers with, and reports that number
-as `contractVersion` beside the `command` field that names the namespace. The
-three numbers move on their own schedules, so citations answering 1 while the
-Workbench answers 2 states two independent facts rather than a skew. Each
-namespace owns its diagnostic codes and payload shape, so a change to one leaves
-the other two untouched; the `command` field already identifies which namespace
-a number belongs to, so the number needs no field of its own to say so.
+integration, Item Query, annotation images, Library Scope — versions the wire
+format it answers with, and reports that number as `contractVersion` beside the
+`command` field that names the namespace. The numbers move on their own
+schedules, so different namespaces answering different numbers states
+independent facts rather than a skew. Each namespace owns its diagnostic codes
+and payload shape, so a change to one leaves the others untouched; the
+`command` field already identifies which namespace a number belongs to, so the
+number needs no field of its own to say so.
 
 The version reaches an agent through two paths. The envelope carries it at
 runtime, so an installed plugin is always the authority on its own shape. Each
@@ -20,9 +21,8 @@ read the live guide again, and follow the guide over the skill.
 ## Consequences
 
 - The Template Workbench envelope owns its version constant beside its envelope
-  code, as the citations and Pandoc namespaces already do. It answers 2, the
-  value it has shipped since 2.0.0-beta.4 — a pinnable version moves forward
-  only.
+  code, as the citations and Pandoc namespaces already do. It started at 2 —
+  the value it had shipped since 2.0.0-beta.4 — and moves forward only.
 - `@zotlit/db`'s `CONTRACT_VERSION` covers the Template Contract and the
   generated schema `$id` alone. The `zt` data shape and an answer's shape change
   for their own reasons, so each carries its own number.

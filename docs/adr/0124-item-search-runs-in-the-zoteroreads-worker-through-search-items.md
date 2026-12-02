@@ -14,7 +14,7 @@ The renderer sends the local IDs of the Libraries in Library Scope, the query, a
 
 ## Considered Options
 
-- **Worker-side MiniSearch index with the `jieba-wasm` Chinese Segmenter** (former ADR 0069): we ran MiniSearch inside the worker with a `jieba-wasm` Managed Binary in the Resource Pack (and `Intl.Segmenter` fallback), and dropped it in [ADR 0122](0122-item-search-has-one-engine-a-sqlite-full-text-index-with-the-search-tokenizer.md) because one SQLite FTS5 index with the Search Tokenizer handles every library source and CJK segmentation without maintaining a second in-memory index or `jieba-wasm` realm state.
+- **Worker-side MiniSearch index with the `jieba-wasm` Chinese Segmenter**: we ran MiniSearch inside the worker with a `jieba-wasm` Managed Binary in the Resource Pack (and `Intl.Segmenter` fallback), and dropped it in [ADR 0122](0122-item-search-has-one-engine-a-sqlite-full-text-index-with-the-search-tokenizer.md) because one SQLite FTS5 index with the Search Tokenizer handles every library source and CJK segmentation without maintaining a second in-memory index or `jieba-wasm` realm state.
 - **Renderer-side index streaming `IndexItems` slices**: kept index heap (~100 MB at 100,000 items), build CPU, and worst-case queries on the main thread, causing GC pauses during large operations. Dropped in favor of worker ownership.
 - **Borrowing `cm-chs-patch`'s `cut` function**: a third-party runtime function cannot cross into a worker and should not govern search quality.
 - **Lean hits with renderer-side hydration**: adds a second round trip per keystroke with no caller that wants unhydrated hits.

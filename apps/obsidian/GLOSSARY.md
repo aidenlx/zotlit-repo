@@ -642,7 +642,7 @@ A complete, error-free point-in-time rendering of the active Markdown file's cur
 _Avoid_: inserted bibliography, managed bibliography, bibliography export
 
 **Cited By Sidebar** _(Obsidian)_:
-The active-Literature-Note view of every Citation Occurrence in the vault that resolves to the same Item, grouped by citing note. Each citing note contributes the occurrences its own Document Citation Set holds, so the Pandoc Citations and Wikilink Citations choices decide membership here as they do on every other citation-aware surface, and a source change refreshes the view immediately.
+The active-Literature-Note view of every Citation Occurrence in the vault that resolves to the same Item, grouped by citing note. Each citing note contributes the occurrences its own Document Citation Set holds, so the Pandoc Citations, Wikilink Citations, and Annotation Citations choices decide membership here as they do on every other citation-aware surface, and a source change refreshes the view immediately.
 _Avoid_: backlinks (Obsidian's view omits literal Pandoc citations), reverse references, incoming citations
 
 **Citation Context** _(Obsidian)_:

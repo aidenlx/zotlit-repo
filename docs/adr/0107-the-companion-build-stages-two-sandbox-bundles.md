@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # The Companion build stages two sandbox bundles
 
 Zotero loads one bootstrap script and the Companion loads its main script through the sandbox script loader. Build each as its own IIFE since the IIFE library format produces one entry. The footer exposes the bootstrap hooks and the main constructor as top-level bindings. One Vite invocation runs the bootstrap build inside the main build's start hook, so both source trees can share a watcher. The inner build does not run in watch mode. [Bootstrap scope](0023-companion-hand-injects-chrome-only-where-zotero-offers-no-registry.md)

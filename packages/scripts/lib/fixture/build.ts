@@ -1665,15 +1665,17 @@ no notice. Each writes one \`debug\` record naming the reason.
 - An Annotation of another Attachment: ${rougier("rougier-2014.pdf", { page: 1, annotation: "HIGHLGHT" })}
 - No Anchor at all: ${rougier("rougier-2014.pdf", { page: 2 })}
 
-## Zotero's own annotation link stays Zotero's
+## Zotero's own annotation link lands on the Mark
 
-ZotLit does not claim Zotero's own annotation deep link. ADR 0046 defers that as
-the next step rather than rejecting it.
+ZotLit claims a Durable Annotation Link, Zotero's own link to one annotation, and
+lands on its Mark (Obsidian ADR 0045). **Open PDF file links in Obsidian** and
+**Open annotation links in ZotLit reader** stay on, their defaults.
 
 - [Ten Simple Rules for Better Figures](zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2)
 
-**Pass condition**: Zotero comes forward and opens its own reader on that
-annotation. Obsidian's reader does not open, and no ZotLit notice appears.
+**Pass condition**: the reader opens on page 2 with the \`FDRFQ7C2\` Mark selected,
+and Zotero stays in the background. With either setting off, Zotero comes forward
+and opens its own reader on that annotation.
 `;
 }
 

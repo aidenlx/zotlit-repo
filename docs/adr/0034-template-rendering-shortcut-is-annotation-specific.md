@@ -1,7 +1,5 @@
 # The template rendering shortcut is annotation-specific
 
-> **Amended by [ADR 0035](0035-profile-annotation-section.md).** During Profile rendering, the shortcut and native annotation calls use the Profile's final Annotation Section. Generic named-template rendering retains the lookup recorded here.
-
 ZotLit provides a shortcut for rendering one annotation with its data bound to
 `zt`, so template authors supply the annotation without choosing a variable
 name. Default annotation call sites use the shortcut, and the documentation
@@ -10,11 +8,12 @@ is annotation-specific because native partial rendering already serves general
 template composition; a general named-template helper adds an interface this
 use case does not need.
 
-The shortcut resolves the named `annotation` partial through the existing
-template lookup. It is exactly equivalent to Liquid's
-`{% render "annotation" with annotation as zt %}` or Eta's
-`<%~ include("annotation", annotation) %>`. The Profile's Annotation Block
-remains a separate rendering target.
+In generic named-template rendering, the shortcut resolves the named
+`annotation` partial through the existing template lookup, equivalent to
+Liquid's `{% render "annotation" with annotation as zt %}` or Eta's
+`<%~ include("annotation", annotation) %>`. During Profile rendering, both the
+shortcut and native `annotation` calls use the Profile's final Annotation
+Section ([ADR 0035](0035-profile-annotation-section.md)).
 
 The authoring forms are `{% render_annotation annotation %}` in Liquid and
 `<%~ renderAnnotation(annotation) %>` in Eta. Both require an annotation

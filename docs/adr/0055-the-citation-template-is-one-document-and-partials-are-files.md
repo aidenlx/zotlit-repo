@@ -4,7 +4,7 @@ After the Literature Note Template moved into one Profile document per Profile (
 
 **One Citation Template, one gesture enum.** `zotlit-citation.md` replaces `cite` and `cite2`. The citation suggester hands the template a Citation Variant — `main` on Enter, `alt` on Shift+Enter or a trailing `/` — and the template decides what each variant renders. The variant names the gesture only. The alternative, keeping two files or handing the template a Pandoc form such as `prefer-author-in-text`, was rejected because the two gestures do not mean parenthetical and author-in-text; that is one mapping a user may keep, change, or drop inside one source. An annotation's `zt.citation` renders the same template with the `main` variant and a page locator. Citation data enters the Template Contract as the `citation` root, so the explorer, completion, the CLI, and the generated reference share one description of it.
 
-**Shared Partials are files; the manifest copy is a transport.** A partial is `zotlit-partial.<name>.md`, vault-global in one flat namespace, per ADR 0025's ruling. The Profile manifest's `partials` list exists only so a Profile shares as one pasteable file: import unpacks each entry to a file, and a document opened for editing that still carries one reports a problem with an Unpack action. A partial has no root data of its own; the Workbench previews it under a context the user chooses — Note, Annotation, or Citation — and remembers per file. Inference from callers was rejected: it fails on an unused partial and on one called from two roots.
+**Shared Partials are files; the manifest copy is a transport.** A partial is `zotlit-partial.<name>.md`, vault-global in one flat namespace, per [ADR 0025](0025-literature-note-template-is-one-document-per-profile.md)'s ruling. The Profile manifest's `partials` list exists only so a Profile shares as one pasteable file: import unpacks each entry to a file, and a document opened for editing that still carries one reports a `bundled-partial` problem directing the reader to Unpack partials in the Partials menu ([ADR 0056](0056-template-diagnosis-belongs-to-the-editor.md)). A partial has no root data of its own; the Workbench previews it under a context the user chooses — Note, Annotation, or Citation — and remembers per file. Inference from callers was rejected: it fails on an unused partial and on one called from two roots.
 
 **Plain documents, prefix classification.** A citation or partial document is an optional YAML manifest carrying `language`, then one source; no frontmatter means Liquid. The template folder classifies by prefix — `zotlit-profile.`, `zotlit-citation`, `zotlit-partial.` — and reports any other `zotlit-` file once in settings. A one-shot converter, the same prompted and byte-verified pass that folds the note slots, folds `cite` plus `cite2` into the if/else form and renames each bare partial. Only the 2.1.x shipped shapes convert.
 
@@ -12,10 +12,8 @@ After the Literature Note Template moved into one Profile document per Profile (
 
 ## Consequences
 
-- ADR 0025's line "`cite` / `cite2` stay vault-global template files outside the Profile" is superseded by this ADR; its partial-namespace ruling stands.
 - The Template Contract version bumps for the `citation` root; the hand-written citation-template reference page retires into the generated one.
-- The web Workbench is unchanged: the bridge stays Profile-shaped and bundles `zotlit-citation.md` under the name the annotation preview expects. Citation and partial editing are Obsidian-only until the bridge gains a document kind.
-- The Obsidian view formerly named Profile Editor opens all three kinds; the tab set and the preview root follow the kind.
+- The Template Workbench View opens all three document kinds; the tab set and the preview root follow the kind.
 
 ## Mixed-language rendering
 
@@ -43,7 +41,7 @@ Route the command, Citation settings row, and Template Workbench through one ope
 
 Keep bare legacy registration available until the converter replaces the files. A Shared Partial document wins over its legacy file so the later trash event cannot unregister the new document. Fold legacy citation slots in gesture order. Liquid wins a mixed-language pair and the unconverted Eta source stays in the vault. Verify renders against the registry that will remain, including removing the Literature Note slot names that the same conversion replaces. Reconcile the Citation Template on every full rebuild so a vault without its file still registers the bundled source.
 
-Bundle the parsed source and language of each Shared Partial, including an inert Eta document, without the document manifest. Include the Citation Template for web exports. A failed manifest parse displays the default language. When unpacking, drop a transport entry only when an exact-name file supplies its source or the user kept that exact-name file. Report invalid names and case-only conflicts separately, and leave those entries in the bundle. Validate a pasted name before using it as a path. Report a reserved-name document in settings without registering it.
+Bundle the parsed source and language of each Shared Partial, including an inert Eta document, without the document manifest. Include the Citation Template in exports. A failed manifest parse displays the default language. When unpacking, drop a transport entry only when an exact-name file supplies its source or the user kept that exact-name file. Report invalid names and case-only conflicts separately, and leave those entries in the bundle. Validate a pasted name before using it as a path. Report a reserved-name document in settings without registering it.
 
 ## Template folder reconciliation
 
@@ -68,11 +66,10 @@ Coalesce concurrent folder rebuilds. Tests that need two observable reconciliati
 Register the Citation Suggester in the Notes feature that supplies the Citation Template. Citation consumers read Profile styles through a port filled by that feature. [Desktop Notes feature](../../packages/notes/src/desktop/feature.ts) · [Portable Notes feature](../../packages/notes/src/obsidian/feature.ts)
 
 The vault editor reports a manifest's transported partials until Unpack
-partials puts them in vault files. The web editor uses the same
-manifest list as its bundle. After the corresponding vault files exist,
+partials puts them in vault files. After the corresponding vault files exist,
 remove their manifest entries in one undo step and leave the rest of
 the authored bytes in place.
-[Document controller](../../packages/workbench/src/document/controller.ts)
+[Document controller](../../packages/template-workbench/src/core/document/controller.ts)
 
 ## Partial Placeholder boundaries
 
@@ -90,7 +87,7 @@ exact range so replacement cannot match a short name inside the
 keyword. The host and placeholder scan share the same reserved names for
 legacy slots and the Citation Template. Exclude those names from
 Edit partial, while keeping them as call sites for render diagnostics.
-[Partial call regions](../../packages/workbench/src/document/regions.ts)
+[Partial call regions](../../packages/template-workbench/src/core/document/regions.ts)
 
 ## Preview data choices
 
@@ -107,13 +104,13 @@ highlight's page label as the Annotation citation locator. A missing
 label is a fixture defect. Supply the literal leading or trailing
 space in affix examples because the formatter preserves the input
 and Pandoc needs a separator.
-[Partial Preview](../../packages/workbench/src/render/partial-preview.ts) · [Citation examples](../../packages/workbench/src/render/citation-examples.ts)
+[Partial Preview](../../packages/notes/src/core/template-preview/partial-preview.ts) · [Citation examples](../../packages/notes/src/core/template-preview/citation-examples.ts)
 
 Build the Annotation's citation during render from the parent Item and
 page label using the main Citation Variant. A snapshot supplies the
 Item data but no pre-rendered citation. Leave the value absent without
 a Citation Template or a parent citation key.
-[Annotation citation renderer](../../packages/workbench/src/render/index.ts)
+[Annotation citation renderer](../../packages/template-workbench/src/core/render/index.ts)
 
 Show one open Partial Placeholder preview per pane. Keep the open
 call in master offsets, and update it through edits from other panes.
@@ -124,9 +121,9 @@ from the renderer and leaves a short source marker that opens
 Problems. Without a host, calls remain editable source.
 
 Use the vault's full registry for partial suggestions when it is
-available. The standalone page instead uses the draft's dependency
-scan and has no creation action.
-[Partial Placeholder](../../packages/workbench/src/ui/partial-boxes.tsx) · [Partial suggestions](../../packages/workbench/src/ui/partial-suggestions.ts)
+available. Without a partials host, suggestions use the draft's
+dependency scan and have no creation action.
+[Partial Placeholder](../../packages/template-workbench/src/obsidian/workbench-ui/partial-boxes.tsx) · [Partial suggestions](../../packages/template-workbench/src/obsidian/workbench-ui/partial-suggestions.ts)
 
 ### Extract a Shared Partial from the editor
 

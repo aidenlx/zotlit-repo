@@ -14,12 +14,12 @@ safety with pointers into the CLI — it has no facts left to go stale.
 
 Distribution is dual-channel. The `skills` CLI discovers
 `skills/<name>/SKILL.md` directly from the GitHub repo. The docs site serves
-the well-known Agent Skills index and a commit-addressed archive route. The
-index route builds a deterministic archive from the skill files at docs build
-time. Its `url` includes the build's commit SHA, and its mandatory sha256
-`digest` covers the same archive bytes. The archive route reads the named files
-from that GitHub commit and rebuilds the archive. The archive contains the
-portable `SKILL.md` and product metadata such as `agents/openai.yaml`.
+the well-known Agent Skills index and a commit-addressed archive as static
+assets emitted at docs build time (`agentSkillAssets`). Each build constructs
+a deterministic archive from the checked-out skill files, pins its `url` to the
+build's commit SHA, and publishes that archive alongside `index.json`, whose
+mandatory sha256 `digest` covers the same archive bytes. The archive contains
+the portable `SKILL.md` and product metadata such as `agents/openai.yaml`.
 
 ## Consequences
 

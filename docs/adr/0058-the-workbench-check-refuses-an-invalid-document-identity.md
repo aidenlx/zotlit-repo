@@ -34,8 +34,8 @@ shapes stand and the `check` guide topic states the rule.
 
 ## Consequences
 
-- The 12-letters-or-digits rule stays an Obsidian-app rule in
-  `lib/profile-stamp.ts`, not a Template Document schema rule. The manifest
+- The 12-letters-or-digits rule stays a plugin rule in
+  `packages/obsidian-kit/src/profile-stamp.ts`, not a Template Document schema rule. The manifest
   schema still accepts any non-empty ID, so the rule applies where Profiles are
   resolved.
 - The Note Preview keeps rendering a draft whose ID fails the rule, with the

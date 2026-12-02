@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Work Labels replace the graph node's text sprite
 
 A node in Obsidian's graph is labelled by `GraphNode.getDisplayText()`, which returns the last segment of the node's id with a `.md` extension removed. For a Literature Note that is the file name, chosen for file identity rather than for reading at a glance, and for a Cited Work Node it is the Citation Key. Neither tells a researcher what the work is, so the graph is read by hovering rather than by looking.

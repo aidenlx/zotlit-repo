@@ -1,7 +1,5 @@
 # PDF excerpt work uses a shared dedicated queue
 
-Accepted design; implementation is pending.
-
 The shared Excerpt Image service owns a dedicated queue for PDF loading, parsing, and excerpt rendering. Literature Note creation and update batches and Imported Note batches submit cache misses to this queue and await their results. The queue's concurrency and resource limits are independent of note-operation concurrency, and all consumers share it rather than creating a queue per batch.
 
 Bounded freshness and cache checks run before PDF queue admission. A valid cached image can complete while an unrelated PDF is rendering. Identical in-flight work remains deduplicated across callers. Durable asset materialization belongs to each destination note and runs outside the PDF queue.

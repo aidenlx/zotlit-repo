@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Upstream copies are committed files, and the repository has no submodule
 
 ## Context

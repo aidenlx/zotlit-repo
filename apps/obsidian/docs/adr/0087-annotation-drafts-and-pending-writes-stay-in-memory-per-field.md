@@ -15,8 +15,8 @@ Zotero is the source of truth for Annotation existence and saved content. ZotLit
 
 ## Considered Options
 
-- **Show confirmed data while pending, with special cases for Geometry Edits and silent comment saves** (former ADR 0048): replaced by uniform Pending Proposals from Query Core mutation variables in [ADR 0064](0064-surfaces-draw-pending-proposals-from-query-core-mutation-variables.md).
-- **Durable on-disk pending queue and creation reconciliation** (former ADR 0039): dropped for a simpler session-only memory model where uncertain writes prompt an ordinary Zotero refresh.
+- **Show confirmed data while pending, with special cases for Geometry Edits and silent comment saves**: replaced by uniform Pending Proposals from Query Core mutation variables in [ADR 0064](0064-surfaces-draw-pending-proposals-from-query-core-mutation-variables.md).
+- **Durable on-disk pending queue and creation reconciliation**: dropped for a simpler session-only memory model where uncertain writes prompt an ordinary Zotero refresh.
 - **Single shared draft across all fields of an Annotation**: caused a comment Write Conflict to block tag or Quoted Text edits.
 
 ## Consequences

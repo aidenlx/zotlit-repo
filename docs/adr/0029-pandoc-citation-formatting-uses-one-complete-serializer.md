@@ -14,7 +14,7 @@ Citation Prefix and Citation Suffix retain their source whitespace and punctuati
 
 Liquid exposes `pandoc_cite`; Eta exposes `pandocCite(zt.citations)`. Embedded defaults use these engine forms. User-owned copies of earlier templates keep their existing loops and remain supported.
 
-Citation formatting is a template-engine capability. The generated Template Contract keeps its note, annotation, and filename roots, while the vault-global `cite` and `cite2` templates continue to receive their existing hand-built data shape. This boundary gives both template engines byte-identical output without expanding the contract work deferred for a future citation root.
+Citation formatting is a template-engine capability rather than a method on the `zt` data root. Both template engines delegate to one pure serializer in `@zotlit/templates`, giving Liquid and Eta byte-identical output; the Citation Template (which replaced the legacy `cite` and `cite2` templates) now also has its own generated `citation` contract root alongside `note`, `annotation`, and `filename`.
 
 The Pandoc Citation Source Module lives under `@zotlit/templates` and exposes one formatter and one scanner. The formatter returns complete source text; the scanner returns the Citations and Citation Items found in source. Key encoding, source-form selection, parsing, and round-trip validation stay inside the Module.
 

@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # A Citation inside a Citation exports as text and cites through `nocite`
 
 A Citation written inside another Citation's Citation Prefix or Citation Suffix, such as `[@a with [[Note]]]` or `[@a with @b]`, exports as the text it was written with, and its Item reaches the bibliography through `nocite`. The outer Citation keeps its own Items, grouping, and wording: `(Alpha 2020 with Note)`, with both works in the bibliography.

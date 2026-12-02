@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # The Companion observes reader focus and selection at their source
 
 A Zotero reader can be a main-window tab or a top-level window. Subscribe to tab selection for the tab path. Subscribe to DOM activation on reader windows and main windows for the window path. Returning to a main window can focus its already-selected reader without another tab change. Track new windows through the window mediator and check the reader as it loads because its activation may have fired by then. At startup use the current focus or mediator recency. A reader window supplies a back-reference after the reader loads. [Zotero reader windows](https://github.com/zotero/zotero/blob/9.0.3/chrome/content/zotero/xpcom/reader.js) · [Zotero tab notification](https://github.com/zotero/zotero/blob/9.0.3/chrome/content/zotero/tabs.js)

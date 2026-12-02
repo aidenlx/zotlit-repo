@@ -4,8 +4,6 @@ Zotero grants Write Authorization through its own modal dialog: Allow, Always Al
 
 One authorization request belongs to the plugin and survives navigation between views. The Annotation View and settings show **Waiting for approval in Zotero** and prevent duplicate requests. The user completes or declines the request in Zotero. A denial or connection failure ends that attempt; another request requires Allow editing. A write that reports expired authorization also returns to this explicit action. Approval makes editing available; a subsequent editing action submits a change.
 
-Accepted on 2026-09-20. This replaces the earlier choice to authorize from an edit gesture. The decision is a target contract; implementation must be checked against it. Amended by [ADR 0062](0062-editing-requires-a-remembered-authorization-and-allow-leaves-zotlit-read-only.md): only Always Allow enables editing.
-
 ## Considered Options
 
 - **Authorize at startup or on the Capability Probe** (rejected): a Zotero dialog would appear with no visible cause in Obsidian, and a `401` from a revoked key would re-prompt on its own.

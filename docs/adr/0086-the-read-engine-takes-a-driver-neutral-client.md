@@ -1,10 +1,6 @@
----
-status: accepted
----
-
 # The read engine takes a driver-neutral SQLite client
 
-Amends [ADR 0068](0068-the-zotero-database-runs-in-a-web-worker-behind-zoteroreads.md) and [ADR 0066](0066-item-query-is-a-deep-module-with-two-operations.md): the borrowed client of ZoteroReads and Item Query is a `ZoteroDatabase`, not the `node:sqlite` client.
+The borrowed client of ZoteroReads ([ADR 0068](0068-the-zotero-database-runs-in-a-web-worker-behind-zoteroreads.md)) and Item Query ([ADR 0066](0066-item-query-is-a-deep-module-with-two-operations.md)) is a `ZoteroDatabase`, not the `node:sqlite` client.
 
 `ZoteroDatabase` (`packages/db/src/client/database.ts`, exported from `@zotlit/db`) is Drizzle's `SQLiteAsyncDatabase<"sync", unknown, typeof relations>`: the SQLite database of Drizzle in the synchronous result mode, over the Zotero relations. Every query, reader, layout read and template context of `@zotlit/db`, the Item Query engine, the Template Workbench snapshot and the ZoteroReads handlers take it as a value.
 

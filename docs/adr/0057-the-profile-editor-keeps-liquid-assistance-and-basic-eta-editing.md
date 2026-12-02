@@ -1,14 +1,5 @@
 # The Profile Editor keeps Liquid assistance and basic Eta editing
 
-> Amended 2026-09-12: Eta semantic completion and Eta Template Hover return to this
-> support tier. Both read the small Eta grammar and the template contract, not a
-> JavaScript tree, so the editor keeps the bundle saving this decision was made for.
-> The JavaScript parser, JavaScript syntax coloring, and full JavaScript context
-> analysis stay outside the tier, and Eta tag bodies keep their plain code styling.
-> Because a plain tag body carries no token element, Template Hover resolves from the
-> document offset under the pointer and confirms the pointer against the resolved
-> token's own boxes. The bundle limit and every other decision below stay in effect.
-
 The Profile Editor gives frontmatter one text color and adds small Markdown hints while
 keeping Liquid highlighting and assistance primary. Markdown hints color
 heading, list, and quote markers in Note, Annotation, and the corresponding
@@ -27,20 +18,25 @@ document boundaries for frontmatter styling. The runtime `yaml` AST continues
 to support source-preserving Profile edits; the CodeMirror YAML language and
 Lezer YAML parser are removed to reduce the editor bundle.
 
-Eta retains source editing, basic delimiter colors, Explorer insertion, and
-rendering under the existing JavaScript Templates gate. The Profile Editor
-reuses the shared automatic-pairing handler: typing `<%` creates `<% | %>`
-with the caret at `|`; prefix and trim-marker input, generated-closer skipping,
-empty-pair deletion, and pair history remain supported. Selection wrapping
-retains the useful capability supplied on `main`.
+Eta retains source editing, basic delimiter colors, Explorer insertion,
+semantic completion, Template Hover, and rendering under the existing
+JavaScript Templates gate. The Profile Editor reuses the shared
+automatic-pairing handler: typing `<%` creates `<% | %>` with the caret at
+`|`; prefix and trim-marker input, generated-closer skipping, empty-pair
+deletion, and pair history remain supported. Selection wrapping retains the
+useful capability supplied on `main`.
 
-The existing small Eta Lezer grammar supplies delimiter colors and pairing
-context. Its tag boundaries follow Eta's delimiter rules for quoted strings
+The existing small Eta Lezer grammar supplies delimiter colors, pairing
+context, and — together with the template contract rather than a JavaScript
+tree — Eta semantic completion and Eta Template Hover, preserving the bundle
+saving. Its tag boundaries follow Eta's delimiter rules for quoted strings
 and block comments, including a tag preceded by another `<`. Incomplete tags,
 strings, and comments retain usable editing context. Eta tag bodies and `js`
-Properties use plain code styling. The JavaScript parser, Eta semantic
-completion, Eta Template Hover, and full JavaScript context analysis are
-outside this editor support tier. This trades advanced Eta assistance for
+Properties use plain code styling; because a plain tag body carries no token
+element, Template Hover resolves from the document offset under the pointer
+and confirms the pointer against the resolved token's own boxes. The
+JavaScript parser, JavaScript syntax coloring, and full JavaScript context
+analysis stay outside this editor support tier, trading full JS analysis for
 better support of the default Liquid workflow and a smaller bundle. The Eta
 render engine remains independent of the editor language support.
 
@@ -97,7 +93,7 @@ priority. After inserting a binding method, reopen completion at its
 element expression. Apply edits at the range CodeMirror mapped to the
 current document. Color call names from their position in the parse
 tree, and do not pair brackets inside a string or regular expression.
-[Template completion](../../packages/workbench/src/language/completion.ts) · [Filter Expression completion](../../packages/workbench/src/language/filter-expression-completion.ts) · [Template pairing](../../packages/workbench/src/language/pairing-state.ts)
+[Template completion](../../packages/template-workbench/src/core/language/completion.ts) · [Filter Expression completion](../../packages/template-workbench/src/core/language/filter-expression-completion.ts) · [Template pairing](../../packages/template-workbench/src/core/language/pairing-state.ts)
 
 ### Expression Completion vocabulary
 
@@ -122,7 +118,7 @@ prefix match and follows an exact visible match. A term prefix follows
 a visible prefix. Keep source order for ties. Expression names and paths
 use property colors, callees use function colors, and literal values
 use the existing code colors.
-[Expression vocabulary](../../packages/workbench/src/language/expression-vocabulary.ts) · [Member suggestions](../../packages/workbench/src/language/expression-members.ts) · [Ranking](../../packages/workbench/src/language/expression-options.ts)
+[Expression vocabulary](../../packages/template-workbench/src/core/language/expression-vocabulary.ts) · [Member suggestions](../../packages/template-workbench/src/core/language/expression-members.ts) · [Ranking](../../packages/template-workbench/src/core/language/expression-options.ts)
 
 ### Popup keys, signatures, and template suggestions
 
@@ -154,12 +150,12 @@ only when the output contains the array field path alone. Leave pipes in
 quoted strings as text. Switch the root to Annotation after the final
 Annotation Section header. Hover reads the pointer location without
 moving the caret.
-[Popup keys](../../packages/workbench/src/language/field-popup.ts) · [Signature Hint](../../packages/workbench/src/language/signature-hint-tooltip.ts) · [Suggestions](../../packages/workbench/src/language/suggestions.ts)
+[Popup keys](../../packages/template-workbench/src/core/language/field-popup.ts) · [Signature Hint](../../packages/template-workbench/src/core/language/signature-hint-tooltip.ts) · [Suggestions](../../packages/template-workbench/src/core/language/suggestions.ts)
 
 Read custom fields through the editor model for each source revision.
 A newer revision or editor disposal interrupts the old read. Leave the
 custom key list empty while that read runs or if it fails.
-[Custom field completion read](../../packages/workbench/src/ui/custom-fields.ts)
+[Custom field completion read](../../packages/template-workbench/src/obsidian/workbench-ui/custom-fields.ts)
 
 For Match expressions and Formulas, underline the field's own Syntax
 Fault first. Show a run's Fault only while the field still contains
@@ -175,7 +171,7 @@ external transaction from user input. The editor inherits the host's
 input font and line height, centers its first line, and grows with
 wrapping. Name the editable content by a hidden label to avoid a host
 tooltip over the field.
-[Filter Expression field](../../packages/workbench/src/ui/match.expression.tsx)
+[Filter Expression field](../../packages/template-workbench/src/obsidian/workbench-ui/match.expression.tsx)
 
 ### Native completion, window migration, and popup keys
 

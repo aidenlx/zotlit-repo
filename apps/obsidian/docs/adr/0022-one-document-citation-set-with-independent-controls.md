@@ -1,12 +1,8 @@
----
-status: accepted
----
-
 # One Document Citation Set with independent controls
 
 ZotLit derives one ordered Document Citation Set for each note and gives that same set to the References Sidebar, In-text Citation Rendering, numbering, and Citekey Navigation. The Citation Index stays an internal source of derived facts. Two source choices define membership: Pandoc Citations starts on, and Wikilink Citations starts off. Presentation and navigation are separate choices: Show Formatted Citations starts on across Live Preview and reading mode, while Open Pandoc Citations as Links starts off. This separation keeps numeric CSL results consistent and lets each setting change one user-visible effect.
 
-This decision supersedes ADR-0020. Citation Key Links migrate to Open Pandoc Citations as Links. The managed `citekey` frontmatter field remains template output and has no role in citation resolution or membership.
+Citation Key Links migrate to Open Pandoc Citations as Links. The managed `citekey` frontmatter field remains template output and has no role in citation resolution or membership.
 
 ## Consequences
 

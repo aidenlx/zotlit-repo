@@ -1,8 +1,9 @@
 # Citation CLI positions count from 1
 
-Both citation commands (`zotlit:cited-by`, `zotlit:references`) report every
-Citation Occurrence with `line` and `col` counting from 1, while `offset` keeps
-counting UTF-16 code units from 0, start inclusive and end exclusive. The
+The citation data commands (`zotlit:cited-by`, `zotlit:references`,
+`zotlit:annotation-uses`) report every occurrence with `line` and `col`
+counting from 1, while `offset` keeps counting UTF-16 code units from 0, start
+inclusive and end exclusive. The
 re-basing happens once, at the CLI envelope, so the Citation Index, the
 occurrence scanner, and both sidebars keep the 0-based `Pos` Obsidian itself
 works in. An agent reaches a reported position through editors, `rg
@@ -24,5 +25,6 @@ a position is handed straight back to Obsidian.
   an `EditorPosition`, or the Cited By and References Sidebars needs no
   conversion back. The first-occurrence order `zotlit:references` sorts its
   entries into keys on `offset`, which the re-basing leaves untouched.
-- `contractVersion` stays 1: the base changed before contract version 1 had a
-  published consumer, so no version of the wire format ever answered 0-based.
+- `contractVersion` stayed 1 for this change: the base changed before contract
+  version 1 had a published consumer, so no version of the wire format ever
+  answered 0-based.

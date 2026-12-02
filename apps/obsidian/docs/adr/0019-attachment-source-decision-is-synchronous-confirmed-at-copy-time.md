@@ -73,7 +73,7 @@ models a restart while a fresh store models another vault.
 
 ## Batch lifetime and refresh
 
-Fail service acquisition if reading the stored approvals fails. Refresh the
+Log a warning and start with no approved folders if reading the stored approvals fails. Refresh the
 roots in sequence on Zotero location changes, while handling enabled plugin
 settings updates, and at the start of each enabled import. Approval and
 revocation update the roots before returning. An unresolved grant returns

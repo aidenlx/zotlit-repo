@@ -1,8 +1,6 @@
 # The Use Ledger is device-local
 
-The Use Ledger, which records the last Use of each Item for Last Activity, lives in the vault's local storage on each device, beside the Device Overrides, and never syncs. A Use happens often, at every note open and tab return. In plugin data, each one would rewrite the settings file, and two devices that sync the vault would race on that whole file, so a ledger write on one device could undo a setting changed on the other. What matters most across devices is reading, and it already crosses devices through Zotero: `lastRead` syncs with the Zotero library, and a read in Obsidian's PDF view reaches it through write-back when the researcher has granted Write Authorization ([#1533](https://github.com/aidenlx/zotlit/issues/1533)).
-
-Proposed on 2026-10-19 with [#1532](https://github.com/aidenlx/zotlit/issues/1532).
+The Use Ledger, which records the last Use of each Item for Last Activity, lives in the vault's local storage on each device, beside the Device Overrides, and never syncs ([#1532](https://github.com/aidenlx/zotlit/issues/1532)). A Use happens often, at every note open and tab return. In plugin data, each one would rewrite the settings file, and two devices that sync the vault would race on that whole file, so a ledger write on one device could undo a setting changed on the other. What matters most across devices is reading, and it already crosses devices through Zotero: `lastRead` syncs with the Zotero library, and a read in Obsidian's PDF view reaches it through write-back when the researcher has granted Write Authorization ([#1533](https://github.com/aidenlx/zotlit/issues/1533)).
 
 ## Considered Options
 

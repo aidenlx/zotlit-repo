@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Exports generate bibliographies; Markdown stores citations
 
 ZotLit treats a bibliography as generated output. Markdown files store Citations, and each export generates its bibliography from those Citations. The References Sidebar can copy a complete current rendering as a Copied Bibliography for use elsewhere, but ZotLit does not insert or maintain bibliography content in Markdown.

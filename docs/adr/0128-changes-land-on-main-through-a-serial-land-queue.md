@@ -23,8 +23,8 @@ task worktree, clean tree
 
 ## Considered Options
 
-- **Landing onto `next` with `pnpm land --to main` graduation** (former ADR 0084): dropped when `next` was removed in favor of one trunk `main` ([ADR 0131](0131-main-is-the-one-long-lived-branch.md)).
-- **Detached End-to-end Run after every land** (former ADR 0084): retired in [ADR 0115](0115-the-end-to-end-run-runs-in-a-container-of-its-own.md) in favor of focused Run Container runs during development and nightly full runs.
+- **Landing onto `next` with `pnpm land --to main` graduation**: dropped when `next` was removed in favor of one trunk `main` ([ADR 0131](0131-main-is-the-one-long-lived-branch.md)).
+- **Detached End-to-end Run after every land**: retired in [ADR 0115](0115-the-end-to-end-run-runs-in-a-container-of-its-own.md) in favor of focused Run Container runs during development and nightly full runs.
 - **Pre-push gates on parallel feature branches**: checked un-rebased trees and ran N gates concurrently on one machine.
 - **Separate queue daemon or lock file**: duplicated FIFO queueing, stale-holder takeover, and Leases already tested in the Desktop Slot admission library.
 

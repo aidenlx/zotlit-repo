@@ -29,7 +29,7 @@ returns — a `WorkbenchProblem`, a `RenderDiagnostic` — so the host logs. Tha
 ## Document
 
 `document/` owns one Profile document and its editing rules.
-The complete source is the authority ([ADR 0032](../../docs/adr/0032-web-workbench-edits-one-source-document.md)):
+The complete source is the authority ([ADR 0032](../../docs/adr/0032-the-template-workbench-edits-one-source-document.md)):
 
 - `WorkbenchDocumentController` — a headless master `EditorState` holding the
   only undo history. It re-derives the slice ranges and the Problems list from

@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # The start-up gate measures Obsidian's own cold-start number per plugin
 
 ## Context
@@ -15,7 +11,7 @@ On desktop Obsidian loads `main.js` through an `app://` script tag with the V8 c
 ## Decision
 
 - **One number: Obsidian's.** The gate reads `communityPlugins.<id>` from Obsidian's own start-up record, the number a user sees in the "Startup time" modal. It also records the time from layout ready until the start-up snapshot goes, for the `onLayoutReady` cost.
-- **Cold start is the gated case.** `pnpm measure:startup` quits Obsidian and launches it again, with each plugin measured alone in a vault that enables only that plugin, in two modes: the **daily start** (unchanged `main.js` bytes, so the code cache applies) and the **first start after an update** (new bytes). The warm reload stays as a trend, not a gate.
+- **Cold start is the gated case.** `pnpm --filter @zotlit/e2e measure:startup` quits Obsidian and launches it again, with each plugin measured alone in a vault that enables only that plugin, in two modes: the **daily start** (unchanged `main.js` bytes, so the code cache applies) and the **first start after an update** (new bytes). The warm reload stays as a trend, not a gate.
 - **A budget per plugin and mode.** `PUBLISHED_PLUGINS` in `packages/scripts/lib/shell/plugins.ts` holds each plugin's budgets beside its `main.js` budget. Each budget comes from a valid measurement with headroom, and the owner sets it.
 - **A valid measurement only.** The gate measures on an idle machine with a painting desktop under the Exclusive Hold of the Desktop Slot. On a busy machine it refuses with exit 75 and the reason, as the Desktop Slot does for a locked screen. A refusal is a blocked run, not a failed gate.
 - **The gate runs at release.** `pnpm verify --release` runs it under its own Exclusive Hold, after the End-to-end Run releases its slot. Each End-to-end Run records the trend.

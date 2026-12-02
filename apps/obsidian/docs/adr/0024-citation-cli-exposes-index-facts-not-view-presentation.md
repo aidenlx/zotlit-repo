@@ -13,9 +13,10 @@ create a second surface for the same facts.
 
 ## Consequences
 
-- The References Sidebar's six entry kinds collapse to four in CLI output —
-  `resolved`, `unresolved`, `missing`, `malformed` — because the
-  rendered/summary/unrendered distinction only reports Pandoc Engine state.
+- The References Sidebar's nine entry kinds collapse to six in CLI output —
+  `resolved`, `unresolved`, `ambiguous`, `missing`, `unreadable`, `malformed` —
+  because the rendered/summary/unrendered distinction only reports Pandoc
+  Engine state (and the sidebar's `ineligible` entry reports as `resolved`).
 - `degraded` coverage or resolution, and an `unreadable` database, are settled
   data in the payload, not a failure; only the transitional
   `indexing`/`resolving` states gate the settle-wait. A degraded read is
@@ -25,8 +26,8 @@ create a second surface for the same facts.
   the positions and `zotlit:template-data` / the Pandoc export workflow instead
   of asking these commands for it.
 - Answers follow Document Citation Set membership (ADR 0022): the Pandoc
-  Citations and Wikilink Citations source choices filter both commands'
-  answers, and the admitted syntaxes are declared as the `syntaxes` payload
-  state. Declaring the vault-wide rule proved not to be enough on its own —
+  Citations, Wikilink Citations, and Annotation Citations source choices filter
+  both commands' answers, and the admitted syntaxes are declared as the
+  `syntaxes` payload state. Declaring the vault-wide rule proved not to be enough on its own —
   ADR 0027 adds the per-answer fact that makes a filtered answer read as
   filtered.

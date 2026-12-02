@@ -12,13 +12,9 @@ Only Zotero's reader computes a PDF Annotation's Sort Index and Page Label; the 
 ## Consequences
 
 - Structured Characters are computed lazily per page and memoized per Reader Session; the label pass runs in idle time after the document loads and is awaited only when a creation arrives first.
-- A Sort Index is never rewritten after creation. Colour and comment edits send none; ordering repairs are left to Zotero's reader, which recomputes on drag.
+- A Sort Index is computed at creation and recomputed on a Geometry Edit, the one edit Zotero's own reader recomputes it for. The new value comes from the moved position through the same text structure call a creation makes, from the unrounded geometry, and travels in the same patch as the position and, for a highlight or underline, the quoted text. The Page Label is not recomputed, because a Geometry Edit keeps the page. Colour and comment edits send no Sort Index.
 - Parity means parity with the pinned fork. Drift across Zotero versions is accepted, as Zotero's own import worker already produces it.
 - The parity fixture needs PDFs beyond `rougier-2014`: one that enters the rotation, ligature, or multi-column branches of the line grouping, and one scanned page with no text layer.
-
-## Amendment: a Geometry Edit recomputes the Sort Index
-
-ZotLit computes the Sort Index at creation and recomputes it on a Geometry Edit, the one edit Zotero's own reader recomputes it for. The new value comes from the moved position through the same text structure call a creation makes, from the unrounded geometry, and travels in the same patch as the position and, for a highlight or underline, the quoted text. The Page Label is not recomputed, because a Geometry Edit keeps the page. This replaces the consequence "A Sort Index is never rewritten after creation": colour and comment edits still send none, and a Geometry Edit is now the one write after creation that sends one.
 
 ## Mapping the browser selection
 
@@ -45,10 +41,23 @@ Each Reader Session shares an in-flight page extraction and keeps successful
 results for synchronous text rotation. The close signal releases pending
 Sort Index and Page Label requests when PDF.js stops answering. A blocked
 Sort Index read rejects and a blocked label read can use the page number.
-The host starts one shared Page Label pass when idle. A failed extraction
-leaves the memo so the next request reads the page again, as the amendment
-"a failed page read is read again" states.
-[Failed read retry](https://github.com/aidenlx/zotlit-repo/issues/68)
+The host starts one shared Page Label pass when idle. Two caches hold a
+page's text: the page memo of the text structure session and the Reader's
+per-document text map, which the session reads through. Each cache deletes an
+entry when its read rejects so the next request reads the page again (evicting
+only the session memo would still receive the cached rejection from the
+Reader's map). A pending read stays shared, and a successful read stays
+cached. The eviction has no identity guard: no path replaces a pending entry,
+and no read starts after the Reader clears its map at retirement.
+[Failed read retry](https://github.com/aidenlx/zotlit-repo/issues/68) · [PR 241](https://github.com/aidenlx/zotlit-repo/pull/241)
+
+Accepted limits:
+
+- The page-proxy cache of the vendored pdf.js build keeps a rejected `getPage`. A failure there still blocks a retry of that page until the document reopens.
+- Each cache holds its own copy of the eviction rule, about three lines. A shared helper would add a workspace dependency to the Reader package.
+- The Page Label heuristic, a verbatim copy of Zotero's code, catches a page failure and returns no labels. The session then uses physical page numbers until it ends.
+
+The failure is rare and unmeasured: it needs a temporary extraction error in the PDF worker on a live document.
 
 Structured characters use PDF page coordinates. The upstream grouping
 deduplicates glyphs by character and rectangle, mutates the supplied records,
@@ -160,15 +169,3 @@ the text structure. Recompute the Sort Index from the
 resulting rectangle or range in all geometry cases.
 
 [Range and geometry proof](../../../../packages/e2e/src/paired-mark-handles.e2e.ts)
-
-## Amendment: a failed page read is read again
-
-Accepted 2026-11-23 with [#68](https://github.com/aidenlx/zotlit-repo/issues/68) and [PR 241](https://github.com/aidenlx/zotlit-repo/pull/241) (`79ba097d0`). Two caches hold a page's text: the page memo of the text structure session and the Reader's per-document text map, which the session reads through. Each cache deletes an entry when its read rejects. A pending read stays shared, and a successful read stays cached. The session eviction alone retries no real read, because the Reader's map would return the same rejection, so both caches evict. The eviction has no identity guard: no path replaces a pending entry, and no read starts after the Reader clears its map at retirement.
-
-Accepted limits:
-
-- The page-proxy cache of the vendored pdf.js build keeps a rejected `getPage`. A failure there still blocks a retry of that page until the document reopens.
-- Each cache holds its own copy of the eviction rule, about three lines. A shared helper would add a workspace dependency to the Reader package.
-- The Page Label heuristic, a verbatim copy of Zotero's code, catches a page failure and returns no labels. The session then uses physical page numbers until it ends.
-
-The maintainer kept the fix on 2026-11-23. The failure is rare and unmeasured: it needs a temporary extraction error in the PDF worker on a live document.

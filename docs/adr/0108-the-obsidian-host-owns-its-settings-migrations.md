@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # The Obsidian host owns its settings migrations
 
 The platform settings service reads a composed definition and the host's migration hooks. Keep the historical input shapes and migration order in the desktop Obsidian host so the platform can serve other hosts without importing their features. Type-check that the composed feature slices and the setting registry expose the same keys. Host-dependent paths can store null and resolve at the consumer, keeping machine-specific defaults out of synced settings. [Settings slices](0089-the-platform-services-are-one-layered-package-and-settings-are-slices.md)

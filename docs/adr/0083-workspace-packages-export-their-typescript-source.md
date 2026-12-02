@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Workspace packages export their TypeScript source
 
 ## Context
@@ -21,7 +17,7 @@ No internal package is published to npm. The three apps (`apps/obsidian`, `apps/
 
 - A fresh clone type-checks, lints and tests after `pnpm install` with no build task. A second gate run on an unchanged tree comes from the Turbo cache.
 - An error in package source shows in each consumer's type check, under that consumer's `lib` and `types`. A consumer whose environment differs (the Zotero sandbox, the docs program with Cloudflare Workers types) adds the libs that the source needs, or the shared code keeps to the common subset.
-- An app bundler now compiles package dependencies that tsdown used to bundle and tree-shake. A dependency asset that a library build inlines (the `jieba-wasm` binary in the ZoteroReads worker) needs an explicit opt-out in the app's Vite config.
+- An app bundler now compiles package dependencies that tsdown used to bundle and tree-shake. Dependency glue code that reads its own URL can need a transform in the app's build: `wasmGlueUrls` rewrites `import.meta.url` in `@sqlite.org/sqlite-wasm` for the ZoteroReads web worker.
 - A later step bundles one npm package per plugin from the app build, if publishing is needed.
 
 ## Configuration inputs for source consumers
@@ -36,10 +32,9 @@ can explicitly include settings or preference modules that register host
 types through module augmentation. The host's composition imports those
 modules when it builds the complete application.
 
-The plugin's generated Message facade and the Workbench message contract
-are shared inputs of the feature packages and their tests. Turbo resolves
-these generators before checking programs that consume their source.
-The Workbench's generator gives tests its English messages. The Companion
+The plugin's generated Message facade is a shared input of the feature
+packages and their tests. Turbo resolves this generator before checking
+programs that consume its source. The Companion
 generates Fluent files and a TypeScript message declaration from the
 `zotero` namespace of the root catalogs. The End-to-end Run also reads
 the generated Query Schema and the Reader probe's generated assets.
@@ -57,8 +52,7 @@ downloadable archives. It also hashes the build-time analytics token,
 Cloudflare environment, and media origin so the cache keeps the distinct
 outputs separate. Cache restoration includes the Wrangler deploy pointer
 beside the bundle because deployment uses it to find the built Worker.
-The docs type check reads the generated Query Schema and Workbench
-message contract.
+The docs type check reads the generated Query Schema.
 
 The repository ignores Inlang outputs before the first build creates
 its managed ignore file. The docs app also ignores generated Paraglide

@@ -1,12 +1,6 @@
----
-status: amended by ADR-0118
----
-
 # The End-to-end Run runs in a container of its own
 
-> **Amended by [ADR 0118](0118-journeys-run-and-are-inspected-only-in-the-run-container.md).** The suite runs only in the Run Container; a host `vitest run` stops at setup. An agent inspects a journey in its held Run Container with `docker exec`; `/obsidian-debug` keeps the host desktop for ordinary plugin checks.
-
-Supersedes in part ADR 0077 and ADR 0078 (the Desktop Slot pool and the sharing rules) for the End-to-end Run. Spec: [#197](https://github.com/aidenlx/zotlit-repo/issues/197). Research: [End-to-end Run isolation](../research/end-to-end-run-isolation.md).
+Spec: [#197](https://github.com/aidenlx/zotlit-repo/issues/197). Research: [End-to-end Run isolation](../research/end-to-end-run-isolation.md).
 
 The End-to-end Run attaches to the developer's one desktop Obsidian on macOS. So the run and the host act on each other:
 
@@ -17,7 +11,7 @@ To make two runs share one app, the suite carries workarounds: the pool of Deskt
 
 ## Decision
 
-Each End-to-end Run runs in one **Run Container**: a container from one OCI image, with its own display, its own Obsidian, its own Paired Zotero and its own filesystem. The same image runs on the developer's Mac (Docker Desktop, or another Docker-compatible runtime) and on a Linux CI runner.
+Each End-to-end Run runs only in one **Run Container**: a container from one OCI image, with its own display, its own Obsidian, its own Paired Zotero and its own filesystem; a host `vitest run` stops at setup, and agents inspect a journey in its held Run Container with `docker exec` ([ADR 0118](0118-journeys-run-and-are-inspected-only-in-the-run-container.md)). The same image runs on the developer's Mac (Docker Desktop, or another Docker-compatible runtime) and on a Linux CI runner.
 
 ```text
 host: pnpm e2e [vitest args]
@@ -39,7 +33,7 @@ host: pnpm e2e [vitest args]
 - **Admission.** On the host, the Memory Gate admits each Run Container. Inside the container, the Memory Gate reads the container's cgroup limit. A Run Container takes no Desktop Slot and needs no Paint Check.
 - **Development on the Mac.** `pnpm e2e` with a file, a test name and `--project` keeps its meaning. The evidence folder is on the host, as today. Screenshots come through CDP. A VNC port on `127.0.0.1` is available on request, to watch a run while you write a journey.
 - **Linux CI.** A GitHub Actions job on `ubuntu-24.04-arm` runs the same image, at first nightly on `main` and on dispatch. It does not gate a land until it is stable.
-- **The host desktop stays for the work that needs the real macOS app.** These are a docs walk that captures or records, `measure:startup`, `pnpm fixture open|dev` and `/obsidian-debug`. Each takes the whole desktop: the Desktop Slot pool shrinks to one Exclusive Hold, and the Paint Check and `caffeinate` stay for these holders only.
+- **The host desktop stays for the work that needs the real macOS app.** These are a docs walk that captures or records, `measure:startup`, `measure:query`, `pnpm fixture open|dev` and `/obsidian-debug` for ordinary plugin checks ([ADR 0118](0118-journeys-run-and-are-inspected-only-in-the-run-container.md)). Each takes the whole desktop under one Exclusive Hold, with the Paint Check and `caffeinate` ([ADR 0127](0127-host-desktop-admission-combines-fifo-queue-memory-gate-leases-and-paint-check.md)).
 - **The workarounds for a shared app go.** These are the pool of N vaults, the vault-registry mutex, the open-behind window code, the app-wide sidebar pin and CDP focus emulation. Each goes only after the suite is green in the Run Container without it. A removal that changes the result of a passing case stays out.
 - **The nightly is the regression net.** The run that `pnpm land` started on the Mac after each land is retired (#132), with its End-to-end Queue. A report names the failed tip; the tip of the last nightly that passed gives the range.
 - **The release gate.** It runs the End-to-end Run in a Run Container. `measure:startup --check` stays on the host desktop.

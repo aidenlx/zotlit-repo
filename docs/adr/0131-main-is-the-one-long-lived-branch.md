@@ -20,9 +20,9 @@ main ─────────pnpm release (verify --release, no record PR)─
 
 ## Considered Options
 
-- **Keep `main` and `next` with graduation lands** (former ADR 0021 / ADR 0096): duplicated state already held by `aidenlx/zotlit`'s `main` and `beta` shell branches and required graduation, hotfix land, and ancestry guards.
-- **Push zero task branches to `aidenlx/zotlit-repo`** (former ADR 0097): replaced in [ADR 0102](0102-each-land-opens-a-record-pull-request.md) by ephemeral record PR branches so GitHub hosts PR CI and permanent land records while `main` remains the only long-lived branch.
-- **Post-land End-to-end Run after every push** (former ADR 0097): retired in [ADR 0115](0115-the-end-to-end-run-runs-in-a-container-of-its-own.md) in favor of focused Run Container runs and nightly full runs.
+- **Keep `main` and `next` with graduation lands**: duplicated state already held by `aidenlx/zotlit`'s `main` and `beta` shell branches and required graduation, hotfix land, and ancestry guards.
+- **Push zero task branches to `aidenlx/zotlit-repo`**: replaced in [ADR 0102](0102-each-land-opens-a-record-pull-request.md) by ephemeral record PR branches so GitHub hosts PR CI and permanent land records while `main` remains the only long-lived branch.
+- **Post-land End-to-end Run after every push**: retired in [ADR 0115](0115-the-end-to-end-run-runs-in-a-container-of-its-own.md) in favor of focused Run Container runs and nightly full runs.
 - **Long-lived stable hotfix branch**: recreates the second branch under another name for a rare path.
 - **Deploy production docs on every `main` push**: leaks unreleased trunk features to stable users.
 

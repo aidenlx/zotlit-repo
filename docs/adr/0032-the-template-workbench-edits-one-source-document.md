@@ -1,75 +1,68 @@
-# The web Workbench edits one source document
+# The Template Workbench edits one source document
 
-> **Amended by [ADR 0100](0100-the-web-template-workbench-is-retired.md).** The web host is retired. The editing model below, one source document with targeted edits and one undo history, stays in force for the Template Workbench View; the passages on the web host, its connected Save and its transport are history.
-
-The web Template Workbench presents one Profile document through body and
+The Template Workbench View presents one Profile document through body and
 Annotation editors, Properties, Details, and Advanced. In the
 [#930 design session](https://github.com/aidenlx/zotlit/issues/930), we chose
 the complete source text as the authority, with parsed values as a derived
 view. Every form or editor change applies a targeted source edit, preserving
 unrelated bytes, including YAML comments, key order, quoting, and line
-endings; Save writes that source. This preserves hand-written documents
+endings; saves write that source. This preserves hand-written documents
 across the different editing surfaces, at the cost of source mapping and
 targeted YAML edits instead of whole-manifest serialization.
 
 All surfaces share one document undo history, including text edits, form
 changes, row operations, and structural actions. Switching Advanced on or
 off preserves that history and adds no undo step. Save preserves history
-and marks the saved source. Invalid drafts remain editable in memory;
-existing document and Profile validation errors block the web's connected
-Save, while errors found only during preview remain separate from Save.
-(Amended 2026-09-07: that blocking rule is the web transport's; the Obsidian
-Profile Editor autosaves the file and shows the same errors in Problems and on
-the settings row, see [ADR 0045](0045-the-profile-editor-is-a-dedicated-view-beside-the-markdown-view.md).) Problems shows the
+and marks the saved source. Invalid drafts remain editable in memory; the
+Obsidian editor autosaves the file and shows document and Profile validation
+errors in Problems and on the settings row
+([ADR 0045](0045-the-profile-editor-is-a-dedicated-view-beside-the-markdown-view.md)),
+while errors found only during preview remain separate. Problems shows the
 first validation error alongside a local indicator; selecting it opens
 the affected Properties row, Details field, Annotation editor, or Advanced
 source when its location is available.
 
 Recovery follows KISS. The active editor keeps the user's text while
-validation fails, and form refresh and Save wait for a valid document.
+validation fails, and form refresh waits for a valid document.
 The user repairs the text in the current editor, uses Undo, or opens
 Advanced. YAML that a form cannot safely edit remains available in
 Advanced with its source preserved. Use the existing parser and one
 cohesive editing core as the starting point.
 
-Rule rows edit JSON source stored directly under `value` in the YAML
-manifest. The property editor displays JSON with two-space indentation and
-writes compact JSON to that source. Offset maps connect completion, hover,
-selection, and replay to the formatted editor. Draft snapshots, including
-formatting-only changes, belong to the same document undo history.
-(Amended 2026-09-28: a hand-written `value` may use any YAML form the
-manifest parser reads, such as a block mapping or plain text. The Workbench
-reports a rule only when the manifest cannot read it. A rule in another YAML
-form shows as formatted JSON of the value its own text reads as, and its first
-edit stores that value as compact JSON, so comments inside that one rule do
-not survive the edit. Other entries keep their bytes.)
-(Amended 2026-10-01: a manifest scalar that a pane edits — the note name and a
-Liquid property rule — shows the text YAML reads, without its quotes or
-escapes. Every edit stores a YAML spelling that reads back as exactly the
-typed text: the scalar keeps its quoting while that quoting holds the text,
-and otherwise takes the first of plain, single-quoted, and double-quoted that
-does. A note name written as a one-line block scalar is edited as its line,
-which YAML holds as written. The controller chooses this rule for each slice,
-so typed text cannot make the manifest invalid; see
-[discussion #1197](https://github.com/aidenlx/zotlit/discussions/1197).)
-The [JSON-e editor design](../research/json-e-editor-design.md) restores
-the JSON authoring syntax from the
-[#938 ruling](https://github.com/aidenlx/zotlit/issues/938#issuecomment-5468828547)
-and retains the shared source as authority. JSON-e remains the evaluation language.
-Fixtures and starter rules change with implementation; migration is outside
-scope because this beta has not shipped.
+Rule rows edit values stored under `value` in the YAML manifest. A
+hand-written `value` may use any YAML form the manifest parser reads, such as
+a block mapping or plain text; the Workbench reports a rule only when the
+manifest cannot read it. The property editor displays the rule as JSON with
+two-space indentation of the value its text reads as, and on edit stores that
+value as compact JSON (so comments inside that one rule do not survive its
+first edit, while other entries keep their bytes). Offset maps connect
+completion, hover, selection, and replay to the formatted editor. Draft
+snapshots, including formatting-only changes, belong to the same document
+undo history.
 
-The web and Obsidian hosts share document edit rules, history, source
-mapping, and structural editor extensions. Each host supplies its layout,
-popup presentation, file access, and transport. This keeps the editing
-contract consistent when the web surface is ported to Obsidian;
-[#931](https://github.com/aidenlx/zotlit/issues/931) owns the transport
-contract. The three-column layout and default depth from [#938](https://github.com/aidenlx/zotlit/issues/938), the language
-interactions from [#932](https://github.com/aidenlx/zotlit/issues/932), and the Annotation tab from
-[ADR 0041](0041-annotation-format-has-its-own-workbench-tab.md) are the shell's
-settled inputs. The detailed Properties, metadata, preview,
-data exploration, and onboarding prototypes remain with their respective
-child tickets under [#863](https://github.com/aidenlx/zotlit/issues/863).
+A manifest scalar that a pane edits — the note name and a Liquid property
+rule — shows the text YAML reads, without its quotes or escapes. Every edit
+stores a YAML spelling that reads back as the typed text: the scalar keeps
+its quoting while that quoting holds the text, and otherwise takes the first
+of plain, single-quoted, and double-quoted that does. A note name written as
+a one-line block scalar is edited as its line, which YAML holds as written.
+The controller chooses this rule for each slice, so typed text cannot make
+the manifest invalid
+([discussion #1197](https://github.com/aidenlx/zotlit/discussions/1197)). The
+JSON authoring syntax from the
+[#938 ruling](https://github.com/aidenlx/zotlit/issues/938#issuecomment-5468828547)
+retains the shared source as authority, with JSON-e as the evaluation
+language. Fixtures and starter rules change with implementation; migration is
+outside scope because this beta has not shipped.
+
+The Workbench core owns document edit rules, history, source mapping, and
+structural editor extensions, while the Obsidian host supplies layout, popup
+presentation, and file access. The three-column layout and default depth from
+[#938](https://github.com/aidenlx/zotlit/issues/938), the language
+interactions from [#932](https://github.com/aidenlx/zotlit/issues/932), and
+the Annotation tab from
+[ADR 0041](0041-annotation-format-has-its-own-workbench-tab.md) are the
+shell's settled inputs. The Workbench work is under [#863](https://github.com/aidenlx/zotlit/issues/863).
 
 ## Eta tag boundaries in the shared editor
 
@@ -83,16 +76,16 @@ and range functions run without editor state or DOM dependencies. This
 lets editor input and other template tools use the same ranges.
 
 The source grammar is
-[`eta.grammar`](../../packages/workbench/src/language/eta.grammar).
+[`eta.grammar`](../../packages/template-workbench/src/core/language/eta.grammar).
 The generated parser and term table are built from it with `generate:eta`.
 
-## The web editor during a repair
+## The editor during a repair
 
 Retain the last parsed manifest for the header and Name and folder form while source is incomplete. When the Properties list has no editable slice, open Advanced with the original source. Close a selected entry that no longer has a slice. Property rows combine parser and renderer diagnostics, and the Problems area captures parser failures before a render can start. Offer the Update Managed Region result only for the Note, and show annotation format errors at the format editor.
 
-Fields use the Annotation root in the annotation editor, the Filename root for the one-line filename value, and the Note root elsewhere. In Advanced, resolve the root from the caret and the controller's existing ranges. A filename that has no one-line slice belongs to the Note root. Resolve completion and hover against the available partials from both the manifest and the connected bundle.
+Fields use the Annotation root in the annotation editor, the Filename root for the one-line filename value, and the Note root elsewhere. In Advanced, resolve the root from the caret and the controller's existing ranges. A filename that has no one-line slice belongs to the Note root. Resolve completion and hover against the available partials from both the manifest and the vault.
 
-JSON-e Filter Expressions read the root as a property. Liquid retains its template variable for the same root. The web page can display the Citation root through the shared field list for the sample Item and edits the Profile rather than its Citation Template.
+JSON-e Filter Expressions read the root as a property. Liquid retains its template variable for the same root.
 
 ## Document controller and slice ownership
 
@@ -104,8 +97,8 @@ language stay available during repair. Changing language edits the
 manifest and leaves the source for the author to rewrite.
 
 Track positions in the document state, where each line break counts as
-one character. Preserve the document's CRLF or LF convention on save,
-render, and download. Split inserted text into lines so LF from an editor
+one character. Preserve the document's CRLF or LF convention on save
+and render. Split inserted text into lines so LF from an editor
 does not become a literal character in a CRLF line. Reconcile disk text
 as an undoable edit without writing the same change back. Replace the
 changed span only and keep matching text in place.
@@ -144,7 +137,7 @@ edit to an empty note adds a separator when the header shares its offset.
 Refresh text-derived atoms on a text edit or controller replacement.
 Read-only state and revision also observe updates without a text edit so
 undo controls and selection readers can refresh.
-[Document controller](../../packages/workbench/src/document/controller.ts) · [Document atoms](../../packages/workbench/src/document/atoms.ts)
+[Document controller](../../packages/template-workbench/src/core/document/controller.ts) · [Document atoms](../../packages/template-workbench/src/core/document/atoms.ts)
 
 ### YAML edits and slice text
 
@@ -193,12 +186,12 @@ forwards its user event so keystrokes group into one undo step. Refresh a
 child with the full current slice so undo that touches a boundary still
 maps correctly, then stop the echo when its text agrees. Restore its
 caret for undo or redo called from elsewhere.
-[YAML patches](../../packages/workbench/src/document/manifest-patch.ts) · [Slice editor](../../packages/workbench/src/document/slice.ts)
+[YAML patches](../../packages/template-workbench/src/core/document/manifest-patch.ts) · [Slice editor](../../packages/template-workbench/src/core/document/slice.ts)
 
 The Annotation render test Profile replaces the Query Block with a
 static listing and puts it within a Managed Block so the update test
 exercises re-rendering the section for each Annotation.
-[Render test Profile](../../packages/workbench/src/render/test-profiles.ts)
+[Render test Profile](../../packages/template-workbench/src/core/render/test-profiles.ts)
 
 In a standalone Preview, Update uses a synthesized note and assumes a
 free filename. The vault resolves collisions when it saves. Show the
@@ -212,7 +205,7 @@ Mark successful Annotation output only where that rendered text
 appears in the body. Search forward in reading order so identical
 outputs get separate ranges. Omit empty output and output from an
 Annotation the body did not render.
-[Profile renderer](../../packages/workbench/src/render/index.ts)
+[Profile renderer](../../packages/template-workbench/src/core/render/index.ts)
 
 ### Name and Properties forms
 
@@ -249,4 +242,4 @@ Use the pointer position when Chromium omits the related target. Draw
 the row as the drag image, using a temporary compositing layer so
 rounded corners remain transparent. Restore its prior style after
 capture and fade the source row afterward.
-[Name and folder](../../packages/workbench/src/ui/name-folder.tsx) · [Properties](../../packages/workbench/src/ui/properties-tab.tsx) · [Row reordering](../../packages/workbench/src/ui/reorder.ts)
+[Name and folder](../../packages/template-workbench/src/obsidian/workbench-ui/name-folder.tsx) · [Properties](../../packages/template-workbench/src/obsidian/workbench-ui/properties-tab.tsx) · [Row reordering](../../packages/template-workbench/src/obsidian/workbench-ui/reorder.ts)

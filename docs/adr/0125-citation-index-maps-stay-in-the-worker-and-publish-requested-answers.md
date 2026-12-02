@@ -10,7 +10,7 @@ The Citation Index runs inside the shared ZoteroReads worker ([ADR 0073](0073-th
 
 ## Considered Options
 
-- **Dedicated citation worker beside ZoteroReads** (former ADR 0072): we isolated citation reads in a second worker with its own SQLite connection and ~18 MiB heap, and dropped it in [ADR 0073](0073-the-citation-index-reads-in-the-zoteroreads-worker.md) once bounded page scans kept shared-worker query gaps within budget without paying for a second connection and read clone.
+- **Dedicated citation worker beside ZoteroReads**: we isolated citation reads in a second worker with its own SQLite connection and ~18 MiB heap, and dropped it in [ADR 0073](0073-the-citation-index-reads-in-the-zoteroreads-worker.md) once bounded page scans kept shared-worker query gaps within budget without paying for a second connection and read clone.
 - **Shipping full-library citation maps to the renderer**: profiling 100,000 items showed 25.7–27.5 ms of map construction plus 8.8–11.0 ms of semantic comparison on the main thread per refresh (37.7 ms timer gap). Keeping full maps in the worker dropped continuous renderer timer gaps to 4.2 ms p99 and 7.8 ms max with zero long tasks.
 
 ## Consequences

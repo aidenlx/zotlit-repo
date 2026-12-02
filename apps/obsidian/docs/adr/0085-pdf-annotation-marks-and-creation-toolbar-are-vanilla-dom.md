@@ -18,7 +18,7 @@ Two of the three ZotLit surfaces inside Obsidian's PDF reader stay vanilla DOM: 
 
 ## Considered Options
 
-- **Vanilla DOM for the Mark Popup (and interim Preact tag island)** (former ADR 0042): dropped in [ADR 0065](0065-the-mark-popup-is-one-preact-root-on-obsidians-popover.md) because growing comment, tag, and verb interactions inside the popup are cleaner as one Preact root on Obsidian's popover.
+- **Vanilla DOM for the Mark Popup (and interim Preact tag island)**: dropped in [ADR 0065](0065-the-mark-popup-is-one-preact-root-on-obsidians-popover.md) because growing comment, tag, and verb interactions inside the popup are cleaner as one Preact root on Obsidian's popover.
 - **Preact for Annotation Marks**: PDF.js `reset()` wipes non-keep-list children on zoom, rotation, and page recycle, turning every render into a full rebuild where reconciliation adds no value.
 - **Preact for the Creation Toolbar**: six flat controls need one patching function rather than a component tree inside Obsidian's toolbar.
 - **Headless popover library**: duplicates Obsidian's positioning, viewport clamping, and dismissal rules (rejected across all surfaces in [ADR 0044](0044-menus-and-popovers-are-obsidians-own-primitives.md)).

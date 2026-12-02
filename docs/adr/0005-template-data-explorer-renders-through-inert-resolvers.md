@@ -8,7 +8,7 @@ stays a placeholder. Use the real file-link signature in the test
 adapter. The fixture walks enumerable properties and calls zero-argument
 helpers, tracking visited objects because an Annotation can refer to
 its parent Item. This checks the same data access the display performs.
-[Inert resolvers](../../packages/workbench/src/explorer/inert-resolvers.ts) · [Resolver tests](../../packages/workbench/src/explorer/inert-resolvers.test.ts)
+[Inert resolvers](../../packages/notes/src/core/template/inert-resolvers.ts) · [Resolver tests](../../packages/notes/src/core/template/inert-resolvers.test.ts)
 
 The native Template Data loader resolves the Indexed Key and builds
 the data graph without write side effects. The Obsidian adapter supplies

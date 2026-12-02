@@ -1,12 +1,6 @@
----
-status: accepted
----
-
 # Journeys run and are inspected only in the Run Container
 
-Amends [ADR 0115](0115-the-end-to-end-run-runs-in-a-container-of-its-own.md).
-
-ADR 0115 moved the End-to-end Run into the Run Container and kept `/obsidian-debug` on the host desktop. Agents then wrote journeys against the host's Obsidian and Zotero. Those apps differ from the guest in fonts, Mod key, Zotero version and data, so facts learned there could be wrong in the run. And a direct `vitest run` of the suite still worked on the host, through the Desktop Slot setup.
+[ADR 0115](0115-the-end-to-end-run-runs-in-a-container-of-its-own.md) moved the End-to-end Run into the Run Container and kept `/obsidian-debug` on the host desktop. Agents then wrote journeys against the host's Obsidian and Zotero. Those apps differ from the guest in fonts, Mod key, Zotero version and data, so facts learned there could be wrong in the run. And a direct `vitest run` of the suite still worked on the host, through the Desktop Slot setup.
 
 We decided that a journey runs only in its Run Container, and that an agent inspects a journey in that same Run Container:
 

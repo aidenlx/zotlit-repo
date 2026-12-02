@@ -14,9 +14,9 @@ Large WebAssembly binaries (the Pandoc Engine, Search Tokenizer, and SQLite engi
 
 ## Considered Options
 
-- **Shipping the `jieba-wasm` Chinese Segmenter in the Resource Pack** (former ADR 0101): dropped in [ADR 0122](0122-item-search-has-one-engine-a-sqlite-full-text-index-with-the-search-tokenizer.md) when SQLite FTS5 + Search Tokenizer replaced MiniSearch and `jieba-wasm`.
-- **Per-entry `upstreamVersion` checks and trusting index-stated hashes** (former ADR 0101): replaced by build-stated `__ACCEPTED_BINARIES__` SHA-256 pins (spec #413 / #422) because ZotLit and the Resource Pack release together and only ZotLit's build cannot be altered by a modified pack file.
-- **Keeping Search Tokenizer and SQLite engine pins in `apps/resources/package.json` `packEntries`** (former ADR 0101): moved to the Tokenizer Build in [ADR 0123](0123-the-search-tokenizer-binaries-are-kept-by-source-digest-outside-git.md).
+- **Shipping the `jieba-wasm` Chinese Segmenter in the Resource Pack**: dropped in [ADR 0122](0122-item-search-has-one-engine-a-sqlite-full-text-index-with-the-search-tokenizer.md) when SQLite FTS5 + Search Tokenizer replaced MiniSearch and `jieba-wasm`.
+- **Per-entry `upstreamVersion` checks and trusting index-stated hashes**: replaced by build-stated `__ACCEPTED_BINARIES__` SHA-256 pins (spec #413 / #422) because ZotLit and the Resource Pack release together and only ZotLit's build cannot be altered by a modified pack file.
+- **Keeping Search Tokenizer and SQLite engine pins in `apps/resources/package.json` `packEntries`**: moved to the Tokenizer Build in [ADR 0123](0123-the-search-tokenizer-binaries-are-kept-by-source-digest-outside-git.md).
 - **Runtime downloads into OPFS**: violates Obsidian community plugin policy and lacked a mobile OPFS write path.
 - **Inlining binaries in ZotLit's `main.js`**: adds 7–10 ms per MB on mobile cold starts and puts desktop cold start over budget for users who never export.
 - **Sibling binary file, raw binary in `main.js`, or footer index**: Obsidian downloads only `main.js`/`manifest.json`/`styles.css`, writes `main.js` as UTF-8 text, and appends to its end.

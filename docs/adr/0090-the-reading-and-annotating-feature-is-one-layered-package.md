@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # The reading and annotating feature is one layered package
 
 ## Context
@@ -19,7 +15,7 @@ The plugin base (ADR 0087), ZoteroReads (ADR 0088) and the platform services (AD
   - The annotation image command gives its own diagnostics, with the codes and hints of the Item Query commands.
   - The Zotero-Openable Attachment shape moves down to `@zotlit/plugin-services/core/attachment-resolver/zotero-openable.ts`.
   - The view opener of Open Targets (`views/open-target.ts`) moves with Open Targets.
-- **The host keeps the sidebar Annotation View.** It is a Query View over the Annotations Layout, with the Query View's filter editor and Query File (`apps/obsidian/src/views/annot-view/`), so it stays with the query views; the package owns the cards and the Annotations Layout that the Query View hosts. The PDF view's reader that brings the sidebar forward (`pdf-reader.ts`) is host composition beside it. The Annotation Popover stays with the citations: it opens the Citation Popover.
+- **The query views own the sidebar Annotation View.** It is a Query View over the Annotations Layout, with the Query View's filter editor and Query File (`packages/query-views/src/desktop/annot-view/`), so it stays with the query views; the package owns the cards and the Annotations Layout that the Query View hosts. The PDF view's reader that brings the sidebar forward (`packages/query-views/src/desktop/annot-view/pdf-reader.ts`) sits beside it. The Annotation Popover stays with the citations: it opens the Citation Popover.
 - **Each unit registers itself**: the service tags in `ViewServiceRegistry`, the reader slice in `SettingsRegistry`, the PDF.js loader in `obsidian`'s module declaration.
 
 ## Considered options

@@ -10,7 +10,7 @@
 
 ## Considered Options
 
-- **Next.js `app/sitemap.ts` keyed off `@next/routes` `AppRoutes` (`typedRoutes: true`)** (former ADR 0001): we built the original drift-safe sitemap on Next.js typed routes and replaced the route-union source with TanStack Start's `FileRouteTypes["to"]` during the TanStack Start migration (spec #846), keeping the exhaustive typed-table invariant.
+- **Next.js `app/sitemap.ts` keyed off `@next/routes` `AppRoutes` (`typedRoutes: true`)**: we built the original drift-safe sitemap on Next.js typed routes and replaced the route-union source with TanStack Start's `FileRouteTypes["to"]` during the TanStack Start migration (spec #846), keeping the exhaustive typed-table invariant.
 - **Flat array concatenation of route groups**: ~15 lines shorter, but new routes drift out of the sitemap silently.
 
 ## Consequences

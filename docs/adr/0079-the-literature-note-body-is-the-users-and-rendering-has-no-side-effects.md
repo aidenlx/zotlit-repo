@@ -1,10 +1,4 @@
----
-status: accepted
----
-
 # The Literature Note body is the user's, and rendering has no side effects
-
-Amends ADR 0001 (the 2026-07-02 default put a Child Note list in a Managed Region, and rendering a `noteLink` imported the Child Note).
 
 The default Literature Note Template has no Managed Block. Its body renders once, when the note is created. After that the body is the user's: Update refreshes the Properties and leaves the body as written. The `## Annotations` Query Block stays in the default, outside any Managed Region, because it is a live view and does not need to be re-rendered. The `## Notes` list of Child Notes is removed from the default.
 

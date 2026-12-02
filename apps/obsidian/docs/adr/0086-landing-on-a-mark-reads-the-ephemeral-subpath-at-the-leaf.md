@@ -12,7 +12,7 @@ ZotLit gives PDF views an **Annotation Anchor** capability (`#page=N&zt-annotati
 
 ## Considered Options
 
-- **Route only subpath-anchored PDF opens to ZotLit Reader while leaving plain page links in Obsidian's native PDF view** (former ADR 0046): replaced by [ADR 0084](0084-a-zotero-attachment-opens-in-the-zotlit-pdf-reader-whatever-the-takeover.md), which opens every Zotero attachment in ZotLit Reader regardless of takeover or link subpath.
+- **Route only subpath-anchored PDF opens to ZotLit Reader while leaving plain page links in Obsidian's native PDF view**: replaced by [ADR 0084](0084-a-zotero-attachment-opens-in-the-zotlit-pdf-reader-whatever-the-takeover.md), which opens every Zotero attachment in ZotLit Reader regardless of takeover or link subpath.
 - **Patch `Workspace.openLinkText`**: sees link clicks alone and misses programmatic opens, deferred replays, and history.
 - **Out-of-band Anchor on ZotLit's own open path**: breaks hand-written `[[paper.pdf#page=4&zt-annotation=KEY]]` links.
 - **Patch `PdfView.prototype.setEphemeralState`**: the class is unexported, so waiting for the first PDF leaf misses the first open of a session.

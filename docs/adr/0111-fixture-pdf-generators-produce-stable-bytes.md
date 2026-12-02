@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Fixture PDF generators produce stable bytes
 
 Build the authored Fixture PDFs from fixed inputs in `packages/scripts/lib/fixture/assets/`. Use a classic cross-reference table and uncompressed Latin-1 streams. Compute object and stream offsets from byte counts. Write stream dictionary entries and trailer additions verbatim so the caller controls the spaces around them. Keep the excerpt generator's PDF 1.7 binary header and final newline to reproduce its committed bytes. Use fixed identifiers and timestamps where the file format requires them.

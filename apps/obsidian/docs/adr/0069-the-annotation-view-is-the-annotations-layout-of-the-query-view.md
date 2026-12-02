@@ -1,13 +1,13 @@
 # The Annotation View is the Annotations Layout of the Query View
 
-One Query View draws a Query File in its tab, a Query File embed, a Query Block and the sidebar Annotation View. The Annotation Cards, card editing, Card Selection and the Annotation Repository stay as they are and become the Annotations Layout, next to Table, List and Cards. The sidebar Annotation View is a Query View whose Query Context is the Item and the Attachment its Follow Mode gives; its filter is `attachment == this.attachment`, so it shows the Annotations of one Attachment as before. It shows only the controls that have a meaning for one Attachment — colour, tag, search, and, in its More options menu, sort, grouping by colour or tag, and "Filter..." for the full filter — and "Save as query file" turns its current state into a Query File.
-
-Proposed on 2026-10-14 with [#1459](https://github.com/aidenlx/zotlit/issues/1459).
+One Query View draws a Query File in its tab, a Query File embed, a Query Block and the sidebar Annotation View. The Annotation Cards, card editing, Card Selection and the Annotation Repository stay as they are and become the Annotations Layout, next to Table, List and Cards. The sidebar Annotation View is a Query View whose Query Context is the Item and the Attachment its Follow Mode gives; its filter is `attachment == this.attachment`, so it shows the Annotations of one Attachment as before. It shows only the controls that have a meaning for one Attachment — colour, tag, search, and, in its More options menu, sort, grouping by colour or tag, and "Filter..." for the full filter — and "Save as query file" turns its current state into a Query File ([#1459](https://github.com/aidenlx/zotlit/issues/1459)).
 
 ## Considered Options
 
 - **A new query view next to the current Annotation View** (rejected): two card lists and two filter models for the same Annotations.
 - **The full query toolbar in the sidebar** (rejected): view switching, properties, limits and grouping by Item have no meaning for one Item.
+- **Express the paired-tag formatting rule as a filter expression for search** (rejected): one backreference pass keeps the inner markup of nested formats, and the exact form writes about 845 characters into each saved Query File.
+- **Add a new Item Query method that uses the paired-tag parser** (rejected): it expands the query language, and saved Query Files then require a plugin version that knows the method.
 
 ## Consequences
 
@@ -18,7 +18,13 @@ Proposed on 2026-10-14 with [#1459](https://github.com/aidenlx/zotlit/issues/145
 
 The Annotation Suggester reserves triggers that overlap the Citation Suggester or Obsidian's link suggester. Whitespace and the At Trigger marker are also unavailable. Match the last usable trigger before the cursor and consume the paired closing bracket when the editor inserts one. An empty setting disables the suggester.
 
-Search the readable content of Zotero annotation text and comments. Paired inline formatting contributes its contents, and ordinary angle brackets remain searchable. The amendment "three rules read annotation formatting" states how search treats an unmatched tag. [Issue 149](https://github.com/aidenlx/zotlit-repo/issues/149)
+Search the readable content of Zotero annotation text and comments. Paired inline formatting contributes its contents, and ordinary angle brackets remain searchable. Each surface reads Zotero's stored formatting by its own rule ([#149](https://github.com/aidenlx/zotlit-repo/issues/149)):
+
+- **Display.** The resting card converts the comment through Turndown with an HTML DOM, and the Quoted Text goes through `sanitizeHTMLToDom`. An unmatched tag becomes formatting.
+- **Editor and comment copy.** They use Zotero's paired-tag rule ([ADR 0066](0066-the-comment-is-an-editable-field-on-a-card-selected-alone-and-in-the-mark-popup.md)). An unmatched or crossing tag stays literal text.
+- **Search.** The sidebar search and the Annotation Suggester remove each recognized `b`, `i`, `sub` and `sup` tag on its own ([visible text](../../../../packages/query-views/src/core/item-query/visible-text.ts)). A search for a literal unmatched tag, such as `<sub>`, finds nothing.
+
+Accepted limit: the three surfaces disagree on a literal unmatched formatting tag, and a change to search alone cannot make them agree. Literal formatting tags in comments and Quoted Text are rare.
 
 ## Sidebar filters, export, and reveal
 
@@ -56,7 +62,7 @@ Use unlayered overrides with scoped selectors for Obsidian's unlayered styles. S
 
 Report membership changes only for Attachments the layout shows. Changes to an existing card's fields render from its live list. When a membership change prompts a query, hold those results while the database still lacks a newly visible Annotation. A rerun of the same query leaves that wait in place. A new request, such as a filter change, supersedes the wait when it publishes its own rows.
 
-Layout tests mount the host contract with an Obsidian app, a key Scope and Attachment rows that keep their own Editing Capability and Annotation Source. The shared registry tests accept extra services from each host. Close the mounted view before disposing those services. Editor transaction tests drive CodeMirror state without mounting its rendered view. The key test adapter records Scope handlers so tests can deliver keys through the same boundary as Obsidian. [Layout tests](../../../../packages/annotations/src/desktop/annot-view/layout.test.ts) · [Host fixture](../../../../packages/annotations/src/__fixtures__/annot-view/host.ts) · [Editor fixture](../../../../packages/annotations/src/__fixtures__/annot-view/editor.ts)
+Layout state tests load the layout in Node with a stub Obsidian app, a key Scope and Attachment rows that keep their own Editing Capability and Annotation Source, and read its store without rendering it. The shared registry fixture accepts extra services from each host. Unload the layout before disposing those services. Editor transaction tests drive CodeMirror state without mounting its rendered view. The key test adapter records Scope handlers so tests can deliver keys through the same boundary as Obsidian. [Layout state tests](../../../../packages/annotations/src/obsidian/annot-view/layout-state.test.ts) · [Host fixture](../../../../packages/annotations/src/__fixtures__/annot-view/host.ts) · [Editor fixture](../../../../packages/annotations/src/__fixtures__/annot-view/editor.ts)
 
 The layout releases the previous Attachment hold when the replacement lists arrive. Tag editors on duplicate cards read suggestions independently. Annotation insertion and citation reads use the view runner. Closing the view ends a citation read. The read returns a template diagnostic that the researcher can act on, or logs the underlying failure when it cannot read the Annotation.
 
@@ -127,18 +133,3 @@ context for `this`. Embed it in the Item's Literature Note to check
 the contextual filter.
 
 [Sidebar query cases](../../../../packages/e2e/src/annotations.e2e.ts)
-
-## Amendment: three rules read annotation formatting
-
-Accepted 2026-11-23 with [#149](https://github.com/aidenlx/zotlit-repo/issues/149). Each surface reads Zotero's stored formatting by its own rule:
-
-- **Display.** The resting card converts the comment through Turndown with an HTML DOM, and the Quoted Text goes through `sanitizeHTMLToDom`. An unmatched tag becomes formatting.
-- **Editor and comment copy.** They use Zotero's paired-tag rule ([ADR 0066](0066-the-comment-is-an-editable-field-on-a-card-selected-alone-and-in-the-mark-popup.md)). An unmatched or crossing tag stays literal text.
-- **Search.** The sidebar search and the Annotation Suggester remove each recognized `b`, `i`, `sub` and `sup` tag on its own ([visible text](../../../../packages/query-views/src/core/item-query/visible-text.ts)). A search for a literal unmatched tag, such as `<sub>`, finds nothing.
-
-Accepted limit: the three surfaces disagree on a literal unmatched formatting tag, and a change to search alone cannot make them agree. Literal formatting tags in comments and Quoted Text are rare.
-
-Rejected:
-
-- **The paired-tag rule as a filter expression:** one backreference pass keeps the inner markup of nested formats, and the exact form writes about 845 characters into each saved Query File.
-- **A new Item Query method that uses the parser:** it adds to the query language, and saved Query Files then need a plugin version that knows the method.

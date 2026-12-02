@@ -22,7 +22,7 @@ pnpm release ──▶ pnpm verify --release (all packages + pnpm review + deskt
 
 ## Considered Options
 
-- **Pre-push hook running full `pnpm verify` with zero PR CI** (former ADR 0076): we ran every check locally before push and ran no checks on pull requests. We dropped that split in spec #122 (#129) because moving the gate into `pnpm land` and offloading affected package tests and bundle budgets to `.github/workflows/record-pr.yml` tests the rebased tree on Linux while keeping local land turns fast.
+- **Pre-push hook running full `pnpm verify` with zero PR CI**: we ran every check locally before push and ran no checks on pull requests. We dropped that split in spec #122 (#129) because moving the gate into `pnpm land` and offloading affected package tests and bundle budgets to `.github/workflows/record-pr.yml` tests the rebased tree on Linux while keeping local land turns fast.
 - **Checks only on release PRs**: failed to gate feature lands on the merged tree and blocked single-command release automation.
 - **Release triggered by a tag push**: prevented the source repository's release tag from acting as the idempotent completion gate of a publish.
 

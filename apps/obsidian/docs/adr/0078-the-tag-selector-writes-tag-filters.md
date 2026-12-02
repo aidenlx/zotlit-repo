@@ -2,8 +2,6 @@
 
 The Library Tree ends with a Tag Selector, as Zotero's main window does: the tags of the Items the selected node lists, as a wrapping list of names under the Reading State facets, with a "Filter tags" box at its foot. Selecting a tag narrows the list to the Items with that tag; selecting more narrows to the Items with every selected tag, as in Zotero. Each selected tag becomes `tags.contains("<name>")` in the filters for all views, beside the node's conditions and the facets (ADR 0072). The selected tags are part of the Library View Document, as `tags`, and "Save as query file" writes them with the rest of the filters.
 
-Proposed on 2026-10-18 after the second interface review.
-
 ## Considered Options
 
 - **Tags as `tag:` tokens in the search box** (rejected as the only way): the search box already reads them (ADR 0073), but a researcher who knows Zotero looks for the tags under the tree, and a token has to be typed and spelled.

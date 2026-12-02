@@ -1,7 +1,5 @@
 # Excerpt Images use ZotLit's cache and renderer before Zotero's cache
 
-Accepted design; implementation is pending.
-
 Zotero can remove an Excerpt Image after an ink colour or position change, and its PNG carries no stamp that proves which Annotation and PDF inputs produced it. ZotLit resolves a requested Excerpt Image from its own valid cache first, then attempts rendering without opening a PDF reader, and uses Zotero's PNG only as the final fallback when neither step supplies an image. ZotLit owns its generated cache separately from Zotero's cache; Zotero remains the authority for saved Annotation content.
 
 This contract covers image and ink Excerpt Images in the Annotation View, annotation insertion, and Literature Note creation and update, with neither reader open. Imported Notes use it where annotation-template mode already requests live Annotation data; ordinary Child Note image snapshots retain their existing meaning. New creation tools and geometry editing remain separate work.

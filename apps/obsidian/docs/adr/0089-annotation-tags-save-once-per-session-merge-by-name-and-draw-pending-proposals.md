@@ -13,7 +13,7 @@ Annotation Tags are edited inline in discrete sessions started from explicit con
 
 ## Considered Options
 
-- **Keep the tag editor open in a disabled saving state until read-back** (former ADR 0063): dropped in [ADR 0064](0064-surfaces-draw-pending-proposals-from-query-core-mutation-variables.md) once Pending Proposals let the Mark Popup close immediately onto pending chips without flickering back to old tags.
+- **Keep the tag editor open in a disabled saving state until read-back**: dropped in [ADR 0064](0064-surfaces-draw-pending-proposals-from-query-core-mutation-variables.md) once Pending Proposals let the Mark Popup close immediately onto pending chips without flickering back to old tags.
 - **One write per added or removed chip**: creates excessive pending states, History Steps, and conflicts.
 - **Typing-pause autosave**: tags are discrete tokens with no typing burst to protect.
 - **Whole-list conflict panel**: forces users to choose between lists that merge cleanly by name.

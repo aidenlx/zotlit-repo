@@ -1,10 +1,6 @@
----
-status: accepted
----
-
 # The window delivers a ZotLit Query answer, and the Worker runs and encodes it
 
-Amends [ADR 0066](0066-item-query-is-a-deep-module-with-two-operations.md): the delivery of an answer, the place of the export file, and the cancel rule. Decided in issue #309, which covers #372.
+Decided in issue #309, which covers #372.
 
 ## Context
 
@@ -17,7 +13,7 @@ ADR 0066 kept the write in the Worker because a large value that crosses to the 
 - **Three tasks, three owners.** The query engine runs. The encoder in the Worker zone makes the answer document as UTF-8 chunks of about 256 KiB, and the CLI Contract module makes the envelopes. One delivery module beside `QueryService` delivers. The Query Job composes run and encode in the borrow and holds no limit and no file.
 - **The answer crosses as a byte stream.** A stream RPC carries one head with the summary of the answer, then the chunks, then an optional trace. One function decodes this order into a summary, a document and a trace. The call takes one chunk at a time, so the Worker is at most one chunk ahead, and the borrow lasts as long as the delivery. A Query View and the custom-field read keep their unary request, because their result is typed data for a view.
 - **Delivery has one function.** It takes a target (inline, or a file path) and the document. Inline gives the text within the limit of 1 MiB of UTF-8, and stops the document above it. A file target goes to the file capability of the host.
-- **The file capability is a port that the host composition fills.** Its one operation writes a document to a path. Each adapter keeps one contract: the file appears complete or not at all, an existing file stays, a failed or interrupted document leaves no file, and a document that fails before its first chunk fails with its own error. The desktop adapter uses a staging file beside the output and a hard link. The staging file has a visible name that shows its output and its process (`<output>.<pid>-<uuid>.zotlit-partial`). Before the adapter opens one, it sweeps the folder of the output with the shared temporary-file sweep: it removes each file of this pattern whose process is not live and that is older than 1 hour. A host with no adapter answers `export-unavailable` before it sends the job. The Worker roots and the library source take no part in this decision.
+- **The file capability is a port that the host composition fills.** Its one operation writes a document to a path. Each adapter keeps one contract: the file appears complete or not at all, an existing file stays, a failed or interrupted document leaves no file, and a document that fails before its first chunk fails with its own error. The desktop adapter uses a staging file beside the output and a hard link. It opens the staging file with exclusive access and owner-only permissions (`wx`, `0o600`). Each chunk write is uninterruptible. The file closes in a scope of its own, so a platform close error becomes an `output-error` diagnostic and an unexpected failure stays a defect. The staging file has a visible name that shows its output and its process (`<output>.<pid>-<uuid>.zotlit-partial`). Before the adapter opens one, it sweeps the folder of the output with the shared temporary-file sweep: it removes each file of this pattern whose process is not live and that is older than 1 hour. A host with no adapter answers `export-unavailable` before it sends the job. The Worker roots and the library source take no part in this decision.
 - **The commit is with the reporter of the outcome.** The step that makes the file visible runs in the fiber of the window that gives the answer. A cancel before this step wins and leaves no file. From this step on, the export wins and the answer is the receipt.
 - **An export is one value of the request.** The decoded query holds either no export, or one export with its path and its format.
 
@@ -29,7 +25,7 @@ ADR 0066 kept the write in the Worker because a large value that crosses to the 
 
 ## Consequences
 
-- The rule of ADR 0066 "Query Rows and bulk values stay in the Worker" becomes "bulk values cross to the renderer only as byte chunks of about 256 KiB". Query Rows and Temporal values stay in the Worker.
+- Bulk values cross to the renderer only as byte chunks of about 256 KiB; Query Rows and Temporal values stay in the Worker ([ADR 0066](0066-item-query-is-a-deep-module-with-two-operations.md)).
 - An export gives the same file for each library source. The Worker file system serves only the attachment file probe, so the question of #307 stays open and separate.
 - The renderer writes the export file. A renderer that is busy makes the export and its borrow longer, and a sync waits for the borrow (ADR 0120).
 - `export-unavailable` stays in the CLI Contract with a new meaning: this device has no file capability. The source of the library has no effect on it.

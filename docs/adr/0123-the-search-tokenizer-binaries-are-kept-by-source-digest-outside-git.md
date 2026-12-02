@@ -1,10 +1,4 @@
----
-status: accepted
----
-
 # The Search Tokenizer binaries are kept by source digest outside git, and CI moves them
-
-Supersedes in part ADR 0101 (see [ADR 0132](0132-managed-binaries-ship-in-the-resource-pack-verified-by-accepted-hashes.md)).
 
 ## Context
 
@@ -25,7 +19,7 @@ The binaries are a pure function of their build inputs, and the source digest (`
 - **A pull request carries its build in its own run.** For a digest that the store lacks, the Record PR shards and the Windows test download the artifact `search-tokenizer-libraries` of the build in their run. `tokenizer-build.ts` takes it from the folder that `ZOTLIT_TOKENIZER_ARTIFACT` names, with the checks of a stored asset, and places it as a CI build.
 - **The release verifies the origin of its build.** In `pnpm verify --release`, `apps/resources/scripts/tokenizer-release.ts` runs `gh attestation verify` on the stored asset of the tree's digest with the signer workflow `tokenizer-store.yml` and the source ref `refs/heads/main`, and requires the `SHA256SUMS` of the folder to equal those of the asset.
 - **The tree holds source only.** `packages/search-tokenizer/scripts/tokenizer-build.ts` gets the build of the tree's digest into `packages/search-tokenizer/libraries/`, which git ignores, checks each SHA-256, and keeps a copy for each digest outside the worktree. The bootstrap and each task that reads the binaries call it. Consumers read the binaries through the same exports as before.
-- **One record of the hashes.** `packPins` gives the pins of the pack: the Pandoc Engine from the manifest, the seven tokenizer entries from the Tokenizer Build. The pack build, the bundle check and the ZotLit build use it.
+- **One record of the hashes.** `packPins` gives the pins of the Resource Pack ([ADR 0132](0132-managed-binaries-ship-in-the-resource-pack-verified-by-accepted-hashes.md)): the Pandoc Engine from the manifest, the seven tokenizer entries from the Tokenizer Build. The pack build, the bundle check and the ZotLit build use it.
 - **A local build for a digest that the store lacks.** It holds the library of the host only and is marked local. The builds and tests take it on every machine, the release check refuses it, and the mark is an input of each task that reads the binaries.
 
 ## Considered options

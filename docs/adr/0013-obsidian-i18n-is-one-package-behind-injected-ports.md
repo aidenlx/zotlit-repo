@@ -1,40 +1,30 @@
----
-status: amended ([#1710](https://github.com/aidenlx/zotlit/issues/1710))
----
+# Obsidian i18n is one package with host-owned lifecycle
 
-# Obsidian i18n is one package behind injected ports
-
-> **Amended ([#1710](https://github.com/aidenlx/zotlit/issues/1710)).** The Language Pack Lifecycle moved out of the package
-> into each host. The package keeps the compiler, schema, validation,
-> interpreter, CLI, Vite integration, and the lifecycle's vocabulary: locale
-> resolution (`resolveLocale`), the Situation union, and the Pack Source and
-> Locale Catalog types. ZotLit runs the lifecycle (consent, device cache,
-> download) as its `LanguagePack` Effect service, with storage, language, and
-> HTTP read from the plugin's own capabilities, so the lifecycle's ports and
-> ZotLit's port adapter are gone. A host's lifecycle is short and follows its
-> own runtime and UI; the security-sensitive part, pack validation, stays in
-> the package. The `StructuredLogger` port remains on the generated message
-> runtime (`setLogger`).
-
-The JSON Language Pack compiler, schema, validation, interpreter, headless
-Obsidian lifecycle, CLI, and Vite integration live together in
-`@zotlit/obsidian-i18n`. The compiler emits an isolated runtime for each
-consumer project, while the lifecycle accepts language, device-storage, HTTP,
-and logging ports; consuming plugins retain their pack locations, release
-policy, and rendered UI. This keeps the security-sensitive pack contract
-versioned as one unit without coupling the reusable package to ZotLit or
-package-global locale state.
+The JSON Language Pack compiler, schema, validation, interpreter, CLI, Vite
+integration, and lifecycle vocabulary — locale resolution (`resolveLocale`),
+the Situation union, and the Pack Source and Locale Catalog types — live
+together in `@zotlit/obsidian-i18n`. The compiler emits an isolated runtime
+for each consumer project, with a `StructuredLogger` port (`setLogger`). The
+Language Pack Lifecycle itself (consent, device cache, download, and UI) lives
+in each host ([#1710](https://github.com/aidenlx/zotlit/issues/1710)): ZotLit
+runs it as its `LanguagePack` Effect service, reading storage, language, and
+HTTP from the plugin's own capabilities. A host's lifecycle is short and
+follows its own runtime and UI, while the security-sensitive pack contract and
+validation stay versioned as one unit in the package without coupling it to
+ZotLit or package-global locale state.
 
 ## Considered Options
 
-- **Extract only the compiler and interpreter** — leaves the
-  Obsidian-specific consent, cache, and restart lifecycle duplicated by every
-  consuming plugin.
+- **Keep the headless lifecycle inside `@zotlit/obsidian-i18n` behind injected
+  ports** — originally built and later dropped
+  ([#1710](https://github.com/aidenlx/zotlit/issues/1710)): a host's lifecycle
+  is short and follows its own runtime and UI; the security-sensitive part,
+  pack validation, stays in the package.
 - **Split compiler, runtime, and lifecycle packages** — introduces coordinated
   versioning around one pack schema without an independent consumer for any
   part.
 - **Import Obsidian and render notices/settings inside the package** — couples
-  reusable lifecycle policy to one UI and copy surface.
+  reusable pack validation and tooling to one UI and copy surface.
 
 ## Consequences
 
@@ -75,8 +65,22 @@ the layer's Scope and let callers join it. Serialize download start and reset
 admission, and commit the cache write with the corresponding lifecycle state.
 A reset interrupts the download and its waiters. The active pack stays
 applied until restart. A pack cached this session but never applied loses
-its pending restart when cleared. A reset removes the packs and consents
-of every build, as the 2026-11-23 amendment states. [Issue 178](https://github.com/aidenlx/zotlit-repo/issues/178)
+its pending restart when cleared. Reset Language Packs deletes every key
+under `<namespace>:i18n:pack:` and `<namespace>:i18n:consent:` in the vault's
+device storage, so it removes the packs and consents of each plugin version,
+not only of the running build; a reset and a downgrade then offer the pack
+again in both builds, while the other plugin's keys and the language
+preference stay. `DeviceStorage` lists the keys of this vault: because
+Obsidian documents only `App#loadLocalStorage` and `App#saveLocalStorage`,
+`appDeviceStorageSource` lists the `window.localStorage` keys under Obsidian's
+`${appId}-` prefix, beside the load and save calls whose keys it mirrors (a
+desktop check in Obsidian 1.15.1 confirmed the prefix and that a reset keeps
+the keys of other vaults). Rejected: reading the prefix through the documented
+API, which needs a probe write on each listing. Accepted limits: the listing
+depends on Obsidian's undocumented `${appId}-` key prefix (recheck `app.js`
+after an Obsidian update); a reset in an older build removes only that build's
+pack; and startup leaves packs cached by earlier versions in localStorage
+until the next reset. [Issue 178](https://github.com/aidenlx/zotlit-repo/issues/178) · [PR 240](https://github.com/aidenlx/zotlit-repo/pull/240) (`f12822019`)
 
 Use the same download toast from Settings and the consent notice. Start
 the work once and let the toast await the result before and after the
@@ -88,17 +92,3 @@ so the Settings row retains its control area. Hide the setting when the pack
 is active or no pack exists. When a restart is pending, show the status
 without an install action. Use the language name in the row and log the
 artifact identity and origin. [Language Pack lifecycle](../../packages/plugin-services/src/obsidian/language-pack/service.ts) · [Notices](../../packages/plugin-services/src/obsidian/language-pack/notices.ts) · [Settings copy](../../packages/plugin-services/src/obsidian/language-pack/setting-copy.ts)
-
-## Amendment (2026-11-23): a reset removes the Language Packs of every build
-
-Reset Language Packs deletes every key under `<namespace>:i18n:pack:` and `<namespace>:i18n:consent:` in the vault's device storage, so it removes the packs and consents of each plugin version, not only of the running build. A reset and a downgrade then offer the pack again in both builds. The other plugin's keys and the language preference stay. `DeviceStorage` lists the keys of this vault. Obsidian documents only `App#loadLocalStorage` and `App#saveLocalStorage`, so `appDeviceStorageSource` lists the `window.localStorage` keys under Obsidian's `${appId}-` prefix, beside the load and save calls whose keys it mirrors. A desktop check in Obsidian 1.15.1 confirmed the prefix and that a reset keeps the keys of other vaults.
-
-Accepted limits:
-
-- The listing depends on Obsidian's undocumented `${appId}-` key prefix. A change to that format in Obsidian stops Reset from finding the keys. Read the prefix again from the extracted `app.js` after an Obsidian update.
-- A reset in a build released before this change still removes only that build's pack.
-- Startup leaves the packs that earlier versions cached in localStorage. They stay until the next reset.
-
-Rejected: reading the prefix through the documented API. It needs a probe write on each listing.
-
-[Issue 178](https://github.com/aidenlx/zotlit-repo/issues/178) · [PR 240](https://github.com/aidenlx/zotlit-repo/pull/240) (`f12822019`)

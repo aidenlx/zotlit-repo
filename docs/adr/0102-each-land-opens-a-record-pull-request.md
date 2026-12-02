@@ -1,16 +1,12 @@
----
-status: accepted
----
-
 # Each land opens a record pull request
 
-Supersedes in part ADR 0097 (see [ADR 0131](0131-main-is-the-one-long-lived-branch.md)) and ADR 0096 (see [ADR 0130](0130-releases-publish-across-two-repositories-gated-by-source-tags.md)). Decided in spec [#122](https://github.com/aidenlx/zotlit-repo/issues/122) (Q3), built in [#123](https://github.com/aidenlx/zotlit-repo/issues/123).
+Decided in spec [#122](https://github.com/aidenlx/zotlit-repo/issues/122) (Q3), built in [#123](https://github.com/aidenlx/zotlit-repo/issues/123).
 
 ## Context
 
 ZotLit has one human maintainer, and agents write most of the code. A change reaches `main` only through `pnpm land`, and the pre-push hook lets an agent session push nothing itself. The record of a change stays in the agent session and in `.scratch/`: the review findings and their outcomes, the fix rounds, the architecture choices, and the e2e evidence. So the maintainer cannot see on GitHub what happened between the spec and the commits on `main`.
 
-ADR 0097 kept one branch on the source repository, and ADR 0096 removed pull requests. Both rules served the trunk model: one long-lived branch, and no merge path beside `pnpm land`. They do not need the source repository to have no task branches and no pull requests at all.
+The trunk model keeps one long-lived branch on the source repository ([ADR 0131](0131-main-is-the-one-long-lived-branch.md)) and no merge path beside `pnpm land` ([ADR 0128](0128-changes-land-on-main-through-a-serial-land-queue.md)). Those rules do not require the source repository to have no temporary task branches and no pull requests at all.
 
 ## Decision
 

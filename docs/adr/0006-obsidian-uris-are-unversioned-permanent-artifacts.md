@@ -20,7 +20,25 @@ pairs cannot give the same hash input just by moving their boundary. It is
 encoded as eight lowercase hexadecimal characters. The NFC test uses an
 ASCII e followed by combining acute (U+0301) rather than a precomposed é.
 [Hash reference](https://github.com/sindresorhus/djb2a/blob/main/index.js)
-[Percent-encoded normalization follow-up](https://github.com/aidenlx/zotlit-repo/issues/54)
+
+Because a file URI escapes each UTF-8 byte, NFC on the URI string cannot join
+a composed folder name (`Caf%C3%A9`) and a decomposed one (`Cafe%CC%81`) when
+the two runtimes read the same folder in different Unicode forms (for example,
+when one side gets the home folder from the platform and the other from
+`HOME`). The Source Id writer stays as it is so every Source Id already in a
+link keeps its value; the Obsidian receiver accepts a set of Source Ids
+computed over its profile and data paths as given, over both paths in NFC, and
+over both paths in NFD (`acceptedSourceIds` in
+`packages/protocol/src/source-id.ts`). The Zotero preference snapshot holds the
+set, and both the link gate and the Live Update HTTP gate match against it. A
+Source Id outside the set receives a bodyless 409 (`SOURCE_MISMATCH_STATUS`)
+for a batch PUT and 204 otherwise. The first entry is the Id the writer
+computes, and settings and CLI output display that Id. Changing the writer was
+rejected because it would change the Id of an install whose two runtimes
+already agree on a decomposed path, breaking saved links. Accepted limit: a
+path that mixes both forms in one string, or a profile path and a data path in
+different forms, matches only when one of the three spellings equals the
+sender's. [Normalization follow-up](https://github.com/aidenlx/zotlit-repo/issues/54)
 
 HTTP sends the id in `X-Zotlit-Source-Id` and the receiver checks it at the
 transport edge. Install-specific public links carry `source-id` and require
@@ -68,8 +86,6 @@ optional parameters when the caller supplies a non-default choice:
   this form.
 - `explore` can anchor on an annotation key. `open-attachment` accepts an
   item or attachment id and resolves the file on the receiver.
-- `import-profile` requests a clipboard handoff. The Profile document stays
-  outside the URI.
 
 The HTTP version applies to the notification, status, update, and import
 schemas. The wire-surface test keeps a single snapshot so schema changes can
@@ -95,7 +111,7 @@ identity. A personal-library link has no group id.
 
 The Companion uses Zotero's external launcher for Obsidian links so Zotero checks the registered OS handler and clears its Mozilla environment variables. Gecko 140.15 requires the triggering principal that older Zotero calls omit. Affected builds can raise `NS_ERROR_ILLEGAL_VALUE` before reaching the OS handler. The Companion preserves Zotero's default path, propagates other error results, and uses the host's external protocol service for that compatibility case. The host supplies the relevant Services members even though the sandbox types omit them. The regression test exercises both the normal and fallback paths. [Zotero launcher](https://github.com/zotero/zotero/blob/10.0.2/chrome/content/zotero/xpcom/zotero.js) · [Gecko external protocol launcher](https://hg.mozilla.org/releases/mozilla-esr140/file/FIREFOX_140_15_0esr_RELEASE/uriloader/exthandler/nsExternalHelperAppService.cpp#l1012)
 
-The Companion sends a batch by URI up to 2,000 characters to avoid OS-handler truncation on some platforms. Larger batches use a PUT to the Obsidian listener. A PUT cannot bring Obsidian forward, so the Companion uses a progress window to tell the user to continue there. If no listener is reachable, it points to the server setting. Both batch and Literature Note status requests distinguish HTTP 426 so the user can update incompatible plugin versions. A source mismatch on a Literature Note status request returns a bodyless HTTP 204. For note status it keeps the existing cache, since a successful status response contains a valid key list. The listener accepts a batch PUT with HTTP 204. A batch PUT discarded at the Source Id gate returns a bodyless HTTP 409, and the Companion tells the user about the mismatch. [Batch rejection feedback](https://github.com/aidenlx/zotlit-repo/issues/95)
+The Companion sends a batch by URI up to 2,000 characters to avoid OS-handler truncation on some platforms. Larger batches use a PUT to the Obsidian listener. A PUT cannot bring Obsidian forward, so the Companion uses a progress window to tell the user to continue there. If no listener is reachable, it points to the server setting. Both batch and Literature Note status requests distinguish HTTP 426 so the user can update incompatible plugin versions. A source mismatch on a Literature Note status GET or a `/notify` POST returns a bodyless HTTP 204 (for note status it keeps the existing cache, since a successful status response contains a valid key list). The listener accepts a batch PUT with HTTP 204. A batch PUT discarded at the Source Id gate returns a bodyless HTTP 409 (`SOURCE_MISMATCH_STATUS` in `@zotlit/protocol`), and the Companion tells the user about the mismatch. Request bodies and headers stay the same, so `PROTOCOL_VERSION` stays 9. Accepted limit: an older Companion reads the 409 as a failed response and shows its generic failure message, with no mismatch reason; in all four pairings of old and new versions, an accepted batch returns 204 and shows the handoff. Rejected: a `PROTOCOL_VERSION` bump, because no request body or header changes, no pairing loses a prior result, and a bump would answer HTTP 426 to every request from an older Companion. [Batch rejection feedback](https://github.com/aidenlx/zotlit-repo/issues/95)
 
 The pane placement preference stores `active` to represent the default in the literal preferences file. It omits placement on the wire for that value or an unrecognized value, so the receiver follows its default.
 
@@ -147,40 +163,3 @@ links use a synced Indexed Key, with no source identity. Decimal wire
 values carry a numeric Zotero Item ID. Collection keys use the same
 object-key format as Item keys.
 [Action constants](../../packages/protocol/src/actions.ts)
-
-## Amendment (2026-11-23): a discarded batch PUT answers 409 in protocol version 9
-
-The listener answers a batch PUT that the Source Id gate discards with a bodyless HTTP 409 (`SOURCE_MISMATCH_STATUS` in `@zotlit/protocol`). The Companion then shows a source-mismatch message. A Literature Note status GET and a `/notify` POST with a different Source Id keep the bodyless 204. Request bodies and headers stay the same, so `PROTOCOL_VERSION` stays 9.
-
-Accepted limit: an older Companion reads the 409 as a failed response and shows its generic failure message, with no mismatch reason. In all four pairings of old and new versions, an accepted batch returns 204 and shows the handoff.
-
-Rejected: a `PROTOCOL_VERSION` bump. No request body or header changes, and no pairing loses a result it had before. A bump would also make the version gate answer HTTP 426 to every request from an older Companion.
-
-The change is landing from branch `fix/companion-ops-92-94-95-154`. [Issue 95](https://github.com/aidenlx/zotlit-repo/issues/95)
-
-## Amendment (2026-11-23): the receiver accepts both Unicode spellings of its paths
-
-The Source Id writer stays as it is, so every Source Id already in a link
-keeps its value. The Companion and the plugin hash the serialized file URI.
-A file URI escapes each UTF-8 byte, so NFC on the URI string cannot join a
-composed folder name (`Caf%C3%A9`) and a decomposed one (`Cafe%CC%81`). The
-two runtimes can read the same folder in different forms, for example when
-one side gets the home folder from the platform and the other from `HOME`.
-
-The Obsidian receiver therefore accepts a set of Source Ids. It computes
-the current algorithm over its profile and data paths as given, over both
-paths in NFC, and over both paths in NFD. `acceptedSourceIds` in
-`packages/protocol/src/source-id.ts` defines the set, the Zotero
-preference snapshot holds it, and the link gate and the Live Update HTTP
-gate both match against it. A Source Id outside the set gets the answers
-in the amendment above: 409 for a batch PUT, 204 otherwise. The first entry
-is the Id the writer computes, and the settings and command-line output
-show that Id.
-
-Changing the writer was rejected because it would change the Id of an
-install whose two runtimes already agree on a decomposed path, and every
-saved link from that install would stop working.
-
-Limit: a path that mixes both forms in one string, or a profile path and a
-data path in different forms, matches only when one of the three spellings
-equals the sender's. [Normalization follow-up](https://github.com/aidenlx/zotlit-repo/issues/54)
