@@ -112,6 +112,7 @@
     "@hono/node-server": "catalog:",
     "@pnpm/find-workspace-dir": "catalog:",
     "@tailwindcss/node": "catalog:",
+    "@tailwindcss/oxide": "4.3.0",
     "@types/node": "catalog:",
     "@types/semver": "^7.7.1",
     "@types/yargs": "catalog:",

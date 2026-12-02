@@ -13,7 +13,9 @@ import {
   checkRequires,
   checkBundleRuntime,
   checkSelectors,
+  checkStyleSources,
   bundleFile,
+  STYLESHEET_ENTRIES,
 } from "./bundle-gate.ts";
 import { RUNTIMES } from "./runtime-table.ts";
 import { OBSIDIAN_MODULE_ONLY, PUBLISHED_PLUGINS } from "./shell/plugins.ts";
@@ -188,6 +190,52 @@ describe("checkSelectors", () => {
       expect.stringContaining('styles.css holds ":has()" inside'),
     ]);
   });
+});
+
+describe("checkStyleSources", () => {
+  const workspace = join(import.meta.dirname, "../../..");
+
+  async function sheet(name: string, css: string) {
+    const dir = join(scratch, name);
+    await mkdir(join(dir, "src/__fixtures__"), { recursive: true });
+    await writeFile(join(dir, "src/entry.css"), css);
+    await writeFile(join(dir, "src/view.tsx"), '<i class="zt:p-1" />');
+    await writeFile(join(dir, "src/view.test.ts"), '"zt:p-2"');
+    await writeFile(join(dir, "src/__fixtures__/case.ts"), '"zt:p-3"');
+    await writeFile(join(dir, "src/notes.md"), "zt:p-4");
+    return join(name, "src/entry.css");
+  }
+
+  it("fails a stylesheet whose sources reach test, fixture and Markdown files", async () => {
+    const entry = await sheet(
+      "scans-tests",
+      '@import "tailwindcss/utilities.css";',
+    );
+    expect(await checkStyleSources(scratch, entry, "scans-tests")).toEqual([
+      expect.stringContaining("scans 3 test, fixture or Markdown files"),
+    ]);
+  });
+
+  it("passes a stylesheet that leaves those files out", async () => {
+    const entry = await sheet(
+      "skips-tests",
+      [
+        '@import "tailwindcss/utilities.css" source(none);',
+        '@source ".";',
+        '@source not "./**/*.test.ts";',
+        '@source not "./**/__fixtures__";',
+        '@source not "./**/*.md";',
+      ].join("\n"),
+    );
+    expect(await checkStyleSources(scratch, entry, "skips-tests")).toEqual([]);
+  });
+
+  it.each(STYLESHEET_ENTRIES)(
+    "keeps the class names of test files out of $stylesheet",
+    async ({ stylesheet, base }) => {
+      expect(await checkStyleSources(workspace, stylesheet, base)).toEqual([]);
+    },
+  );
 });
 
 describe("checkRequires", () => {

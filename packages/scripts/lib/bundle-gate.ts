@@ -1,9 +1,11 @@
 import type { Runtime } from "#runtime-table";
 import type { PublishedPlugin } from "#shell/plugins";
+import { compile } from "@tailwindcss/node";
+import { Scanner } from "@tailwindcss/oxide";
 import type { Selector } from "lightningcss";
 import { transform } from "lightningcss";
 import { readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { parseSync } from "vite";
 
 import {
@@ -232,6 +234,52 @@ export function checkSelectors(file: string, css: string): string[] {
     },
   });
   return failures;
+}
+
+export const STYLESHEET_ENTRIES = [
+  { stylesheet: "apps/obsidian/src/zt-main.css", base: "apps/obsidian" },
+  { stylesheet: "apps/reader/src/main.css", base: "apps/reader" },
+  {
+    stylesheet: "packages/pdf-reader/src/core/styles/index.css",
+    base: "packages/pdf-reader",
+  },
+] as const;
+
+const UNSHIPPED_SOURCE =
+  /\.(?:test|browser-test|bench)\.[cm]?[jt]sx?$|(?:^|\/)(?:__fixtures__|__snapshots__|__mocks__)\/|\.md$/;
+
+export async function checkStyleSources(
+  workspaceRoot: string,
+  stylesheet: string,
+  base: string,
+): Promise<string[]> {
+  const from = join(workspaceRoot, stylesheet);
+  const compiler = await compile(await readFile(from, "utf8"), {
+    base: dirname(from),
+    from,
+    onDependency: () => {},
+  });
+  const root = compiler.root;
+  const scanner = new Scanner({
+    sources: [
+      ...(root === null
+        ? [{ base: join(workspaceRoot, base), pattern: "**/*", negated: false }]
+        : root === "none"
+          ? []
+          : [{ ...root, negated: false }]),
+      ...compiler.sources,
+    ],
+  });
+  scanner.scan();
+  const held = scanner.files
+    .map((file) => relative(workspaceRoot, file))
+    .filter((file) => UNSHIPPED_SOURCE.test(file))
+    .toSorted();
+  return held.length === 0
+    ? []
+    : [
+        `${stylesheet} scans ${held.length} test, fixture or Markdown files, so their class names compile into the shipped sheet, for example ${held.slice(0, 3).join(", ")}. Leave them out with an "@source not" rule (apps/obsidian/policies/tailwind-first.md).`,
+      ];
 }
 
 export async function checkBundle(

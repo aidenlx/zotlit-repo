@@ -12,7 +12,9 @@ import {
   checkBundle,
   checkBundleRuntime,
   checkSelectors,
+  checkStyleSources,
   developmentOnlyFailures,
+  STYLESHEET_ENTRIES,
 } from "#bundle-gate";
 import {
   missingObsidianRuntime,
@@ -123,6 +125,17 @@ for (const { title, name, css } of rootSheets)
     lines: [`${name} ${Buffer.byteLength(css).toLocaleString("en-US")} B`],
     failures: checkSelectors(name, css),
   });
+reports.push({
+  name: "Tailwind sources",
+  lines: STYLESHEET_ENTRIES.map(({ stylesheet }) => stylesheet),
+  failures: (
+    await Promise.all(
+      STYLESHEET_ENTRIES.map(({ stylesheet, base }) =>
+        checkStyleSources(workspaceRoot, stylesheet, base),
+      ),
+    )
+  ).flat(),
+});
 reports.push(
   process.argv.includes("--no-style-recalc")
     ? {

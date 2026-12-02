@@ -1,5 +1,6 @@
 @import "@zotlit/obsidian-kit/theme.css";
 
+@source ".";
 @source "../../../packages/obsidian-desktop/src";
 @source "../../../packages/obsidian-kit/src";
 @source "../../../packages/plugin-kernel/src";

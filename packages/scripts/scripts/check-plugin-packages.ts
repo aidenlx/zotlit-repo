@@ -51,9 +51,9 @@ for (const name of Object.keys(HOSTS) as HostName[]) {
   };
 
   const stylesheetPath = join(host, stylesheet);
-  const cssSources = (await stylesheetSources(stylesheetPath)).map((path) =>
-    relative(root, path),
-  );
+  const cssSources = (await stylesheetSources(stylesheetPath))
+    .map((path) => relative(root, path))
+    .filter((path) => path.startsWith("packages/"));
   compare(relative(root, stylesheetPath), styled, cssSources);
 
   const inputs = turbo.tasks[reviewTask]?.inputs ?? [];

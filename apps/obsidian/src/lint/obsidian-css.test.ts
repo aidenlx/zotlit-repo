@@ -166,18 +166,15 @@ tester.run("no-setting-in-react", noSettingInReact, {
   ],
 });
 
-const withPrefix = (prefix: string, name: string) => [prefix, name].join(":");
-const annotationCardClass = withPrefix(
-  "zt",
-  "group-has-[:focus-visible:not(.cm-content)]:opacity-100",
-);
+const annotationCardClass =
+  "zt:group-has-[:focus-visible:not(.cm-content)]:opacity-100";
 
 tester.run("no-ancestor-has-variant", noAncestorHasVariant, {
   valid: [
     'cn("zt:[:where(.zt-annot-card):has(:focus-visible:not(.cm-content))_&]:opacity-100")',
     'cn("zt:group zt:group-focus-visible:opacity-100 zt:group-hover/quote:opacity-100")',
     'cn("zt:in-[.mod-sidedock]:flex")',
-    `cn("${withPrefix("zt", "peer-has-checked:opacity-100")}")`,
+    'cn("zt:peer-has-checked:opacity-100")',
     'const text = "a group-has-been-made"',
   ],
   invalid: [
@@ -188,11 +185,11 @@ tester.run("no-ancestor-has-variant", noAncestorHasVariant, {
       ],
     },
     {
-      code: `<div className="${withPrefix("zpr", "group-has-checked/row:flex")}" />`,
+      code: '<div className="zpr:group-has-checked/row:flex" />',
       errors: [{ messageId: "ancestorHas" }],
     },
     {
-      code: `cva("${withPrefix("zt", "in-[.zt-card:has(:focus-visible)]:opacity-100")}")`,
+      code: 'cva("zt:in-[.zt-card:has(:focus-visible)]:opacity-100")',
       errors: [{ messageId: "ancestorHas" }],
     },
   ],

@@ -39,15 +39,7 @@ async function tailwindLayers(): Promise<string> {
     base: stylesDir,
     onDependency: () => {},
   });
-  const scanner = new Scanner({
-    sources: [
-      {
-        base: join(packageRoot, "src/core"),
-        pattern: "**/*.{ts,tsx}",
-        negated: false,
-      },
-    ],
-  });
+  const scanner = new Scanner({ sources: compiler.sources });
   return compiler.build(scanner.scan());
 }
 
