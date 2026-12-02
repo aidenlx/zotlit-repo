@@ -188,6 +188,7 @@ export class AnnotationsLayout extends Component {
   readonly #runner: ViewRunner;
   #actions: AnnotActions | null = null;
   #root: Root | null = null;
+  #aimInsert: (() => void) | null = null;
   #el: HTMLElement | null = null;
   #subscriptions: DisposableStack | null = null;
   #shown: readonly string[] = [];
@@ -246,6 +247,7 @@ export class AnnotationsLayout extends Component {
         annotationInsertSnapshot(this.store.getState(), annotation),
     };
     const insert = createInsertHandler(insertDeps);
+    this.#aimInsert = insert.aim;
     const drag = createDragInsertHandler(insertDeps);
     subscriptions.defer(insert.cancel);
     subscriptions.defer(drag.cancel);
@@ -337,6 +339,10 @@ export class AnnotationsLayout extends Component {
     const actions = this.#actions;
     if (!actions) throw new Error("The Annotations Layout renders once loaded");
     this.#root?.unmount();
+    if (this.#el !== el)
+      this.registerDomEvent(el, "pointerdown", () => this.#aimInsert?.(), {
+        capture: true,
+      });
     this.#el = el;
     this.#root = createRoot(el);
     this.#root.render(

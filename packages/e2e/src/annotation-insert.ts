@@ -220,6 +220,7 @@ export async function verifyAnnotationInsert(
           ).find((el) => el.textContent.trim() === "Insert into note");
           if (!menu || menu.classList.contains("is-disabled"))
             throw new Error("Insert menu unavailable");
+          if (host === "popout") await page.activateLeafWindow(s.viewLeaf);
           page.press(menu, "Insert into note");
         },
         { mode, host },

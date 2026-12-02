@@ -8,6 +8,7 @@ import type {
   EventRef,
   MarkdownFileInfo,
   Workspace,
+  WorkspaceContainer,
   WorkspaceLeaf,
 } from "obsidian";
 import { MarkdownView } from "obsidian";
@@ -113,7 +114,10 @@ function fixture() {
     EventRef,
     { name: string; callback: (...args: never[]) => unknown }
   >();
-  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
+  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+    getContainer: () =>
+      stubService<WorkspaceContainer>("WorkspaceContainer", {}),
+  });
   const view = new MarkdownView(leaf);
   Object.assign(view, info, { getMode: () => "source" });
   leaf.view = view;

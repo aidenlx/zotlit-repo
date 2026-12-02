@@ -12,6 +12,7 @@ import {
 import type {
   Editor,
   Workspace as WorkspaceApi,
+  WorkspaceContainer,
   WorkspaceLeaf,
 } from "obsidian";
 import { MarkdownView, TextFileView, TFile } from "obsidian";
@@ -25,6 +26,8 @@ import { MemoryWorkspace } from "./__fixtures__/obsidian-workspace.ts";
 import { Menu } from "#__mocks__/obsidian.ts";
 import { ObsidianApp } from "#obsidian-app.ts";
 import {
+  insertionEditor,
+  keptInsertion,
   layerWorkspace,
   layerWorkspaceFrom,
   Workspace,
@@ -397,3 +400,59 @@ it.effect(
       expect(withoutReader).toBeNull();
     }),
 );
+
+function windowEditor(container: WorkspaceContainer) {
+  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+    getContainer: () => container,
+  });
+  const view = new MarkdownView(leaf);
+  let mode: "source" | "preview" = "source";
+  Object.assign(leaf, { view });
+  Object.assign(view, { getMode: () => mode });
+  return {
+    leaf,
+    view,
+    read: () => {
+      mode = "preview";
+    },
+  };
+}
+
+it("keeps an insertion aimed at a pop-out note while the main window takes focus, and drops it when the pop-out turns to reading view or another of its tabs opens", () => {
+  const mainWindow = stubService<WorkspaceContainer>("WorkspaceContainer", {});
+  const popoutWindow = stubService<WorkspaceContainer>(
+    "WorkspaceContainer",
+    {},
+  );
+  const popout = windowEditor(popoutWindow);
+  const main = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+    getContainer: () => mainWindow,
+    view: undefined,
+  });
+  const recent = new Map<WorkspaceContainer | undefined, WorkspaceLeaf>([
+    [mainWindow, main],
+    [popoutWindow, popout.leaf],
+  ]);
+  const source = {
+    activeEditor: null,
+    getMostRecentLeaf: (root?: WorkspaceContainer) =>
+      root === undefined ? main : (recent.get(root) ?? null),
+  };
+  const acrossWindows = {
+    current: insertionEditor(source),
+    kept: keptInsertion(source, popout.view),
+  };
+  recent.set(popoutWindow, windowEditor(popoutWindow).leaf);
+  const afterSwitch = keptInsertion(source, popout.view);
+  recent.set(popoutWindow, popout.leaf);
+  popout.read();
+  expect({
+    acrossWindows,
+    afterSwitch,
+    reading: keptInsertion(source, popout.view),
+  }).toEqual({
+    acrossWindows: { current: null, kept: popout.view },
+    afterSwitch: null,
+    reading: null,
+  });
+});

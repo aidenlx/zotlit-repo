@@ -2,7 +2,11 @@ import type { AnnotationRecord } from "#obsidian/annotation-repository/service.t
 import { nanoid } from "nanoid";
 import type { App, Editor, MarkdownFileInfo, TFile } from "obsidian";
 
-import { insertionEditor } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import {
+  holdsInsertion,
+  insertionEditor,
+  keptInsertion,
+} from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import { latestSlot } from "@zotlit/obsidian-kit/view-runner.ts";
 import { observeExit } from "@zotlit/plugin-kernel/fiber-exit.ts";
@@ -117,27 +121,28 @@ export function createInsertHandler<R>(deps: InsertDeps<R>) {
           captureInsertion({
             editor,
             info,
-            isCurrent: () => {
-              const current = insertionEditor(deps.app.workspace);
-              return current?.editor === editor && current.file === info.file;
-            },
+            isCurrent: () => holdsInsertion(deps.app.workspace, info),
             watchChanges: watchInsertionWorkspace(deps.app.workspace),
           }),
       }),
     );
   };
+  let aimed: MarkdownFileInfo | null = null;
+  const held = () => keptInsertion(deps.app.workspace, aimed);
+  const aim = () => {
+    aimed = insertionEditor(deps.app.workspace) ?? held();
+  };
   const offer = () => {
-    const info = insertionEditor(deps.app.workspace);
+    const info = held() ?? insertionEditor(deps.app.workspace);
+    aimed = info;
     const file = info?.file;
     const editor = info?.editor;
     if (!info || !file || !editor) return null;
     return (annotation: AnnotationRecord) => {
-      const current = insertionEditor(deps.app.workspace);
       if (
-        current?.file !== file ||
-        current.editor !== editor ||
         info.file !== file ||
-        info.editor !== editor
+        info.editor !== editor ||
+        !holdsInsertion(deps.app.workspace, info)
       )
         return null;
       return insertInto(annotation, info);
@@ -145,7 +150,7 @@ export function createInsertHandler<R>(deps: InsertDeps<R>) {
   };
   const insert = (annotation: AnnotationRecord) =>
     insertInto(annotation, insertionEditor(deps.app.workspace));
-  return Object.assign(insert, { cancel, offer });
+  return Object.assign(insert, { aim, cancel, offer });
 }
 
 interface ActiveDrag {

@@ -95,6 +95,33 @@ export function insertionEditor(
     : null;
 }
 
+export function holdsInsertion(
+  source: Pick<WorkspaceSource, "activeEditor" | "getMostRecentLeaf">,
+  target: MarkdownFileInfo,
+): boolean {
+  if (target instanceof MarkdownView) {
+    const { leaf } = target;
+    return (
+      leaf.view === target &&
+      target.getMode() === "source" &&
+      source.getMostRecentLeaf(leaf.getContainer()) === leaf
+    );
+  }
+  const current = insertionEditor(source);
+  return (
+    current !== null &&
+    current.editor === target.editor &&
+    current.file === target.file
+  );
+}
+
+export function keptInsertion(
+  source: Pick<WorkspaceSource, "activeEditor" | "getMostRecentLeaf">,
+  aimed: MarkdownFileInfo | null,
+): MarkdownFileInfo | null {
+  return aimed && holdsInsertion(source, aimed) ? aimed : null;
+}
+
 export type WorkspaceEvent =
   | {
       readonly _tag: "quick-preview";
