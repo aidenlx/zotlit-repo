@@ -49,7 +49,7 @@ export class QueryFileView extends TextFileView {
         this.leaf.updateHeader();
       }),
     );
-    this.query.render(this.contentEl);
+    this.query.render(this.contentEl, "next-task");
   }
 
   override getViewData(): string {

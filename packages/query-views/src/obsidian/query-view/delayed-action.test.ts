@@ -28,6 +28,21 @@ it("replaces a pending action and runs the latest one once after the delay", () 
   expect(latest).toHaveBeenCalledTimes(1);
 });
 
+it("runs an action with no delay in a later task, not while it is scheduled", () => {
+  const callbacks: (() => void)[] = [];
+  const host: TimerHost = {
+    setTimeout: vi.fn((callback: () => void) => callbacks.push(callback)),
+    clearTimeout: vi.fn(),
+  };
+  const action = vi.fn();
+
+  new DelayedAction(0).schedule(host, action);
+  expect(host.setTimeout).toHaveBeenCalledWith(expect.any(Function), 0);
+  expect(action).not.toHaveBeenCalled();
+  callbacks[0]!();
+  expect(action).toHaveBeenCalledTimes(1);
+});
+
 it("cancels a pending action", () => {
   const callback = vi.fn();
   const host: TimerHost = {

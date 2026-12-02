@@ -108,6 +108,8 @@ function attachmentReads(events: readonly RunEvent[]): StatementRun[] {
 }
 
 function itemIDsBound(statement: StatementRun): number[] {
+  const { itemIDs } = statement.params;
+  if (typeof itemIDs === "string") return JSON.parse(itemIDs) as number[];
   return Object.entries(statement.params)
     .filter(([name]) => /^id\d+$/.test(name))
     .map(([, param]) => param)

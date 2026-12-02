@@ -331,6 +331,7 @@ export class QueryView extends Component implements HistorySurface {
     () => (this.state.getState().results ?? NO_RESULTS).records,
   );
   readonly #listRerun = new DelayedAction(RERUN_DELAY_MS);
+  readonly #mount = new DelayedAction(0);
   #listChanges = 0;
   #el: HTMLElement | null = null;
   constructor(deps: QueryViewDeps, host: QueryViewHost) {
@@ -508,6 +509,7 @@ export class QueryView extends Component implements HistorySurface {
     this.#release = null;
     this.#shownRequest = null;
     this.#runRequest = null;
+    this.#mount.cancel();
     this.#rendered = false;
     this.#el = null;
     this.#cards.release();
@@ -518,18 +520,23 @@ export class QueryView extends Component implements HistorySurface {
     return this.#el?.closest(".print") != null;
   }
 
-  render(el: HTMLElement): void {
+  render(el: HTMLElement, when: "now" | "next-task" = "now"): void {
     el.addClass("zt-query-view");
     this.#el = el;
     this.#rendered = true;
-    this.#layout.render(
-      el,
-      <ViewRegistryProvider registry={this.registry}>
-        <QueryTaskProvider value={(task, failed) => this.runTask(task, failed)}>
-          <QueryViewBody view={this} />
-        </QueryTaskProvider>
-      </ViewRegistryProvider>,
-    );
+    const draw = () =>
+      this.#layout.render(
+        el,
+        <ViewRegistryProvider registry={this.registry}>
+          <QueryTaskProvider
+            value={(task, failed) => this.runTask(task, failed)}
+          >
+            <QueryViewBody view={this} />
+          </QueryTaskProvider>
+        </ViewRegistryProvider>,
+      );
+    if (when === "now") draw();
+    else this.#mount.schedule(el.win, draw);
   }
 
   setText(text: string): void {

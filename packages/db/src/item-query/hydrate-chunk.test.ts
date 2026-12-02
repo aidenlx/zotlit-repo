@@ -340,6 +340,57 @@ describe("readHydrateChunk", () => {
     ).toEqual([]);
   });
 
+  it("binds the Item IDs of a chunk as one JSON list in each statement", () => {
+    using scenario = openScenarioDatabase(connectClient);
+    const params: Record<string, unknown>[] = [];
+    const ids = [
+      itemID(scenario, "fullDateArticle"),
+      itemID(scenario, "yearMonthBook"),
+    ];
+
+    runOk(
+      scenario,
+      Effect.gen(function* () {
+        const vocabulary = yield* readFieldVocabulary;
+        const collectionPaths = yield* readCollectionPaths({ libraryID: 1 });
+        return yield* readHydrateChunk({
+          vocabulary,
+          itemIDs: ids,
+          fields: { builtIn: ["title"], custom: [] },
+          relations: ["creators", "tags", "collections"],
+          collectionPaths,
+        });
+      }).pipe(
+        Effect.provideService(ItemQueryStatementObserver, (run) => {
+          if (run.reader === "hydrate-chunk") params.push(run.params);
+        }),
+      ),
+    );
+
+    expect(params).toHaveLength(4);
+    for (const bound of params)
+      expect(JSON.parse(String(bound.itemIDs))).toEqual(ids);
+    expect(params.map((bound) => Object.keys(bound).toSorted())).toEqual([
+      ["fieldIDs", "itemIDs"],
+      ["itemIDs"],
+      ["itemIDs"],
+      ["itemIDs"],
+    ]);
+  });
+
+  it("gives Items one shared empty custom-field map when no custom field is read", () => {
+    using scenario = openScenarioDatabase(connectClient);
+    const items = hydrate(scenario, ["fullDateArticle", "yearMonthBook"], {
+      builtIn: ["title"],
+      custom: [],
+    });
+
+    expect(items.get("fullDateArticle")?.custom.size).toBe(0);
+    expect(items.get("fullDateArticle")?.custom).toBe(
+      items.get("yearMonthBook")?.custom,
+    );
+  });
+
   it("rejects a chunk larger than the chunk size", () => {
     using scenario = openScenarioDatabase(connectClient);
     expect(HYDRATE_CHUNK_SIZE).toBe(250);
