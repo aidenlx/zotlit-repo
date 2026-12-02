@@ -984,17 +984,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             NodeFilter.SHOW_TEXT,
             { acceptNode: (n) => (n.textContent!.trim() ? 1 : 3) },
           );
-          const text = walker.nextNode();
-          const range = activeDocument.createRange();
-          range.selectNodeContents(text!);
-          const rect = range.getClientRects()[0];
+          const host = walker.nextNode()!.parentElement!;
+          const style = getComputedStyle(host);
           return (
-            rect!.top -
-            (Number.parseFloat(
-              getComputedStyle(text!.parentElement!).lineHeight,
-            ) -
-              rect!.height) /
-              2 -
+            host.getBoundingClientRect().top +
+            Number.parseFloat(style.borderTopWidth) +
+            Number.parseFloat(style.paddingTop) -
             row
           );
         },
@@ -1051,17 +1046,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             NodeFilter.SHOW_TEXT,
             { acceptNode: (n) => (n.textContent!.trim() ? 1 : 3) },
           );
-          const text = walker.nextNode();
-          const range = activeDocument.createRange();
-          range.selectNodeContents(text!);
-          const rect = range.getClientRects()[0];
+          const host = walker.nextNode()!.parentElement!;
+          const style = getComputedStyle(host);
           return (
-            rect!.top -
-            (Number.parseFloat(
-              getComputedStyle(text!.parentElement!).lineHeight,
-            ) -
-              rect!.height) /
-              2 -
+            host.getBoundingClientRect().top +
+            Number.parseFloat(style.borderTopWidth) +
+            Number.parseFloat(style.paddingTop) -
             row
           );
         },

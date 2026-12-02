@@ -40,6 +40,23 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
       process.env.ZOTLIT_RUN_CONTAINER ||
       process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN
     ) {
+      if (
+        process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN &&
+        !sessionStorage.getItem("zotlit-e2e-window-sized")
+      ) {
+        sessionStorage.setItem("zotlit-e2e-window-sized", "1");
+        const win = remote.getCurrentWindow();
+        const { workArea } = remote.screen.getDisplayMatching(win.getBounds());
+        const titleBar = win.getBounds().height - win.getContentBounds().height;
+        const width = 1280;
+        const height = Math.min(1024, workArea.height - titleBar);
+        win.setContentSize(width, height);
+        const size = win.getContentSize();
+        if (size[0] !== width || size[1] !== height)
+          throw new Error(
+            `The vault window has a content size of ${size.join("x")}, not ${width}x${height}; work area ${JSON.stringify(workArea)}, title bar ${titleBar} px`,
+          );
+      }
       const ref = app.workspace.on("window-open", apply);
       apply();
       window.__ztRestoreBackgroundThrottling = () => {

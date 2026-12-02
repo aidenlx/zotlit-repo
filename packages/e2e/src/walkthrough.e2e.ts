@@ -9,6 +9,7 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { anyString } from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
+import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { EFFECT_MODULE_PATH } from "./effect-module.ts";
 import { useListingProfile } from "./listing-profile.ts";
 import { cliCommand, obRun, obRunUntil } from "./obsidian-cli.ts";
@@ -2952,37 +2953,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
 
   it("creates a Profile from a name alone in Add profile and opens it on Name and folder", async () => {
     const m = await import("@zotlit/plugin-messages/messages.ts");
-    await obRun(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-
-        app.vault.setConfig("settingsPopoutWindow", false);
-        app.setting.open();
-      },
-      undefined,
-    );
-    await obRun(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-
-        app.setting.openTabById("zotlit");
-      },
-      undefined,
-    );
-    await obRun(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-
-        app.setting.navigateToSearchResult({
-          tab: app.setting.activeTab!,
-          pagePath: ["settings_page_profiles"],
-        });
-      },
-      undefined,
-    );
+    await openProfilesSettings(vaultId, "settings_page_profiles");
 
     await obRunUntil(
       vaultId,

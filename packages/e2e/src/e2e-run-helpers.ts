@@ -46,26 +46,11 @@ export async function openProfilesSettings(
 ) {
   await obRun(
     vaultId,
-    async ({ app }) => {
+    async ({ app }, { pageId }) => {
       app.vault.setConfig("settingsPopoutWindow", false);
       app.setting.open();
-    },
-    undefined,
-  );
-  await obRun(
-    vaultId,
-    async ({ app }) => {
-      app.setting.openTabById("zotlit");
-    },
-    undefined,
-  );
-  await obRun(
-    vaultId,
-    async ({ app }, { pageId }) => {
-      app.setting.navigateToSearchResult({
-        tab: app.setting.activeTab!,
-        pagePath: [pageId],
-      });
+      const tab = app.setting.openTabById("zotlit")!;
+      app.setting.navigateToSearchResult({ tab, pagePath: [pageId] });
     },
     { pageId },
   );

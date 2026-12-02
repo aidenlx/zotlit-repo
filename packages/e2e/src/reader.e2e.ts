@@ -3274,12 +3274,17 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             page.until(
               `the embed ${src}`,
               () => {
-                const found = preview.querySelector<HTMLElement>(
-                  `.internal-embed.pdf-embed[src="${src}"]:has(.zpr-root[data-zpr-kind="embed"] .page canvas)`,
+                const embed = preview.querySelector<HTMLElement>(
+                  `.internal-embed.pdf-embed[src="${src}"]`,
                 );
-                if (!found) preview.scrollTop += preview.clientHeight / 2;
-                if (found)
-                  found.scrollIntoView({ block: "start", behavior: "instant" });
+                const found = embed?.matches(
+                  ':has(.zpr-root[data-zpr-kind="embed"] .page canvas)',
+                )
+                  ? embed
+                  : null;
+                if (embed)
+                  embed.scrollIntoView({ block: "start", behavior: "instant" });
+                else preview.scrollTop += preview.clientHeight / 2;
                 const height = found && heightOf(found);
                 return height && height.toolbar > 0 ? { found, height } : null;
               },
