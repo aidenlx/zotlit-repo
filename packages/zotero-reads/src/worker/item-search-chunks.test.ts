@@ -27,7 +27,7 @@ it.live.each([
   { name: "a short prefix", query: "ka" },
   { name: "a misspelt word", query: "kahnemann" },
 ])(
-  "runs each statement of a search for $name in its own turn, and reads the Items ten hits at a time",
+  "runs each statement of a search for $name in its own turn, and reads the shown part of the Items fifty hits at a time",
   ({ query }) =>
     Effect.gen(function* () {
       const context = yield* Layer.build(
@@ -78,8 +78,8 @@ it.live.each([
         ]).flat(),
       );
       expect(itemReads).toEqual(
-        Array.from({ length: Math.ceil(expected.length / 10) }, (_, chunk) =>
-          Math.min(10, expected.length - chunk * 10),
+        Array.from({ length: Math.ceil(expected.length / 50) }, (_, chunk) =>
+          Math.min(50, expected.length - chunk * 50),
         ),
       );
     }).pipe(Effect.scoped),

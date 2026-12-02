@@ -154,7 +154,7 @@ describe.skipIf(!reachable)(
           const hit = hits.find((h) => h.item.key === key);
           if (!hit) throw new Error(`no item ${key}`);
           const result = await zotlit.services.noteFeature.createNote(
-            hit.item,
+            (await zotlit.services.itemLookup.item(hit.item.indexedKey))!,
             {},
           );
           if (result.outcome !== "created") throw new Error("note refused");

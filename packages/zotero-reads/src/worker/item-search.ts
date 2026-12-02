@@ -8,8 +8,8 @@ import type {
 import { Array as Arr, Context, Effect, Layer, Stream } from "effect";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
-import { getItemsByKey } from "@zotlit/db";
-import type { Item, ZoteroDatabase } from "@zotlit/db";
+import { getSearchHitItems } from "@zotlit/db";
+import type { ZoteroDatabase } from "@zotlit/db";
 
 import { Connection, read } from "./connection.ts";
 import type { FullTextHit, FullTextRequest, NewestPaths } from "./full-text.ts";
@@ -56,21 +56,19 @@ export function hitsWithItems(
   client: ZoteroDatabase,
   hits: readonly FullTextHit[],
 ): SearchHit[] {
-  const found = new Map<number, Item>();
-  for (const [libraryID, group] of Map.groupBy(hits, (hit) => hit.libraryID))
-    for (const item of getItemsByKey(
+  const found = new Map(
+    getSearchHitItems(
       client,
-      group.map((hit) => hit.key),
-      { libraryID },
-    ))
-      found.set(item.itemID, item);
+      hits.map((hit) => hit.itemID),
+    ).map((item) => [item.itemID, item]),
+  );
   return hits.flatMap((hit) => {
     const item = found.get(hit.itemID);
     return item ? [{ item, matches: hit.matches }] : [];
   });
 }
 
-const ITEM_READ_HITS = 10;
+const ITEM_READ_HITS = 50;
 
 export const searchItemHits = Effect.fnUntraced(function* <E>(
   readWith: ReadWith<E>,

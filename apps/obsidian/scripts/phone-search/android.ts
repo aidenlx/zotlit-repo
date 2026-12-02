@@ -20,6 +20,7 @@ const run = promisify(execFile);
 const PACKAGE = "md.obsidian";
 const CALL_MS = 15_000;
 const SAMPLE_MS = 2000;
+const PROFILE_DIR = process.env.PHONE_CPU_PROFILE;
 const RENDERERS = String.raw`for p in $(ps -A -o PID,NAME | grep 'com.google.android.webview:sandboxed_process' | awk '{print $1}'); do echo "== $p"; dumpsys meminfo $p | grep 'TOTAL PSS'; grep VmHWM /proc/$p/status; done`;
 
 async function cdpSession(url: string) {
@@ -194,10 +195,22 @@ async function workerSession(url: string, name: string) {
         readonly usedSize: number;
       }
     ).usedSize;
+  const profile = async () => {
+    for (const target of [undefined, session]) {
+      await send("Profiler.enable", {}, target);
+      await send("Profiler.setSamplingInterval", { interval: 200 }, target);
+      await send("Profiler.start", {}, target);
+    }
+    return async () => ({
+      page: (await send("Profiler.stop", {})).profile,
+      worker: (await send("Profiler.stop", {}, session)).profile,
+    });
+  };
   return {
     value,
     wasmBytes,
     heapBytes,
+    profile,
     close: async () => {
       await send("Target.setAutoAttach", {
         autoAttach: false,
@@ -298,6 +311,7 @@ export function androidTransport({
     if (!url) throw new Error("Obsidian is not open on the phone");
     const session = await workerSession(url, name);
     await session.value(GAP_PROBE);
+    const profiles = PROFILE_DIR ? await session.profile() : null;
     let heapPeak = await session.heapBytes();
     let sampling = true;
     const sampled = (async () => {
@@ -311,6 +325,14 @@ export function androidTransport({
         sampling = false;
         await sampled;
         try {
+          if (profiles && PROFILE_DIR) {
+            const at = Temporal.Now.instant().epochMilliseconds;
+            for (const [thread, taken] of Object.entries(await profiles()))
+              writeFileSync(
+                join(PROFILE_DIR, `${at}-${thread}.cpuprofile`),
+                JSON.stringify(taken),
+              );
+          }
           const gaps = (await session.value(GAP_STOP)) as number[];
           return {
             longestStopMs:

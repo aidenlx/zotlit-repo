@@ -24,9 +24,12 @@ async function createFixtureNote(
       const hits = await zotlit.services.itemLookup.search("", { limit: 100 });
       const hit = hits.find((candidate) => candidate.item.itemID === itemID);
       if (!hit) throw new Error("Fixture Item not found");
-      const result = await zotlit.services.noteFeature.createNote(hit.item, {
-        profile,
-      });
+      const result = await zotlit.services.noteFeature.createNote(
+        (await zotlit.services.itemLookup.item(hit.item.indexedKey))!,
+        {
+          profile,
+        },
+      );
       return result.outcome === "created"
         ? {
             outcome: "created" as const,

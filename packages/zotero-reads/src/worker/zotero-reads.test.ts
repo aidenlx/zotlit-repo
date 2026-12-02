@@ -1404,7 +1404,17 @@ function describeReadOperations(source: ReadsSource) {
             "RELA2345",
             "RELB2345",
           ]);
-          expect(Schema.is(Instant)(all[0]!.item.dateAdded)).toBe(true);
+          expect(Object.keys(all[0]!.item).toSorted()).toEqual([
+            "baseFields",
+            "creators",
+            "fields",
+            "indexedKey",
+            "itemID",
+            "key",
+            "libraryID",
+            "primaryCreatorType",
+            "venue",
+          ]);
           expect(used.map((hit) => hit.item.indexedKey)).toEqual(["RELB2345"]);
           expect(titled.map((hit) => hit.item.indexedKey)).toEqual([
             "RELA2345",

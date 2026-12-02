@@ -12,6 +12,7 @@ import { TFile } from "obsidian";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { placeInsertion } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
+import { makeItem } from "@zotlit/db/item-fixture";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -90,13 +91,25 @@ function searchHit(
   });
 }
 
+const FULL_ITEM = makeItem(
+  { itemType: "book", title: "Read at the pick", citationKey: "abc2024" },
+  { key: "ABC123", indexedKey: "ABC123" },
+);
+
+const reading = (item: CitationSuggestDeps["lookup"]["item"]) =>
+  stubService<CitationSuggestDeps["lookup"]>("ItemLookup", { item });
+
 function insertDeps(
   renderCitation: CitationSuggestDeps["citationTemplate"]["renderCitation"],
   resolved: CitekeyResolution = { kind: "unique", item: UNIQUE_ITEM },
   resolution: CitationKeyResolution = "fresh",
-): Pick<CitationSuggestDeps, "citationTemplate" | "citationLookup" | "bridge"> {
+): Pick<
+  CitationSuggestDeps,
+  "citationTemplate" | "citationLookup" | "bridge" | "lookup"
+> {
   return {
     bridge,
+    lookup: reading(async () => FULL_ITEM),
     citationTemplate: stubService<CitationSuggestDeps["citationTemplate"]>(
       "CitationTemplate",
       { renderCitation },
@@ -176,7 +189,7 @@ describe("resolveCitationInsert", async () => {
         );
 
         expect(renderCitation).toHaveBeenCalledWith(
-          [{ citationKey: "abc2024", item: hit.item }],
+          [{ citationKey: "abc2024", item: FULL_ITEM }],
           "main",
         );
         expect(outcome).toEqual({
@@ -229,17 +242,41 @@ describe("resolveCitationInsert", async () => {
   );
 
   effectIt.effect(
+    "reads the Item of the picked row by its Indexed Key, and tells the researcher when Zotero has no such Item now",
+    () =>
+      Effect.promise(async () => {
+        const renderCitation = vi.fn();
+        const item = vi.fn(async () => null);
+
+        const outcome = await resolveCitationInsert(
+          { ...insertDeps(renderCitation), lookup: reading(item) },
+          searchHit("ABC123", "ABC123g7", "abc2024"),
+          "main",
+        );
+
+        expect(item.mock.calls).toEqual([["ABC123g7"]]);
+        expect(renderCitation).not.toHaveBeenCalled();
+        expect(outcome).toEqual({
+          kind: "notice",
+          message: m.notice_protocol_item_not_found(),
+        });
+      }),
+  );
+
+  effectIt.effect(
     "resolves to a no-citekey notice without rendering when the item has none",
     () =>
       Effect.promise(async () => {
         const renderCitation = vi.fn();
+        const item = vi.fn(async () => FULL_ITEM);
 
         const outcome = await resolveCitationInsert(
-          insertDeps(renderCitation),
+          { ...insertDeps(renderCitation), lookup: reading(item) },
           makeHit(null),
           "main",
         );
 
+        expect(item).not.toHaveBeenCalled();
         expect(renderCitation).not.toHaveBeenCalled();
         expect(outcome).toEqual({
           kind: "notice",
@@ -939,8 +976,12 @@ describe("Citation Suggester choices while the typed query's answer is pending",
     const targetOpened = Promise.withResolvers<void>();
     const suggest = new CitationEditorSuggest(
       stubService<CitationSuggestDeps>("CitationSuggestDeps", {
+        ...insertDeps((cites: { citationKey: string }[]) =>
+          cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
+        ),
         app: stubService<App>("App", {}),
         lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
+          item: async () => FULL_ITEM,
           openSession: (options?: SearchSessionOptions) => {
             if (options) opened.push(options);
             return {
@@ -967,9 +1008,6 @@ describe("Citation Suggester choices while the typed query's answer is pending",
               return { instant: DateTime.makeUnsafe(0), kind };
             }),
         }),
-        ...insertDeps((cites: { citationKey: string }[]) =>
-          cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
-        ),
       }),
     );
     const shown = new Map<string, Promise<SearchRow[]>>();

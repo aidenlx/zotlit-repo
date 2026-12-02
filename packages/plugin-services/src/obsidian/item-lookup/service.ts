@@ -14,6 +14,7 @@ import {
   SubscriptionRef,
 } from "effect";
 
+import type { Item } from "@zotlit/db";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -23,6 +24,7 @@ import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 import { searchIndex } from "@zotlit/zotero-reads/client/events.ts";
+import { readActionItem } from "@zotlit/zotero-reads/client/read-item.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { selectorKey } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
@@ -72,6 +74,7 @@ export class ItemLookup extends Context.Service<
   ItemLookup,
   {
     search(query: string, opts?: SearchOptions): Effect.Effect<SearchHit[]>;
+    item(indexedKey: string): Effect.Effect<Item | null>;
     readonly openSession: Effect.Effect<ItemLookupSession, never, Scope.Scope>;
     readonly state: Effect.Effect<SearchState>;
     readonly stateChanges: Stream.Stream<SearchState>;
@@ -355,6 +358,13 @@ export const layerItemLookup = Layer.effect(
     yield* prewarm(readyScope);
     return ItemLookup.of({
       search,
+      item: Effect.fn("ItemLookup.item")((indexedKey: string) =>
+        Effect.provideService(
+          readActionItem(indexedKey),
+          ZoteroReads,
+          zoteroReads,
+        ),
+      ),
       openSession,
       state: SubscriptionRef.get(state).pipe(
         Effect.withSpan("ItemLookup.state"),

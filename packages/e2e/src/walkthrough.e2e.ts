@@ -2297,9 +2297,12 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           "Reading list",
           "Saved folder",
         );
-        const created = await services.noteFeature.createNote(hit.item, {
-          profile: profile.id,
-        });
+        const created = await services.noteFeature.createNote(
+          (await services.itemLookup.item(hit.item.indexedKey))!,
+          {
+            profile: profile.id,
+          },
+        );
         if (created.outcome !== "created")
           throw new Error(`Note refused: ${created.diagnostic?.code}`);
         const path = created.file.path;

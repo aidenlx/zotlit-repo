@@ -9,7 +9,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { Effect } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 
-import { isChildItemFields } from "@zotlit/db";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { itemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -35,16 +34,10 @@ import { chooseWorkbenchOption } from "#obsidian/workbench-ui/suggester.ts";
 type AnnotationChoice = Pick<AnnotationExample, "id" | "root">;
 
 const itemChoices = (hits: readonly SearchHit[]): WorkbenchItemChoice[] =>
-  hits.flatMap(({ item }) =>
-    isChildItemFields(item.fields)
-      ? []
-      : [
-          {
-            id: item.indexedKey,
-            title: itemSummary(item, item.fields).formatted,
-          },
-        ],
-  );
+  hits.map(({ item }) => ({
+    id: item.indexedKey,
+    title: itemSummary(item, item.fields).formatted,
+  }));
 
 const NO_RECENT: readonly WorkbenchItemChoice[] = [];
 

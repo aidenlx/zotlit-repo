@@ -292,7 +292,7 @@ export type CitationInsertOutcome =
 export async function resolveCitationInsert(
   deps: Pick<
     CitationSuggestDeps,
-    "citationTemplate" | "citationLookup" | "bridge"
+    "citationTemplate" | "citationLookup" | "bridge" | "lookup"
   >,
   hit: Pick<SearchHit, "item">,
   variant: CitationVariant,
@@ -338,10 +338,16 @@ export async function resolveCitationInsert(
         };
       }
 
+      const item = yield* Effect.promise(() =>
+        deps.lookup.item(hit.item.indexedKey),
+      );
+      if (!item)
+        return { kind: "notice", message: m.notice_protocol_item_not_found() };
+
       return yield* Effect.try({
         try: (): CitationInsertOutcome => {
           const rendered = deps.citationTemplate.renderCitation(
-            [{ citationKey, item: hit.item }],
+            [{ citationKey, item }],
             variant,
           );
           if (rendered === null)

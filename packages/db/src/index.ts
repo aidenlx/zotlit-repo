@@ -20,6 +20,10 @@ export {
   type Creator,
   type Item,
 } from "./queries/items.ts";
+export {
+  getSearchHitItems,
+  type SearchHitItem,
+} from "./queries/search-hit-items.ts";
 export { isChildItemFields, type ChildItemFields } from "./lib/item-types.ts";
 export {
   itemBaseFields,

@@ -40,6 +40,7 @@ export type PluginStep =
       readonly step: "suggest";
       readonly path: string;
       readonly queries: readonly string[];
+      readonly controlRows: number;
     }
   | {
       readonly step: "imeStart";
@@ -363,66 +364,119 @@ const BODIES: Record<PluginStep["step"], string> = {
     const editor = leaf.view.editor;
     if (!editor) throw new Error("The test note opened with no editor");
     const type = (text) => editor.cm.dispatch({ ...editor.cm.state.replaceSelection(text), userEvent: "input.type" });
-    const suggest = app.workspace.editorSuggest.suggests.find((candidate) => candidate.instructionsEl?.textContent?.includes(ARGS.names.citationInstruction));
+    const manager = app.workspace.editorSuggest;
+    const suggest = manager.suggests.find((candidate) => candidate.instructionsEl?.textContent?.includes(ARGS.names.citationInstruction));
     if (!suggest) throw new Error("ZotLit registered no Citation Suggester");
-    let shown = null;
-    let called = null;
-    let resolved = null;
-    suggest.showSuggestions = function (...parts) {
-      const result = Object.getPrototypeOf(suggest).showSuggestions.apply(this, parts);
-      shown?.(performance.now());
-      return result;
-    };
-    suggest.getSuggestions = function (...parts) {
-      const at = performance.now();
-      called ??= at;
-      const result = Object.getPrototypeOf(suggest).getSuggestions.apply(this, parts);
-      Promise.resolve(result).then(() => { resolved = performance.now(); }, () => undefined);
-      return result;
-    };
-    const answer = (wait) => new Promise((resolve) => {
-      const at = performance.now();
-      const timer = setTimeout(() => { shown = null; resolve({ ms: null }); }, wait);
-      shown = (now) => { shown = null; clearTimeout(timer); resolve({ ms: now - at }); };
-    });
-    const answers = [];
+    const EditorSuggest = Object.getPrototypeOf(Object.getPrototypeOf(suggest)).constructor;
+    class Control extends EditorSuggest {
+      onTrigger(cursor, edited) {
+        const found = /\[=([^\]]*)$/.exec(edited.getLine(cursor.line).slice(0, cursor.ch));
+        return found ? { start: { line: cursor.line, ch: found.index }, end: cursor, query: found[1] } : null;
+      }
+      getSuggestions(context) { return Array.from({ length: STEP.controlRows }, (_, index) => context.query + " " + index); }
+      renderSuggestion(value, el) { el.setText(value); }
+      selectSuggestion() {}
+    }
     const beat = heartbeat();
     const at = performance.now();
-    try {
-      for (const q of STEP.queries) {
-        editor.setValue("");
-        editor.setCursor({ line: 0, ch: 0 });
-        editor.focus();
-        await sleep(300);
-        const opened = answer(5000);
-        type("[@");
-        const open = await opened;
-        const keys = [];
-        const splits = [];
-        for (const key of q) {
-          await sleep(150);
-          called = null;
-          resolved = null;
-          const typedAt = performance.now();
-          const next = answer(3000);
-          type(key);
-          const reply = await next;
-          keys.push(reply.ms === null ? null : Math.round(reply.ms));
-          splits.push({ callMs: called === null ? null : Math.round(called - typedAt), answerMs: resolved === null || called === null ? null : Math.round(resolved - called), shownMs: reply.ms === null ? null : Math.round(reply.ms) });
+    const typeInto = async (target, opening, pick) => {
+      const own = Object.getPrototypeOf(target);
+      let shown = null;
+      let key = null;
+      target.trigger = function (...parts) {
+        if (key && key.triggerAt === null) key.triggerAt = performance.now();
+        return own.trigger.apply(this, parts);
+      };
+      target.onTrigger = function (...parts) {
+        const from = performance.now();
+        const result = own.onTrigger.apply(this, parts);
+        if (key) key.triggerMs = performance.now() - from;
+        return result;
+      };
+      target.getSuggestions = function (...parts) {
+        const pressed = key;
+        if (pressed) pressed.called ??= performance.now();
+        const result = own.getSuggestions.apply(this, parts);
+        if (pressed) Promise.resolve(result).then(() => { pressed.resolved = performance.now(); }, () => undefined);
+        return result;
+      };
+      target.showSuggestions = function (...parts) {
+        const from = performance.now();
+        const result = own.showSuggestions.apply(this, parts);
+        const now = performance.now();
+        if (key) { key.drawMs = now - from; key.shownAt = now; }
+        shown?.(now);
+        return result;
+      };
+      const answer = (wait) => new Promise((resolve) => {
+        const from = performance.now();
+        const timer = setTimeout(() => { shown = null; resolve({ ms: null }); }, wait);
+        shown = (now) => { shown = null; clearTimeout(timer); resolve({ ms: now - from }); };
+      });
+      const round = (ms) => ms === null || ms === undefined ? null : Math.round(ms);
+      const answers = [];
+      try {
+        for (const q of STEP.queries) {
+          editor.setValue("");
+          editor.setCursor({ line: 0, ch: 0 });
+          editor.focus();
+          await sleep(300);
+          const opened = answer(5000);
+          type(opening);
+          const open = await opened;
+          const keys = [];
+          const splits = [];
+          for (const letter of q) {
+            await sleep(150);
+            const pressed = { at: performance.now(), triggerAt: null, triggerMs: null, called: null, resolved: null, drawMs: null, shownAt: null };
+            key = pressed;
+            const next = answer(3000);
+            type(letter);
+            const reply = await next;
+            key = null;
+            keys.push(round(reply.ms));
+            splits.push({
+              waitMs: pressed.triggerAt === null ? null : Math.round(pressed.triggerAt - pressed.at),
+              triggerMs: pressed.triggerMs === null ? null : Math.round(pressed.triggerMs * 10) / 10,
+              callMs: pressed.called === null ? null : Math.round(pressed.called - pressed.at),
+              answerMs: pressed.resolved === null || pressed.called === null ? null : Math.round(pressed.resolved - pressed.called),
+              drawMs: round(pressed.drawMs),
+              ownMs: pressed.shownAt === null || pressed.called === null ? null : Math.round(pressed.shownAt - pressed.called),
+              shownMs: round(reply.ms),
+            });
+          }
+          const rows = document.querySelectorAll(".suggestion-container .suggestion-item").length;
+          let pickReadMs = null;
+          const picked = pick ? target.suggestions?.values?.[0]?.item?.indexedKey : undefined;
+          if (picked) {
+            const from = performance.now();
+            const item = await app.plugins.plugins.zotlit.services.itemLookup.item(picked);
+            if (item) pickReadMs = Math.round(performance.now() - from);
+          }
+          answers.push({ q, openMs: round(open.ms), keys, splits, pickReadMs, rows });
+          editor.setValue("");
+          await sleep(300);
         }
-        answers.push({ q, openMs: open.ms === null ? null : Math.round(open.ms), keys, splits, rows: document.querySelectorAll(".suggestion-container .suggestion-item").length });
-        editor.setValue("");
-        await sleep(300);
+      } finally {
+        for (const name of ["trigger", "onTrigger", "getSuggestions", "showSuggestions"]) delete target[name];
       }
+      return answers;
+    };
+    const control = new Control(app);
+    let answers;
+    let controlAnswers;
+    try {
+      answers = await typeInto(suggest, "[@", true);
+      manager.addSuggest(control);
+      controlAnswers = await typeInto(control, "[=", false);
     } finally {
       beat.on = false;
-      delete suggest.showSuggestions;
-      delete suggest.getSuggestions;
+      manager.removeSuggest(control);
       editor.setValue("");
       leaf.detach();
     }
     const gaps = blocksSince(beat.gaps, at);
-    return { answers, longestBlockMs: Math.round(Math.max(0, ...gaps)), blocksOver50: gaps.filter((gap) => gap > 50).length };
+    return { answers, control: controlAnswers, longestBlockMs: Math.round(Math.max(0, ...gaps)), blocksOver50: gaps.filter((gap) => gap > 50).length };
   `,
   imeStart: String.raw`
     app.setting.close();

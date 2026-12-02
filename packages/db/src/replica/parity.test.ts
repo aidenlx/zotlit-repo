@@ -61,6 +61,7 @@ import {
   getNoteByKey,
   getNotesByKey,
 } from "#queries/notes.ts";
+import { getSearchHitItems } from "#queries/search-hit-items.ts";
 import { getAllTagNames, getLibraryTagNames } from "#queries/tags.ts";
 
 interface Side {
@@ -366,6 +367,10 @@ describe.each(CLIENTS)(
           getItemsByKey(side.db, keysOf(side, ref, "1"), {
             libraryID: lib(side, ref),
           }),
+        count,
+      );
+      expectSame(
+        (side) => getSearchHitItems(side.db, idsOf(side, ref, "1")),
         count,
       );
     });

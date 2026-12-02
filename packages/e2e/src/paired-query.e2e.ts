@@ -895,9 +895,12 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
               (candidate) => candidate.item.indexedKey === itemKey,
             );
             if (!hit) throw new Error("Fixture Item not found");
-            const result = await services.noteFeature.createNote(hit.item, {
-              profile: "default",
-            });
+            const result = await services.noteFeature.createNote(
+              (await services.itemLookup.item(hit.item.indexedKey))!,
+              {
+                profile: "default",
+              },
+            );
             return result.outcome === "created"
               ? { outcome: "created", path: result.file.path }
               : { outcome: result.outcome };

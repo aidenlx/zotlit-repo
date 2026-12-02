@@ -71,7 +71,6 @@ export class QuickSwitchModal extends ItemSearchModal {
     }
     await openOrCreateNote(this.#deps, {
       indexedKey,
-      item: hit.item,
       newPane: Keymap.isModEvent(evt),
     });
   }

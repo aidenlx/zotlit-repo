@@ -5,6 +5,7 @@ import type { App, Editor, Modifier } from "obsidian";
 import { TFile } from "obsidian";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeItem } from "@zotlit/db/item-fixture";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
@@ -31,6 +32,11 @@ beforeEach(() => {
   return () => bridge[Symbol.asyncDispose]();
 });
 
+const FULL_ITEM = makeItem(
+  { itemType: "book", citationKey: "doe2024" },
+  { key: "ABC123", indexedKey: "ABC123" },
+);
+
 function searchHit(): SearchHit {
   return stubService<SearchHit>("SearchHit", {
     item: stubService<SearchHit["item"]>("Item", {
@@ -53,7 +59,10 @@ function makeModal(
   const { lookup = { openSession: vi.fn() }, ...rest } = overrides;
   const deps = stubService<CitationSuggestDeps>("CitationSuggestDeps", {
     app: stubService<App>("App", {}),
-    lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", lookup),
+    lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
+      item: async () => FULL_ITEM,
+      ...lookup,
+    }),
     bridge,
     citationTemplate: stubService<CitationSuggestDeps["citationTemplate"]>(
       "CitationTemplate",

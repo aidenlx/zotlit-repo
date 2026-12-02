@@ -19,6 +19,8 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
 import { QuickSwitchModal } from "./modal.ts";
 import type { QuickSwitchDeps } from "./register.ts";
@@ -43,16 +45,19 @@ function file(path: string): TFile {
   return Object.assign(new TFile(), { path });
 }
 
+const fullItem = (indexedKey: string) =>
+  makeItem(
+    {
+      itemType: "journalArticle",
+      key: indexedKey,
+      title: "Paper",
+    },
+    { key: indexedKey, indexedKey },
+  );
+
 function searchHit(indexedKey: string): SearchHit {
   return {
-    item: makeItem(
-      {
-        itemType: "journalArticle",
-        key: indexedKey,
-        title: "Paper",
-      },
-      { key: indexedKey, indexedKey },
-    ),
+    item: fullItem(indexedKey),
     matches: [],
     library: null,
     cited: false,
@@ -275,7 +280,7 @@ describe("QuickSwitchModal Profile creation", () => {
             keys.map((key) => [
               key,
               {
-                item: searchHit(key).item,
+                item: fullItem(key),
                 selection: {
                   selector: books,
                   source: "match" as const,
@@ -298,6 +303,15 @@ describe("QuickSwitchModal Profile creation", () => {
           ),
         ),
     );
+    const itemReads: string[] = [];
+    const itemReader = stubService<ZoteroReadsApi>("ZoteroReadsApi", {
+      ItemsByIndexedKeys: ({ indexedKeys }) => {
+        itemReads.push(...indexedKeys);
+        return Effect.succeed(
+          new Map(indexedKeys.map((key) => [key, fullItem(key)])),
+        ) as never;
+      },
+    });
     const openLinkText = vi.fn(async () => {});
     const getLeavesOfType = vi.fn((): WorkspaceLeaf[] => []);
     const revealLeaf = vi.fn(async () => {});
@@ -326,6 +340,10 @@ describe("QuickSwitchModal Profile creation", () => {
             getNotesByItemKey: () => Effect.succeed(existing ? [existing] : []),
           }),
           Layer.mock(NoteFeature, { planCreations }),
+          Layer.mock(ZoteroReads, {
+            reads: itemReader,
+            snapshot: Effect.succeed(itemReader),
+          }),
           Layer.mock(ZoteroPref, {
             current: Effect.succeed(
               stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
@@ -352,6 +370,7 @@ describe("QuickSwitchModal Profile creation", () => {
     });
     return {
       deps,
+      itemReads,
       planCreations,
       openLinkText,
       getLeavesOfType,
@@ -362,14 +381,14 @@ describe("QuickSwitchModal Profile creation", () => {
   }
 
   it("opens an existing stamped note without a picker or a Profile change", async () => {
-    const { modal, planCreations, openLinkText } = await creationDeps(
-      file("Books/Existing.md"),
-    );
+    const { modal, planCreations, openLinkText, itemReads } =
+      await creationDeps(file("Books/Existing.md"));
     await modal.onChooseSuggestion(searchHit("PAPER234"), {} as KeyboardEvent);
     expect(openLinkText).toHaveBeenCalledWith("Books/Existing.md", "", false, {
       active: true,
     });
     expect(planCreations).not.toHaveBeenCalled();
+    expect(itemReads).toEqual([]);
   });
 
   async function chooseOpenNote(newPane: boolean) {
@@ -463,12 +482,14 @@ describe("QuickSwitchModal Profile creation", () => {
     expect(openLinkText).not.toHaveBeenCalled();
   });
 
-  it("opens the created note and preserves a request for a new pane", async () => {
-    const { modal, planCreations, openLinkText } = await creationDeps();
+  it("reads the Item of the picked row, opens the created note and preserves a request for a new pane", async () => {
+    const { modal, planCreations, openLinkText, itemReads } =
+      await creationDeps();
     using _mod = vi.spyOn(Keymap, "isModEvent").mockReturnValue(true);
     await modal.onChooseSuggestion(searchHit("PAPER234"), {
       metaKey: true,
     } as KeyboardEvent);
+    expect(itemReads).toEqual(["PAPER234"]);
     expect(planCreations).toHaveBeenCalledOnce();
     expect(openLinkText).toHaveBeenCalledWith("Books/Paper.md", "", true, {
       active: true,

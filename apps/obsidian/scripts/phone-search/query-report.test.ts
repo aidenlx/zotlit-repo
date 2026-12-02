@@ -43,12 +43,29 @@ const cell = (runs: readonly SurfaceRun[]): QueryCell => ({
   runs,
 });
 
-const picker = (keys: readonly (number | null)[]): PickerCell => ({
+const picker = (
+  keys: readonly (number | null)[],
+  own: readonly (number | null)[] = keys,
+): PickerCell => ({
   items: 10_000,
   runs: [
     {
       readyMs: 4000,
-      answers: [{ q: "Smith", openMs: 90, keys, rows: 20 }],
+      answers: [
+        {
+          q: "Smith",
+          openMs: 90,
+          keys,
+          splits: own.map((ownMs) => ({
+            callMs: 60,
+            answerMs: ownMs,
+            shownMs: ownMs === null ? null : 60 + ownMs,
+            ownMs,
+          })),
+          pickReadMs: 35,
+          rows: 20,
+        },
+      ],
       longestBlockMs: 20,
       blocksOver50: 0,
       webContentMiB: 400,
@@ -150,10 +167,14 @@ describe("the Query View cells of the phone pass", () => {
     expect(cellProblems(refused)).toEqual([]);
   });
 
-  it("checks the p95 answer of each key of the Citation Suggester against 50 ms", () => {
-    expect(pickerProblems(picker([20, 30, 40, 45]))).toEqual([]);
-    expect(pickerProblems(picker([20, 30, 40, 60]))).toEqual([
-      "The Citation Suggester at 10000 items: the p95 answer for each key is 60 ms, above 50 ms",
+  it("checks the p95 of the part of each key that ZotLit owns, from the call of getSuggestions to the return of showSuggestions, against 50 ms", () => {
+    expect(
+      pickerProblems(picker([80, 90, 100, 105], [20, 30, 40, 45])),
+    ).toEqual([]);
+    expect(
+      pickerProblems(picker([80, 90, 100, 120], [20, 30, 40, 60])),
+    ).toEqual([
+      "The Citation Suggester at 10000 items: the p95 of the part of each key that ZotLit owns is 60 ms, above 50 ms",
     ]);
     expect(pickerProblems(picker([20, null]))).toEqual([
       "The Citation Suggester at 10000 items: 1 of 2 keys showed no answer in 3 s",
@@ -188,6 +209,57 @@ describe("the Query View cells of the phone pass", () => {
       "| CDP IME composition | 10000 | 1 x 7 keys | p50 15 / p95 20 | 40 (40–40) | 0 / 1 | 30 | 2 (2–2) |",
     );
     expect(markdown).toContain("No problem.");
+  });
+
+  it("splits each key of the Citation Suggester into its parts, beside the Control suggester", () => {
+    const split = (waitMs: number, answerMs: number, drawMs: number) => ({
+      waitMs,
+      triggerMs: 0.2,
+      callMs: waitMs,
+      answerMs,
+      drawMs,
+      ownMs: answerMs + drawMs,
+      shownMs: waitMs + answerMs + drawMs,
+    });
+    const cell = picker([90, 110]);
+    const report: QueryPassReport = {
+      phone: "Pixel 7a",
+      memory: "Renderer PSS + swap PSS",
+      commit: "3be4cbed5",
+      profile: "collector",
+      firstSyncMs: {},
+      cells: [],
+      pickers: [
+        {
+          ...cell,
+          runs: cell.runs.map((run) => ({
+            ...run,
+            answers: run.answers.map((answer) => ({
+              ...answer,
+              splits: [split(52, 30, 8), split(60, 40, 10)],
+              pickReadMs: 35,
+            })),
+            control: [
+              {
+                q: "Smith",
+                openMs: 60,
+                keys: [55, 61],
+                splits: [split(52, 0, 3), split(58, 0, 3)],
+                rows: 50,
+              },
+            ],
+          })),
+        },
+      ],
+      ime: [],
+    };
+    const markdown = queryMarkdown(report, []);
+    expect(markdown).toContain(
+      "| Citation Suggester | 10000 | p50 52 / p95 60 | p50 0.2 / p95 0.2 | p50 30 / p95 40 | p50 8 / p95 10 | p50 38 / p95 50 | p50 90 / p95 110 | p50 35 / p95 35 |",
+    );
+    expect(markdown).toContain(
+      "| Control: a suggester that answers at once | 10000 | p50 52 / p95 58 | p50 0.2 / p95 0.2 | p50 0 / p95 0 | p50 3 / p95 3 | p50 3 / p95 3 | p50 55 / p95 61 | - |",
+    );
   });
 
   it("writes the scoped search of one Library and names each run with a Worker stop above 100 ms", () => {

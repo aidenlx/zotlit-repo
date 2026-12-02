@@ -2,7 +2,7 @@
 
 import type { PluginSettings } from "#obsidian/settings/service.ts";
 import { Effect } from "effect";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeCreator, makeItem } from "@zotlit/db/item-options-fixture";
 import type {
@@ -45,18 +45,41 @@ describe("renderSuggestion title", () => {
     };
   });
 
-  it("uses the new title budget after the CSS property changes", () => {
+  it("uses the new title budget for the next answer after the CSS property changes", async () => {
     style.textContent = titleBudgetRule("30");
     renderSuggestion(settings, bridge, result, el);
     expect(el.querySelector(".suggestion-title > span")?.textContent).toBe(
       "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123…",
     );
 
+    await Promise.resolve();
     style.textContent = titleBudgetRule("12");
     renderSuggestion(settings, bridge, result, el);
     expect(el.querySelector(".suggestion-title > span")?.textContent).toBe(
       "ABCDEFGHIJKL…",
     );
+  });
+
+  it("reads the title budget and the settings one time for the rows of one answer", () => {
+    style.textContent = titleBudgetRule("12");
+    const styles = vi.spyOn(window, "getComputedStyle");
+    let settingsReads = 0;
+    const counted = {
+      current: Effect.sync(() => {
+        settingsReads += 1;
+        return defaults;
+      }),
+    };
+    const rows = [0, 1, 2].map(() => el.createDiv());
+    for (const row of rows) renderSuggestion(counted, bridge, result, row);
+    expect(
+      rows.map(
+        (row) => row.querySelector(".suggestion-title > span")?.textContent,
+      ),
+    ).toEqual(["ABCDEFGHIJKL…", "ABCDEFGHIJKL…", "ABCDEFGHIJKL…"]);
+    expect(styles).toHaveBeenCalledTimes(1);
+    expect(settingsReads).toBe(1);
+    styles.mockRestore();
   });
 
   it("uses the last connected title budget for a detached row", () => {

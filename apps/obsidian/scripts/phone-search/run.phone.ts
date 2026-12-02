@@ -13,6 +13,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { parseItemDate } from "@zotlit/db";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
 import {
   newApiKey,
@@ -796,6 +797,7 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
 
 const QUERY_PROFILE = (process.env.PHONE_PROFILE ?? "collector") as ProfileName;
 const QUERY_SAMPLES = Number(process.env.PHONE_SAMPLES ?? "3");
+const SUGGESTER_ONLY = process.env.PHONE_CELLS === "suggester";
 const SCOPED_LIBRARY =
   process.env.PHONE_SCOPED_LIBRARY === undefined
     ? null
@@ -1131,6 +1133,7 @@ describe.runIf(MODE === "query")(
                     "an empty note in reading view, the open cost of Obsidian alone",
                   ],
                 ] as const)) {
+              if (SUGGESTER_ONLY) break;
               const runs: SurfaceRun[] = [];
               for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
                 const { launchedAt, ready, probe } = await fresh();
@@ -1192,10 +1195,18 @@ describe.runIf(MODE === "query")(
               const load = loadavg()[0]!;
               const startedAt = Temporal.Now.instant().epochMilliseconds;
               const typed = await onPage<
-                Pick<PickerRun, "answers" | "longestBlockMs" | "blocksOver50">
+                Pick<
+                  PickerRun,
+                  "answers" | "control" | "longestBlockMs" | "blocksOver50"
+                >
               >(
                 args,
-                { step: "suggest", path: STAGED.picker, queries: state.picks },
+                {
+                  step: "suggest",
+                  path: STAGED.picker,
+                  queries: state.picks,
+                  controlRows: DEFAULT_LIMIT,
+                },
                 300,
               );
               const endedAt = Temporal.Now.instant().epochMilliseconds;
@@ -1240,7 +1251,11 @@ describe.runIf(MODE === "query")(
               });
             }
             const typingRuns: ImeRun[] = [];
-            for (let sample = 0; sample < OTHER_SAMPLES; sample++) {
+            for (
+              let sample = 0;
+              !SUGGESTER_ONLY && sample < OTHER_SAMPLES;
+              sample++
+            ) {
               await freshProcess();
               await untilReady(
                 args,
@@ -1269,7 +1284,7 @@ describe.runIf(MODE === "query")(
               );
               typingRuns.push({ ...typed, query, load });
             }
-            if (OTHER_SAMPLES > 0)
+            if (OTHER_SAMPLES > 0 && !SUGGESTER_ONLY)
               ime.push({
                 items: state.parents,
                 method: transport.ime

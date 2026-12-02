@@ -36,6 +36,7 @@ export interface PickerAnswer {
   readonly openMs: number | null;
   readonly keys: readonly (number | null)[];
   readonly splits?: readonly KeySplit[];
+  readonly pickReadMs?: number | null;
   readonly rows: number;
 }
 
@@ -43,11 +44,16 @@ export interface KeySplit {
   readonly callMs: number | null;
   readonly answerMs: number | null;
   readonly shownMs: number | null;
+  readonly waitMs?: number | null;
+  readonly triggerMs?: number | null;
+  readonly drawMs?: number | null;
+  readonly ownMs?: number | null;
 }
 
 export interface PickerRun {
   readonly readyMs: number | null;
   readonly answers: readonly PickerAnswer[];
+  readonly control?: readonly PickerAnswer[];
   readonly longestBlockMs: number;
   readonly blocksOver50: number;
   readonly webContentMiB: number | null;
@@ -240,7 +246,12 @@ export function pickerProblems(cell: PickerCell): string[] {
   const what = `The Citation Suggester at ${cell.items} items`;
   const keys = pickerKeys(cell);
   const known = keys.filter((key) => key !== null);
-  const p95 = known.length > 0 ? percentile(known, 0.95)! : null;
+  const own = cell.runs.flatMap(({ answers }) =>
+    answers.flatMap(({ splits }) =>
+      (splits ?? []).flatMap(({ ownMs }) => (ownMs == null ? [] : [ownMs])),
+    ),
+  );
+  const p95 = own.length > 0 ? percentile(own, 0.95)! : null;
   return [
     ...(keys.length > known.length
       ? [
@@ -249,7 +260,7 @@ export function pickerProblems(cell: PickerCell): string[] {
       : []),
     ...(p95 !== null && p95 > LIMITS.pickerKeyMs
       ? [
-          `${what}: the p95 answer for each key is ${p95} ms, above ${LIMITS.pickerKeyMs} ms`,
+          `${what}: the p95 of the part of each key that ZotLit owns is ${p95} ms, above ${LIMITS.pickerKeyMs} ms`,
         ]
       : []),
     ...blockProblems(what, cell.runs),
@@ -314,6 +325,22 @@ const keySpread = (keys: readonly (number | null)[]) => {
 
 const row = (cells: readonly unknown[]) =>
   `| ${cells.map(String).join(" | ")} |`;
+
+const KEY_PARTS = [
+  "waitMs",
+  "triggerMs",
+  "answerMs",
+  "drawMs",
+  "ownMs",
+  "shownMs",
+] as const;
+
+const keyParts = (answers: readonly PickerAnswer[]) => {
+  const splits = answers.flatMap((answer) => answer.splits ?? []);
+  return KEY_PARTS.map((part) =>
+    keySpread(splits.map((split) => split[part] ?? null)),
+  );
+};
 
 export function queryMarkdown(
   report: QueryPassReport,
@@ -408,6 +435,41 @@ export function queryMarkdown(
               load(cell.runs),
             ]);
           }),
+        ]
+      : []),
+    ...(report.pickers.length > 0
+      ? [
+          "",
+          row([
+            "Parts of each key",
+            "Items",
+            "Wait of Obsidian before the trigger ms",
+            "onTrigger ms",
+            "Answer ms",
+            "Draw ms",
+            "Call of getSuggestions to shown ms (limit: p95 50)",
+            "Key to shown ms",
+            "Read of the Item at the pick ms",
+          ]),
+          row(Array.from({ length: 9 }, () => "---")),
+          ...report.pickers.flatMap((cell) => [
+            row([
+              "Citation Suggester",
+              cell.items,
+              ...keyParts(cell.runs.flatMap(({ answers }) => answers)),
+              keySpread(
+                cell.runs.flatMap(({ answers }) =>
+                  answers.map(({ pickReadMs }) => pickReadMs ?? null),
+                ),
+              ),
+            ]),
+            row([
+              "Control: a suggester that answers at once",
+              cell.items,
+              ...keyParts(cell.runs.flatMap(({ control }) => control ?? [])),
+              "-",
+            ]),
+          ]),
         ]
       : []),
     ...((report.scoped ?? []).length > 0

@@ -278,7 +278,7 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
         });
         const hit = hits.find((h) => h.item.key === key)!;
         const result = await zotlit.services.noteFeature.createNote(
-          hit.item,
+          (await zotlit.services.itemLookup.item(hit.item.indexedKey))!,
           {},
         );
         if (result.outcome !== "created") throw new Error("note refused");

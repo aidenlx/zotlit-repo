@@ -40,6 +40,30 @@ const SEED = `
 const keysOf = (hits: readonly { item: { indexedKey: string } }[]) =>
   hits.map((hit) => hit.item.indexedKey);
 
+it.effect(
+  "reads the whole Item of a search row by its Indexed Key, and answers null for a key that Zotero does not have",
+  () =>
+    Effect.promise(async () => {
+      await using stack = new AsyncDisposableStack();
+      const lookup = await buildItemLookup(
+        inProcessClient(layerRcRef(memoryOpener(() => SEED).open)),
+        [{ selector: { type: "personal" }, libraryID: 1, name: null }],
+        stack,
+      );
+      const [hit] = await lookup.search("Alpha");
+      expect(hit!.item).not.toHaveProperty("dateAdded");
+
+      const item = await lookup.item(hit!.item.indexedKey);
+
+      expect(item).toMatchObject({
+        indexedKey: "ALPHA222",
+        fields: { itemType: "journalArticle", title: "Alpha" },
+      });
+      expect(item).toHaveProperty("dateAdded");
+      expect(await lookup.item("NONE2222")).toBeNull();
+    }),
+);
+
 it.effect("answers every search empty after the runtime is disposed", () =>
   Effect.promise(async () => {
     const stack = new AsyncDisposableStack();
@@ -129,6 +153,7 @@ it.effect(
         { runSync: Effect.runSync, runPromiseExit: Effect.runPromiseExit },
         ItemLookup.of({
           search: () => Effect.succeed([]),
+          item: () => Effect.succeed(null),
           openSession: Effect.succeed({
             search: () => Effect.sync(() => answer.hits),
           }),

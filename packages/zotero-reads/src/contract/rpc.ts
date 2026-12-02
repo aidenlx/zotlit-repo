@@ -20,6 +20,7 @@ import type {
   Library,
   Note,
   NoteSource,
+  SearchHitItem,
   TemplateCollection,
   ZoteroDatabaseIdentity,
 } from "@zotlit/db";
@@ -343,7 +344,7 @@ export const ReaderTargetKeysSchema = Schema.Struct({
 });
 
 export const SearchHitSchema = Schema.Struct({
-  item: ItemSchema,
+  item: jsonObject<SearchHitItem>(),
   matches: Schema.mutable(
     Schema.Array(Schema.mutable(Schema.Tuple([Schema.Int, Schema.Int]))),
   ),

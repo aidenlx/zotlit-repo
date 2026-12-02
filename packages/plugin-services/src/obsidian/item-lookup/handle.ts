@@ -1,6 +1,7 @@
 import type { Exit } from "effect";
 import { Effect, Scope, Stream } from "effect";
 
+import type { Item } from "@zotlit/db";
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
@@ -22,6 +23,7 @@ export interface SearchSessionOptions {
 
 export interface ItemLookupHandle {
   search(query: string, opts?: SearchOptions): Promise<SearchHit[]>;
+  item(indexedKey: string): Promise<Item | null>;
   openSession(options?: SearchSessionOptions): SearchSession;
   state(): SearchState;
   open(target: SearchTarget): void;
@@ -40,6 +42,10 @@ export function bindItemLookup(
     },
     search: (query, opts) =>
       bridge.runPromiseExit(lookup.search(query, opts)).then(released),
+    item: (indexedKey) =>
+      bridge
+        .runPromiseExit(lookup.item(indexedKey))
+        .then((exit) => valueOr(exit, null)),
     openSession: (options) => {
       const { scope, close } = openScope();
       const session = bridge.runSync(

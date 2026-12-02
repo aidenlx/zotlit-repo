@@ -4,8 +4,6 @@ import { cx } from "class-variance-authority";
 import type { SearchMatches } from "obsidian";
 import { renderMatches } from "obsidian";
 
-import { isChildItemFields } from "@zotlit/db";
-import type { Item } from "@zotlit/db";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { itemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -23,6 +21,9 @@ const CITEKEY_CHIP_CLASS = cx(
 );
 
 export const FLAIR_ROW_CLASS = cx("zt:@container");
+const OFFSCREEN_ROW_CLASSES = cx(
+  "zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_2.75rem]",
+).split(" ");
 
 export function appendInlineFlair(
   parent: HTMLElement,
@@ -61,9 +62,8 @@ export function renderSuggestion(
   el: HTMLElement,
 ): void {
   el.empty();
-  if (isChildItemFields(hit.item.fields)) return;
 
-  el.classList.add("zt-citations", "mod-complex");
+  el.classList.add("zt-citations", "mod-complex", ...OFFSCREEN_ROW_CLASSES);
 
   const contentEl = el.createDiv({
     cls: cx("suggestion-content zt:min-w-0 zt:gap-0.5"),
@@ -86,10 +86,7 @@ export function renderSuggestion(
     match.classList.add(cx("zt:text-accent-foreground"));
   }
 
-  if (
-    bridge.runSync(settings.current)["citation.show-citekey-in-suggester"] &&
-    citationKey
-  ) {
+  if (showsCitekey(settings, bridge) && citationKey) {
     titleEl.createSpan({ cls: CITEKEY_CHIP_CLASS, text: citationKey });
   }
 
@@ -115,7 +112,7 @@ function appendMeta(
     subtitle,
     item,
     flairs,
-  }: { subtitle: string; item: Item; flairs: readonly string[] },
+  }: { subtitle: string; item: SearchHit["item"]; flairs: readonly string[] },
 ): void {
   const { venue } = item;
   const { volume, issue, pages } = item.baseFields;
@@ -199,14 +196,40 @@ function renderTruncatedHighlight(
   if (windowEnd < text.length) el.appendText("…");
 }
 
+function oncePerAnswer<K extends object, A extends unknown[], V>(
+  read: (key: K, ...rest: A) => V,
+) {
+  let held: { readonly key: K; readonly value: V } | null = null;
+  return (key: K, ...rest: A): V => {
+    if (held?.key === key) return held.value;
+    const now = { key, value: read(key, ...rest) };
+    held = now;
+    queueMicrotask(() => {
+      if (held === now) held = null;
+    });
+    return now.value;
+  };
+}
+
+const showsCitekey = oncePerAnswer(
+  (
+    settings: Pick<PluginSettings["Service"], "current">,
+    bridge: Pick<EffectBridge, "runSync">,
+  ) => bridge.runSync(settings.current)["citation.show-citekey-in-suggester"],
+);
+
+const titleMaxCharsIn = oncePerAnswer((_doc: Document, el: HTMLElement) => {
+  const raw = getComputedStyle(el).getPropertyValue(TITLE_MAX_CHARS_VAR).trim();
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0
+    ? parsed
+    : TITLE_MAX_CHARS_FALLBACK;
+});
+
 let lastTitleMaxChars = TITLE_MAX_CHARS_FALLBACK;
 
 function readTitleMaxChars(el: HTMLElement): number {
   if (typeof window === "undefined") return TITLE_MAX_CHARS_FALLBACK;
-  if (!el.isConnected) return lastTitleMaxChars;
-  const raw = getComputedStyle(el).getPropertyValue(TITLE_MAX_CHARS_VAR).trim();
-  const parsed = Number.parseInt(raw, 10);
-  lastTitleMaxChars =
-    Number.isFinite(parsed) && parsed > 0 ? parsed : TITLE_MAX_CHARS_FALLBACK;
+  if (el.isConnected) lastTitleMaxChars = titleMaxCharsIn(el.ownerDocument, el);
   return lastTitleMaxChars;
 }

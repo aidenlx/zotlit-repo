@@ -10,7 +10,6 @@ import {
   openAttachments,
   withFixedPane,
 } from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
-import type { Item } from "@zotlit/db";
 import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
 import { openLiteratureNote } from "@zotlit/notes/desktop/note-feature/navigation.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -23,13 +22,12 @@ export interface NoteResultDeps {
 
 export function openOrCreateNote(
   deps: NoteResultDeps,
-  options: { indexedKey: string; item: Item; newPane: PaneType | boolean },
+  options: { indexedKey: string; newPane: PaneType | boolean },
 ): Promise<void> {
   const result = Promise.withResolvers<void>();
   const command = viewRuntime.fn((_input: void) =>
     openLiteratureNote(deps.creation, options.indexedKey, {
       source: "interactive",
-      item: options.item,
       paneType: options.newPane,
     }).pipe(
       Effect.onExit((exit) =>
