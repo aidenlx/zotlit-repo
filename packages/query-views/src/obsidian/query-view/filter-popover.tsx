@@ -47,7 +47,7 @@ import {
   expressionVocabulary,
   useFilterExpressions,
 } from "./expression-vocabulary.ts";
-import { useQueryViewState } from "./model.ts";
+import { shownFile, shownView, useQueryViewState } from "./model.ts";
 import { propertyIcon } from "./property-icon.ts";
 import type { LiteratureNotes, VaultPropertyType } from "./table-notes.ts";
 import { useVaultPropertyNames, useVaultVersion } from "./vault-cell.tsx";
@@ -339,8 +339,8 @@ function conditionCount(tree: MatchFilter | undefined): number {
 }
 
 export function FilterButton({ view }: { view: QueryView }) {
-  const file = useQueryViewState(view, (s) => s.file);
-  const shown = useQueryViewState(view, (s) => s.view);
+  const file = useQueryViewState(view, shownFile);
+  const shown = useQueryViewState(view, shownView);
   const filterIssue = useQueryViewState(
     view,
     (s) => s.failure?.filterIssue ?? null,

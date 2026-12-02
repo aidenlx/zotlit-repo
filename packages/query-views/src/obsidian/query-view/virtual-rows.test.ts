@@ -4,6 +4,7 @@ import {
   drawnRows,
   flow,
   heldRow,
+  heldVirtualizer,
   learn,
   screenRows,
   withPinned,
@@ -109,5 +110,18 @@ describe("drawnRows", () => {
   it("keeps the drawn entries when new results come in, and draws the rest later", () => {
     expect(drawnRows({ count: 90, drawn: 60, step: 20, all: false })).toBe(60);
     expect(drawnRows({ count: 30, drawn: 60, step: 20, all: false })).toBe(30);
+  });
+});
+
+describe("heldVirtualizer", () => {
+  it("builds no virtualizer for a short list", () => {
+    expect(heldVirtualizer(null, false, () => ({}))).toBeNull();
+  });
+
+  it("builds one when a rerun passes the threshold, and keeps it when a later rerun goes back under", () => {
+    const built = heldVirtualizer<object>(null, true, () => ({}));
+    expect(built).not.toBeNull();
+    expect(heldVirtualizer(built, true, () => ({}))).toBe(built);
+    expect(heldVirtualizer(built, false, () => ({}))).toBe(built);
   });
 });

@@ -7,6 +7,7 @@ import type {
 import type {
   QueryViewOutcome,
   QueryViewRequest,
+  QueryViewResult,
   QueryViewRow,
 } from "#worker/item-query/query-view.ts";
 
@@ -17,7 +18,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PlacedFault } from "@zotlit/template-workbench/core/language/index.ts";
 
 import type { ShownRecord } from "./record-rows.tsx";
-import type { LayoutGroup } from "./rows.ts";
+import type { LayoutGroup, LayoutRows } from "./rows.ts";
 
 import {
   readerSource,
@@ -62,6 +63,44 @@ export const NO_RESULTS: ResultSnapshot = {
   formulaIssues: nameDictionary(),
 };
 
+export function readySnapshot(
+  result: Pick<QueryViewResult, "matchedCount" | "truncated" | "warnings">,
+  shown: LayoutRows & { dropped: boolean },
+  {
+    rows,
+    ranked,
+    formulaIssues,
+  }: Pick<ResultSnapshot, "rows" | "ranked" | "formulaIssues">,
+): ResultSnapshot {
+  const byKey = new Map(rows.map((row) => [row.indexedKey, row]));
+  return {
+    rows: [...new Set(shown.rows.map((row) => row.annotationKey))].map((key) =>
+      byKey.get(key)!,
+    ),
+    count: shown.count,
+    records: shown.rows.map(({ annotationKey, group }) => ({
+      row: byKey.get(annotationKey)!,
+      ...(group && { group }),
+    })),
+    matched: result.matchedCount,
+    groups: shown.groups.length > 0 ? shown.groups : NO_RESULTS.groups,
+    truncated: result.truncated || shown.dropped,
+    ranked,
+    warnings:
+      result.warnings.length > 0
+        ? [
+            ...new Map(
+              result.warnings.map(({ code, message, found }) => [
+                code === "key-outside-target-libraries" ? code : message,
+                { code, message, found },
+              ]),
+            ).values(),
+          ]
+        : NO_RESULTS.warnings,
+    formulaIssues,
+  };
+}
+
 export function formulaIssuesOf(state: {
   results: ResultSnapshot | null;
   failure: QueryViewFailure | null;
@@ -85,6 +124,7 @@ export function formulaIssuesFrom(
         ? outcome.formulaDiagnostics
         : undefined) ?? {},
   );
+  if (faults.length === 0) return NO_RESULTS.formulaIssues;
   return nameDictionary(
     faults.map(([name, diagnostic]): [string, FormulaIssue] => {
       const message = sourceText(readerSource(diagnostic, library));

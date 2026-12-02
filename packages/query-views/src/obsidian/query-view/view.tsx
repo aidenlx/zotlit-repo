@@ -79,7 +79,16 @@ import { FilterButton } from "./filter-popover.tsx";
 import { GroupEditor } from "./group-control.tsx";
 import { annotationsLayoutOptions, layoutOf } from "./layouts.ts";
 import { ListLayout } from "./list-layout.tsx";
-import { QueryTaskProvider, useQueryViewState } from "./model.ts";
+import {
+  defaultsOf,
+  groupsOf,
+  phaseOf,
+  QueryTaskProvider,
+  rankedOf,
+  shownView,
+  useQueryViewState,
+  warningsOf,
+} from "./model.ts";
 import {
   holdQueryViewModel,
   makeQueryViewModel,
@@ -99,6 +108,7 @@ import {
   failedSnapshot,
   formulaIssuesFrom,
   NO_RESULTS,
+  readySnapshot,
   resultCause,
 } from "./results.ts";
 import type { LayoutRows } from "./rows.ts";
@@ -836,36 +846,17 @@ export class QueryView extends Component implements HistorySurface {
         const rows = ranked(result.rows ?? [], rank);
         const shown =
           rank === null ? plan.layout(rows) : rankedLayout(rows, view);
-        const byKey = new Map(rows.map((row) => [row.indexedKey, row]));
         this.state.setState({
           phase: "ready",
-          results: {
-            rows: [...new Set(shown.rows.map((row) => row.annotationKey))].map(
-              (key) => byKey.get(key)!,
-            ),
-            count: shown.count,
-            records: shown.rows.map(({ annotationKey, group }) => ({
-              row: byKey.get(annotationKey)!,
-              ...(group && { group }),
-            })),
-            matched: result.matchedCount,
-            groups: shown.groups,
-            truncated: result.truncated || shown.dropped,
+          results: readySnapshot(result, shown, {
+            rows,
             ranked: rank !== null,
-            warnings: [
-              ...new Map(
-                result.warnings.map(({ code, message, found }) => [
-                  code === "key-outside-target-libraries" ? code : message,
-                  { code, message, found },
-                ]),
-              ).values(),
-            ],
             formulaIssues: formulaIssuesFrom(
               outcome,
               plan.request.formulas,
               this.#library(),
             ),
-          },
+          }),
           failure: null,
         });
         const current = this.state.getState().view ?? view;
@@ -934,9 +925,11 @@ export class QueryView extends Component implements HistorySurface {
   }
 }
 
+const hasFailed = (s: QueryViewState) => s.phase === "failed";
+
 function Problems({ view }: { view: QueryView }) {
   const problems = useQueryViewState(view, (s) => s.problems);
-  const phase = useQueryViewState(view, (s) => s.phase);
+  const failed = useQueryViewState(view, hasFailed);
   const diagnostic = useQueryViewState(view, (s) => s.failure?.diagnostic);
   const reader = useQueryViewState(view, (s) => s.failure?.reader);
   const marked = useQueryViewState(
@@ -945,9 +938,7 @@ function Problems({ view }: { view: QueryView }) {
   );
   const unresolved = useAnnotStore((s) => s.unresolved);
   const hint =
-    phase === "failed" && diagnostic
-      ? contextHint(diagnostic, view.contextSource)
-      : null;
+    failed && diagnostic ? contextHint(diagnostic, view.contextSource) : null;
   return (
     <>
       {hint !== null && (
@@ -974,7 +965,7 @@ function Problems({ view }: { view: QueryView }) {
           ))}
         </Notice>
       )}
-      {phase === "failed" && marked && (
+      {failed && marked && (
         <Notice
           tone="error"
           className="zt:mx-3 zt:mt-2 zt:mb-0"
@@ -983,7 +974,7 @@ function Problems({ view }: { view: QueryView }) {
           {m.query_view_filter_error()}
         </Notice>
       )}
-      {phase === "failed" && !marked && diagnostic && reader !== undefined && (
+      {failed && !marked && diagnostic && reader !== undefined && (
         <Notice
           variant="outline"
           tone="error"
@@ -1036,7 +1027,7 @@ function DiagnosticText({ reader }: { reader: QueryViewFailure["reader"] }) {
 }
 
 function UnusedNote({ view }: { view: QueryView }) {
-  const current = useQueryViewState(view, (s) => s.view);
+  const current = useQueryViewState(view, shownView);
   const entries = useViewProperties(view);
   if (!current || !entries) return null;
   const text = unusedNoteText(current, entries);
@@ -1052,10 +1043,7 @@ function UnusedNote({ view }: { view: QueryView }) {
 }
 
 function Warnings({ view }: { view: QueryView }) {
-  const warnings = useQueryViewState(
-    view,
-    (s) => (s.results ?? NO_RESULTS).warnings,
-  );
+  const warnings = useQueryViewState(view, warningsOf);
   if (warnings.length === 0) return null;
   return (
     <>
@@ -1111,7 +1099,7 @@ function NoResults({ view }: { view: QueryView }) {
 }
 
 function ReadOnlyNote({ view }: { view: QueryView }) {
-  useQueryViewState(view, (s) => s.phase);
+  useQueryViewState(view, phaseOf);
   const saveFailed = useQueryViewState(view, (s) => s.saveFailed);
   if (view.canSave && !saveFailed) return null;
   return (
@@ -1173,7 +1161,7 @@ function LayoutBody({ view }: { view: QueryView }) {
 }
 
 function AnnotationsCards({ view }: { view: QueryView }) {
-  const shown = useQueryViewState(view, (s) => s.view);
+  const shown = useQueryViewState(view, shownView);
   const cards = useAnnotStore((s) => s.annotations);
   useLayoutEffect(() => view.drewCards(cards), [view, cards]);
   const options = annotationsLayoutOptions(shown);
@@ -1220,12 +1208,12 @@ export function SaveAsButton({ view }: { view: QueryView }) {
 }
 
 export function SortButton({ view }: { view: QueryView }) {
-  const current = useQueryViewState(view, (s) => s.view);
+  const current = useQueryViewState(view, shownView);
   const { literatureNotes } = view.tableDeps;
   const names = useVaultPropertyNames(literatureNotes);
   const properties = useViewProperties(view, names);
-  const ranked = useQueryViewState(view, (s) => s.results?.ranked ?? false);
-  useQueryViewState(view, (s) => s.defaults);
+  const ranked = useQueryViewState(view, rankedOf);
+  useQueryViewState(view, defaultsOf);
   if (!current || !properties) return null;
   const sort = current.sort ?? [];
   const set = view.setByResearcher(current).sort;
@@ -1256,11 +1244,8 @@ export function SortButton({ view }: { view: QueryView }) {
 }
 
 function GroupButton({ view }: { view: QueryView }) {
-  const current = useQueryViewState(view, (s) => s.view);
-  const groups = useQueryViewState(
-    view,
-    (s) => (s.results ?? NO_RESULTS).groups,
-  );
+  const current = useQueryViewState(view, shownView);
+  const groups = useQueryViewState(view, groupsOf);
   const properties = useViewProperties(view);
   if (!current || !properties) return null;
   return (

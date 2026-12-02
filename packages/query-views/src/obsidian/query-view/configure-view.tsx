@@ -20,7 +20,7 @@ import { DATASETS } from "./datasets.ts";
 import type { AnnotationsLayoutOptions } from "./layouts.ts";
 import { annotationsLayoutOptions, CARD_WIDTH, layoutsFor } from "./layouts.ts";
 import { ListLayoutFields, listLayoutOptions } from "./list-layout.tsx";
-import { useQueryViewState } from "./model.ts";
+import { shownFile, useQueryViewState } from "./model.ts";
 import type { ViewNameIssue } from "./view-edits.ts";
 import { VIEW_NAME_RESERVED, viewNameIssue } from "./view-edits.ts";
 import type { QueryView } from "./view.tsx";
@@ -95,7 +95,7 @@ export function ConfigureViewFields({
   name: string;
   onRenamed: (name: string) => void;
 }) {
-  const file = useQueryViewState(view, (s) => s.file);
+  const file = useQueryViewState(view, shownFile);
   const index = file?.views.findIndex((shown) => shown.name === name) ?? -1;
   const shown = file?.views[index];
   const [draft, setDraft, typed] = useChooserPageText(name);

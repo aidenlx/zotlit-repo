@@ -18,7 +18,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { ConfigureViewFields, viewActions } from "./configure-view.tsx";
 import { layoutOf, layoutsFor } from "./layouts.ts";
-import { useQueryViewState } from "./model.ts";
+import { shownFile, shownView, useQueryViewState } from "./model.ts";
 import type { QueryView } from "./view.tsx";
 
 import { ToolbarButtonContent } from "#obsidian/query-view/toolbar-button.tsx";
@@ -36,8 +36,8 @@ export function ViewMenu({ view }: { view: QueryView }) {
 }
 
 function ViewSwitch({ view }: { view: QueryView }) {
-  const file = useQueryViewState(view, (s) => s.file);
-  const current = useQueryViewState(view, (s) => s.view);
+  const file = useQueryViewState(view, shownFile);
+  const current = useQueryViewState(view, shownView);
   const popup = useRef<PinnedPopoverHandle>(null);
 
   const views = useMemo(() => file?.views ?? [], [file]);
@@ -74,8 +74,8 @@ function ViewSwitch({ view }: { view: QueryView }) {
 }
 
 function LayoutSwitch({ view }: { view: QueryView }) {
-  const file = useQueryViewState(view, (s) => s.file);
-  const current = useQueryViewState(view, (s) => s.view);
+  const file = useQueryViewState(view, shownFile);
+  const current = useQueryViewState(view, shownView);
   const popup = useRef<PinnedPopoverHandle>(null);
   const offered = view.layouts;
   const layouts = useMemo(
@@ -141,8 +141,8 @@ function LayoutSwitch({ view }: { view: QueryView }) {
 }
 
 function ViewMenuTrigger({ view }: { view: QueryView }) {
-  const file = useQueryViewState(view, (s) => s.file);
-  const current = useQueryViewState(view, (s) => s.view);
+  const file = useQueryViewState(view, shownFile);
+  const current = useQueryViewState(view, shownView);
   const openPage = useChooserOpenPage();
   const shown = current ?? file?.views[0];
   if (!shown) return null;
@@ -169,7 +169,7 @@ function ViewMenuTrigger({ view }: { view: QueryView }) {
 }
 
 function ViewList({ view }: { view: QueryView }) {
-  const file = useQueryViewState(view, (s) => s.file);
+  const file = useQueryViewState(view, shownFile);
   const { openPage } = useChooserPage();
   const views = useMemo(() => file?.views ?? [], [file]);
   const groups = useMemo<ChooserGroup<ChooserRow>[]>(
@@ -274,7 +274,7 @@ function ViewList({ view }: { view: QueryView }) {
 function ConfigureViewPage({ view, name }: { view: QueryView; name: string }) {
   const { back, replacePage } = useChooserPage();
   const [current, setCurrent] = useState(name);
-  const file = useQueryViewState(view, (s) => s.file);
+  const file = useQueryViewState(view, shownFile);
   const index =
     file?.views.findIndex((candidate) => candidate.name === current) ?? -1;
   if (file && index < 0) return <Chooser.PageGone />;

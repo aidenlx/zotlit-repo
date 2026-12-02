@@ -13,7 +13,7 @@ import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { FIELD_LABELS } from "@zotlit/zotero-types/field-labels";
 
 import { DATASETS } from "./datasets.ts";
-import { useQueryViewState } from "./model.ts";
+import { shownFile, shownView, useQueryViewState } from "./model.ts";
 import type { FormulaIssue } from "./results.ts";
 import { formulaIssuesOf } from "./results.ts";
 import { groupPaths } from "./rows.ts";
@@ -236,8 +236,8 @@ export function useViewProperties(
   view: QueryView,
   vaultNames?: readonly string[],
 ): ViewProperties | null {
-  const file = useQueryViewState(view, (s) => s.file);
-  const shown = useQueryViewState(view, (s) => s.view);
+  const file = useQueryViewState(view, shownFile);
+  const shown = useQueryViewState(view, shownView);
   const faults = useQueryViewState(view, formulaIssuesOf);
   return useMemo(
     () =>

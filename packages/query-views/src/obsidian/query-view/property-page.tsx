@@ -20,7 +20,7 @@ import {
   expressionVocabulary,
   useViewCustomFields,
 } from "./expression-vocabulary.ts";
-import { useQueryViewState } from "./model.ts";
+import { shownFile, useQueryViewState } from "./model.ts";
 import type { FormulaIssue } from "./results.ts";
 import { formulaIssuesOf } from "./results.ts";
 import type { PropertyEntry } from "./view-properties.ts";
@@ -358,7 +358,7 @@ export function PropertyPage({
 
 export function NewFormulaPage({ view }: { view: QueryView }) {
   const { replacePage } = useChooserPage();
-  const file = useQueryViewState(view, (s) => s.file);
+  const file = useQueryViewState(view, shownFile);
   const formulas = file?.formulas ?? nameDictionary<string>();
   const [name, setName] = useState("");
   const [text, setText] = useState("");

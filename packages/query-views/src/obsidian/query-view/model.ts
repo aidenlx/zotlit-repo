@@ -14,6 +14,7 @@ import type {
   ViewServices,
 } from "@zotlit/obsidian-kit/view-atoms.ts";
 
+import { NO_RESULTS } from "./results.ts";
 import type { QueryView, QueryViewState } from "./view.tsx";
 
 export const INITIAL_QUERY_STATE: QueryViewState = {
@@ -112,6 +113,19 @@ export function queryStateHandle(
     },
   };
 }
+
+export const shownFile = (s: QueryViewState) => s.file;
+export const shownView = (s: QueryViewState) => s.view;
+export const phaseOf = (s: QueryViewState) => s.phase;
+export const defaultsOf = (s: QueryViewState) => s.defaults;
+export const resultsOf = (s: QueryViewState) => s.results;
+export const recordsOf = (s: QueryViewState) =>
+  (s.results ?? NO_RESULTS).records;
+export const matchedOf = (s: QueryViewState) => s.results?.matched ?? 0;
+export const rankedOf = (s: QueryViewState) => s.results?.ranked ?? false;
+export const groupsOf = (s: QueryViewState) => (s.results ?? NO_RESULTS).groups;
+export const warningsOf = (s: QueryViewState) =>
+  (s.results ?? NO_RESULTS).warnings;
 
 export function useQueryViewState<T>(
   view: QueryView,

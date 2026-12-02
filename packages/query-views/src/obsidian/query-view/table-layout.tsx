@@ -36,9 +36,8 @@ import { itemSelectUri } from "@zotlit/zotero-types/uri";
 import type { DrawnEntry, WindowEntry } from "./items-window.tsx";
 import { ItemsWindow } from "./items-window.tsx";
 import type { QueryLayout } from "./layouts.ts";
-import { useQueryTask, useQueryViewState } from "./model.ts";
+import { recordsOf, useQueryTask, useQueryViewState } from "./model.ts";
 import { CellContent, recordCells, searchFinds } from "./record-rows.tsx";
-import { NO_RESULTS } from "./results.ts";
 import { TableHeader } from "./table-header.tsx";
 import type { LiteratureNotes, VaultHost } from "./table-notes.ts";
 import { cellText, isValueList } from "./value-text.ts";
@@ -644,10 +643,7 @@ function ChildRow({
 }
 
 export function TableLayout({ view }: { view: QueryView }) {
-  const rows = useQueryViewState(
-    view,
-    (s) => (s.results ?? NO_RESULTS).records,
-  );
+  const rows = useQueryViewState(view, recordsOf);
   useLayoutEffect(() => view.drewRecords(rows), [view, rows]);
   const search = useAnnotStore((s) => s.filterQuery)
     .trim()
@@ -671,6 +667,20 @@ export function TableLayout({ view }: { view: QueryView }) {
       ),
     );
   }, [rows, columns, search, literatureNotes, view, vaultVersion]);
+  const head = useMemo(
+    () =>
+      properties && (
+        <TableHeader
+          view={view}
+          properties={properties}
+          dataset={dataset}
+          scroller={scroller}
+          sizes={sizes}
+          classes={HEADER_CLASSES}
+        />
+      ),
+    [view, properties, dataset, scroller, sizes],
+  );
   const gestures = view.rows;
   const entries = useMemo(
     () =>
@@ -688,7 +698,6 @@ export function TableLayout({ view }: { view: QueryView }) {
       }),
     [visible, expanded],
   );
-  if (rows.length === 0) return null;
   const span = childSpan(columns.length) + 1;
   const draw = (index: number): DrawnEntry => {
     const { row, group: placed } = visible[index]!;
@@ -743,22 +752,7 @@ export function TableLayout({ view }: { view: QueryView }) {
           ),
           "data-query-table": "",
         },
-        head: properties && (
-          <TableHeader
-            view={view}
-            properties={properties}
-            dataset={dataset}
-            scroller={scroller}
-            sizes={sizes}
-            classes={{
-              gutter: cn(GUTTER, HEADER),
-              cell: cn(CELL, HEADER),
-              first: FIRST_HEADER,
-              later: LATER_HEADER,
-              filler: FILLER,
-            }}
-          />
-        ),
+        head,
         columns: columns.length,
       }}
       draw={draw}
@@ -767,6 +761,14 @@ export function TableLayout({ view }: { view: QueryView }) {
 }
 
 const ESTIMATES = { row: 33, "heading-row": 66 };
+
+const HEADER_CLASSES = {
+  gutter: cn(GUTTER, HEADER),
+  cell: cn(CELL, HEADER),
+  first: FIRST_HEADER,
+  later: LATER_HEADER,
+  filler: FILLER,
+};
 
 function ItemRow({
   heading,

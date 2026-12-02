@@ -12,8 +12,7 @@ import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 
-import { useQueryViewState } from "./model.ts";
-import { NO_RESULTS } from "./results.ts";
+import { recordsOf, useQueryViewState } from "./model.ts";
 import type { LiteratureNotes, VaultHost, VaultValue } from "./table-notes.ts";
 import type { CellContentModel } from "./value-text.ts";
 import { cellContentModel, cellText } from "./value-text.ts";
@@ -106,10 +105,7 @@ export function useRecordGroups(view: QueryView): {
   groups: readonly RecordGroup[];
 } {
   const columns = useViewProperties(view)?.visible;
-  const records = useQueryViewState(
-    view,
-    (s) => (s.results ?? NO_RESULTS).records,
-  );
+  const records = useQueryViewState(view, recordsOf);
   useLayoutEffect(() => view.drewRecords(records), [view, records]);
   const query = useAnnotStore((s) => s.filterQuery)
     .trim()

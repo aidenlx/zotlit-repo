@@ -7,7 +7,7 @@ import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { QueryLayout } from "./layouts.ts";
-import { useQueryViewState } from "./model.ts";
+import { shownView, useQueryViewState } from "./model.ts";
 import {
   RecordCell,
   RecordGroupHeading,
@@ -69,7 +69,7 @@ const CARD_LINE = cn(
 
 export function CardsLayout({ view }: { view: QueryView }) {
   const { properties, groups } = useRecordGroups(view);
-  const options = cardsLayoutOptions(useQueryViewState(view, (s) => s.view));
+  const options = cardsLayoutOptions(useQueryViewState(view, shownView));
   return (
     <div
       className="zt:min-h-0 zt:flex-1 zt:overflow-auto zt:px-3 zt:pt-3 zt:pb-11 zt:in-[.zt-query-note]:pb-3"

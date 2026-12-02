@@ -20,7 +20,7 @@ import {
 } from "./column-menu.ts";
 import type { ColumnPropertyHandle } from "./column-property-popover.tsx";
 import { ColumnPropertyPopover } from "./column-property-popover.tsx";
-import { useQueryViewState } from "./model.ts";
+import { rankedOf, useQueryViewState } from "./model.ts";
 import { groupOptions } from "./properties.ts";
 import { propertyIcon } from "./property-icon.ts";
 import { useVaultPropertyNames, useVaultVersion } from "./vault-cell.tsx";
@@ -217,7 +217,7 @@ export function TableHeader({
   const { literatureNotes } = view.tableDeps;
   useVaultVersion(literatureNotes);
   const vaultNames = useVaultPropertyNames(literatureNotes);
-  const ranked = useQueryViewState(view, (s) => s.results?.ranked ?? false);
+  const ranked = useQueryViewState(view, rankedOf);
   const sort = useQueryViewState(view, (s) => s.view?.sort);
   const sortable = (path: string): boolean =>
     !ranked &&

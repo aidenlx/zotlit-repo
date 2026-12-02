@@ -33,6 +33,12 @@ describe("layoutProblems", () => {
 describe("bodyShows", () => {
   const result = (count: number) => ({ ...NO_RESULTS, count });
 
+  it("shows the layout while the first result loads, so the table can draw its header", () => {
+    expect(bodyShows({ phase: "loading", problems: [], results: null })).toBe(
+      "rows",
+    );
+  });
+
   it("keeps rows with a failed run when prior rows remain, and shows a problem without them", () => {
     expect(
       bodyShows({ phase: "failed", problems: [], results: result(1) }),

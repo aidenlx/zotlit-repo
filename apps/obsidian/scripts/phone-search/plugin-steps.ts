@@ -70,6 +70,13 @@ export const RECORDS = [
   "zotlit-online-library-removal",
 ] as const;
 
+export function blocksSince(
+  gaps: readonly (readonly [startMs: number, gapMs: number])[],
+  at: number,
+): number[] {
+  return gaps.filter(([start, gap]) => start + gap > at).map(([, gap]) => gap);
+}
+
 const PRELUDE = String.raw`
   const a = app.vault.adapter;
   const plugins = app.vault.configDir + "/plugins";
@@ -330,7 +337,7 @@ const BODIES: Record<PluginStep["step"], string> = {
     await sleep(STEP.settleMs);
     beat.on = false;
     const end = performance.now();
-    const gaps = beat.gaps.filter(([start]) => start >= at - 1).map(([, gap]) => gap);
+    const gaps = blocksSince(beat.gaps, at);
     const result = {
       firstRowMs: first === null ? null : Math.round(first),
       rows: visible().length,
@@ -414,7 +421,7 @@ const BODIES: Record<PluginStep["step"], string> = {
       editor.setValue("");
       leaf.detach();
     }
-    const gaps = beat.gaps.filter(([start]) => start >= at - 1).map(([, gap]) => gap);
+    const gaps = blocksSince(beat.gaps, at);
     return { answers, longestBlockMs: Math.round(Math.max(0, ...gaps)), blocksOver50: gaps.filter((gap) => gap > 50).length };
   `,
   imeStart: String.raw`
@@ -518,6 +525,7 @@ function pluginBody(args: PluginStepArgs, step: PluginStep): string {
   const PLUGINS = ${JSON.stringify(PLUGINS)};
   const SERVED = ${JSON.stringify(SERVED)};
   const RECORDS = ${JSON.stringify(RECORDS)};
+  const blocksSince = ${blocksSince.toString()};
   ${PRELUDE}
   ${BODIES[step.step]}
 })`;

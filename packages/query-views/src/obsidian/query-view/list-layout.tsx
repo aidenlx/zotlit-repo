@@ -15,7 +15,7 @@ import type { DrawnEntry, WindowEntry } from "./items-window.tsx";
 import { ItemsWindow } from "./items-window.tsx";
 import type { QueryLayout } from "./layouts.ts";
 import { drawListRow, useListRowHeights } from "./list-row.tsx";
-import { useQueryViewState } from "./model.ts";
+import { shownView, useQueryViewState } from "./model.ts";
 import {
   HEADING_ESTIMATE,
   RecordGroupHeading,
@@ -136,7 +136,7 @@ const ESTIMATES = { heading: HEADING_ESTIMATE, row: 28 };
 
 export function ListLayout({ view }: { view: QueryView }) {
   const { properties, groups } = useRecordGroups(view);
-  const options = listLayoutOptions(useQueryViewState(view, (s) => s.view));
+  const options = listLayoutOptions(useQueryViewState(view, shownView));
   const { markers, indentProperties, separator } = options;
   const entries = useMemo(() => groupEntries(groups), [groups]);
 

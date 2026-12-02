@@ -21,7 +21,7 @@ import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { composing } from "@zotlit/ui";
 
-import { useQueryViewState } from "./model.ts";
+import { shownView, useQueryViewState } from "./model.ts";
 import { propertyIcon } from "./property-icon.ts";
 import { NewFormulaPage, PropertyPage } from "./property-page.tsx";
 import { useVaultPropertyNames } from "./vault-cell.tsx";
@@ -91,7 +91,7 @@ export function typedPropertyActions(options: {
 }
 
 export function PropertiesMenu({ view }: { view: QueryView }) {
-  const current = useQueryViewState(view, (s) => s.view);
+  const current = useQueryViewState(view, shownView);
   const { literatureNotes } = view.tableDeps;
   const names = useVaultPropertyNames(literatureNotes);
   const properties = useViewProperties(view, names);

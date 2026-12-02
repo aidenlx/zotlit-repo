@@ -17,7 +17,14 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 import { composing } from "@zotlit/ui";
 
-import { useQueryViewState } from "./model.ts";
+import {
+  defaultsOf,
+  matchedOf,
+  phaseOf,
+  resultsOf,
+  shownView,
+  useQueryViewState,
+} from "./model.ts";
 import { resultCountText } from "./results.ts";
 import { toCSV, toHTML, toTSV } from "./table.ts";
 import type { QueryView } from "./view.tsx";
@@ -54,8 +61,8 @@ export function exportResults(view: QueryView): void {
 }
 
 function CountText({ view }: { view: QueryView }) {
-  const phase = useQueryViewState(view, (s) => s.phase);
-  const results = useQueryViewState(view, (s) => s.results);
+  const phase = useQueryViewState(view, phaseOf);
+  const results = useQueryViewState(view, resultsOf);
   const text = resultCountText(phase, results);
   if (text === null) return null;
   if (!results) return <span data-query-count="">{text}</span>;
@@ -114,11 +121,36 @@ function LimitField({ view, close }: { view: QueryView; close: () => void }) {
   );
 }
 
+function ShowAll({
+  view,
+  limited,
+  close,
+}: {
+  view: QueryView;
+  limited: boolean;
+  close: () => void;
+}) {
+  const phase = useQueryViewState(view, phaseOf);
+  const matched = useQueryViewState(view, matchedOf);
+  return (
+    <PopoverAction
+      icon="rotate-ccw"
+      data-query-show-all=""
+      disabled={!limited || phase !== "ready"}
+      className="zt:disabled:cursor-default zt:disabled:text-faint zt:disabled:hover:bg-transparent zt:disabled:[&_svg]:text-faint"
+      onClick={() => {
+        view.document.editView({ limit: undefined });
+        close();
+      }}
+    >
+      {m.query_view_show_all({ count: matched })}
+    </PopoverAction>
+  );
+}
+
 export function ResultsMenu({ view }: { view: QueryView }) {
-  const current = useQueryViewState(view, (s) => s.view);
-  const phase = useQueryViewState(view, (s) => s.phase);
-  const matched = useQueryViewState(view, (s) => s.results?.matched ?? 0);
-  useQueryViewState(view, (s) => s.defaults);
+  const current = useQueryViewState(view, shownView);
+  useQueryViewState(view, defaultsOf);
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const handle = useRef<PinnedPopoverHandle>(null);
@@ -163,18 +195,11 @@ export function ResultsMenu({ view }: { view: QueryView }) {
             {view.can.limit && <LimitField view={view} close={close} />}
             <PopoverActions>
               {view.can.limit && (
-                <PopoverAction
-                  icon="rotate-ccw"
-                  data-query-show-all=""
-                  disabled={current.limit === undefined || phase !== "ready"}
-                  className="zt:disabled:cursor-default zt:disabled:text-faint zt:disabled:hover:bg-transparent zt:disabled:[&_svg]:text-faint"
-                  onClick={() => {
-                    view.document.editView({ limit: undefined });
-                    close();
-                  }}
-                >
-                  {m.query_view_show_all({ count: matched })}
-                </PopoverAction>
+                <ShowAll
+                  view={view}
+                  limited={current.limit !== undefined}
+                  close={close}
+                />
               )}
               <PopoverAction
                 icon="copy"
