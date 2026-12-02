@@ -852,7 +852,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it.each(["main", "popout"] as const)(
     "offers Expression Completion in a Formula and a filter condition, above the chooser and the Filter popover, in the %s window",
     async (host) => {
-      const path = "query-files/Expression completion.zotquery";
+      const path = `query-files/Expression completion in the ${host} window.zotquery`;
       const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - title.length > 0\n`;
 
       const { formula, filter } = await obRun(
