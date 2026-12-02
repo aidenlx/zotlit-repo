@@ -276,8 +276,7 @@ publish with local stand-ins and prints the commands a real run executes.
 2. **Iterate.** Land changes onto `main` with `pnpm land`. Run `pnpm release`
    with `prerelease` → `2.4.0-beta.1`, `.2`, …
 3. **Ship stable.** On `main`, run `pnpm release` and pick `minor` → `2.4.0`.
-   `release.yml` publishes it on the stable line and deploys the production
-   docs site from the tag `2.4.0`.
+   `release.yml` publishes it on the stable line.
 4. **Start the next beta.** Run `pnpm release` on `main` with `preminor` →
    `2.5.0-beta.0`.
 

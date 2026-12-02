@@ -106,7 +106,7 @@ const {
   .strict()
   .demandCommand(0, 0)
   .epilogue(
-    `Without --release or --all, the gate covers the packages that differ from the merge base with ${DEFAULT_AFFECTED_REF} (or --base), and their dependents. A branch that changes only agent docs runs Format only.
+    `Without --release or --all, the gate covers the packages that differ from the merge base with ${DEFAULT_AFFECTED_REF} (or --base), and their dependents. A branch that changes only agent docs runs only: ${(["local", "pr"] as const).flatMap((half) => gateSteps(half, { agentDocsOnly: true })).join(", ")}.
 
 The full output is also written to ${VERIFY_LOG}. A passing task prints nothing; a failed task prints its whole log.
 

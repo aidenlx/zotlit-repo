@@ -63,6 +63,16 @@ async function citationsOf(
     .citations;
 }
 
+async function referencesOf(
+  index: CitationIndex["Service"] & { bridge: EffectBridge },
+  workspace: CitationIndexHarness["workspace"],
+  path = "draft.md",
+) {
+  workspace.layoutReady();
+  await index.bridge.runPromise(index.whenIndexed);
+  return index.bridge.runPromise(index.readReferences(path, 5_000));
+}
+
 function resetIndex(runtime: CitationIndexHarness["runtime"]): Promise<void> {
   return runtime.runPromise(CitationIndex.use((index) => index.reset));
 }
@@ -1907,18 +1917,19 @@ describe("CitationIndex resolution", () => {
   );
 });
 
-describe("CitationIndex documentOmittedSyntaxes", () => {
+describe("CitationIndex readReferences omittedSyntaxes", () => {
   it.effect(
     "reports no omitted syntax for a document with no citations at all",
     () =>
       Effect.promise(async () => {
-        const { draft, index } = await makeHarness({
+        const { index, workspace } = await makeHarness({
           "draft.md": "Plain text.",
         });
 
-        expect(
-          await index.bridge.runPromise(index.documentOmittedSyntaxes(draft)),
-        ).toEqual([]);
+        expect(await referencesOf(index, workspace)).toMatchObject({
+          kind: "ready",
+          document: { omittedSyntaxes: [] },
+        });
       }),
   );
 
@@ -1926,14 +1937,15 @@ describe("CitationIndex documentOmittedSyntaxes", () => {
     "reports citekey when Pandoc citations is off and the document scans one",
     () =>
       Effect.promise(async () => {
-        const { draft, index } = await makeHarness(
+        const { index, workspace } = await makeHarness(
           { "draft.md": "As @doe2024 wrote." },
           { settings: { "citation.pandoc-citations": false } },
         );
 
-        expect(
-          await index.bridge.runPromise(index.documentOmittedSyntaxes(draft)),
-        ).toEqual(["citekey"]);
+        expect(await referencesOf(index, workspace)).toMatchObject({
+          kind: "ready",
+          document: { omittedSyntaxes: ["citekey"] },
+        });
       }),
   );
 
@@ -1941,16 +1953,17 @@ describe("CitationIndex documentOmittedSyntaxes", () => {
     "reports wikilink when Wikilink citations is off and an eligible link resolves",
     () =>
       Effect.promise(async () => {
-        const { draft, index, metadataCache } = await makeHarness({
+        const { index, metadataCache, workspace } = await makeHarness({
           "draft.md": "See [[Doe 2024]].",
         });
         metadataCache.fileCache.set("draft.md", {
           links: [link("Doe 2024", 4)],
         } satisfies CachedMetadata);
 
-        expect(
-          await index.bridge.runPromise(index.documentOmittedSyntaxes(draft)),
-        ).toEqual(["wikilink"]);
+        expect(await referencesOf(index, workspace)).toMatchObject({
+          kind: "ready",
+          document: { omittedSyntaxes: ["wikilink"] },
+        });
       }),
   );
 
@@ -1959,16 +1972,17 @@ describe("CitationIndex documentOmittedSyntaxes", () => {
     () =>
       Effect.promise(async () => {
         const body = "As @doe2024 wrote. See [[Roe 2025]] too.";
-        const { draft, index, metadataCache } = await makeHarness({
+        const { index, metadataCache, workspace } = await makeHarness({
           "draft.md": body,
         });
         metadataCache.fileCache.set("draft.md", {
           links: [link("Roe 2025", body.indexOf("[["))],
         } satisfies CachedMetadata);
 
-        expect(
-          await index.bridge.runPromise(index.documentOmittedSyntaxes(draft)),
-        ).toEqual(["wikilink"]);
+        expect(await referencesOf(index, workspace)).toMatchObject({
+          kind: "ready",
+          document: { omittedSyntaxes: ["wikilink"] },
+        });
       }),
   );
 
@@ -1977,16 +1991,17 @@ describe("CitationIndex documentOmittedSyntaxes", () => {
     () =>
       Effect.promise(async () => {
         const body = "Bad [[Doe 2024#cite:locator=]].";
-        const { draft, index, metadataCache } = await makeHarness({
+        const { index, metadataCache, workspace } = await makeHarness({
           "draft.md": body,
         });
         metadataCache.fileCache.set("draft.md", {
           links: [link("Doe 2024#cite:locator=", body.indexOf("[["))],
         } satisfies CachedMetadata);
 
-        expect(
-          await index.bridge.runPromise(index.documentOmittedSyntaxes(draft)),
-        ).toEqual(["wikilink"]);
+        expect(await referencesOf(index, workspace)).toMatchObject({
+          kind: "ready",
+          document: { omittedSyntaxes: ["wikilink"] },
+        });
       }),
   );
 
@@ -1994,7 +2009,7 @@ describe("CitationIndex documentOmittedSyntaxes", () => {
     "reports no omitted syntax when the only wikilink resolves to no Item",
     () =>
       Effect.promise(async () => {
-        const { draft, index, metadataCache } = await makeHarness({
+        const { index, metadataCache, workspace } = await makeHarness({
           "draft.md": "See [[ordinary]].",
           "ordinary.md": "",
         });
@@ -2002,9 +2017,10 @@ describe("CitationIndex documentOmittedSyntaxes", () => {
           links: [link("ordinary", 4)],
         } satisfies CachedMetadata);
 
-        expect(
-          await index.bridge.runPromise(index.documentOmittedSyntaxes(draft)),
-        ).toEqual([]);
+        expect(await referencesOf(index, workspace)).toMatchObject({
+          kind: "ready",
+          document: { omittedSyntaxes: [] },
+        });
       }),
   );
 
@@ -2013,7 +2029,7 @@ describe("CitationIndex documentOmittedSyntaxes", () => {
     () =>
       Effect.promise(async () => {
         const body = "See @doe2024 and [[Roe 2025]].";
-        const { draft, index, metadataCache } = await makeHarness(
+        const { index, metadataCache, workspace } = await makeHarness(
           { "draft.md": body },
           {
             settings: {
@@ -2026,14 +2042,15 @@ describe("CitationIndex documentOmittedSyntaxes", () => {
           links: [link("Roe 2025", body.indexOf("[["))],
         } satisfies CachedMetadata);
 
-        expect(
-          await index.bridge.runPromise(index.documentOmittedSyntaxes(draft)),
-        ).toEqual(["citekey", "wikilink"]);
+        expect(await referencesOf(index, workspace)).toMatchObject({
+          kind: "ready",
+          document: { omittedSyntaxes: ["citekey", "wikilink"] },
+        });
       }),
   );
 });
 
-describe("CitationIndex citedByOmittedSyntaxes", () => {
+describe("CitationIndex readCitedBy omittedSyntaxes", () => {
   it.effect(
     "reports [] when groups is non-empty and holds no excluded occurrence",
     () =>
@@ -2050,8 +2067,10 @@ describe("CitationIndex citedByOmittedSyntaxes", () => {
           groups: [{ path: "draft.md" }],
         });
         expect(
-          await index.bridge.runPromise(index.citedByOmittedSyntaxes(KEY_A)),
-        ).toEqual([]);
+          await index.bridge.runPromise(
+            index.readCitedBy({ key: KEY_A }, 5_000),
+          ),
+        ).toMatchObject({ kind: "ready", omittedSyntaxes: [] });
       }),
   );
 
@@ -2075,8 +2094,10 @@ describe("CitationIndex citedByOmittedSyntaxes", () => {
           groups: [{ path: "draft.md" }],
         });
         expect(
-          await index.bridge.runPromise(index.citedByOmittedSyntaxes(KEY_A)),
-        ).toEqual(["wikilink"]);
+          await index.bridge.runPromise(
+            index.readCitedBy({ key: KEY_A }, 5_000),
+          ),
+        ).toMatchObject({ kind: "ready", omittedSyntaxes: ["wikilink"] });
       }),
   );
 
@@ -2092,8 +2113,8 @@ describe("CitationIndex citedByOmittedSyntaxes", () => {
         await index.bridge.runPromise(index.getCitedBy(KEY_A)),
       ).toMatchObject({ groups: [] });
       expect(
-        await index.bridge.runPromise(index.citedByOmittedSyntaxes(KEY_A)),
-      ).toEqual([]);
+        await index.bridge.runPromise(index.readCitedBy({ key: KEY_A }, 5_000)),
+      ).toMatchObject({ kind: "ready", omittedSyntaxes: [] });
     }),
   );
 
@@ -2112,8 +2133,10 @@ describe("CitationIndex citedByOmittedSyntaxes", () => {
           await index.bridge.runPromise(index.getCitedBy(KEY_A)),
         ).toMatchObject({ groups: [] });
         expect(
-          await index.bridge.runPromise(index.citedByOmittedSyntaxes(KEY_A)),
-        ).toEqual(["citekey"]);
+          await index.bridge.runPromise(
+            index.readCitedBy({ key: KEY_A }, 5_000),
+          ),
+        ).toMatchObject({ kind: "ready", omittedSyntaxes: ["citekey"] });
       }),
   );
 
@@ -2135,8 +2158,10 @@ describe("CitationIndex citedByOmittedSyntaxes", () => {
           await index.bridge.runPromise(index.getCitedBy(KEY_A)),
         ).toMatchObject({ groups: [] });
         expect(
-          await index.bridge.runPromise(index.citedByOmittedSyntaxes(KEY_A)),
-        ).toEqual([]);
+          await index.bridge.runPromise(
+            index.readCitedBy({ key: KEY_A }, 5_000),
+          ),
+        ).toMatchObject({ kind: "ready", omittedSyntaxes: [] });
       }),
   );
 
@@ -2158,42 +2183,39 @@ describe("CitationIndex citedByOmittedSyntaxes", () => {
           await index.bridge.runPromise(index.getCitedBy(KEY_A)),
         ).toMatchObject({ groups: [] });
         expect(
-          await index.bridge.runPromise(index.citedByOmittedSyntaxes(KEY_A)),
-        ).toEqual([]);
+          await index.bridge.runPromise(
+            index.readCitedBy({ key: KEY_A }, 5_000),
+          ),
+        ).toMatchObject({ kind: "ready", omittedSyntaxes: [] });
         expect(
           await index.bridge.runPromise(index.getCitedBy(KEY_B)),
         ).toMatchObject({ groups: [] });
         expect(
-          await index.bridge.runPromise(index.citedByOmittedSyntaxes(KEY_B)),
-        ).toEqual(["wikilink"]);
+          await index.bridge.runPromise(
+            index.readCitedBy({ key: KEY_B }, 5_000),
+          ),
+        ).toMatchObject({ kind: "ready", omittedSyntaxes: ["wikilink"] });
       }),
   );
 });
 
 describe("CitationIndex one-shot reads", () => {
-  it.effect.each([
-    { enabled: true, expected: { coverage: "complete" } },
-    { enabled: false, expected: ["citekey"] },
-  ])(
-    "keeps the requested occurrences while a lookup waits (Pandoc enabled: $enabled)",
-    ({ enabled, expected }) =>
-      Effect.promise(async () => {
-        const db = new DatabaseStub({ readyImmediately: false });
-        const { index, workspace, metadataCache, draft } = await makeHarness(
-          { "draft.md": "@doe2024." },
-          { db, settings: { "citation.pandoc-citations": enabled } },
-        );
-        workspace.layoutReady();
-        await index.bridge.runPromise(index.whenIndexed);
-        const pending = enabled
-          ? index.bridge.runPromise(index.getCitedBy(KEY_A))
-          : index.bridge.runPromise(index.citedByOmittedSyntaxes(KEY_A));
+  it.effect("keeps the requested occurrences while a lookup waits", () =>
+    Effect.promise(async () => {
+      const db = new DatabaseStub({ readyImmediately: false });
+      const { index, workspace, metadataCache, draft } = await makeHarness(
+        { "draft.md": "@doe2024." },
+        { db },
+      );
+      workspace.layoutReady();
+      await index.bridge.runPromise(index.whenIndexed);
+      const pending = index.bridge.runPromise(index.getCitedBy(KEY_A));
 
-        metadataCache.change(draft, "@roe2025.");
-        db.settle();
+      metadataCache.change(draft, "@roe2025.");
+      db.settle();
 
-        expect(await pending).toMatchObject(expected);
-      }),
+      expect(await pending).toMatchObject({ coverage: "complete" });
+    }),
   );
 
   it.effect("answers the reverse observation as a single read", () =>

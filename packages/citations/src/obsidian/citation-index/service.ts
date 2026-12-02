@@ -1145,13 +1145,6 @@ function makeCitationIndex() {
       };
     }
 
-    const documentOmittedSyntaxes = Effect.fn(
-      "CitationIndex.documentOmittedSyntaxes",
-    )(function* (file: TFile) {
-      const scan = yield* storedScan(file);
-      return yield* omittedDocument(scan, file.path, syntaxes());
-    });
-
     const omittedDocument = Effect.fn("CitationIndex.omittedDocument")(
       function* (
         scan: Pick<
@@ -1751,48 +1744,6 @@ function makeCitationIndex() {
       };
     });
 
-    const citedByOmittedSyntaxes = Effect.fn(
-      "CitationIndex.citedByOmittedSyntaxes",
-    )(function* (indexedKey: string, answer?: CitationLookupAnswer) {
-      const files = yield* vault.getMarkdownFiles;
-      const omitted: CitationSyntax[] = [];
-      const citekeys = [
-        ...new Set(
-          files.flatMap((file) => [...(covered(file)?.keys.citekeys ?? [])]),
-        ),
-      ];
-      const lookup =
-        answer ??
-        (yield* lookupService.read({
-          citekeys,
-          annotationKeys: annotationCitationKeys(),
-        }));
-      if (!includePandocCitations) {
-        const held = citekeys.some((raw) =>
-          citekeyOccurrenceCites(lookup.resolve(raw), indexedKey),
-        );
-        if (held) omitted.push("citekey");
-      }
-      if (!includeWikilinkCitations) {
-        let held = false;
-        for (const file of files) {
-          for (const raw of covered(file)?.keys.wikilinks ?? []) {
-            if ((yield* indexedKeyOf(raw, file.path)) === indexedKey)
-              held = true;
-          }
-        }
-        if (held) omitted.push("wikilink");
-      }
-      if (
-        !includeAnnotationCitations &&
-        annotationCitationKeys().some(
-          (key) => lookup.parentOfAnnotation(key)?.indexedKey === indexedKey,
-        )
-      )
-        omitted.push("annotation");
-      return omitted;
-    });
-
     function citekeyOccurrenceCites(
       resolved: CitekeyResolution | null,
       indexedKey: string,
@@ -1989,8 +1940,6 @@ function makeCitationIndex() {
         Effect.withSpan("CitationIndex.whenRestored"),
       ),
       getCitedBy,
-      documentOmittedSyntaxes,
-      citedByOmittedSyntaxes,
       reset: Effect.gen(function* () {
         const write = yield* reset().pipe(
           Effect.uninterruptible,

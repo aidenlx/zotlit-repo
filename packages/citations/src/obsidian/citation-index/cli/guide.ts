@@ -1,12 +1,11 @@
 import type {
   AnnotationOccurrence,
   CitationCoverage,
-  CitationKeyResolution,
   CitationSyntax,
   DatabaseReadability,
 } from "#obsidian/citation-index/service.ts";
 
-import type { ReferenceEntry } from "./envelope.ts";
+import type { ReferenceEntry, ReportedResolution } from "./envelope.ts";
 import { DIAGNOSTIC_HINTS } from "./envelope.ts";
 import type {
   AnnotationUsesParam,
@@ -74,15 +73,8 @@ const SYNTAX_STATES = {
 } as const satisfies Record<CitationSyntax, string>;
 
 const RESOLUTION_STATES = {
-  null: "No citation-key snapshot has settled yet.",
   fresh: "The snapshot matches the connected Zotero source.",
-  revalidating: "The held snapshot is available while its replacement is read.",
-  failed:
-    "The replacement read failed, so the held snapshot remains available until another input change.",
-} as const satisfies Record<
-  "null" | Exclude<CitationKeyResolution, null>,
-  string
->;
+} as const satisfies Record<ReportedResolution, string>;
 
 const DATABASE_STATES = {
   ready: "The connected Zotero source answered the entry join.",

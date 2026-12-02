@@ -2,7 +2,6 @@ import type {
   AnnotationOccurrence,
   AnnotationUse,
   CitationCoverage,
-  CitationKeyResolution,
   CitationOccurrence,
   CitationSyntax,
   CitationSyntaxes,
@@ -164,12 +163,14 @@ export function reportAnnotationUses(
   return [...groups].map(([path, occurrences]) => ({ path, occurrences }));
 }
 
+export type ReportedResolution = "fresh";
+
 interface CitedByPayload {
   item: CitedItem;
   groups: readonly ReportedGroup[];
   omittedSyntaxes: readonly CitationSyntax[];
   coverage: CitationCoverage;
-  resolution: CitationKeyResolution;
+  resolution: ReportedResolution;
   syntaxes: CitationSyntaxes;
 }
 
@@ -200,7 +201,7 @@ interface ReferencesPayload {
   entries: readonly ReferenceEntry[];
   omittedSyntaxes: readonly CitationSyntax[];
   database: DatabaseReadability;
-  resolution: CitationKeyResolution;
+  resolution: ReportedResolution;
   syntaxes: CitationSyntaxes;
 }
 

@@ -144,7 +144,6 @@ export function useWorkbenchProblems({
     ReadonlyMap<string, RenderReport>
   >(() => new Map());
   const held = new Map<string, RenderReport>();
-  const temporal = window.Temporal;
   for (const diagnosis of diagnoses) {
     if (diagnosis.kind !== "document" || capture === undefined) continue;
     const kept = documentReports.get(diagnosis.id);
@@ -152,14 +151,13 @@ export function useWorkbenchProblems({
       held.set(diagnosis.id, kept);
       continue;
     }
-    if (temporal === undefined) continue;
     held.set(
       diagnosis.id,
       captureProblemReport({
         problem: diagnosis.problem,
         message: problemText(diagnosis.problem).message,
         source: capture.source,
-        capturedAt: temporal.Now.instant().toString(),
+        capturedAt: Temporal.Now.instant().toString(),
         context: capture.context(),
       }),
     );

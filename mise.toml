@@ -19,7 +19,7 @@ _.path = ['{{config_root}}/node_modules/.bin']
 ZOTLIT_TOOLCHAIN = { value = "node-{{ exec(command='node --version') }}", tools = true }
 
 [tasks.init]
-description = "Bootstrap a fresh clone: trust mise, install deps; pass a primary-worktree path to also copy .env* files"
+description = "Bootstrap a fresh clone or worktree: install dependencies and generate editor types"
 run = "zx packages/scripts/scripts/init.ts"
 
 [tasks."video:clone"]

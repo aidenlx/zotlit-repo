@@ -157,7 +157,7 @@ it("reports an attachment-only empty link as a Reference Error", async () => {
     },
     { settings: { "citation.annotation-citations": true } },
   );
-  const { index, draft, settings, settingsBridge } = harness;
+  const { index, draft, settings, settingsBridge, workspace } = harness;
   const set = await index.bridge.runPromise(
     index.getDocumentCitationSet(draft),
   );
@@ -181,9 +181,14 @@ it("reports an attachment-only empty link as a Reference Error", async () => {
   expect(
     (await index.bridge.runPromise(index.getDocumentCitationSet(draft))).errors,
   ).toEqual([]);
+  workspace.layoutReady();
+  await index.bridge.runPromise(index.whenIndexed);
   expect(
-    await index.bridge.runPromise(index.documentOmittedSyntaxes(draft)),
-  ).toEqual(["annotation"]);
+    await index.bridge.runPromise(index.readReferences(draft.path, 5_000)),
+  ).toMatchObject({
+    kind: "ready",
+    document: { omittedSyntaxes: ["annotation"] },
+  });
 });
 
 it("omits and restores Annotation Citations without another parse", async () => {
@@ -226,18 +231,11 @@ it("omits and restores Annotation Citations without another parse", async () => 
         .citations,
     ).toEqual([]);
     expect(
-      await index.bridge.runPromise(index.documentOmittedSyntaxes(draft)),
-    ).toEqual(["annotation"]);
+      await index.bridge.runPromise(index.readCitedBy({ key: KEY_A }, 5_000)),
+    ).toMatchObject({ kind: "ready", omittedSyntaxes: ["annotation"] });
     expect(
-      await index.bridge.runPromise(index.citedByOmittedSyntaxes(KEY_A)),
-    ).toEqual(["annotation"]);
-    expect(
-      await index.bridge.runPromise(
-        index.documentOmittedSyntaxes(
-          harness.vault.getFileByPath("labels.md")!,
-        ),
-      ),
-    ).toEqual([]);
+      await index.bridge.runPromise(index.readReferences("labels.md", 5_000)),
+    ).toMatchObject({ kind: "ready", document: { omittedSyntaxes: [] } });
     await expect.poll(() => snapshots.at(-1)?.groups).toEqual([]);
     settingsBridge.runSync(
       settings.update({ "citation.annotation-citations": true }),
@@ -247,11 +245,11 @@ it("omits and restores Annotation Citations without another parse", async () => 
         .citations,
     ).toMatchObject([{ indexedKey: KEY_A }]);
     expect(
-      await index.bridge.runPromise(index.documentOmittedSyntaxes(draft)),
-    ).toEqual([]);
+      await index.bridge.runPromise(index.readReferences(draft.path, 5_000)),
+    ).toMatchObject({ kind: "ready", document: { omittedSyntaxes: [] } });
     expect(
-      await index.bridge.runPromise(index.citedByOmittedSyntaxes(KEY_A)),
-    ).toEqual([]);
+      await index.bridge.runPromise(index.readCitedBy({ key: KEY_A }, 5_000)),
+    ).toMatchObject({ kind: "ready", omittedSyntaxes: [] });
     await expect.poll(() => snapshots.at(-1)?.groups.length).toBe(1);
     expect(parses).toBe(2);
   } finally {
