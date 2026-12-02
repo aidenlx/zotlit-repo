@@ -205,8 +205,17 @@ export async function dragScrollBar(
             const t0 = clock();
             const from = at;
             sends.push([t0, Math.round(g.top + g.span * from), 3]);
+            let handMoves = 0;
             await new Promise<void>((resolve) => {
               const step = () => {
+                const held = clock() - t0;
+                if (to === from && handMoves === 0 && held >= 50) {
+                  handMoves = 1;
+                  send("mouseMove", g.top + g.span * to + 1);
+                } else if (to === from && handMoves === 1 && held >= 66) {
+                  handMoves = 2;
+                  send("mouseMove", g.top + g.span * to);
+                }
                 const p = Math.min(1, (clock() - t0) / ms);
                 const eased = p * p * (3 - 2 * p);
                 if (to !== from)
