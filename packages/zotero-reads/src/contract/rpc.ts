@@ -716,7 +716,6 @@ export class ZoteroReads extends RpcGroup.make(
     stream: true,
   }),
   Rpc.make("Refresh", { error: DbUnavailable }),
-  Rpc.make("NotifyExternalChange", {}),
   Rpc.make("Configure", { payload: ReadsConfigSchema }),
   Rpc.make("SearchIndexStatus", { success: SearchIndexStateSchema }),
   Rpc.make("Ping", {}),

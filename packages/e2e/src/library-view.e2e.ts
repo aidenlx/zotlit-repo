@@ -32,7 +32,7 @@ import {
   fixtureActivity,
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
-import { signalDatabaseUpdated } from "./e2e-run-note-helpers.ts";
+import { startDatabaseRefresh } from "./e2e-run-note-helpers.ts";
 import * as suite from "./e2e-run-suite-helpers.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { cli } from "./obsidian-cli.ts";
@@ -2419,9 +2419,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     cleanup.defer(async () => {
       file("delete from collectionItems where collectionID = ? and itemID = ?");
-      await signalDatabaseUpdated(run.vaultId);
+      await startDatabaseRefresh(run.vaultId);
     });
-    await signalDatabaseUpdated(run.vaultId);
+    await startDatabaseRefresh(run.vaultId);
     const changed = await obRunUntil(
       run.vaultId,
       async ({ app }) => {

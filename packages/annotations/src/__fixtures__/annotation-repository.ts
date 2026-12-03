@@ -248,7 +248,6 @@ export async function setup(
     service: localApiService,
     bridge: localApiBridge,
     requests,
-    serverEvents,
     prefEvents,
   } = await localApiClient(answers, clientOptions);
   stack.use(localApiDisposable);
@@ -349,7 +348,6 @@ export async function setup(
     localApiBridge,
     bridge,
     requests,
-    serverEvents,
     prefEvents,
   };
 }

@@ -248,10 +248,24 @@ describe("POST /notify", () => {
     expect(onNotify).not.toHaveBeenCalled();
   });
 
-  it("dispatches a valid db/updated event and acks 204", async () => {
+  it("acks 204 to a db/updated event of an older Companion and dispatches nothing", async () => {
     const onNotify = vi.fn();
     const app = createLiveUpdateApp(makeDeps({ onNotify }));
-    const event = { event: "db/updated" };
+
+    const res = await app.request("/notify", {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: JSON.stringify({ event: "db/updated" }),
+    });
+
+    expect(res.status).toBe(204);
+    expect(onNotify).not.toHaveBeenCalled();
+  });
+
+  it("dispatches a valid reader event and acks 204", async () => {
+    const onNotify = vi.fn();
+    const app = createLiveUpdateApp(makeDeps({ onNotify }));
+    const event = { event: "reader/inactive" };
 
     const res = await app.request("/notify", {
       method: "POST",

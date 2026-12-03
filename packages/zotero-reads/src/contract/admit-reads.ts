@@ -25,7 +25,6 @@ const controls = new Set([
   "Snapshot",
   "CancelItemQuery",
   "Refresh",
-  "NotifyExternalChange",
   "Configure",
   "Ping",
 ]);

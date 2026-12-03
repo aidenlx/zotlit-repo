@@ -5,7 +5,6 @@ import { expect } from "vitest";
 import {
   annotationItem,
   annotationPage,
-  freshnessSignal,
   localApiDisabled,
   notFound,
   rootOk,
@@ -222,7 +221,7 @@ it.effect(
       const zotero = zoteroHolding("PUPR5FG5");
       let answering = true;
       let rereads: Promise<void> | null = null;
-      const { service, client, serverEvents, dbEvents } = yield* Effect.promise(
+      const { service, client, prefEvents, dbEvents } = yield* Effect.promise(
         () =>
           writable(stack, {
             ...zotero.answers,
@@ -238,7 +237,7 @@ it.effect(
 
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
       client.$client.exec(`
     update libraries set clientVersion = 38 where libraryID = 1;
@@ -252,7 +251,7 @@ it.effect(
       rereads = new Promise((resolve) => (release = resolve));
       answering = true;
       const restored = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* restored;
       const capability = yield* service.capabilityFor("RGRPDF24");
       expect(capability).toEqual({

@@ -25,7 +25,7 @@ The wire vocabulary for item identity across libraries: an 8-char base-32 Zotero
 _Avoid_: item key (drops the library disambiguation), frontmatter key
 
 **Freshness Signal**:
-The payload-free `db/updated` notify event from the Companion. It tells ZotLit to refresh after Zotero write activity settles. It carries no item identity and does not prove that the main file contains every recent change.
+The payload-free `db/updated` notify event that an older Companion sends after Zotero write activity settles. ZotLit answers it with `204` and takes no action; it refreshes from its watch on the database files. The current Companion sends reader events only.
 _Avoid_: item update, database event
 
 **Source Id**:

@@ -72,9 +72,9 @@ Protocol links work out of the box after you install ZotLit and the Companion. T
 
 ### Live updates (server required)
 
-Live updates are a push channel. The Companion sends HTTP notifications to Obsidian as you read and annotate in the Zotero PDF reader, powering the annotation view's reader-following mode. After the Companion finishes its work on the main database file, it also sends a payload-free signal telling ZotLit to refresh, so changes appear right away.
+Live updates are a push channel. The Companion sends HTTP notifications to Obsidian as you read and annotate in the Zotero PDF reader, powering the annotation view's reader-following mode.
 
-The database checkpoint that writes those changes into the main file works independently of live updates. Live updates only add the signal that tells ZotLit when to refresh.
+ZotLit sees your Zotero changes through its watch on the database files while <UiLabel name={m.settings_db_auto_refresh_name()} /> is on, with or without live updates. The database checkpoint that writes recent changes into the main file also works independently of live updates.
 
 Live updates require two things enabled:
 

@@ -3,7 +3,10 @@ import type {
   ReaderTarget,
   UpdateManyRequest,
 } from "#core/local-server/service.ts";
-import type { NoteStatusSource } from "#obsidian/local-server/live-update-app.ts";
+import type {
+  DispatchedNotifyEvent,
+  NoteStatusSource,
+} from "#obsidian/local-server/live-update-app.ts";
 import type { Settings } from "#obsidian/settings/service.ts";
 import {
   Cause,
@@ -21,7 +24,6 @@ import { scopedBridge, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { DbUpdated, NotifyEvent } from "@zotlit/protocol";
 
 import { listenForUpdates } from "./listen.ts";
 import { makeHandler } from "./node-http-server.ts";
@@ -59,7 +61,6 @@ export const layerLocalServer: Layer.Layer<
     const readerTarget = yield* SubscriptionRef.make<ReaderTarget | null>(null);
     const readerClosed = yield* SubscriptionRef.make(false);
 
-    const dbUpdated = yield* PubSub.unbounded<DbUpdated>();
     const updateMany = yield* PubSub.unbounded<UpdateManyRequest>();
     const importNotes = yield* PubSub.unbounded<ImportNotesRequest>();
 
@@ -94,11 +95,8 @@ export const layerLocalServer: Layer.Layer<
       );
     });
 
-    function dispatch(event: NotifyEvent): void {
+    function dispatch(event: DispatchedNotifyEvent): void {
       switch (event.event) {
-        case "db/updated":
-          PubSub.publishUnsafe(dbUpdated, event);
-          break;
         case "reader/annot-select":
         case "reader/active": {
           const target: ReaderTarget = {
@@ -261,7 +259,6 @@ export const layerLocalServer: Layer.Layer<
         yield* PubSub.shutdown(boundPort.pubsub);
         yield* PubSub.shutdown(readerTarget.pubsub);
         yield* PubSub.shutdown(readerClosed.pubsub);
-        yield* PubSub.shutdown(dbUpdated);
         yield* PubSub.shutdown(updateMany);
         yield* PubSub.shutdown(importNotes);
       }),
@@ -298,7 +295,6 @@ export const layerLocalServer: Layer.Layer<
       readerTargetChanges: SubscriptionRef.changes(readerTarget),
       readerClosed: SubscriptionRef.get(readerClosed),
       readerClosedChanges: SubscriptionRef.changes(readerClosed),
-      dbUpdated: Stream.fromPubSub(dbUpdated),
       updateManyRequests: Stream.fromPubSub(updateMany),
       importNotesRequests: Stream.fromPubSub(importNotes),
     });

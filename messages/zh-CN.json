@@ -1122,7 +1122,7 @@
   "settings_local_server_active_port_desc": "服务器正在侦听端口 {port}。若上方端口被占用，ZotLit 会改用下一个空闲端口，第二个仓库同样可以启动侦听器。",
   "settings_local_server_active_port_none": "服务器未在侦听。",
   "settings_live_updates_enabled_name": "接收来自 Zotero 的更新",
-  "settings_live_updates_enabled_desc": "响应 ZotLit Companion（Zotero 扩展），使其可以发送阅读活动和数据库更改通知。",
+  "settings_live_updates_enabled_desc": "响应 ZotLit Companion（Zotero 扩展），使其可以发送阅读活动通知。",
   "settings_live_updates_companion_desc": "在 Companion 的{section}下启用{label}以完成连接。",
   "settings_live_updates_companion_install": "安装 ZotLit Companion",
   "settings_live_updates_companion_setup": "设置实时更新",
@@ -1321,7 +1321,7 @@
     "prefs_notify_enable": {
       "label": "启用"
     },
-    "prefs_notify_description": "在您阅读和标注时，以及数据库文件有新更改时，通知 Obsidian 中的 ZotLit。",
+    "prefs_notify_description": "在您阅读和标注时通知 Obsidian 中的 ZotLit。",
     "prefs_notify_url": "通知 URL",
     "prefs_database_section": "数据库",
     "prefs_wal_checkpoint": {

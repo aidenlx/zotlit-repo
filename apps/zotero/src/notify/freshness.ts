@@ -1,7 +1,5 @@
 import { debounce } from "@zotlit/shared/async";
 
-import type { Send } from "./send.ts";
-
 import { registerApplicationBlur } from "#lib/application-blur.ts";
 import { logger as appLogger } from "#lib/logger.ts";
 import { prefs } from "#prefs/index.ts";
@@ -47,7 +45,6 @@ export interface WalCheckpoint extends Disposable {
 }
 
 export async function registerFreshness(
-  send: Send,
   registerBlur: typeof registerApplicationBlur = registerApplicationBlur,
 ): Promise<WalCheckpoint> {
   let inactiveReason: "not-wal" | "probe-failed" | undefined;
@@ -67,7 +64,6 @@ export async function registerFreshness(
     });
   }
 
-  let disposed = false;
   let lastRun: { at: Date; result: "done" | "failed" } | null = null;
   const listeners = new Set<() => void>();
   const emitChange = () => {
@@ -78,10 +74,6 @@ export async function registerFreshness(
         logger.warning("wal checkpoint status listener failed", { error });
       }
     }
-  };
-
-  const signal = () => {
-    void send({ event: "db/updated" });
   };
 
   const checkpoint = async () => {
@@ -123,14 +115,7 @@ export async function registerFreshness(
       logger.warning("manual wal checkpoint failed", { error });
     }
     emitChange();
-    if (outcome !== "failed") signal();
     return outcome;
-  };
-
-  const runPipeline = async () => {
-    if (inactiveReason === undefined) await checkpoint();
-    if (disposed) return;
-    signal();
   };
 
   type Timer = ReturnType<typeof setTimeout>;
@@ -144,7 +129,7 @@ export async function registerFreshness(
   let pipeline = Promise.resolve();
   const pipelineDebounced = debounce(() => {
     clearMaxWait();
-    pipeline = runPipeline();
+    pipeline = checkpoint();
   }, DEBOUNCE_MS);
 
   const cancel = () => {
@@ -169,23 +154,25 @@ export async function registerFreshness(
   using stack = new DisposableStack();
   stack.defer(() => logger.debug("unregistered freshness pipeline"));
   stack.defer(cancel);
-  stack.use(
-    registerBlur(() => {
-      const accelerated = pipelineDebounced.pending;
-      pipelineDebounced.flush();
-      if (accelerated) {
-        logger.debug("accelerated freshness pipeline on application blur");
-      }
-    }),
-  );
+  if (inactiveReason === undefined) {
+    stack.use(
+      registerBlur(() => {
+        const accelerated = pipelineDebounced.pending;
+        pipelineDebounced.flush();
+        if (accelerated) {
+          logger.debug("accelerated freshness pipeline on application blur");
+        }
+      }),
+    );
 
-  const id = Zotero.Notifier.registerObserver(
-    observer,
-    TRIGGER_TYPES,
-    "zotlit-notify-freshness",
-  );
-  stack.defer(() => Zotero.Notifier.unregisterObserver(id));
-  logger.debug("registered freshness pipeline", { id });
+    const id = Zotero.Notifier.registerObserver(
+      observer,
+      TRIGGER_TYPES,
+      "zotlit-notify-freshness",
+    );
+    stack.defer(() => Zotero.Notifier.unregisterObserver(id));
+    logger.debug("registered freshness pipeline", { id });
+  }
   const disposable = stack.move();
   return {
     status: () =>
@@ -207,7 +194,6 @@ export async function registerFreshness(
     },
     settled: () => pipeline,
     [Symbol.dispose]() {
-      disposed = true;
       listeners.clear();
       disposable[Symbol.dispose]();
     },

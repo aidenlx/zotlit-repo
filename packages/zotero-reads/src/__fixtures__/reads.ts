@@ -74,7 +74,6 @@ export function testReads(
         "Changes",
         "Snapshot",
         "Refresh",
-        "NotifyExternalChange",
         "Configure",
         "Ping",
       ].includes(tag)
@@ -117,10 +116,6 @@ export function testReads(
     ),
     snapshot: Effect.flatMap(service, (reads) => reads.snapshot),
     refresh: Effect.flatMap(service, (reads) => reads.refresh),
-    notifyExternalChange: Effect.flatMap(
-      service,
-      (reads) => reads.notifyExternalChange,
-    ),
     changes: Stream.unwrap(Effect.map(service, (reads) => reads.changes)),
     events: Stream.unwrap(Effect.map(service, (reads) => reads.events)),
     acquireRead: async () => acquireReadLease(await loaded, bridge),

@@ -10,11 +10,9 @@ import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import type { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
-import type { DbUpdated } from "@zotlit/protocol";
 
 import { layerZoteroLocalApi, ZoteroLocalApi } from "./service.ts";
 
-import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 
 export const SERVER_ID = "XmplSrv00Id1";
@@ -529,15 +527,6 @@ export async function localApiClient(
 ) {
   const { http, requests, requested } = fakeZotero(answers);
   const stack = new AsyncDisposableStack();
-  const dbUpdated = Effect.runSync(PubSub.unbounded<DbUpdated>());
-  stack.defer(() => {
-    Effect.runSync(PubSub.shutdown(dbUpdated));
-  });
-  const serverEvents = {
-    emit: () => {
-      PubSub.publishUnsafe(dbUpdated, { event: "db/updated" });
-    },
-  };
   const prefChanges = Effect.runSync(PubSub.unbounded<ZoteroPrefSnapshot>());
   stack.defer(() => {
     Effect.runSync(PubSub.shutdown(prefChanges));
@@ -587,21 +576,12 @@ export async function localApiClient(
       Stream.fromPubSub(prefChanges),
     ),
   });
-  const server = stubService<LocalServer["Service"]>("LocalServer", {
-    dbUpdated: Stream.fromPubSub(dbUpdated),
-  });
   const localApiLayer = layerZoteroLocalApi({
     credentials,
     confirmGrant: Effect.promise(async () => options.confirmGrant?.() ?? true),
   }).pipe(
     Layer.provideMerge(testClockAtNow),
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.succeed(ZoteroPref, pref),
-        Layer.succeed(LocalServer, server),
-        http,
-      ),
-    ),
+    Layer.provide(Layer.mergeAll(Layer.succeed(ZoteroPref, pref), http)),
   );
   const runtime = buildRuntime(localApiLayer, stack);
   await runtime.context();
@@ -617,14 +597,7 @@ export async function localApiClient(
     credentials,
     zoteroPref,
     prefEvents,
-    serverEvents,
   };
-}
-
-export function freshnessSignal(
-  serverEvents: Awaited<ReturnType<typeof localApiClient>>["serverEvents"],
-): void {
-  serverEvents.emit();
 }
 
 function wireItem(

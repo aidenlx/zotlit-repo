@@ -14,7 +14,6 @@ import {
   annotationPage,
   ATTACHMENT_KEY,
   foreignServer,
-  freshnessSignal,
   incompatibleZotero,
   localApiClient,
   localApiDisabled,
@@ -627,48 +626,16 @@ it("refuses to read at all while no session stands, rather than sending a reques
   expect(requests).toHaveLength(1);
 });
 
-it("probes again on the Freshness Signal and on a resolved-paths change", async () => {
+it("probes again on a resolved-paths change", async () => {
   await using stack = new AsyncDisposableStack();
-  const { requests, prefEvents, serverEvents, service, bridge } =
-    await setup(stack);
+  const { requests, prefEvents, service, bridge } = await setup(stack);
   await bridge.runPromise(service.probe);
 
-  const freshness = nextChange(service, bridge);
-  freshnessSignal(serverEvents);
-  await freshness;
   const moved = nextChange(service, bridge);
   prefEvents.emit("resolved-changed");
   await moved;
 
-  expect(requests.map(({ url }) => url.pathname)).toEqual([
-    "/api/",
-    "/api/",
-    "/api/",
-  ]);
-});
-
-it("announces a Freshness Signal that arrived while a probe was running", async () => {
-  await using stack = new AsyncDisposableStack();
-  const held = Promise.withResolvers<Response>();
-  const reached = Promise.withResolvers<void>();
-  let probes = 0;
-  const { serverEvents, service, bridge } = await setup(stack, {
-    root: () => {
-      probes += 1;
-      if (probes > 1) return rootOk();
-      reached.resolve();
-      return held.promise;
-    },
-  });
-
-  const announced = nextChange(service, bridge);
-  const probing = bridge.runPromise(service.probe);
-  await reached.promise;
-  freshnessSignal(serverEvents);
-  held.resolve(rootOk());
-  await probing;
-
-  await expect(announced).resolves.toBeUndefined();
+  expect(requests.map(({ url }) => url.pathname)).toEqual(["/api/", "/api/"]);
 });
 
 it("probes the new port when the resolved paths move while a probe is running, and shows no surface the old port's answer", async () => {

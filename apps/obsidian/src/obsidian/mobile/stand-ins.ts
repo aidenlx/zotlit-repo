@@ -135,7 +135,6 @@ export const mobileStandIns = [
         readerTargetChanges: held(null),
         readerClosed: Effect.succeed(true),
         readerClosedChanges: held(true),
-        dbUpdated: Stream.never,
         updateManyRequests: Stream.never,
         importNotesRequests: Stream.never,
       }),

@@ -9,7 +9,6 @@ import { attachmentSettings } from "@zotlit/plugin-services/core/attachment-impo
 import { databaseSettings } from "@zotlit/plugin-services/core/database/settings.ts";
 import { itemLookupSettings } from "@zotlit/plugin-services/core/item-lookup/settings.ts";
 import { libraryScopeSettings } from "@zotlit/plugin-services/core/library-scope/settings.ts";
-import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { serverSettings } from "@zotlit/plugin-services/core/local-server/settings.ts";
 import {
   layerQueryClients,
@@ -37,6 +36,7 @@ import {
   LibraryScope,
   scopeChanges,
 } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import {
   layerOldStoreCleanup,
   OldStoreCleanup,
@@ -95,7 +95,7 @@ export const platform = extendFeature(platformBase, {
       "ZoteroLocalApi",
       {
         provides: [ZoteroLocalApi],
-        requires: [ZoteroPref, LocalServer, ZoteroHttp],
+        requires: [ZoteroPref, ZoteroHttp, LibrarySource],
       },
       Layer.unwrap(
         Effect.gen(function* () {

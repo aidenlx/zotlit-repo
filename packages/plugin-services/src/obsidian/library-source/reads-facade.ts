@@ -43,7 +43,6 @@ const answerWithoutWorker: Partial<
   Record<keyof ZoteroReadsClient, (error: DbUnavailable) => unknown>
 > = {
   CancelItemQuery: () => Effect.void,
-  NotifyExternalChange: () => Effect.void,
   Configure: () => Effect.void,
   Ping: () => Effect.void,
   SearchIndexStatus: (error) =>

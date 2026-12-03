@@ -1,6 +1,6 @@
 ---
 title: "设置实时更新"
-description: "启用可选的实时更新，以便 Zotero 自动将更改推送到 Obsidian。"
+description: "启用可选的实时更新，以便标注视图跟随 Zotero 阅读器。"
 ---
 
 import { Steps, Step } from "fumadocs-ui/components/steps";
@@ -10,12 +10,11 @@ import { SettingsPath } from "#components/settings-path.tsx";
 import { UiLabel } from "#components/ui-label.tsx";
 import { m } from "#paraglide/messages.js";
 
-ZotLit Companion（Zotero 插件）可以在你在 Zotero 中阅读和标注时将更改推送到 Obsidian。标注视图的跟随阅读器模式和数据库自动刷新都依赖此可选连接。
+ZotLit Companion（Zotero 插件）可以在你在 Zotero 中阅读和选择内容时即时告知 Obsidian。标注视图的跟随阅读器模式依赖此可选连接。
 
 <Callout type="info" title="何时不需要此连接">
   基础 Companion 操作（打开条目及其 PDF、更新笔记、从 Zotero
-  上下文菜单导入笔记）通过协议链接运行，无需本地服务器。仅在需要实时推送（跟随阅读器、Zotero
-  数据更改时即时刷新数据库）时才需要实时更新。
+  上下文菜单导入笔记）通过协议链接运行，无需本地服务器。仅在需要实时推送（跟随阅读器）时才需要实时更新。
 </Callout>
 
 ## 启用 ZotLit 服务器 [#enable-the-zotlit-server]

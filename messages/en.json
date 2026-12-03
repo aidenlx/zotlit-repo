@@ -1447,7 +1447,7 @@
   "settings_local_server_active_port_desc": "The server is listening on port {port}. ZotLit takes the next free port when the one above is busy, so a second vault still gets a listener.",
   "settings_local_server_active_port_none": "The server is not listening.",
   "settings_live_updates_enabled_name": "Receive updates from Zotero",
-  "settings_live_updates_enabled_desc": "Answer ZotLit Companion, the Zotero add-on, so it can signal reader activity and new database changes.",
+  "settings_live_updates_enabled_desc": "Answer ZotLit Companion, the Zotero add-on, so it can signal reader activity.",
   "settings_live_updates_companion_desc": "Under {section} in the Companion, turn on {label} to complete the connection.",
   "settings_live_updates_companion_install": "Install ZotLit Companion",
   "settings_live_updates_companion_setup": "Set up live updates",
@@ -2074,7 +2074,7 @@
     "prefs_notify_enable": {
       "label": "Enable"
     },
-    "prefs_notify_description": "Notifies ZotLit in Obsidian as you read and annotate, and when the database file has new changes.",
+    "prefs_notify_description": "Notifies ZotLit in Obsidian as you read and annotate.",
     "prefs_notify_url": "Notify URL",
     "prefs_database_section": "Database",
     "prefs_wal_checkpoint": {

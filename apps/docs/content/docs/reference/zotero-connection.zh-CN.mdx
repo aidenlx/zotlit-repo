@@ -72,9 +72,9 @@ ZotLit 在 Zotero 和 Obsidian 之间使用两种传输机制。它们服务于�
 
 ### 实时更新（需要服务器） [#live-updates-server-required]
 
-实时更新是一个推送通道。当你在 Zotero PDF 阅读器中阅读和做标注时，Companion 会向 Obsidian 发送 HTTP 通知，驱动标注视图的跟随阅读器模式。在 Companion 完成对主数据库文件的写入后，还会发送一个不含负载的信号通知 ZotLit 刷新，以便更改立即可见。
+实时更新是一个推送通道。当你在 Zotero PDF 阅读器中阅读和做标注时，Companion 会向 Obsidian 发送 HTTP 通知，驱动标注视图的跟随阅读器模式。
 
-将这些更改写入主文件的数据库检查点机制独立于实时更新运行。实时更新仅增加了通知 ZotLit 何时刷新的信号。
+开启 <UiLabel name={m.settings_db_auto_refresh_name()} /> 后，ZotLit 通过监视数据库文件获取你在 Zotero 中的更改，无论是否启用实时更新。将最新更改写入主文件的数据库检查点机制同样独立于实时更新运行。
 
 实时更新需要启用两项内容：
 

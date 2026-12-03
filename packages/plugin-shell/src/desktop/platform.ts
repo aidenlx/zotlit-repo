@@ -44,7 +44,6 @@ import {
 } from "@zotlit/plugin-services/obsidian/local-server/settings-rows.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { layerVaultDisk } from "./vault-disk.ts";
 
@@ -190,13 +189,4 @@ export const desktopPlatform = defineFeature({
     localServer: read(LocalServer),
     fileSystem: read(FileSystem.FileSystem),
   }),
-  onload: ({ bridge, read, stack }) => {
-    const localServer = read(LocalServer);
-    const zoteroReads = read(ZoteroReads);
-    stack.defer(
-      bridge.subscribe(localServer.dbUpdated, () => {
-        bridge.runAndForget(zoteroReads.notifyExternalChange);
-      }),
-    );
-  },
 });

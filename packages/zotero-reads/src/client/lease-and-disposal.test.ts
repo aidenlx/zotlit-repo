@@ -127,10 +127,8 @@ it.effect(
         error: null,
         moved: false,
       });
-      for (const operation of [service.notifyExternalChange, service.refresh]) {
-        const exit = yield* Effect.exit(operation);
-        expect(exit).toEqual(Exit.void);
-      }
+      const exit = yield* Effect.exit(service.refresh);
+      expect(exit).toEqual(Exit.void);
       yield* Effect.promise(() =>
         expect(service.acquireRead()).rejects.toBeInstanceOf(DbUnavailable),
       );

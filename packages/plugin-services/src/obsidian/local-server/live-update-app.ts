@@ -11,6 +11,7 @@ import {
   SOURCE_MISMATCH_STATUS,
 } from "@zotlit/protocol";
 import type {
+  DbUpdated,
   ImportMode,
   NotifyEvent,
   NoteStatusResponse,
@@ -121,6 +122,8 @@ function senderDirs(event: NotifyEvent): Record<string, string> {
   return out;
 }
 
+export type DispatchedNotifyEvent = Exclude<NotifyEvent, DbUpdated>;
+
 export interface NoteStatusSource {
   whenIndexed(): Promise<boolean>;
   getIndexedItemKeys(): string[];
@@ -133,7 +136,7 @@ export interface LiveUpdateAppDeps {
   localItemIds(): boolean;
   refusedForSource(): void;
   noteIndex: NoteStatusSource;
-  onNotify(event: NotifyEvent): void;
+  onNotify(event: DispatchedNotifyEvent): void;
   onUpdateMany(event: {
     items: number[];
     scope: UpdateScope;
@@ -221,7 +224,7 @@ export function liveUpdateApp(
           }),
           withLogCategory("live-update"),
         );
-        deps.onNotify(event);
+        if (event.event !== "db/updated") deps.onNotify(event);
         return Response.empty();
       }),
     ),

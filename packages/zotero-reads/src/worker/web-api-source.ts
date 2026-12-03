@@ -782,7 +782,6 @@ export function layerWebApiSource(
           borrowYielding: store.borrowYielding,
           changes,
           refresh,
-          notifyExternalChange: Effect.void,
           configure,
           libraryRevision: store.libraryRevision,
           databaseGeneration: store.databaseGeneration,

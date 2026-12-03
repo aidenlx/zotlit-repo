@@ -22,7 +22,6 @@ import type {
 import { makeLocalApiSession } from "./session.ts";
 import type { WriteAuthorizationStore } from "./write-authorization.ts";
 
-import { LocalServer } from "#core/local-server/service.ts";
 import { resolvedChanged, ZoteroPref } from "#core/zotero-pref/service.ts";
 
 export type {
@@ -84,24 +83,21 @@ export class ZoteroLocalApi extends Context.Service<
 export function layerZoteroLocalApi(options: {
   readonly credentials: WriteAuthorizationStore;
   readonly confirmGrant: Effect.Effect<boolean>;
-}): Layer.Layer<ZoteroLocalApi, never, ZoteroPref | LocalServer | ZoteroHttp> {
+}): Layer.Layer<ZoteroLocalApi, never, ZoteroPref | ZoteroHttp> {
   return Layer.effect(
     ZoteroLocalApi,
     Effect.gen(function* () {
       const pref = yield* ZoteroPref;
-      const server = yield* LocalServer;
       const http = yield* ZoteroHttp;
       const bus = yield* PubSub.unbounded<LocalApiEvent>();
       yield* Effect.addFinalizer(() => PubSub.shutdown(bus));
-      const { freshnessSignal, resolvedPathsMoved, ...api } =
-        yield* makeLocalApiSession({
-          http,
-          httpPort: Effect.map(pref.current, ({ httpPort }) => httpPort),
-          bus,
-          credentials: options.credentials,
-          confirmGrant: options.confirmGrant,
-        });
-      yield* forkEach(server.dbUpdated, () => freshnessSignal);
+      const { resolvedPathsMoved, ...api } = yield* makeLocalApiSession({
+        http,
+        httpPort: Effect.map(pref.current, ({ httpPort }) => httpPort),
+        bus,
+        credentials: options.credentials,
+        confirmGrant: options.confirmGrant,
+      });
       yield* forkEach(resolvedChanged(pref), () => resolvedPathsMoved);
 
       const events = Stream.fromPubSub(bus);

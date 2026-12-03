@@ -8,7 +8,6 @@ import {
   annotationItem,
   annotationPage,
   authorized,
-  freshnessSignal,
   keyRejected,
   rootOk,
   ROUGIER_ANNOTATIONS,
@@ -273,7 +272,7 @@ it.effect("says a database switch hid an Annotation's drafts", () =>
     const stack = yield* scopedStack;
     let serverID = SERVER_ID;
     let answering = true;
-    const { service, client, dbEvents, serverEvents } = yield* Effect.promise(
+    const { service, client, dbEvents, prefEvents } = yield* Effect.promise(
       () =>
         writable(stack, {
           root: () =>
@@ -289,7 +288,7 @@ it.effect("says a database switch hid an Annotation's drafts", () =>
 
     answering = false;
     const lost = yield* nextChangeOf(service);
-    freshnessSignal(serverEvents);
+    prefEvents.emit("resolved-changed");
     yield* lost;
     serverID = "Zzzz11119999";
     client.$client.exec(
@@ -319,7 +318,6 @@ it.effect("hides an old database draft and cancels its save schedule", () =>
       dbEvents,
       prefEvents,
       requests,
-      serverEvents,
     } = yield* Effect.promise(() =>
       writable(
         stack,
@@ -339,7 +337,7 @@ it.effect("hides an old database draft and cancels its save schedule", () =>
 
     answering = false;
     const lost = yield* nextChangeOf(service);
-    freshnessSignal(serverEvents);
+    prefEvents.emit("resolved-changed");
     yield* lost;
     serverID = "Zzzz11119999";
     client.$client.exec(
@@ -369,7 +367,7 @@ it.effect("hides an offline draft after a different database is accepted", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
     let answering = true;
-    const { service, client, dbEvents, serverEvents } = yield* Effect.promise(
+    const { service, client, dbEvents, prefEvents } = yield* Effect.promise(
       () =>
         writable(stack, {
           root: () => (answering ? rootOk() : unreachable()),
@@ -378,7 +376,7 @@ it.effect("hides an offline draft after a different database is accepted", () =>
     yield* service.editTextField("comment", "PUPR5FG5", "First database");
     answering = false;
     const unavailable = yield* nextChangeOf(service);
-    freshnessSignal(serverEvents);
+    prefEvents.emit("resolved-changed");
     yield* unavailable;
 
     client.$client.exec(
@@ -1108,7 +1106,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { service, client, dbEvents, serverEvents } = yield* Effect.promise(
+      const { service, client, dbEvents, prefEvents } = yield* Effect.promise(
         () =>
           writable(stack, {
             root: () => (answering ? rootOk() : unreachable()),
@@ -1118,7 +1116,7 @@ it.effect(
 
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
       client.$client.exec(`
     update libraries set clientVersion = 38 where libraryID = 1;
@@ -1394,7 +1392,7 @@ it.effect(
         client,
         dbEvents,
         requests,
-        serverEvents,
+        prefEvents,
         adjustLayerClock,
       } = yield* Effect.promise(() =>
         writable(stack, {
@@ -1411,7 +1409,7 @@ it.effect(
 
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
       client.$client.exec(`
       update libraries set clientVersion = 38 where libraryID = 1;
@@ -2501,7 +2499,7 @@ it.effect("hides an old database's tag draft when the database switches", () =>
     const stack = yield* scopedStack;
     let serverID = SERVER_ID;
     let answering = true;
-    const { service, client, dbEvents, serverEvents } = yield* Effect.promise(
+    const { service, client, dbEvents, prefEvents } = yield* Effect.promise(
       () =>
         writable(
           stack,
@@ -2520,7 +2518,7 @@ it.effect("hides an old database's tag draft when the database switches", () =>
 
     answering = false;
     const lost = yield* nextChangeOf(service);
-    freshnessSignal(serverEvents);
+    prefEvents.emit("resolved-changed");
     yield* lost;
     serverID = "Zzzz11119999";
     client.$client.exec(

@@ -729,7 +729,6 @@ export function handlersLayer(options: HandlersOptions) {
           ),
 
         Refresh: () => connection.refresh,
-        NotifyExternalChange: () => connection.notifyExternalChange,
         Configure: configure,
         SearchIndexStatus: () => itemSearch.status,
 

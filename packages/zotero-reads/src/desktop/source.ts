@@ -906,10 +906,6 @@ export function layerSource(
         refresh: Effect.flatMap(enqueueRefresh(), (deferred) =>
           Deferred.await(deferred),
         ),
-        notifyExternalChange: Effect.gen(function* () {
-          yield* logDebug("External change signalled, starting refresh");
-          yield* enqueueRefresh({ skipUnchanged: true });
-        }),
         configure: Effect.fn("Connection.configure")((next: ReadsConfig) => {
           const file = fileConfigOf(next);
           return file ? configure(file) : Effect.void;

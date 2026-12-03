@@ -14,6 +14,7 @@ import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import {
   layerSearchComponentInEngine,
   SearchComponent,
@@ -76,6 +77,7 @@ export const readerCapabilities = defineFeature({
       changes: Stream.never,
     }),
     stub(ZoteroHttp),
+    stub(LibrarySource, { active: "file", viewChanges: Stream.never }),
     serviceGroup(
       "stub SearchComponent",
       { provides: [SearchComponent] },
@@ -90,7 +92,6 @@ export const readerCapabilities = defineFeature({
       readerTargetChanges: Stream.never,
       readerClosed: Effect.succeed(true),
       readerClosedChanges: Stream.never,
-      dbUpdated: Stream.never,
       updateManyRequests: Stream.never,
       importNotesRequests: Stream.never,
     }),

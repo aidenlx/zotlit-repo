@@ -5,7 +5,7 @@ import { ITEMS } from "@zotlit/scripts/fixture";
 
 import { e2eFixture } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
-import { signalDatabaseUpdated } from "./e2e-run-note-helpers.ts";
+import { startDatabaseRefresh } from "./e2e-run-note-helpers.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import type { SavedTitle } from "./zotero-save-form.ts";
 import { writeTitleAsZoteroSaves } from "./zotero-save-form.ts";
@@ -199,9 +199,9 @@ describe("Search of the Zotero database file", () => {
     });
     cleanup.defer(async () => {
       saveTitle(before);
-      await signalDatabaseUpdated(run.vaultId);
+      await startDatabaseRefresh(run.vaultId);
     });
-    await signalDatabaseUpdated(run.vaultId);
+    await startDatabaseRefresh(run.vaultId);
     const shown = await obRunUntil(
       run.vaultId,
       async ({ page }, { word, key }) => {

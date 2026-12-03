@@ -48,7 +48,7 @@ import {
   pressPromptKey,
   recordFrames,
   rendererHeap,
-  signalDatabaseUpdated,
+  startDatabaseRefresh,
   syntheticTitles,
 } from "./e2e-run-note-helpers.ts";
 import type {
@@ -1549,7 +1549,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "Zebra",
     ]);
   });
-  it("refreshes the database from a Freshness Signal", async () => {
+  it("keeps the annotation cards while a refresh reloads the database", async () => {
     const autoRefresh = await obRun(
       run.vaultId,
       async ({ zotlit }) => {
@@ -1662,7 +1662,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { annotationItemKey: annotationItem.key },
       ),
     ).toBe(attachmentAnnotations.length);
-    const signal = () => signalDatabaseUpdated(run.vaultId);
+    const refresh = () => startDatabaseRefresh(run.vaultId);
     const save = (saved: SavedTitle) =>
       writeTitleAsZoteroSaves(
         e2eFixture.databasePath,
@@ -1685,23 +1685,23 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
 
     const original = save({
-      title: "Freshness signal probe zqxv",
+      title: "Refresh probe zqxv",
       dateModified: "2031-01-01 00:00:00",
       clientDateModified: null,
     });
     cleanup.defer(async () => {
       save(original);
-      await signal();
+      await refresh();
       await finds(targetItem.title);
     });
-    await signal();
+    await refresh();
     await obRunUntil(
       run.vaultId,
       async ({ page: pageHelpers }) => {
         return pageHelpers.scratch.zotlitE2EChanged! >= 1;
       },
       undefined,
-      { what: "the Freshness Signal to be counted in the page scratch" },
+      { what: "the refresh to be counted in the page scratch" },
     );
     await finds("zqxv");
     expect(
@@ -1748,7 +1748,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const lastItemID = added.firstItemID + corpus.length - 1;
     cleanup.defer(async () => {
       added[Symbol.dispose]();
-      await signalDatabaseUpdated(run.vaultId);
+      await startDatabaseRefresh(run.vaultId);
       await obRunUntil(
         run.vaultId,
         async ({ zotlit }, { lastTitleQuery, lastItemID }) => {
@@ -1764,7 +1764,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
       );
     });
-    await signalDatabaseUpdated(run.vaultId);
+    await startDatabaseRefresh(run.vaultId);
     const rebuild = (await obRun(
       run.vaultId,
       async ({ zotlit }, { lastTitleQuery, lastItemID, annotationItemId }) => {

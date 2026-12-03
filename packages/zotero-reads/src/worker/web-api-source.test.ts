@@ -2987,9 +2987,6 @@ describe("the readers' caches over the Web API source", () => {
           kind: "unique",
         });
         expect(after.revision).not.toBe(before.revision);
-        const notifyExternalChange = yield* reads.NotifyExternalChange();
-        expect(notifyExternalChange).toBeUndefined();
-        expect(keysRequests(api)).toBe(requests + 1);
       }).pipe(Effect.scoped),
   );
 

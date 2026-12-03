@@ -165,43 +165,6 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
   }, 120_000);
 
   it("keeps requested answers and interactive reads responsive while refreshing 100,000 Items", async () => {
-    const unchanged = await obRun(
-      vaultId,
-      async ({ zotlit }, { itemKey }) => {
-        const s = zotlit.services;
-        const settled = Promise.withResolvers<void>();
-        let active = false,
-          publications = 0;
-        using cleanup = new DisposableStack();
-        cleanup.defer(
-          s.bridge.subscribe(s.zoteroReads.events, (event) => {
-            if (event._tag === "changed") publications++;
-          }),
-        );
-        cleanup.defer(
-          s.bridge.subscribe(s.zoteroReads.events, (event) => {
-            if (event._tag !== "refreshing") return;
-            if (event.active) active = true;
-            else if (active) settled.resolve();
-          }),
-        );
-        cleanup.adopt(
-          setTimeout(() => settled.reject(Error("Push did not settle")), 10000),
-          clearTimeout,
-        );
-        await s.bridge.runPromise(s.zoteroReads.notifyExternalChange);
-        await settled.promise;
-        const hits = await s.itemLookup.search(itemKey, { limit: 1 });
-        return {
-          publications,
-          itemID: hits[0]?.item.itemID,
-        };
-      },
-      { itemKey: item.key },
-      { timeoutMs: 30000 },
-    );
-    expect(unchanged).toEqual({ publications: 0, itemID: item.itemID });
-
     const { value: evidence, workerHeap } = await measureWorkerHeap(
       vaultId,
       async () => {
@@ -442,7 +405,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                 const settled = changed.promise.then(() => {
                   refreshed = true;
                 });
-                await s.bridge.runPromise(s.zoteroReads.notifyExternalChange);
+                s.bridge.runAndForget(s.zoteroReads.refresh);
                 const deadline = performance.now() + 60000;
                 do {
                   const start = performance.now();

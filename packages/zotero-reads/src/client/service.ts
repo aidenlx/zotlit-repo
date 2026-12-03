@@ -28,7 +28,6 @@ const LIFECYCLE_OPERATIONS = new Set([
   "Changes",
   "Snapshot",
   "Refresh",
-  "NotifyExternalChange",
   "Configure",
   "Ping",
 ] as const satisfies readonly (keyof ZoteroReadsClient)[]);
@@ -88,7 +87,6 @@ export class ZoteroReads extends Context.Service<
       void,
       DbUnavailable | RpcClientError.RpcClientError
     >;
-    readonly notifyExternalChange: Effect.Effect<void>;
   }
 >()("zotlit/zotero-reads/ZoteroReads") {}
 
@@ -261,22 +259,6 @@ export function layerZoteroReads<R>(
           yield* PubSub.publish(events, { _tag: "refresh-requested" });
           yield* client.Refresh();
         }).pipe(Effect.withSpan("ZoteroReads.refresh")),
-        notifyExternalChange: Effect.gen(function* () {
-          if (closed) return;
-          yield* PubSub.publish(events, { _tag: "refresh-requested" });
-          yield* client
-            .NotifyExternalChange()
-            .pipe(
-              Effect.catchCause((error) =>
-                Effect.logWarning("External change signal not delivered").pipe(
-                  Effect.annotateLogs({ error }),
-                ),
-              ),
-            );
-        }).pipe(
-          withLogCategory("zotero-reads"),
-          Effect.withSpan("ZoteroReads.notifyExternalChange"),
-        ),
       });
     }).pipe(withLogCategory("zotero-reads")),
   );

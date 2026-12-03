@@ -53,7 +53,6 @@ export class Connection extends Context.Service<
     >;
     readonly changes: Stream.Stream<ChangeEvent>;
     readonly refresh: Effect.Effect<void, DbUnavailable>;
-    readonly notifyExternalChange: Effect.Effect<void>;
     readonly configure: (config: ReadsConfig) => Effect.Effect<void>;
     readonly libraryRevision?: (
       client: ZoteroDatabase,
@@ -351,7 +350,6 @@ export function layerRcRef(opener: ConnectionOpener): Layer.Layer<Connection> {
         borrow: clients.borrow,
         changes,
         refresh,
-        notifyExternalChange: Effect.ignore(refresh),
         configure: Effect.fn("Connection.configure")(function* (next) {
           const file = fileConfigOf(next);
           const previous = yield* Ref.getAndSet(config, file);

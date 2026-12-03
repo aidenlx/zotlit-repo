@@ -2210,20 +2210,6 @@ describe("ZoteroReads connection lifetime", () => {
         expect(seen).toBe(2);
       }),
   );
-
-  it.effect("NotifyExternalChange refreshes the connection", () =>
-    Effect.gen(function* () {
-      const { open } = fixtureOpener();
-      const seen = yield* withReads(open, (reads) =>
-        Effect.gen(function* () {
-          yield* reads.Libraries({});
-          yield* reads.NotifyExternalChange();
-          return yield* connectionSeen(reads);
-        }),
-      );
-      expect(seen).toBe(2);
-    }),
-  );
 });
 
 describe("Connection databaseGeneration", () => {

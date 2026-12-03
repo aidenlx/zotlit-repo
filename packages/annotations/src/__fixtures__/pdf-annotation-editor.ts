@@ -37,7 +37,6 @@ import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { AttachmentResolution } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { freshnessSignal } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import type { WireAnnotation } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
 import {
@@ -876,7 +875,7 @@ export async function repositoryOver(
     requests,
     client,
     dbEvents,
-    serverEvents,
+    prefEvents,
     localApiService,
     runtime,
     adjustLayerClock,
@@ -902,7 +901,7 @@ export async function repositoryOver(
     async switchDatabase(): Promise<void> {
       zotero.quit();
       const lost = nextChange(repository);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       await lost;
       client.$client.exec(
         "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",

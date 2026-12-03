@@ -7,7 +7,6 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   annotationItem,
   annotationPage,
-  freshnessSignal,
   rootOk,
   ROUGIER_ANNOTATIONS,
   SERVER_ID,
@@ -342,7 +341,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { repository, service, client, serverEvents, dbEvents } =
+      const { repository, service, client, prefEvents, dbEvents } =
         yield* Effect.promise(() =>
           writable(stack, {
             root: () => (answering ? rootOk() : unreachable()),
@@ -354,7 +353,7 @@ it.effect(
       yield* service.patchColor("PUPR5FG5", "#ff6666");
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
 
       const drawn = yield* nextChangeOf(service);

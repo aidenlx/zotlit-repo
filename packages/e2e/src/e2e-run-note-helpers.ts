@@ -1,11 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect } from "vitest";
 
-import {
-  PROTOCOL_VERSION,
-  PROTOCOL_VERSION_HEADER,
-  SOURCE_ID_HEADER,
-} from "@zotlit/protocol";
 import { LIBRARIES } from "@zotlit/scripts/fixture";
 import type { LibrarySelector } from "@zotlit/scripts/fixture";
 
@@ -482,33 +476,15 @@ function zoteroKey(itemID: number): string {
   return `ZQ${key}`;
 }
 
-async function signalDatabaseUpdated(vaultId: string): Promise<void> {
-  const server = (await obRun(
+async function startDatabaseRefresh(vaultId: string): Promise<void> {
+  await obRun(
     vaultId,
     async ({ zotlit }) => {
       const services = zotlit.services;
-      const settings = services.bridge.runSync(services.settings.current);
-      return {
-        hostname: settings["server.hostname"],
-        port: services.bridge.runSync(services.localServer.effectivePort),
-        sourceId: services.bridge.runSync(services.zoteroPref.current).sourceId,
-      };
+      services.bridge.runAndForget(services.zoteroReads.refresh);
     },
     undefined,
-  )) as { hostname: string; port: number; sourceId: string };
-  const response = await fetch(
-    `http://${server.hostname}:${server.port}/notify`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-        [SOURCE_ID_HEADER]: server.sourceId,
-      },
-      body: JSON.stringify({ event: "db/updated" }),
-    },
   );
-  expect(response.status).toBe(204);
 }
 
 async function rendererHeap(vaultId: string): Promise<number> {
@@ -544,6 +520,6 @@ export {
   syntheticTitles,
   addMyLibraryItems,
   zoteroKey,
-  signalDatabaseUpdated,
+  startDatabaseRefresh,
   rendererHeap,
 };

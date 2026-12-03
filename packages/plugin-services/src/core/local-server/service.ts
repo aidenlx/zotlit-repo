@@ -1,7 +1,7 @@
 import type { Effect, Stream } from "effect";
 import { Context } from "effect";
 
-import type { DbUpdated, ImportMode, UpdateScope } from "@zotlit/protocol";
+import type { ImportMode, UpdateScope } from "@zotlit/protocol";
 
 export interface ReaderTarget {
   itemID: number;
@@ -31,7 +31,6 @@ export class LocalServer extends Context.Service<
     readonly readerTargetChanges: Stream.Stream<ReaderTarget | null>;
     readonly readerClosed: Effect.Effect<boolean>;
     readonly readerClosedChanges: Stream.Stream<boolean>;
-    readonly dbUpdated: Stream.Stream<DbUpdated>;
     readonly updateManyRequests: Stream.Stream<UpdateManyRequest>;
     readonly importNotesRequests: Stream.Stream<ImportNotesRequest>;
   }

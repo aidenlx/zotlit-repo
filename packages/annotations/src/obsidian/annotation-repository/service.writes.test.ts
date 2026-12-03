@@ -10,7 +10,6 @@ import {
   annotationPage,
   createAccepted,
   createRefused,
-  freshnessSignal,
   notFound,
   rootOk,
   ROUGIER_ANNOTATIONS,
@@ -1806,7 +1805,7 @@ it.effect.each([false, true])(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let apiLost = false;
-      const { repository, service, client, dbEvents, serverEvents } =
+      const { repository, service, client, dbEvents, prefEvents } =
         yield* Effect.promise(() =>
           writable(stack, {
             root: () => (apiLost ? unreachable() : rootOk()),
@@ -1830,7 +1829,7 @@ it.effect.each([false, true])(
       );
       apiLost = false;
       const restored = nextChange(repository);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* Effect.promise(() => restored);
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe(
         "zotero-local-api",

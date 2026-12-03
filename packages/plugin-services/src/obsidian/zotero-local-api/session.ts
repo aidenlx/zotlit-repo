@@ -796,10 +796,6 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
   }, withLogCategory(LOG_CATEGORY));
 
   return {
-    freshnessSignal: Effect.asVoid(
-      startProbe("freshness signal", { moved: true }),
-    ),
-
     resolvedPathsMoved: Effect.asVoid(
       startProbe("resolved paths changed", { moved: true, stale: true }),
     ),

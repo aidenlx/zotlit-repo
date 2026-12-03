@@ -1,6 +1,6 @@
 ---
 title: "Set up live updates"
-description: "Enable optional live updates so Zotero pushes changes to Obsidian automatically."
+description: "Enable optional live updates so the annotation view follows the Zotero reader."
 ---
 
 import { Steps, Step } from "fumadocs-ui/components/steps";
@@ -10,13 +10,12 @@ import { SettingsPath } from "#components/settings-path.tsx";
 import { UiLabel } from "#components/ui-label.tsx";
 import { m } from "#paraglide/messages.js";
 
-ZotLit Companion, the Zotero add-on, can push changes to Obsidian as you read and annotate in Zotero. The annotation view's reader-following mode and automatic database refreshes both depend on this optional connection.
+ZotLit Companion, the Zotero add-on, can tell Obsidian what you read and select in Zotero as it happens. The annotation view's reader-following mode depends on this optional connection.
 
 <Callout type="info" title="When you do not need this">
   Basic Companion actions (opening items and their PDFs, updating notes,
   importing notes from the Zotero context menu) work through protocol links with
-  no server. You only need live updates for real-time push (reader-following,
-  instant database refresh when Zotero data changes).
+  no server. You only need live updates for real-time push (reader-following).
 </Callout>
 
 ## Enable the ZotLit server
