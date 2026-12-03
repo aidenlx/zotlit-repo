@@ -12,6 +12,7 @@ import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 import { makeHandler } from "./node-http-server.ts";
 
 import * as Response from "#obsidian/local-server/http-server-response.ts";
+import { liveUpdateApp } from "#obsidian/local-server/live-update-app.ts";
 
 async function exchange(app: Handler<never>, request: string) {
   await using lifetime = new AsyncDisposableStack();
@@ -96,4 +97,47 @@ it("serves the next request after an unread body on the same socket", async () =
   expect(responses).toBe(
     `HTTP/1.1 204 No Content\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\n\r\n${empty204}`,
   );
+});
+
+function disabledLiveUpdateApp() {
+  return liveUpdateApp({
+    hostname: () => "127.0.0.1",
+    enabled: () => false,
+    acceptedSourceIds: () => [],
+    localItemIds: () => true,
+    refusedForSource: vi.fn(),
+    noteIndex: { whenIndexed: async () => true, getIndexedItemKeys: () => [] },
+    onNotify: vi.fn(),
+    onUpdateMany: vi.fn(),
+    onImportNotes: vi.fn(),
+  });
+}
+
+it("serves HTTP/1.0 requests without a Host header", async () => {
+  const response = await exchange(
+    disabledLiveUpdateApp(),
+    "GET /unknown HTTP/1.0\r\n\r\n",
+  );
+  expect(response.startsWith("HTTP/1.1 404 Not Found\r\n")).toBe(true);
+  expect(response.endsWith("404 Not Found")).toBe(true);
+});
+
+it("drains a refused browser PUT and serves the next request on the connection", async () => {
+  const read = vi.fn<() => void>();
+  const app = disabledLiveUpdateApp();
+  const body = "x".repeat(100000);
+  const responses = await exchange(
+    (request) =>
+      app({
+        ...request,
+        text: Effect.andThen(
+          Effect.sync(() => read()),
+          request.text,
+        ),
+      }),
+    `PUT /literature-notes HTTP/1.1\r\nHost: localhost\r\nOrigin: https://example.org\r\nContent-Length: ${body.length}\r\n\r\n${body}${get}`,
+  );
+  expect(responses).toContain("HTTP/1.1 403 Forbidden\r\n");
+  expect(responses.endsWith("404 Not Found")).toBe(true);
+  expect(read).not.toHaveBeenCalled();
 });

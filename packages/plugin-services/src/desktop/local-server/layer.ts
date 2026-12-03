@@ -234,6 +234,7 @@ export const layerLocalServer: Layer.Layer<
 
     const handleRequest = yield* makeHandler(
       liveUpdateApp({
+        hostname: () => hostname,
         enabled: () => liveUpdateEnabled,
         acceptedSourceIds: () => run(zoteroPref.current).acceptedSourceIds,
         refusedForSource: () =>

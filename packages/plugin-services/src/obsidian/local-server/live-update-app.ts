@@ -28,6 +28,10 @@ import { checkProtocol } from "./protocol-compat.ts";
 const JSON_CONTENT_TYPE =
   /^application\/(?:[a-z.-]+\+)?json(?:;\s*[a-z0-9-]+=[^;]+)*$/i;
 
+class BrowserRequestRefused extends Schema.TaggedError<
+  BrowserRequestRefused,
+  { readonly brand: unique symbol }
+>()("BrowserRequestRefused", {}) {}
 class RouteUnavailable extends Schema.TaggedError<
   RouteUnavailable,
   { readonly brand: unique symbol }
@@ -48,6 +52,7 @@ class InvalidPayload extends Schema.TaggedError<
 >()("InvalidPayload", { issues: Schema.String }) {}
 
 type Failure =
+  | BrowserRequestRefused
   | HttpRouter.RouteNotFound
   | RouteUnavailable
   | ProtocolMismatch
@@ -60,6 +65,8 @@ function errorResponse(
   method: string,
 ): Response.HttpServerResponse {
   switch (error._tag) {
+    case "BrowserRequestRefused":
+      return Response.empty({ status: 403 });
     case "RouteNotFound":
       return Response.text("404 Not Found", { status: 404 });
     case "RouteUnavailable":
@@ -120,6 +127,7 @@ export interface NoteStatusSource {
 }
 
 export interface LiveUpdateAppDeps {
+  hostname(): string;
   enabled(): boolean;
   acceptedSourceIds(): readonly string[];
   localItemIds(): boolean;
@@ -132,6 +140,19 @@ export interface LiveUpdateAppDeps {
     profileId?: string;
   }): void;
   onImportNotes(event: { items: number[]; mode: ImportMode }): void;
+}
+
+function dnsName(name: string): string {
+  return name.toLowerCase().replace(/\.$/, "");
+}
+
+function acceptsHost(host: string | undefined, hostname: string): boolean {
+  if (host === undefined) return true;
+  const name = host.replace(/:\d+$/, "");
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(name)) return true;
+  if (/^\[[a-f\d:.]+\]$/i.test(name)) return URL.canParse(`http://${name}`);
+  const dns = dnsName(name);
+  return dns === "localhost" || dns === dnsName(hostname);
 }
 
 export function liveUpdateApp(
@@ -264,8 +285,14 @@ export function liveUpdateApp(
     ),
   ];
   const dispatch = HttpRouter.toHttpEffect(routes, { guard });
+  const handle: HttpRouter.Handler<Failure> = (request) =>
+    Object.hasOwn(request.headers, "origin") ||
+    Object.hasOwn(request.headers, "sec-fetch-site") ||
+    !acceptsHost(request.headers.host, deps.hostname())
+      ? Effect.fail(BrowserRequestRefused.make({}))
+      : dispatch(request);
   return (request) =>
-    dispatch(request).pipe(
+    handle(request).pipe(
       Effect.catch((error) =>
         Effect.succeed(errorResponse(error, request.method)),
       ),

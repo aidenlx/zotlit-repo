@@ -53,6 +53,7 @@ function makeDeps(
 ): LiveUpdateAppDeps {
   return {
     enabled: () => true,
+    hostname: () => "127.0.0.1",
     acceptedSourceIds: () => [SOURCE_ID],
     localItemIds: () => true,
     refusedForSource: vi.fn(),
@@ -482,4 +483,180 @@ describe("requests outside the four routes", () => {
     expect(res.status).toBe(400);
     expect(onNotify).not.toHaveBeenCalled();
   });
+});
+
+describe("browser and Companion requests", () => {
+  it("refuses a browser update before checking the source or updating notes", async () => {
+    const onUpdateMany = vi.fn();
+    const enabled = vi.fn(() => true);
+    const app = createLiveUpdateApp(makeDeps({ enabled, onUpdateMany }));
+    const res = await app.request("/literature-notes", {
+      method: "PUT",
+      headers: {
+        ...headers(),
+        Origin: "https://evil.example",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ items: [1], scope: "full" }),
+    });
+    await yieldToMain();
+    expect([res.status, await res.text()]).toEqual([403, ""]);
+    expect(enabled).not.toHaveBeenCalled();
+    expect(onUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a fetch metadata header before reading the note index", async () => {
+    const whenIndexed = vi.fn(async () => true);
+    const getIndexedItemKeys = vi.fn(() => []);
+    const app = createLiveUpdateApp(
+      makeDeps({ noteIndex: { whenIndexed, getIndexedItemKeys } }),
+    );
+    const res = await app.request("/literature-notes", {
+      headers: { ...headers(), "Sec-Fetch-Site": "same-origin" },
+    });
+    expect([res.status, await res.text()]).toEqual([403, ""]);
+    expect(whenIndexed).not.toHaveBeenCalled();
+    expect(getIndexedItemKeys).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["OPTIONS", "Origin", "https://example.org"],
+    ["HEAD", "Origin", ""],
+    ["GET", "Sec-Fetch-Site", ""],
+  ])("refuses %s with %s on an unknown path", async (method, header, value) => {
+    const app = createLiveUpdateApp(makeDeps());
+    const res = await app.request("/unknown", {
+      method,
+      headers: { [header]: value },
+    });
+    expect([res.status, await res.text()]).toEqual([403, ""]);
+  });
+
+  it.each([
+    ["attacker.example:47999", "127.0.0.1"],
+    ["attacker.example", "127.0.0.1"],
+    ["mypc.local:9091", "0.0.0.0"],
+  ])(
+    "refuses Host %s when bound to %s before reading the index",
+    async (host, hostname) => {
+      const whenIndexed = vi.fn(async () => true);
+      const getIndexedItemKeys = vi.fn(() => []);
+      const enabled = vi.fn(() => true);
+      const app = createLiveUpdateApp(
+        makeDeps({
+          enabled,
+          hostname: () => hostname,
+          noteIndex: { whenIndexed, getIndexedItemKeys },
+        }),
+      );
+      const res = await app.request("/literature-notes", {
+        headers: headers({ Host: host }),
+      });
+      expect([res.status, await res.text()]).toEqual([403, ""]);
+      expect(enabled).not.toHaveBeenCalled();
+      expect(whenIndexed).not.toHaveBeenCalled();
+      expect(getIndexedItemKeys).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "127.0.0.1",
+    "127.0.0.1:9091",
+    "localhost",
+    "localhost:9091",
+    "[::1]",
+    "[::1]:9091",
+    "192.168.1.20",
+    "192.168.1.20:9091",
+    "mypc.local",
+    "mypc.local:9091",
+    "LOCALHOST:9091",
+    "localhost.:9091",
+    "MyPC.Local.",
+  ])("accepts Companion Host %s", async (host) => {
+    const app = createLiveUpdateApp(makeDeps({ hostname: () => "mypc.local" }));
+    const res = await app.request("/literature-notes", {
+      headers: headers({ Host: host }),
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("normalizes the configured hostname on each request", async () => {
+    let hostname = "MyPC.Local.";
+    const app = createLiveUpdateApp(makeDeps({ hostname: () => hostname }));
+    const request = () =>
+      app.request("/literature-notes", {
+        headers: headers({ Host: "mypc.local" }),
+      });
+    expect((await request()).status).toBe(200);
+    hostname = "other.local";
+    expect((await request()).status).toBe(403);
+  });
+
+  const loopback = "127.0.0.1:47999";
+  it.each([
+    {
+      method: "POST",
+      path: "/notify",
+      body: JSON.stringify({ event: "db/updated" }),
+      host: loopback,
+    },
+    {
+      method: "GET",
+      path: "/literature-notes",
+      body: undefined,
+      host: loopback,
+    },
+    {
+      method: "PUT",
+      path: "/literature-notes",
+      body: JSON.stringify({ items: [1], scope: "full" }),
+      host: loopback,
+    },
+    {
+      method: "PUT",
+      path: "/zotero-notes",
+      body: JSON.stringify({ items: [1], mode: "child" }),
+      host: loopback,
+    },
+    {
+      method: "GET",
+      path: "/literature-notes",
+      body: undefined,
+      host: "192.168.1.20:9091",
+    },
+  ])(
+    "accepts Companion $method $path at $host",
+    async ({ method, path, body, host }) => {
+      const app = createLiveUpdateApp(makeDeps());
+      const res = await app.request(path, {
+        method,
+        body,
+        headers: {
+          Host: host,
+          "User-Agent":
+            "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0 Zotero/10.0.8",
+          Accept: "*/*",
+          "Accept-Language": "en-US,en;q=0.5",
+          "Accept-Encoding": "gzip, deflate, br, zstd",
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          ...headers(),
+          ...(body === undefined
+            ? {}
+            : {
+                "Content-Length": String(
+                  new TextEncoder().encode(body).byteLength,
+                ),
+              }),
+          Connection: "keep-alive",
+          Priority: "u=4",
+        },
+      });
+      const expected =
+        method === "GET"
+          ? [200, JSON.stringify({ keys: ["ABCD2345", "ZZZ99999g17"] })]
+          : [204, ""];
+      expect([res.status, await res.text()]).toEqual(expected);
+    },
+  );
 });
