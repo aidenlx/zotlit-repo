@@ -28,6 +28,7 @@ import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { makeChangeFeed } from "@zotlit/zotero-reads/contract/change-feed.ts";
 import type {
   ChangeEvent,
   WebApiReadsConfig,
@@ -278,9 +279,7 @@ const setup = Effect.fn("setup")(function* (
         refreshing: Effect.andThen(
           until(Effect.sync(() => expect(listeners).toBeGreaterThanOrEqual(2))),
           Effect.suspend(() =>
-            Effect.asVoid(
-              PubSub.publish(events, { _tag: "refreshing", active: true }),
-            ),
+            events.publish({ _tag: "refreshing", active: true }),
           ),
         ),
         calls: [],
@@ -301,7 +300,11 @@ const setup = Effect.fn("setup")(function* (
           crossed();
         }),
       );
-      const events = yield* PubSub.unbounded<ChangeEvent>();
+      const events = yield* makeChangeFeed((): [ChangeEvent] => {
+        listeners++;
+        crossed();
+        return [{ _tag: "state", state: "ready", error: null }];
+      });
       let snapshots = 0;
       let released = yield* Deferred.make<void>();
       yield* Deferred.succeed(released, undefined);
@@ -361,22 +364,9 @@ const setup = Effect.fn("setup")(function* (
       });
       const client = webClientOf({
         Changes: () =>
-          Stream.concat(
-            Stream.succeed<ChangeEvent>({
-              _tag: "state",
-              state: "ready",
-              error: null,
-            }),
-            Stream.merge(
-              Stream.unwrap(
-                Effect.map(PubSub.subscribe(events), (subscription) => {
-                  listeners++;
-                  crossed();
-                  return Stream.fromSubscription(subscription);
-                }),
-              ),
-              Stream.fromEffect(Deferred.await(broken)).pipe(Stream.drain),
-            ),
+          Stream.merge(
+            events.changes,
+            Stream.fromEffect(Deferred.await(broken)).pipe(Stream.drain),
           ),
         Refresh: () =>
           Effect.andThen(
@@ -394,7 +384,7 @@ const setup = Effect.fn("setup")(function* (
             ),
           ).pipe(
             Effect.ensuring(
-              PubSub.publish(events, { _tag: "refreshing", active: false }),
+              events.publish({ _tag: "refreshing", active: false }),
             ),
           ),
         Configure: (next: WebApiReadsConfig) =>

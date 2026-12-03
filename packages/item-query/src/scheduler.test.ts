@@ -72,12 +72,12 @@ describe("ItemQueryScheduler", () => {
       const scheduler = new ItemQueryScheduler({ now: () => clock.now });
 
       const result = yield* Effect.provideService(
-        work(40, 3, clock),
+        work(41, 3, clock),
         Scheduler.Scheduler,
         scheduler,
       );
 
-      expect(result).toBe(40);
+      expect(result).toBe(41);
       expect(post).toHaveBeenCalledTimes(20);
       expect(immediate).not.toHaveBeenCalled();
       expect(timeout).not.toHaveBeenCalled();
@@ -102,7 +102,7 @@ describe("ItemQueryScheduler", () => {
           },
         });
 
-        yield* work(6, 3, clock).pipe(
+        yield* work(7, 3, clock).pipe(
           Effect.provideService(ItemQuerySliceObserver, {
             paused: (at) => events.push(["paused", at]),
             resumed: (at) => events.push(["resumed", at]),
@@ -138,7 +138,7 @@ describe("ItemQueryScheduler", () => {
       const scheduler = new ItemQueryScheduler({ now: () => clock.now });
 
       yield* Effect.provideService(
-        work(40, 3, clock),
+        work(41, 3, clock),
         Scheduler.Scheduler,
         scheduler,
       );
