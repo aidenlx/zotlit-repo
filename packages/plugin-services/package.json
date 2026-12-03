@@ -20,7 +20,6 @@
     "bench": "vitest run --config vitest.bench.config.ts"
   },
   "dependencies": {
-    "@hono/node-server": "catalog:",
     "@tanstack/query-core": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",
@@ -39,8 +38,7 @@
     "arkregex": "catalog:",
     "class-variance-authority": "catalog:",
     "effect": "catalog:",
-    "fflate": "catalog:",
-    "hono": "catalog:"
+    "fflate": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

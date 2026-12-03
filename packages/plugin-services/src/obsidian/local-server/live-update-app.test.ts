@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
@@ -11,9 +12,31 @@ import {
 } from "@zotlit/protocol";
 
 import type { LiveUpdateAppDeps } from "./live-update-app.ts";
-import { createLiveUpdateApp } from "./live-update-app.ts";
+import { liveUpdateApp } from "./live-update-app.ts";
 
 const SOURCE_ID = "a1b2c3d4";
+
+function createLiveUpdateApp(deps: LiveUpdateAppDeps) {
+  const app = liveUpdateApp(deps);
+  return {
+    request: async (path: string, init?: RequestInit) => {
+      const request = new Request(new URL(path, "http://localhost"), init);
+      const url = new URL(request.url);
+      const response = await Effect.runPromise(
+        app({
+          method: request.method,
+          url: url.pathname + url.search,
+          headers: Object.fromEntries(request.headers),
+          text: Effect.promise(() => request.text()),
+        }),
+      );
+      return new Response(
+        request.method === "HEAD" ? null : (response.body ?? null),
+        { status: response.status, headers: response.headers },
+      );
+    },
+  };
+}
 
 function headers(
   overrides: Record<string, string> = {},
@@ -396,5 +419,67 @@ describe("PUT /literature-notes from an install with an accented folder name", (
     await yieldToMain();
     expect(onUpdateMany).not.toHaveBeenCalled();
     expect(res.status).toBe(SOURCE_MISMATCH_STATUS);
+  });
+});
+
+describe("requests outside the four routes", () => {
+  const json = () => ({ ...headers(), "Content-Type": "application/json" });
+
+  it.each([
+    {
+      scenario: "an unknown path",
+      path: "/unknown",
+      init: {},
+      status: 404,
+      text: "404 Not Found",
+    },
+    {
+      scenario: "an unsupported method",
+      path: "/notify",
+      init: { method: "DELETE" },
+      status: 404,
+      text: "404 Not Found",
+    },
+    {
+      scenario: "a trailing slash",
+      path: "/literature-notes/?x=1",
+      init: {},
+      status: 200,
+      text: '{"keys":["ABCD2345","ZZZ99999g17"]}',
+    },
+    {
+      scenario: "HEAD on the note status",
+      path: "/literature-notes",
+      init: { method: "HEAD" },
+      status: 200,
+      text: "",
+    },
+    {
+      scenario: "malformed JSON",
+      path: "/notify",
+      init: { method: "POST", body: "{" },
+      status: 400,
+      text: "Malformed JSON in request body",
+    },
+  ])("answers $scenario as before", async ({ path, init, status, text }) => {
+    const app = createLiveUpdateApp(makeDeps());
+
+    const res = await app.request(path, { headers: json(), ...init });
+
+    expect([res.status, await res.text()]).toEqual([status, text]);
+  });
+
+  it("validates a body without a JSON content type as an empty object", async () => {
+    const onNotify = vi.fn();
+    const app = createLiveUpdateApp(makeDeps({ onNotify }));
+
+    const res = await app.request("/notify", {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ event: "db/updated" }),
+    });
+
+    expect(res.status).toBe(400);
+    expect(onNotify).not.toHaveBeenCalled();
   });
 });

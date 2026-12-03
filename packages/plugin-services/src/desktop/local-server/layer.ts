@@ -5,8 +5,6 @@ import type {
 } from "#core/local-server/service.ts";
 import type { NoteStatusSource } from "#obsidian/local-server/live-update-app.ts";
 import type { Settings } from "#obsidian/settings/service.ts";
-import type { ServerType } from "@hono/node-server";
-import { serve } from "@hono/node-server";
 import {
   Cause,
   Effect,
@@ -16,7 +14,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { Hono } from "hono/tiny";
+import type { Server } from "node:http";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { scopedBridge, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -25,10 +23,13 @@ import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { DbUpdated, NotifyEvent } from "@zotlit/protocol";
 
+import { listenForUpdates } from "./listen.ts";
+import { makeHandler } from "./node-http-server.ts";
+
 import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 import { LibrarySource } from "#obsidian/library-source/service.ts";
-import { createLiveUpdateApp } from "#obsidian/local-server/live-update-app.ts";
+import { liveUpdateApp } from "#obsidian/local-server/live-update-app.ts";
 import { NoteIndex } from "#obsidian/note-index/service.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
@@ -36,7 +37,7 @@ const PORT_RANGE = 10;
 
 const MAX_PORT = 65535;
 
-type BindResult = { server: ServerType; port: number } | "in-use" | "failed";
+type BindResult = { server: Server; port: number } | "in-use" | "failed";
 
 export const layerLocalServer: Layer.Layer<
   LocalServer,
@@ -62,13 +63,12 @@ export const layerLocalServer: Layer.Layer<
     const updateMany = yield* PubSub.unbounded<UpdateManyRequest>();
     const importNotes = yield* PubSub.unbounded<ImportNotesRequest>();
 
-    let server: ServerType | null = null;
+    let server: Server | null = null;
     let enabled = false;
     let liveUpdateEnabled = false;
     let port = -1;
     let hostname = "";
     let stoppedFlag = false;
-    const app = new Hono();
 
     const refreshAvailability = Effect.fn("LocalServer.refreshAvailability")(
       function* () {
@@ -120,13 +120,9 @@ export const layerLocalServer: Layer.Layer<
       Effect.callback<BindResult>((resume) => {
         let bound = false;
         try {
-          const listener = serve(
-            {
-              fetch: app.fetch,
-              port,
-              hostname,
-              overrideGlobalObjects: false,
-            },
+          const listener = listenForUpdates(
+            handleRequest,
+            { port, hostname },
             (info) => {
               bound = true;
               run(
@@ -236,9 +232,8 @@ export const layerLocalServer: Layer.Layer<
       },
     };
 
-    app.route(
-      "/",
-      createLiveUpdateApp({
+    const handleRequest = yield* makeHandler(
+      liveUpdateApp({
         enabled: () => liveUpdateEnabled,
         acceptedSourceIds: () => run(zoteroPref.current).acceptedSourceIds,
         refusedForSource: () =>
@@ -250,6 +245,7 @@ export const layerLocalServer: Layer.Layer<
         onUpdateMany: (event) => void PubSub.publishUnsafe(updateMany, event),
         onImportNotes: (event) => void PubSub.publishUnsafe(importNotes, event),
       }),
+      { hostname: () => hostname },
     );
 
     yield* Effect.addFinalizer(() =>

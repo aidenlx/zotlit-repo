@@ -2367,9 +2367,6 @@ importers:
 
   packages/plugin-services:
     dependencies:
-      '@hono/node-server':
-        specifier: 'catalog:'
-        version: 2.0.10(hono@4.13.0)
       '@tanstack/query-core':
         specifier: 'catalog:'
         version: 5.102.8
@@ -2427,9 +2424,6 @@ importers:
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
-      hono:
-        specifier: 'catalog:'
-        version: 4.13.0
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'

@@ -1,38 +1,35 @@
 import { Effect } from "effect";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { checkProtocolVersion, PROTOCOL_VERSION } from "@zotlit/protocol";
 import type { ProtocolVersionCheck } from "@zotlit/protocol";
 
 const noticedVersions = new Set<string>();
 
-export function rejectIncompatibleProtocol(
+export const checkProtocol = Effect.fnUntraced(function* (
   received: unknown,
   category: string,
   context: Record<string, unknown>,
-): boolean {
+) {
   const check = checkProtocolVersion(received);
   if (check.ok) return false;
 
-  Effect.runSyncWith(logServices)(
-    Effect.logWarning("Rejected incompatible ZotLit protocol message").pipe(
-      Effect.annotateLogs({
-        ...context,
-        expectedProtocolVersion: PROTOCOL_VERSION,
-        receivedProtocolVersion: check.received,
-        reason: check.reason,
-      }),
-      withLogCategory(category),
-    ),
+  yield* Effect.logWarning(
+    "Rejected incompatible ZotLit protocol message",
+  ).pipe(
+    Effect.annotateLogs({
+      ...context,
+      expectedProtocolVersion: PROTOCOL_VERSION,
+      receivedProtocolVersion: check.received,
+      reason: check.reason,
+    }),
+    withLogCategory(category),
   );
   showProtocolNotice(check);
   return true;
-}
+});
 
 function showProtocolNotice(
   check: Exclude<ProtocolVersionCheck, { ok: true }>,

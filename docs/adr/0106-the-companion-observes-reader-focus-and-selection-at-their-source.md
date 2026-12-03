@@ -24,8 +24,8 @@ state. The Freshness Signal carries no data and asks subscribers to refresh.
 The Live Updates switch sits with the Companion on the Zotero page.
 The server transports the notifications.
 
-The Local Server owns one Hono application and one loopback listener.
-Mount Live Updates once and gate the routes on their own toggle. The
+The Local Server owns one dispatcher for the four Live Updates routes
+and one loopback listener. Gate the routes on their own toggle. The
 listener setting opens the port. Serialize enable and address changes
 with listener closure. Changing only Live Updates refreshes
 availability while keeping the listener. The Advanced page exposes
