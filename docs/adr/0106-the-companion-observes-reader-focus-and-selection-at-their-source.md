@@ -18,7 +18,7 @@ attachment Item, and selected annotation Item IDs. Use the attachment ID
 to distinguish a document switch from a selection update. Report reader
 closure separately and keep the target when the reader goes inactive or
 the listener becomes unavailable. A later reader push clears the closed
-state. The Freshness Signal carries no data and asks subscribers to refresh.
+state.
 [Local Server contract](../../packages/plugin-services/src/core/local-server/service.ts)
 
 The Live Updates switch sits with the Companion on the Zotero page.

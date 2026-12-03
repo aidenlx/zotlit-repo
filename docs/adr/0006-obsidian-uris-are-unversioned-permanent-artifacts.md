@@ -46,8 +46,9 @@ a known matching install. The Companion can put diagnostic directory paths in
 the notification JSON body when debug logging is on. JSON preserves non-ASCII
 paths.
 
-The Freshness Signal is a refresh trigger with no item identities. Reader
-selection notifications carry the entire selection. A reader-inactive
+A `db/updated` event from an older Companion carries no item identities
+and starts nothing; Obsidian learns of database changes from its file watch.
+Reader selection notifications carry the entire selection. A reader-inactive
 notification carries no target. The receiver retains the last target and
 marks it closed until an active notification names a target again.
 [ADR 0024](0024-freshness-signal-follows-the-checkpoint.md)

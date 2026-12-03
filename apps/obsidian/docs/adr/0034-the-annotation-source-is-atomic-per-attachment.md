@@ -93,8 +93,7 @@ server ID can be from Zotero 9, which serves API version 3 reads but does
 not support this editing session.
 
 Concurrent callers share a probe on the session Scope. Keep the prior
-source while a repeat probe runs. A Freshness Signal arriving during
-an active probe is kept for publication. A profile or data directory
+source while a repeat probe runs. A profile or data directory
 change invalidates the reply from the earlier port and runs another
 probe before settling the waiters. The last move check shares the same
 state update as release of the probe slot. Propagate the probe's exit
@@ -144,8 +143,8 @@ The fake transport can hold a list reply until the caller completes
 or cancels it. Its shared TestClock controls the probe deadline, and its
 profile override can move the port while a probe is pending. Tests cover
 a profile move after a probe publishes but before its waiters settle.
-They also exercise a Freshness Signal during a probe and a repeat
-focus probe that must leave the reader control in place.
+They also exercise a repeat focus probe that must leave the reader
+control in place.
 [Session tests](../../../../packages/plugin-services/src/obsidian/zotero-local-api/service.test.ts)
 
 ### Shared PDF proof
@@ -194,7 +193,7 @@ View can show the repository's live row before a query reruns.
 Confirm the Local API source before testing a saved edit
 through a Query File tab, Query Block, or embedded card.
 A test can write through Zotero's own data layer over RDP
-to exercise the same Freshness Signal as a Reader save,
+to exercise the same database change as a Reader save,
 without claiming a Reader gesture. For child-list evidence,
 request Annotation children and use date-added order to
 keep page boundaries stable.

@@ -41,7 +41,7 @@ The declarative tab reads settings through the first codec that claims a key. Ke
 
 Group the navigable pages below the top-level rows. The Zotero page follows the order a researcher encounters the choices. Put device-specific location details one page deeper. Desktop supplies database and sync rows because they need the Zotero data folder. The annotations feature supplies the editing row. Keep the selected Libraries in a separate list because Obsidian groups cannot contain lists. The Advanced page owns logging and the Language Pack reset and lets contributing features supply their own rows through slots.
 
-Use Obsidian's SecretStorage for remembered write authorization so the user can inspect or delete it in Keychain. See [the authorization decision](../../apps/obsidian/docs/adr/0037-a-remembered-authorization-is-a-per-device-secret-bound-to-the-zotero-server-id.md). The desktop platform sends the Companion's post-checkpoint Freshness Signal through the same coalesced refresh path as filesystem events. See [the Freshness Signal decision](0024-freshness-signal-follows-the-checkpoint.md).
+Use Obsidian's SecretStorage for remembered write authorization so the user can inspect or delete it in Keychain. See [the authorization decision](../../apps/obsidian/docs/adr/0037-a-remembered-authorization-is-a-per-device-secret-bound-to-the-zotero-server-id.md).
 
 ## Desktop host seams
 
