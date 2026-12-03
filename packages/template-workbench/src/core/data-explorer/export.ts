@@ -15,6 +15,15 @@ export interface TemplateDataExport {
   readonly json: string;
 }
 
+const PERSONAL_WEBLINK_ACCOUNT =
+  /^(https:\/\/www\.zotero\.org\/)(?!groups\/\d+\/items\/)[^/]+(?=\/items\/)/;
+
+function withoutAccountName(key: string, value: unknown): unknown {
+  return key === "weblink" && typeof value === "string"
+    ? value.replace(PERSONAL_WEBLINK_ACCOUNT, "$1username")
+    : value;
+}
+
 export function buildTemplateDataExport(
   input: TemplateDataExportInput,
 ): TemplateDataExport {
@@ -28,7 +37,7 @@ export function buildTemplateDataExport(
         request: { key: input.indexedKey, root: input.contractRoot },
         zt,
       },
-      null,
+      withoutAccountName,
       2,
     ),
   };

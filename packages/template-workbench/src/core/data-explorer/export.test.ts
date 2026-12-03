@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { itemWebUrl } from "@zotlit/db";
+
 import { buildTemplateDataExport } from "./export.ts";
 
 import { parseJsonObject } from "#__fixtures__/json-object.ts";
@@ -74,6 +76,39 @@ describe("buildTemplateDataExport", () => {
     expect(parseJsonObject<ExportedData>(json).zt).toEqual({
       tags: ["evolution", "biology"],
       citekey: "darwin1859origin",
+    });
+  });
+
+  it("writes no Zotero account name into a personal-library weblink", () => {
+    const personal = (key: string) => itemWebUrl(key, null, "Jane Researcher");
+    const placeholder = (key: string) =>
+      `https://www.zotero.org/username/items/${key}`;
+    const { json } = buildTemplateDataExport({
+      ...BASE,
+      root: {
+        weblink: personal("ABCD2345"),
+        annotations: [
+          { key: "ANNO2345", parentItem: { weblink: personal("ABCD2345") } },
+        ],
+        notes: [{ key: "NOTE2345", title: "Methods" }],
+        relatedItems: [
+          { weblink: personal("REL22345") },
+          { weblink: itemWebUrl("GRP22345", 99, "Jane Researcher") },
+        ],
+      },
+      contractRoot: "note",
+    });
+    expect(json).not.toMatch(/jane.researcher/i);
+    expect(parseJsonObject<ExportedData>(json).zt).toEqual({
+      weblink: placeholder("ABCD2345"),
+      annotations: [
+        { key: "ANNO2345", parentItem: { weblink: placeholder("ABCD2345") } },
+      ],
+      notes: [{ key: "NOTE2345", title: "Methods" }],
+      relatedItems: [
+        { weblink: placeholder("REL22345") },
+        { weblink: "https://www.zotero.org/groups/99/items/GRP22345" },
+      ],
     });
   });
 
