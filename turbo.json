@@ -8,7 +8,7 @@
     "affectedUsingTaskInputs": true
   },
   "remoteCache": {
-    "teamSlug": "aidenlxs-projects"
+    "enabled": false
   },
   "globalPassThroughEnv": [
     "AI_AGENT",

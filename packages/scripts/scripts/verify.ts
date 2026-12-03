@@ -18,11 +18,7 @@ import { affectedBase, DEFAULT_AFFECTED_REF } from "#affected-base";
 import { isAgentDocsOnly, verifyAgentDocs } from "#agent-docs";
 import { EXIT_LEASE_ENDED } from "#desktop-slot";
 import { gateSteps } from "#gate-halves";
-import {
-  EXIT_REMOTE_CACHE_AUTH,
-  REMOTE_CACHE_AUTH_HELP,
-  teeGateOutput,
-} from "#gate-output";
+import { teeGateOutput } from "#gate-output";
 import {
   GATE_SHARD_FLAG,
   GATE_SHARD_TAG,
@@ -117,8 +113,7 @@ Exit codes:
   1    a step failed
   ${EXIT_USAGE}    usage error
   ${EXIT_ADMISSION_BLOCKED}   the Memory Gate or the Disk Gate did not admit the tests; blocked, not a failure
-  ${EXIT_LEASE_ENDED}   the Lease of a run ended
-  ${EXIT_REMOTE_CACHE_AUTH}   ${REMOTE_CACHE_AUTH_HELP}`,
+  ${EXIT_LEASE_ENDED}   the Lease of a run ended`,
   )
   .fail((message, error) => {
     console.error(`verify: ${message || error.message}`);
@@ -133,9 +128,7 @@ const halves: readonly GateHalf[] = local
 const ci = process.env.GITHUB_ACTIONS === "true";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
-const output = teeGateOutput(join(root, VERIFY_LOG), () => {
-  if (!ci) void running?.kill();
-});
+const output = teeGateOutput(join(root, VERIFY_LOG));
 const base =
   release || all
     ? undefined
@@ -146,7 +139,6 @@ if (baseRef && !base) {
 }
 const scope = base ? ["--affected"] : [];
 const env = base ? { ...process.env, TURBO_SCM_BASE: base } : process.env;
-let running: ProcessPromise | undefined;
 const forward = (entry: LogEntry) => {
   if (entry.kind === "stdout") process.stdout.write(entry.data);
   else if (entry.kind === "stderr") process.stderr.write(entry.data);
@@ -154,10 +146,7 @@ const forward = (entry: LogEntry) => {
 const shell =
   (options: Partial<Options> = {}) =>
   (pieces: TemplateStringsArray, ...values: unknown[]) =>
-    (running = $({ cwd: root, env, log: forward, ...options })(
-      pieces,
-      ...values,
-    ));
+    $({ cwd: root, env, log: forward, ...options })(pieces, ...values);
 function sh(pieces: TemplateStringsArray, ...values: unknown[]): ProcessPromise;
 function sh(
   options: Partial<Options>,
@@ -319,9 +308,7 @@ async function step(name: string, run: () => Promise<unknown>): Promise<void> {
   console.log(`\n▸ ${name}`);
   try {
     await run();
-    stopOnRemoteCacheAuth();
   } catch (error) {
-    stopOnRemoteCacheAuth();
     if (error instanceof Error && !("exitCode" in error)) {
       console.error(error.message);
     }
@@ -332,10 +319,4 @@ async function step(name: string, run: () => Promise<unknown>): Promise<void> {
       code === EXIT_ADMISSION_BLOCKED || code === EXIT_LEASE_ENDED ? code : 1,
     );
   }
-}
-
-function stopOnRemoteCacheAuth(): void {
-  if (ci || !output.authFailed()) return;
-  console.error(`\n✖ ${REMOTE_CACHE_AUTH_HELP}`);
-  process.exit(EXIT_REMOTE_CACHE_AUTH);
 }

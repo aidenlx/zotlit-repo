@@ -27,11 +27,9 @@ turbo runs hash apart from the others; run them under `mise exec --`.
 ## Turborepo cache for Record PR
 
 The Record PR shards restore and save their local `.turbo` cache through
-GitHub Actions. This keeps their task results separate from the Vercel Remote
-Cache that the maintainer uses on the Mac.
-
-On each development machine, run `pnpm exec turbo login` once to use the Vercel
-Remote Cache. The team comes from `remoteCache.teamSlug` in `turbo.json`.
+GitHub Actions. `remoteCache.enabled` is `false` in `turbo.json`, so every
+machine and job uses only its local cache. Only CI jobs write the caches that CI
+restores; a task result from a developer machine never reaches a CI job.
 
 The shards of `Record PR` run the Electron renderer tests (`it.skipIf(!testElectron)`):
 `pnpm verify --pr` sets `ZOTLIT_TEST_ELECTRON_PATH` to the Electron of
