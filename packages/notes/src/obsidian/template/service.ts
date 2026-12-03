@@ -579,8 +579,22 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
           transformRender: managedRegionTransform(MANAGED_CONTENT_TEMPLATE),
         })
       : state.facade;
-    for (const partial of document.manifest.partials ?? [])
+    if (facade !== state.facade) {
+      for (const [name, { source, language }] of state.partials)
+        if (!state.compileErrors.has(name))
+          facade.define(name, source, language);
+      if (state.citation && !state.compileErrors.has(CITATION_TEMPLATE_NAME))
+        facade.define(
+          CITATION_TEMPLATE_NAME,
+          state.citation.source,
+          state.citation.language,
+        );
+    }
+    for (const partial of document.manifest.partials ?? []) {
+      facade.remove(partial.name, "liquid");
+      facade.remove(partial.name, "eta");
       facade.define(partial.name, partial.source, partial.language);
+    }
     const frontmatter = document.manifest.frontmatter
       ? facade.compileManagedFrontmatterEntries(document.manifest.frontmatter, {
           javascript: state.javascriptTemplatesEnabled,

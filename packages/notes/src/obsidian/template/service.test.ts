@@ -3698,3 +3698,159 @@ function deferred<T>(): {
   });
   return { promise, resolve, reject };
 }
+
+describe("a Literature Note Template document that carries partials", () => {
+  function carrying(
+    entries: { name: string; language: "liquid" | "eta"; source: string }[],
+    body: string,
+  ) {
+    return literatureNoteDocument("Carrying")
+      .replace(
+        "contract: 1",
+        `contract: 1
+partials:
+${entries
+  .map(
+    ({ name, language, source }) =>
+      `  - name: ${name}\n    language: ${language}\n    source: ${source}`,
+  )
+  .join("\n")}`,
+      )
+      .replace("Managed {{ zt.title }}", body);
+  }
+  const render = (service: Harness["service"], source: string) =>
+    service.bridge
+      .runSync(service.prepareLiteratureNoteTemplateSource(source))
+      .renderForUpdate({ title: "Paper" });
+
+  it.effect.each([
+    { document: "liquid", vault: "eta" },
+    { document: "eta", vault: "liquid" },
+  ] as const)(
+    "renders its own $document entry over a $vault vault partial of the same name",
+    ({ document, vault: language }) =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const vault = new MockVault();
+        vault.addFile(
+          "templates/zotlit-partial.summary.md",
+          `---\nlanguage: ${language}\n---\nVault summary`,
+        );
+        const { service } = yield* Effect.promise(() =>
+          makeHarness({ vault, javascriptTemplates: true }, context),
+        );
+        expect(
+          render(
+            service,
+            carrying(
+              [{ name: "summary", language: document, source: "Own summary" }],
+              '{% render "summary" %}',
+            ),
+          ),
+        ).toBe("%%zt-managed%%\nOwn summary\n\n%%/zt-managed%%");
+      }),
+  );
+
+  it.effect(
+    "renders the vault partials and Citation Template it does not carry",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const vault = new MockVault();
+        vault.addFile("templates/zotlit-partial.venue.md", "Vault venue");
+        vault.addFile(
+          "templates/zotlit-citation.md",
+          "---\nlanguage: liquid\n---\nVault citation",
+        );
+        const { service } = yield* Effect.promise(() =>
+          makeHarness({ vault }, context),
+        );
+        expect(
+          render(
+            service,
+            carrying(
+              [{ name: "summary", language: "liquid", source: "Own summary" }],
+              '{% render "summary" %} {% render "venue" %} {% render "citation" %}',
+            ),
+          ),
+        ).toContain("Own summary Vault venue Vault citation");
+      }),
+  );
+
+  it.effect("renders its own citation over the vault Citation Template", () =>
+    Effect.gen(function* () {
+      const context = yield* Effect.context<never>();
+      const vault = new MockVault();
+      vault.addFile(
+        "templates/zotlit-citation.md",
+        "---\nlanguage: liquid\n---\nVault citation",
+      );
+      const { service } = yield* Effect.promise(() =>
+        makeHarness({ vault }, context),
+      );
+      expect(
+        render(
+          service,
+          carrying(
+            [{ name: "citation", language: "liquid", source: "Own citation" }],
+            '{% render "citation" %}',
+          ),
+        ),
+      ).toContain("Own citation");
+    }),
+  );
+
+  it.effect(
+    "skips a vault partial and a Citation Template that do not compile",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const vault = new MockVault();
+        vault.addFile(
+          "templates/zotlit-partial.broken.md",
+          "---\nlanguage: liquid\n---\n{% if %}",
+        );
+        vault.addFile(
+          "templates/zotlit-citation.md",
+          "---\nlanguage: liquid\n---\n{% if %}",
+        );
+        const { service } = yield* Effect.promise(() =>
+          makeHarness({ vault }, context),
+        );
+        expect(
+          render(
+            service,
+            carrying(
+              [{ name: "summary", language: "liquid", source: "Own summary" }],
+              '{% render "summary" %}',
+            ),
+          ),
+        ).toContain("Own summary");
+      }),
+  );
+
+  it.effect(
+    "leaves out a vault Eta partial while JavaScript templates are off",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const vault = new MockVault();
+        vault.addFile(
+          "templates/zotlit-partial.scripted.md",
+          "---\nlanguage: eta\n---\nVault eta",
+        );
+        const { service } = yield* Effect.promise(() =>
+          makeHarness({ vault }, context),
+        );
+        expect(() =>
+          render(
+            service,
+            carrying(
+              [{ name: "summary", language: "liquid", source: "Own summary" }],
+              '{% render "summary" %} {% render "scripted" %}',
+            ),
+          ),
+        ).toThrow("JavaScript templates are disabled");
+      }),
+  );
+});

@@ -1,12 +1,17 @@
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { vi } from "vitest";
+
+import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 
 import {
   refreshCitationStyles,
   restoreDefaultDocument,
   unpackBundledPartials,
 } from "./document-actions.ts";
+
+import { WorkbenchDocumentController } from "#core/document/controller.ts";
 
 it.effect.each([true, false])(
   "restores Default only after the reader confirms: %s",
@@ -124,4 +129,71 @@ it.effect("clears the unavailable Citation Styles status after recovery", () =>
     yield* refresh();
     expect(state).toEqual({ list: ["apa.csl"], unavailable: false });
   }),
+);
+
+it.effect(
+  "leaves a Profile that renders when an entry stays in the document",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* Effect.context<never>();
+      const f = yield* Effect.acquireDisposable(
+        Effect.promise(() =>
+          profileServiceFixture(
+            { "templates/zotlit-partial.Authors.md": "Mine" },
+            undefined,
+            context,
+          ),
+        ),
+      );
+      const controller = new WorkbenchDocumentController(`---
+id: Bk3Qn7XvT2Lp
+name: Books
+version: 1.0.0
+contract: 2
+filename: "{{ zt.title }}"
+partials:
+  - name: summary
+    language: liquid
+    source: Their summary
+  - name: authors
+    language: liquid
+    source: Their authors
+---
+# {{ zt.title }}
+{% managed %}{% render "summary" %} {% render "authors" %}{% endmanaged %}
+--- zotlit:annotation ---
+Annotation`);
+      const pending = yield* Effect.forkChild(
+        unpackBundledPartials({
+          readOnly: false,
+          bundled: controller.document?.manifest.partials ?? [],
+          plan: (bundled) =>
+            Effect.sync(() =>
+              f.template.bridge.runSync(f.template.planPartialUnpack(bundled)),
+            ),
+          unpack: (plan) =>
+            Effect.promise(() =>
+              f.template.bridge.runPromise(f.template.unpackPartials(plan)),
+            ),
+          dropped: (outcome) => outcome.dropped,
+          drop: (names) => void controller.dropBundledPartials(names),
+          notices: () => [],
+          notify: () => Effect.void,
+        }),
+        { startImmediately: true },
+      );
+      yield* TestClock.adjust(500);
+      yield* Fiber.join(pending);
+
+      expect(
+        controller.document?.manifest.partials?.map(({ name }) => name),
+      ).toEqual(["authors"]);
+      expect(
+        f.template.bridge
+          .runSync(
+            f.template.prepareLiteratureNoteTemplateSource(controller.source),
+          )
+          .renderForCreate({ title: "First" }),
+      ).toContain("Their summary Their authors");
+    }),
 );

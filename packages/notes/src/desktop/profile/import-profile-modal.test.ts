@@ -623,12 +623,17 @@ function matchToggle(modal: ImportProfileModal) {
     .findLast((component) => component instanceof ToggleComponent);
 }
 
-async function realImportFixture(held: boolean, source = incoming) {
+async function realImportFixture(
+  held: boolean,
+  source = incoming,
+  files: Record<string, string> = {},
+) {
   await using stack = new AsyncDisposableStack();
   const f = stack.use(
-    await profileServiceFixture(
-      held ? { [importedPath]: incoming.replace("2.0.0", "1.0.0") } : {},
-    ),
+    await profileServiceFixture({
+      ...files,
+      ...(held ? { [importedPath]: incoming.replace("2.0.0", "1.0.0") } : {}),
+    }),
   );
   const importOn = (plan: ProfileImport): PreparedProfileImport => ({
     ...plan,
@@ -656,6 +661,7 @@ async function realImportFixture(held: boolean, source = incoming) {
   return {
     ...f,
     modal,
+    deps,
     prepareImport,
     [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
   };
@@ -761,3 +767,72 @@ it.each(["3.0.0", "1.0.0"])(
     f.modal.onClose();
   },
 );
+
+const keptPartialSource = `---
+id: Ry4Ua8Nv2Mx6
+name: Shared
+version: 2.0.0
+contract: 2
+filename: '{{ zt.title }}'
+partials:
+  - name: summary
+    language: liquid
+    source: Their summary
+  - name: authors
+    language: liquid
+    source: Their authors
+---
+{% managed %}{% render "summary" %} {% render "authors" %}{% endmanaged %}
+--- zotlit:annotation ---
+Annotation`;
+
+function savedProfile(f: Awaited<ReturnType<typeof realImportFixture>>) {
+  return f.bridge.runSync(
+    f.template.getLiteratureNoteTemplate("zotlit-profile.shared.md"),
+  )!;
+}
+
+it("previews and imports a partial left in the Profile beside an identical one", async () => {
+  await using f = await realImportFixture(false, keptPartialSource, {
+    "templates/zotlit-partial.Authors.md": "Mine",
+    "templates/zotlit-partial.summary.md":
+      "---\nlanguage: liquid\n---\nTheir summary",
+  });
+  f.deps.previewNote = async (_profile, preview) =>
+    draft({
+      body: f.bridge
+        .runSync(f.template.prepareLiteratureNoteTemplateSource(preview))
+        .renderForCreate({ title: "First" }),
+    });
+  using buttons = observeButtons();
+  f.modal.onOpen();
+  await vi.waitFor(() =>
+    expect(buttons.disabled(m.profile_import_confirm())).toBe(false),
+  );
+  expect(f.modal.contentEl.textContent).toContain(
+    "Their summary Their authors",
+  );
+  expect(f.modal.contentEl.textContent).not.toContain("not found");
+  await buttons.click(m.profile_import_confirm());
+  await expect(f.modal.result).resolves.toMatchObject({ id });
+  expect(savedProfile(f).renderForCreate({ title: "First" })).toContain(
+    "Their summary Their authors",
+  );
+});
+
+it("replaces a held Profile with one that keeps a partial, and the result creates and updates notes", async () => {
+  await using f = await realImportFixture(true, keptPartialSource, {
+    "templates/zotlit-partial.Authors.md": "Mine",
+  });
+  using buttons = observeButtons();
+  f.modal.onOpen();
+  await buttons.click(m.profile_import_replace());
+  await expect(f.modal.result).resolves.toMatchObject({ id });
+  const saved = savedProfile(f);
+  expect(saved.renderForCreate({ title: "First" })).toContain(
+    "Their summary Their authors",
+  );
+  expect(JSON.stringify(saved.renderForUpdate({ title: "First" }))).toContain(
+    "Their summary Their authors",
+  );
+});
