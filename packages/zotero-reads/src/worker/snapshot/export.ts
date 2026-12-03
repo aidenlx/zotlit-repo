@@ -17,6 +17,7 @@ import {
   getLibraryByGroupID,
   getItemsByKey,
   getRelatedKeysByItemID,
+  getZoteroIdentity,
   toTemplateCollection,
   USER_LIBRARY_ID,
   withAnnotationCitation,
@@ -56,7 +57,8 @@ export function exportItemSnapshot(
 
   const targets = normalizeTargets(options.vaultTargets);
   const resolvers = snapshotResolvers(targets);
-  const note = fetchNoteContext(client, item, { resolvers, username: null });
+  const { username } = getZoteroIdentity(client);
+  const note = fetchNoteContext(client, item, { resolvers, username });
   const filename = buildFilenameContext({
     item,
     tags: getItemTags(client, item.itemID),
@@ -73,7 +75,7 @@ export function exportItemSnapshot(
   const annotations = [
     ...fetchAnnotationsTemplateData(client, rawAnnotations, {
       resolvers: resolvers.annotation,
-      username: null,
+      username,
     }).values(),
   ].map((annotation) => withAnnotationCitation(annotation, () => null));
 

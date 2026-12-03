@@ -2,10 +2,6 @@ import type { SnapshotUnavailableValue } from "#contract/snapshot/types.ts";
 
 const REDACTED_FIELDS = new Map([
   ["filePath", "Attachment paths are not included in Item Snapshots."],
-  [
-    "weblink",
-    "A personal-library web link carries the Zotero account name, so it is not included in Item Snapshots.",
-  ],
 ]);
 
 export function collectUnavailable(

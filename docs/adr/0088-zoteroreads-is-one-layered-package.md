@@ -67,6 +67,5 @@ Keep serialized Template Data descriptors browser-safe. The Node Item
 Snapshot export owns its SHA-256 revision and reads the Item Query
 seed synchronously in the worker. Reject missing Library or Item
 selections and disallowed vault paths. Report redaction as explicit
-unavailable values. A personal Library's public link reveals the
-Zotero account name, so suppress it. Retain a group link derived
-from its public group ID.
+unavailable values, such as attachment paths. Export the web link of a
+personal and of a group Library as the note builds it.

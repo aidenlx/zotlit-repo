@@ -186,7 +186,7 @@ describe("exportItemSnapshot", () => {
     expect(undeclared).toEqual([]);
   });
 
-  it("redacts the personal-library web link and keeps the group form", () => {
+  it("carries the web link the note carries, personal or group", () => {
     using fixture = createFixture();
 
     const personal = exportItemSnapshot(
@@ -200,16 +200,11 @@ describe("exportItemSnapshot", () => {
       SAMPLE_OPTIONS,
     );
 
-    expect(personal.roots.note.weblink).toBeNull();
-    expect(JSON.stringify(personal)).not.toContain("Ada Researcher");
-    expect(personal.unavailable).toEqual(
-      expect.arrayContaining([
-        {
-          path: "zt.weblink",
-          reason:
-            "A personal-library web link carries the Zotero account name, so it is not included in Item Snapshots.",
-        },
-      ]),
+    expect(personal.roots.note.weblink).toBe(
+      "https://www.zotero.org/ada_researcher/items/MAIN2345",
+    );
+    expect(personal.unavailable).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: "zt.weblink" })]),
     );
     expect(group.roots.note.weblink).toBe(
       "https://www.zotero.org/groups/4242/items/GRUP2345",
@@ -232,15 +227,18 @@ describe("exportItemSnapshot", () => {
     expect(snapshot.unavailable).toEqual(
       expect.arrayContaining([
         {
-          path: "annotations[0].zt.parentItem.weblink",
-          reason:
-            "A personal-library web link carries the Zotero account name, so it is not included in Item Snapshots.",
-        },
-        {
           path: "annotations[0].zt.parentAttachment.filePath",
           reason: "Attachment paths are not included in Item Snapshots.",
         },
       ]),
+    );
+    expect(snapshot.roots.annotations[0]).toMatchObject({
+      parentItem: {
+        weblink: "https://www.zotero.org/ada_researcher/items/MAIN2345",
+      },
+    });
+    expect(snapshot.unavailable.map(({ path }) => path)).not.toContain(
+      "annotations[0].zt.parentItem.weblink",
     );
   });
 
