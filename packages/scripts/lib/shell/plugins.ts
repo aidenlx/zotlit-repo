@@ -48,7 +48,7 @@ export const PUBLISHED_PLUGINS = {
     versions: "versions.json",
     readme: "README.md",
     giscus: true,
-    changelog: "https://zotlit.aidenlx.site/changelog/",
+    changelog: "https://zotlit.com/changelog/",
     budget: {
       mainJsBytes: 5_688_000,
       stylesCssBytes: 146_143,

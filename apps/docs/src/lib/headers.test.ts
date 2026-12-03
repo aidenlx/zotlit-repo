@@ -118,17 +118,14 @@ describe("Markdown edition rules", () => {
   const bySource = new Map(rules.map((rule) => [rule.source, rule.headers]));
 
   it.each([
-    ["/llms.mdx/:p1/content.md", "https://zotlit.aidenlx.site/:p1"],
-    [
-      "/llms.mdx/:p1/:p2/:p3/content.md",
-      "https://zotlit.aidenlx.site/:p1/:p2/:p3",
-    ],
-    ["/llms.mdx/:p1/:p2/content.md", "https://zotlit.aidenlx.site/:p1/:p2"],
+    ["/llms.mdx/:p1/content.md", "https://zotlit.com/:p1"],
+    ["/llms.mdx/:p1/:p2/:p3/content.md", "https://zotlit.com/:p1/:p2/:p3"],
+    ["/llms.mdx/:p1/:p2/content.md", "https://zotlit.com/:p1/:p2"],
     [
       "/zh-CN/llms.mdx/:p1/:p2/:p3/content.md",
-      "https://zotlit.aidenlx.site/zh-CN/:p1/:p2/:p3",
+      "https://zotlit.com/zh-CN/:p1/:p2/:p3",
     ],
-    ["/docs.md", "https://zotlit.aidenlx.site/docs"],
+    ["/docs.md", "https://zotlit.com/docs"],
   ])("keeps %s out of the index, canonical to %s", (source, page) => {
     expect(bySource.get(source)).toEqual({
       "X-Robots-Tag": "noindex",
@@ -144,7 +141,7 @@ describe("Markdown edition rules", () => {
       ]),
     );
     expect(beta.get("/docs.md")).toEqual({
-      Link: `<https://zotlit.aidenlx.site/docs>; rel="canonical"`,
+      Link: `<https://zotlit.com/docs>; rel="canonical"`,
     });
   });
 

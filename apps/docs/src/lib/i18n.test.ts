@@ -30,7 +30,7 @@ describe("native locale infrastructure", () => {
     expect(unlocalizedPath("/zh-CN/docs")).toBe("/docs");
   });
   it.each([
-    "https://zotlit.aidenlx.site",
+    "https://zotlit.com",
     "http://localhost:4173",
     "http://127.0.0.1:4173",
   ])("round-trips URL context on %s", (origin) => {
@@ -394,7 +394,7 @@ describe("locale page metadata", () => {
     "publishes the edition selected by $path",
     async ({ path, canonical, robots, hasChinese }) => {
       await paraglideMiddleware(
-        new Request(`https://zotlit.aidenlx.site${path}`),
+        new Request(`https://zotlit.com${path}`),
         () => {
           const head = pageHead({
             path,
@@ -402,7 +402,7 @@ describe("locale page metadata", () => {
           });
           expect(head.links).toContainEqual({
             rel: "canonical",
-            href: `https://zotlit.aidenlx.site${canonical}`,
+            href: `https://zotlit.com${canonical}`,
           });
           expect(head.meta).toContainEqual({ name: "robots", content: robots });
           expect(
@@ -420,13 +420,13 @@ describe("locale page metadata", () => {
               "@type": "ListItem",
               position: 1,
               name: "Documentation",
-              item: `https://zotlit.aidenlx.site${path.startsWith("/zh-CN/") && hasChineseRoot ? "/zh-CN" : ""}/docs`,
+              item: `https://zotlit.com${path.startsWith("/zh-CN/") && hasChineseRoot ? "/zh-CN" : ""}/docs`,
             },
             {
               "@type": "ListItem",
               position: 2,
               name: "Page",
-              item: `https://zotlit.aidenlx.site${canonical}`,
+              item: `https://zotlit.com${canonical}`,
             },
           ]);
           return new Response("ok");

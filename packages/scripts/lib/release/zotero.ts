@@ -63,7 +63,7 @@ export async function publishZotero(options: ZoteroPublish): Promise<void> {
       tag,
       {
         title: tag,
-        notes: `ZotLit Zotero companion v${version}\n\nRelease notes: https://zotlit.aidenlx.site/changelog/${options.changelogVersion}`,
+        notes: `ZotLit Zotero companion v${version}\n\nRelease notes: https://zotlit.com/changelog/${options.changelogVersion}`,
         prerelease: releaseLine(version) === "beta",
       },
       [join(dist, xpi)],

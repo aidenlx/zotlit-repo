@@ -28,7 +28,7 @@ ZotLit <version> is out. <one-sentence summary of the release>.
 
 <companion line, if applicable>
 
-https://zotlit.aidenlx.site/changelog/<version>
+https://zotlit.com/changelog/<version>
 
 <sections>
 ```

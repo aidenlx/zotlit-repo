@@ -78,7 +78,7 @@ describe("generateShell", () => {
     expect(workflow).toContain(
       "Language Packs, template data JSON Schemas, and the Item Query Schema.",
     );
-    expect(workflow).toContain("https://zotlit.aidenlx.site/changelog/");
+    expect(workflow).toContain("https://zotlit.com/changelog/");
   });
 
   it("builds the Reader's shell from the Reader's README, manifest and bundle package", async () => {
@@ -101,7 +101,7 @@ describe("generateShell", () => {
     );
     expect(workflow).toContain("Language Packs.");
     expect(workflow).not.toContain("Item Query Schema");
-    expect(workflow).not.toContain("zotlit.aidenlx.site");
+    expect(workflow).not.toContain("zotlit.com");
     await expect(read("giscus.json")).rejects.toThrow();
   });
 

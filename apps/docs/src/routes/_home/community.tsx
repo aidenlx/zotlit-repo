@@ -26,7 +26,7 @@ const destinations = () => [
     title: m.docs_community_ideas_title(),
     description: m.docs_community_ideas_description(),
     cta: m.docs_community_open_forum(),
-    href: "https://zotlit-forum.aidenlx.site/",
+    href: "https://forum.zotlit.com/",
     Mark: MessageSquare,
   },
   {

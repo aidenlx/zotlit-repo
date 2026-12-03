@@ -1,7 +1,7 @@
 {
   "$schema": "https://ui.shadcn.com/schema/registry.json",
   "name": "zotlit-docs",
-  "homepage": "https://zotlit.aidenlx.site",
+  "homepage": "https://zotlit.com",
   "items": [
     {
       "name": "button",

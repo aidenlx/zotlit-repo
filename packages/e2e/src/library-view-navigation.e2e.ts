@@ -3766,15 +3766,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ],
             open: run.m.welcome_step_folder_title(),
             help: [
-              "https://zotlit.aidenlx.site/learn",
-              "https://zotlit.aidenlx.site/community",
+              "https://zotlit.com/learn",
+              "https://zotlit.com/community",
               "https://github.com/aidenlx/zotlit",
-              "https://zotlit.aidenlx.site/docs/reference/templates",
-              "https://zotlit.aidenlx.site/docs/how-to/insert-citations",
-              "https://zotlit.aidenlx.site/blog",
-              "https://zotlit.aidenlx.site/changelog",
+              "https://zotlit.com/docs/reference/templates",
+              "https://zotlit.com/docs/how-to/insert-citations",
+              "https://zotlit.com/blog",
+              "https://zotlit.com/changelog",
               "https://github.com/sponsors/aidenlx",
-              "https://zotlit.aidenlx.site/docs/how-to/migrate-from-v1",
+              "https://zotlit.com/docs/how-to/migrate-from-v1",
             ],
             companion: true,
           }),
@@ -4553,7 +4553,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     ).toBe(
       JSON.stringify({
-        urls: [`https://zotlit.aidenlx.site/changelog/${version}`],
+        urls: [`https://zotlit.com/changelog/${version}`],
         pending: false,
       }),
     );

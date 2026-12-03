@@ -10,7 +10,7 @@ async function headFor(
 ) {
   let head: ReturnType<typeof pageHead> | undefined;
   await paraglideMiddleware(
-    new Request("https://zotlit.aidenlx.site/docs/fixture"),
+    new Request("https://zotlit.com/docs/fixture"),
     () => {
       head = pageHead({
         ...seo,

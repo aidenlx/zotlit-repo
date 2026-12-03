@@ -20,7 +20,7 @@ const SIDENAV_ID = "zotero-view-item-sidenav";
 
 function docsUrl(path: string): string {
   const prefix = Zotero.locale === "zh-CN" ? "/zh-CN" : "";
-  return `https://zotlit.aidenlx.site${prefix}${path}`;
+  return `https://zotlit.com${prefix}${path}`;
 }
 
 const ICON_APPEARANCE = {

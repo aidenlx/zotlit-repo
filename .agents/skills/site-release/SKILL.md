@@ -1,6 +1,6 @@
 ---
 name: site-release
-description: "Use when a change should reach the production docs site (zotlit.aidenlx.site), when checking which site release is live, when a site deploy is refused, or when an SEO change needs its live baseline and its release."
+description: "Use when a change should reach the production docs site (zotlit.com), when checking which site release is live, when a site deploy is refused, or when an SEO change needs its live baseline and its release."
 ---
 
 ## Site release
@@ -9,7 +9,7 @@ The production docs site serves one **site release**: the annotated tag `site-<N
 
 Every change on production lands on `main` first (the `land` skill). A site release only chooses which landed changes production serves.
 
-1. Read the live release: `curl -s https://zotlit.aidenlx.site/version.json` names it as `tag`.
+1. Read the live release: `curl -s https://zotlit.com/version.json` names it as `tag`.
 2. Pick the mode:
    - **`--pick <record PR>…`**: a fix, a changelog entry, or an SEO change goes live while `main` holds unfinished work. Put several record PRs in one pick, so the maintainer approves once. When only one commit of a record PR should go live, as in a `--no-squash` land, pick it as `<pr>:<commit>`.
    - **`--to`**: `main` as a whole is ready, as after a stable release. This syncs production back to `main`.

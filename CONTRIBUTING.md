@@ -11,10 +11,10 @@ The maintainer writes all ZotLit code. You help ZotLit most with what you know
 about research work.
 
 - **Bug reports, feature requests and questions** go to the
-  [ZotLit forum](https://zotlit-forum.aidenlx.site). Describe the research
+  [ZotLit forum](https://forum.zotlit.com). Describe the research
   task, what you expected, and what happened. GitHub Issues in
   `aidenlx/zotlit-repo` hold the defects a maintainer has confirmed. The
-  [Credits page](https://zotlit.aidenlx.site/docs/credits) lists the people
+  [Credits page](https://zotlit.com/docs/credits) lists the people
   whose ideas shipped.
 - **Templates, CSS snippets and query examples** that you share on the forum
   stay yours. Before ZotLit shows one in the docs or ships it, the maintainer

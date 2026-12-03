@@ -32,5 +32,5 @@ the portable `SKILL.md` and product metadata such as `agents/openai.yaml`.
   literal English, the agent-facing machine surface
   ([CLI text policy](../../apps/obsidian/policies/cli-text.md)).
 - A domain install needs the scheme (`npx skills add
-  https://zotlit.aidenlx.site`); the skills CLI parses a bare domain as a git
+  https://zotlit.com`); the skills CLI parses a bare domain as a git
   source.

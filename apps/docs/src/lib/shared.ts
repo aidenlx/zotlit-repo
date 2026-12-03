@@ -10,7 +10,7 @@ import type { SiteLocale } from "./i18n.ts";
 
 export const appName = "ZotLit";
 export type DocsLine = "beta" | "production";
-export const baseURL = "https://zotlit.aidenlx.site";
+export const baseURL = "https://zotlit.com";
 export const docsRoute = "/docs";
 export const changelogRoute = "/changelog";
 export const changelogFeedRoute = `${changelogRoute}/rss.xml`;
@@ -46,8 +46,8 @@ export const repoUrl = `https://github.com/${repoSlug}`;
 export const sourceRepoUrl = `https://github.com/${SOURCE_REPOSITORY}`;
 export const sourceBlobUrl = `${sourceRepoUrl}/blob/${SOURCE_BRANCH}`;
 
-export const zotlitLegacyUrl = "https://zotlit-v1.aidenlx.site";
-export const zotlitBetaUrl = "https://zotlit-beta.aidenlx.site";
+export const zotlitLegacyUrl = "https://v1.zotlit.com";
+export const zotlitBetaUrl = "https://beta.zotlit.com";
 
 export const ogTypes = [
   "home",

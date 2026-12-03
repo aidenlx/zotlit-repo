@@ -3,12 +3,12 @@ import { bindings, defineConfig } from "cf/config";
 const docsLines = {
   production: {
     name: "zotlit-docs",
-    domain: "zotlit.aidenlx.site",
+    domain: "zotlit.com",
     previewUrls: true,
   },
   beta: {
     name: "zotlit-docs-beta",
-    domain: "zotlit-beta.aidenlx.site",
+    domain: "beta.zotlit.com",
     previewUrls: false,
   },
 } as const;
