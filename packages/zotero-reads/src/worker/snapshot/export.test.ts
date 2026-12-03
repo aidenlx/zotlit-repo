@@ -7,6 +7,8 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import annotationSchema from "@zotlit/db/contract/annotation.schema.json";
 import filenameSchema from "@zotlit/db/contract/filename.schema.json";
+import fullContract from "@zotlit/db/contract/ir.json" with { type: "json" };
+import runtimeContract from "@zotlit/db/contract/ir.runtime.json" with { type: "json" };
 import noteSchema from "@zotlit/db/contract/note.schema.json";
 import { planItemFilter, queryItemFrom } from "@zotlit/item-query";
 import { anyOf, arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
@@ -16,6 +18,17 @@ import { MARKER_KEYS } from "./allowlist.ts";
 import { exportItemSnapshot } from "./export.ts";
 
 import { snapshotRevision } from "#desktop/snapshot-revision.ts";
+
+function guardContract<T>(value: T): T {
+  if (value === null || typeof value !== "object") return value;
+  return new Proxy(value, {
+    get(target, key, receiver) {
+      if (key === "description" || key === "examples")
+        throw new Error(`The snapshot read template documentation: ${key}`);
+      return guardContract(Reflect.get(target, key, receiver) as unknown);
+    },
+  });
+}
 
 const CONTRACT_FIELD_ALIASES = ["abstract", "containerTitle", "citekey"];
 
@@ -44,6 +57,26 @@ const SAMPLE_OPTIONS = {
 } as const;
 
 describe("exportItemSnapshot", () => {
+  it("exports snapshot roots without reading template descriptions or examples", () => {
+    using fixture = createFixture();
+    using restore = new DisposableStack();
+    for (const contract of [fullContract, runtimeContract]) {
+      const types = contract.types;
+      restore.defer(() => {
+        contract.types = types;
+      });
+      contract.types = guardContract(types);
+    }
+    const snapshot = exportItemSnapshot(
+      fixture.client,
+      { library: { type: "personal" }, key: "MAIN2345" },
+      SAMPLE_OPTIONS,
+    );
+    expect(snapshot.roots.note.title).toBe("An exported paper");
+    expect(snapshot.roots.filename.title).toBe("An exported paper");
+    expect(snapshot.roots.annotations).toHaveLength(1);
+  });
+
   it("exports the selected Item with contract identity and provenance", () => {
     using fixture = createFixture();
 

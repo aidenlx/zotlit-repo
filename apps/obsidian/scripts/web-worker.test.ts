@@ -5,8 +5,10 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { parseSync } from "vite";
+import { normalizePath, parseSync } from "vite";
 
+import fullContract from "@zotlit/db/contract/ir.json" with { type: "json" };
+import runtimeContract from "@zotlit/db/contract/ir.runtime.json" with { type: "json" };
 import { workerQuery } from "@zotlit/query-views/__fixtures__/item-query/worker-query.ts";
 import { visibleText } from "@zotlit/query-views/core/item-query/visible-text.ts";
 import {
@@ -26,6 +28,7 @@ import {
 } from "@zotlit/scripts/fixture/mobile";
 import { LIBRARIES, SEEDED_CITATION_KEYS } from "@zotlit/scripts/fixture/spec";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { RUNTIMES } from "@zotlit/scripts/runtime-table";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
@@ -49,6 +52,9 @@ import {
   floorWorker,
   ROOTS,
 } from "./__fixtures__/floor-worker.ts";
+import { pluginBuildBase } from "./build-base.ts";
+import { fullContractIRPath } from "./contract-ir.ts";
+import { desktopReadsRoot } from "./desktop-worker.ts";
 import { checkLoads } from "./worker-loads.ts";
 
 const inflated = (base64: string) =>
@@ -114,6 +120,56 @@ const envelopeOf = (parts: Iterable<QueryAnswerPart>) =>
   };
 
 const FOUR_VITE_BUILDS_UNDER_LOAD_MS = 60_000;
+
+const { define, resolve } = pluginBuildBase(
+  "production",
+  RUNTIMES.desktopRenderer,
+);
+
+it.each([desktopReadsRoot("production", { define, resolve }), ROOTS[0]!])(
+  "limits template contract reads in $id to the tested snapshot readers",
+  async (root) => {
+    const contractId = normalizePath(fullContractIRPath);
+    const readers = new Set<string>();
+    let workerContract: unknown;
+    await builtModule({
+      ...root,
+      config: {
+        ...root.config,
+        plugins: [
+          ...(root.config.plugins ?? []),
+          {
+            name: "test-contract-readers",
+            enforce: "pre",
+            transform(source, id) {
+              if (id === contractId) workerContract = JSON.parse(source);
+            },
+            generateBundle(_, bundle) {
+              const imports = this.getModuleInfo(contractId)?.importers ?? [];
+              for (const chunk of Object.values(bundle)) {
+                if (chunk.type === "chunk")
+                  for (const id of imports)
+                    if (chunk.moduleIds.includes(id))
+                      readers.add(id.split("/packages/").at(-1)!);
+              }
+            },
+          },
+        ],
+      },
+    });
+    expect(workerContract).toEqual({
+      ...runtimeContract,
+      itemTypes: fullContract.itemTypes,
+    });
+    expect(readers).toEqual(
+      new Set([
+        "db/src/template-data/serialize.ts",
+        "zotero-reads/src/worker/snapshot/allowlist.ts",
+      ]),
+    );
+  },
+  60_000,
+);
 
 describe("the Web Worker root of main.js", () => {
   beforeAll(

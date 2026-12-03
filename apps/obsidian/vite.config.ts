@@ -5,14 +5,12 @@ import { defineConfig, normalizePath } from "vite";
 import { analyzer, unstableRolldownAdapter } from "vite-bundle-analyzer";
 
 import { obsidianI18n } from "@zotlit/obsidian-i18n/vite";
-import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import {
   EXCLUDE_MESSAGE_PREFIXES,
   INCLUDE_MESSAGES,
   TARGET_LOCALE_MESSAGE_PREFIXES,
 } from "@zotlit/plugin-messages/language-pack-options";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
-import { RUNTIMES } from "@zotlit/scripts/runtime-table";
 import { obsidianBuildPlugin } from "@zotlit/scripts/shell/host-build";
 import {
   BUNDLE_PACKAGE_DIR,
@@ -21,6 +19,7 @@ import {
 
 import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
 import { fullContractIRPath } from "./scripts/contract-ir.ts";
+import { desktopReadsRoot } from "./scripts/desktop-worker.ts";
 import { embeddedWorker } from "./scripts/embedded-worker.ts";
 import { floorSyntax } from "./scripts/floor-syntax.ts";
 import { MOBILE_FLOOR_TARGETS } from "./scripts/floor-targets.ts";
@@ -116,26 +115,9 @@ export default defineConfig(({ mode }) => {
             : { port: i18nDevServerPort },
       }),
       ...rendererPlugins,
-      embeddedWorker({
-        id: "virtual:zotero-reads-worker",
-        entry: resolve(
-          import.meta.dirname,
-          "src/services/zotero-reads/worker.ts",
-        ),
-        runtime: RUNTIMES.desktopWorker,
-        config: {
-          mode,
-          define,
-          resolve: resolveConfig,
-          plugins: [
-            effectEntry("worker", { scopes: pluginCode }),
-            effectEntryCheck("worker"),
-          ],
-          minify: isProd,
-          sourcemap: isProd ? false : "inline",
-          target: "es2025",
-        },
-      }),
+      embeddedWorker(
+        desktopReadsRoot(mode, { define, resolve: resolveConfig }),
+      ),
       ...webWorkerRoots(mode).map(embeddedWorker),
       embeddedWorker(
         citationParseRoot(mode, {
