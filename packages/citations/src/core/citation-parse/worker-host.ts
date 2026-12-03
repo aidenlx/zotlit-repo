@@ -21,9 +21,8 @@ import {
   measuredScan,
   scanMeasurementClock,
 } from "./scan-timings.ts";
+import { RecordsReply, RestoreReply } from "./store-replies.ts";
 import { makeParseWorkerClient } from "./worker-client.ts";
-
-import { RecordsReply, RestoreReply } from "#worker/citation-parse/rpc.ts";
 
 class EarlyMessageWorker extends EventTarget {
   declare onerror: Worker["onerror"];

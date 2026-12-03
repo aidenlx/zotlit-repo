@@ -1,8 +1,3 @@
-import type {
-  AnnotationOccurrence,
-  NoteCitationOccurrence,
-  NoteScanRecord,
-} from "#worker/citation-index/scan-note.ts";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 
@@ -22,7 +17,7 @@ export class CitationStoreFailed extends Schema.TaggedError<
 
 const Keys = Schema.Array(Schema.String);
 const KeyChange = Schema.Struct({ added: Keys, removed: Keys });
-const IndexedKeys = Schema.Struct({
+export const IndexedKeys = Schema.Struct({
   citekeys: Keys,
   wikilinks: Keys,
   annotations: Keys,
@@ -61,43 +56,6 @@ export const IndexAnswerSchema = Schema.Struct({
   persisted: Schema.Boolean,
   error: Schema.optionalKey(Schema.String),
 });
-
-function arrayOf<T>() {
-  return Schema.declare((u: unknown): u is T[] => Array.isArray(u));
-}
-
-const CitekeyRecordSchema = Schema.Struct({
-  path: Schema.String,
-  mtime: Schema.Finite,
-  size: Schema.Finite,
-  scannerRevision: Schema.Int,
-  citekeys: arrayOf<NoteCitationOccurrence>(),
-  wikilinks: arrayOf<NoteCitationOccurrence>(),
-  malformedWikilinks: arrayOf<NoteScanRecord["malformedWikilinks"][number]>(),
-  annotations: arrayOf<AnnotationOccurrence>(),
-  malformedAnnotationCitations:
-    arrayOf<NoteScanRecord["malformedAnnotationCitations"][number]>(),
-});
-
-const RestoredPathSchema = Schema.Struct({
-  ...IndexedKeys.fields,
-  path: Schema.String,
-  mtime: Schema.Finite,
-  size: Schema.Finite,
-  scannerRevision: Schema.Int,
-  empty: Schema.Boolean,
-});
-
-export const RecordsReply = Schema.fromJsonString(
-  Schema.mutable(
-    Schema.Array(
-      Schema.Struct({ ...CitekeyRecordSchema.fields, anchors: Schema.String }),
-    ),
-  ),
-);
-export const RestoreReply = Schema.fromJsonString(
-  Schema.mutable(Schema.Array(RestoredPathSchema)),
-);
 
 const store = { appId: Schema.String };
 const storeError = Schema.Union([ParseError, CitationStoreFailed]);
