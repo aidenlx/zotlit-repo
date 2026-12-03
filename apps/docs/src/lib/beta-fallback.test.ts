@@ -33,7 +33,7 @@ describe("missingReleaseResponse", () => {
     const response = missingReleaseResponse("9.9.9", paths("9.9.9"));
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(
-      "https://zotlit-beta.aidenlx.site/changelog/9.9.9",
+      "https://beta.zotlit.com/changelog/9.9.9",
     );
   });
 
