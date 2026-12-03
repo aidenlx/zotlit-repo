@@ -5,16 +5,19 @@ import type { ServiceGroup } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
 import { features } from "./features.ts";
 
-it("starts every desktop service that reads the Zotero preferences after the library source, so none of them takes the folders of the file source by default", () => {
+it("starts every desktop service that reads the Zotero folders after the library source, so none of them takes the folders of the file source by default", () => {
   const order = serviceOrder(features);
   const groups = features.flatMap(
     (feature): readonly ServiceGroup[] => feature.services,
   );
   const source = order.indexOf("LibrarySource");
+  const readsNoFolders = ["ZoteroLocalApi"];
   const readers = groups
     .filter(
       (group) =>
-        !["LibrarySource", "ZoteroFileSource"].includes(group.name) &&
+        !["LibrarySource", "ZoteroFileSource", ...readsNoFolders].includes(
+          group.name,
+        ) &&
         group.requires.some((tag) => String(tag.key).includes("ZoteroPref")),
     )
     .map((group) => group.name);

@@ -36,7 +36,6 @@ import {
   LibraryScope,
   scopeChanges,
 } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import {
   layerOldStoreCleanup,
   OldStoreCleanup,
@@ -95,7 +94,7 @@ export const platform = extendFeature(platformBase, {
       "ZoteroLocalApi",
       {
         provides: [ZoteroLocalApi],
-        requires: [ZoteroPref, ZoteroHttp, LibrarySource],
+        requires: [ZoteroPref, ZoteroHttp],
       },
       Layer.unwrap(
         Effect.gen(function* () {
