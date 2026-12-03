@@ -21,7 +21,3 @@ ZOTLIT_TOOLCHAIN = { value = "node-{{ exec(command='node --version') }}", tools 
 [tasks.init]
 description = "Bootstrap a fresh clone or worktree: install dependencies and generate editor types"
 run = "zx packages/scripts/scripts/init.ts"
-
-[tasks."video:clone"]
-description = "Clone the private video workbench into video/; needs read access to aidenlx/zotlit-video"
-run = "git clone --branch main https://github.com/aidenlx/zotlit-video.git video"

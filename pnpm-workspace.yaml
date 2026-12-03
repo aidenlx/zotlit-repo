@@ -2,7 +2,6 @@ packages:
   - apps/*
   - packages/*
   - assets/logo
-  - video
 
 patchedDependencies:
   "@codemirror/lang-liquid@6.3.2": patches/@codemirror__lang-liquid@6.3.2.patch

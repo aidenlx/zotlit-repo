@@ -18,8 +18,7 @@ leaves a closed instance closed. Each cleanup command allows removal
 to proceed if cleanup fails.
 
 The ignore rules keep session probes and generated fixtures in
-`.scratch/` and keep per-worktree development vaults out of Git. The
-optional video workbench is a separate private clone under `video/`.
+`.scratch/` and keep per-worktree development vaults out of Git.
 
 Initialization generates the Message facade for editors. Turbo generates
 the inputs again for tasks that read them, while the docs Vite lifecycle

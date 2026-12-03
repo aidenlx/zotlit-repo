@@ -21,7 +21,5 @@ export default defineConfig({
     "packages/zotero-types/zotero-schema/**",
     "packages/zotero-compat/zotero-client/**",
     "packages/notes/src/core/template-preview/samples/*.json",
-    // The optional private video workbench, a nested clone with its own rules.
-    "video/**",
   ],
 });

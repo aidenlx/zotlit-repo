@@ -18,7 +18,6 @@ function workspaceGenerators(): string[] {
         join(root, group, name, "package.json"),
       ),
     )
-    .concat(join(root, "video", "package.json"))
     .filter((path) => existsSync(path));
   return manifests.flatMap((path) => {
     const manifest = JSON.parse(readFileSync(path, "utf8")) as {

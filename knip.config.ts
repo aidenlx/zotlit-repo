@@ -17,7 +17,7 @@ const config: KnipConfig = {
     },
   },
   ignoreExportsUsedInFile: true,
-  ignoreWorkspaces: ["packages/pdfjs-dist", "packages/pdfjs", "video"],
+  ignoreWorkspaces: ["packages/pdfjs-dist", "packages/pdfjs"],
   ignore: ["packages/pdf-structure/src/vendor/**"],
   ignoreIssues: {
     "apps/docs/src/components/ui/**": ["exports", "types"],

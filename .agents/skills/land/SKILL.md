@@ -22,7 +22,7 @@ The **land unit** is the work that one land carries. Each land holds a Land Turn
 
 ## Retire the task worktree
 
-Confirm that the worktree HEAD is the landed commit. Run `git status --short --untracked-files=all` and `git ls-files --others --ignored --exclude-standard --directory`, and inspect the ignored folders that can hold original work: `.scratch/`, Fixture vaults, and the nested `video/` checkout. Keep what the task still needs. When only reproducible files remain, run `wt remove <branch>` from the primary worktree and confirm that `git worktree list` no longer shows it. In the handoff, report the removal, or the kept path and the work that needs it.
+Confirm that the worktree HEAD is the landed commit. Run `git status --short --untracked-files=all` and `git ls-files --others --ignored --exclude-standard --directory`, and inspect the ignored folders that can hold original work: `.scratch/` and Fixture vaults. Keep what the task still needs. When only reproducible files remain, run `wt remove <branch>` from the primary worktree and confirm that `git worktree list` no longer shows it. In the handoff, report the removal, or the kept path and the work that needs it.
 
 ## The record file
 

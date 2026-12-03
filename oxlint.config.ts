@@ -35,8 +35,6 @@ export default defineConfig({
     // Upstream pdf.js types and the build of the pdf.js fork (provenance.json).
     "packages/pdfjs-dist/**",
     "packages/pdfjs/dist/**",
-    // The optional private video workbench, a nested clone with its own rules.
-    "video/**",
   ],
   overrides: [
     {

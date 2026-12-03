@@ -60,8 +60,6 @@ Controlled event fixtures flush runnable deliveries when they publish. Tests wai
 
 Obsidian and both Workbench hosts need the same CodeMirror class
 identities, so the workspace overrides the shared CodeMirror versions.
-The opt-in video clone is a workspace member when present. Its empty
-lockfile importer allows frozen installs with or without the clone.
 
 The workspace holds new registry versions for three days to reduce
 exposure to a compromised release. Two transitive overrides force

@@ -36,6 +36,4 @@ project.inlang/*
 
 .humanlayer
 
-/video/
-
 packages/search-tokenizer/libraries/

@@ -246,7 +246,7 @@ export async function openDocsWalk(
   const layouts = join(import.meta.dirname, `${options.slug}.layouts`);
   const tracks = join(import.meta.dirname, `${options.slug}.camera`);
   const settings = clipSettings(options.clip);
-  const takes = await takeRecordFile(root, options.slug);
+  const takes = takeRecordFile(root, options.slug);
   let run: TakeRun | undefined;
   const runFacts = async () =>
     (run ??= await takeRun(root, {

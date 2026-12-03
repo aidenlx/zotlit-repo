@@ -149,15 +149,8 @@ export async function videoLength(file: string): Promise<number> {
   return Math.round(Number(stdout.trim()) * 1000) / 1000;
 }
 
-export async function takeRecordFile(
-  root: string,
-  slug: string,
-): Promise<string> {
-  const video = join(root, "video");
-  return access(join(video, ".git")).then(
-    () => join(video, "docs-walks", "takes", `${slug}.takes.json`),
-    () => join(root, ".scratch", "docs-walks", slug, "takes.json"),
-  );
+export function takeRecordFile(root: string, slug: string): string {
+  return join(root, ".scratch", "docs-walks", slug, "takes.json");
 }
 
 export async function writeTake(

@@ -10,7 +10,6 @@ ZotLit integrates Obsidian and Zotero. Start in the workspace that owns the beha
 - **Data.** `packages/db` owns SQL, including Item Query statements. `item-query` consumes it. `zotero-reads` connects the renderer and the database worker. `web-library` syncs the Web Library Replica from the Zotero Web API. `zotero-compat` reproduces the values that the Zotero client computes from a record. `search-tokenizer` builds the full-text tokenizer of citation search into a native SQLite library and the SQLite Engine. Engine code must also run in a mobile Web Worker. See the [database guide](packages/db/AGENTS.md) for the Node adapter.
 - **Companion and docs.** `apps/zotero` owns the Zotero plugin, `packages/protocol` the wire format, and `apps/docs` the public site. For domain terms and their owners, use the [glossary map](GLOSSARY-MAP.md).
 - **Tooling.** `packages/scripts` owns the Fixture, verification, landing, and release tools. `packages/e2e` owns the desktop and paired journeys.
-- **Video.** `mise run video:clone` installs the optional private workbench. Follow `video/AGENTS.md` and commit inside its nested clone before removing the worktree.
 
 ## Bootstrap & toolchain
 
