@@ -279,6 +279,32 @@ it.effect("fills the editor menu inside Obsidian's callback", () =>
   }),
 );
 
+it.effect(
+  "hands an editor change to its handler inside Obsidian's callback until the scope closes",
+  () =>
+    Effect.gen(function* () {
+      const source = new MemoryWorkspace();
+      const { workspace } = yield* open(layerWorkspaceFrom(source));
+      const view = new MarkdownView(
+        stubService<WorkspaceLeaf>("WorkspaceLeaf", {}),
+      );
+      const editor = stubService<Editor>("Editor", {});
+      const changed: boolean[] = [];
+      const changeScope = yield* Scope.make();
+      yield* workspace
+        .onEditorChange((from, info) =>
+          Effect.sync(() => {
+            changed.push(from === editor && info === view);
+          }),
+        )
+        .pipe(Scope.provide(changeScope));
+      source.trigger("editor-change", editor, view);
+      expect(changed).toEqual([true]);
+      yield* Scope.close(changeScope, Exit.void);
+      expect(source.listenerCount("editor-change")).toBe(0);
+    }),
+);
+
 it.effect("logs a failed menu handler and keeps the menu", () =>
   Effect.gen(function* () {
     const logged: string[] = [];

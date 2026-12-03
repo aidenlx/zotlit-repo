@@ -5,6 +5,7 @@ import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service
 import { citationsPageSlots } from "@zotlit/citations/obsidian/citation-index/settings-page.ts";
 import { registerCitationSuggest } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
@@ -117,6 +118,7 @@ export const notes = defineFeature({
   onload: ({ plugin, app, bridge, read }) => {
     registerCitationSuggest(plugin, {
       app,
+      workspace: read(Workspace),
       lookup: bindItemLookup(bridge, read(ItemLookup)),
       citationTemplate: citationTemplateOf(
         bridge,

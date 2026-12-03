@@ -1,6 +1,6 @@
 import { Text } from "@codemirror/state";
 import { regex } from "arkregex";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Scope } from "effect";
 import type {
   Editor,
   EditorPosition,
@@ -20,6 +20,7 @@ import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { CurrentAnswer } from "@zotlit/plugin-services/obsidian/item-lookup/current-answer.ts";
 import {
@@ -47,6 +48,13 @@ export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
   #lookupController?: AbortController;
   readonly #cited = new CitedItemsAnswer();
   #query = "";
+  #changes?: DisposableStack;
+  #early?: {
+    editor: Editor;
+    file: TFile | null;
+    query: string;
+    hits: Promise<SearchHit[]>;
+  };
   readonly #answer = new CurrentAnswer<SearchRow>(this.suggestEl);
 
   constructor(deps: CitationSuggestDeps) {
@@ -71,6 +79,19 @@ export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
     editor: Editor,
     _file: TFile | null,
   ): EditorSuggestTriggerInfo | null {
+    const trigger = this.#triggerAt(cursor, editor);
+    if (!trigger) return null;
+
+    this.#variant = trigger.variant;
+
+    return {
+      start: { line: cursor.line, ch: trigger.start },
+      end: { line: cursor.line, ch: trigger.end },
+      query: trigger.query,
+    };
+  }
+
+  #triggerAt(cursor: EditorPosition, editor: Editor): CitationTrigger | null {
     if (
       this.#deps.bridge.runSync(this.#deps.settings.current)[
         "citation.editor-suggester"
@@ -83,17 +104,29 @@ export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
     const atTrigger = this.#deps.bridge.runSync(this.#deps.settings.current)[
       "citation.at-trigger"
     ];
-    const trigger = resolveCitationTrigger(line, cursor.ch, {
-      atTrigger,
-    });
-    if (!trigger) return null;
+    return resolveCitationTrigger(line, cursor.ch, { atTrigger });
+  }
 
-    this.#variant = trigger.variant;
-
-    return {
-      start: { line: cursor.line, ch: trigger.start },
-      end: { line: cursor.line, ch: trigger.end },
-      query: trigger.query,
+  #startEarly(editor: Editor, file: TFile | null, committed = false): void {
+    const context = this.context;
+    const query =
+      context?.editor === editor &&
+      context.file === file &&
+      !editor.cm.compositionStarted
+        ? this.#triggerAt(editor.getCursor(), editor)?.query
+        : undefined;
+    if (query === this.#early?.query || (committed && query === this.#query))
+      return;
+    this.#early = undefined;
+    if (query === undefined || query.includes(",") || !this.#session) return;
+    this.#early = {
+      editor,
+      file,
+      query,
+      hits: this.#session.search(query, {
+        limit: this.limit,
+        cited: this.#cited.cited,
+      }),
     };
   }
 
@@ -141,26 +174,52 @@ export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
     if (!this.#session) {
       this.#session = this.#deps.lookup.openSession({
         onStateChange: () => {
+          this.#early = undefined;
           const context = this.context;
           if (context && this.isOpen)
             this.trigger(context.editor, context.file, true);
         },
       });
+      const changes = openScope();
+      const { editor, file } = context;
+      const content = editor.cm.contentDOM;
+      const committed = () => this.#startEarly(editor, file, true);
+      content.addEventListener("compositionend", committed);
+      this.#changes = new DisposableStack();
+      this.#changes.defer(() => void changes.close());
+      this.#changes.defer(() =>
+        content.removeEventListener("compositionend", committed),
+      );
+      this.#deps.bridge.runSync(
+        Scope.provide(
+          this.#deps.workspace.onEditorChange((editor, info) =>
+            Effect.sync(() => this.#startEarly(editor, info.file)),
+          ),
+          changes.scope,
+        ),
+      );
       void this.#cited.start(this.#deps, context.file, (untouched) =>
         this.#citedArrived(untouched),
       );
     }
     const session = this.#session;
-    const hits = await session.search(context.query, {
-      limit: this.limit,
-      cited: this.#cited.cited,
-    });
+    const early = this.#early;
+    this.#early = undefined;
+    const hits = await (early?.query === context.query &&
+    early.editor === context.editor &&
+    early.file === context.file
+      ? early.hits
+      : session.search(context.query, {
+          limit: this.limit,
+          cited: this.#cited.cited,
+        }));
     if (hits.length > 0) return markCited(hits, this.#cited.cited);
     const guidance = searchGuidance(session.state());
     return guidance ? [guidance] : [];
   }
 
   #citedArrived(untouched: boolean): void {
+    this.#early = undefined;
     const context = this.context;
     if (!context) return;
     if (untouched && this.#query === "") {
@@ -179,6 +238,9 @@ export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
   }
 
   override close(): void {
+    this.#changes?.dispose();
+    this.#changes = undefined;
+    this.#early = undefined;
     this.#cited.stop();
     this.#lookupController?.abort();
     this.#session?.close();

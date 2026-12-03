@@ -213,6 +213,12 @@ export interface WorkspaceShape {
       info: MarkdownView | MarkdownFileInfo,
     ) => Effect.Effect<void, never, R>,
   ): Effect.Effect<void, never, R | Scope.Scope>;
+  onEditorChange<R = never>(
+    handler: (
+      editor: Editor,
+      info: MarkdownView | MarkdownFileInfo,
+    ) => Effect.Effect<void, never, R>,
+  ): Effect.Effect<void, never, R | Scope.Scope>;
 }
 
 export class Workspace extends Context.Service<Workspace, WorkspaceShape>()(
@@ -247,8 +253,9 @@ export const makeWorkspace = Effect.fnUntraced(function* (
     (_win: unknown, window: Window) => ({ _tag: "window-close", window }),
   );
 
-  const menuHook = <Args extends unknown[], R>(
+  const callbackHook = <Args extends unknown[], R>(
     name: string,
+    failure: string,
     toEffect: (...args: Args) => Effect.Effect<void, never, R>,
   ) =>
     Effect.gen(function* () {
@@ -257,7 +264,7 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       yield* obsidianListener(source, name, (...args) => {
         run(
           toEffect(...(args as Args)).pipe(
-            logAndContinue("Menu handler failed", "workspace", { menu: name }),
+            logAndContinue(failure, "workspace", { event: name }),
           ),
         );
       });
@@ -394,8 +401,9 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       yield* Effect.sync(() => source.trigger(name, ...data));
     }),
     onFileMenu: Effect.fn("Workspace.onFileMenu")((handler) =>
-      menuHook(
+      callbackHook(
         "file-menu",
+        "Menu handler failed",
         (
           ...[menu, file, from, leaf]: [
             Menu,
@@ -407,10 +415,19 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       ),
     ),
     onEditorMenu: Effect.fn("Workspace.onEditorMenu")((handler) =>
-      menuHook(
+      callbackHook(
         "editor-menu",
+        "Menu handler failed",
         (menu: Menu, editor: Editor, info: MarkdownView | MarkdownFileInfo) =>
           handler(menu, editor, info),
+      ),
+    ),
+    onEditorChange: Effect.fn("Workspace.onEditorChange")((handler) =>
+      callbackHook(
+        "editor-change",
+        "Editor change handler failed",
+        (editor: Editor, info: MarkdownView | MarkdownFileInfo) =>
+          handler(editor, info),
       ),
     ),
   });

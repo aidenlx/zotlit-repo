@@ -7,12 +7,14 @@ import type {
   Editor,
   EditorPosition,
   EditorSuggestContext,
+  MarkdownFileInfo,
 } from "obsidian";
 import { TFile } from "obsidian";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { placeInsertion } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
 import { makeItem } from "@zotlit/db/item-fixture";
+import type { WorkspaceShape } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -70,6 +72,73 @@ const suggestDebug = (records: readonly LogRecord[]) =>
         record.category.join(".") === "zotlit.obsidian.views.citation-suggest",
     )
     .map((record) => record.properties);
+
+function editorChanges() {
+  const handlers = new Set<
+    (editor: Editor, info: MarkdownFileInfo) => Effect.Effect<void>
+  >();
+  const workspace: Pick<WorkspaceShape, "onEditorChange"> = {
+    onEditorChange: (handler) =>
+      Effect.contextWith((context) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const held = (editor: Editor, info: MarkdownFileInfo) =>
+              Effect.provide(handler(editor, info), context);
+            handlers.add(held);
+            return held;
+          }),
+          (held) => Effect.sync(() => void handlers.delete(held)),
+        ),
+      ),
+  };
+  return {
+    workspace,
+    listening: () => handlers.size,
+    change: (editor: Editor, file: TFile | null) => {
+      for (const handler of handlers)
+        Effect.runSync(
+          handler(
+            editor,
+            stubService<MarkdownFileInfo>("MarkdownFileInfo", { file }),
+          ),
+        );
+    },
+  };
+}
+
+function composition() {
+  const ended = new Set<EventListenerOrEventListenerObject>();
+  const state = { composing: false };
+  return {
+    state,
+    cm: stubService<Editor["cm"]>("EditorView", {
+      get compositionStarted() {
+        return state.composing;
+      },
+      contentDOM: stubService<HTMLElement>("contentDOM", {
+        addEventListener: (
+          _type: string,
+          listener: EventListenerOrEventListenerObject,
+        ) => {
+          ended.add(listener);
+        },
+        removeEventListener: (
+          _type: string,
+          listener: EventListenerOrEventListenerObject,
+        ) => {
+          ended.delete(listener);
+        },
+      }),
+    }),
+    listening: () => ended.size,
+    end: () => {
+      state.composing = false;
+      for (const listener of ended)
+        if (typeof listener === "function")
+          listener(new Event("compositionend"));
+    },
+  };
+}
 
 function makeHit(citationKey: string | null): SearchHit {
   return searchHit("ABC123", "ABC123", citationKey);
@@ -574,7 +643,7 @@ describe("Citation Suggester document citations", () => {
   file.path = "Draft.md";
   const context = {
     file,
-    editor: stubService<Editor>("Editor", {}),
+    editor: stubService<Editor>("Editor", { cm: composition().cm }),
     start: { line: 0, ch: 0 },
     end: { line: 0, ch: 2 },
     query: "",
@@ -589,6 +658,7 @@ describe("Citation Suggester document citations", () => {
     const suggest = new CitationEditorSuggest(
       stubService<CitationSuggestDeps>("CitationSuggestDeps", {
         app: stubService<App>("App", {}),
+        workspace: editorChanges().workspace,
         lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
           openSession: () => ({
             search,
@@ -740,6 +810,7 @@ describe("Citation Suggester document citations", () => {
         const suggest = new CitationEditorSuggest(
           stubService<CitationSuggestDeps>("CitationSuggestDeps", {
             app: stubService<App>("App", {}),
+            workspace: editorChanges().workspace,
             lookup,
             citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
               "CitationIndex",
@@ -930,6 +1001,308 @@ describe("Citation Suggester document citations", () => {
   );
 });
 
+describe("Citation Suggester search started at the editor change", () => {
+  const alpha = searchHit("AAAA2222", "AAAA2222", "alpha2024");
+  const beta = searchHit("BBBB3333", "BBBB3333", "beta2024");
+
+  function setup(lookup?: CitationSuggestDeps["lookup"]) {
+    const changes = editorChanges();
+    const typed = { line: "[@" };
+    const ime = composition();
+    const editor = stubService<Editor>("Editor", {
+      getCursor: () => ({ line: 0, ch: typed.line.length }),
+      getLine: () => typed.line,
+      cm: ime.cm,
+    });
+    const file = new TFile();
+    file.path = "Draft.md";
+    const searches: { query: string; cited: readonly string[] }[] = [];
+    const answers = new Map<string, PromiseWithResolvers<SearchHit[]>>();
+    const answerTo = (query: string) => {
+      let answer = answers.get(query);
+      if (!answer) {
+        answer = Promise.withResolvers<SearchHit[]>();
+        answers.set(query, answer);
+      }
+      return answer;
+    };
+    const opened: SearchSessionOptions[] = [];
+    const cited = Promise.withResolvers<readonly string[]>();
+    const suggest = new CitationEditorSuggest(
+      stubService<CitationSuggestDeps>("CitationSuggestDeps", {
+        app: stubService<App>("App", {}),
+        workspace: changes.workspace,
+        lookup:
+          lookup ??
+          stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
+            openSession: (options?: SearchSessionOptions) => {
+              if (options) opened.push(options);
+              return {
+                search: (query, opts) => {
+                  searches.push({ query, cited: opts?.cited ?? [] });
+                  return answerTo(query).promise;
+                },
+                state: () => ({ _tag: "Ready", updating: false }),
+                close: () => {},
+                [Symbol.dispose]: () => {},
+              };
+            },
+          }),
+        citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
+          "CitationIndex",
+          { citedItems: () => Effect.promise(() => cited.promise) },
+        ),
+        settings: { current: Effect.succeed(defaults) },
+        bridge,
+      }),
+    );
+    const refreshed = Promise.withResolvers<void>();
+    suggest.isOpen = true;
+    suggest.trigger = () => {
+      refreshed.resolve();
+      return true;
+    };
+    suggest.suggestions = {
+      values: null,
+      renderSuggestions: () => {},
+      useSelectedItem: () => {},
+    };
+    const ask = (): Promise<SearchRow[]> => {
+      const context = {
+        editor,
+        file,
+        start: { line: 0, ch: 0 },
+        end: { line: 0, ch: typed.line.length },
+        query: typed.line.slice(2),
+      } satisfies EditorSuggestContext;
+      suggest.context = context;
+      return suggest.getSuggestions(context);
+    };
+    return {
+      suggest,
+      changes,
+      editor,
+      file,
+      typed,
+      ime,
+      opened,
+      cited,
+      refreshed: refreshed.promise,
+      ask,
+      queries: () => searches.map(({ query }) => query),
+      searches,
+      answer: (query: string, hits: SearchHit[]) =>
+        answerTo(query).resolve(hits),
+      open: async () => {
+        const rows = ask();
+        answerTo("").resolve([alpha, beta]);
+        await rows;
+      },
+      type: (query: string) => {
+        typed.line = `[@${query}`;
+        changes.change(editor, file);
+      },
+      [Symbol.dispose]: () => suggest.close(),
+    };
+  }
+
+  it("starts the search at the editor change, before Obsidian's 50 ms wait ends, so the Worker stays busy and getSuggestions takes that answer", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    expect(h.queries()).toEqual(["", "a"]);
+    const rows = h.ask();
+    h.answer("a", [alpha]);
+    expect(await rows).toEqual([alpha]);
+    expect(h.queries()).toEqual(["", "a"]);
+  });
+
+  it("answers the newest key when a faster key replaced the one before", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.type("ab");
+    const rows = h.ask();
+    h.answer("a", [alpha]);
+    h.answer("ab", [beta]);
+    expect(await rows).toEqual([beta]);
+    expect(h.queries()).toEqual(["", "a", "ab"]);
+  });
+
+  it("shows the rows of the newest key for a key that it overtook in flight", async () => {
+    await using stack = new AsyncDisposableStack();
+    const lookup = await buildItemLookup(
+      inProcessClient(
+        layerRcRef(
+          memoryOpener(
+            () => `
+        insert into libraries (libraryID, type, version, clientVersion)
+          values (1, 'user', 1, 0);
+        insert into itemTypes (itemTypeID, typeName) values (1, 'journalArticle');
+        insert into fieldsCombined (fieldID, fieldName, custom) values (10, 'title', 0);
+        insert into itemDataValues (valueID, value) values (1, 'Alpha');
+        insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+          values (1, 1, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'ALPHA222');
+        insert into itemData (itemID, fieldID, valueID) values (1, 10, 1);
+      `,
+          ).open,
+        ),
+      ),
+      [{ selector: { type: "personal" }, libraryID: 1, name: null }],
+      stack,
+    );
+    using h = setup(lookup);
+    h.cited.resolve([]);
+    await h.ask();
+    const keys = (rows: SearchRow[]) =>
+      rows.map((row) => ("item" in row ? row.item.indexedKey : ""));
+    h.type("missing");
+    const first = h.ask().then(keys);
+    h.type("Alpha");
+    const second = h.ask().then(keys);
+    expect(await Promise.all([first, second])).toEqual([
+      ["ALPHA222"],
+      ["ALPHA222"],
+    ]);
+  });
+
+  it("starts one search for a query that a second change repeats", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.changes.change(h.editor, h.file);
+    expect(h.queries()).toEqual(["", "a"]);
+  });
+
+  it("leaves the marked text of an IME composition to getSuggestions and starts one search for the committed text", async () => {
+    using h = setup();
+    await h.open();
+    h.ime.state.composing = true;
+    h.type("y");
+    h.type("yan");
+    h.type("yanjiu");
+    expect(h.queries()).toEqual([""]);
+    const marked = h.ask();
+    h.answer("yanjiu", [alpha]);
+    expect(await marked).toEqual([alpha]);
+    h.type("研究");
+    h.ime.end();
+    expect(h.queries()).toEqual(["", "yanjiu", "研究"]);
+    const committed = h.ask();
+    h.answer("研究", [beta]);
+    expect(await committed).toEqual([beta]);
+    expect(h.queries()).toEqual(["", "yanjiu", "研究"]);
+  });
+
+  it("starts one search when the committed text arrives after the composition ends", async () => {
+    using h = setup();
+    await h.open();
+    h.ime.state.composing = true;
+    h.type("yanjiu");
+    h.answer("yanjiu", [alpha]);
+    await h.ask();
+    h.ime.end();
+    h.type("研究");
+    expect(h.queries()).toEqual(["", "yanjiu", "研究"]);
+  });
+
+  it("starts no search for a committed text that getSuggestions answered as marked text", async () => {
+    using h = setup();
+    await h.open();
+    h.ime.state.composing = true;
+    h.type("zhang");
+    h.answer("zhang", [alpha]);
+    await h.ask();
+    h.ime.end();
+    expect(h.queries()).toEqual(["", "zhang"]);
+  });
+
+  it("drops the search of a key when a composition starts on it", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.ime.state.composing = true;
+    h.type("an");
+    h.answer("a", [alpha]);
+    h.answer("an", [beta]);
+    expect(await h.ask()).toEqual([beta]);
+    expect(h.queries()).toEqual(["", "a", "an"]);
+  });
+
+  it("leaves a change in another editor, another note, or a locator to getSuggestions", async () => {
+    using h = setup();
+    await h.open();
+    h.typed.line = "[@a";
+    h.changes.change(stubService<Editor>("Editor", {}), h.file);
+    h.changes.change(h.editor, new TFile());
+    h.type("doe2024, p. 3");
+    expect(h.queries()).toEqual([""]);
+  });
+
+  it("searches again for a query that differs from the started search", async () => {
+    using h = setup();
+    await h.open();
+    h.type("ab");
+    h.typed.line = "[@a";
+    h.answer("a", [alpha]);
+    h.answer("ab", [beta]);
+    expect(await h.ask()).toEqual([alpha]);
+    h.typed.line = "[@ab";
+    expect(await h.ask()).toEqual([beta]);
+    expect(h.queries()).toEqual(["", "ab", "a", "ab"]);
+  });
+
+  it("drops the started search when the text leaves the trigger", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.typed.line = "plain";
+    h.changes.change(h.editor, h.file);
+    h.typed.line = "[@a";
+    h.answer("a", [alpha]);
+    await h.ask();
+    expect(h.queries()).toEqual(["", "a", "a"]);
+  });
+
+  it("drops the started search when the search state changes", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.opened[0]!.onStateChange!();
+    h.answer("a", [alpha]);
+    await h.ask();
+    expect(h.queries()).toEqual(["", "a", "a"]);
+  });
+
+  it("drops the started search when the cited Items arrive", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.cited.resolve(["AAAA2222"]);
+    await h.refreshed;
+    h.answer("a", [beta]);
+    await h.ask();
+    expect(h.searches).toEqual([
+      { query: "", cited: [] },
+      { query: "a", cited: [] },
+      { query: "a", cited: ["AAAA2222"] },
+    ]);
+  });
+
+  it("listens for editor changes and the composition end only while the suggestions are open", async () => {
+    using h = setup();
+    expect([h.changes.listening(), h.ime.listening()]).toEqual([0, 0]);
+    await h.open();
+    expect([h.changes.listening(), h.ime.listening()]).toEqual([1, 1]);
+    h.type("a");
+    h.suggest.close();
+    expect([h.changes.listening(), h.ime.listening()]).toEqual([0, 0]);
+    h.answer("a", [alpha]);
+    await h.ask();
+    expect(h.queries()).toEqual(["", "a", "a"]);
+  });
+});
+
 describe("Citation Suggester choices while the typed query's answer is pending", () => {
   const figures = titled("DMRGRART", "rougier2014");
   const rules = titled("RUGIER24", "rougier2024");
@@ -957,6 +1330,7 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         edited.notify();
       },
       setCursor: () => {},
+      cm: composition().cm,
     });
     const answers = new Map<string, PromiseWithResolvers<SearchHit[]>>();
     const answerTo = (query: string) => {
@@ -980,6 +1354,7 @@ describe("Citation Suggester choices while the typed query's answer is pending",
           cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
         ),
         app: stubService<App>("App", {}),
+        workspace: editorChanges().workspace,
         lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
           item: async () => FULL_ITEM,
           openSession: (options?: SearchSessionOptions) => {

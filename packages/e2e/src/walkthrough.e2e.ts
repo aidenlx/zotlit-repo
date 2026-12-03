@@ -1004,6 +1004,77 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         cleanup.defer(() => suggest.close());
         const editor = (leaf.view as MarkdownView).editor,
           results = [];
+        const order: string[] = [];
+        const post: Worker["postMessage"] = Reflect.get(
+          Worker.prototype,
+          "postMessage",
+        );
+        cleanup.defer(() => {
+          Worker.prototype.postMessage = post;
+        });
+        Worker.prototype.postMessage = function (
+          this: Worker,
+          message: unknown,
+          ...rest: unknown[]
+        ) {
+          const request = (
+            message as
+              | [unknown, { tag?: string; payload?: { query?: string } }?]
+              | null
+          )?.[1];
+          if (request?.tag === "SearchItems")
+            order.push(`search ${request.payload?.query}`);
+          return Reflect.apply(post, this, [message, ...rest]) as undefined;
+        } as typeof post;
+        const ask = suggest.getSuggestions.bind(suggest);
+        cleanup.defer(() => {
+          suggest.getSuggestions = ask;
+        });
+        suggest.getSuggestions = (context) => {
+          order.push(`ask ${context.query}`);
+          return ask(context);
+        };
+        const listed = (query: string) =>
+          suggest.isOpen &&
+          suggest.context?.query === query &&
+          order.includes(`ask ${query}`) &&
+          suggest.suggestEl.textContent.includes(
+            "Why Most Published Research Findings Are False",
+          );
+        editor.cm.dispatch({
+          changes: { from: 0, insert: "[@" },
+          selection: { anchor: 2 },
+          userEvent: "input.type",
+        });
+        await waitFor(() => listed(""), true, "Citation suggestions open");
+        order.length = 0;
+        for (const key of "find") page.input.sendKey(key, { char: true });
+        await waitFor(
+          () => listed("find"),
+          true,
+          "Citation suggestions after fast keys",
+        );
+        const fast = [...order];
+        order.length = 0;
+        const cdp = (
+          require("@electron/remote") as typeof import("@electron/remote")
+        ).getCurrentWebContents().debugger;
+        for (const marked of ["i", "in", "ing"]) {
+          await page.input.compose(cdp, marked);
+          await waitFor(
+            () =>
+              listed(`find${marked}`) && order.includes(`search find${marked}`),
+            true,
+            `Citation suggestions for the marked text ${marked}`,
+          );
+        }
+        await page.input.endComposition(cdp, "ings");
+        await waitFor(
+          () => listed("findings"),
+          true,
+          "Citation suggestions for the committed text",
+        );
+        const composed = [...order];
         for (const query of ["researc", "research", "finding", "findings"]) {
           const hits = await zotlit.services.itemLookup.search(query, {
             limit: 5,
@@ -1081,7 +1152,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         );
         const inserted = editor.getValue();
         await (leaf.view as MarkdownView).save();
-        return { results, inline, inserted, key };
+        return { results, inline, inserted, key, fast, composed };
       },
       undefined,
     );
@@ -1090,6 +1161,25 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         query,
         found: true,
       })),
+    );
+    expect(results.fast.filter((step) => step.startsWith("search"))).toEqual([
+      "search f",
+      "search fi",
+      "search fin",
+      "search find",
+    ]);
+    expect(results.fast.indexOf("search find")).toBeLessThan(
+      results.fast.indexOf("ask find"),
+    );
+    for (const marked of ["findi", "findin", "finding"])
+      expect(results.composed.indexOf(`ask ${marked}`)).toBeLessThan(
+        results.composed.indexOf(`search ${marked}`),
+      );
+    expect(
+      results.composed.filter((step) => step === "search findings"),
+    ).toHaveLength(1);
+    expect(results.composed.indexOf("search findings")).toBeLessThan(
+      results.composed.indexOf("ask findings"),
     );
     expect(results.inline).toContain(`@${results.key}`);
     expect(results.inserted.split(`@${results.key}`)).toHaveLength(3);

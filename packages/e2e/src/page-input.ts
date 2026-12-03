@@ -121,11 +121,7 @@ export function createPageInput() {
   }
 
   async function composeThenEscape(cdp: Debugger, text: string): Promise<void> {
-    await cdp.sendCommand("Input.imeSetComposition", {
-      text,
-      selectionStart: text.length,
-      selectionEnd: text.length,
-    });
+    await compose(cdp, text);
     const escape = { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 };
     await cdp.sendCommand("Input.dispatchKeyEvent", {
       type: "rawKeyDown",
@@ -137,8 +133,16 @@ export function createPageInput() {
     });
   }
 
-  async function endComposition(cdp: Debugger): Promise<void> {
-    await cdp.sendCommand("Input.insertText", { text: "" });
+  async function compose(cdp: Debugger, text: string): Promise<void> {
+    await cdp.sendCommand("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  }
+
+  async function endComposition(cdp: Debugger, text = ""): Promise<void> {
+    await cdp.sendCommand("Input.insertText", { text });
   }
 
   return {
@@ -151,6 +155,7 @@ export function createPageInput() {
     sendKey,
     pressCdpKey,
     composeThenEscape,
+    compose,
     endComposition,
   };
 }

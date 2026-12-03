@@ -5,6 +5,7 @@ import type { App, Plugin } from "obsidian";
 import type { CitationVariant, CiteRef } from "@zotlit/db";
 
 import "./style.css";
+import type { WorkspaceShape } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
@@ -25,6 +26,7 @@ export interface CitationTemplate {
 
 export interface CitationSuggestDeps {
   app: App;
+  workspace: Pick<WorkspaceShape, "onEditorChange">;
   lookup: ItemLookupHandle;
   citationTemplate: CitationTemplate;
   settings: Pick<PluginSettings["Service"], "current">;
