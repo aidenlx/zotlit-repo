@@ -91,7 +91,7 @@ A skill holds the method (steps, judgement, the traps of a tool or host API, com
 
 ## Effect
 
-When creating or wiring a service, read the [plugin shell guide](packages/plugin-shell/AGENTS.md) and the [services policy](apps/obsidian/policies/services.md). Build it as a `Context.Service` with a scoped `Layer` in the plugin’s Layer graph. Resolve the installed Effect v4 package from the workspace being changed. Read its `AGENTS.md` and relevant `ai-docs/src/` topic, then check signatures in `dist/**/*.d.ts`.
+When creating or wiring a service, read the [plugin shell guide](packages/plugin-shell/AGENTS.md) and the [services policy](apps/obsidian/policies/services.md). Build it as a `Context.Service` with a scoped `Layer` in the plugin’s Layer graph. Resolve the installed Effect v4 package from the workspace being changed. Read its `AGENTS.md` and relevant `ai-docs/src/` topic, then check signatures in `dist/**/*.d.ts`. Before you write a general-purpose helper (hashing, encoding, HTTP, RPC, scheduling, streams), search the export groups and `dist/**/*.d.ts` of that package for a module that provides it.
 
 <!-- BEGIN:turborepo-agent-rules -->
 

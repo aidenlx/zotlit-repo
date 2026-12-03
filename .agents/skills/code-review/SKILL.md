@@ -78,11 +78,7 @@ Each axis has one reviewer. A finding stands on the rule or spec line it cites.
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 
-**Reuse sub-agent prompt** should include:
-
-- The diff command and commit list.
-- The [finding line](#finding-lines) format and its severities, pasted in full.
-- The brief: "Find code in the diff that builds again what an established solution already gives. Check each new helper, parser, polyfill, detection or protocol against: (a) a maintained npm library, preferably one already in `pnpm-workspace.yaml` or the lockfile (for example core-js, temporal-polyfill and urlpattern-polyfill for language and web APIs); (b) the host's platform API (Obsidian's `Platform` and the `obsidian` module, Effect v4 modules, web platform APIs); (c) a pattern or module that the repo already has for the same need. Flag runtime detection by user agent: the web pattern is feature detection, and a platform branch reads Obsidian's `Platform`. Report each finding as one finding line with the axis `Reuse`, and name the library, API or module to use, with its licence for a new dependency. Every Reuse finding is a `Nit`. Under 400 words."
+**Reuse sub-agent prompt** should include the diff command, the commit list, the [finding line](#finding-lines) format and its severities, pasted in full, and the brief of [`reuse.md`](reuse.md), pasted in full.
 
 **Security sub-agent**, only when the diff touches the risky surface:
 
@@ -115,7 +111,7 @@ Each finding is one line, and the Review section of the record file (`pr`) holds
 - **Severity:** `Important` is exactly one of the three blocking kinds, with its proof: (a) a check or test that fails, shown by the command; (b) a spec or ticket line that is missing, partial or wrong, quoted; (c) a defect a user can reach, with its reproduction. Only `Important` findings block a ticket or a land. `Nit` is every other finding, such as a breach of a documented standard without such proof, a smell or a reuse suggestion. `Pre-existing` is a defect in code the diff did not change.
 - **Axis:** `Standards`, `Spec`, `Reuse`, `Security` or `Host cost` from this review, `Scan` from the ticket scan of `implement-spec`, `Architecture` from `improve-codebase-architecture` in the deep review of `implement-spec`.
 - **Location:** `path:line`, relative to the repository root.
-- **Outcome:** `fixed <sha>`, an issue link, `dropped: <reason>`, `decision: <the author's pick>`, or `waived: speculative`. A reviewer writes the first three fields; the author who answers the finding writes the outcome. The record file's Open points list each finding with an issue link, `dropped` or `decision` (`pr` → Open points). An unfixed Security finding takes the private exit of step 5.
+- **Outcome:** `fixed <sha>`, an issue link, `dropped: <reason>`, `decision: <the author's pick>`, or `waived: speculative`. A reviewer writes the first three fields; the author who answers the finding writes the outcome. The record file's Open points list each finding with an issue link, `dropped` or `decision` (`pr` → Open points). An unfixed Security finding takes the private exit of step 5. A Reuse finding about a capability that the installed Effect provides closes only as `fixed <sha>` or `decision: waived by the maintainer`, with the line of the record that holds the agreement ([Provided capabilities](../../../policies/provided-capabilities.md)).
 
 The Review section starts with the counts: findings per severity, and per outcome.
 

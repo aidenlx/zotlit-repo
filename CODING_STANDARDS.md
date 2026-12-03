@@ -21,6 +21,7 @@ or a direct edit. State the expected behavior and what the reviewer must check.
 - [Logging](policies/logging.md)
 - [Observability](policies/observability.md)
 - [Package and workspace roots](policies/package-roots.md)
+- [Provided capabilities](policies/provided-capabilities.md)
 - [Deep modules](policies/pure-logic.md)
 - [Regex](policies/regex.md)
 - [Resource disposal](policies/resource-disposal.md)
