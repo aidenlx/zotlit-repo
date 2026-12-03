@@ -1,5 +1,7 @@
 export const EXCLUDE_MESSAGE_PREFIXES = [
   "docs_",
+  "notice_workbench_profile_saved_action",
+  "settings_reader_open_all_pdfs_name",
   "dev_replica_benchmark_",
   "zotero.",
   "reader_",
