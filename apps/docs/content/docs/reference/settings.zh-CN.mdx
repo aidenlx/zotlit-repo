@@ -59,7 +59,7 @@ ZotLit 保存从 Zotero 导入笔记的位置。配置方案可以指定自己�
 
 不可用的样式仍会保持选中状态。文内引用将保持原生状态，参考文献侧栏则显示其精简列表。此时该行显示为 <UiLabel name={m.settings_citation_references_style_warning()} />。
 
-排版发现所选样式不可用时，ZotLit 会显示 <UiLabel name={m.notice_citation_style_missing()} />。样式恢复可用后，该提示会关闭。其 <UiLabel name={m.notice_citation_style_missing_action()} /> 操作可打开 ZotLit 设置。
+首次排版尝试会在每个插件生命周期中显示一次 <UiLabel name={m.notice_citation_style_missing()} />。其 <UiLabel name={m.notice_citation_style_missing_action()} /> 操作可打开 ZotLit 设置。
 
 在样式不可用时使用内置导出将停止并显示 <UiLabel name={m.pandoc_export_error_style({ style: "…" })} />。若某篇笔记使用的样式不可用，在原生 Pandoc 运行中会因 `style-missing` 中止。两种导出方式均不会退回使用其他样式。
 
@@ -415,10 +415,10 @@ preview）插件的设置。
 
 ### 参考文献 [#formatting]
 
-| 标签                                                 | 键名              | 控件                                               | 默认值                                                  | 依赖                               | 存储   |
-| ---------------------------------------------------- | ----------------- | -------------------------------------------------- | ------------------------------------------------------- | ---------------------------------- | ------ |
-| <UiLabel name={m.settings_citation_locale_name()} /> | `citation.locale` | 文本                                               | <UiLabel name={m.settings_citation_locale_default()} /> | 无                                 | 已同步 |
-| <UiLabel name={m.settings_citation_engine_name()} /> | 无                | <UiLabel name={m.settings_resource_pack_open()} /> | 未安装                                                  | 仓库中的 ZotLit Resource Pack 插件 | 按仓库 |
+| 标签                                                 | 键名              | 控件                                                                                                                      | 默认值                                                  | 依赖             | 存储   |
+| ---------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ---------------- | ------ |
+| <UiLabel name={m.settings_citation_locale_name()} /> | `citation.locale` | 文本                                                                                                                      | <UiLabel name={m.settings_citation_locale_default()} /> | 无               | 已同步 |
+| <UiLabel name={m.settings_citation_engine_name()} /> | 无                | <UiLabel name={m.settings_citation_engine_install()} /> 或 <UiLabel name={m.settings_citation_engine_uninstall()} /> 操作 | 未安装                                                  | 安装时需网络连接 | 按设备 |
 
 <UiLabel name={m.settings_citation_references_style_name()} />
 位于主页面。参见[参考文献样式](#citation-style)。
@@ -437,11 +437,9 @@ preview）插件的设置。
 这两个笔记属性均可通过 <Command inline name={m.command_set_citation_presentation_name()} /> 命令设置，该命令也可在笔记的**更多选项**（More options）菜单中找到。参见[命令](/docs/reference/commands)。
 
 <UiLabel name={m.settings_citation_engine_name()} />
-：用于排版文内引用、参考文献及导出。由 ZotLit Resource Pack 插件提供：在
-Obsidian
-的第三方插件中安装该插件即可，无需启用。在安装它之前，参考文献以纯列表显示，内置导出无法运行。
+：用于排版文内引用、参考文献及导出。安装后适用于该设备上的所有仓库。
 
-该行显示资源包的当前状态。安装步骤和各种状态参见 [ZotLit Resource Pack](#resource-pack)。ZotLit Resource Pack 依据 GNU 通用公共许可证（第 2 版或更高版本）再分发 Pandoc；该行附有 [Pandoc 源代码](https://github.com/jgm/pandoc)的链接。
+安装前，其状态显示为 <UiLabel name={m.settings_citation_engine_status_absent()} />。该受支持的状态不会弹出生命周期通知。
 
 ### 引文文本 [#citation-templates]
 
@@ -614,7 +612,7 @@ Zotero 中的标注。读取标注不需要权限。编辑则需要满足四个�
 - Zotero 10 或更高版本。
 - Zotero 在同一台计算机上运行。
 - 在 Zotero 中，打开**设置 > 高级**（Settings > Advanced）下的 **Allow other applications on this computer to communicate with Zotero**。
-- 你的授权。点击 <UiLabel name={m.settings_zotero_editing_enable()} />，当 Zotero 弹出提示时，选择 **Always Allow**，然后在 Obsidian 中选择 <UiLabel name={m.modal_zotero_editing_confirm_action()} />。仅选择 **Allow** 将保持编辑处于关闭状态。
+- 你的授权。点击 <UiLabel name={m.settings_zotero_editing_enable()} />，当 Zotero 弹出提示时，选择 **Always Allow**。仅选择 **Allow** 将保持编辑处于关闭状态。
 
 该行仅显示当前适用的操作：
 
@@ -628,18 +626,16 @@ ZotLit 仅将此授权保存在本设备上该仓库的 Obsidian 密钥链（Key
 
 ### 搜索 [#search]
 
-| 标签                                                   | 键名               | 控件                                               | 默认值 | 存储                               |
-| ------------------------------------------------------ | ------------------ | -------------------------------------------------- | ------ | ---------------------------------- |
-| <UiLabel name={m.settings_chinese_segmenter_name()} /> | （托管二进制文件） | <UiLabel name={m.settings_resource_pack_open()} /> | 未安装 | 仓库中的 ZotLit Resource Pack 插件 |
+| 标签                                                   | 键名               | 控件                                                                                                                                                                              | 默认值 | 存储   |
+| ------------------------------------------------------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| <UiLabel name={m.settings_chinese_segmenter_name()} /> | （托管二进制文件） | <UiLabel name={m.settings_chinese_segmenter_install()} />、<UiLabel name={m.settings_chinese_segmenter_retry()} /> 和 <UiLabel name={m.settings_chinese_segmenter_uninstall()} /> | 未安装 | 按设备 |
 
 #### 中文分词搜索 [#chinese-segmenter]
 
 <UiLabel name={m.settings_chinese_segmenter_name()} />
-是一个负责将中文标题切分为词语的托管二进制文件，由 ZotLit Resource Pack
-插件提供：在 Obsidian
-的第三方插件中安装该插件即可，无需启用。在安装它之前，搜索会使用内置规则切分中文标题，可能会遗漏某些词语。安装后，文库视图、引文建议器和快速切换器能够更准确地找到标题中间包含搜索词的文献。
+用于安装一个负责将中文标题切分为词语的托管二进制文件。在安装它之前，搜索会使用内置规则切分中文标题，可能会遗漏某些词语。安装后，文库视图、引文建议器和快速切换器能够更准确地找到标题中间包含搜索词的文献。该安装适用于此设备上的所有仓库。
 
-该行显示资源包的当前状态。安装步骤和各种状态参见 [ZotLit Resource Pack](#resource-pack)。
+该行支持一键安装二进制文件并显示其状态：下载中、已安装及其版本号，或校验和不匹配。
 
 ## 附件 [#attachments]
 
@@ -677,48 +673,25 @@ ZotLit 仅将此授权保存在本设备上该仓库的 Obsidian 密钥链（Key
 
 ## 阅读器 [#reader]
 
-从 <SettingsPath page={m.settings_page_reader()} /> 打开此页面。它控制 ZotLit 打开 PDF 时的行为。ZotLit 在独立插件 [ZotLit Reader](/docs/how-to/read-pdfs-in-zotlit-reader) 中显示 PDF；没有 ZotLit Reader 时，则在 Obsidian 自带的 PDF 视图中显示。
+从 <SettingsPath page={m.settings_page_reader()} /> 打开此页面。它控制 ZotLit 在 Obsidian 阅读器中打开 PDF 时的行为。
 
-| 标签                                                              | 键名                           | 控件       | 默认值 | 依赖                                                             | 存储   |
-| ----------------------------------------------------------------- | ------------------------------ | ---------- | ------ | ---------------------------------------------------------------- | ------ |
-| <UiLabel name={m.settings_reader_status_name()} />                | （无）                         | 状态和按钮 | （无） | 无                                                               | （无） |
-| <UiLabel name={m.settings_reader_focus_annot_view_name()} />      | `reader.focus-annot-view`      | 开关       | 开启   | 无                                                               | 已同步 |
-| <UiLabel name={m.settings_reader_open_file_links_name()} />       | `reader.open-file-links`       | 开关       | 开启   | 无                                                               | 已同步 |
-| <UiLabel name={m.settings_reader_open_annotation_links_name()} /> | `reader.open-annotation-links` | 开关       | 开启   | <UiLabel name={m.settings_reader_open_file_links_name()} /> 开启 | 已同步 |
-
-### ZotLit Reader 状态 [#reader-status]
-
-<UiLabel name={m.settings_reader_status_name()} /> 一行显示 ZotLit 是否已连接到
-ZotLit
-Reader。它显示一句说明；未连接时还有一个按钮。除已连接外，每句说明后都会加上
-<UiLabel name={m.settings_reader_status_fallback()} />
-
-| 状态                                   | 说明                                                                            | 按钮                                                         |
-| -------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| 已连接                                 | <UiLabel name={m.settings_reader_status_connected()} />                         | 无                                                           |
-| 未安装 ZotLit Reader                   | <UiLabel name={m.settings_reader_status_install()} />                           | <UiLabel name={m.settings_reader_status_install_action()} /> |
-| 已安装但已停用 ZotLit Reader           | <UiLabel name={m.settings_reader_status_turn_on()} />                           | <UiLabel name={m.settings_reader_status_turn_on_action()} /> |
-| ZotLit Reader 版本低于此 ZotLit 的要求 | <UiLabel name={m.settings_reader_status_update({ plugin: "ZotLit Reader" })} /> | <UiLabel name={m.settings_reader_status_update_action()} />  |
-| ZotLit 版本低于此 ZotLit Reader 的要求 | <UiLabel name={m.settings_reader_status_update({ plugin: "ZotLit" })} />        | <UiLabel name={m.settings_reader_status_update_action()} />  |
-
-该按钮会在 Obsidian 的第三方插件中打开 ZotLit Reader；需要更新 ZotLit 时则打开 ZotLit。ZotLit Reader 尚未进入插件市场，因此请[通过 BRAT 安装](/docs/how-to/read-pdfs-in-zotlit-reader#install)。该行在连接状态变化时读取已安装的插件。安装 ZotLit Reader 后，请重新打开此页面以查看新状态。参见[没有 ZotLit Reader 时的 ZotLit](/docs/how-to/read-pdfs-in-zotlit-reader#without-reader)。
-
-### PDF 设置 [#reader-pdf]
+| 标签                                                              | 键名                           | 控件 | 默认值 | 依赖                                                             | 存储   |
+| ----------------------------------------------------------------- | ------------------------------ | ---- | ------ | ---------------------------------------------------------------- | ------ |
+| <UiLabel name={m.settings_reader_focus_annot_view_name()} />      | `reader.focus-annot-view`      | 开关 | 开启   | 无                                                               | 已同步 |
+| <UiLabel name={m.settings_reader_open_file_links_name()} />       | `reader.open-file-links`       | 开关 | 开启   | 无                                                               | 已同步 |
+| <UiLabel name={m.settings_reader_open_annotation_links_name()} /> | `reader.open-annotation-links` | 开关 | 开启   | <UiLabel name={m.settings_reader_open_file_links_name()} /> 开启 | 已同步 |
 
 <UiLabel name={m.settings_reader_focus_annot_view_name()} />
 ：每次 ZotLit 打开 PDF 时，在侧栏中打开标注视图。关闭它可保持侧栏现状不变。
 
 <UiLabel name={m.settings_reader_open_file_links_name()} />
-：当笔记中的文件链接指向 Zotero 文库中的 PDF 时，在 Obsidian
-中打开该链接：已连接 ZotLit Reader 时在 ZotLit Reader 中打开，否则在 Obsidian
-自带的 PDF
-视图中打开。其他所有文件链接均在系统应用中打开。右键点击并选择在系统应用中打开的链接也会在系统应用中打开。关闭此设置将在系统应用中打开所有文件链接。关闭时，标注卡片或查询视图行中的页码链接将在
+：当笔记中的文件链接指向 Zotero 文库中的 PDF 时，在 Obsidian 的 PDF
+阅读器中打开该链接。其他所有文件链接均在系统应用中打开。右键点击并选择在系统应用中打开的链接也会在系统应用中打开。关闭此设置将在系统应用中打开所有文件链接。关闭时，标注卡片或查询视图行中的页码链接将在
 Zotero 中打开标注。
 
 <UiLabel name={m.settings_reader_open_annotation_links_name()} />
-：在 ZotLit Reader 中打开持久标注链接并选中该标注。没有 ZotLit Reader
-时，该链接会在 Obsidian 自带的 PDF
-视图中打开到标注所在页。标注卡片或查询视图行中的页码链接也会以相同方式打开。关闭时，该链接将在
+：在 Obsidian 的 PDF
+阅读器中打开持久标注链接并选中该标注。标注卡片或查询视图行中的页码链接也会以相同方式打开。关闭时，该链接将在
 Zotero 中打开。悬停在链接上仍会显示标注。必须同时开启
 <UiLabel name={m.settings_reader_open_file_links_name()} />。
 
@@ -842,49 +815,6 @@ ZotLit 缓存摘录图片。在确认提示中选择
 即可进行清除。保存的笔记图片和 Zotero 的图片缓存保持不变。
 
 该缓存重启后依然保留，容量上限为 256 MiB。空间不足时，ZotLit 会清除最久未使用的条目。被清除的图片在再次被请求时会重新生成。关于 PDF 文件检查机制及其限制，请参阅[缓存与新鲜度](/docs/reference/excerpt-images#freshness)。
-
-## ZotLit Reader [#zotlit-reader]
-
-ZotLit Reader 是一个独立的插件，有自己的设置标签页。从 <SettingsPath plugin="ZotLit Reader" page={m.reader_settings_page()} /> 打开它的页面。该标签页还有一个 <UiLabel name={m.settings_page_advanced()} /> 页面。
-
-| 标签                                                      | 键名                   | 控件 | 默认值 | 依赖 | 存储   |
-| --------------------------------------------------------- | ---------------------- | ---- | ------ | ---- | ------ |
-| <UiLabel name={m.reader_settings_open_all_pdfs_name()} /> | `reader.open-all-pdfs` | 开关 | 开启   | 无   | 已同步 |
-
-<UiLabel name={m.reader_settings_open_all_pdfs_name()} />
-：在 ZotLit Reader 中打开仓库中的所有 PDF，包括嵌入的
-PDF、悬停预览和白板卡片。关闭时，PDF 在 Obsidian 自带的 PDF 查看器中打开；ZotLit
-打开的 PDF 仍使用 ZotLit Reader。ZotLit Reader 将该值保存在它自己的 `data.json`
-中。参见[在 ZotLit Reader 中打开所有
-PDF](/docs/how-to/read-pdfs-in-zotlit-reader#open-all-pdfs)。
-
-早期版本的 ZotLit 在自己的阅读器页面上有此设置，名为 <UiLabel name={m.settings_reader_open_all_pdfs_name()} />。ZotLit Reader 不会读取该值：它安装后此设置为开启。
-
-## ZotLit Resource Pack [#resource-pack]
-
-ZotLit Resource Pack 是一个独立的插件。它提供 <UiLabel name={m.settings_citation_engine_name()} /> 和 <UiLabel name={m.settings_chinese_segmenter_name()} />，没有自己的设置标签页。ZotLit 直接从该插件的文件中读取这两个组件，因此插件无需启用即可使用。
-
-安装步骤：
-
-1. 打开 Obsidian 的**设置**（Settings）> **第三方插件**（Community plugins），然后选择**浏览**（Browse）。
-2. 搜索“ZotLit Resource Pack”，然后选择**安装**（Install）。无需启用它。
-3. 打开 <SettingsPath page={m.settings_page_citations()} />。<UiLabel name={m.settings_citation_engine_name()} /> 一行显示 <UiLabel name={m.settings_resource_pack_status_ready({ version: "1.0.0" })} />（版本号可以更高）。
-
-Obsidian 会将 ZotLit Resource Pack 与其他插件一同更新。在 Obsidian 运行期间安装、更新或卸载资源包，ZotLit 都能识别，无需重启。
-
-<UiLabel name={m.settings_citation_engine_name()} /> 一行和
-<UiLabel name={m.settings_chinese_segmenter_name()} /> 一行各显示以下状态之一：
-
-| 行内文字                                                                       | 含义                                                                      | 处理方法                                                                                           |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| <UiLabel name={m.settings_resource_pack_status_ready({ version: "1.0.0" })} /> | ZotLit 正在使用已安装资源包中的组件。                                     | 无需操作。                                                                                         |
-| <UiLabel name={m.settings_resource_pack_status_absent()} />                    | 仓库中没有 ZotLit Resource Pack。                                         | 按上述步骤安装。                                                                                   |
-| <UiLabel name={m.settings_resource_pack_status_pack_outdated()} />             | 资源包的版本低于当前 ZotLit 所能读取的版本。                              | 在 Obsidian 的第三方插件中更新 ZotLit Resource Pack。                                              |
-| <UiLabel name={m.settings_resource_pack_status_plugin_outdated()} />           | 资源包的版本高于当前 ZotLit 所能读取的版本。                              | 在 Obsidian 的第三方插件中更新 ZotLit。                                                            |
-| <UiLabel name={m.settings_resource_pack_status_damaged()} />                   | 资源包的文件在安装后发生了变化（例如被同步工具改动），ZotLit 不会使用它。 | 卸载 ZotLit Resource Pack，然后重新安装。                                                          |
-| <UiLabel name={m.settings_resource_pack_status_failed({ detail: "…" })} />     | 资源包本身正确，但组件未能启动。冒号后的文字是原因。                      | 重启 Obsidian。如果该行仍显示相同文字，请附上[调试日志](/docs/how-to/collect-debug-logs)进行反馈。 |
-
-除第一种状态外，该行还会说明缺少该组件时 ZotLit 的行为。<UiLabel name={m.settings_resource_pack_open()} /> 会在 Obsidian 的第三方插件浏览器中打开需要安装或更新的插件页面。
 
 ## 设置项位置变动 [#moved]
 

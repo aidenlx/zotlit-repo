@@ -1,7 +1,7 @@
 ---
 title: "Open an item's PDF in Obsidian"
 searchTitle: "Open a Zotero PDF in Obsidian"
-description: "Open a Zotero PDF attachment in ZotLit Reader inside Obsidian, from a literature note, the quick switcher, or Zotero."
+description: "Open a Zotero PDF attachment in Obsidian's own PDF reader, from a literature note, the quick switcher, or Zotero."
 ---
 
 import { Card, Cards } from "fumadocs-ui/components/card";
@@ -15,9 +15,9 @@ If you are opening your first PDF, follow <LessonLink slug="annotate-zotero-pdfs
 
 Read a Zotero item's PDF in an Obsidian tab instead of switching to Zotero.
 
-ZotLit opens the PDF in [ZotLit Reader](/docs/how-to/read-pdfs-in-zotlit-reader), a separate plugin, whether the file sits inside your vault or in Zotero's storage folder. Without ZotLit Reader, the PDF opens in Obsidian's own PDF view with no Zotero annotations; see [ZotLit without ZotLit Reader](/docs/how-to/read-pdfs-in-zotlit-reader#without-reader). Only PDF attachments open this way; EPUBs, web snapshots, and other file types stay in Zotero.
+ZotLit opens the PDF in Obsidian's own PDF reader, whether the file sits inside your vault or in Zotero's storage folder. Only PDF attachments open this way; EPUBs, web snapshots, and other file types stay in Zotero.
 
-You need Obsidian 1.15.1 or later, which this version of ZotLit and ZotLit Reader require.
+You need Obsidian 1.15.1 or later, which ZotLit 2.2.3 requires.
 
 ## From a literature note
 
@@ -47,7 +47,7 @@ These entry points need ZotLit Companion, the Zotero add-on, at the version rele
 
 ## From a link in a note [#file-links]
 
-Each annotation ZotLit writes into a note links back to Zotero with a durable link. Click one and the PDF opens in ZotLit Reader, with that annotation selected and scrolled into view. Without ZotLit Reader, it opens in Obsidian's own PDF view at the annotation's page. The link works on every computer: when this one does not hold the PDF, Zotero opens the annotation instead. An annotation Zotero no longer has still opens the PDF on its page. See [Zotero open links](/docs/reference/protocol-links#zotero-open-links) for every case.
+Each annotation ZotLit writes into a note links back to Zotero with a durable link. Click one and the PDF opens in Obsidian, with that annotation selected and scrolled into view. The link works on every computer: when this one does not hold the PDF, Zotero opens the annotation instead. An annotation Zotero no longer has still opens the PDF on its page. See [Zotero open links](/docs/reference/protocol-links#zotero-open-links) for every case.
 
 A literature note's `fileLink` writes a link straight to the attachment file, and a click opens that PDF in Obsidian. Notes from an earlier ZotLit link each annotation to the file as well. Those links keep opening in Obsidian on the annotation.
 
@@ -75,7 +75,7 @@ To keep your sidebar as it is, turn off <SettingsPath page={m.settings_page_read
 
 ## Keep the read time in Zotero [#recently-read]
 
-If you already granted Write Authorization with <UiLabel name={m.capability_enable_editing()} /> and **Always Allow**, then confirmed with <UiLabel name={m.modal_zotero_editing_confirm_action()} />, reading a PDF from My Library in Obsidian updates its last-read time in Zotero. The paper then appears in Zotero's Recently Read list, and the read time syncs through Zotero.
+If you already granted Write Authorization with <UiLabel name={m.capability_enable_editing()} /> and **Always Allow**, reading a PDF from My Library in Obsidian updates its last-read time in Zotero. The paper then appears in Zotero's Recently Read list, and the read time syncs through Zotero.
 
 ZotLit does not ask for Write Authorization while you read. Without it, with
 Zotero closed, or if the update fails, the read still counts on this device and

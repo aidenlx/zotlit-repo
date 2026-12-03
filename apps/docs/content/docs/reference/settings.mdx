@@ -59,7 +59,7 @@ The dropdown stores the CSL style ID. Default uses ZotLit's embedded style. ZotL
 
 An unavailable style remains selected. In-text citations stay native, and the References Sidebar shows its minimal list. The row then reads <UiLabel name={m.settings_citation_references_style_warning()} />.
 
-When formatting finds the selected style unavailable, ZotLit shows <UiLabel name={m.notice_citation_style_missing()} />. The notice closes when the style becomes available. Its <UiLabel name={m.notice_citation_style_missing_action()} /> action opens ZotLit settings.
+The first formatting attempt shows <UiLabel name={m.notice_citation_style_missing()} /> once per plugin lifecycle. Its <UiLabel name={m.notice_citation_style_missing_action()} /> action opens ZotLit settings.
 
 Built-in export with an unavailable style stops and shows <UiLabel name={m.pandoc_export_error_style({ style: "…" })} /> A native Pandoc run of a note that uses the unavailable style stops with `style-missing`. Neither export uses another style.
 
@@ -418,10 +418,10 @@ Each toggle applies to its editing mode or the graph view. ZotLit checks the mod
 
 ### Formatting
 
-| Label                                                | Key               | Control                                            | Default                                                 | Dependency                                   | Storage   |
-| ---------------------------------------------------- | ----------------- | -------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------- | --------- |
-| <UiLabel name={m.settings_citation_locale_name()} /> | `citation.locale` | Text                                               | <UiLabel name={m.settings_citation_locale_default()} /> | None                                         | Synced    |
-| <UiLabel name={m.settings_citation_engine_name()} /> | None              | <UiLabel name={m.settings_resource_pack_open()} /> | Not installed                                           | The ZotLit Resource Pack plugin of the vault | Per vault |
+| Label                                                | Key               | Control                                                                                                                     | Default                                                 | Dependency          | Storage    |
+| ---------------------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------------- | ---------- |
+| <UiLabel name={m.settings_citation_locale_name()} /> | `citation.locale` | Text                                                                                                                        | <UiLabel name={m.settings_citation_locale_default()} /> | None                | Synced     |
+| <UiLabel name={m.settings_citation_engine_name()} /> | None              | <UiLabel name={m.settings_citation_engine_install()} /> or <UiLabel name={m.settings_citation_engine_uninstall()} /> action | Not installed                                           | Network for install | Per device |
 
 <UiLabel name={m.settings_citation_references_style_name()} /> is on the main
 page. See [Citation and references style](#citation-style).
@@ -441,14 +441,9 @@ A note whose `lang` is not a language tag stops instead of using this setting. I
 Both note properties are set from the <Command inline name={m.command_set_citation_presentation_name()} /> command, which is also in the note's **More options** menu. See [Commands](/docs/reference/commands).
 
 <UiLabel name={m.settings_citation_engine_name()} />: Formats in-text citations,
-references, and exports. It comes with the ZotLit Resource Pack plugin: install
-that plugin from Obsidian's community plugins. You do not need to turn it on.
-Until you install it, references stay a plain list, and the built-in export does
-not run.
+references, and exports. Installation applies to every vault on this device.
 
-The row shows the state of the pack. See [ZotLit Resource Pack](#resource-pack) for the install steps and each state. ZotLit
-Resource Pack redistributes Pandoc under the GNU General Public License, version
-2 or later; the row links to the [Pandoc source code](https://github.com/jgm/pandoc).
+Before installation, its status reads <UiLabel name={m.settings_citation_engine_status_absent()} />. This supported state does not show a lifecycle notice.
 
 ### Citation text [#citation-templates]
 
@@ -628,7 +623,7 @@ needs four things:
 - Zotero 10 or later.
 - Zotero running on the same computer.
 - In Zotero, **Allow other applications on this computer to communicate with Zotero** turned on, under Settings → Advanced.
-- Your permission. Select <UiLabel name={m.settings_zotero_editing_enable()} />, and when Zotero asks, choose **Always Allow**. Then select <UiLabel name={m.modal_zotero_editing_confirm_action()} /> in Obsidian. **Allow** alone leaves editing off.
+- Your permission. Select <UiLabel name={m.settings_zotero_editing_enable()} />, and when Zotero asks, choose **Always Allow**. **Allow** alone leaves editing off.
 
 The row shows only the actions that apply at the moment:
 
@@ -642,20 +637,20 @@ ZotLit saves the permission for this vault on this device only, in Obsidian's Ke
 
 ### Search [#search]
 
-| Label                                                  | Key              | Control                                            | Default       | Storage                                      |
-| ------------------------------------------------------ | ---------------- | -------------------------------------------------- | ------------- | -------------------------------------------- |
-| <UiLabel name={m.settings_chinese_segmenter_name()} /> | (managed binary) | <UiLabel name={m.settings_resource_pack_open()} /> | Not installed | The ZotLit Resource Pack plugin of the vault |
+| Label                                                  | Key              | Control                                                                                                                                                                             | Default       | Storage    |
+| ------------------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ---------- |
+| <UiLabel name={m.settings_chinese_segmenter_name()} /> | (managed binary) | <UiLabel name={m.settings_chinese_segmenter_install()} />, <UiLabel name={m.settings_chinese_segmenter_retry()} />, and <UiLabel name={m.settings_chinese_segmenter_uninstall()} /> | Not installed | Per device |
 
 #### Chinese word search [#chinese-segmenter]
 
-<UiLabel name={m.settings_chinese_segmenter_name()} /> is a managed binary that
-splits Chinese titles into words. It comes with the ZotLit Resource Pack plugin:
-install that plugin from Obsidian's community plugins. You do not need to turn
-it on. Until you install it, search splits Chinese titles with built-in rules,
-which miss some words. With it, the Library View, citation suggester, and quick
-switcher find more papers whose title holds your search term in the middle.
+<UiLabel name={m.settings_chinese_segmenter_name()} /> installs a managed binary
+that splits Chinese titles into words. Until you install it, search splits
+Chinese titles with built-in rules, which miss some words. With it, the Library
+View, citation suggester, and quick switcher find more papers whose title holds
+your search term in the middle. The installation applies to every vault on this
+device.
 
-The row shows the state of the pack. See [ZotLit Resource Pack](#resource-pack) for the install steps and each state.
+The row installs the binary in one click and shows its status: downloading, installed with its version, or a checksum mismatch.
 
 ## Attachments
 
@@ -694,46 +689,27 @@ The sub-page's first row is <UiLabel name={m.settings_attachment_approved_policy
 
 ## Reader [#reader]
 
-Open this page from <SettingsPath page={m.settings_page_reader()} />. It controls what ZotLit does when it opens a PDF. ZotLit shows PDFs in [ZotLit Reader](/docs/how-to/read-pdfs-in-zotlit-reader), a separate plugin, and in Obsidian's own PDF view when ZotLit Reader is missing.
+Open this page from <SettingsPath page={m.settings_page_reader()} />. It controls what ZotLit does when it opens a PDF in Obsidian's reader.
 
-| Label                                                             | Key                            | Control           | Default | Dependency                                                        | Storage |
-| ----------------------------------------------------------------- | ------------------------------ | ----------------- | ------- | ----------------------------------------------------------------- | ------- |
-| <UiLabel name={m.settings_reader_status_name()} />                | (none)                         | Status and button | (none)  | None                                                              | (none)  |
-| <UiLabel name={m.settings_reader_focus_annot_view_name()} />      | `reader.focus-annot-view`      | Toggle            | On      | None                                                              | Synced  |
-| <UiLabel name={m.settings_reader_open_file_links_name()} />       | `reader.open-file-links`       | Toggle            | On      | None                                                              | Synced  |
-| <UiLabel name={m.settings_reader_open_annotation_links_name()} /> | `reader.open-annotation-links` | Toggle            | On      | <UiLabel name={m.settings_reader_open_file_links_name()} /> is on | Synced  |
-
-### ZotLit Reader status [#reader-status]
-
-The <UiLabel name={m.settings_reader_status_name()} /> row tells you whether ZotLit is connected to ZotLit Reader. It shows one sentence and, unless the plugins are connected, one button. Each sentence except the connected one ends with <UiLabel name={m.settings_reader_status_fallback()} />
-
-| State                                         | Sentence                                                                        | Button                                                       |
-| --------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Connected                                     | <UiLabel name={m.settings_reader_status_connected()} />                         | None                                                         |
-| ZotLit Reader is not installed                | <UiLabel name={m.settings_reader_status_install()} />                           | <UiLabel name={m.settings_reader_status_install_action()} /> |
-| ZotLit Reader is installed and turned off     | <UiLabel name={m.settings_reader_status_turn_on()} />                           | <UiLabel name={m.settings_reader_status_turn_on_action()} /> |
-| ZotLit Reader is older than this ZotLit needs | <UiLabel name={m.settings_reader_status_update({ plugin: "ZotLit Reader" })} /> | <UiLabel name={m.settings_reader_status_update_action()} />  |
-| ZotLit is older than this ZotLit Reader needs | <UiLabel name={m.settings_reader_status_update({ plugin: "ZotLit" })} />        | <UiLabel name={m.settings_reader_status_update_action()} />  |
-
-The button opens ZotLit Reader in Obsidian's community plugins, or ZotLit when ZotLit needs the update. ZotLit Reader is not in the community directory yet, so [install it through BRAT](/docs/how-to/read-pdfs-in-zotlit-reader#install). The row reads the installed plugins when the connection changes. After you install ZotLit Reader, open this page again to see the new state. See [ZotLit without ZotLit Reader](/docs/how-to/read-pdfs-in-zotlit-reader#without-reader).
-
-### PDF settings [#reader-pdf]
+| Label                                                             | Key                            | Control | Default | Dependency                                                        | Storage |
+| ----------------------------------------------------------------- | ------------------------------ | ------- | ------- | ----------------------------------------------------------------- | ------- |
+| <UiLabel name={m.settings_reader_focus_annot_view_name()} />      | `reader.focus-annot-view`      | Toggle  | On      | None                                                              | Synced  |
+| <UiLabel name={m.settings_reader_open_file_links_name()} />       | `reader.open-file-links`       | Toggle  | On      | None                                                              | Synced  |
+| <UiLabel name={m.settings_reader_open_annotation_links_name()} /> | `reader.open-annotation-links` | Toggle  | On      | <UiLabel name={m.settings_reader_open_file_links_name()} /> is on | Synced  |
 
 <UiLabel name={m.settings_reader_focus_annot_view_name()} /> opens the
 annotation view in the sidebar each time ZotLit opens a PDF. Turn it off to keep
 the sidebar as it is.
 
 <UiLabel name={m.settings_reader_open_file_links_name()} /> opens a file link in
-a note in Obsidian when the link points to a PDF in your Zotero library: in
-ZotLit Reader when it is connected, and in Obsidian's own PDF view when not.
-Every other file link opens in your system app. A link you right-click and send
-to your system app also opens there. Turn it off to open all file links in your
-system app. While it is off, the page link on an annotation card or a Query View
-row opens the annotation in Zotero.
+a note in Obsidian's PDF viewer when the link points to a PDF in your Zotero
+library. Every other file link opens in your system app. A link you right-click
+and send to your system app also opens there. Turn it off to open all file links
+in your system app. While it is off, the page link on an annotation card or a
+Query View row opens the annotation in Zotero.
 
 <UiLabel name={m.settings_reader_open_annotation_links_name()} /> opens a
-durable annotation link in ZotLit Reader with the annotation selected. Without
-ZotLit Reader, the link opens Obsidian's own PDF view at the annotation's page.
+durable annotation link in Obsidian's PDF viewer with the annotation selected.
 The page link on an annotation card or a Query View row opens the same way. When
 off, the link opens in Zotero. Hovering the link still shows the annotation.
 <UiLabel name={m.settings_reader_open_file_links_name()} /> must also be on.
@@ -859,48 +835,6 @@ excerpt images for this vault on this device. Select
 to clear it. Saved note images and Zotero's image cache remain unchanged.
 
 The cache survives restarts and has a 256 MiB limit. ZotLit removes the least recently used entries when it needs space. Cleared images are generated again when requested. See [Cache and freshness](/docs/reference/excerpt-images#freshness) for the PDF file checks and their limits.
-
-## ZotLit Reader [#zotlit-reader]
-
-ZotLit Reader is a separate plugin with its own settings tab. Open its page from <SettingsPath plugin="ZotLit Reader" page={m.reader_settings_page()} />. The tab also has an <UiLabel name={m.settings_page_advanced()} /> page.
-
-| Label                                                     | Key                    | Control | Default | Dependency | Storage |
-| --------------------------------------------------------- | ---------------------- | ------- | ------- | ---------- | ------- |
-| <UiLabel name={m.reader_settings_open_all_pdfs_name()} /> | `reader.open-all-pdfs` | Toggle  | On      | None       | Synced  |
-
-<UiLabel name={m.reader_settings_open_all_pdfs_name()} /> opens every PDF of the
-vault in ZotLit Reader, with PDF embeds, hover previews and canvas cards. When
-off, PDFs open in Obsidian's own PDF viewer; the PDFs that ZotLit opens still
-use ZotLit Reader. ZotLit Reader keeps the value in its own `data.json`. See
-[Open every PDF in ZotLit
-Reader](/docs/how-to/read-pdfs-in-zotlit-reader#open-all-pdfs).
-
-Earlier versions of ZotLit had this setting on their own Reader page, as <UiLabel name={m.settings_reader_open_all_pdfs_name()} />. ZotLit Reader does not read that value: it starts with the setting on.
-
-## ZotLit Resource Pack [#resource-pack]
-
-ZotLit Resource Pack is a separate plugin. It holds the <UiLabel name={m.settings_citation_engine_name()} /> and the <UiLabel name={m.settings_chinese_segmenter_name()} />, and it has no settings tab. ZotLit reads the two parts from the plugin's file, so the plugin works while it is turned off.
-
-To install it:
-
-1. Open Obsidian's **Settings** > **Community plugins**, then select **Browse**.
-2. Search for "ZotLit Resource Pack", then select **Install**. You do not need to turn it on.
-3. Open <SettingsPath page={m.settings_page_citations()} />. The <UiLabel name={m.settings_citation_engine_name()} /> row reads <UiLabel name={m.settings_resource_pack_status_ready({ version: "1.0.0" })} /> (the version can be higher).
-
-Obsidian updates ZotLit Resource Pack with your other plugins. ZotLit sees a pack that you install, update or uninstall while Obsidian runs, so no restart is necessary.
-
-The <UiLabel name={m.settings_citation_engine_name()} /> row and the <UiLabel name={m.settings_chinese_segmenter_name()} /> row each show one of these states:
-
-| Row text                                                                       | Meaning                                                                                             | What to do                                                                                                           |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| <UiLabel name={m.settings_resource_pack_status_ready({ version: "1.0.0" })} /> | ZotLit uses the part from the installed pack.                                                       | Nothing.                                                                                                             |
-| <UiLabel name={m.settings_resource_pack_status_absent()} />                    | The vault has no ZotLit Resource Pack.                                                              | Install it with the steps above.                                                                                     |
-| <UiLabel name={m.settings_resource_pack_status_pack_outdated()} />             | The pack is older than this version of ZotLit reads.                                                | Update ZotLit Resource Pack in Obsidian's community plugins.                                                         |
-| <UiLabel name={m.settings_resource_pack_status_plugin_outdated()} />           | The pack is newer than this version of ZotLit reads.                                                | Update ZotLit in Obsidian's community plugins.                                                                       |
-| <UiLabel name={m.settings_resource_pack_status_damaged()} />                   | The pack's file changed after the install, for example through a sync tool. ZotLit does not use it. | Uninstall ZotLit Resource Pack, then install it again.                                                               |
-| <UiLabel name={m.settings_resource_pack_status_failed({ detail: "…" })} />     | The pack is correct, but the part did not start. The text after the colon is the reason.            | Restart Obsidian. If the row shows the same text, report it with your [debug logs](/docs/how-to/collect-debug-logs). |
-
-In each state except the first, the row also says what ZotLit does without the part. <UiLabel name={m.settings_resource_pack_open()} /> opens the page of the plugin to install or update in Obsidian's community plugin browser.
 
 ## Where settings moved [#moved]
 
