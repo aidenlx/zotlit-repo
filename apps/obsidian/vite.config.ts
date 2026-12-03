@@ -1,7 +1,7 @@
 import { cp, mkdir, readdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, normalizePath } from "vite";
 import { analyzer, unstableRolldownAdapter } from "vite-bundle-analyzer";
 
 import { obsidianI18n } from "@zotlit/obsidian-i18n/vite";
@@ -37,6 +37,11 @@ const messagesDirectory = fileURLToPath(
   new URL(
     "./generated/",
     import.meta.resolve("@zotlit/plugin-messages/package.json"),
+  ),
+);
+const queryMeasureModule = normalizePath(
+  fileURLToPath(
+    import.meta.resolve("@zotlit/query-views/desktop/item-query/measure.ts"),
   ),
 );
 const publishedPlugin = PUBLISHED_PLUGINS.desktop;
@@ -79,6 +84,12 @@ export default defineConfig(({ mode }) => {
       copyPublicDir: false,
       rolldownOptions: {
         external,
+        treeshake: {
+          moduleSideEffects: (id) =>
+            isProd && normalizePath(id) === queryMeasureModule
+              ? false
+              : undefined,
+        },
         output: {
           postBanner: jsBanner,
           strictExecutionOrder: true,

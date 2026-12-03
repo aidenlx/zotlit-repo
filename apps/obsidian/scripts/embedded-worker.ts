@@ -110,6 +110,7 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
         return `export default ${JSON.stringify(scoped)};`;
       const deflated = deflateRawSync(scoped, {
         level: constants.Z_BEST_COMPRESSION,
+        memLevel: 6,
       }).toString("base64");
       return `export default () => ${JSON.stringify(deflated)};`;
     },
