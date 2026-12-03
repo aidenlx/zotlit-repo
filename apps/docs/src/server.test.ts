@@ -45,7 +45,7 @@ describe("global machine endpoint locale aliases", () => {
     "renders unprefixed %s when prerender has not written its asset",
     async (path) => {
       const response = await server.fetch(
-        new Request(`https://zotlit.com${path}`),
+        new Request(`https://zotlit.aidenlx.site${path}`),
       );
 
       expect(response.status).toBe(200);
@@ -66,12 +66,12 @@ describe("global machine endpoint locale aliases", () => {
     "redirects the explicit locale alias %s with its query",
     async (path, target) => {
       const response = await server.fetch(
-        new Request(`https://zotlit.com${path}?keep=1&lang=fr`),
+        new Request(`https://zotlit.aidenlx.site${path}?keep=1&lang=fr`),
       );
 
       expect(response.status).toBe(308);
       expect(response.headers.get("location")).toBe(
-        `https://zotlit.com${target}?keep=1&lang=fr`,
+        `https://zotlit.aidenlx.site${target}?keep=1&lang=fr`,
       );
       expect(assetsFetch).not.toHaveBeenCalled();
       expect(ssrFetch).not.toHaveBeenCalled();
@@ -81,7 +81,7 @@ describe("global machine endpoint locale aliases", () => {
 
 describe("Markdown answers", () => {
   const page = "/docs/reference/functions-and-methods";
-  const canonical = `<https://zotlit.com${page}>; rel="canonical"`;
+  const canonical = `<https://zotlit.aidenlx.site${page}>; rel="canonical"`;
 
   beforeEach(() => {
     assetsFetch.mockImplementation((request: Request) => {
@@ -102,7 +102,7 @@ describe("Markdown answers", () => {
 
   async function fetchPage(path: string, accept: string) {
     return server.fetch(
-      new Request(`https://zotlit.com${path}`, {
+      new Request(`https://zotlit.aidenlx.site${path}`, {
         headers: { accept },
       }),
     );
@@ -151,7 +151,7 @@ describe("beta line", () => {
     async (path) => {
       workerEnv.DOCS_LINE = "beta";
       const response = await server.fetch(
-        new Request(`https://beta.zotlit.com${path}`),
+        new Request(`https://zotlit-beta.aidenlx.site${path}`),
       );
       expect(response.headers.get("x-robots-tag")).toBe("noindex");
     },
@@ -161,7 +161,7 @@ describe("beta line", () => {
 describe("version document", () => {
   it("names the live site release without caching it", async () => {
     const response = await server.fetch(
-      new Request("https://zotlit.com/version.json"),
+      new Request("https://zotlit.aidenlx.site/version.json"),
     );
     expect(await response.json()).toEqual({
       tag: "site-3",
@@ -185,7 +185,7 @@ describe("version URLs", () => {
 
   it("lets the production host be indexed", async () => {
     const response = await server.fetch(
-      new Request("https://zotlit.com/docs/how-to/insert-citations"),
+      new Request("https://zotlit.aidenlx.site/docs/how-to/insert-citations"),
     );
     expect(response.headers.get("x-robots-tag")).toBeNull();
   });

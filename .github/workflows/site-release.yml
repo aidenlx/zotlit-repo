@@ -48,7 +48,7 @@ jobs:
         env:
           VITE_UMAMI_WEBSITE_ID: bbeb5193-2d48-4b23-8933-157e29beb87d
           VITE_CF_BEACON_TOKEN: ${{ vars.CF_BEACON_TOKEN }}
-          VITE_MEDIA_ORIGIN: https://media.zotlit.com
+          VITE_MEDIA_ORIGIN: https://zotlit-media.aidenlx.site
 
       - name: Upload media
         run: pnpm --filter @zotlit/docs upload:media

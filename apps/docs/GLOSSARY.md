@@ -36,11 +36,11 @@ The channel that carries beta builds — BRAT for ZotLit, `update-beta.json` for
 _Avoid_: beta channel, next channel, nightly, canary
 
 **Stable Docs**:
-The documentation deployment for the Stable channel, published at zotlit.com. It deploys from the tag of a stable release, so its content describes the Stable Release Line that the deployment represents.
+The documentation deployment for the Stable channel, published at zotlit.aidenlx.site. It deploys from the tag of a stable release, so its content describes the Stable Release Line that the deployment represents.
 _Avoid_: production docs, main docs
 
 **Pre-release Docs**:
-The documentation deployment for the Pre-release channel, published at beta.zotlit.com. It deploys from each change to the trunk, so its content can describe a Stable Release Line that is ahead of Stable Docs.
+The documentation deployment for the Pre-release channel, published at zotlit-beta.aidenlx.site. It deploys from each change to the trunk, so its content can describe a Stable Release Line that is ahead of Stable Docs.
 _Avoid_: beta content, mixed docs
 
 **Dormant Pre-release**:
@@ -56,5 +56,5 @@ The non-prerelease major, minor, and patch version to which a release belongs. F
 _Avoid_: base version, final version
 
 **v1 Docs**:
-The legacy documentation site at v1.zotlit.com, kept online for v1 users. v2 pages link out to it where relevant (migration guide); it is never mirrored or embedded in the v2 site.
+The legacy documentation site at zotlit-v1.aidenlx.site, kept online for v1 users. v2 pages link out to it where relevant (migration guide); it is never mirrored or embedded in the v2 site.
 _Avoid_: old docs, obzt docs (stale domain)
