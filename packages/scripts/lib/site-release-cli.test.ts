@@ -37,6 +37,10 @@ describe("site:release arguments", () => {
       { revertTo: "site-1", bootstrap: false, dryRun: false },
     ],
     [
+      ["--revert-content", "abc123", "--dry-run"],
+      { revertContent: "abc123", bootstrap: false, dryRun: true },
+    ],
+    [
       ["--bootstrap", "--to", "abc123"],
       { to: "abc123", bootstrap: true, dryRun: false },
     ],
@@ -50,6 +54,19 @@ describe("site:release arguments", () => {
     [["--pick", "271", "--revert-to", "site-1"], "pick and revert-to"],
     [["--revert-to", "site-1", "--bootstrap"], "revert-to and bootstrap"],
     [["--revert-to", "site-1", "--to", "abc123"], "revert-to and to"],
+    [
+      ["--revert-content", "abc123", "--pick", "271"],
+      "revert-content and pick",
+    ],
+    [["--revert-content", "abc123", "--to", "abc123"], "revert-content and to"],
+    [
+      ["--revert-content", "abc123", "--revert-to", "site-1"],
+      "revert-content and revert-to",
+    ],
+    [
+      ["--revert-content", "abc123", "--bootstrap"],
+      "revert-content and bootstrap",
+    ],
   ])("refuses the conflicting modes %j", async (args, pair) => {
     await expect(parse(args)).rejects.toThrow(
       `Arguments ${pair} are mutually exclusive`,

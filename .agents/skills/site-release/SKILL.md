@@ -14,7 +14,7 @@ Every change on production lands on `main` first (the `land` skill). A site rele
    - **`--pick <record PR>…`**: a fix, a changelog entry, or an SEO change goes live while `main` holds unfinished work. Put several record PRs in one pick, so the maintainer approves once. When only one commit of a record PR should go live, as in a `--no-squash` land, pick it as `<pr>:<commit>`.
    - **`--to`**: `main` as a whole is ready, as after a stable release. This syncs production back to `main`.
    - **`--revert-to site-<K>`**: a live release broke the site. Then land the fix and pick it.
-3. Run the command with `--dry-run`, read the compare link it prints, then run it without `--dry-run`. It pushes the tag.
+   - **`--revert-content <commit>`**: production serves content that `main` keeps for a later release, such as beta features. Build the docs content and messages that production should serve in a commit on top of the live release, and keep that commit off every pushed branch.3. Run the command with `--dry-run`, read the compare link it prints, then run it without `--dry-run`. It pushes the tag.
 4. The Site Release workflow builds and uploads the tag. Its summary names the version URL, the live release, and the changes. Report that link to the maintainer: they review the record PRs and the version URL, and approve its `approve` job. Approval belongs to the maintainer alone, on GitHub. A run that waits for approval after a newer release went live stays harmless: its deploy refuses the tag.
 5. The release is done when `/version.json` names the new tag.
 

@@ -278,6 +278,37 @@ export async function revertTo(
   });
 }
 
+const CONTENT_PATHS = ["apps/docs/content", "messages"];
+
+export async function revertContent(
+  git: Git,
+  live: string,
+  prepared: string,
+): Promise<string> {
+  const target = await commitOf(git, prepared);
+  const outside = await out(git, [
+    "diff",
+    "--name-only",
+    "--no-renames",
+    live,
+    target,
+    "--",
+    ".",
+    ...CONTENT_PATHS.map((path) => `:(exclude)${path}`),
+  ]);
+  if (outside !== "") {
+    throw new Error(
+      `--revert-content serves only the docs content and the messages of a commit, but ${prepared} also changes ${outside.split("\n").join(", ")}.`,
+    );
+  }
+  const body = await out(git, ["log", "-1", "--format=%B", target]);
+  return await commitTree(git, {
+    tree: await treeOf(git, target),
+    parents: [live],
+    message: `${body}\n\nSite-Revert: ${target}`,
+  });
+}
+
 export function tagMessage(fields: {
   tag: string;
   mode: SiteMode;
@@ -455,6 +486,7 @@ export interface ReleaseRequest {
   pick?: PickRequest[];
   to?: string;
   revertTo?: string;
+  revertContent?: string;
   bootstrap: boolean;
   dryRun: boolean;
 }
@@ -470,18 +502,26 @@ export function releaseCli(args: readonly string[], main: string) {
     })
     .option("to", { type: "string", describe: `a commit of ${main}` })
     .option("revert-to", { type: "string", describe: "an earlier site tag" })
+    .option("revert-content", {
+      type: "string",
+      describe: "a commit that holds the docs content and messages to serve",
+    })
     .option("bootstrap", { type: "boolean" })
     .option("dry-run", { type: "boolean", default: false })
     .conflicts("pick", ["to", "revert-to", "bootstrap"])
     .conflicts("revert-to", ["to", "bootstrap"])
+    .conflicts("revert-content", ["pick", "to", "revert-to", "bootstrap"])
     .check((argv) => {
       if (
         argv.pick === undefined &&
         argv.revertTo === undefined &&
+        argv.revertContent === undefined &&
         argv.to === undefined &&
         !argv.bootstrap
       ) {
-        throw new Error("Name a mode: --pick, --to, or --revert-to.");
+        throw new Error(
+          "Name a mode: --pick, --to, --revert-to, or --revert-content.",
+        );
       }
       if (argv.pick !== undefined && argv.pick.length === 0) {
         throw new Error("--pick takes at least one record PR number.");
@@ -496,6 +536,7 @@ export function releaseRequest(argv: {
   pick?: PickRequest[];
   to?: string;
   revertTo?: string;
+  revertContent?: string;
   bootstrap?: boolean;
   dryRun: boolean;
 }): ReleaseRequest {
@@ -503,6 +544,7 @@ export function releaseRequest(argv: {
     pick: argv.pick,
     to: argv.to === "" ? undefined : argv.to,
     revertTo: argv.revertTo,
+    revertContent: argv.revertContent,
     bootstrap: argv.bootstrap ?? false,
     dryRun: argv.dryRun,
   };

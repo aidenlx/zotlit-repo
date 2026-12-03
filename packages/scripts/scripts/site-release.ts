@@ -19,6 +19,7 @@ import {
   PRODUCTION_ORIGIN,
   releaseCli,
   releaseRequest,
+  revertContent,
   revertTo,
   siteTagNumber,
   syncTo,
@@ -140,6 +141,14 @@ async function plan(
       notes: [],
     };
   }
+  if (request.revertContent !== undefined) {
+    return {
+      mode: "revert",
+      commit: await revertContent(git, liveCommit, request.revertContent),
+      picks: [],
+      notes: [],
+    };
+  }
   const target = await commitOf(git, request.to ?? MAIN);
   if (!(await isAncestor(git, target, main))) {
     throw new Error(`${request.to ?? MAIN} is not a commit of ${MAIN}.`);
@@ -219,13 +228,14 @@ The live release is the tag that ${PRODUCTION_ORIGIN}${VERSION_PATH} names. Mode
   --pick <pr...>      the live site plus the commits of these record PRs, which ${MAIN} must hold, cherry-picked in main's order; <pr>:<commit> picks one commit of a PR, such as 478:04f807253
   --to [commit]       the content of this commit of ${MAIN} (default: its tip); refused when it lacks a commit that is live
   --revert-to <tag>   the content of an earlier site release, on top of the live one
+  --revert-content <commit>  the docs content and messages of a prepared commit, on top of the live one, while ${MAIN} keeps that content; the commit may change nothing else
   --bootstrap         the first release, when no release is live; with --to
 
 The command fetches ${MAIN} and the tags, pushes the new tag, and prints the compare link. The Site Release workflow (.github/workflows/site-release.yml) builds the tag, uploads it as a Worker version with a version URL, and deploys it after the maintainer approves the approve job of the production environment. --dry-run prints the tag message and pushes nothing.`;
 
 const argv = await releaseCli(hideBin(process.argv), MAIN)
   .usage(
-    "pnpm site:release --pick <pr[:commit]...> | --to [commit] | --revert-to <site-tag> [--bootstrap] [--dry-run]",
+    "pnpm site:release --pick <pr[:commit]...> | --to [commit] | --revert-to <site-tag> | --revert-content <commit> [--bootstrap] [--dry-run]",
   )
   .epilogue(epilogue)
   .wrap(null)

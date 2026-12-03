@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
@@ -15,6 +17,7 @@ import {
   pickOnto,
   planPicks,
   prPicks,
+  revertContent,
   revertTo,
   syncTo,
   tagMessage,
@@ -229,6 +232,92 @@ describe("release commits", () => {
     },
     SLOW,
   );
+
+  describe("content revert", () => {
+    const page = "apps/docs/content/page.mdx";
+    beforeEach(async () => {
+      await mkdir(join(cwd, "apps/docs/content"), { recursive: true });
+      await mkdir(join(cwd, "messages"), { recursive: true });
+    });
+
+    it(
+      "serves the docs content of a prepared commit on top of the live release",
+      async () => {
+        const live = await repos.commit(cwd, page, { text: "beta\n" });
+        await repos.commit(cwd, page, { text: "stable\n" });
+        const prepared = await repos.commit(cwd, "messages/en.json", {
+          text: "{}\n",
+          message: "Serve the stable content again",
+        });
+
+        const commit = await revertContent(g, live, prepared);
+
+        expect(await git(cwd, "log", "-1", "--format=%P", commit)).toBe(live);
+        expect(await git(cwd, "rev-parse", `${commit}^{tree}`)).toBe(
+          await git(cwd, "rev-parse", `${prepared}^{tree}`),
+        );
+        const body = await git(cwd, "log", "-1", "--format=%B", commit);
+        expect(body).toContain("Serve the stable content again");
+        expect(body).toContain(`Site-Revert: ${prepared}`);
+      },
+      SLOW,
+    );
+
+    it(
+      "refuses a prepared commit that changes files outside the docs content and the messages",
+      async () => {
+        const live = await repos.commit(cwd, page, { text: "beta\n" });
+        await repos.commit(cwd, page, { text: "stable\n" });
+        const prepared = await repos.commit(cwd, "server.ts", {
+          text: "old\n",
+        });
+
+        await expect(revertContent(g, live, prepared)).rejects.toThrow(
+          /also changes server\.ts/,
+        );
+      },
+      SLOW,
+    );
+
+    it(
+      "refuses a prepared commit that moves a file into the docs content",
+      async () => {
+        const live = await repos.commit(cwd, "server.ts", {
+          text: "export const server = 1;\n",
+        });
+        await git(cwd, "mv", "server.ts", "apps/docs/content/server.ts");
+        await git(cwd, "commit", "-q", "-m", "move");
+        const prepared = await git(cwd, "rev-parse", "HEAD");
+
+        await expect(revertContent(g, live, prepared)).rejects.toThrow(
+          /also changes server\.ts/,
+        );
+      },
+      SLOW,
+    );
+
+    it(
+      "lets a later sync to main replace the content revert",
+      async () => {
+        const live = await repos.commit(cwd, page, { text: "beta\n" });
+        await git(cwd, "switch", "-q", "-c", "prepared", live);
+        const prepared = await repos.commit(cwd, page, { text: "stable\n" });
+        const reverted = await revertContent(g, live, prepared);
+        await git(cwd, "switch", "-q", "main");
+        const stable = await repos.commit(cwd, page, { text: "released\n" });
+
+        const result = await syncTo(g, {
+          live: reverted,
+          target: stable,
+          main: stable,
+        });
+
+        expect(result.lost).toEqual([]);
+        expect(result.reverts.map((pick) => pick.sha)).toEqual([reverted]);
+      },
+      SLOW,
+    );
+  });
 
   describe("deploy verdict", () => {
     const tag = async (name: string, commit: string, mode = "pick") =>
