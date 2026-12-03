@@ -301,6 +301,7 @@
   "settings_db_read_mode_immutable": "Immutable source",
   "settings_db_read_mode_immutable_desc": "Reads an owned snapshot of the main Zotero database file. Recent edits may not appear immediately",
   "settings_db_active_read_mode": "Active mode: {mode}",
+  "settings_db_read_mode_companion_hint": "Recent changes in Zotero appear here only after Zotero saves them to its main database file. Install ZotLit Companion, the Zotero add-on, so that Zotero does this shortly after each change while it runs.",
   "settings_db_status_loading": "Loading…",
   "settings_db_status_refreshing": "Refreshing…",
   "settings_db_status_degraded": "Failed to open",

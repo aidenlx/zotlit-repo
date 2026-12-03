@@ -264,11 +264,19 @@ function acquireRead(
     if (configuredMode === "copy")
       return yield* prepareTempRead("copy", sourcePath, snapshot);
 
-    return yield* prepareTempRead("reflink", sourcePath, snapshot).pipe(
-      Effect.catchIf(
-        (error) => isReflinkUnsupported(error),
-        () =>
-          prepareTempRead("copy", sourcePath, snapshot).pipe(
+    const cloneFallback =
+      configuredMode === "auto"
+        ? Effect.gen(function* () {
+            const fallbackReason: ReadFallbackReason =
+              (yield* staleWalReason(sourcePath)) ?? "reflink-unsupported";
+            const acquired = yield* prepareTempRead("copy", sourcePath, {
+              ...snapshot,
+              includeWal: false,
+              immutable: true,
+            });
+            return { ...acquired, read: { ...acquired.read, fallbackReason } };
+          })
+        : prepareTempRead("copy", sourcePath, snapshot).pipe(
             Effect.map((acquired) => ({
               ...acquired,
               read: {
@@ -276,7 +284,11 @@ function acquireRead(
                 fallbackReason: "reflink-unsupported" as const,
               },
             })),
-          ),
+          );
+    return yield* prepareTempRead("reflink", sourcePath, snapshot).pipe(
+      Effect.catchIf(
+        (error) => isReflinkUnsupported(error),
+        () => cloneFallback,
       ),
     );
   });

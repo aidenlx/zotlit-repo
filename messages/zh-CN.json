@@ -447,6 +447,7 @@
   "settings_db_read_mode_immutable": "不可变源",
   "settings_db_read_mode_immutable_desc": "读取 Zotero 主数据库文件的独立快照。最新编辑可能不会立即显示",
   "settings_db_active_read_mode": "活动模式：{mode}",
+  "settings_db_read_mode_companion_hint": "Zotero 中的最新更改只有在 Zotero 将其写入主数据库文件后才会显示在这里。安装 ZotLit Companion（Zotero 扩展）后，Zotero 在运行时会在每次更改后不久完成写入。",
   "settings_db_status_loading": "加载中…",
   "settings_db_status_refreshing": "正在刷新…",
   "settings_db_status_degraded": "打开失败",

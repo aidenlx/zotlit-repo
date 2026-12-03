@@ -140,7 +140,7 @@ const send = (writer: Writer, command: WriterCommand) =>
   Effect.promise(() => writer.send(command));
 
 const cloneSequence = (
-  mode: "copy" | "auto",
+  mode: "copy" | "reflink",
   fileSystem = layerNodeFileSystemWith(() => ({})),
 ) =>
   Effect.scoped(
@@ -247,7 +247,7 @@ describe.each<WriterForm>(["zotero9", "zotero10"])(
             let last = 0;
             for (let write = 0; write < 5; write += 1)
               last = (yield* send(writer, { op: "update" })).sequence;
-            for (const mode of ["copy", "auto"] as const) {
+            for (const mode of ["copy", "reflink"] as const) {
               const sequence = yield* cloneSequence(mode);
               expect(sequence, mode).toBe(last);
             }

@@ -98,7 +98,7 @@ export function registerPairedReaderSession(): void {
         },
         undefined,
       ),
-      "Live Updates is not listening; a Zotero-side edit cannot reach Obsidian",
+      "Live Updates is not listening; the Zotero reader's focus and selection events cannot reach the Annotation View",
     ).toBe(true);
 
     await obRunUntil(

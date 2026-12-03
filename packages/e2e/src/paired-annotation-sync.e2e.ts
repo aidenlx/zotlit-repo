@@ -1535,6 +1535,24 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
 
       it("updates one managed note to a new immutable excerpt version", async () => {
         const { vaultPath } = environment!;
+        await using restoreReadMode = new AsyncDisposableStack();
+        const setReadMode = (mode: "auto" | "copy") =>
+          obRunUntil(
+            vaultId!,
+            async ({ zotlit }, { mode }: { mode: "auto" | "copy" }) => {
+              const { bridge, settings, zoteroReads } = zotlit.services;
+              if (bridge.runSync(settings.current)["zotero.read-mode"] !== mode)
+                bridge.runSync(settings.update({ "zotero.read-mode": mode }));
+              const { activeReadMode } = bridge.runSync(zoteroReads.current);
+              return mode === "auto" || activeReadMode === mode;
+            },
+            { mode },
+            { what: `the Read Mode to be ${mode}` },
+          );
+        restoreReadMode.defer(async () => {
+          await setReadMode("auto");
+        });
+        await setReadMode("copy");
         const legacySource = join(
           environment!.layout.dataDir,
           "cache",

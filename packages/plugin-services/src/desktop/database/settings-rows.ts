@@ -278,6 +278,11 @@ function renderDatabaseFileRow(
   );
 }
 
+export const showsCompanionHint = (
+  mode: EffectiveReadMode | null,
+  companionInstalled: boolean,
+): boolean => mode === "immutable" && !companionInstalled;
+
 function renderReadModeRow(
   setting: Setting,
   ctx: SettingTabContext,
@@ -301,6 +306,8 @@ function renderReadModeRow(
   desc.append(createEl("br"));
   const activeMode = createSpan();
   desc.append(activeMode);
+  const companionHint = createDiv();
+  desc.append(companionHint);
 
   const modeLabel = (mode: ConfiguredReadMode | EffectiveReadMode): string => {
     switch (mode) {
@@ -315,10 +322,27 @@ function renderReadModeRow(
     }
   };
 
-  const applyActiveMode = (mode: EffectiveReadMode | null): void => {
+  const applyActiveMode = ({
+    mode,
+    companionInstalled,
+  }: {
+    mode: EffectiveReadMode | null;
+    companionInstalled: boolean;
+  }): void => {
     activeMode.textContent = mode
       ? m.settings_db_active_read_mode({ mode: modeLabel(mode) })
       : "";
+    companionHint.replaceChildren();
+    if (!showsCompanionHint(mode, companionInstalled)) return;
+    companionHint.append(
+      m.settings_db_read_mode_companion_hint(),
+      " ",
+      createEl("a", {
+        text: m.settings_db_companion_install(),
+        href: companionDocsUrl(),
+        attr: { target: "_blank", rel: "noopener" },
+      }),
+    );
   };
 
   setting.setDesc(desc).addDropdown((dropdown) => {
@@ -343,9 +367,13 @@ function renderReadModeRow(
   return ctx.tab.mount(
     Effect.gen(function* () {
       const reads = yield* ZoteroReads;
-      const activeReadMode = Effect.map(
-        reads.current,
-        (state) => state.activeReadMode,
+      const pref = yield* ZoteroPref;
+      const activeReadMode = Effect.all(
+        {
+          mode: Effect.map(reads.current, (state) => state.activeReadMode),
+          companionInstalled: pref.companionInstalled,
+        },
+        { concurrency: "unbounded" },
       );
       const activeReadModeResult = yield* activeReadMode;
       applyActiveMode(activeReadModeResult);

@@ -930,7 +930,7 @@ One database state pinned for as long as its holder keeps it open. Every read th
 _Avoid_: lease, read lease, Item Snapshot (the Workbench's export of one Item)
 
 **Read Mode**:
-The strategy ZotLit uses to open `zotero.sqlite` while Zotero is running and holds the file exclusively. Configured per vault (synced) as one of four values: Auto, Reflink clone, Full copy, Immutable source. Auto resolves to one of the three concrete modes at runtime.
+The strategy ZotLit uses to open `zotero.sqlite` while Zotero is running and holds the file exclusively. Configured per vault (synced) as one of four values: Auto, Reflink clone, Full copy, Immutable source. Auto resolves to Reflink clone or Immutable source at runtime.
 
 **Main Identity**:
 The identity of one observed state of the main Zotero database file. It combines the file identity and size with the complete SQLite page-1 header, including the change counter that advances on rollback-journal commits.

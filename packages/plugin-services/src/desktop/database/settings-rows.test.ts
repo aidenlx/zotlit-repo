@@ -59,6 +59,7 @@ import {
   databaseFileItem,
   databaseLocationItems,
   refreshReads,
+  showsCompanionHint,
 } from "./settings-rows.ts";
 
 import { platformDefaults } from "#__fixtures__/platform-settings.ts";
@@ -115,6 +116,7 @@ const setup = Effect.fn("setup")(function* (
 ) {
   const pref = yield* SubscriptionRef.make(SNAPSHOT);
   const reads = yield* SubscriptionRef.make(READS);
+  const companion = { installed: false };
   const events = yield* PubSub.unbounded<ZoteroReadsEvent>({ replay: 1 });
   const writes: string[] = [];
   const write = (
@@ -138,6 +140,7 @@ const setup = Effect.fn("setup")(function* (
         listProfiles: Effect.succeed(PROFILES),
         setProfileDir: (dir) => write("profileDirOverride", dir),
         setDataDir: (dir) => write("dataDirOverride", dir),
+        companionInstalled: Effect.sync(() => companion.installed),
       }),
       Layer.mock(ZoteroReads, {
         reads: stubService<ZoteroReadsApi>("ZoteroReadsApi", {}),
@@ -156,7 +159,7 @@ const setup = Effect.fn("setup")(function* (
   const { tab: scoped, painted } = yield* scopedSettingTab(services);
   const { tab, runs, ran } = recordingRuns(scoped);
   const ctx = stubService<SettingTabContext>("SettingTabContext", { tab });
-  return { ctx, pref, reads, events, writes, runs, ran, painted };
+  return { ctx, pref, reads, companion, events, writes, runs, ran, painted };
 });
 
 const descText = (desc: string | DocumentFragment) =>
@@ -325,6 +328,34 @@ it.effect("names the read mode again after the reads change", () =>
     yield* painted(() =>
       expect(row.text()).toContain(named(m.settings_db_read_mode_reflink)),
     );
+  }),
+);
+
+it("guides to the Companion only for Immutable Source without a Companion", () => {
+  expect(showsCompanionHint("immutable", false)).toBe(true);
+  expect(showsCompanionHint("immutable", true)).toBe(false);
+  expect(showsCompanionHint("reflink", false)).toBe(false);
+  expect(showsCompanionHint("copy", false)).toBe(false);
+  expect(showsCompanionHint(null, false)).toBe(false);
+});
+
+it.effect("shows the Companion guidance while Immutable Source reads", () =>
+  Effect.gen(function* () {
+    const { ctx, reads, companion, events, painted } = yield* setup();
+    const row = yield* render(ctx, "settings_db_read_mode");
+    const hint = m.settings_db_read_mode_companion_hint();
+    expect(row.text()).not.toContain(hint);
+
+    yield* SubscriptionRef.update(reads, (current) => ({
+      ...current,
+      activeReadMode: "immutable" as const,
+    }));
+    yield* PubSub.publish(events, { _tag: "changed" });
+    yield* painted(() => expect(row.text()).toContain(hint));
+
+    companion.installed = true;
+    yield* PubSub.publish(events, { _tag: "changed" });
+    yield* painted(() => expect(row.text()).not.toContain(hint));
   }),
 );
 
