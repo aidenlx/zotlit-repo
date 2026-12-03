@@ -67,8 +67,8 @@ version pin from the committed vault script so a local edit
 shows as a bypass. Keep build, record, and recut commands.
 Recording one clip can run earlier steps to establish its
 state. Set the native switch for a real desktop input
-recording. Store take records under the private video clone
-when present, or in scratch. Keep the raw frames out of Git.
+recording. Store take records in scratch. Keep the raw frames
+out of Git.
 
 [Camera](../../../../packages/e2e/src/docs-walks/camera.ts) ·
 [Encoder](../../../../packages/e2e/src/docs-walks/clip-encode.ts) ·
