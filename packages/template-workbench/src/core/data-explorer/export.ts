@@ -18,10 +18,20 @@ export interface TemplateDataExport {
 const PERSONAL_WEBLINK_ACCOUNT =
   /^(https:\/\/www\.zotero\.org\/)(?!groups\/\d+\/items\/)[^/]+(?=\/items\/)/;
 
-function withoutAccountName(key: string, value: unknown): unknown {
-  return key === "weblink" && typeof value === "string"
-    ? value.replace(PERSONAL_WEBLINK_ACCOUNT, "$1username")
-    : value;
+const HOME_FOLDER = /([\\/](?:users|home)[\\/])[^\\/]+/gi;
+
+const PATH_OR_FILE_URL = /^(?:[a-z]:)?[\\/]|file:\/\//i;
+
+const EMAIL =
+  /[\p{L}\p{N}_.+-]+(?:@|%40)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+?(?=[\\/]|%2f|\.[\p{L}\p{N}]{1,8}(?:$|[#?)]))/giu;
+
+function withoutPersonalNames(key: string, value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  if (key === "authorName") return "author";
+  if (key === "weblink")
+    return value.replace(PERSONAL_WEBLINK_ACCOUNT, "$1username");
+  if (!PATH_OR_FILE_URL.test(value)) return value;
+  return value.replaceAll(HOME_FOLDER, "$1username").replaceAll(EMAIL, "email");
 }
 
 export function buildTemplateDataExport(
@@ -37,7 +47,7 @@ export function buildTemplateDataExport(
         request: { key: input.indexedKey, root: input.contractRoot },
         zt,
       },
-      withoutAccountName,
+      withoutPersonalNames,
       2,
     ),
   };
