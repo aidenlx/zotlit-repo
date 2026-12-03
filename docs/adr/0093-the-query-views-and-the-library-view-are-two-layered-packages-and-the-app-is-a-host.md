@@ -27,7 +27,7 @@ The next step adds two more hosts, ZotLit Reader and ZotLit Mobile. What stays i
 
 ## Considered options
 
-- **One package for the Query Views and the Library View.** Rejected: a Reader host would take the Library View, the Welcome View and the Release check with the Annotation View.
+- **One package for the Query Views and the Library View.** Rejected: the planned Reader host was to show the Annotation View without the Library View, the Welcome View and the Release check, and the work areas of the two are disjoint.
 - **The Item Query adapter in `@zotlit/item-query`.** Rejected: it would make the engine depend on Obsidian and on ZoteroReads, which imports the engine.
 - **The `obsidian://` handlers in a package.** Rejected for this step: the action set is the desktop plugin's, and its handlers name the notes, the Template Workbench and the Library View.
 - **A closed `SettingTabEnv` in the platform package.** Rejected: it would name every feature's services and make the platform package import the features.

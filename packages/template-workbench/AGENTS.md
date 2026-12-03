@@ -39,6 +39,10 @@ Each layer is one folder of `src/` and one runtime zone ([ADR 0117](../../docs/a
 
 From this package directory, `pnpm exec vitest run src/<layer>/<unit>/<file>.test.ts` runs one file. The suites run in Node, with `obsidian` resolved to the mock of `@zotlit/obsidian-kit/vitest`. The Match test of a real Item over the host's ZotLit Query service stays in the app (`apps/obsidian/src/services/template-workbench/match-data.test.ts`).
 
+## Profiles settings page
+
+`desktop/profile-settings/profiles-page.ts` styles the duplicate-ID banner as a warning, so it reads as a fix. Profile actions wait for the registry load and for a pending legacy template conversion, so neither can race a write. Delete reads the diagnostics again after the confirmation and trashes only a document that is still refused.
+
 ## Feature
 
 `src/obsidian/feature.ts` exports `templateWorkbench`, the part of the package's contribution that loads on every Obsidian: the service groups, registrations, settings slices, setting rows and `obsidian://` handlers whose code is in `core/` and `obsidian/`. `src/desktop/feature.ts` extends it (`extendFeature`) with the desktop parts, and a desktop host lists that value (`packages/plugin-shell/AGENTS.md` → A feature). Add a service, a registration, a settings page or a link to the value of the layer its code is in. It fills the notes' `TemplateWorkbenchLauncher` port.

@@ -6,6 +6,10 @@ The Obsidian layer of the plugin's base: code over the `obsidian` API and nothin
 
 The package is the Obsidian zone (`zotlit.layer` in `package.json`, [ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)). The `src/worker/` folder is the Worker zone: the CLI diagnostics factory (`worker/cli-diagnostic.ts`), which the Item Query job reads in the ZoteroReads Worker. Desktop-only code goes to `@zotlit/obsidian-desktop`. A member of the Obsidian API that exists only on desktop is a service tag here, which only a desktop Layer supplies: `VaultDisk` (`obsidian-vault-disk.ts`) holds the vault's folder on disk, the full path of a vault file and the reconcile of a file written to disk, and the plugin shell's `desktopPlatform` supplies it. Obsidian-zone code reads `VaultDiskOption`, the disk as an `Option` that a Node-free host gives as `None`, so each reader handles a vault with no folder on disk. The package imports `@zotlit/plugin-kernel` and no service or view of the app. `ViewServiceRegistry` (`view-atoms.ts`) is open: a host lists its view services by declaration merging.
 
+## Live text
+
+`live-text.ts` writes Properties YAML between the note's existing delimiters, as Obsidian's frontmatter operation does.
+
 ## Menus
 
 `menu.ts` anchors a menu under the control that opens it (`showMenuAtButton`). `menu-events.ts` raises a menu that ZotLit builds: the menu registers its sections and raises a `zotlit:*-menu` workspace event, so a listener adds entries to the right group. The file that raises a menu holds its event, info type and section order:
