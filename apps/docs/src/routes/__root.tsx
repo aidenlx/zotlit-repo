@@ -95,9 +95,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         {umamiWebsiteId && (
           <script
             defer
-            src="https://umami.aidenlx.site/script.js"
+            src="https://umami.zotlit.com/script.js"
             data-website-id={umamiWebsiteId}
-            data-domains="zotlit.aidenlx.site"
+            data-domains="zotlit.com"
           />
         )}
         <TanStackDevtools

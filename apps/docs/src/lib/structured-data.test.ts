@@ -10,8 +10,8 @@ import {
 const publisher = {
   "@type": "Organization",
   name: "ZotLit",
-  url: "https://zotlit.aidenlx.site",
-  logo: "https://zotlit.aidenlx.site/logo/zotlit-logo-512.png",
+  url: "https://zotlit.com",
+  logo: "https://zotlit.com/logo/zotlit-logo-512.png",
   sameAs: [
     "https://github.com/aidenlx/zotlit",
     "https://community.obsidian.md/plugins/zotlit",
@@ -39,10 +39,9 @@ describe("docsArticleSchema", () => {
       inLanguage: "en",
       author: publisher,
       publisher,
-      url: "https://zotlit.aidenlx.site/docs/how-to/insert-citations",
-      mainEntityOfPage:
-        "https://zotlit.aidenlx.site/docs/how-to/insert-citations",
-      image: "https://zotlit.aidenlx.site/og/docs/how-to/insert-citations.webp",
+      url: "https://zotlit.com/docs/how-to/insert-citations",
+      mainEntityOfPage: "https://zotlit.com/docs/how-to/insert-citations",
+      image: "https://zotlit.com/og/docs/how-to/insert-citations.webp",
     });
   });
 
@@ -79,9 +78,8 @@ describe("lessonArticleSchema", () => {
       inLanguage: "en",
       author: publisher,
       publisher,
-      url: "https://zotlit.aidenlx.site/learn/cite-in-obsidian-with-zotero",
-      image:
-        "https://zotlit.aidenlx.site/og/learn/cite-in-obsidian-with-zotero.webp",
+      url: "https://zotlit.com/learn/cite-in-obsidian-with-zotero",
+      image: "https://zotlit.com/og/learn/cite-in-obsidian-with-zotero.webp",
     });
   });
 });
@@ -104,8 +102,8 @@ describe("changelogArticleSchema", () => {
       inLanguage: "zh-CN",
       author: publisher,
       publisher,
-      url: "https://zotlit.aidenlx.site/zh-CN/changelog/2.2.2",
-      image: "https://zotlit.aidenlx.site/og/zh-CN/changelog/2.2.2/image.webp",
+      url: "https://zotlit.com/zh-CN/changelog/2.2.2",
+      image: "https://zotlit.com/og/zh-CN/changelog/2.2.2/image.webp",
     });
   });
 });
@@ -123,7 +121,7 @@ describe("faqPageSchema", () => {
     ).toEqual({
       "@context": "https://schema.org",
       "@type": "FAQPage",
-      url: "https://zotlit.aidenlx.site/docs/answers/zotero-and-obsidian-versions",
+      url: "https://zotlit.com/docs/answers/zotero-and-obsidian-versions",
       inLanguage: "en",
       mainEntity: [
         {

@@ -38,7 +38,7 @@ const { runWithStartContext } = await import(
 function roundTrip<T>(tree: T): Promise<T> {
   return runWithStartContext(
     {
-      request: new Request("https://zotlit.aidenlx.site"),
+      request: new Request("https://zotlit.com"),
       startOptions: {},
       contextAfterGlobalMiddlewares: {},
       executedRequestMiddlewares: new Set(),

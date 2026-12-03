@@ -5,7 +5,7 @@ import yargs from "yargs";
 
 export const SITE_TAG_PREFIX = "site-";
 export const PRODUCTION_WORKER = "zotlit-docs";
-export const PRODUCTION_ORIGIN = "https://zotlit.aidenlx.site";
+export const PRODUCTION_ORIGIN = "https://zotlit.com";
 export const VERSION_PATH = "/version.json";
 
 const SITE_TAG = regex("^site-(?<n>[1-9]\\d*)$");
