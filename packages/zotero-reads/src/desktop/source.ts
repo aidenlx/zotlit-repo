@@ -3,6 +3,7 @@ import type { FileReadsConfig, ReadsConfig } from "#contract/rpc.ts";
 import type { OpenClient, ReadCopy } from "#worker/connection.ts";
 import {
   Cause,
+  Clock,
   Deferred,
   Duration,
   Effect,
@@ -63,6 +64,7 @@ import {
 import { fileSourceIdentity } from "#worker/connection.ts";
 
 const WATCH_DEBOUNCE_MS = 300;
+const WATCH_MAX_WAIT_MS = 10_000;
 
 class WatchFailed extends Schema.TaggedError<
   WatchFailed,
@@ -204,6 +206,7 @@ export function layerSource(
       const watchBinds = yield* Semaphore.make(1);
       const watchSignals = yield* Queue.unbounded<WatchSignal>();
       const watchTimer = yield* Ref.make<Fiber.Fiber<void> | null>(null);
+      const watchDeadline = yield* Ref.make<number | null>(null);
       const refreshRequests = yield* Queue.unbounded<RefreshRequest>();
       const damagedReads = yield* Queue.unbounded<string>();
       const servedClone = yield* Ref.make<string | null>(null);
@@ -689,10 +692,19 @@ export function layerSource(
         filename,
       }: WatchSignal) {
         if (filename === ZOTERO_WAL_FILENAME) yield* syncWalWatcher();
-        const timer = yield* Effect.andThen(
-          Effect.sleep(Duration.millis(WATCH_DEBOUNCE_MS)),
-          refreshIfSourceMoved(),
-        ).pipe(Effect.forkIn(lifetime));
+        const now = yield* Clock.currentTimeMillis;
+        const deadline = yield* Ref.modify(watchDeadline, (current) => {
+          const next = current ?? now + WATCH_MAX_WAIT_MS;
+          return [next, next];
+        });
+        const wait = Math.min(WATCH_DEBOUNCE_MS, deadline - now);
+        const timer = yield* Effect.sleep(Duration.millis(wait)).pipe(
+          Effect.andThen(Ref.set(watchDeadline, null)),
+          Effect.andThen(
+            Effect.asVoid(Effect.forkIn(refreshIfSourceMoved(), lifetime)),
+          ),
+          Effect.forkIn(lifetime),
+        );
         const previous = yield* Ref.getAndSet(watchTimer, timer);
         if (previous) yield* Fiber.interrupt(previous);
       });

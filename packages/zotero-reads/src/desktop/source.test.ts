@@ -473,6 +473,7 @@ const startSource = Effect.fnUntraced(function* (
           expect(SubscriptionRef.getUnsafe(calls[port]), port).toBe(n),
         ),
       ),
+    count: (port: keyof typeof calls) => SubscriptionRef.getUnsafe(calls[port]),
     debounced,
     deliverDirEvent,
     emitDirEvent: (filename: string) =>
@@ -2112,6 +2113,83 @@ describe("ZoteroReads source", () => {
           yield* source.idle();
           expect(ports.prepareRead).toHaveBeenCalledTimes(2);
           expect(sourceBytesRead()).toBeLessThan(4096);
+        }),
+    );
+
+    it.effect("checks the source 300 ms after one WAL event", () =>
+      Effect.gen(function* () {
+        const { ports } = testPorts();
+        const source = yield* startSource(config(), ports);
+        yield* source.idle();
+        const before = source.count("snapshotSource");
+
+        yield* source.emitDirEvent("zotero.sqlite-wal");
+        yield* TestClock.adjust("299 millis");
+        yield* source.version();
+        expect(source.count("snapshotSource")).toBe(before);
+
+        yield* TestClock.adjust("1 millis");
+        yield* source.called("snapshotSource", before + 1);
+      }),
+    );
+
+    it.effect(
+      "checks the source each 10 seconds while WAL events continue",
+      () =>
+        Effect.gen(function* () {
+          const { ports } = testPorts();
+          const source = yield* startSource(config(), ports);
+          yield* source.idle();
+          const before = source.count("snapshotSource");
+
+          for (let event = 1; event <= 250; event++) {
+            yield* source.emitDirEvent("zotero.sqlite-wal");
+            yield* TestClock.adjust("100 millis");
+            if (event === 100) {
+              yield* source.called("snapshotSource", before + 1);
+            }
+            if (event === 200) {
+              yield* source.called("snapshotSource", before + 2);
+            }
+          }
+          yield* TestClock.adjust("199 millis");
+          yield* source.version();
+          expect(source.count("snapshotSource")).toBe(before + 2);
+
+          yield* TestClock.adjust("1 millis");
+          yield* source.called("snapshotSource", before + 3);
+        }),
+    );
+
+    it.effect(
+      "refreshes after a 10 second check that a later WAL event overlaps",
+      () =>
+        Effect.gen(function* () {
+          const { ports } = testPorts();
+          const source = yield* startSource(config(), ports);
+          yield* source.idle();
+          writeLibrary(dbPath, 2);
+          const gate = Deferred.makeUnsafe<SourceFingerprint, never>();
+          ports.snapshotSource.mockImplementationOnce(() =>
+            awaitFingerprint(gate),
+          );
+          const before = source.count("snapshotSource");
+
+          for (let event = 1; event <= 100; event++) {
+            yield* source.emitDirEvent("zotero.sqlite-wal");
+            yield* TestClock.adjust("100 millis");
+          }
+          yield* source.called("snapshotSource", before + 1);
+          yield* source.emitDirEvent("zotero.sqlite-wal");
+          const fingerprint = yield* snapshotSource(dbPath);
+          yield* Deferred.succeed(gate, fingerprint);
+
+          yield* source.called("prepareRead", 2);
+          yield* source.until(
+            () => source.tags().filter((tag) => tag === "changed").length >= 2,
+          );
+          const version = yield* source.version();
+          expect(version).toBe(2);
         }),
     );
   });
