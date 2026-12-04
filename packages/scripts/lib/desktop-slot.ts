@@ -39,6 +39,7 @@ import {
   paintAdmission,
   readDesktopPaint,
 } from "#desktop-paint";
+import { isErrnoException } from "#errno";
 
 export { paintAfterFailure } from "#desktop-paint";
 export {
@@ -936,7 +937,7 @@ async function mutex(
         },
       };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (!isErrnoException(error, "EEXIST")) throw error;
       if ((await age(path, host)) > staleMs) {
         await rm(path, { recursive: true, force: true });
       }
@@ -988,7 +989,7 @@ async function tryClaim(
   try {
     await mkdir(slotPath(dir, 0));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return undefined;
+    if (isErrnoException(error, "EEXIST")) return undefined;
     throw error;
   }
   const claimed = { ...owner, slots: [0] };
@@ -1032,7 +1033,7 @@ function updateOwnerSync(
       written = true;
     } catch (error) {
       rmSync(draft, { force: true });
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (!isErrnoException(error, "ENOENT")) throw error;
     }
   }
   return written ? next : undefined;
@@ -1150,7 +1151,7 @@ export const SLOT_HOST: SlotHost = {
       process.kill(target, 0);
       return true;
     } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "EPERM";
+      return isErrnoException(error, "EPERM");
     }
   },
   signal: (target, signal) => {
@@ -1275,7 +1276,7 @@ async function takeOverSlot(
   try {
     await mkdir(lock);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (!isErrnoException(error, "EEXIST")) throw error;
     if ((await age(lock, host)) > STALE_TAKEOVER_MS) {
       await rm(lock, { recursive: true, force: true });
     }

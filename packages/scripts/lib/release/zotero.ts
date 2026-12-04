@@ -7,6 +7,8 @@ import { releaseLine, releaseTag } from "./lines.ts";
 import type { SourceTags } from "./obsidian.ts";
 import { pushSourceTag } from "./obsidian.ts";
 
+import { isErrnoException } from "#errno";
+
 export const UPDATE_HOST_TAG = "zotero-release";
 const UPDATE_MANIFESTS = "update*.json";
 const HOST_NOTES = "release-host-notes.md";
@@ -135,7 +137,7 @@ async function readUpdateVersion(file: string): Promise<string | undefined> {
   try {
     raw = await readFile(file, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if (isErrnoException(error, "ENOENT")) return;
     throw error;
   }
   const manifest = JSON.parse(raw) as {

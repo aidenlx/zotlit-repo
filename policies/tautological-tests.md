@@ -9,4 +9,5 @@
 - **Consumer boundaries:** Verify wiring through the real consumer lifecycle. Direct hook calls establish hook behavior only; generated output must work when consumed.
 - **Change detectors:** Assert on observable behavior, not implementation structure. A test that breaks on a refactor that preserves output tests the shape of the code, not its correctness.
 - **Bulk output:** Parse or index artifacts once, then compare relevant keys and fields. Keep whole-output scans constant per artifact as the expected collection grows.
+- **Mutants:** In Vitest packages, run `pnpm mutate <file…>` on the source under review. Classify each survivor as a test gap or an equivalent mutant.
 - **Duplicate coverage:** Keep detailed behavior tests in the owning module and integration tests at consumers. Before deleting a duplicate, identify the retained test that catches the same regression.

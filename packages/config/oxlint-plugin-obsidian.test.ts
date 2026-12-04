@@ -57,7 +57,15 @@ tester.run("no-restricted-globals", rule("no-restricted-globals"), {
     },
   ],
   invalid: [
-    { code: "fetch(url);", errors: [{ messageId: "restricted" }] },
+    {
+      code: "fetch(url);",
+      errors: [
+        {
+          message:
+            "Unexpected use of 'fetch'. For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/account/core/transport.ts`. It uses fetch with CORS. For other Obsidian requests, use `requestUrl`.",
+        },
+      ],
+    },
     { code: "localStorage.getItem(k);", errors: [{ messageId: "restricted" }] },
     { code: "app.vault.read(f);", errors: [{ messageId: "restricted" }] },
     ...[

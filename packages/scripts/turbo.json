@@ -26,6 +26,7 @@
         "!lib/generated-artifacts.ts",
         "!lib/land*.ts",
         "!lib/message-usage.ts",
+        "!lib/mutate.ts",
         "!lib/nightly-e2e-notify.ts",
         "!lib/push-refs.ts",
         "!lib/record-*.ts",

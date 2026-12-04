@@ -26,6 +26,7 @@ import {
   rethrowUnreachable,
   trustVault,
 } from "#dev-vault-session";
+import { isErrnoException } from "#errno";
 import {
   buildFixture,
   DEFAULT_SCOPE_CASE,
@@ -73,12 +74,10 @@ const { evaluate: obEval, waitFor, vaultList } = session;
 
 async function readVaultRegistry(): Promise<Record<string, VaultEntry>> {
   const configPath = join(obsidianUserData(), "obsidian.json");
-  const raw = await readFile(configPath, "utf-8").catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return undefined;
-      throw error;
-    },
-  );
+  const raw = await readFile(configPath, "utf-8").catch((error: unknown) => {
+    if (isErrnoException(error, "ENOENT")) return undefined;
+    throw error;
+  });
   if (raw === undefined) return {};
 
   const config = JSON.parse(raw) as { vaults?: Record<string, VaultEntry> };

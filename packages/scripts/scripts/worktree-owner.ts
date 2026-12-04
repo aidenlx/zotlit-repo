@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { isErrnoException } from "#errno";
 import {
   CREATION_WINDOW_MS,
   isNewWorktree,
@@ -33,7 +34,7 @@ function mark(): string | undefined {
       flag: "wx",
     });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (!isErrnoException(error, "EEXIST")) throw error;
   }
   return undefined;
 }

@@ -14,6 +14,7 @@ import { buildPlugin as copyContainer } from "./templates/scripts/build-containe
 import { buildPlugin } from "./templates/scripts/build.mjs";
 
 import { DEV_VAULT_CASE_ENV, getDevVaultDir } from "#dev-vault";
+import { isErrnoException } from "#errno";
 import { parseManifest } from "#obsidian-manifest";
 
 export function deriveDevVersion(release: string): string {
@@ -132,8 +133,7 @@ export function obsidianBuildPlugin({
           join(outDir, "styles.css"),
           join(devVaultPluginDir, "styles.css"),
         ).catch((err: unknown) => {
-          if (!(err instanceof Error && "code" in err && err.code === "ENOENT"))
-            throw err;
+          if (!isErrnoException(err, "ENOENT")) throw err;
         });
         console.log(`Copied to dev vault: ${devVaultPluginDir}`);
       } catch (err) {

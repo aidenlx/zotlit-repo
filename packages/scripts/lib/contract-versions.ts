@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "zx";
 
+import { isErrnoException } from "#errno";
 import { moduleBindings, readFormatVersion } from "#format-versions";
 
 export interface ContractVersion {
@@ -169,7 +170,7 @@ export async function repositoryContractSources(
     try {
       sources.push({ path, text: await readFile(join(root, path), "utf8") });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      if (isErrnoException(error, "ENOENT")) continue;
       throw new Error(
         `${path} cannot be read, so the contract scan is not complete: ${(error as Error).message}`,
       );

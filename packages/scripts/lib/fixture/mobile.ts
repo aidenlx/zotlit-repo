@@ -16,6 +16,8 @@ import type { FixturePlugin } from "./build.ts";
 import { buildFixture } from "./build.ts";
 import type { FixtureLayout } from "./layout.ts";
 
+import { isErrnoException } from "#errno";
+
 export const MOBILE_FIXTURE_ACCOUNT = {
   userID: 7_700_001,
   username: "fixture-reader",
@@ -35,8 +37,8 @@ export async function loadMobileFixture(
 ): Promise<FakeZoteroApi> {
   const exists = await stat(layout.databasePath).then(
     () => true,
-    (error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
+    (error: unknown) => {
+      if (!isErrnoException(error, "ENOENT")) throw error;
       return false;
     },
   );

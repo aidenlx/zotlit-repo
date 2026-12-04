@@ -59,6 +59,8 @@ import {
   SLOT_HOST,
 } from "./desktop-slot.ts";
 
+import { isErrnoException } from "#errno";
+
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
@@ -1171,7 +1173,7 @@ describe.skipIf(process.env.GITHUB_ACTIONS === "true")(
       try {
         process.kill(-pgid, "SIGKILL");
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        if (!isErrnoException(error, "ESRCH")) throw error;
       }
     }
 

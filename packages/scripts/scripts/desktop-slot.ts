@@ -35,6 +35,7 @@ import {
   runExitCode,
   SILENCE_LIMIT_MS,
 } from "#desktop-slot";
+import { isErrnoException } from "#errno";
 
 const EXIT_USAGE = 2;
 
@@ -143,7 +144,7 @@ function groupAlive(pgid: number): boolean {
     process.kill(-pgid, 0);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return isErrnoException(error, "EPERM");
   }
 }
 

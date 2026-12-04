@@ -19,6 +19,8 @@ import {
   spawnZotero,
 } from "./paired-zotero.ts";
 
+import { isErrnoException } from "#errno";
+
 export const PRISTINE_SCHEMA_VERSIONS = {
   userdata: 131,
   compatibility: 9,
@@ -243,9 +245,8 @@ function signalGroup(group: number, signal: NodeJS.Signals | 0): boolean {
     process.kill(-group, signal);
     return true;
   } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === "ESRCH") return false;
-    if (code === "EPERM") return true;
+    if (isErrnoException(error, "ESRCH")) return false;
+    if (isErrnoException(error, "EPERM")) return true;
     throw error;
   }
 }

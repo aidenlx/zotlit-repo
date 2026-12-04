@@ -17,7 +17,7 @@ const FUNCTIONS = new Set([
   "ArrowFunctionExpression",
 ]);
 
-const isNode = (value: unknown): value is Node =>
+export const isNode = (value: unknown): value is Node =>
   typeof value === "object" &&
   value !== null &&
   typeof (value as { type?: unknown }).type === "string";

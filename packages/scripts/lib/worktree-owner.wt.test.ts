@@ -112,6 +112,7 @@ describe.skipIf(!WT)(
       for (const path of [
         ".config/wt.toml",
         "packages/scripts/package.json",
+        "packages/scripts/lib/errno.ts",
         "packages/scripts/lib/worktree-owner.ts",
         "packages/scripts/scripts/worktree-owner.ts",
       ]) {

@@ -3,6 +3,8 @@ import { join } from "node:path";
 
 import type { FixtureLayout } from "./layout.ts";
 
+import { isErrnoException } from "#errno";
+
 export interface PairedRunState {
   pid: number;
   debuggerPort?: number;
@@ -55,7 +57,7 @@ function processAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return isErrnoException(error, "EPERM");
   }
 }
 

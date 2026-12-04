@@ -44,6 +44,7 @@
     "lint:agent-guides": "node packages/scripts/scripts/check-agent-guides.ts",
     "lint:messages": "node packages/scripts/scripts/check-messages.ts",
     "lint:unused": "node packages/scripts/scripts/check-unused-code.ts",
+    "mutate": "node packages/scripts/scripts/mutate.ts",
     "review": "turbo run //#review:plugin //#review:reader //#review:manifest",
     "review:plugin": "eslint --quiet",
     "review:reader": "cross-env ZOTLIT_REVIEW_PLUGIN=reader eslint --quiet",
