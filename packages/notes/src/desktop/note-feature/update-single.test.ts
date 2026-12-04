@@ -1,6 +1,7 @@
 import { TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 
+import { FileExists } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
@@ -36,6 +37,18 @@ describe("createNoteToast", () => {
         }),
       ),
     ).toBe(m.notice_create_note_failed());
+  });
+
+  it("names the file that holds the note's name", () => {
+    expect(
+      createNoteToast({}).error(
+        FileExists.make({ path: "Reading notes/@rougier2014.md" }),
+      ),
+    ).toBe(
+      m.notice_create_note_name_taken({
+        path: "Reading notes/@rougier2014.md",
+      }),
+    );
   });
 });
 
