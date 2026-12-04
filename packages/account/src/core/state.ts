@@ -116,6 +116,7 @@ export type CallbackFailure =
 export type CallbackOutcome = Data.TaggedEnum<{
   SignedIn: object;
   Cancelled: object;
+  Withdrawn: object;
   Failed: { readonly reason: CallbackFailure };
 }>;
 export const CallbackOutcome = Data.taggedEnum<CallbackOutcome>();

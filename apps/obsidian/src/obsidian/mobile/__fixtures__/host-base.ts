@@ -17,6 +17,11 @@ import type { mobileFeatures } from "#obsidian/mobile/features.ts";
 
 const pluginApp = stubService<App>("App", {
   workspace: new Events() as App["workspace"],
+  appId: "mobile-vault",
+  loadLocalStorage: () => null,
+  secretStorage: stubService<SecretStorage>("SecretStorage", {
+    getSecret: () => null,
+  }),
 });
 
 export const mobileHostBase = (
@@ -47,7 +52,7 @@ export const mobileHostBase = (
         ),
       closeSettings: Effect.void,
       app: pluginApp,
-      manifest: { id: "zotlit" },
+      manifest: { id: "zotlit", version: "0.0.0" },
     }).layer,
     Layer.mock(LanguagePack)({
       locale: "en",

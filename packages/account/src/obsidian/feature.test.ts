@@ -52,7 +52,7 @@ describe("the account feature of a build with a cloud line", () => {
   });
 
   effectIt.effect(
-    "ends at start-up the route records of its vault under its own key prefix and removes an unreadable session record of its vault, and leaves each other key and secret",
+    "ends at start-up the route records of its vault under its own key prefix and removes an unreadable session record of its vault, and leaves each other key, each other secret and the session record of another vault",
     () =>
       Effect.gen(function* () {
         const route = JSON.stringify({
@@ -61,7 +61,10 @@ describe("the account feature of a build with a cloud line", () => {
           expires: 0,
         });
         const secrets: Record<string, string> = {
-          "zotlit-cloud-session": "no session record",
+          "zotlit-cloud-session-7db47cc7c11d891553325ede0154513b":
+            "no session record",
+          "zotlit-cloud-session-9f9f5111f7b27a781f1f1ddde5ebc2dd":
+            "the record of another vault",
           "another-secret": "kept",
         };
         const values: Record<string, string> = {
@@ -109,7 +112,9 @@ describe("the account feature of a build with a cloud line", () => {
 
         expect(values).toEqual({ "another-feature:old": route });
         expect(secrets).toEqual({
-          "zotlit-cloud-session": "",
+          "zotlit-cloud-session-7db47cc7c11d891553325ede0154513b": "",
+          "zotlit-cloud-session-9f9f5111f7b27a781f1f1ddde5ebc2dd":
+            "the record of another vault",
           "another-secret": "kept",
         });
       }),

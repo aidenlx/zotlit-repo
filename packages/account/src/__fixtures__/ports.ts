@@ -3,6 +3,7 @@ import { Effect, Layer, Option, Redacted } from "effect";
 import type { PendingRoute } from "#core/ports.ts";
 import {
   Browser,
+  BrowserOpenFailed,
   PendingStore,
   TokenStore,
   TokenStoreFailed,
@@ -39,25 +40,49 @@ export function memoryPendingStore() {
 
 export function recordingBrowser() {
   const opened: string[] = [];
+  const calls: ("open" | "close")[] = [];
+  const page: {
+    refusesOpen: boolean;
+    opening: Effect.Effect<void, BrowserOpenFailed>;
+  } = { refusesOpen: false, opening: Effect.void };
   return {
     opened,
+    calls,
+    page,
     layer: Layer.succeed(
       Browser,
       Browser.of({
         open: (url) =>
-          Effect.sync(() => {
+          Effect.suspend(() => {
+            if (page.refusesOpen)
+              return Effect.fail(BrowserOpenFailed.make({}));
             opened.push(url);
+            return Effect.andThen(
+              page.opening,
+              Effect.sync(() => {
+                calls.push("open");
+              }),
+            );
           }),
+        close: Effect.sync(() => {
+          calls.push("close");
+        }),
       }),
     ),
   };
 }
 
 export function memoryTokenStore(record?: string) {
-  const held = {
+  const held: {
+    record: Option.Option<string>;
+    refusesWrites: boolean;
+    refusesClears: boolean;
+    writing: Effect.Effect<void>;
+  } = {
     record: Option.fromUndefinedOr(record),
     refusesWrites: false,
     refusesClears: false,
+    writing: Effect.void,
   };
   return {
     held,
@@ -71,8 +96,12 @@ export function memoryTokenStore(record?: string) {
           Effect.suspend(() => {
             if (held.refusesWrites)
               return Effect.fail(TokenStoreFailed.make({}));
-            held.record = Option.some(Redacted.value(text));
-            return Effect.void;
+            return Effect.andThen(
+              held.writing,
+              Effect.sync(() => {
+                held.record = Option.some(Redacted.value(text));
+              }),
+            );
           }),
         clear: Effect.suspend(() => {
           if (held.refusesClears)

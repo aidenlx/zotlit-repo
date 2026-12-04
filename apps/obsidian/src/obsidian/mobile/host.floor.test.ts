@@ -117,6 +117,10 @@ it.effect(
           import("@zotlit/notes/obsidian/template/service.ts"),
         ]),
       );
+      yield* Effect.acquireRelease(
+        Effect.sync(() => vi.stubGlobal("localStorage", {})),
+        () => Effect.sync(() => vi.unstubAllGlobals()),
+      );
       const context = yield* Layer.build(
         featureServices(mobileFeatures, mobileHostBase(mobileFeatures)),
       );

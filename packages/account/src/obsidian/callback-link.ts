@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -18,13 +18,13 @@ export const authCallbackLink = protocolHandler(authCallbackAction, (data) =>
       error: data.error,
       iss: data.iss,
     });
-    yield* notifier.show(
-      CallbackOutcome.$match(outcome, {
-        SignedIn: () => m.notice_account_signed_in(),
-        Cancelled: () => m.notice_account_sign_in_cancelled(),
-        Failed: () => m.notice_account_sign_in_failed(),
-      }),
-    );
+    const notice = CallbackOutcome.$match(outcome, {
+      SignedIn: () => Option.some(m.notice_account_signed_in()),
+      Cancelled: () => Option.some(m.notice_account_sign_in_cancelled()),
+      Withdrawn: () => Option.none(),
+      Failed: () => Option.some(m.notice_account_sign_in_failed()),
+    });
+    if (Option.isSome(notice)) yield* notifier.show(notice.value);
     return outcome;
   }),
 );

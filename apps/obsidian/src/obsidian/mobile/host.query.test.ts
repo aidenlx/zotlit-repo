@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import type { Context } from "effect";
 import { Effect, Layer, Stream } from "effect";
+import { afterAll, beforeAll, vi } from "vitest";
 
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import type { AnnotationInsertRequest } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
@@ -30,6 +31,13 @@ import { mobileCapabilities } from "./capabilities.ts";
 import { mobileFeatures } from "./features.ts";
 
 const base = mobileHostBase(mobileFeatures);
+
+beforeAll(() => {
+  vi.stubGlobal("localStorage", {});
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
 
 it("runs ZotLit Query view jobs of the online library on the Mobile host, and answers an export as unavailable", async () => {
   await using stack = new AsyncDisposableStack();

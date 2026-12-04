@@ -11,6 +11,9 @@ import {
   updateAllProtocolActionId,
 } from "@zotlit/protocol/actions";
 
+const accountLinkActions =
+  __CLOUD_LINE__ === null ? [] : ([authCallbackAction] as const);
+
 export const linkActions = [
   protocolActionId("open"),
   protocolActionId("update"),
@@ -22,7 +25,10 @@ export const linkActions = [
   exploreProtocolActionId,
   showInLibraryProtocolActionId,
   openAttachmentProtocolActionId,
-  ...(__CLOUD_LINE__ === null ? [] : ([authCallbackAction] as const)),
+  ...accountLinkActions,
 ] as const;
 
-export const mobileLinkActions = [showInLibraryProtocolActionId] as const;
+export const mobileLinkActions = [
+  showInLibraryProtocolActionId,
+  ...accountLinkActions,
+] as const;

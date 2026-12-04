@@ -18,7 +18,7 @@ export const mobileHost = defineHost<typeof mobileFeatures, never>({
   },
   settingTab: {
     top: ["literature-notes"],
-    pages: ["citations", "zotero", "advanced"],
+    pages: ["citations", "zotero", "account", "advanced"],
   },
   fileMenu: ["indexed-key", "annotation-history", "query-file"],
   folderMenu: ["query-file"],

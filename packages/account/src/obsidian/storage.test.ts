@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect, Option, Redacted } from "effect";
 import { expect } from "vitest";
 
-import { pendingStore, SESSION_SECRET_ID, tokenStore } from "./storage.ts";
+import { pendingStore, sessionSecretId, tokenStore } from "./storage.ts";
 
 function allVaultsStorage() {
   const items = new Map<string, string>();
@@ -22,6 +22,8 @@ function vaultStorage() {
       void (value === null ? items.delete(key) : items.set(key, value)),
   };
 }
+
+const SESSION_ID = "zotlit-cloud-session-7db47cc7c11d891553325ede0154513b";
 
 const ROUTE = {
   state: "state-1",
@@ -110,24 +112,44 @@ function secretStorage(held: Record<string, string> = {}) {
 }
 
 it.effect(
-  "keeps the session record as one secret of the vault under an ID that Obsidian accepts, and reads it again",
+  "names the session record after its vault with an ID that Obsidian accepts, on a host that holds the secrets of every vault in one store",
+  () =>
+    Effect.gen(function* () {
+      const ids = yield* Effect.forEach(
+        [
+          "vault-a",
+          "0123456789abcdef",
+          "/storage/emulated/0/Documents/Test",
+          "documents/Fixture",
+          "documents/archive/Fixture",
+        ],
+        (vaultId) => sessionSecretId(vaultId),
+        { concurrency: 1 },
+      );
+
+      expect(ids[0]).toBe(SESSION_ID);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids) expect(id).toMatch(/^[a-z0-9-]{1,64}$/);
+    }),
+);
+
+it.effect(
+  "keeps the session record as one secret under the ID of its vault, and reads it again",
   () =>
     Effect.gen(function* () {
       const secrets = secretStorage({ "another-secret": "kept" });
-      const store = tokenStore(secrets);
+      const store = tokenStore(secrets, SESSION_ID);
 
       const empty = yield* store.read;
       yield* store.write(Redacted.make("a record"));
-      const read = yield* tokenStore(secrets).read;
-
-      expect(SESSION_SECRET_ID).toBe("zotlit-cloud-session");
+      const read = yield* tokenStore(secrets, SESSION_ID).read;
       expect(empty).toEqual(Option.none());
       expect(Option.map(read, (record) => Redacted.value(record))).toEqual(
         Option.some("a record"),
       );
       expect(secrets.held).toEqual({
         "another-secret": "kept",
-        "zotlit-cloud-session": "a record",
+        [SESSION_ID]: "a record",
       });
     }),
 );
@@ -137,7 +159,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const secrets = secretStorage();
-      const store = tokenStore(secrets);
+      const store = tokenStore(secrets, SESSION_ID);
 
       yield* store.clear;
       const untouched = [...secrets.writes];
@@ -148,8 +170,8 @@ it.effect(
 
       expect(untouched).toEqual([]);
       expect(secrets.writes).toEqual([
-        ["zotlit-cloud-session", "a record"],
-        ["zotlit-cloud-session", ""],
+        [SESSION_ID, "a record"],
+        [SESSION_ID, ""],
       ]);
       expect(read).toEqual(Option.none());
     }),
@@ -160,13 +182,16 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const secrets = secretStorage();
-      const store = tokenStore({
-        getSecret: secrets.getSecret,
-        setSecret: (_id, secret) => {
-          if (secret !== "a record") throw new Error(secret);
-          secrets.setSecret(SESSION_SECRET_ID, secret);
+      const store = tokenStore(
+        {
+          getSecret: secrets.getSecret,
+          setSecret: (id, secret) => {
+            if (secret !== "a record") throw new Error(secret);
+            secrets.setSecret(id, secret);
+          },
         },
-      });
+        SESSION_ID,
+      );
 
       const unsaved = yield* Effect.flip(store.write(Redacted.make("refused")));
       yield* store.write(Redacted.make("a record"));
@@ -175,6 +200,6 @@ it.effect(
       expect(JSON.stringify([unsaved, uncleared])).toBe(
         '[{"_tag":"TokenStoreFailed"},{"_tag":"TokenStoreFailed"}]',
       );
-      expect(secrets.held).toEqual({ "zotlit-cloud-session": "a record" });
+      expect(secrets.held).toEqual({ [SESSION_ID]: "a record" });
     }),
 );

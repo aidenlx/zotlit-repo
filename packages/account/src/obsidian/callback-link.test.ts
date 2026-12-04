@@ -15,12 +15,13 @@ import { CallbackOutcome } from "#core/state.ts";
 it.effect.each([
   [CallbackOutcome.SignedIn(), [[m.notice_account_signed_in()]]],
   [CallbackOutcome.Cancelled(), [[m.notice_account_sign_in_cancelled()]]],
+  [CallbackOutcome.Withdrawn(), []],
   [
     CallbackOutcome.Failed({ reason: "unknown-state" }),
     [[m.notice_account_sign_in_failed()]],
   ],
 ] as const)(
-  "hands the callback of the link to the account and shows one notice for its outcome %#",
+  "hands the callback of the link to the account and shows the notice of its outcome, and none for an attempt that no longer waits %#",
   ([outcome, notices]) =>
     Effect.gen(function* () {
       const received: CallbackParams[] = [];

@@ -16,6 +16,7 @@ import {
   CLOUD_ORIGINS_KEY,
   pendingStore,
   ROUTE_NAMESPACE,
+  sessionSecretId,
   tokenStore,
 } from "./storage.ts";
 
@@ -40,8 +41,10 @@ export function accountOn(
         "Account",
         { provides: [Account] },
         Layer.unwrap(
-          Effect.map(PluginHost, ({ app, manifest }) =>
-            layerAccount({
+          Effect.gen(function* () {
+            const { app, manifest } = yield* PluginHost;
+            const sessionId = yield* sessionSecretId(app.appId);
+            return layerAccount({
               vaultId: app.appId,
               clientVersion: manifest.version,
               config: Effect.sync(() =>
@@ -57,11 +60,14 @@ export function accountOn(
                   }),
                 ),
                 layerBrowser,
-                Layer.succeed(TokenStore, tokenStore(app.secretStorage)),
+                Layer.succeed(
+                  TokenStore,
+                  tokenStore(app.secretStorage, sessionId),
+                ),
                 layerCloudHttpClient,
               ]),
-            ),
-          ),
+            );
+          }),
         ),
       ),
     ],

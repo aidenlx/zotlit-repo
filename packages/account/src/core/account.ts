@@ -148,6 +148,26 @@ export const layerAccount = (options: AccountOptions) =>
         open: false,
       });
       const tokenLock = yield* Semaphore.make(1);
+      const page = yield* Ref.make(Option.none<string>());
+      const pageLock = yield* Semaphore.make(1);
+
+      const closePage = (attempt: string) =>
+        Ref.modify(page, (owner) =>
+          Option.contains(owner, attempt)
+            ? [true, Option.none<string>()]
+            : [false, owner],
+        ).pipe(
+          Effect.flatMap((owned) => (owned ? browser.close : Effect.void)),
+          Semaphore.withPermit(pageLock),
+        );
+
+      yield* Effect.addFinalizer(() =>
+        Ref.getAndSet(page, Option.none()).pipe(
+          Effect.flatMap((owner) =>
+            Option.isSome(owner) ? browser.close : Effect.void,
+          ),
+        ),
+      );
 
       const routes = yield* pending.routes;
       yield* Effect.forEach(
@@ -354,14 +374,38 @@ export const layerAccount = (options: AccountOptions) =>
           },
           verifier,
         );
-        yield* browser.open(authorizeUrl(config, { state: id, challenge }));
-      }).pipe(Effect.withSpan("Account.signIn"));
+        const opened = yield* Semaphore.withPermit(pageLock)(
+          Ref.set(page, Option.some(id)).pipe(
+            Effect.andThen(
+              browser.open(authorizeUrl(config, { state: id, challenge })),
+            ),
+            Effect.tapError(() => Ref.set(page, Option.none())),
+            Effect.result,
+          ),
+        );
+        if (Result.isSuccess(opened)) return;
+        yield* pending.end(id);
+        yield* apply(
+          AccountEvent.AttemptEnded({ attempt: id, notice: "failed" }),
+        );
+        yield* Effect.logWarning("Could not open the sign-in page");
+      }).pipe(Effect.withSpan("Account.signIn"), withLogCategory("account"));
 
-      const cancelSignIn = Effect.gen(function* () {
-        const before = yield* apply(AccountEvent.SignInCancelled());
-        if (Option.isSome(before) && before.value._tag === "SigningIn")
-          yield* pending.end(before.value.attempt.id);
-      }).pipe(Effect.withSpan("Account.cancelSignIn"));
+      const cancelSignIn = Semaphore.withPermit(tokenLock)(
+        Effect.gen(function* () {
+          const before = yield* apply(AccountEvent.SignInCancelled());
+          if (Option.isNone(before) || before.value._tag !== "SigningIn")
+            return Option.none();
+          const { id } = before.value.attempt;
+          yield* pending.end(id);
+          return Option.some(id);
+        }),
+      ).pipe(
+        Effect.flatMap((cancelled) =>
+          Option.isSome(cancelled) ? closePage(cancelled.value) : Effect.void,
+        ),
+        Effect.withSpan("Account.cancelSignIn"),
+      );
 
       const failed = (reason: CallbackFailure) =>
         CallbackOutcome.Failed({ reason });
@@ -375,7 +419,7 @@ export const layerAccount = (options: AccountOptions) =>
         );
         return Option.isSome(live)
           ? failed(reason)
-          : CallbackOutcome.Cancelled();
+          : CallbackOutcome.Withdrawn();
       });
 
       const receiveCallback = Effect.fn("Account.receiveCallback")(function* ({
@@ -400,11 +444,13 @@ export const layerAccount = (options: AccountOptions) =>
         const now = yield* Clock.currentTimeMillis;
         if (now >= route.value.expires) {
           yield* pending.end(id);
+          yield* closePage(id);
           return yield* fail(id, "expired");
         }
         if (iss !== config.issuer) return failed("issuer");
         const verifier = yield* pending.verifier(id);
         yield* pending.end(id);
+        yield* closePage(id);
         if (error === "access_denied") {
           yield* apply(
             AccountEvent.AttemptEnded({ attempt: id, notice: "cancelled" }),
@@ -422,21 +468,20 @@ export const layerAccount = (options: AccountOptions) =>
         }
         const kept = yield* Semaphore.withPermit(tokenLock)(
           Effect.gen(function* () {
+            const waiting = yield* SubscriptionRef.get(state);
+            if (waiting._tag !== "SigningIn" || waiting.attempt.id !== id)
+              return "cancelled";
             const saved = yield* Effect.result(keep(config, tokens.success));
             if (Result.isFailure(saved)) return "unsaved";
-            const live = yield* apply(
-              AccountEvent.AttemptSucceeded({ attempt: id }),
-            );
-            if (Option.isSome(live)) return "signed-in";
-            yield* drop;
-            return "cancelled";
+            yield* apply(AccountEvent.AttemptSucceeded({ attempt: id }));
+            return "signed-in";
           }),
         );
         if (kept === "unsaved") {
           yield* storeFailureLog("save");
           return yield* fail(id, "store");
         }
-        if (kept === "cancelled") return CallbackOutcome.Cancelled();
+        if (kept === "cancelled") return CallbackOutcome.Withdrawn();
         yield* load;
         return CallbackOutcome.SignedIn();
       }, withLogCategory("account"));

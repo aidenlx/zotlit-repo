@@ -1,4 +1,4 @@
-import { DateTime } from "effect";
+import { DateTime, Effect } from "effect";
 import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   CLOUD_ORIGINS_KEY,
   ROUTE_NAMESPACE,
-  SESSION_SECRET_ID,
+  sessionSecretId,
   VERIFIER_NAMESPACE,
 } from "@zotlit/account/obsidian/storage.ts";
 import { completeSignIn, startCloud } from "@zotlit/cloud-testing";
@@ -88,6 +88,11 @@ describe.skipIf(!reachable)("Account", () => {
         `path=${join(folder, `account-${name}.png`)}`,
       ]);
     };
+    const sessionId = await Effect.runPromise(
+      sessionSecretId(
+        await obRun(run.vaultId, ({ app }) => app.appId, undefined),
+      ),
+    );
     const sessionRecord = () =>
       obRun(
         run.vaultId,
@@ -95,7 +100,7 @@ describe.skipIf(!reachable)("Account", () => {
           const record = app.secretStorage.getSecret(secret) ?? "";
           return { held: record !== "", ofCloud: record.includes(origin) };
         },
-        { secret: SESSION_SECRET_ID, origin: cloud.accountOrigin },
+        { secret: sessionId, origin: cloud.accountOrigin },
       );
     const rowShows = (rowName: string, expected: string, what: string) =>
       obRunUntil(
@@ -138,7 +143,7 @@ describe.skipIf(!reachable)("Account", () => {
             key: CLOUD_ORIGINS_KEY,
             routes: ROUTE_NAMESPACE,
             verifiers: VERIFIER_NAMESPACE,
-            secret: SESSION_SECRET_ID,
+            secret: sessionId,
           },
         );
         await reloadPlugin();
@@ -291,7 +296,7 @@ describe.skipIf(!reachable)("Account", () => {
         run.vaultId,
         ({ app }, { secret }) =>
           app.secretStorage.listSecrets().includes(secret),
-        { secret: SESSION_SECRET_ID },
+        { secret: sessionId },
       ),
     ).toBe(false);
   });

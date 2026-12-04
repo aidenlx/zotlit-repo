@@ -5,9 +5,11 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Option,
+  Scope,
   Stream,
 } from "effect";
 import { HttpClient } from "effect/http";
@@ -19,6 +21,7 @@ import { CLIENT_VERSION_HEADER } from "@zotlit/cloud-contract";
 import { Account, layerAccount } from "./account.ts";
 import type { CloudConfig } from "./cloud.ts";
 import type { PendingRoute } from "./ports.ts";
+import { BrowserOpenFailed } from "./ports.ts";
 import { AccountRead, AccountState, CallbackOutcome } from "./state.ts";
 
 import {
@@ -135,6 +138,20 @@ const vaultWith = Effect.fnUntraced(function* (
 const vault = Effect.suspend(() => vaultWith());
 
 const accessExpires = TestClock.adjust(Duration.minutes(16));
+
+const gate = <E = never>() =>
+  Effect.gen(function* () {
+    const reached = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void, E>();
+    return {
+      reached: Deferred.await(reached),
+      release,
+      held: Effect.andThen(
+        Deferred.succeed(reached, undefined),
+        Deferred.await(release),
+      ),
+    };
+  });
 
 describe("an api call with no usable token", () => {
   it.effect("fails as signed out before a request leaves", () =>
@@ -305,7 +322,7 @@ describe("a Cancel while the sign-in completes", () => {
         yield* Deferred.succeed(release, undefined);
         const outcome = yield* Fiber.join(completion);
 
-        assert.deepStrictEqual(outcome, CallbackOutcome.Cancelled());
+        assert.deepStrictEqual(outcome, CallbackOutcome.Withdrawn());
         const state = yield* service.state;
         assert.deepStrictEqual(
           state,
@@ -335,8 +352,9 @@ describe("a Cancel while the sign-in completes", () => {
         yield* Effect.yieldNow;
         yield* service.cancelSignIn;
         yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(completion);
+        const outcome = yield* Fiber.join(completion);
 
+        assert.deepStrictEqual(outcome, CallbackOutcome.Withdrawn());
         const state = yield* service.state;
         assert.deepStrictEqual(
           state,
@@ -368,6 +386,341 @@ describe("a Cancel while the sign-in completes", () => {
         const state = yield* service.state;
         assert.strictEqual(waiting._tag, "SigningIn");
         assert.deepStrictEqual(state, waiting);
+      }),
+  );
+
+  it.effect(
+    "signs in with a new attempt after it, and the answer of the first attempt leaves the new session as it is",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, callback } = yield* vault;
+        const release = yield* Deferred.make<void>();
+        cloud.script.token = Effect.andThen(Deferred.await(release), granted);
+        cloud.script.me = answers.json(200, ME);
+        yield* service.signIn;
+        const completion = yield* Effect.forkChild(
+          service.receiveCallback(callback()),
+        );
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        yield* service.cancelSignIn;
+        yield* service.signIn;
+        cloud.script.token = answers.json(200, {
+          ...TOKENS,
+          refresh_token: "SecondRefresh",
+        });
+        const second = yield* service.receiveCallback(callback());
+
+        yield* Deferred.succeed(release, undefined);
+        const first = yield* Fiber.join(completion);
+
+        assert.deepStrictEqual(second, CallbackOutcome.SignedIn());
+        assert.deepStrictEqual(first, CallbackOutcome.Withdrawn());
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SignedIn");
+        const kept = store.held.record;
+        assert.deepStrictEqual(kept, Option.some(recordOf("SecondRefresh")));
+        const me = yield* service.api.me;
+        assert.strictEqual(me.account.email, ME.account.email);
+      }),
+  );
+
+  it.effect(
+    "waits for the store write of the sign-in that completes, so the state and the record agree",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, callback } = yield* vault;
+        const write = yield* gate();
+        store.held.writing = write.held;
+        cloud.script.token = granted;
+        cloud.script.me = answers.json(200, ME);
+        yield* service.signIn;
+        const completion = yield* Effect.forkChild(
+          service.receiveCallback(callback()),
+        );
+        yield* write.reached;
+        const cancel = yield* Effect.forkChild(service.cancelSignIn);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        const during = yield* service.state;
+
+        yield* Deferred.succeed(write.release, undefined);
+        const outcome = yield* Fiber.join(completion);
+        yield* Fiber.join(cancel);
+
+        assert.strictEqual(during._tag, "SigningIn");
+        assert.deepStrictEqual(outcome, CallbackOutcome.SignedIn());
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SignedIn");
+        const kept = store.held.record;
+        assert.deepStrictEqual(kept, Option.some(STORED));
+      }),
+  );
+});
+
+describe("the browser page of a sign-in attempt", () => {
+  it.effect(
+    "closes the page at a Cancel only after the pending open of its attempt has settled",
+    () =>
+      Effect.gen(function* () {
+        const { browser, service } = yield* vault;
+        const open = yield* gate<BrowserOpenFailed>();
+        browser.page.opening = open.held;
+        const signIn = yield* Effect.forkChild(service.signIn);
+        yield* open.reached;
+        const cancel = yield* Effect.forkChild(service.cancelSignIn);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        const during = [...browser.calls];
+        const state = yield* service.state;
+
+        yield* Deferred.succeed(open.release, undefined);
+        yield* Fiber.join(signIn);
+        yield* Fiber.join(cancel);
+
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(during, []);
+        assert.deepStrictEqual(browser.calls, ["open", "close"]);
+      }),
+  );
+
+  it.effect(
+    "opens the page of a new attempt after the close of the cancelled attempt whose open was pending, and the new attempt owns it",
+    () =>
+      Effect.gen(function* () {
+        const { browser, service } = yield* vault;
+        const open = yield* gate<BrowserOpenFailed>();
+        browser.page.opening = open.held;
+        const first = yield* Effect.forkChild(service.signIn);
+        yield* open.reached;
+        browser.page.opening = Effect.void;
+        const cancel = yield* Effect.forkChild(service.cancelSignIn);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        const second = yield* Effect.forkChild(service.signIn);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+
+        yield* Deferred.succeed(open.release, undefined);
+        yield* Fiber.join(first);
+        yield* Fiber.join(cancel);
+        yield* Fiber.join(second);
+
+        assert.deepStrictEqual(browser.calls, ["open", "close", "open"]);
+        const state = yield* service.state;
+        assert.strictEqual(
+          state._tag === "SigningIn" && state.attempt.id,
+          new URL(browser.opened[1]!).searchParams.get("state"),
+        );
+        yield* service.cancelSignIn;
+        assert.deepStrictEqual(browser.calls, [
+          "open",
+          "close",
+          "open",
+          "close",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "sends no close at a Cancel whose pending open then fails, because the attempt owns no page",
+    () =>
+      Effect.gen(function* () {
+        const { browser, service } = yield* vault;
+        const open = yield* gate<BrowserOpenFailed>();
+        browser.page.opening = open.held;
+        const signIn = yield* Effect.forkChild(service.signIn);
+        yield* open.reached;
+        const cancel = yield* Effect.forkChild(service.cancelSignIn);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+
+        yield* Deferred.fail(open.release, BrowserOpenFailed.make({}));
+        yield* Fiber.join(signIn);
+        yield* Fiber.join(cancel);
+
+        assert.deepStrictEqual(browser.calls, []);
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+      }),
+  );
+
+  it.effect(
+    "closes the page at a callback that arrives after the sign-in expired",
+    () =>
+      Effect.gen(function* () {
+        const { browser, service, callback } = yield* vault;
+        yield* service.signIn;
+        yield* TestClock.adjust(Duration.minutes(11));
+
+        const outcome = yield* service.receiveCallback(callback());
+
+        assert.deepStrictEqual(
+          outcome,
+          CallbackOutcome.Failed({ reason: "expired" }),
+        );
+        assert.deepStrictEqual(browser.calls, ["open", "close"]);
+      }),
+  );
+
+  it.effect(
+    "sends a close at the unload of the plugin while the open of its attempt is pending",
+    () =>
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const { browser, service } = yield* Scope.provide(vault, scope);
+        const open = yield* gate<BrowserOpenFailed>();
+        browser.page.opening = open.held;
+        const signIn = yield* Effect.forkChild(service.signIn);
+        yield* open.reached;
+
+        yield* Scope.close(scope, Exit.void);
+
+        assert.lengthOf(browser.opened, 1);
+        assert.deepStrictEqual(browser.calls, ["close"]);
+        yield* Fiber.interrupt(signIn);
+      }),
+  );
+
+  it.effect.each([
+    ["no attempt started", "none"],
+    ["the callback of the attempt was consumed", "consumed"],
+    ["the page did not open", "refused"],
+  ] as const)(
+    "sends no close at the unload of the plugin when %s",
+    ([, ended]) =>
+      Effect.gen(function* () {
+        const browser = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const started = yield* vault;
+            if (ended === "consumed") yield* started.signedIn;
+            if (ended === "refused") {
+              started.browser.page.refusesOpen = true;
+              yield* started.service.signIn;
+            }
+            return started.browser;
+          }),
+        );
+
+        assert.deepStrictEqual(
+          browser.calls,
+          ended === "consumed" ? ["open", "close"] : [],
+        );
+      }),
+  );
+
+  it.effect(
+    "closes the page when the callback of its attempt is consumed, for a sign-in and for a refusal",
+    () =>
+      Effect.gen(function* () {
+        const { browser, service, callback, signedIn } = yield* vault;
+        yield* signedIn;
+        yield* service.signOut;
+        yield* service.signIn;
+        yield* service.receiveCallback({ ...callback(), code: undefined });
+
+        assert.deepStrictEqual(browser.calls, [
+          "open",
+          "close",
+          "open",
+          "close",
+        ]);
+      }),
+  );
+
+  it.effect(
+    "closes the page at a Cancel, before the next attempt opens its page",
+    () =>
+      Effect.gen(function* () {
+        const { browser, service } = yield* vault;
+        yield* service.signIn;
+        yield* service.cancelSignIn;
+        yield* service.signIn;
+
+        assert.deepStrictEqual(browser.calls, ["open", "close", "open"]);
+      }),
+  );
+
+  it.effect(
+    "leaves the page of the current attempt open at a callback that is not its own: a cancelled attempt, an unknown state, another vault, another issuer",
+    () =>
+      Effect.gen(function* () {
+        const { browser, pending, service, callback } = yield* vault;
+        yield* service.signIn;
+        const cancelled = callback();
+        yield* service.cancelSignIn;
+        yield* service.signIn;
+        pending.routes.set("state-b", {
+          state: "state-b",
+          vaultId: "vault-b",
+          expires: Number.MAX_SAFE_INTEGER,
+        });
+        const before = [...browser.calls];
+
+        const outcomes = yield* Effect.forEach(
+          [
+            cancelled,
+            { ...callback(), state: "unknown" },
+            { ...callback(), state: "state-b" },
+            { ...callback(), iss: LATER.issuer },
+          ],
+          (params) => service.receiveCallback(params),
+          { concurrency: 1 },
+        );
+
+        assert.deepStrictEqual(
+          outcomes.map(
+            (outcome) => outcome._tag === "Failed" && outcome.reason,
+          ),
+          ["unknown-state", "unknown-state", "other-vault", "issuer"],
+        );
+        assert.deepStrictEqual(browser.calls, before);
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SigningIn");
+      }),
+  );
+
+  it.effect("closes the page when the plugin unloads during the wait", () =>
+    Effect.gen(function* () {
+      const browser = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const started = yield* vault;
+          yield* started.service.signIn;
+          return started.browser;
+        }),
+      );
+
+      assert.deepStrictEqual(browser.calls, ["open", "close"]);
+    }),
+  );
+
+  it.effect(
+    "ends the attempt as failed when the page does not open, with no route, no verifier and no page to close",
+    () =>
+      Effect.gen(function* () {
+        const { browser, pending, service } = yield* vault;
+        browser.page.refusesOpen = true;
+
+        yield* service.signIn;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "failed" }),
+        );
+        assert.strictEqual(pending.routes.size, 0);
+        assert.strictEqual(pending.verifiers.size, 0);
+        assert.deepStrictEqual(browser.calls, []);
+        browser.page.refusesOpen = false;
+        yield* service.signIn;
+        const next = yield* service.state;
+        assert.strictEqual(next._tag, "SigningIn");
       }),
   );
 });

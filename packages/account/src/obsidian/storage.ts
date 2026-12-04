@@ -16,7 +16,21 @@ export const CLOUD_ORIGINS_KEY = "zotlit-cloud-origins";
 export const ROUTE_NAMESPACE = "zotlit-auth-route:";
 export const VERIFIER_NAMESPACE = "zotlit-auth-verifier:";
 
-export const SESSION_SECRET_ID = "zotlit-cloud-session";
+const SESSION_SECRET_PREFIX = "zotlit-cloud-session-";
+const VAULT_DIGEST_BYTES = 16;
+
+export const sessionSecretId = (vaultId: string): Effect.Effect<string> =>
+  Effect.promise(() =>
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(vaultId)),
+  ).pipe(
+    Effect.map(
+      (digest) =>
+        SESSION_SECRET_PREFIX +
+        Array.from(new Uint8Array(digest, 0, VAULT_DIGEST_BYTES), (byte) =>
+          byte.toString(16).padStart(2, "0"),
+        ).join(""),
+    ),
+  );
 
 const RouteText = Schema.fromJsonString(PendingRoute);
 const decodeRoute = Schema.decodeUnknownOption(RouteText);
@@ -67,12 +81,13 @@ export function pendingStore({
 
 export function tokenStore(
   secrets: Pick<SecretStorage, "getSecret" | "setSecret">,
+  id: string,
 ): TokenStore["Service"] {
-  const held = () => secrets.getSecret(SESSION_SECRET_ID) ?? "";
+  const held = () => secrets.getSecret(id) ?? "";
   const set = (record: string) =>
     Effect.try({
       try: () => {
-        secrets.setSecret(SESSION_SECRET_ID, record);
+        secrets.setSecret(id, record);
       },
       catch: () => TokenStoreFailed.make({}),
     });

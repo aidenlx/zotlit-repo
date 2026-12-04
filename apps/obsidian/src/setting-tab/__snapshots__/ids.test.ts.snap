@@ -47,6 +47,8 @@ settings_pages
       settings_zotero_editing
     settings_zotero_search
       settings_search_index
+  settings_page_account
+    settings_account_sign_in
   settings_page_advanced
     settings_update_notices
     settings_advanced_template_engine
