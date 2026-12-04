@@ -11,7 +11,7 @@ faq:
   - question: "Which plugin should I use if I do not use Zotero?"
     answer: "ZotLit and Zotero Integration work with Zotero only. Citations reads a BibLaTeX or CSL-JSON file, but Citations 0.4.5 no longer loads in Obsidian 1.15. Obsidian no longer runs old ES5 JavaScript plugins, and Citations has had no release since 24 September 2022."
   - question: "Citations stopped working after an Obsidian update. What now?"
-    answer: "Citations 0.4.5 does not start on Obsidian 1.15 because Obsidian no longer runs its older JavaScript format. At each start, Obsidian shows the notice Failed to load plugin “obsidian-citation-plugin”. Your old literature notes are ordinary Markdown files, so they and your [[@…]] links stay intact. Install ZotLit, match your folder and @citationKey note names, link your old notes to Zotero, and follow the Migrate from Citations guide."
+    answer: "Citations 0.4.5 does not start on Obsidian 1.15 because Obsidian no longer runs its older JavaScript format. At each start, Obsidian shows the notice Failed to load plugin “obsidian-citation-plugin”. The details are on Citations plugin not working. Your old literature notes are ordinary Markdown files, so they and your [[@…]] links stay intact. Install ZotLit, match your folder and @citationKey note names, link your old notes to Zotero, and follow the Migrate from Citations guide."
 ---
 
 import { LessonLink } from "#components/lesson-link.tsx";
@@ -35,7 +35,7 @@ All facts about Zotero Integration and Citations below were checked on 11 Novemb
 | Phone or tablet                        | Yes, from the [Zotero online library](/docs/how-to/use-zotero-online-library). Note creation needs the desktop app.                               | No. Desktop only.                                                                                                                | No. Desktop only.                                                                                                                                             |
 | Oldest Obsidian it accepts             | 1.15.1, with installer 1.13.4 or later.                                                                                                           | 1.1.1.                                                                                                                           | 0.9.20.                                                                                                                                                       |
 | Zotero versions                        | Zotero 9 and 10.                                                                                                                                  | Not stated in its documentation.                                                                                                 | Not stated in its documentation; it reads an export file.                                                                                                     |
-| Latest release                         | 2.2.3, 14 November 2026.                                                                                                                          | 3.2.1, 11 August 2024.                                                                                                           | 0.4.5, 24 September 2022.                                                                                                                                     |
+| Latest release                         | See the [changelog](/changelog).                                                                                                                  | 3.2.1, 11 August 2024.                                                                                                           | 0.4.5, 24 September 2022.                                                                                                                                     |
 | Repository activity (11 November 2026) | Last change 9 November 2026 (main branch). 22 open issues.                                                                                        | Last change 6 March 2026. 248 open issues, 15 open pull requests.                                                                | Last change 24 September 2022. 160 open issues, 15 open pull requests.                                                                                        |
 
 ## Where Zotero Integration fits
@@ -49,7 +49,7 @@ All facts about Zotero Integration and Citations below were checked on 11 Novemb
 Citations reads an exported BibLaTeX (`.bib`) or CSL-JSON file to create literature notes and Markdown citations. Facts below were checked on 4 December 2026:
 
 - The last release of Citations is 0.4.5, published on 24 September 2022. There has been no release since.
-- In Obsidian 1.15, Citations 0.4.5 does not load. Obsidian shows the notice `Failed to load plugin "obsidian-citation-plugin"`. Obsidian no longer runs plugins built as old ES5 JavaScript.
+- In Obsidian 1.15, Citations 0.4.5 does not load. Obsidian shows the notice `Failed to load plugin "obsidian-citation-plugin"`. Obsidian no longer runs plugins built as old ES5 JavaScript. See [Citations plugin not working](/docs/answers/citations-plugin-not-working).
 - [Issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288), reported on 25 October 2026, is still open. The maintainer has not replied.
 - A community fix, [pull request #289](https://github.com/hans/obsidian-citation-plugin/pull/289), is not merged.
 - To move your existing `@citekey` notes and `[[@…]]` links to ZotLit, follow the [Migrate from Citations guide](/docs/how-to/migrate-from-citations).
@@ -80,7 +80,7 @@ ZotLit and Zotero Integration work with Zotero only. Citations reads a BibLaTeX 
 
 ### Citations stopped working after an Obsidian update. What now?
 
-Citations 0.4.5 does not start on Obsidian 1.15 because Obsidian no longer runs its older JavaScript format. At each start, Obsidian shows the notice Failed to load plugin “obsidian-citation-plugin”. Your old literature notes are ordinary Markdown files, so they and your `[[@…]]` links stay intact. Install ZotLit, match your folder and `@citationKey` note names, link your old notes to Zotero, and follow the [Migrate from Citations guide](/docs/how-to/migrate-from-citations).
+Citations 0.4.5 does not start on Obsidian 1.15 because Obsidian no longer runs its older JavaScript format. At each start, Obsidian shows the notice Failed to load plugin “obsidian-citation-plugin”. The details are on [Citations plugin not working](/docs/answers/citations-plugin-not-working). Your old literature notes are ordinary Markdown files, so they and your `[[@…]]` links stay intact. Install ZotLit, match your folder and `@citationKey` note names, link your old notes to Zotero, and follow the [Migrate from Citations guide](/docs/how-to/migrate-from-citations).
 
 ## Next step [#next-step]
 

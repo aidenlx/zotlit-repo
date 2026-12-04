@@ -1,7 +1,7 @@
 ---
 title: "从 Citations 迁移"
-searchTitle: "用 ZotLit 替换 Obsidian 的 Citations 插件"
-description: "Citations 在 Obsidian 1.15 中已无法加载。保留你的 @citekey 文献笔记和 [[@…]] 链接，按步骤迁移到 ZotLit。"
+searchTitle: "Obsidian Citations 插件替代：迁移到 ZotLit"
+description: "Citations 插件在 Obsidian 1.15 中已无法加载。迁移到替代插件 ZotLit，保留你的 @citekey 文献笔记和 [[@…]] 链接，按步骤完成迁移。"
 ---
 
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
@@ -356,7 +356,7 @@ Pandoc 引用 `[@key]` 通过文献引用标识指定文献，因此即使该文
 - **`[[@key]]` 链接未出现在 <UiLabel name={m.references_view_name()} /> 侧边栏中：** 如果要保留 `[[@key]]` 作为引用，请开启 <UiLabel name={m.settings_citation_wikilink_citations_name()} />（[保留 `[[@…]]` 链接](#keep-wikilinks)），使用不带别名的普通链接，并关联目标笔记（[第 5 步](#link-old-notes)）。或者改为 Pandoc 引用 `[@key]`（[或转换为 Pandoc 引用](#convert-to-pandoc)）。
 - **点击引用没有打开笔记，而是把光标放了进去：** 在 <SettingsPath page={m.settings_page_citations()} /> 中开启 <UiLabel name={m.settings_citation_open_as_links_name()} />。
 - **点击引用时为文献新建了第二篇笔记：** 该文献的旧 Citations 笔记尚未关联到 Zotero。请关联旧笔记（[第 5 步](#link-old-notes)），再删除新建的第二篇笔记。
-- **每次启动 Obsidian 都会弹出提示“Failed to load plugin “obsidian-citation-plugin””：** Citations 0.4.5 无法在 Obsidian 1.15 上启动，但它仍在你的仓库中处于启用状态。请先保存旧模板（[第 1 步](#save-template)），然后在**设置 → 第三方插件**中关闭 **Citations**。
+- **每次启动 Obsidian 都会弹出提示“Failed to load plugin “obsidian-citation-plugin””：** Citations 0.4.5 无法在 Obsidian 1.15 上启动，但它仍在你的仓库中处于启用状态。请先保存旧模板（[第 1 步](#save-template)），然后在**设置 → 第三方插件**中关闭 **Citations**。参阅 [Citations 为何无法加载](/docs/answers/citations-plugin-not-working)。
 
 </Accordion>
 </Accordions>

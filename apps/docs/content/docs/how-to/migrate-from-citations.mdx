@@ -1,7 +1,7 @@
 ---
 title: "Migrate from Citations"
-searchTitle: "Replace the Obsidian Citations plugin with ZotLit"
-description: "Citations no longer loads in Obsidian 1.15. Keep your @citekey literature notes and [[@…]] links, and move to ZotLit step by step."
+searchTitle: "Obsidian Citations plugin alternative: migrate to ZotLit"
+description: "Citations no longer loads in Obsidian 1.15. Migrate to ZotLit, the alternative that keeps your @citekey literature notes and [[@…]] links, step by step."
 ---
 
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
@@ -354,7 +354,7 @@ See the [template data reference](/docs/reference/templates/data) for the full l
 - **`[[@key]]` links do not show in the <UiLabel name={m.references_view_name()} /> sidebar:** To keep `[[@key]]` links as citations, turn on <UiLabel name={m.settings_citation_wikilink_citations_name()} /> ([Keep your `[[@…]]` links](#keep-wikilinks)), use plain unaliased links, and link the target note ([step 5](#link-old-notes)). Or switch them to Pandoc citations `[@key]` ([Or change them to Pandoc citations](#convert-to-pandoc)).
 - **A click on a citation opens nothing and puts the cursor in it:** Turn on <UiLabel name={m.settings_citation_open_as_links_name()} /> in <SettingsPath page={m.settings_page_citations()} />.
 - **A click on a citation makes a second note for a paper:** Its old Citations note is not linked to Zotero. Link the old note ([step 5](#link-old-notes)), then delete the second note.
-- **Each time Obsidian starts, the notice "Failed to load plugin “obsidian-citation-plugin”" appears:** Citations 0.4.5 does not start on Obsidian 1.15, but it is still turned on in your vault. Save your template ([step 1](#save-template)), then turn **Citations** off in **Settings → Community plugins**.
+- **Each time Obsidian starts, the notice "Failed to load plugin “obsidian-citation-plugin”" appears:** Citations 0.4.5 does not start on Obsidian 1.15, but it is still turned on in your vault. Save your template ([step 1](#save-template)), then turn **Citations** off in **Settings → Community plugins**. See [why Citations does not load](/docs/answers/citations-plugin-not-working).
 
 </Accordion>
 </Accordions>

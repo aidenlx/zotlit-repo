@@ -1,0 +1,94 @@
+---
+title: "Citations not working"
+searchTitle: "Obsidian Citations plugin not working in 1.15: what to do"
+description: 'Failed to load plugin "obsidian-citation-plugin"? Citations 0.4.5 does not run in Obsidian 1.15. Your @citekey notes are safe, and ZotLit can take them over.'
+faq:
+  - question: 'Why does Obsidian say Failed to load plugin "obsidian-citation-plugin"?'
+    answer: "Citations 0.4.5 was built as ES5 JavaScript, and Obsidian 1.15 no longer runs plugins built in that format. The last Obsidian release that runs Citations is 1.14.5."
+  - question: "Will Citations work again in Obsidian 1.15?"
+    answer: "On 4 December 2026, pull request #289 with a fix is open and not merged, and issue #288 has no reply from the maintainer. The last release of Citations is still 0.4.5, from 24 September 2022."
+  - question: "Will I lose my literature notes or links?"
+    answer: "No. Your @citekey literature notes are ordinary Markdown files in your vault, and your [[@…]] links stay Obsidian links. Save your Citations template before you uninstall the plugin, because uninstalling deletes its folder."
+  - question: "What is an alternative to the Obsidian Citations plugin?"
+    answer: "ZotLit reads your Zotero library directly and keeps your @citekey notes and [[@…]] links. It needs Obsidian 1.15.1 or later, Zotero 9 or 10, and Better BibTeX for citation keys."
+  - question: "I do not use Zotero. What now?"
+    answer: "ZotLit needs Zotero 9 or 10. It does not read an exported BibLaTeX or CSL-JSON file from another reference manager."
+---
+
+import { LessonLink } from "#components/lesson-link.tsx";
+
+Since Obsidian 1.15, the Citations plugin does not load. Each time Obsidian starts, it shows the notice `Failed to load plugin "obsidian-citation-plugin"`. Citations 0.4.5 is built as old ES5 JavaScript, which Obsidian 1.15 no longer runs, and Citations has had no release since 24 September 2022.
+
+Your literature notes and `[[@…]]` links are ordinary Markdown and stay as they are. ZotLit can take over with the same notes.
+
+ZotLit's authors do not maintain Citations. The facts about Citations on this page come from its own repository, checked on 4 December 2026.
+
+|                        | Citations 0.4.5                                        | ZotLit                                                                              |
+| ---------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Loads in Obsidian 1.15 | No. The last Obsidian release that runs it is 1.14.5.  | Yes. Needs Obsidian 1.15.1 or later.                                                |
+| Latest release         | 0.4.5, 24 September 2022.                              | See the [changelog](/changelog).                                                    |
+| Where papers come from | An exported `.bib` or CSL-JSON file.                   | Your Zotero library, read directly. No export file.                                 |
+| Your `@citekey` notes  | Markdown files in your vault.                          | Kept, in the same folder with the same `@citekey` names.                            |
+| Your `[[@…]]` links    | Obsidian links.                                        | Kept. They can count as citations.                                                  |
+| Your template          | Handlebars.                                            | Translated by an AI agent, or a ready-made profile for the common Citations layout. |
+| What it needs          | A reference manager that exports BibLaTeX or CSL-JSON. | Zotero 9 or 10, and Better BibTeX for citation keys.                                |
+
+## Why Citations fails to load in Obsidian 1.15 [#why-it-fails]
+
+Obsidian 1.15 stopped running plugins built as ES5 JavaScript. Citations 0.4.5 is built that way, and its repository (`hans/obsidian-citation-plugin`) has had no release since 24 September 2022. So Obsidian stops the plugin at start-up and shows `Failed to load plugin "obsidian-citation-plugin"`. The last Obsidian release that runs Citations 0.4.5 is 1.14.5.
+
+## Is a fix for the Citations plugin on the way? [#fix-status]
+
+On 4 December 2026, the Citations repository shows:
+
+- [Issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288), reported on 25 October 2026, describes the failure. It is open, and the maintainer has not replied.
+- [Pull request #289](https://github.com/hans/obsidian-citation-plugin/pull/289), "Target ES2018 so the plugin loads in new Obsidian versions", comes from a community contributor. It is open and not merged.
+
+Until a fix is merged and released, Citations stays at version 0.4.5.
+
+## Your notes and links are safe [#notes-safe]
+
+The failed load does not change your files:
+
+- Your literature notes are plain Markdown files in your vault, such as `@rougierTenSimpleRules2014.md`. They stay in place with all their text.
+- Links such as `[[@rougierTenSimpleRules2014]]` in your drafts are ordinary Obsidian links. They still open your notes.
+
+Uninstalling Citations deletes its folder, and that folder holds your template. [Save your old template](/docs/how-to/migrate-from-citations#save-template) first. Then turn **Citations** off in **Settings → Community plugins**, and the notice stops.
+
+## Obsidian Citations plugin alternative: ZotLit [#alternative]
+
+ZotLit runs in Obsidian 1.15 and takes over your literature notes without rewriting them:
+
+- No export file: ZotLit reads your Zotero library directly.
+- Keep your [folder](/docs/how-to/migrate-from-citations#same-folder) and your [`@citekey` note names](/docs/how-to/migrate-from-citations#same-note-names).
+- [Link your old notes to Zotero](/docs/how-to/migrate-from-citations#link-old-notes): add the paper's Zotero item key to each note, by hand or with an AI agent, so ZotLit recognizes it.
+- [Translate your template](/docs/how-to/migrate-from-citations#translate-template) with an AI agent, or paste the ready-made profile for the common Citations layout.
+- Keep your [`[[@…]]` links](/docs/how-to/migrate-from-citations#links). They can count as citations.
+
+ZotLit needs Obsidian 1.15.1 or later (installer 1.13.4 or later), Zotero 9 or 10 on the same computer, and the Better BibTeX add-on in Zotero for citation keys. If Better BibTeX gave your papers their citation keys, you already have it.
+
+## Questions [#questions]
+
+### Why does Obsidian say Failed to load plugin "obsidian-citation-plugin"?
+
+Citations 0.4.5 was built as ES5 JavaScript, and Obsidian 1.15 no longer runs plugins built in that format. The last Obsidian release that runs Citations is 1.14.5.
+
+### Will Citations work again in Obsidian 1.15?
+
+On 4 December 2026, [pull request #289](https://github.com/hans/obsidian-citation-plugin/pull/289) with a fix is open and not merged, and [issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288) has no reply from the maintainer. The last release of Citations is still 0.4.5, from 24 September 2022.
+
+### Will I lose my literature notes or links?
+
+No. Your `@citekey` literature notes are ordinary Markdown files in your vault, and your `[[@…]]` links stay Obsidian links. Save your Citations template before you uninstall the plugin, because uninstalling deletes its folder.
+
+### What is an alternative to the Obsidian Citations plugin?
+
+ZotLit reads your Zotero library directly and keeps your `@citekey` notes and `[[@…]]` links. It needs Obsidian 1.15.1 or later, Zotero 9 or 10, and Better BibTeX for citation keys.
+
+### I do not use Zotero. What now?
+
+ZotLit needs Zotero 9 or 10. It does not read an exported BibLaTeX or CSL-JSON file from another reference manager.
+
+## Next step [#next-step]
+
+To switch, follow the [step-by-step migration from Citations](/docs/how-to/migrate-from-citations). To compare the plugins side by side, read [ZotLit vs Zotero Integration vs Citations](/docs/answers/zotlit-vs-zotero-integration-vs-citations). New to ZotLit: start with <LessonLink slug="connect-zotero-to-obsidian" />.
