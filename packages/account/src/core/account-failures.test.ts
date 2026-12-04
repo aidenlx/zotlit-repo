@@ -22,6 +22,7 @@ import { Account, layerAccount } from "./account.ts";
 import type { CloudConfig } from "./cloud.ts";
 import type { PendingRoute } from "./ports.ts";
 import { BrowserOpenFailed } from "./ports.ts";
+import type { ReadFailure } from "./state.ts";
 import { AccountRead, AccountState, CallbackOutcome } from "./state.ts";
 
 import {
@@ -185,6 +186,61 @@ describe("an api call with no usable token", () => {
         const next = yield* Effect.flip(service.api.me);
         assert.strictEqual(next._tag, "AccountSignedOut");
         assert.lengthOf(cloud.requests, sent);
+      }),
+  );
+
+  it.effect.each([
+    [
+      "the cloud rejects the refresh token",
+      { token: rejected, refusesWrites: false },
+    ],
+    [
+      "the record of the refresh cannot be saved",
+      { token: granted, refusesWrites: true },
+    ],
+  ] as const)(
+    "signs the vault out and sends no further refresh when %s and the record cannot be cleared",
+    ([, { token, refusesWrites }]) =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        yield* accessExpires;
+        cloud.script.token = token;
+        store.held.refusesWrites = refusesWrites;
+        store.held.refusesClears = true;
+
+        const ended = yield* Effect.flip(service.api.me);
+        const sent = cloud.requests.length;
+        const next = yield* Effect.flip(service.api.me);
+
+        assert.strictEqual(ended._tag, "AccountSignedOut");
+        assert.strictEqual(next._tag, "AccountSignedOut");
+        assert.lengthOf(cloud.requests, sent);
+        assert.deepStrictEqual(store.held.record, Option.some(STORED));
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "ended" }),
+        );
+      }),
+  );
+
+  it.effect(
+    "refreshes the access token from thirty seconds before it expires",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        const before = cloud.tokenRequests().length;
+
+        yield* TestClock.adjust(Duration.seconds(869));
+        yield* service.api.me;
+        const early = cloud.tokenRequests().length;
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* service.api.me;
+
+        assert.strictEqual(early, before);
+        assert.lengthOf(cloud.tokenRequests(), before + 1);
       }),
   );
 
@@ -817,6 +873,67 @@ describe("a callback for a state that the vault does not wait for", () => {
       assert.deepStrictEqual(after, before);
     }),
   );
+
+  it.effect(
+    "keeps the wait with its attempt when a route of this vault names another state",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, pending, service, callback } = yield* vault;
+        cloud.script.token = granted;
+        cloud.script.me = answers.json(200, ME);
+        yield* service.signIn;
+        const waiting = yield* service.state;
+        pending.routes.set(unknown.state, {
+          state: unknown.state,
+          vaultId: VAULT,
+          expires: 60_000,
+        });
+
+        const outcome = yield* service.receiveCallback(unknown);
+
+        assert.deepStrictEqual(
+          outcome,
+          CallbackOutcome.Failed({ reason: "unknown-state" }),
+        );
+        const state = yield* service.state;
+        assert.deepStrictEqual(state, waiting);
+        assert.lengthOf(cloud.requests, 0);
+        const genuine = yield* service.receiveCallback(callback());
+        assert.strictEqual(genuine._tag, "SignedIn");
+      }),
+  );
+});
+
+describe("a callback of the attempt that grants no code", () => {
+  it.effect.each([
+    ["an error other than a denial", { error: "server_error" }],
+    ["no code", { code: undefined }],
+  ] as const)(
+    "ends the sign-in as refused, with no token request, for %s",
+    ([, change]) =>
+      Effect.gen(function* () {
+        const { cloud, service, callback } = yield* vault;
+        cloud.script.token = granted;
+        cloud.script.me = answers.json(200, ME);
+        yield* service.signIn;
+
+        const outcome = yield* service.receiveCallback({
+          ...callback(),
+          ...change,
+        });
+
+        assert.deepStrictEqual(
+          outcome,
+          CallbackOutcome.Failed({ reason: "refused" }),
+        );
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "failed" }),
+        );
+        assert.lengthOf(cloud.requests, 0);
+      }),
+  );
 });
 
 describe("the records of a sign-in", () => {
@@ -1109,6 +1226,43 @@ describe("a vault that starts with a stored session", () => {
         );
         assert.deepStrictEqual(store.held.record, Option.none());
         assert.lengthOf(cloud.requests, 1);
+      }),
+  );
+
+  it.effect.each<[string, VaultStart, ReadFailure]>([
+    [
+      "the read does not reach the cloud",
+      { me: answers.transport },
+      "connection",
+    ],
+    [
+      "the read fails at the cloud",
+      { me: answers.text(500, SECRETS.body) },
+      "other",
+    ],
+    [
+      "the cloud refuses the access token",
+      { me: answers.json(401, { _tag: "Unauthorized" }) },
+      "other",
+    ],
+    [
+      "the refresh fails at the cloud",
+      { token: answers.text(500, SECRETS.body) },
+      "other",
+    ],
+  ])(
+    "keeps the record and shows the account as unread when %s",
+    ([, start, failure]) =>
+      Effect.gen(function* () {
+        const { store, settled } = yield* restartedVault(start);
+
+        const state = yield* settled;
+
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedIn({ account: AccountRead.Unread({ failure }) }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.some(STORED));
       }),
   );
 
