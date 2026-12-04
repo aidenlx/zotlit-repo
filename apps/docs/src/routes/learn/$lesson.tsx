@@ -5,13 +5,15 @@ import { use } from "react";
 
 import { LessonView } from "#components/learn/lesson-view.tsx";
 import { getMDXComponents } from "#components/mdx.tsx";
-import { ReleaseSnapshotProvider } from "#components/release-snapshot.tsx";
+import {
+  WithReleaseSnapshot,
+  releaseSnapshotQuery,
+} from "#components/release-snapshot.tsx";
 import { lessons } from "#lib/collections.ts";
 import { installLessonSlugs } from "#lib/github-releases.ts";
 import { localeInput } from "#lib/i18n.ts";
 import { lessonOpeningView } from "#lib/lesson-opening.ts";
 import { getPageLocaleState } from "#lib/locale-state.ts";
-import { getReleaseSnapshot } from "#lib/release-data.ts";
 import { pageHead } from "#lib/seo.ts";
 import { appName, learnRoute, ogImageUrl } from "#lib/shared.ts";
 import { getLessonPages, learn, lessonFurther } from "#lib/source.ts";
@@ -40,9 +42,6 @@ const getLesson = createServerFn({ method: "GET" })
       description: data.description,
       published: __FIRST_COMMIT_DAYS__[`learn/${page.path}`],
       modified,
-      snapshot: installLessonSlugs.includes(slug)
-        ? await getReleaseSnapshot()
-        : null,
       view: {
         slug,
         title: data.title,
@@ -92,12 +91,20 @@ function LessonBody({ path }: { path: string }) {
 
 export const Route = createFileRoute("/learn/$lesson")({
   component: Lesson,
-  loader: async ({ params }) => {
+  loader: async ({ params, context }) => {
     const lesson = await getLesson({
       data: { slug: params.lesson, locale: getLocale() },
     });
-    await lessons.get(lesson.path)?.preload();
-    return lesson;
+    const needsReleaseSnapshot = installLessonSlugs.includes(params.lesson);
+    await Promise.all([
+      lessons.get(lesson.path)?.preload(),
+      needsReleaseSnapshot &&
+        context.queryClient.query({
+          ...releaseSnapshotQuery,
+          staleTime: "static",
+        }),
+    ]);
+    return { ...lesson, needsReleaseSnapshot };
   },
   head: ({ loaderData: lesson }) => {
     if (lesson === undefined) return {};
@@ -137,9 +144,9 @@ function Lesson() {
   const lesson = Route.useLoaderData();
   return (
     <LessonView key={lesson.url} lesson={lesson.view}>
-      <ReleaseSnapshotProvider snapshot={lesson.snapshot}>
+      <WithReleaseSnapshot needsReleaseSnapshot={lesson.needsReleaseSnapshot}>
         <LessonBody path={lesson.path} />
-      </ReleaseSnapshotProvider>
+      </WithReleaseSnapshot>
     </LessonView>
   );
 }

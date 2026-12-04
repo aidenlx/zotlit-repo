@@ -1,18 +1,24 @@
-import type { RepoStats } from "#lib/release-data.ts";
+import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { Download, Star } from "lucide-react";
 import { Fragment } from "react";
 
 import { GithubMark } from "#components/github-mark.tsx";
 import { cn } from "#lib/cn.ts";
+import { keepLastGood } from "#lib/keep-last-good.ts";
 import { getRepoStats } from "#lib/release-data.ts";
+import { hasRepoStats } from "#lib/release-facts.ts";
 import { gitConfig, repoUrl } from "#lib/shared.ts";
-import { useBakedThenFresh } from "#lib/use-baked-then-fresh.ts";
 import * as m from "#paraglide/messages.js";
 
-export const loadRepoStats = createServerFn({ method: "GET" }).handler(() =>
+const loadRepoStats = createServerFn({ method: "GET" }).handler(() =>
   getRepoStats(),
 );
+
+export const repoStatsQuery = queryOptions({
+  queryKey: ["github", "repo-stats"],
+  queryFn: keepLastGood(() => loadRepoStats(), hasRepoStats),
+});
 
 function humanize(count: number): string {
   return count < 1000
@@ -20,14 +26,8 @@ function humanize(count: number): string {
     : `${(count / 1000).toFixed(1).replace(/\.0$/, "")}K`;
 }
 
-export function RepoDatum({
-  stats: baked,
-  className,
-}: {
-  stats: RepoStats;
-  className?: string;
-}) {
-  const stats = useBakedThenFresh("/api/repo-stats", baked);
+export function RepoDatum({ className }: { className?: string }) {
+  const { data: stats } = useSuspenseQuery(repoStatsQuery);
   const counters = [
     stats.stars !== null
       ? {

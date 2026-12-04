@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { assetUrl, tagUrl } from "./github-releases.ts";
-import { getReleaseSnapshot, releaseFactHandlers } from "./release-data.ts";
+import type { ReleaseSnapshot } from "./release-data.ts";
+import { getReleaseSnapshot } from "./release-data.ts";
 import { gitConfig, repoSlug } from "./shared.ts";
 
 vi.mock("cloudflare:workers", () => ({ env: {} }));
@@ -22,7 +23,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-const expected = {
+const expected: ReleaseSnapshot = {
   obsidian: {
     stable: {
       version: "2.0.0",
@@ -40,10 +41,4 @@ const expected = {
 
 it("preserves the Obsidian ledger when the Companion manifest is malformed", async () => {
   await expect(getReleaseSnapshot()).resolves.toEqual(expected);
-});
-
-it("serves the available install facts as JSON when the Companion manifest is malformed", async () => {
-  const response = await releaseFactHandlers(getReleaseSnapshot).GET();
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual(expected);
 });

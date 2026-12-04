@@ -1,3 +1,4 @@
+import type { Freshness } from "#lib/swr-cache.ts";
 import { env } from "cloudflare:workers";
 import { Option, Schema } from "effect";
 import { gt, rcompare, valid } from "semver";
@@ -6,13 +7,21 @@ import type { ReleaseChannel } from "./github-releases.ts";
 import { assetUrl, tagUrl } from "./github-releases.ts";
 import { gitConfig, repoSlug } from "./shared.ts";
 
+import { cached } from "#lib/swr-cache.ts";
 import * as m from "#paraglide/messages.js";
 
 const ZOTERO_ADDON_ID = "zotlit@aidenlx.site";
-const CACHE_SECONDS = 3600;
-const FETCH_TIMEOUT_MS = 5_000;
 
 const API_HOST = "api.github.com";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+const githubFreshness: Freshness = {
+  freshMs: HOUR,
+  staleMs: 24 * HOUR,
+  timeoutMs: 5_000,
+};
 
 const versionSchema = Schema.String.check(
   Schema.makeFilter((version: string) => valid(version) !== null),
@@ -64,13 +73,12 @@ function isApiRequest(url: string) {
   return new URL(url).host === API_HOST;
 }
 
-async function fetchJson<S extends Schema.Decoder<unknown>>(
+function fetchJson<S extends Schema.Decoder<unknown>>(
   url: string,
   schema: S,
 ): Promise<S["Type"] | null> {
-  try {
+  return cached(url, githubFreshness, async (fetch) => {
     const response = await fetch(url, {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
         "user-agent": `${gitConfig.user}-${gitConfig.repo}-docs`,
         ...(env.GITHUB_TOKEN &&
@@ -78,15 +86,12 @@ async function fetchJson<S extends Schema.Decoder<unknown>>(
             authorization: `Bearer ${env.GITHUB_TOKEN}`,
           }),
       },
-      cf: { cacheTtl: CACHE_SECONDS, cacheEverything: true },
     });
     if (!response.ok) return null;
     return Option.getOrNull(
       Schema.decodeUnknownOption(schema)(await response.json()),
     );
-  } catch {
-    return null;
-  }
+  });
 }
 
 function getReleases() {
@@ -279,14 +284,5 @@ export async function getRepoStats(): Promise<RepoStats> {
   return {
     stars: repo?.stargazers_count ?? null,
     downloads: plugins?.[gitConfig.repo]?.downloads ?? null,
-  };
-}
-
-export function releaseFactHandlers(lookup: () => Promise<unknown>) {
-  return {
-    GET: async () =>
-      Response.json(await lookup(), {
-        headers: { "cache-control": `public, max-age=${CACHE_SECONDS}` },
-      }),
   };
 }

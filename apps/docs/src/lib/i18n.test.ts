@@ -210,7 +210,6 @@ describe("prerendered locale editions", () => {
     }
     for (const path of [
       "/api/search",
-      "/api/release-snapshot",
       "/zh-CN/sitemap.xml",
       "/zh-CN/llms.txt",
     ]) {

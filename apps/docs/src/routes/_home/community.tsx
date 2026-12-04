@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { MessageSquare } from "lucide-react";
 
 import { DiscordMark } from "#components/discord-mark.tsx";
-import { RepoDatum, loadRepoStats } from "#components/repo-datum.tsx";
+import { RepoDatum, repoStatsQuery } from "#components/repo-datum.tsx";
 import { SiteFooter } from "#components/site-footer.tsx";
 import { pageHead } from "#lib/seo.ts";
 import { repoUrl } from "#lib/shared.ts";
@@ -10,7 +10,8 @@ import { m } from "#paraglide/messages.js";
 
 export const Route = createFileRoute("/_home/community")({
   component: Community,
-  loader: () => loadRepoStats(),
+  loader: ({ context }) =>
+    context.queryClient.query({ ...repoStatsQuery, staleTime: "static" }),
   head: () =>
     pageHead({
       title: m.docs_nav_community(),
@@ -40,7 +41,6 @@ const destinations = () => [
 ];
 
 function Community() {
-  const stats = Route.useLoaderData();
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 font-serif">
       <header className="max-w-2xl pt-16 pb-2">
@@ -53,7 +53,7 @@ function Community() {
         <p className="max-w-[46ch] text-lg text-fd-muted-foreground italic">
           {m.docs_community_intro()}
         </p>
-        <RepoDatum stats={stats} className="mt-5" />
+        <RepoDatum className="mt-5" />
       </header>
 
       <section className="grid gap-7 py-10 sm:grid-cols-2">

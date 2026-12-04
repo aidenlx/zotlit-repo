@@ -7,8 +7,6 @@ import { blog, changelog, getLessonPages, learn, source } from "./source.ts";
 
 const machineRoutes = [
   "/api/search",
-  "/api/repo-stats",
-  "/api/release-snapshot",
   "/llms.txt",
   "/llms-full.txt",
   "/llms.mdx/$",

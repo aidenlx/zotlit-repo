@@ -96,6 +96,11 @@ export default defineConfig({
       },
     },
     {
+      // The shared stale-while-revalidate cache is the one caller of outside APIs (AGENTS.md, Outside APIs).
+      files: ["src/lib/swr-cache.ts"],
+      rules: { "no-restricted-globals": ["error", dateGlobals] },
+    },
+    {
       // Build-time Node code: the media upload and the OG card's font loader.
       files: ["src/lib/media-store.ts", "src/lib/og-card.tsx"],
       rules: { "no-restricted-globals": ["error", dateGlobals] },

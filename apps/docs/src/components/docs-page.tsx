@@ -1,5 +1,5 @@
-import type { ReleaseSnapshot } from "#lib/release-data.ts";
 import type { Crumb } from "#lib/structured-data.ts";
+import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getBreadcrumbItems } from "fumadocs-core/breadcrumb";
@@ -17,14 +17,16 @@ import { DocsLastUpdated } from "#components/docs-last-updated.tsx";
 import { DocsPageFooter } from "#components/docs-page-footer.tsx";
 import { getMDXComponents } from "#components/mdx.tsx";
 import { RedirectNotice } from "#components/redirect-notice.tsx";
-import { ReleaseSnapshotProvider } from "#components/release-snapshot.tsx";
+import {
+  WithReleaseSnapshot,
+  releaseSnapshotQuery,
+} from "#components/release-snapshot.tsx";
 import { docs } from "#lib/collections.ts";
 import { installPageSlugs } from "#lib/github-releases.ts";
 import { localeInput } from "#lib/i18n.ts";
 import { getPageLocaleState } from "#lib/locale-state.ts";
 import { contentRouteUrl } from "#lib/markdown-routes.ts";
 import { ztProse } from "#lib/prose.ts";
-import { getReleaseSnapshot } from "#lib/release-data.ts";
 import { pageHead } from "#lib/seo.ts";
 import {
   appName,
@@ -72,9 +74,6 @@ export const resolveDocsPage = createServerFn({ method: "GET" })
         { locale },
       ),
       githubUrl: `${sourceBlobUrl}/apps/docs/content/docs/${page.path}`,
-      snapshot: installPageSlugs.includes(page.slugs.join("/"))
-        ? await getReleaseSnapshot()
-        : null,
     };
   });
 
@@ -113,10 +112,15 @@ function DocsPageContent({
   );
 }
 
-export async function loadDocsPage(splat: string) {
+export async function loadDocsPage(splat: string, queryClient: QueryClient) {
   const page = await resolveDocsPage({ data: { splat, locale: getLocale() } });
-  await docs.getPage(page.path)?.preload();
-  return page;
+  const needsReleaseSnapshot = installPageSlugs.includes(page.slugs.join("/"));
+  await Promise.all([
+    docs.getPage(page.path)?.preload(),
+    needsReleaseSnapshot &&
+      queryClient.query({ ...releaseSnapshotQuery, staleTime: "static" }),
+  ]);
+  return { ...page, needsReleaseSnapshot };
 }
 
 type DocsPageData = Awaited<ReturnType<typeof loadDocsPage>>;
@@ -161,20 +165,20 @@ export function docsPageHead(page: DocsPageData | undefined) {
 
 export function DocsPageView({
   path,
-  snapshot,
+  needsReleaseSnapshot,
   githubUrl,
   markdownUrl,
 }: DocsBodyProps & {
   path: string;
-  snapshot: ReleaseSnapshot | null;
+  needsReleaseSnapshot: boolean;
 }) {
   return (
-    <ReleaseSnapshotProvider snapshot={snapshot}>
+    <WithReleaseSnapshot needsReleaseSnapshot={needsReleaseSnapshot}>
       <DocsPageContent
         path={path}
         githubUrl={githubUrl}
         markdownUrl={markdownUrl}
       />
-    </ReleaseSnapshotProvider>
+    </WithReleaseSnapshot>
   );
 }

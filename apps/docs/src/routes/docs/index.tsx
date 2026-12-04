@@ -8,7 +8,7 @@ import {
 
 export const Route = createFileRoute("/docs/")({
   component: DocsIndex,
-  loader: () => loadDocsPage(""),
+  loader: ({ context }) => loadDocsPage("", context.queryClient),
   head: ({ loaderData }) => docsPageHead(loaderData),
 });
 
@@ -17,7 +17,7 @@ function DocsIndex() {
   return (
     <DocsPageView
       path={page.path}
-      snapshot={page.snapshot}
+      needsReleaseSnapshot={page.needsReleaseSnapshot}
       githubUrl={page.githubUrl}
       markdownUrl={page.markdownUrl}
     />

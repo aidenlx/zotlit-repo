@@ -8,7 +8,8 @@ import {
 
 export const Route = createFileRoute("/docs/$")({
   component: DocsCatchAll,
-  loader: ({ params }) => loadDocsPage(params._splat ?? ""),
+  loader: ({ params, context }) =>
+    loadDocsPage(params._splat ?? "", context.queryClient),
   head: ({ loaderData }) => docsPageHead(loaderData),
 });
 
@@ -17,7 +18,7 @@ function DocsCatchAll() {
   return (
     <DocsPageView
       path={page.path}
-      snapshot={page.snapshot}
+      needsReleaseSnapshot={page.needsReleaseSnapshot}
       githubUrl={page.githubUrl}
       markdownUrl={page.markdownUrl}
     />

@@ -1,10 +1,11 @@
 import gelasioLatinItalic from "@fontsource-variable/gelasio/files/gelasio-latin-wght-italic.woff2?url";
 import gelasioLatin from "@fontsource-variable/gelasio/files/gelasio-latin-wght-normal.woff2?url";
 import { TanStackDevtools } from "@tanstack/react-devtools";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   HeadContent,
   Scripts,
-  createRootRoute,
+  createRootRouteWithContext,
   useRouterState,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
@@ -29,41 +30,43 @@ const analyticsToken: string | undefined = import.meta.env.VITE_CF_BEACON_TOKEN;
 const umamiWebsiteId: string | undefined = import.meta.env
   .VITE_UMAMI_WEBSITE_ID;
 
-export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: appName },
-      { name: "application-name", content: appName },
-      { name: "description", content: appDescription() },
-      { property: "og:site_name", content: appName },
-      { property: "og:locale", content: "en_US" },
-      { property: "og:type", content: "website" },
-      { property: "og:url", content: baseURL },
-      { property: "og:title", content: appName },
-      { property: "og:description", content: appDescription() },
-      { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: appName },
-      { name: "twitter:description", content: appDescription() },
-      ...ogImageMeta("home", HOME_OG_ALT()),
-    ],
-    links: [
-      { rel: "stylesheet", href: appCss },
-      { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
-      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
-      ...[gelasioLatin, gelasioLatinItalic].map((href) => ({
-        rel: "preload",
-        as: "font",
-        type: "font/woff2",
-        crossOrigin: "anonymous" as const,
-        href,
-      })),
-    ],
-  }),
-  shellComponent: RootDocument,
-  notFoundComponent: NotFound,
-});
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
+  {
+    head: () => ({
+      meta: [
+        { charSet: "utf-8" },
+        { name: "viewport", content: "width=device-width, initial-scale=1" },
+        { title: appName },
+        { name: "application-name", content: appName },
+        { name: "description", content: appDescription() },
+        { property: "og:site_name", content: appName },
+        { property: "og:locale", content: "en_US" },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: baseURL },
+        { property: "og:title", content: appName },
+        { property: "og:description", content: appDescription() },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: appName },
+        { name: "twitter:description", content: appDescription() },
+        ...ogImageMeta("home", HOME_OG_ALT()),
+      ],
+      links: [
+        { rel: "stylesheet", href: appCss },
+        { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
+        { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+        ...[gelasioLatin, gelasioLatinItalic].map((href) => ({
+          rel: "preload",
+          as: "font",
+          type: "font/woff2",
+          crossOrigin: "anonymous" as const,
+          href,
+        })),
+      ],
+    }),
+    shellComponent: RootDocument,
+    notFoundComponent: NotFound,
+  },
+);
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const pathname = useRouterState({
