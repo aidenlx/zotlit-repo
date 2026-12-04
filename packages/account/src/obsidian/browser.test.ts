@@ -1,9 +1,13 @@
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import { expect } from "vitest";
 
 import type { BrowserPage } from "./browser.ts";
-import { closeSignInPage, openSignInPage } from "./browser.ts";
+import {
+  closeSignInPage,
+  openSessionEndPage,
+  openSignInPage,
+} from "./browser.ts";
 
 const SIGN_IN = "https://account.test/api/auth/oauth2/authorize?state=s";
 
@@ -97,5 +101,41 @@ it.effect(
       yield* openSignInPage(partial, SIGN_IN);
       yield* closeSignInPage(partial);
       expect(calls).toEqual([`window.open ${SIGN_IN}`]);
+    }),
+);
+
+const END_SESSION = "https://account.test/api/auth/oauth2/end-session";
+
+it.effect(
+  "opens the sign-out page of the cloud in the in-app browser of Obsidian Mobile, fails and logs a refused open, and logs a page with no in-app browser",
+  () =>
+    Effect.gen(function* () {
+      const mobile = page("answers");
+      const refusing = page("refuses");
+      const desktop = page();
+      const logs: string[] = [];
+      const recorded = Logger.layer([
+        Logger.make(({ logLevel, message }) => {
+          logs.push(`${logLevel} ${String(message)}`);
+        }),
+      ]);
+      yield* openSessionEndPage(mobile.value, END_SESSION).pipe(
+        Effect.provide(recorded),
+      );
+      const refused = yield* openSessionEndPage(
+        refusing.value,
+        END_SESSION,
+      ).pipe(Effect.provide(recorded), Effect.flip);
+      yield* openSessionEndPage(desktop.value, END_SESSION).pipe(
+        Effect.provide(recorded),
+      );
+      expect(logs).toEqual([
+        "Warn Could not open the sign-out page of the cloud",
+        "Info Opened no sign-out page of the cloud, because this page has no in-app browser",
+      ]);
+      expect(mobile.calls).toEqual([`in-app open ${END_SESSION}`]);
+      expect(refusing.calls).toEqual([`in-app open ${END_SESSION}`]);
+      expect(refused._tag).toBe("BrowserOpenFailed");
+      expect(desktop.calls).toEqual([]);
     }),
 );

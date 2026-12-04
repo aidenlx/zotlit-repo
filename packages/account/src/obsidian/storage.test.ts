@@ -2,7 +2,13 @@ import { it } from "@effect/vitest";
 import { Effect, Option, Redacted } from "effect";
 import { expect } from "vitest";
 
-import { pendingStore, sessionSecretId, tokenStore } from "./storage.ts";
+import {
+  pendingStore,
+  SESSION_SECRET_KEY,
+  sessionSecretId,
+  tokenStore,
+  vaultSecretIds,
+} from "./storage.ts";
 
 function allVaultsStorage() {
   const items = new Map<string, string>();
@@ -211,5 +217,88 @@ it.effect(
         '[{"_tag":"TokenStoreFailed"},{"_tag":"TokenStoreFailed"}]',
       );
       expect(secrets.held).toEqual({ [SESSION_ID]: "a record" });
+    }),
+);
+
+function renamableVault(appId: string) {
+  const items = new Map<string, unknown>();
+  const vault = {
+    appId,
+    loadLocalStorage: (key: string) =>
+      items.get(`${vault.appId}-${key}`) ?? null,
+    saveLocalStorage: (key: string, value: unknown) =>
+      void items.set(`${vault.appId}-${key}`, value),
+    rename: (next: string) => {
+      for (const [key, value] of new Map(items)) {
+        if (!key.startsWith(`${vault.appId}-`)) continue;
+        items.delete(key);
+        items.set(next + key.slice(vault.appId.length), value);
+      }
+      vault.appId = next;
+    },
+  };
+  return vault;
+}
+
+it.effect(
+  "keeps the session record of a Mobile vault under the same secret after the vault is renamed, so no record is left behind",
+  () =>
+    Effect.gen(function* () {
+      const secrets = secretStorage();
+      const vault = renamableVault("documents/Thesis");
+      const before = yield* vaultSecretIds({
+        appId: vault.appId,
+        secrets,
+        vault,
+      });
+      yield* tokenStore(secrets, before.session).write(
+        Redacted.make("a record"),
+      );
+
+      vault.rename("documents/Thesis 2026");
+      const after = yield* vaultSecretIds({
+        appId: vault.appId,
+        secrets,
+        vault,
+      });
+
+      expect(after).toEqual(before);
+      expect(after.session).toMatch(/^[a-z0-9-]{1,64}$/);
+      expect(secrets.held).toEqual({ [before.session]: "a record" });
+    }),
+);
+
+it.effect("gives each vault its own secrets", () =>
+  Effect.gen(function* () {
+    const secrets = secretStorage();
+    const ids = yield* Effect.forEach(
+      ["documents/A", "documents/B"],
+      (appId) =>
+        vaultSecretIds({ appId, secrets, vault: renamableVault(appId) }),
+      { concurrency: 1 },
+    );
+    expect(
+      new Set(ids.flatMap(({ session, revocation }) => [session, revocation]))
+        .size,
+    ).toBe(4);
+  }),
+);
+
+it.effect(
+  "moves a session record from the secret named after the vault ID to the secret of the vault, and empties the earlier one",
+  () =>
+    Effect.gen(function* () {
+      const secrets = secretStorage({ [SESSION_ID]: "a record" });
+      const vault = renamableVault("vault-a");
+
+      const { session } = yield* vaultSecretIds({
+        appId: vault.appId,
+        secrets,
+        vault,
+      });
+
+      expect(session).not.toBe(SESSION_ID);
+      expect(secrets.held).toEqual({ [SESSION_ID]: "", [session]: "a record" });
+      expect(vault.loadLocalStorage(SESSION_SECRET_KEY)).toBe(session);
     }),
 );

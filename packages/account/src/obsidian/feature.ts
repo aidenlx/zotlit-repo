@@ -16,13 +16,13 @@ import {
   CLOUD_ORIGINS_KEY,
   pendingStore,
   ROUTE_NAMESPACE,
-  sessionSecretId,
   tokenStore,
+  vaultSecretIds,
 } from "./storage.ts";
 
 import { Account, layerAccount } from "#core/account.ts";
 import { cloudConfig } from "#core/cloud.ts";
-import { PendingStore, TokenStore } from "#core/ports.ts";
+import { PendingStore, RevocationStore, TokenStore } from "#core/ports.ts";
 import { layerCloudHttpClient } from "#core/transport.ts";
 
 export const accountOff = defineFeature({
@@ -43,7 +43,11 @@ export function accountOn(
         Layer.unwrap(
           Effect.gen(function* () {
             const { app, manifest } = yield* PluginHost;
-            const sessionId = yield* sessionSecretId(app.appId);
+            const secretIds = yield* vaultSecretIds({
+              appId: app.appId,
+              secrets: app.secretStorage,
+              vault: app,
+            });
             return layerAccount({
               vaultId: app.appId,
               clientVersion: manifest.version,
@@ -62,7 +66,13 @@ export function accountOn(
                 layerBrowser,
                 Layer.succeed(
                   TokenStore,
-                  tokenStore(app.secretStorage, sessionId),
+                  tokenStore(app.secretStorage, secretIds.session),
+                ),
+                Layer.succeed(
+                  RevocationStore,
+                  RevocationStore.of(
+                    tokenStore(app.secretStorage, secretIds.revocation),
+                  ),
                 ),
                 layerCloudHttpClient,
               ]),

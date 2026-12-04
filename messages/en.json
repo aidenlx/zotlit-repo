@@ -817,6 +817,10 @@
   "settings_account_sign_out_name": "Sign out",
   "settings_account_sign_out_desc": "Disconnect this vault from your ZotLit account. Your other vaults stay signed in.",
   "settings_account_sign_out_action": "Sign out",
+  "settings_account_revocation_name": "Last sign-out",
+  "settings_account_revoked": "Signed out, and ZotLit removed this vault's access to your account.",
+  "settings_account_revoke_retry": "Signed out on this device, but ZotLit could not confirm yet that it removed this vault's access to your account, so it tries again at its next start or when you select Try again.",
+  "settings_account_revoke_retry_action": "Try again",
   "settings_account_plan_none": "No plan",
   "settings_account_plan_until": [
     {

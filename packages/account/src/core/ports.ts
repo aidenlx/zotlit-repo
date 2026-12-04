@@ -35,6 +35,11 @@ export class TokenStore extends Context.Service<
   }
 >()("zotlit/account/TokenStore") {}
 
+export class RevocationStore extends Context.Service<
+  RevocationStore,
+  TokenStore["Service"]
+>()("zotlit/account/RevocationStore") {}
+
 export class BrowserOpenFailed extends Schema.TaggedError<
   BrowserOpenFailed,
   { readonly brand: unique symbol }
@@ -45,5 +50,6 @@ export class Browser extends Context.Service<
   {
     open(url: string): Effect.Effect<void, BrowserOpenFailed>;
     readonly close: Effect.Effect<void>;
+    endSession(url: string): Effect.Effect<void, BrowserOpenFailed>;
   }
 >()("zotlit/account/Browser") {}

@@ -6,6 +6,7 @@ import {
   Browser,
   BrowserOpenFailed,
   PendingStore,
+  RevocationStore,
   TokenStore,
   TokenStoreFailed,
 } from "#core/ports.ts";
@@ -41,13 +42,16 @@ export function memoryPendingStore() {
 
 export function recordingBrowser() {
   const opened: string[] = [];
+  const ended: string[] = [];
   const calls: ("open" | "close")[] = [];
   const page: {
     refusesOpen: boolean;
+    refusesEndSession: boolean;
     opening: Effect.Effect<void, BrowserOpenFailed>;
-  } = { refusesOpen: false, opening: Effect.void };
+  } = { refusesOpen: false, refusesEndSession: false, opening: Effect.void };
   return {
     opened,
+    ended,
     calls,
     page,
     layer: Layer.succeed(
@@ -68,28 +72,48 @@ export function recordingBrowser() {
         close: Effect.sync(() => {
           calls.push("close");
         }),
+        endSession: (url) =>
+          Effect.suspend(() => {
+            if (page.refusesEndSession)
+              return Effect.fail(BrowserOpenFailed.make({}));
+            ended.push(url);
+            return Effect.void;
+          }),
       }),
     ),
   };
 }
 
 export function memoryTokenStore(record?: string) {
+  const { held, service } = memoryTextStore(record);
+  return { held, layer: Layer.succeed(TokenStore, service) };
+}
+
+export function memoryRevocationStore(record?: string) {
+  const { held, service } = memoryTextStore(record);
+  return {
+    held,
+    layer: Layer.succeed(RevocationStore, RevocationStore.of(service)),
+  };
+}
+
+function memoryTextStore(record?: string) {
   const held: {
     record: Option.Option<string>;
     refusesWrites: boolean;
     refusesClears: boolean;
     writing: Effect.Effect<void>;
+    cleared: Effect.Effect<void>;
   } = {
     record: Option.fromUndefinedOr(record),
     refusesWrites: false,
     refusesClears: false,
     writing: Effect.void,
+    cleared: Effect.void,
   };
   return {
     held,
-    layer: Layer.succeed(
-      TokenStore,
-      TokenStore.of({
+    service: TokenStore.of({
         read: Effect.sync(() =>
           Option.map(held.record, (text) => Redacted.make(text)),
         ),
@@ -108,9 +132,8 @@ export function memoryTokenStore(record?: string) {
           if (held.refusesClears)
             return Effect.fail(TokenStoreFailed.make({}));
           held.record = Option.none();
-          return Effect.void;
+          return held.cleared;
         }),
       }),
-    ),
   };
 }

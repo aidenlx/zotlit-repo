@@ -22,11 +22,12 @@ import { Account, layerAccount } from "./account.ts";
 import type { CloudConfig } from "./cloud.ts";
 import type { PendingRoute } from "./ports.ts";
 import { BrowserOpenFailed } from "./ports.ts";
-import type { ReadFailure } from "./state.ts";
+import type { ReadFailure, SettledNotice } from "./state.ts";
 import { AccountRead, AccountState, CallbackOutcome } from "./state.ts";
 
 import {
   memoryPendingStore,
+  memoryRevocationStore,
   memoryTokenStore,
   recordingBrowser,
 } from "#__fixtures__/ports.ts";
@@ -68,18 +69,22 @@ const STORED = recordOf(SECRETS.refresh);
 
 interface VaultStart {
   readonly record?: string;
+  readonly revocations?: string;
+  readonly revoke?: Scripted;
   readonly token?: Scripted;
   readonly me?: Scripted;
 }
 
 const vaultWith = Effect.fnUntraced(function* (
   routes: readonly PendingRoute[] = [],
-  { record, token, me }: VaultStart = {},
+  { record, revocations, revoke, token, me }: VaultStart = {},
 ) {
   const cloud = scriptedCloud();
   if (token) cloud.script.token = token;
+  if (revoke) cloud.script.revoke = revoke;
   if (me) cloud.script.me = me;
   const store = memoryTokenStore(record);
+  const revoking = memoryRevocationStore(revocations);
   const pending = memoryPendingStore();
   for (const route of routes) pending.routes.set(route.state, route);
   const browser = recordingBrowser();
@@ -92,6 +97,7 @@ const vaultWith = Effect.fnUntraced(function* (
     }).pipe(
       Layer.provide([
         store.layer,
+        revoking.layer,
         pending.layer,
         browser.layer,
         Layer.succeed(HttpClient.HttpClient, cloud.client),
@@ -128,6 +134,7 @@ const vaultWith = Effect.fnUntraced(function* (
     origins,
     service,
     store,
+    revoking,
     settled,
     callback,
     signedIn,
@@ -987,7 +994,7 @@ describe("the records of a sign-in", () => {
   );
 
   it.effect(
-    "of this vault are all removed at start-up, where no sign-in of it can be alive, and the records of other vaults stay",
+    "of this vault are removed at start-up when they expired, and a live one of this vault and the records of other vaults stay",
     () =>
       Effect.gen(function* () {
         const route = (state: string, vaultId: string, expires: number) => ({
@@ -995,25 +1002,32 @@ describe("the records of a sign-in", () => {
           vaultId,
           expires,
         });
-        const { cloud, pending, service } = yield* vaultWith([
+        const { pending } = yield* vaultWith([
           route("expired-here", VAULT, 0),
           route("live-here", VAULT, 60_000),
           route("live-there", "vault-b", 60_000),
         ]);
-        cloud.script.token = granted;
 
-        const outcome = yield* service.receiveCallback({
-          state: "live-here",
-          code: SECRETS.code,
-          iss: SCRIPTED_CLOUD.issuer,
-        });
+        assert.deepStrictEqual(
+          [...pending.routes.keys()],
+          ["live-here", "live-there"],
+        );
+      }),
+  );
+
+  it.effect(
+    "of this vault are all removed at a start-up that restores a session",
+    () =>
+      Effect.gen(function* () {
+        const { pending } = yield* vaultWith(
+          [
+            { state: "live-here", vaultId: VAULT, expires: 60_000 },
+            { state: "live-there", vaultId: "vault-b", expires: 60_000 },
+          ],
+          { record: STORED, me: answers.json(200, ME), token: granted },
+        );
 
         assert.deepStrictEqual([...pending.routes.keys()], ["live-there"]);
-        assert.deepStrictEqual(
-          outcome,
-          CallbackOutcome.Failed({ reason: "unknown-state" }),
-        );
-        assert.lengthOf(cloud.requests, 0);
       }),
   );
 });
@@ -1387,15 +1401,18 @@ describe("a vault that starts with a stored session", () => {
 
 describe("a sign-out", () => {
   it.effect(
-    "removes the record and the session, then revokes the refresh token at the cloud of the session",
+    "removes the record and the session, keeps the refresh token until the cloud confirms its revocation at the cloud of the session",
     () =>
       Effect.gen(function* () {
-        const { cloud, origins, service, store, signedIn } = yield* vault;
+        const { cloud, origins, service, store, revoking, signedIn } =
+          yield* vault;
         yield* signedIn;
         origins.now = LATER;
         const seen: Option.Option<string>[] = [];
+        const queued: boolean[] = [];
         cloud.script.revoke = Effect.suspend(() => {
           seen.push(store.held.record);
+          queued.push(Option.isSome(revoking.held.record));
           return answers.json(200, {});
         });
 
@@ -1404,9 +1421,11 @@ describe("a sign-out", () => {
         const state = yield* service.state;
         assert.deepStrictEqual(
           state,
-          AccountState.SignedOut({ notice: "none" }),
+          AccountState.SignedOut({ notice: "revoked" }),
         );
         assert.deepStrictEqual(seen, [Option.none()]);
+        assert.deepStrictEqual(queued, [true]);
+        assert.deepStrictEqual(revoking.held.record, Option.none());
         assert.deepStrictEqual(
           cloud
             .revokeRequests()
@@ -1434,13 +1453,14 @@ describe("a sign-out", () => {
 
   it.effect.each<[string, Scripted]>([
     ["does not answer", answers.transport],
-    ["refuses", answers.json(400, { error: "invalid_request" })],
     ["fails", answers.text(500, SECRETS.body)],
+    ["asks for a later try", answers.json(429, { error: "slow_down" })],
+    ["times out the request", answers.json(408, {})],
   ])(
-    "leaves the vault signed out, with no record, when the revocation endpoint %s",
+    "leaves the vault signed out, with no record, and keeps the refresh token for a later try when the revocation endpoint %s",
     ([, revoke]) =>
       Effect.gen(function* () {
-        const { cloud, service, store, signedIn } = yield* vault;
+        const { cloud, service, store, revoking, signedIn } = yield* vault;
         yield* signedIn;
         cloud.script.revoke = revoke;
 
@@ -1449,12 +1469,57 @@ describe("a sign-out", () => {
         const state = yield* service.state;
         assert.deepStrictEqual(
           state,
-          AccountState.SignedOut({ notice: "none" }),
+          AccountState.SignedOut({ notice: "revoke-retry", revocation: 1 }),
         );
         assert.deepStrictEqual(store.held.record, Option.none());
+        assert.isTrue(Option.isSome(revoking.held.record));
         assert.lengthOf(cloud.revokeRequests(), 1);
         const error = yield* Effect.flip(service.api.me);
         assert.strictEqual(error._tag, "AccountSignedOut");
+      }),
+  );
+
+  it.effect(
+    "counts the revocation as confirmed and keeps no refresh token when the revocation endpoint refuses the token as revoked, because the token is no longer valid",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, revoking, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.revoke = answers.json(400, { error: "invalid_request" });
+
+        yield* service.signOut;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "revoked" }),
+        );
+        assert.deepStrictEqual(revoking.held.record, Option.none());
+        assert.lengthOf(cloud.revokeRequests(), 1);
+      }),
+  );
+
+  it.effect(
+    "shows no revocation row, keeps no refresh token and opens the sign-out page of the cloud when the revocation endpoint refuses the client, because a second try gets the same answer",
+    () =>
+      Effect.gen(function* () {
+        const { browser, cloud, service, revoking, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.revoke = answers.json(401, { error: "invalid_client" });
+
+        yield* service.signOut;
+        yield* service.retryRevocation;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(revoking.held.record, Option.none());
+        assert.lengthOf(cloud.revokeRequests(), 1);
+        assert.deepStrictEqual(browser.ended, [
+          `${SCRIPTED_CLOUD.issuer}/oauth2/end-session`,
+        ]);
       }),
   );
 
@@ -1492,7 +1557,7 @@ describe("a sign-out", () => {
         const state = yield* service.state;
         assert.deepStrictEqual(
           state,
-          AccountState.SignedOut({ notice: "none" }),
+          AccountState.SignedOut({ notice: "revoked" }),
         );
         assert.deepStrictEqual(store.held.record, Option.none());
       }),
@@ -1536,7 +1601,7 @@ describe("a sign-out", () => {
         const state = yield* service.state;
         assert.deepStrictEqual(
           state,
-          AccountState.SignedOut({ notice: "none" }),
+          AccountState.SignedOut({ notice: "revoked" }),
         );
         assert.deepStrictEqual(store.held.record, Option.none());
         assert.lengthOf(cloud.revokeRequests(), 1);
@@ -1544,10 +1609,11 @@ describe("a sign-out", () => {
   );
 
   it.effect(
-    "sends no revocation for a refresh token whose refresh has no known outcome",
+    "sends no revocation and keeps no refresh token whose refresh has no known outcome, and opens the sign-out page of the cloud",
     () =>
       Effect.gen(function* () {
-        const { cloud, service, store, signedIn } = yield* vault;
+        const { browser, cloud, service, store, revoking, signedIn } =
+          yield* vault;
         yield* signedIn;
         yield* accessExpires;
         cloud.script.token = answers.transport;
@@ -1555,6 +1621,7 @@ describe("a sign-out", () => {
         yield* Effect.flip(service.api.me);
 
         yield* service.signOut;
+        yield* service.retryRevocation;
 
         const state = yield* service.state;
         assert.deepStrictEqual(
@@ -1562,7 +1629,11 @@ describe("a sign-out", () => {
           AccountState.SignedOut({ notice: "none" }),
         );
         assert.deepStrictEqual(store.held.record, Option.none());
+        assert.deepStrictEqual(revoking.held.record, Option.none());
         assert.lengthOf(cloud.revokeRequests(), 0);
+        assert.deepStrictEqual(browser.ended, [
+          `${SCRIPTED_CLOUD.issuer}/oauth2/end-session`,
+        ]);
       }),
   );
 
@@ -1612,6 +1683,370 @@ describe("a sign-out", () => {
         );
         assert.deepStrictEqual(store.held.record, Option.none());
         assert.lengthOf(cloud.requests, sent);
+      }),
+  );
+});
+
+describe("a revocation that the cloud has not confirmed", () => {
+  const waitingList = (endSession?: true) =>
+    JSON.stringify({
+      version: 1,
+      revocations: [
+        {
+          refreshToken: "WaitingMarker",
+          issuer: SCRIPTED_CLOUD.issuer,
+          ...(endSession ? { endSession } : {}),
+        },
+      ],
+    });
+  const waiting = waitingList();
+  const parsed = (text: string): unknown => JSON.parse(text);
+  const parsedList = (text: string) =>
+    (JSON.parse(text) as { readonly revocations: readonly object[] })
+      .revocations;
+  const END_SESSION = `${SCRIPTED_CLOUD.issuer}/oauth2/end-session`;
+  const noticeOf = (state: AccountState) =>
+    state._tag === "SignedOut" ? state.notice : state._tag;
+  const revokedTokens = (cloud: ReturnType<typeof scriptedCloud>) =>
+    cloud
+      .revokeRequests()
+      .map(({ body }) => new URLSearchParams(body).get("token"));
+  const settledAtStart = (service: Account["Service"], notice: SettledNotice) =>
+    service.changes.pipe(
+      Stream.filter((next) => noticeOf(next) === notice),
+      Stream.runHead,
+      Effect.map((next) => Option.getOrThrow(next)),
+    );
+  const nextChange = Effect.fnUntraced(function* (service: Account["Service"]) {
+    const subscribed = yield* Deferred.make<void>();
+    const next = yield* Effect.forkChild(
+      service.changes.pipe(
+        Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+        Stream.drop(1),
+        Stream.runHead,
+        Effect.map((state) => Option.getOrThrow(state)),
+      ),
+    );
+    yield* Deferred.await(subscribed);
+    return next;
+  });
+
+  it.effect(
+    "waits while the cloud cannot be reached, sends it again at each Try again, and shows the confirmed revocation, then opens the sign-out page of the cloud",
+    () =>
+      Effect.gen(function* () {
+        const { browser, cloud, service, revoking, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.revoke = answers.transport;
+        yield* service.signOut;
+        const offline = yield* service.state;
+        yield* service.retryRevocation;
+        const stillOffline = yield* service.state;
+        const endedOffline = [...browser.ended];
+
+        cloud.script.revoke = answers.json(200, {});
+        yield* service.retryRevocation;
+        yield* service.retryRevocation;
+
+        assert.deepStrictEqual([offline, stillOffline].map(noticeOf), [
+          "revoke-retry",
+          "revoke-retry",
+        ]);
+        assert.deepStrictEqual(endedOffline, []);
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "revoked" }),
+        );
+        assert.deepStrictEqual(revoking.held.record, Option.none());
+        assert.deepStrictEqual(revokedTokens(cloud), [
+          SECRETS.refresh,
+          SECRETS.refresh,
+          SECRETS.refresh,
+        ]);
+        assert.deepStrictEqual(browser.ended, [END_SESSION]);
+      }),
+  );
+
+  it.effect(
+    "opens the sign-out page of the cloud at the sign-out when the cloud answers with a failure, and not again when the revocation is confirmed later",
+    () =>
+      Effect.gen(function* () {
+        const { browser, cloud, service, revoking, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.revoke = answers.text(503, SECRETS.body);
+        yield* service.signOut;
+        const failed = yield* service.state;
+        const endedAtSignOut = [...browser.ended];
+        const kept = revoking.held.record;
+
+        cloud.script.revoke = answers.json(200, {});
+        yield* service.retryRevocation;
+
+        assert.strictEqual(noticeOf(failed), "revoke-retry");
+        assert.deepStrictEqual(endedAtSignOut, [END_SESSION]);
+        assert.deepStrictEqual(
+          Option.map(kept, (text) => parsed(text)),
+          Option.some({
+            version: 1,
+            revocations: [
+              { refreshToken: SECRETS.refresh, issuer: SCRIPTED_CLOUD.issuer },
+            ],
+          }),
+        );
+        const state = yield* service.state;
+        assert.strictEqual(noticeOf(state), "revoked");
+        assert.deepStrictEqual(browser.ended, [END_SESSION]);
+      }),
+  );
+
+  it.effect(
+    "keeps the sign-out page of the cloud for a later confirmation when it does not open at the sign-out",
+    () =>
+      Effect.gen(function* () {
+        const { browser, cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.revoke = answers.text(503, SECRETS.body);
+        browser.page.refusesEndSession = true;
+        yield* service.signOut;
+        browser.page.refusesEndSession = false;
+
+        cloud.script.revoke = answers.json(200, {});
+        yield* service.retryRevocation;
+
+        const state = yield* service.state;
+        assert.strictEqual(noticeOf(state), "revoked");
+        assert.deepStrictEqual(browser.ended, [END_SESSION]);
+      }),
+  );
+
+  it.effect(
+    "is sent at the next start, which shows the confirmed revocation",
+    () =>
+      Effect.gen(function* () {
+        const { browser, cloud, service, revoking } = yield* vaultWith([], {
+          revocations: waiting,
+          revoke: answers.json(200, {}),
+        });
+
+        const state = yield* settledAtStart(service, "revoked");
+
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "revoked" }),
+        );
+        assert.deepStrictEqual(revoking.held.record, Option.none());
+        assert.deepStrictEqual(revokedTokens(cloud), ["WaitingMarker"]);
+        assert.deepStrictEqual(browser.ended, []);
+      }),
+  );
+
+  it.effect(
+    "drops the queued tokens of another cloud line at the start, sends none of them, and shows the confirmed revocation of this line",
+    () =>
+      Effect.gen(function* () {
+        const otherLine = {
+          refreshToken: "OtherLineMarker",
+          issuer: LATER.issuer,
+          endSession: true,
+        };
+        const { browser, cloud, service, revoking } = yield* vaultWith([], {
+          revocations: JSON.stringify({
+            version: 1,
+            revocations: [otherLine, ...parsedList(waiting)],
+          }),
+          revoke: answers.json(200, {}),
+        });
+
+        const state = yield* settledAtStart(service, "revoked");
+
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "revoked" }),
+        );
+        assert.deepStrictEqual(revokedTokens(cloud), ["WaitingMarker"]);
+        assert.deepStrictEqual(revoking.held.record, Option.none());
+        assert.deepStrictEqual(browser.ended, []);
+      }),
+  );
+
+  it.effect(
+    "shows no revocation row at the start when only tokens of another cloud line are queued, and drops them",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, revoking } = yield* vaultWith([], {
+          revocations: JSON.stringify({
+            version: 1,
+            revocations: [
+              { refreshToken: "OtherLineMarker", issuer: LATER.issuer },
+            ],
+          }),
+          revoke: answers.json(200, {}),
+        });
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.lengthOf(cloud.requests, 0);
+        assert.deepStrictEqual(revoking.held.record, Option.none());
+      }),
+  );
+
+  it.effect(
+    "opens the sign-out page of the cloud when the next start confirms a revocation whose sign-out could not reach the cloud",
+    () =>
+      Effect.gen(function* () {
+        const { browser, service } = yield* vaultWith([], {
+          revocations: waitingList(true),
+          revoke: answers.json(200, {}),
+        });
+
+        yield* settledAtStart(service, "revoked");
+
+        assert.deepStrictEqual(browser.ended, [END_SESSION]);
+      }),
+  );
+
+  it.effect(
+    "opens no sign-out page of the cloud when the revocation of an earlier sign-out is confirmed after a new sign-in has started",
+    () =>
+      Effect.gen(function* () {
+        const answer = yield* gate();
+        const { browser, service, revoking } = yield* vaultWith([], {
+          revocations: waitingList(true),
+          revoke: Effect.andThen(answer.held, answers.json(200, {})),
+        });
+        yield* answer.reached;
+        yield* service.signIn;
+        const cleared = yield* Deferred.make<void>();
+        revoking.held.cleared = Deferred.succeed(cleared, undefined);
+
+        yield* Deferred.succeed(answer.release, undefined);
+        yield* Deferred.await(cleared);
+
+        assert.strictEqual((yield* service.state)._tag, "SigningIn");
+        assert.deepStrictEqual(revoking.held.record, Option.none());
+        assert.deepStrictEqual(browser.ended, []);
+      }),
+  );
+
+  it.effect(
+    "stays for the next start or Try again when the start-up send fails at the cloud",
+    () =>
+      Effect.gen(function* () {
+        const answer = yield* gate();
+        const { browser, cloud, service, revoking } = yield* vaultWith([], {
+          revocations: waitingList(true),
+          revoke: Effect.andThen(answer.held, answers.text(500, SECRETS.body)),
+        });
+        yield* answer.reached;
+        const settled = yield* nextChange(service);
+
+        yield* Deferred.succeed(answer.release, undefined);
+
+        const state = yield* Fiber.join(settled);
+        assert.strictEqual(noticeOf(state), "revoke-retry");
+        assert.deepStrictEqual(revokedTokens(cloud), ["WaitingMarker"]);
+        assert.deepStrictEqual(
+          Option.map(revoking.held.record, (text) => parsed(text)),
+          Option.some(parsed(waitingList(true))),
+        );
+        assert.deepStrictEqual(browser.ended, []);
+      }),
+  );
+
+  it.effect(
+    "is dropped at the next start, which shows no revocation row, when the cloud refuses it for good",
+    () =>
+      Effect.gen(function* () {
+        const { browser, cloud, service, revoking } = yield* vaultWith([], {
+          revocations: waitingList(true),
+          revoke: answers.json(401, { error: "invalid_client" }),
+        });
+        yield* settledAtStart(service, "none");
+        yield* service.retryRevocation;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(revokedTokens(cloud), ["WaitingMarker"]);
+        assert.deepStrictEqual(revoking.held.record, Option.none());
+        assert.deepStrictEqual(browser.ended, [END_SESSION]);
+      }),
+  );
+
+  it.effect.each<[string, Scripted, "revoked" | "none"]>([
+    ["confirms it", answers.json(200, {}), "revoked"],
+    ["does not answer", answers.transport, "none"],
+  ])(
+    "is sent once, with no later try, when the refresh token cannot be kept for a later try and the cloud %s",
+    ([, revoke, notice]) =>
+      Effect.gen(function* () {
+        const { browser, cloud, service, revoking, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.revoke = revoke;
+        revoking.held.refusesWrites = true;
+
+        yield* service.signOut;
+        revoking.held.refusesWrites = false;
+        cloud.script.revoke = answers.json(200, {});
+        yield* service.retryRevocation;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(state, AccountState.SignedOut({ notice }));
+        assert.deepStrictEqual(revoking.held.record, Option.none());
+        assert.deepStrictEqual(revokedTokens(cloud), [SECRETS.refresh]);
+        assert.deepStrictEqual(browser.ended, [END_SESSION]);
+      }),
+  );
+
+  it.effect(
+    "shows a new sign-out as waiting when its revocation fails while the start-up revocation of an earlier sign-out is confirmed",
+    () =>
+      Effect.gen(function* () {
+        const earlier = yield* gate();
+        const later = yield* gate();
+        const { cloud, service, revoking } = yield* vaultWith([], {
+          record: STORED,
+          revocations: waiting,
+          token: granted,
+          me: answers.json(200, ME),
+          revoke: Effect.andThen(earlier.held, answers.json(200, {})),
+        });
+        yield* earlier.reached;
+        cloud.script.revoke = Effect.andThen(
+          later.held,
+          answers.text(500, SECRETS.body),
+        );
+
+        const leaving = yield* Effect.forkChild(service.signOut, {
+          startImmediately: true,
+        });
+        yield* Deferred.succeed(earlier.release, undefined);
+        yield* later.reached;
+        yield* Deferred.succeed(later.release, undefined);
+        yield* Fiber.join(leaving);
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(noticeOf(state), "revoke-retry");
+        assert.deepStrictEqual(revokedTokens(cloud), [
+          "WaitingMarker",
+          SECRETS.refresh,
+        ]);
+        assert.deepStrictEqual(
+          Option.map(revoking.held.record, (text) =>
+            (
+              JSON.parse(text) as {
+                readonly revocations: readonly { refreshToken: string }[];
+              }
+            ).revocations.map(({ refreshToken }) => refreshToken),
+          ),
+          Option.some([SECRETS.refresh]),
+        );
       }),
   );
 });

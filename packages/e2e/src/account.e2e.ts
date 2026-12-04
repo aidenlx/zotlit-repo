@@ -1,4 +1,4 @@
-import { DateTime, Effect } from "effect";
+import { DateTime } from "effect";
 import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   CLOUD_ORIGINS_KEY,
   ROUTE_NAMESPACE,
-  sessionSecretId,
+  SESSION_SECRET_KEY,
   TRANSACTION_NAMESPACE,
 } from "@zotlit/account/obsidian/storage.ts";
 import { completeSignIn, startCloud } from "@zotlit/cloud-testing";
@@ -19,6 +19,12 @@ import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { cli, obRun, obRunUntil } from "./obsidian-cli.ts";
 import { e2eResultsDir } from "./results-dir.ts";
+
+declare module "./page-helpers.ts" {
+  interface PageScratch {
+    accountOnlineFetch?: typeof fetch;
+  }
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -34,7 +40,7 @@ const PLAN_UNTIL = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in through the browser, shows the account again after a plugin reload, and signs out", async () => {
+  it("signs in through the browser, shows the account again after a plugin reload, and signs out while the cloud cannot be reached until Try again confirms the sign-out", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     await cloud.createAccount({
@@ -85,19 +91,39 @@ describe.skipIf(!reachable)("Account", () => {
         `path=${join(folder, `account-${name}.png`)}`,
       ]);
     };
-    const sessionId = await Effect.runPromise(
-      sessionSecretId(
-        await obRun(run.vaultId, ({ app }) => app.appId, undefined),
-      ),
-    );
+    let sessionId = "";
     const sessionRecord = () =>
       obRun(
         run.vaultId,
-        ({ app }, { secret, origin }) => {
-          const record = app.secretStorage.getSecret(secret) ?? "";
+        ({ app }, { key, origin }) => {
+          const secret: unknown = app.loadLocalStorage(key);
+          const record =
+            typeof secret === "string"
+              ? (app.secretStorage.getSecret(secret) ?? "")
+              : "";
           return { held: record !== "", ofCloud: record.includes(origin) };
         },
-        { secret: sessionId, origin: cloud.accountOrigin },
+        { key: SESSION_SECRET_KEY, origin: cloud.accountOrigin },
+      );
+    const noticeShows = (text: string, what: string) =>
+      obRunUntil(
+        run.vaultId,
+        (_context, { text }) =>
+          [...document.querySelectorAll(".notice")].some((notice) =>
+            notice.textContent?.includes(text),
+          ),
+        { text },
+        { what },
+      );
+    const goOnline = () =>
+      obRun(
+        run.vaultId,
+        ({ page }) => {
+          const online = page.scratch.accountOnlineFetch;
+          if (online !== undefined) window.fetch = online;
+          delete page.scratch.accountOnlineFetch;
+        },
+        undefined,
       );
     const rowShows = (rowName: string, expected: string, what: string) =>
       obRunUntil(
@@ -118,13 +144,14 @@ describe.skipIf(!reachable)("Account", () => {
       cleanup.defer(async () => {
         await obRun(
           run.vaultId,
-          ({ app }, { key, routes, transactions, secret }) => {
+          ({ app }, { key, routes, transactions, sessionKey, secret }) => {
             app.setting.close();
             (
               app.secretStorage as typeof app.secretStorage & {
                 deleteSecret(id: string): boolean;
               }
             ).deleteSecret(secret);
+            app.saveLocalStorage(sessionKey, null);
             app.saveLocalStorage(key, null);
             for (const name of Object.keys(window.localStorage)) {
               if (!name.startsWith(routes)) continue;
@@ -143,6 +170,7 @@ describe.skipIf(!reachable)("Account", () => {
             key: CLOUD_ORIGINS_KEY,
             routes: ROUTE_NAMESPACE,
             transactions: TRANSACTION_NAMESPACE,
+            sessionKey: SESSION_SECRET_KEY,
             secret: sessionId,
           },
         );
@@ -236,6 +264,11 @@ describe.skipIf(!reachable)("Account", () => {
       await screenshot("signed-in");
       expect(await signInKeys()).toEqual([]);
       expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
+      sessionId = await obRun(
+        run.vaultId,
+        ({ app }, { key }) => String(app.loadLocalStorage(key)),
+        { key: SESSION_SECRET_KEY },
+      );
 
       await reloadPlugin();
       await openProfilesSettings(run.vaultId, "settings_page_account");
@@ -246,10 +279,17 @@ describe.skipIf(!reachable)("Account", () => {
       );
       await screenshot("signed-in-after-reload");
 
+      cleanup.defer(goOnline);
       await obRun(
         run.vaultId,
-        ({ page }, { rowName, label }) => {
+        ({ page }, { rowName, label, revoke }) => {
           performance.clearResourceTimings();
+          const online = window.fetch;
+          page.scratch.accountOnlineFetch = online;
+          window.fetch = (input, init) =>
+            (input instanceof Request ? input.url : String(input)) === revoke
+              ? Promise.reject(new TypeError("Failed to fetch"))
+              : online(input, init);
           page.press(
             Array.from(
               page.settingRow(rowName)?.querySelectorAll("button") ?? [],
@@ -260,6 +300,7 @@ describe.skipIf(!reachable)("Account", () => {
         {
           rowName: m.settings_account_sign_out_name(),
           label: m.settings_account_sign_out_action(),
+          revoke: `${cloud.accountOrigin}/api/auth/oauth2/revoke`,
         },
       );
       await rowShows(
@@ -267,7 +308,39 @@ describe.skipIf(!reachable)("Account", () => {
         m.settings_account_sign_in_desc(),
         "the Account page to offer the sign-in after the sign-out",
       );
+      await rowShows(
+        m.settings_account_revocation_name(),
+        m.settings_account_revoke_retry(),
+        "the Account page to show that the sign-out waits for the cloud",
+      );
       await screenshot("signed-out-after-sign-out");
+
+      await goOnline();
+      await obRun(
+        run.vaultId,
+        ({ page }, { rowName, label }) => {
+          page.press(
+            Array.from(
+              page.settingRow(rowName)?.querySelectorAll("button") ?? [],
+            ).find((button) => button.textContent === label),
+            "Try again",
+          );
+        },
+        {
+          rowName: m.settings_account_revocation_name(),
+          label: m.settings_account_revoke_retry_action(),
+        },
+      );
+      await rowShows(
+        m.settings_account_revocation_name(),
+        m.settings_account_revoked(),
+        "the Account page to show the confirmed sign-out after Try again",
+      );
+      await noticeShows(
+        m.settings_account_revoked(),
+        "the notice of the confirmed sign-out",
+      );
+      await screenshot("sign-out-confirmed");
       const revocations = await obRunUntil(
         run.vaultId,
         (_context, { url }) =>

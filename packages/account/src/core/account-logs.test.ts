@@ -15,6 +15,7 @@ import { fetchCloud } from "#__fixtures__/fetch-cloud.ts";
 import { textIn } from "#__fixtures__/log-values.ts";
 import {
   memoryPendingStore,
+  memoryRevocationStore,
   memoryTokenStore,
   recordingBrowser,
 } from "#__fixtures__/ports.ts";
@@ -68,6 +69,7 @@ describe("what the account writes to the console of the plugin", () => {
             pending.layer,
             browser.layer,
             memoryTokenStore().layer,
+            memoryRevocationStore().layer,
             cloud.layer,
           ]),
         ),
@@ -119,6 +121,7 @@ describe("what the account writes to the console of the plugin", () => {
               memoryPendingStore().layer,
               recordingBrowser().layer,
               store.layer,
+              memoryRevocationStore().layer,
               cloud.layer,
             ]),
           ),

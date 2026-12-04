@@ -1,9 +1,19 @@
 import type { Me } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { AccountState, ReadFailure, SignedOutNotice } from "./state.ts";
+import type {
+  AccountState,
+  ReadFailure,
+  RevocationNotice,
+  SignedOutNotice,
+} from "./state.ts";
 
-export type AccountAction = "sign-in" | "cancel" | "refresh" | "sign-out";
+export type AccountAction =
+  | "sign-in"
+  | "cancel"
+  | "refresh"
+  | "sign-out"
+  | "retry-revocation";
 
 export interface AccountRow {
   readonly id: string;
@@ -34,9 +44,39 @@ const signOutRow = (): AccountRow => ({
   },
 });
 
+function revocationRow(notice: RevocationNotice): AccountRow {
+  const row = {
+    id: "settings_account_revocation",
+    name: m.settings_account_revocation_name(),
+  };
+  switch (notice) {
+    case "revoked":
+      return { ...row, desc: m.settings_account_revoked() };
+    case "revoke-retry":
+      return {
+        ...row,
+        desc: "",
+        warning: m.settings_account_revoke_retry(),
+        action: {
+          kind: "retry-revocation",
+          label: m.settings_account_revoke_retry_action(),
+          primary: false,
+        },
+      };
+  }
+}
+
+export function revocationNotice(state: AccountState): string | undefined {
+  return state._tag === "SignedOut" && state.notice === "revoked"
+    ? m.settings_account_revoked()
+    : undefined;
+}
+
 function noticeText(notice: SignedOutNotice): string | undefined {
   switch (notice) {
     case "none":
+    case "revoked":
+    case "revoke-retry":
       return undefined;
     case "cancelled":
       return m.settings_account_sign_in_cancelled();
@@ -62,7 +102,11 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
   switch (state._tag) {
     case "SignedOut": {
       const warning = noticeText(state.notice);
+      const { notice } = state;
       return [
+        ...(notice === "revoked" || notice === "revoke-retry"
+          ? [revocationRow(notice)]
+          : []),
         {
           id: "settings_account_sign_in",
           name: m.settings_account_sign_in_name(),

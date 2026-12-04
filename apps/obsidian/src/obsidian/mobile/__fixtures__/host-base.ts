@@ -19,6 +19,7 @@ const pluginApp = stubService<App>("App", {
   workspace: new Events() as App["workspace"],
   appId: "mobile-vault",
   loadLocalStorage: () => null,
+  saveLocalStorage: () => {},
   secretStorage: stubService<SecretStorage>("SecretStorage", {
     getSecret: () => null,
   }),

@@ -37,6 +37,34 @@ const closeInAppBrowser = async (page: BrowserPage) => {
   await inAppBrowser(page)?.close?.();
 };
 
+const endSessionLog = (log: Effect.Effect<void>) =>
+  log.pipe(Effect.annotateLogs({ operation: "end-session" }));
+
+export function openSessionEndPage(
+  page: BrowserPage,
+  url: string,
+): Effect.Effect<void, BrowserOpenFailed> {
+  const browser = inAppBrowser(page);
+  const open = browser?.open?.bind(browser);
+  if (!open)
+    return endSessionLog(
+      Effect.logInfo(
+        "Opened no sign-out page of the cloud, because this page has no in-app browser",
+      ),
+    );
+  return Effect.tryPromise({
+    try: () => open({ url }),
+    catch: () => BrowserOpenFailed.make({}),
+  }).pipe(
+    Effect.asVoid,
+    Effect.tapError(() =>
+      endSessionLog(
+        Effect.logWarning("Could not open the sign-out page of the cloud"),
+      ),
+    ),
+  );
+}
+
 export function closeSignInPage(page: BrowserPage): Effect.Effect<void> {
   return Effect.promise(() => closeInAppBrowser(page).catch(() => undefined));
 }
@@ -47,6 +75,9 @@ export const layerBrowser = Layer.succeed(
     open: Effect.fn("Browser.open")((url) => openSignInPage(window, url)),
     close: Effect.suspend(() => closeSignInPage(window)).pipe(
       Effect.withSpan("Browser.close"),
+    ),
+    endSession: Effect.fn("Browser.endSession")((url) =>
+      openSessionEndPage(window, url),
     ),
   }),
 );

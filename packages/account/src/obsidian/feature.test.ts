@@ -9,6 +9,7 @@ import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting
 import { settingDefinitions } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
 
 import { accountOff, accountOn } from "./feature.ts";
+import { SESSION_SECRET_KEY } from "./storage.ts";
 
 import { Account } from "#core/account.ts";
 import { authCallbackAction } from "#core/callback-action.ts";
@@ -87,10 +88,14 @@ describe("the account feature of a build with a cloud line", () => {
         onTestFinished(() => {
           vi.unstubAllGlobals();
         });
+        const vaultValues = new Map<string, unknown>();
         const host = stubService<PluginHost["Service"]>("PluginHost", {
           app: stubService<App>("App", {
             appId: "vault-a",
-            saveLocalStorage: () => undefined,
+            loadLocalStorage: (key) => vaultValues.get(key) ?? null,
+            saveLocalStorage: (key, value) => {
+              vaultValues.set(key, value);
+            },
             secretStorage: stubService<SecretStorage>("SecretStorage", {
               getSecret: (id) => secrets[id] ?? null,
               setSecret: (id, secret) => {
@@ -112,6 +117,7 @@ describe("the account feature of a build with a cloud line", () => {
 
         expect(values).toEqual({ "another-feature:old": route });
         expect(secrets).toEqual({
+          [String(vaultValues.get(SESSION_SECRET_KEY))]: "",
           "zotlit-cloud-session-7db47cc7c11d891553325ede0154513b": "",
           "zotlit-cloud-session-9f9f5111f7b27a781f1f1ddde5ebc2dd":
             "the record of another vault",

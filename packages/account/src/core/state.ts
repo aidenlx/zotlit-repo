@@ -4,7 +4,16 @@ import type { Me } from "@zotlit/cloud-contract";
 
 import type { CloudConfig } from "./cloud.ts";
 
-export type SignedOutNotice = "none" | "cancelled" | "failed" | "ended";
+export type RevocationNotice = "revoked" | "revoke-retry";
+
+export type SettledNotice = RevocationNotice | "none";
+
+export type SignedOutNotice =
+  | "none"
+  | "cancelled"
+  | "failed"
+  | "ended"
+  | RevocationNotice;
 
 export type ReadFailure = "connection" | "other";
 
@@ -21,7 +30,10 @@ export type AccountRead = Data.TaggedEnum<{
 export const AccountRead = Data.taggedEnum<AccountRead>();
 
 export type AccountState = Data.TaggedEnum<{
-  SignedOut: { readonly notice: SignedOutNotice };
+  SignedOut: {
+    readonly notice: SignedOutNotice;
+    readonly revocation?: number;
+  };
   SigningIn: { readonly attempt: SignInAttempt };
   SignedIn: { readonly account: AccountRead };
 }>;
@@ -39,12 +51,25 @@ export type AccountEvent = Data.TaggedEnum<{
   AccountLoadFailed: { readonly failure: ReadFailure };
   SessionRestored: object;
   SessionEnded: object;
-  SignOutRequested: object;
+  SignOutRequested: {
+    readonly notice: SignedOutNotice;
+    readonly revocation?: number;
+  };
+  RevocationQueued: { readonly revocation: number };
+  RevocationSettled: {
+    readonly notice: SettledNotice;
+    readonly revocation: number;
+  };
 }>;
 export const AccountEvent = Data.taggedEnum<AccountEvent>();
 
 const waitsFor = (state: AccountState, attempt: string) =>
   state._tag === "SigningIn" && state.attempt.id === attempt;
+
+const waitsForRevocation = (state: AccountState, revocation: number) =>
+  state._tag === "SignedOut" &&
+  (state.notice === "none" || state.notice === "revoke-retry") &&
+  state.revocation === revocation;
 
 export function transition(
   state: AccountState,
@@ -99,7 +124,34 @@ export function transition(
         : Option.none();
     case "SignOutRequested":
       return state._tag === "SignedIn"
-        ? Option.some(AccountState.SignedOut({ notice: "none" }))
+        ? Option.some(
+            AccountState.SignedOut({
+              notice: event.notice,
+              ...(event.revocation === undefined
+                ? {}
+                : { revocation: event.revocation }),
+            }),
+          )
+        : Option.none();
+    case "RevocationQueued":
+      return state._tag === "SignedOut" && state.notice === "none"
+        ? Option.some(
+            AccountState.SignedOut({
+              notice: "revoke-retry",
+              revocation: event.revocation,
+            }),
+          )
+        : Option.none();
+    case "RevocationSettled":
+      return waitsForRevocation(state, event.revocation)
+        ? Option.some(
+            AccountState.SignedOut({
+              notice: event.notice,
+              ...(event.notice === "revoke-retry"
+                ? { revocation: event.revocation }
+                : {}),
+            }),
+          )
         : Option.none();
   }
 }

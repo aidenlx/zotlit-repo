@@ -23,6 +23,7 @@ import { AccountRead, AccountState, CallbackOutcome } from "./state.ts";
 import { transportOver } from "#__fixtures__/fetch-cloud.ts";
 import {
   memoryPendingStore,
+  memoryRevocationStore,
   memoryTokenStore,
   recordingBrowser,
 } from "#__fixtures__/ports.ts";
@@ -59,9 +60,17 @@ async function refreshAnswer(cloud: Cloud, refreshToken: string) {
 const vaultOver = Effect.fnUntraced(function* (
   cloud: Cloud,
   store: ReturnType<typeof memoryTokenStore> = memoryTokenStore(),
-  network: { readonly losesTokenAnswers: boolean } = {
-    losesTokenAnswers: false,
-  },
+  {
+    losesTokenAnswers = false,
+    revokesReach = { now: true },
+    pending = memoryPendingStore(),
+    revoking = memoryRevocationStore(),
+  }: {
+    readonly losesTokenAnswers?: boolean;
+    readonly revokesReach?: { now: boolean };
+    readonly pending?: ReturnType<typeof memoryPendingStore>;
+    readonly revoking?: ReturnType<typeof memoryRevocationStore>;
+  } = {},
 ) {
   const requests: {
     readonly path: string;
@@ -70,12 +79,13 @@ const vaultOver = Effect.fnUntraced(function* (
   const send: typeof fetch = (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     requests.push({ path, record: store.held.record });
+    if (!revokesReach.now && path.endsWith("/oauth2/revoke"))
+      return Promise.reject(new TypeError("Failed to fetch"));
     const answer = fetch(input, init);
-    return network.losesTokenAnswers && path.endsWith("/oauth2/token")
+    return losesTokenAnswers && path.endsWith("/oauth2/token")
       ? answer.then(() => Promise.reject(new TypeError("Failed to fetch")))
       : answer;
   };
-  const pending = memoryPendingStore();
   const browser = recordingBrowser();
   const context = yield* Layer.build(
     layerAccount({
@@ -92,6 +102,7 @@ const vaultOver = Effect.fnUntraced(function* (
         pending.layer,
         browser.layer,
         store.layer,
+        revoking.layer,
         transportOver(send),
       ]),
     ),
@@ -402,6 +413,20 @@ describe("the account core against the cloud stand-in", () => {
         assert.strictEqual(tokenRequests(), 2);
       }),
   );
+
+  it.live("opens the sign-out page of the cloud at a sign-out", () =>
+    Effect.gen(function* () {
+      const { cloud, browser, service, signedIn } = yield* signedInVault;
+      yield* signedIn;
+
+      yield* service.signOut;
+      yield* service.signOut;
+
+      assert.deepStrictEqual(browser.ended, [
+        `${cloud.accountOrigin}/api/auth/oauth2/end-session`,
+      ]);
+    }),
+  );
 });
 
 describe("a vault with a stored session, against the cloud stand-in", () => {
@@ -485,7 +510,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         const state = yield* service.state;
         assert.deepStrictEqual(
           state,
-          AccountState.SignedOut({ notice: "none" }),
+          AccountState.SignedOut({ notice: "revoked" }),
         );
         assert.deepStrictEqual(store.held.record, Option.none());
         assert.strictEqual(requests.at(-1)?.path, "/api/auth/oauth2/revoke");
@@ -498,7 +523,10 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.strictEqual(error._tag, "AccountSignedOut");
         const restarted = yield* vaultOver(cloud, store);
         const after = yield* restarted.service.state;
-        assert.deepStrictEqual(after, state);
+        assert.deepStrictEqual(
+          after,
+          AccountState.SignedOut({ notice: "none" }),
+        );
         assert.lengthOf(restarted.requests, 0);
       }),
   );
@@ -554,6 +582,142 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
           ["/api/auth/oauth2/token"],
         );
         assert.deepStrictEqual(here.store.held.record, Option.none());
+        const restarted = yield* vaultOver(here.cloud, there.store);
+        const state = yield* restarted.settled;
+        assert.strictEqual(
+          state._tag === "SignedIn" && state.account._tag,
+          "Read",
+        );
+      }),
+  );
+});
+
+describe("a sign-in on a phone, against the cloud stand-in", () => {
+  it.live(
+    "finishes when its callback arrives after the app was killed and started again, and closes the page",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, account, store, pending, service, answer } =
+          yield* signedInVault;
+        yield* service.signIn;
+        const params = yield* answer();
+
+        const restarted = yield* vaultOver(cloud, store, { pending });
+        const atStart = yield* restarted.service.state;
+        const outcome = yield* restarted.service.receiveCallback(params);
+        const state = yield* restarted.settled;
+
+        assert.deepStrictEqual(
+          atStart,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(outcome, CallbackOutcome.SignedIn());
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: { account, ...PRO },
+              failure: "none",
+            }),
+          }),
+        );
+        assert.deepStrictEqual(restarted.browser.calls, ["close"]);
+        assert.strictEqual(pending.routes.size, 0);
+        assert.strictEqual(pending.transactions.size, 0);
+      }),
+  );
+
+  it.live(
+    "ends at the unload of the plugin, so a later callback signs no vault in",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        yield* Effect.promise(() => cloud.createAccount({ ...ADA, ...PRO }));
+        const store = memoryTokenStore();
+        const pending = memoryPendingStore();
+        const params = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* vaultOver(cloud, store, { pending });
+            yield* first.service.signIn;
+            return yield* first.answer();
+          }),
+        );
+
+        const restarted = yield* vaultOver(cloud, store, { pending });
+        const outcome = yield* restarted.service.receiveCallback(params);
+
+        assert.strictEqual(pending.routes.size, 0);
+        assert.deepStrictEqual(
+          outcome,
+          CallbackOutcome.Failed({ reason: "unknown-state" }),
+        );
+        assert.strictEqual(restarted.tokenRequests(), 0);
+      }),
+  );
+
+  it.live(
+    "ends the attempt that a killed app left when a new sign-in starts",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, store, pending, service, answer } = yield* signedInVault;
+        yield* service.signIn;
+        const stale = yield* answer();
+
+        const restarted = yield* vaultOver(cloud, store, { pending });
+        yield* restarted.service.signIn;
+        const outcome = yield* restarted.service.receiveCallback(stale);
+
+        assert.deepStrictEqual(
+          outcome,
+          CallbackOutcome.Failed({ reason: "unknown-state" }),
+        );
+        assert.strictEqual(pending.routes.size, 1);
+        const state = yield* restarted.service.state;
+        assert.strictEqual(state._tag, "SigningIn");
+      }),
+  );
+});
+
+describe("a sign-out while the cloud cannot be reached, against the cloud stand-in", () => {
+  it.live(
+    "keeps the revocation and sends it at Try again, which confirms it, opens the sign-out page of the cloud and leaves another vault of the account signed in",
+    () =>
+      Effect.gen(function* () {
+        const here = yield* signedInVault;
+        const there = yield* vaultOver(here.cloud);
+        yield* there.signedIn;
+        const network = { now: true };
+        const offline = yield* vaultOver(here.cloud, here.store, {
+          revokesReach: network,
+        });
+        yield* offline.signedIn;
+        network.now = false;
+
+        yield* offline.service.signOut;
+        const waiting = yield* offline.service.state;
+        const endedOffline = [...offline.browser.ended];
+        network.now = true;
+        yield* offline.service.retryRevocation;
+
+        assert.deepStrictEqual(
+          waiting,
+          AccountState.SignedOut({ notice: "revoke-retry", revocation: 1 }),
+        );
+        assert.deepStrictEqual(endedOffline, []);
+        const confirmed = yield* offline.service.state;
+        assert.deepStrictEqual(
+          confirmed,
+          AccountState.SignedOut({ notice: "revoked" }),
+        );
+        assert.deepStrictEqual(offline.browser.ended, [
+          `${here.cloud.accountOrigin}/api/auth/oauth2/end-session`,
+        ]);
+        assert.deepStrictEqual(
+          offline.requests
+            .map(({ path }) => path)
+            .filter((path) => path.endsWith("/oauth2/revoke")),
+          ["/api/auth/oauth2/revoke", "/api/auth/oauth2/revoke"],
+        );
         const restarted = yield* vaultOver(here.cloud, there.store);
         const state = yield* restarted.settled;
         assert.strictEqual(

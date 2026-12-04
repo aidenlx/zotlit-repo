@@ -47,7 +47,7 @@ const loaded = AccountEvent.AccountLoaded({ me: ADA });
 const loadFailed = AccountEvent.AccountLoadFailed({ failure: "connection" });
 const ended = AccountEvent.SessionEnded();
 const restored = AccountEvent.SessionRestored();
-const signOut = AccountEvent.SignOutRequested();
+const signOut = AccountEvent.SignOutRequested({ notice: "none" });
 
 describe("the transitions of the account state", () => {
   it.each<[string, AccountState, Event, AccountState]>([
@@ -96,6 +96,24 @@ describe("the transitions of the account state", () => {
       ended,
       AccountState.SignedOut({ notice: "ended" }),
     ],
+    [
+      "signs out with the revocation that the sign-out sends",
+      read,
+      AccountEvent.SignOutRequested({ notice: "none", revocation: 1 }),
+      AccountState.SignedOut({ notice: "none", revocation: 1 }),
+    ],
+    [
+      "shows the outcome of a revocation that was waiting",
+      AccountState.SignedOut({ notice: "revoke-retry", revocation: 1 }),
+      AccountEvent.RevocationSettled({ notice: "revoked", revocation: 1 }),
+      AccountState.SignedOut({ notice: "revoked" }),
+    ],
+    [
+      "waits for a revocation of an earlier sign-out at the start",
+      signedOut,
+      AccountEvent.RevocationQueued({ revocation: 1 }),
+      AccountState.SignedOut({ notice: "revoke-retry", revocation: 1 }),
+    ],
   ])("%s", (...[, state, event, next]) => {
     expect(transition(state, event)).toEqual(Option.some(next));
   });
@@ -119,6 +137,16 @@ describe("the transitions of the account state", () => {
     ["a restored session while signed in", read, restored],
     ["a sign-out while signed out", signedOut, signOut],
     ["a sign-out while a sign-in waits", waiting, signOut],
+    [
+      "the outcome of a revocation while signed in",
+      read,
+      AccountEvent.RevocationSettled({ notice: "revoked", revocation: 1 }),
+    ],
+    [
+      "the outcome of the revocation of another sign-out",
+      AccountState.SignedOut({ notice: "none", revocation: 2 }),
+      AccountEvent.RevocationSettled({ notice: "revoked", revocation: 1 }),
+    ],
   ])("leaves the state as it is for %s", (...[, state, event]) => {
     expect(transition(state, event)).toEqual(Option.none());
   });
