@@ -49,6 +49,8 @@ const otherFailed = AccountEvent.AttemptEnded({
 const loaded = AccountEvent.AccountLoaded({ me: ADA });
 const loadFailed = AccountEvent.AccountLoadFailed({ failure: "connection" });
 const ended = AccountEvent.SessionEnded();
+const restored = AccountEvent.SessionRestored();
+const signOut = AccountEvent.SignOutRequested();
 
 describe("the transitions of the account state", () => {
   it.each<[string, AccountState, Event, AccountState]>([
@@ -83,6 +85,14 @@ describe("the transitions of the account state", () => {
         account: AccountRead.Read({ me: ADA, failure: "connection" }),
       }),
     ],
+    ["shows a restored session as loading", signedOut, restored, loading],
+    ["signs out on request, with no line", read, signOut, signedOut],
+    [
+      "signs out on request before the first read ends",
+      loading,
+      signOut,
+      signedOut,
+    ],
     [
       "signs out when the session ended",
       read,
@@ -108,6 +118,10 @@ describe("the transitions of the account state", () => {
     ["a failed read while signed out", signedOut, loadFailed],
     ["the end of a session while a sign-in waits", waiting, ended],
     ["the end of a session while signed out", signedOut, ended],
+    ["a restored session while a sign-in waits", waiting, restored],
+    ["a restored session while signed in", read, restored],
+    ["a sign-out while signed out", signedOut, signOut],
+    ["a sign-out while a sign-in waits", waiting, signOut],
   ])("leaves the state as it is for %s", (...[, state, event]) => {
     expect(transition(state, event)).toEqual(Option.none());
   });

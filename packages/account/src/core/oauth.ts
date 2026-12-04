@@ -18,7 +18,7 @@ export class TokenRequestFailed extends Schema.TaggedError<
 >()("TokenRequestFailed", {
   reason: TokenFailure,
   status: Schema.optionalKey(Schema.Finite),
-  oauthError: Schema.optionalKey(Schema.String),
+  invalidGrant: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 
 const TokenAnswer = Schema.Struct({
@@ -71,18 +71,17 @@ export function authorizeUrl(
   return `${config.issuer}/oauth2/authorize?${query.toString()}`;
 }
 
-const tokenRequest = Effect.fnUntraced(function* (
+const accepted = Effect.fnUntraced(function* (
   http: HttpClient.HttpClient,
-  config: CloudConfig,
-  grant: Readonly<Record<string, string>>,
+  url: string,
+  params: Readonly<Record<string, string>>,
 ) {
   const response = yield* http
     .execute(
-      HttpClientRequest.post(`${config.issuer}/oauth2/token`).pipe(
+      HttpClientRequest.post(url).pipe(
         HttpClientRequest.bodyUrlParams({
           client_id: OAUTH_CLIENT_ID,
-          resource: config.apiAudience,
-          ...grant,
+          ...params,
         }),
       ),
     )
@@ -99,16 +98,31 @@ const tokenRequest = Effect.fnUntraced(function* (
         onSome: ({ error }) => ({
           reason: "refused",
           status,
-          oauthError: error,
+          ...(error === "invalid_grant" ? { invalidGrant: true } : {}),
         }),
       }),
     );
   }
+  return response;
+});
+
+const tokenRequest = Effect.fnUntraced(function* (
+  http: HttpClient.HttpClient,
+  config: CloudConfig,
+  grant: Readonly<Record<string, string>>,
+) {
+  const response = yield* accepted(http, `${config.issuer}/oauth2/token`, {
+    resource: config.apiAudience,
+    ...grant,
+  });
   const answer = yield* HttpClientResponse.schemaBodyJson(TokenAnswer)(
     response,
   ).pipe(
     Effect.mapError(() =>
-      TokenRequestFailed.make({ reason: "malformed", status }),
+      TokenRequestFailed.make({
+        reason: "malformed",
+        status: response.status,
+      }),
     ),
   );
   return {
@@ -139,3 +153,15 @@ export const refreshTokens = (
     grant_type: "refresh_token",
     refresh_token: Redacted.value(refreshToken),
   });
+
+export const revokeRefreshToken = (
+  http: HttpClient.HttpClient,
+  config: CloudConfig,
+  refreshToken: Redacted.Redacted,
+) =>
+  Effect.asVoid(
+    accepted(http, `${config.issuer}/oauth2/revoke`, {
+      token: Redacted.value(refreshToken),
+      token_type_hint: "refresh_token",
+    }),
+  );

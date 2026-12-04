@@ -19,12 +19,17 @@ export class PendingStore extends Context.Service<
   }
 >()("zotlit/account/PendingStore") {}
 
+export class TokenStoreFailed extends Schema.TaggedError<
+  TokenStoreFailed,
+  { readonly brand: unique symbol }
+>()("TokenStoreFailed", {}) {}
+
 export class TokenStore extends Context.Service<
   TokenStore,
   {
     readonly read: Effect.Effect<Option.Option<Redacted.Redacted>>;
-    write(refreshToken: Redacted.Redacted): Effect.Effect<void>;
-    readonly clear: Effect.Effect<void>;
+    write(record: Redacted.Redacted): Effect.Effect<void, TokenStoreFailed>;
+    readonly clear: Effect.Effect<void, TokenStoreFailed>;
   }
 >()("zotlit/account/TokenStore") {}
 

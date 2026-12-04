@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
 
 import { makeAccountApi } from "./api.ts";
-import { exchangeCode, refreshTokens } from "./oauth.ts";
+import { exchangeCode, refreshTokens, revokeRefreshToken } from "./oauth.ts";
 
 import { textIn } from "#__fixtures__/log-values.ts";
 import {
@@ -35,7 +35,12 @@ describe("the error of a request to the cloud", () => {
     [
       "a refusal",
       refused,
-      { reason: "refused", status: 400, oauthError: "invalid_grant" },
+      { reason: "refused", status: 400, invalidGrant: true },
+    ],
+    [
+      "a refusal with other text as its code",
+      answers.json(400, { error: SECRETS.body }),
+      { reason: "refused", status: 400 },
     ],
     [
       "a failure of the server",
@@ -50,7 +55,7 @@ describe("the error of a request to the cloud", () => {
     ["a malformed answer", malformed, { reason: "malformed", status: 200 }],
     ["no answer", answers.transport, { reason: "transport" }],
   ] as const)(
-    "of a token request with %s holds the category, the status and the OAuth code, and no credential",
+    "of a token request with %s holds the category, the status and whether the grant is invalid, and no text of the answer",
     ([, answer, expected]) =>
       Effect.gen(function* () {
         const cloud = scriptedCloud();
@@ -77,13 +82,38 @@ describe("the error of a request to the cloud", () => {
             {
               reason: error.reason,
               status: error.status,
-              oauthError: error.oauthError,
+              invalidGrant: error.invalidGrant,
             },
-            { status: undefined, oauthError: undefined, ...expected },
+            { status: undefined, invalidGrant: undefined, ...expected },
           );
         }
         assert.include(cloud.requests[0]?.body, SECRETS.verifier);
         assert.include(cloud.requests[1]?.body, SECRETS.refresh);
+      }),
+  );
+
+  it.effect.each<[string, Scripted]>([
+    ["a refusal", answers.json(400, { error: SECRETS.body })],
+    ["a failure of the server", answers.text(500, SECRETS.body)],
+    ["no answer", answers.transport],
+  ])(
+    "of a revocation with %s holds no text of the answer and no token",
+    ([, answer]) =>
+      Effect.gen(function* () {
+        const cloud = scriptedCloud();
+        cloud.script.revoke = answer;
+
+        const error = yield* Effect.flip(
+          revokeRefreshToken(
+            cloud.client,
+            SCRIPTED_CLOUD,
+            Redacted.make(SECRETS.refresh),
+          ),
+        );
+
+        holdsNoSecret(error);
+        assert.strictEqual(error.invalidGrant, undefined);
+        assert.include(cloud.requests[0]?.body, SECRETS.refresh);
       }),
   );
 

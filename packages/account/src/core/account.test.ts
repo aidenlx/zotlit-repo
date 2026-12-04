@@ -1,18 +1,31 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Clock, Context, DateTime, Duration, Effect, Layer } from "effect";
+import {
+  Clock,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 
-import { OAUTH_REDIRECT_URI } from "@zotlit/cloud-contract";
+import { OAUTH_CLIENT_ID, OAUTH_REDIRECT_URI } from "@zotlit/cloud-contract";
+import type { Cloud } from "@zotlit/cloud-testing";
 import { completeSignIn, startCloud } from "@zotlit/cloud-testing";
 
 import { Account, layerAccount } from "./account.ts";
 import { authCallbackAction } from "./callback-action.ts";
 import { cloudConfig } from "./cloud.ts";
 import { AccountRead, AccountState, CallbackOutcome } from "./state.ts";
-import { layerMemoryTokenStore } from "./token-store.ts";
 
 import { transportOver } from "#__fixtures__/fetch-cloud.ts";
-import { memoryPendingStore, recordingBrowser } from "#__fixtures__/ports.ts";
+import {
+  memoryPendingStore,
+  memoryTokenStore,
+  recordingBrowser,
+} from "#__fixtures__/ports.ts";
 
 const PASSWORD = "a long test password";
 const ADA = { email: "ada@example.edu", name: "Ada", password: PASSWORD };
@@ -29,17 +42,40 @@ const cloudStandIn = Effect.acquireRelease(
   (cloud) => Effect.promise(() => cloud.stop()),
 );
 
-const signedInVault = Effect.gen(function* () {
-  const cloud = yield* cloudStandIn;
-  const account = yield* Effect.promise(() =>
-    cloud.createAccount({ ...ADA, ...PRO }),
-  );
-  const requests: string[] = [];
+async function refreshAnswer(cloud: Cloud, refreshToken: string) {
+  const response = await fetch(`${cloud.accountOrigin}/api/auth/oauth2/token`, {
+    method: "POST",
+    body: new URLSearchParams({
+      client_id: OAUTH_CLIENT_ID,
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      resource: `${cloud.apiOrigin}/`,
+    }),
+  });
+  return {
+    status: response.status,
+    body: (await response.json()) as { error?: string },
+  };
+}
+
+const vaultOver = Effect.fnUntraced(function* (
+  cloud: Cloud,
+  store: ReturnType<typeof memoryTokenStore> = memoryTokenStore(),
+  network: { readonly losesTokenAnswers: boolean } = {
+    losesTokenAnswers: false,
+  },
+) {
+  const requests: {
+    readonly path: string;
+    readonly record: Option.Option<string>;
+  }[] = [];
   const send: typeof fetch = (input, init) => {
-    requests.push(
-      new URL(input instanceof Request ? input.url : input).pathname,
-    );
-    return fetch(input, init);
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    requests.push({ path, record: store.held.record });
+    const answer = fetch(input, init);
+    return network.losesTokenAnswers && path.endsWith("/oauth2/token")
+      ? answer.then(() => Promise.reject(new TypeError("Failed to fetch")))
+      : answer;
   };
   const pending = memoryPendingStore();
   const browser = recordingBrowser();
@@ -57,7 +93,7 @@ const signedInVault = Effect.gen(function* () {
       Layer.provide([
         pending.layer,
         browser.layer,
-        layerMemoryTokenStore,
+        store.layer,
         transportOver(send),
       ]),
     ),
@@ -73,8 +109,40 @@ const signedInVault = Effect.gen(function* () {
       return Object.fromEntries(callback.searchParams);
     });
   const tokenRequests = () =>
-    requests.filter((path) => path.endsWith("/oauth2/token")).length;
-  return { cloud, account, pending, browser, service, answer, tokenRequests };
+    requests.filter(({ path }) => path.endsWith("/oauth2/token")).length;
+  const signedIn = Effect.gen(function* () {
+    yield* service.signIn;
+    const params = yield* answer();
+    yield* service.receiveCallback(params);
+  });
+  const settled = service.changes.pipe(
+    Stream.filter(
+      (state) =>
+        !(state._tag === "SignedIn" && state.account._tag === "Loading"),
+    ),
+    Stream.runHead,
+    Effect.map((state) => Option.getOrThrow(state)),
+  );
+  return {
+    pending,
+    browser,
+    store,
+    requests,
+    service,
+    answer,
+    tokenRequests,
+    signedIn,
+    settled,
+  };
+});
+
+const signedInVault = Effect.gen(function* () {
+  const cloud = yield* cloudStandIn;
+  const account = yield* Effect.promise(() =>
+    cloud.createAccount({ ...ADA, ...PRO }),
+  );
+  const vault = yield* vaultOver(cloud);
+  return { cloud, account, ...vault };
 });
 
 describe("the account core against the cloud stand-in", () => {
@@ -338,6 +406,166 @@ describe("the account core against the cloud stand-in", () => {
 
         assert.deepStrictEqual(me, { account, ...PRO });
         assert.strictEqual(tokenRequests(), 2);
+      }),
+  );
+});
+
+describe("a vault with a stored session, against the cloud stand-in", () => {
+  it.live(
+    "stays signed in after a restart, and saves the new refresh token before it uses the new access token",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, account, store, signedIn } = yield* signedInVault;
+        yield* signedIn;
+        const first = store.held.record;
+
+        const restarted = yield* vaultOver(cloud, store);
+        const atStart = yield* restarted.service.state;
+        const state = yield* restarted.settled;
+
+        assert.deepStrictEqual(
+          atStart,
+          AccountState.SignedIn({ account: AccountRead.Loading() }),
+        );
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: { account, ...PRO },
+              failure: "none",
+            }),
+          }),
+        );
+        const second = store.held.record;
+        assert.isTrue(Option.isSome(first) && Option.isSome(second));
+        assert.notDeepEqual(second, first);
+        assert.deepStrictEqual(restarted.requests, [
+          { path: "/api/auth/oauth2/token", record: first },
+          { path: "/me", record: second },
+        ]);
+        const again = yield* vaultOver(cloud, store);
+        const later = yield* again.settled;
+        assert.deepStrictEqual(later, state);
+      }),
+  );
+
+  it.live(
+    "signs out with the reason to sign in again, and removes the record, when a restart finds a refresh token that the cloud already replaced",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, store, signedIn } = yield* signedInVault;
+        yield* signedIn;
+        const unsaved = Option.getOrThrow(store.held.record);
+        const refreshed = yield* vaultOver(cloud, store);
+        yield* refreshed.settled;
+
+        const stale = memoryTokenStore(unsaved);
+        const restarted = yield* vaultOver(cloud, stale);
+        const state = yield* restarted.settled;
+
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "ended" }),
+        );
+        assert.deepStrictEqual(stale.held.record, Option.none());
+        assert.deepStrictEqual(
+          restarted.requests.map(({ path }) => path),
+          ["/api/auth/oauth2/token"],
+        );
+      }),
+  );
+
+  it.live(
+    "signs out: the cloud refuses the refresh token after it, and the record and the session are gone",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, store, service, requests, signedIn } =
+          yield* signedInVault;
+        yield* signedIn;
+        const { refreshToken } = JSON.parse(
+          Option.getOrThrow(store.held.record),
+        ) as { refreshToken: string };
+
+        yield* service.signOut;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.strictEqual(requests.at(-1)?.path, "/api/auth/oauth2/revoke");
+        const refused = yield* Effect.promise(() =>
+          refreshAnswer(cloud, refreshToken),
+        );
+        assert.strictEqual(refused.status, 400);
+        assert.strictEqual(refused.body.error, "invalid_grant");
+        const error = yield* Effect.flip(service.api.me);
+        assert.strictEqual(error._tag, "AccountSignedOut");
+        const restarted = yield* vaultOver(cloud, store);
+        const after = yield* restarted.service.state;
+        assert.deepStrictEqual(after, state);
+        assert.lengthOf(restarted.requests, 0);
+      }),
+  );
+
+  it.live(
+    "leaves another vault of the same account signed in after the sign-out of one vault",
+    () =>
+      Effect.gen(function* () {
+        const here = yield* signedInVault;
+        const there = yield* vaultOver(here.cloud);
+        yield* here.signedIn;
+        yield* there.signedIn;
+
+        yield* here.service.signOut;
+
+        const restarted = yield* vaultOver(here.cloud, there.store);
+        const state = yield* restarted.settled;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: { account: here.account, ...PRO },
+              failure: "none",
+            }),
+          }),
+        );
+      }),
+  );
+
+  it.live(
+    "leaves another vault of the same account able to refresh after the sign-out of a vault that lost a refresh answer",
+    () =>
+      Effect.gen(function* () {
+        const here = yield* signedInVault;
+        const there = yield* vaultOver(here.cloud);
+        yield* here.signedIn;
+        yield* there.signedIn;
+        const lossy = yield* vaultOver(here.cloud, here.store, {
+          losesTokenAnswers: true,
+        });
+        const unread = yield* lossy.settled;
+
+        yield* lossy.service.signOut;
+
+        assert.deepStrictEqual(
+          unread,
+          AccountState.SignedIn({
+            account: AccountRead.Unread({ failure: "connection" }),
+          }),
+        );
+        assert.deepStrictEqual(
+          lossy.requests.map(({ path }) => path),
+          ["/api/auth/oauth2/token"],
+        );
+        assert.deepStrictEqual(here.store.held.record, Option.none());
+        const restarted = yield* vaultOver(here.cloud, there.store);
+        const state = yield* restarted.settled;
+        assert.strictEqual(
+          state._tag === "SignedIn" && state.account._tag,
+          "Read",
+        );
       }),
   );
 });

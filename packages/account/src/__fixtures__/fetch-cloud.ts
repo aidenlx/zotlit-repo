@@ -18,7 +18,7 @@ export const transportOver = (fetch: typeof globalThis.fetch) =>
 export function fetchCloud() {
   const requests: FetchedRequest[] = [];
   const unanswered: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
-  const script = { token: unanswered, me: unanswered };
+  const script = { token: unanswered, me: unanswered, revoke: unanswered };
   const fetch: typeof globalThis.fetch = async (input, init = {}) => {
     const url = input instanceof Request ? input.url : String(input);
     const { body } = init;
@@ -34,9 +34,12 @@ export function fetchCloud() {
             : "",
     };
     requests.push(request);
-    return (new URL(url).pathname.endsWith("/oauth2/token")
+    const { pathname } = new URL(url);
+    return (pathname.endsWith("/oauth2/token")
       ? script.token
-      : script.me)(request);
+      : pathname.endsWith("/oauth2/revoke")
+        ? script.revoke
+        : script.me)(request);
   };
   return { requests, script, layer: transportOver(fetch) };
 }

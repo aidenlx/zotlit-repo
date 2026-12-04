@@ -91,10 +91,35 @@ describe("the rows of the Account page", () => {
         desc: planText(ADA),
         warning: undefined,
       },
+      {
+        id: "settings_account_sign_out",
+        desc: m.settings_account_sign_out_desc(),
+        warning: undefined,
+      },
     ]);
   });
 
-  it("says that the account loads, with no action, until the first read ends", () => {
+  it.each([
+    ["while the account loads", AccountRead.Loading()],
+    [
+      "when the account was never read",
+      AccountRead.Unread({ failure: "connection" }),
+    ],
+    ["beside the account", AccountRead.Read({ me: ADA, failure: "none" })],
+  ])("offers the sign-out in the last row %s", (_case, account) => {
+    expect(accountRows(signedIn(account)).at(-1)).toEqual({
+      id: "settings_account_sign_out",
+      name: m.settings_account_sign_out_name(),
+      desc: m.settings_account_sign_out_desc(),
+      action: {
+        kind: "sign-out",
+        label: m.settings_account_sign_out_action(),
+        primary: false,
+      },
+    });
+  });
+
+  it("says that the account loads, with the sign-out as its one action, until the first read ends", () => {
     const loading = signedIn(AccountRead.Loading());
     const unread = signedIn(AccountRead.Unread({ failure: "other" }));
 
@@ -102,8 +127,9 @@ describe("the rows of the Account page", () => {
       accountRows(loading).map(({ desc, warning }) => ({ desc, warning })),
     ).toEqual([
       { desc: m.settings_account_loading_desc(), warning: undefined },
+      { desc: m.settings_account_sign_out_desc(), warning: undefined },
     ]);
-    expect(actionsOf(loading)).toEqual([]);
+    expect(actionsOf(loading)).toEqual(["sign-out"]);
     expect(accountRows(unread)).not.toEqual(accountRows(loading));
   });
 
@@ -113,8 +139,9 @@ describe("the rows of the Account page", () => {
     expect(accountRows(state).map((row) => row.warning)).toEqual([
       m.settings_account_load_failed(),
       undefined,
+      undefined,
     ]);
-    expect(actionsOf(state)).toEqual(["refresh"]);
+    expect(actionsOf(state)).toEqual(["refresh", "sign-out"]);
   });
 
   it("shows the failure line alone when the account was never read", () => {
@@ -122,8 +149,11 @@ describe("the rows of the Account page", () => {
 
     expect(
       accountRows(state).map(({ desc, warning }) => ({ desc, warning })),
-    ).toEqual([{ desc: "", warning: m.settings_account_load_failed() }]);
-    expect(actionsOf(state)).toEqual(["refresh"]);
+    ).toEqual([
+      { desc: "", warning: m.settings_account_load_failed() },
+      { desc: m.settings_account_sign_out_desc(), warning: undefined },
+    ]);
+    expect(actionsOf(state)).toEqual(["refresh", "sign-out"]);
   });
 
   it("names the connection only for a read that did not reach the cloud", () => {

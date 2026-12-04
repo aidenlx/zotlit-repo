@@ -24,7 +24,7 @@ await cloud.stop();
 - A test derives two strings from the origins. The issuer is `${cloud.accountOrigin}/api/auth`: the `iss` of the callback and of each token. The api audience is `${cloud.apiOrigin}/`, with the final slash: the `resource` of the authorize and token requests.
 - A plan state is the part of `Me` beside the account. An empty plan state is the plan `none`. `setPlan` replaces the plan state, and a token issued earlier shows the new plan.
 - `completeSignIn(authorizeUrl, { email, password, consent? })` does the browser's part of a sign-in over HTTP: it signs in, answers the consent and returns the URL that the browser would open (the redirect URI with `code`, `state` and `iss`, or with `error=access_denied`). The stand-in serves no sign-in or consent page.
-- The authorize request and the token request send `resource` = the api audience. A sign-in that names no resource gets an opaque access token, and the api refuses it. The access token lasts 15 minutes, and each refresh retires the refresh token that it used.
+- The authorize request and the token request send `resource` = the api audience. A sign-in that names no resource gets an opaque access token, and the api refuses it. The access token lasts 15 minutes, and each refresh retires the refresh token that it used. The revocation endpoint (`/api/auth/oauth2/revoke`, with `client_id`) retires a refresh token too: a refresh with a retired token gets `invalid_grant`.
 - The device endpoints answer for the seeded client: `/api/auth/device/code` gives a device code and a user code, and the token endpoint answers `authorization_pending` until the code is approved. The stand-in has no helper for the approval: a device-flow test signs in and approves the code itself over HTTP.
 
 ## Use

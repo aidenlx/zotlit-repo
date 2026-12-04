@@ -1,7 +1,12 @@
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
 
 import type { PendingRoute } from "#core/ports.ts";
-import { Browser, PendingStore } from "#core/ports.ts";
+import {
+  Browser,
+  PendingStore,
+  TokenStore,
+  TokenStoreFailed,
+} from "#core/ports.ts";
 
 export function memoryPendingStore() {
   const routes = new Map<string, PendingRoute>();
@@ -43,6 +48,38 @@ export function recordingBrowser() {
           Effect.sync(() => {
             opened.push(url);
           }),
+      }),
+    ),
+  };
+}
+
+export function memoryTokenStore(record?: string) {
+  const held = {
+    record: Option.fromUndefinedOr(record),
+    refusesWrites: false,
+    refusesClears: false,
+  };
+  return {
+    held,
+    layer: Layer.succeed(
+      TokenStore,
+      TokenStore.of({
+        read: Effect.sync(() =>
+          Option.map(held.record, (text) => Redacted.make(text)),
+        ),
+        write: (text) =>
+          Effect.suspend(() => {
+            if (held.refusesWrites)
+              return Effect.fail(TokenStoreFailed.make({}));
+            held.record = Option.some(Redacted.value(text));
+            return Effect.void;
+          }),
+        clear: Effect.suspend(() => {
+          if (held.refusesClears)
+            return Effect.fail(TokenStoreFailed.make({}));
+          held.record = Option.none();
+          return Effect.void;
+        }),
       }),
     ),
   };

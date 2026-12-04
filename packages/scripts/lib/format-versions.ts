@@ -41,6 +41,11 @@ export const formatVersions: readonly FormatVersion[] = [
     constant: "RECORD_VERSION",
   },
   {
+    name: "Account session record",
+    file: "packages/account/src/core/session-record.ts",
+    constant: "SESSION_RECORD_VERSION",
+  },
+  {
     name: "Language Pack",
     file: "packages/obsidian-i18n/src/core/validation.ts",
     constant: "LANGUAGE_PACK_SCHEMA_VERSION",

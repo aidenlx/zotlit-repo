@@ -45,6 +45,7 @@ export function scriptedCloud() {
   const script = {
     token: answers.transport as Scripted,
     me: answers.transport as Scripted,
+    revoke: answers.transport as Scripted,
   };
   const client = HttpClient.make((request, url) => {
     requests.push({
@@ -55,7 +56,9 @@ export function scriptedCloud() {
     });
     const answer = url.pathname.endsWith("/oauth2/token")
       ? script.token
-      : script.me;
+      : url.pathname.endsWith("/oauth2/revoke")
+        ? script.revoke
+        : script.me;
     return Effect.mapBoth(answer, {
       onSuccess: ({ status, body }) =>
         HttpClientResponse.fromWeb(
@@ -78,6 +81,7 @@ export function scriptedCloud() {
     script,
     requests,
     tokenRequests: () => sentTo("/oauth2/token"),
+    revokeRequests: () => sentTo("/oauth2/revoke"),
     apiRequests: () =>
       requests.filter(({ url }) => url.startsWith(SCRIPTED_CLOUD.apiOrigin)),
   };

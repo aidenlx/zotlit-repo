@@ -3,7 +3,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { AccountState, ReadFailure, SignedOutNotice } from "./state.ts";
 
-export type AccountAction = "sign-in" | "cancel" | "refresh";
+export type AccountAction = "sign-in" | "cancel" | "refresh" | "sign-out";
 
 export interface AccountRow {
   readonly id: string;
@@ -22,6 +22,17 @@ const refresh = {
   label: m.settings_account_refresh_action(),
   primary: false,
 } as const;
+
+const signOutRow = (): AccountRow => ({
+  id: "settings_account_sign_out",
+  name: m.settings_account_sign_out_name(),
+  desc: m.settings_account_sign_out_desc(),
+  action: {
+    kind: "sign-out",
+    label: m.settings_account_sign_out_action(),
+    primary: false,
+  },
+});
 
 function noticeText(notice: SignedOutNotice): string | undefined {
   switch (notice) {
@@ -98,7 +109,10 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
       };
       switch (state.account._tag) {
         case "Loading":
-          return [{ ...account, desc: m.settings_account_loading_desc() }];
+          return [
+            { ...account, desc: m.settings_account_loading_desc() },
+            signOutRow(),
+          ];
         case "Unread":
           return [
             {
@@ -107,6 +121,7 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
               warning: failureText(state.account.failure),
               action: refresh,
             },
+            signOutRow(),
           ];
         case "Read": {
           const { me, failure } = state.account;
@@ -122,6 +137,7 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
               name: m.settings_account_plan_name(),
               desc: planText(me),
             },
+            signOutRow(),
           ];
         }
       }

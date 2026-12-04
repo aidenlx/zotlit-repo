@@ -37,7 +37,9 @@ export type AccountEvent = Data.TaggedEnum<{
   AttemptSucceeded: { readonly attempt: string };
   AccountLoaded: { readonly me: Me };
   AccountLoadFailed: { readonly failure: ReadFailure };
+  SessionRestored: object;
   SessionEnded: object;
+  SignOutRequested: object;
 }>;
 export const AccountEvent = Data.taggedEnum<AccountEvent>();
 
@@ -87,9 +89,17 @@ export function transition(
             }),
           )
         : Option.none();
+    case "SessionRestored":
+      return state._tag === "SignedOut"
+        ? Option.some(AccountState.SignedIn({ account: AccountRead.Loading() }))
+        : Option.none();
     case "SessionEnded":
       return state._tag === "SignedIn"
         ? Option.some(AccountState.SignedOut({ notice: "ended" }))
+        : Option.none();
+    case "SignOutRequested":
+      return state._tag === "SignedIn"
+        ? Option.some(AccountState.SignedOut({ notice: "none" }))
         : Option.none();
   }
 }
@@ -100,7 +110,8 @@ export type CallbackFailure =
   | "expired"
   | "issuer"
   | "refused"
-  | "exchange";
+  | "exchange"
+  | "store";
 
 export type CallbackOutcome = Data.TaggedEnum<{
   SignedIn: object;

@@ -8,19 +8,24 @@ import {
   Fiber,
   Layer,
   Option,
+  Stream,
 } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 
+import { OAUTH_CLIENT_ID } from "@zotlit/cloud-contract";
 import { CLIENT_VERSION_HEADER } from "@zotlit/cloud-contract";
 
 import { Account, layerAccount } from "./account.ts";
+import type { CloudConfig } from "./cloud.ts";
 import type { PendingRoute } from "./ports.ts";
-import { TokenStore } from "./ports.ts";
 import { AccountRead, AccountState, CallbackOutcome } from "./state.ts";
-import { layerMemoryTokenStore } from "./token-store.ts";
 
-import { memoryPendingStore, recordingBrowser } from "#__fixtures__/ports.ts";
+import {
+  memoryPendingStore,
+  memoryTokenStore,
+  recordingBrowser,
+} from "#__fixtures__/ports.ts";
 import {
   answers,
   SCRIPTED_CLOUD,
@@ -50,10 +55,30 @@ const TOKENS = {
 const granted = answers.json(200, TOKENS);
 const rejected = answers.json(400, { error: "invalid_grant" });
 
+const LATER: CloudConfig = {
+  accountOrigin: "https://later-account.test",
+  apiOrigin: "https://later-api.test",
+  apiAudience: "https://later-api.test/",
+  issuer: "https://later-account.test/api/auth",
+};
+const recordOf = (refreshToken: string, { issuer } = SCRIPTED_CLOUD) =>
+  JSON.stringify({ version: 1, refreshToken, issuer });
+const STORED = recordOf(SECRETS.refresh);
+
+interface VaultStart {
+  readonly record?: string;
+  readonly token?: Scripted;
+  readonly me?: Scripted;
+}
+
 const vaultWith = Effect.fnUntraced(function* (
   routes: readonly PendingRoute[] = [],
+  { record, token, me }: VaultStart = {},
 ) {
   const cloud = scriptedCloud();
+  if (token) cloud.script.token = token;
+  if (me) cloud.script.me = me;
+  const store = memoryTokenStore(record);
   const pending = memoryPendingStore();
   for (const route of routes) pending.routes.set(route.state, route);
   const browser = recordingBrowser();
@@ -64,8 +89,8 @@ const vaultWith = Effect.fnUntraced(function* (
       clientVersion: "2.3.0",
       config: Effect.sync(() => origins.now),
     }).pipe(
-      Layer.provideMerge(layerMemoryTokenStore),
       Layer.provide([
+        store.layer,
         pending.layer,
         browser.layer,
         Layer.succeed(HttpClient.HttpClient, cloud.client),
@@ -73,7 +98,14 @@ const vaultWith = Effect.fnUntraced(function* (
     ),
   );
   const service = Context.get(context, Account);
-  const tokenStore = Context.get(context, TokenStore);
+  const settled = service.changes.pipe(
+    Stream.filter(
+      (state) =>
+        !(state._tag === "SignedIn" && state.account._tag === "Loading"),
+    ),
+    Stream.runHead,
+    Effect.map((state) => Option.getOrThrow(state)),
+  );
   const callback = () => {
     const url = new URL(browser.opened.at(-1)!);
     return {
@@ -94,7 +126,8 @@ const vaultWith = Effect.fnUntraced(function* (
     browser,
     origins,
     service,
-    tokenStore,
+    store,
+    settled,
     callback,
     signedIn,
   };
@@ -119,7 +152,7 @@ describe("an api call with no usable token", () => {
     "signs the vault out with the reason to sign in again when the cloud rejects the refresh token",
     () =>
       Effect.gen(function* () {
-        const { cloud, service, tokenStore, signedIn } = yield* vault;
+        const { cloud, service, store, signedIn } = yield* vault;
         yield* signedIn;
         yield* accessExpires;
         cloud.script.token = rejected;
@@ -132,7 +165,7 @@ describe("an api call with no usable token", () => {
           state,
           AccountState.SignedOut({ notice: "ended" }),
         );
-        const kept = yield* tokenStore.read;
+        const kept = store.held.record;
         assert.deepStrictEqual(kept, Option.none());
         const sent = cloud.requests.length;
         const next = yield* Effect.flip(service.api.me);
@@ -177,13 +210,13 @@ describe("an api call with no usable token", () => {
 describe("the token answer of the cloud", () => {
   const exchangeWith = (answer: Scripted) =>
     Effect.gen(function* () {
-      const { cloud, service, tokenStore, callback } = yield* vault;
+      const { cloud, service, store, callback } = yield* vault;
       cloud.script.token = answer;
       cloud.script.me = answers.json(200, ME);
       yield* service.signIn;
       const outcome = yield* service.receiveCallback(callback());
       const state = yield* service.state;
-      const kept = yield* tokenStore.read;
+      const kept = store.held.record;
       return { outcome, state, kept };
     });
 
@@ -232,9 +265,9 @@ describe("the token answer of the cloud", () => {
     "fails the call and keeps the tokens it has for a refresh answer with no refresh token",
     () =>
       Effect.gen(function* () {
-        const { cloud, service, tokenStore, signedIn } = yield* vault;
+        const { cloud, service, store, signedIn } = yield* vault;
         yield* signedIn;
-        const before = yield* tokenStore.read;
+        const before = store.held.record;
         yield* accessExpires;
         cloud.script.token = answers.json(200, {
           ...TOKENS,
@@ -245,7 +278,7 @@ describe("the token answer of the cloud", () => {
         const error = yield* Effect.flip(service.api.me);
 
         assert.strictEqual(error._tag, "AccountRefreshUnsettled");
-        const after = yield* tokenStore.read;
+        const after = store.held.record;
         assert.deepStrictEqual(after, before);
         assert.lengthOf(cloud.apiRequests(), 1);
       }),
@@ -257,7 +290,7 @@ describe("a Cancel while the sign-in completes", () => {
     "ends the attempt, so the token answer that comes after it signs no vault in",
     () =>
       Effect.gen(function* () {
-        const { cloud, service, tokenStore, callback } = yield* vault;
+        const { cloud, service, store, callback } = yield* vault;
         const release = yield* Deferred.make<void>();
         cloud.script.token = Effect.andThen(Deferred.await(release), granted);
         cloud.script.me = answers.json(200, ME);
@@ -278,7 +311,7 @@ describe("a Cancel while the sign-in completes", () => {
           state,
           AccountState.SignedOut({ notice: "none" }),
         );
-        const kept = yield* tokenStore.read;
+        const kept = store.held.record;
         assert.deepStrictEqual(kept, Option.none());
         const error = yield* Effect.flip(service.api.me);
         assert.strictEqual(error._tag, "AccountSignedOut");
@@ -636,5 +669,450 @@ describe("the state of the account", () => {
           ],
         );
       }),
+  );
+});
+
+const restartedVault = (start: VaultStart = {}) =>
+  vaultWith([], {
+    record: STORED,
+    token: granted,
+    me: answers.json(200, ME),
+    ...start,
+  });
+
+describe("a vault that starts with a stored session", () => {
+  it.effect(
+    "shows the account as loading, then the account, after one refresh and one read",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, settled } = yield* restartedVault();
+
+        const atStart = yield* service.state;
+        const state = yield* settled;
+
+        assert.deepStrictEqual(
+          atStart,
+          AccountState.SignedIn({ account: AccountRead.Loading() }),
+        );
+        assert.strictEqual(
+          state._tag === "SignedIn" && state.account._tag,
+          "Read",
+        );
+        assert.deepStrictEqual(
+          cloud.requests.map(({ url }) => url),
+          [
+            `${SCRIPTED_CLOUD.issuer}/oauth2/token`,
+            `${SCRIPTED_CLOUD.apiOrigin}/me`,
+          ],
+        );
+        assert.strictEqual(
+          new URLSearchParams(cloud.tokenRequests()[0]?.body).get(
+            "refresh_token",
+          ),
+          SECRETS.refresh,
+        );
+        assert.deepStrictEqual(store.held.record, Option.some(STORED));
+      }),
+  );
+
+  it.effect(
+    "keeps the record and shows the connection line with Refresh when the cloud cannot be reached, and reads the account at the next Refresh",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, settled } = yield* restartedVault({
+          token: answers.transport,
+        });
+
+        const offline = yield* settled;
+        cloud.script.token = granted;
+        yield* service.reload;
+        const online = yield* service.state;
+
+        assert.deepStrictEqual(
+          offline,
+          AccountState.SignedIn({
+            account: AccountRead.Unread({ failure: "connection" }),
+          }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.some(STORED));
+        assert.strictEqual(
+          online._tag === "SignedIn" && online.account._tag,
+          "Read",
+        );
+        assert.lengthOf(cloud.tokenRequests(), 2);
+      }),
+  );
+
+  it.effect(
+    "signs out with the reason to sign in again and removes the record when the cloud rejects the refresh token",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, store, settled } = yield* restartedVault({
+          token: rejected,
+        });
+
+        const state = yield* settled;
+
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "ended" }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.lengthOf(cloud.requests, 1);
+      }),
+  );
+
+  it.effect.each([
+    ["text that is no record", "not a record"],
+    [
+      "a record of another version",
+      STORED.replace('"version":1', '"version":2'),
+    ],
+    ["a record with no refresh token", recordOf("")],
+    ["a record with no issuer", STORED.replace("issuer", "origin")],
+    ["a record of another issuer", recordOf(SECRETS.refresh, LATER)],
+  ])("starts signed out, with no request, and removes %s", ([, record]) =>
+    Effect.gen(function* () {
+      const { cloud, service, store } = yield* restartedVault({ record });
+
+      const state = yield* service.state;
+      yield* Effect.yieldNow;
+
+      assert.deepStrictEqual(state, AccountState.SignedOut({ notice: "none" }));
+      assert.deepStrictEqual(store.held.record, Option.none());
+      assert.lengthOf(cloud.requests, 0);
+    }),
+  );
+
+  it.effect(
+    "signs out with the reason to sign in again, with no token request, when the record is gone at the next refresh",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        store.held.record = Option.none();
+        yield* accessExpires;
+        const sent = cloud.requests.length;
+
+        const error = yield* Effect.flip(service.api.me);
+
+        assert.strictEqual(error._tag, "AccountSignedOut");
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "ended" }),
+        );
+        assert.lengthOf(cloud.requests, sent);
+      }),
+  );
+
+  it.effect(
+    "signs out with the reason to sign in again, with no request, when the record at the next refresh belongs to another issuer",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        store.held.record = Option.some(recordOf("AnotherMarker", LATER));
+        yield* accessExpires;
+        const sent = cloud.requests.length;
+
+        const error = yield* Effect.flip(service.api.me);
+
+        assert.strictEqual(error._tag, "AccountSignedOut");
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "ended" }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.lengthOf(cloud.requests, sent);
+      }),
+  );
+
+  it.effect(
+    "signs out with the reason to sign in again when the record of a refresh cannot be saved, and sends the replaced refresh token to no endpoint",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        yield* accessExpires;
+        store.held.refusesWrites = true;
+
+        const unsaved = yield* Effect.flip(service.api.me);
+        store.held.refusesWrites = false;
+        const sent = cloud.requests.length;
+        const next = yield* Effect.flip(service.api.me);
+        yield* service.signOut;
+
+        assert.strictEqual(unsaved._tag, "AccountSignedOut");
+        assert.strictEqual(next._tag, "AccountSignedOut");
+        assert.lengthOf(cloud.tokenRequests(), 2);
+        assert.lengthOf(cloud.requests, sent);
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "ended" }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+      }),
+  );
+});
+
+describe("a sign-out", () => {
+  it.effect(
+    "removes the record and the session, then revokes the refresh token at the cloud of the session",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, origins, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        origins.now = LATER;
+        const seen: Option.Option<string>[] = [];
+        cloud.script.revoke = Effect.suspend(() => {
+          seen.push(store.held.record);
+          return answers.json(200, {});
+        });
+
+        yield* service.signOut;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(seen, [Option.none()]);
+        assert.deepStrictEqual(
+          cloud
+            .revokeRequests()
+            .map(({ url, body }) => [
+              url,
+              Object.fromEntries(new URLSearchParams(body)),
+            ]),
+          [
+            [
+              `${SCRIPTED_CLOUD.issuer}/oauth2/revoke`,
+              {
+                client_id: OAUTH_CLIENT_ID,
+                token: SECRETS.refresh,
+                token_type_hint: "refresh_token",
+              },
+            ],
+          ],
+        );
+        const sent = cloud.requests.length;
+        const error = yield* Effect.flip(service.api.me);
+        assert.strictEqual(error._tag, "AccountSignedOut");
+        assert.lengthOf(cloud.requests, sent);
+      }),
+  );
+
+  it.effect.each<[string, Scripted]>([
+    ["does not answer", answers.transport],
+    ["refuses", answers.json(400, { error: "invalid_request" })],
+    ["fails", answers.text(500, SECRETS.body)],
+  ])(
+    "leaves the vault signed out, with no record, when the revocation endpoint %s",
+    ([, revoke]) =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.revoke = revoke;
+
+        yield* service.signOut;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.lengthOf(cloud.revokeRequests(), 1);
+        const error = yield* Effect.flip(service.api.me);
+        assert.strictEqual(error._tag, "AccountSignedOut");
+      }),
+  );
+
+  it.effect(
+    "waits for a refresh that is with the cloud, then revokes the refresh token of its answer, and the vault stays signed out",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        yield* accessExpires;
+        const answered = yield* Deferred.make<void>();
+        cloud.script.token = Effect.andThen(
+          Deferred.await(answered),
+          answers.json(200, { ...TOKENS, refresh_token: "RotatedMarker" }),
+        );
+        cloud.script.revoke = answers.json(200, {});
+
+        const read = yield* Effect.forkChild(Effect.exit(service.api.me));
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        const leaving = yield* Effect.forkChild(service.signOut);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        const during = yield* service.state;
+        yield* Deferred.succeed(answered, undefined);
+        yield* Fiber.join(leaving);
+        yield* Fiber.join(read);
+
+        assert.strictEqual(during._tag, "SignedIn");
+        assert.lengthOf(cloud.revokeRequests(), 1);
+        assert.strictEqual(
+          new URLSearchParams(cloud.revokeRequests()[0]?.body).get("token"),
+          "RotatedMarker",
+        );
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+      }),
+  );
+
+  it.effect("does nothing while no account is signed in", () =>
+    Effect.gen(function* () {
+      const { cloud, service } = yield* vault;
+
+      yield* service.signOut;
+      yield* service.signIn;
+      const waiting = yield* service.state;
+      yield* service.signOut;
+
+      const state = yield* service.state;
+      assert.deepStrictEqual(state, waiting);
+      assert.lengthOf(cloud.requests, 0);
+    }),
+  );
+
+  it.effect(
+    "stays signed in, with the record and no revocation, when the record cannot be cleared, and signs out at the next request",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.revoke = answers.json(200, {});
+        const signedInState = yield* service.state;
+        store.held.refusesClears = true;
+
+        yield* service.signOut;
+
+        const kept = yield* service.state;
+        assert.deepStrictEqual(kept, signedInState);
+        assert.isTrue(Option.isSome(store.held.record));
+        assert.lengthOf(cloud.revokeRequests(), 0);
+        const me = yield* service.api.me;
+        assert.strictEqual(me.account.email, ME.account.email);
+        store.held.refusesClears = false;
+        yield* service.signOut;
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.lengthOf(cloud.revokeRequests(), 1);
+      }),
+  );
+
+  it.effect(
+    "sends no revocation for a refresh token whose refresh has no known outcome",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        yield* accessExpires;
+        cloud.script.token = answers.transport;
+        cloud.script.revoke = answers.json(200, {});
+        yield* Effect.flip(service.api.me);
+
+        yield* service.signOut;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.lengthOf(cloud.revokeRequests(), 0);
+      }),
+  );
+
+  it.effect(
+    "revokes the refresh token of a good refresh that came after a refresh with no known outcome",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        yield* accessExpires;
+        cloud.script.token = answers.transport;
+        cloud.script.revoke = answers.json(200, {});
+        yield* Effect.flip(service.api.me);
+        cloud.script.token = answers.json(200, {
+          ...TOKENS,
+          refresh_token: "RotatedMarker",
+        });
+        yield* service.api.me;
+
+        yield* service.signOut;
+
+        assert.deepStrictEqual(
+          cloud
+            .revokeRequests()
+            .map(({ body }) => new URLSearchParams(body).get("token")),
+          ["RotatedMarker"],
+        );
+      }),
+  );
+
+  it.effect(
+    "removes a record of another issuer and sends no revocation for it",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.revoke = answers.json(200, {});
+        store.held.record = Option.some(recordOf("AnotherMarker", LATER));
+        const sent = cloud.requests.length;
+
+        yield* service.signOut;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.lengthOf(cloud.requests, sent);
+      }),
+  );
+});
+
+describe("a sign-in whose record cannot be saved", () => {
+  it.effect("ends as failed, with no session and no record", () =>
+    Effect.gen(function* () {
+      const { cloud, service, store, callback } = yield* vault;
+      cloud.script.token = granted;
+      cloud.script.me = answers.json(200, ME);
+      yield* service.signIn;
+      store.held.refusesWrites = true;
+
+      const outcome = yield* service.receiveCallback(callback());
+
+      assert.deepStrictEqual(
+        outcome,
+        CallbackOutcome.Failed({ reason: "store" }),
+      );
+      const state = yield* service.state;
+      assert.deepStrictEqual(
+        state,
+        AccountState.SignedOut({ notice: "failed" }),
+      );
+      assert.deepStrictEqual(store.held.record, Option.none());
+      const error = yield* Effect.flip(service.api.me);
+      assert.strictEqual(error._tag, "AccountSignedOut");
+      assert.lengthOf(cloud.apiRequests(), 0);
+    }),
   );
 });

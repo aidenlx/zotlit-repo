@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   CLOUD_ORIGINS_KEY,
   ROUTE_NAMESPACE,
+  SESSION_SECRET_ID,
   VERIFIER_NAMESPACE,
 } from "@zotlit/account/obsidian/storage.ts";
 import { completeSignIn, startCloud } from "@zotlit/cloud-testing";
@@ -33,7 +34,7 @@ const PERIOD_END = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in through the browser and shows the e-mail address and the plan", async () => {
+  it("signs in through the browser, shows the account again after a plugin reload, and signs out", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     await cloud.createAccount({
@@ -87,6 +88,15 @@ describe.skipIf(!reachable)("Account", () => {
         `path=${join(folder, `account-${name}.png`)}`,
       ]);
     };
+    const sessionRecord = () =>
+      obRun(
+        run.vaultId,
+        ({ app }, { secret, origin }) => {
+          const record = app.secretStorage.getSecret(secret) ?? "";
+          return { held: record !== "", ofCloud: record.includes(origin) };
+        },
+        { secret: SESSION_SECRET_ID, origin: cloud.accountOrigin },
+      );
     const rowShows = (rowName: string, expected: string, what: string) =>
       obRunUntil(
         run.vaultId,
@@ -106,8 +116,13 @@ describe.skipIf(!reachable)("Account", () => {
       cleanup.defer(async () => {
         await obRun(
           run.vaultId,
-          ({ app }, { key, routes, verifiers }) => {
+          ({ app }, { key, routes, verifiers, secret }) => {
             app.setting.close();
+            (
+              app.secretStorage as typeof app.secretStorage & {
+                deleteSecret(id: string): boolean;
+              }
+            ).deleteSecret(secret);
             app.saveLocalStorage(key, null);
             for (const name of Object.keys(window.localStorage)) {
               if (!name.startsWith(routes)) continue;
@@ -123,6 +138,7 @@ describe.skipIf(!reachable)("Account", () => {
             key: CLOUD_ORIGINS_KEY,
             routes: ROUTE_NAMESPACE,
             verifiers: VERIFIER_NAMESPACE,
+            secret: SESSION_SECRET_ID,
           },
         );
         await reloadPlugin();
@@ -219,13 +235,64 @@ describe.skipIf(!reachable)("Account", () => {
       );
       await screenshot("signed-in");
       expect(await signInKeys()).toEqual([]);
+      expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
+
+      await reloadPlugin();
+      await openProfilesSettings(run.vaultId, "settings_page_account");
+      await rowShows(
+        m.settings_account_email_name(),
+        RESEARCHER.email,
+        "the Account page to show the account again after the plugin reload",
+      );
+      await screenshot("signed-in-after-reload");
+
+      await obRun(
+        run.vaultId,
+        ({ page }, { rowName, label }) => {
+          performance.clearResourceTimings();
+          page.press(
+            Array.from(
+              page.settingRow(rowName)?.querySelectorAll("button") ?? [],
+            ).find((button) => button.textContent === label),
+            "Sign out",
+          );
+        },
+        {
+          rowName: m.settings_account_sign_out_name(),
+          label: m.settings_account_sign_out_action(),
+        },
+      );
+      await rowShows(
+        m.settings_account_sign_in_name(),
+        m.settings_account_sign_in_desc(),
+        "the Account page to offer the sign-in after the sign-out",
+      );
+      await screenshot("signed-out-after-sign-out");
+      const revocations = await obRunUntil(
+        run.vaultId,
+        (_context, { url }) =>
+          performance
+            .getEntriesByName(url, "resource")
+            .map(
+              (entry) => (entry as PerformanceResourceTiming).responseStatus,
+            ),
+        { url: `${cloud.accountOrigin}/api/auth/oauth2/revoke` },
+        {
+          ready: (answers) => answers.length > 0,
+          what: "the revocation request of the sign-out to get its answer",
+        },
+      );
+      expect(revocations).toEqual([200]);
+      expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
     }
 
-    await openProfilesSettings(run.vaultId, "settings_page_account");
-    await rowShows(
-      m.settings_account_sign_in_name(),
-      m.settings_account_sign_in_desc(),
-      "the Account page to offer the sign-in again after the plugin reload",
-    );
+    expect(
+      await obRun(
+        run.vaultId,
+        ({ app }, { secret }) =>
+          app.secretStorage.listSecrets().includes(secret),
+        { secret: SESSION_SECRET_ID },
+      ),
+    ).toBe(false);
   });
 });

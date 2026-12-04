@@ -12,12 +12,16 @@ import {
 import { layerBrowser } from "./browser.ts";
 import { authCallbackLink } from "./callback-link.ts";
 import { accountPage } from "./settings-page.ts";
-import { CLOUD_ORIGINS_KEY, pendingStore, ROUTE_NAMESPACE } from "./storage.ts";
+import {
+  CLOUD_ORIGINS_KEY,
+  pendingStore,
+  ROUTE_NAMESPACE,
+  tokenStore,
+} from "./storage.ts";
 
 import { Account, layerAccount } from "#core/account.ts";
 import { cloudConfig } from "#core/cloud.ts";
-import { PendingStore } from "#core/ports.ts";
-import { layerMemoryTokenStore } from "#core/token-store.ts";
+import { PendingStore, TokenStore } from "#core/ports.ts";
 import { layerCloudHttpClient } from "#core/transport.ts";
 
 export const accountOff = defineFeature({
@@ -53,7 +57,7 @@ export function accountOn(
                   }),
                 ),
                 layerBrowser,
-                layerMemoryTokenStore,
+                Layer.succeed(TokenStore, tokenStore(app.secretStorage)),
                 layerCloudHttpClient,
               ]),
             ),

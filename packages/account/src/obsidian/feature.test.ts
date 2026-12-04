@@ -1,6 +1,6 @@
 import { it as effectIt } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import type { App, PluginManifest } from "obsidian";
+import type { App, PluginManifest, SecretStorage } from "obsidian";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -52,7 +52,7 @@ describe("the account feature of a build with a cloud line", () => {
   });
 
   effectIt.effect(
-    "ends at start-up the route records of its vault under its own key prefix, and leaves each other key",
+    "ends at start-up the route records of its vault under its own key prefix and removes an unreadable session record of its vault, and leaves each other key and secret",
     () =>
       Effect.gen(function* () {
         const route = JSON.stringify({
@@ -60,6 +60,10 @@ describe("the account feature of a build with a cloud line", () => {
           vaultId: "vault-a",
           expires: 0,
         });
+        const secrets: Record<string, string> = {
+          "zotlit-cloud-session": "no session record",
+          "another-secret": "kept",
+        };
         const values: Record<string, string> = {
           "zotlit-auth-route:old": route,
           "another-feature:old": route,
@@ -84,6 +88,12 @@ describe("the account feature of a build with a cloud line", () => {
           app: stubService<App>("App", {
             appId: "vault-a",
             saveLocalStorage: () => undefined,
+            secretStorage: stubService<SecretStorage>("SecretStorage", {
+              getSecret: (id) => secrets[id] ?? null,
+              setSecret: (id, secret) => {
+                secrets[id] = secret;
+              },
+            }),
           }),
           manifest: stubService<PluginManifest>("PluginManifest", {
             version: "2.3.0",
@@ -98,6 +108,10 @@ describe("the account feature of a build with a cloud line", () => {
         );
 
         expect(values).toEqual({ "another-feature:old": route });
+        expect(secrets).toEqual({
+          "zotlit-cloud-session": "",
+          "another-secret": "kept",
+        });
       }),
   );
 });

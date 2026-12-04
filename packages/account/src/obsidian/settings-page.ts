@@ -20,6 +20,8 @@ const run = (action: AccountAction) =>
         return account.cancelSignIn;
       case "refresh":
         return account.reload;
+      case "sign-out":
+        return account.signOut;
     }
   });
 

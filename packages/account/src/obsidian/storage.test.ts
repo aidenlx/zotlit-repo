@@ -1,8 +1,8 @@
 import { it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { expect } from "vitest";
 
-import { pendingStore } from "./storage.ts";
+import { pendingStore, SESSION_SECRET_ID, tokenStore } from "./storage.ts";
 
 function allVaultsStorage() {
   const items = new Map<string, string>();
@@ -92,4 +92,89 @@ it.effect("lists the route records of every vault", () =>
 
     expect(routes).toEqual([ROUTE, other]);
   }),
+);
+
+function secretStorage(held: Record<string, string> = {}) {
+  const writes: [id: string, secret: string][] = [];
+  return {
+    held,
+    writes,
+    getSecret: (id: string) => held[id] ?? null,
+    setSecret: (id: string, secret: string) => {
+      if (!/^[a-z0-9-]+$/.test(id) || id.length > 64)
+        throw new Error("The secret ID is invalid");
+      held[id] = secret;
+      writes.push([id, secret]);
+    },
+  };
+}
+
+it.effect(
+  "keeps the session record as one secret of the vault under an ID that Obsidian accepts, and reads it again",
+  () =>
+    Effect.gen(function* () {
+      const secrets = secretStorage({ "another-secret": "kept" });
+      const store = tokenStore(secrets);
+
+      const empty = yield* store.read;
+      yield* store.write(Redacted.make("a record"));
+      const read = yield* tokenStore(secrets).read;
+
+      expect(SESSION_SECRET_ID).toBe("zotlit-cloud-session");
+      expect(empty).toEqual(Option.none());
+      expect(Option.map(read, (record) => Redacted.value(record))).toEqual(
+        Option.some("a record"),
+      );
+      expect(secrets.held).toEqual({
+        "another-secret": "kept",
+        "zotlit-cloud-session": "a record",
+      });
+    }),
+);
+
+it.effect(
+  "clears the record with an empty secret, which reads as no record, and writes nothing when no record is held",
+  () =>
+    Effect.gen(function* () {
+      const secrets = secretStorage();
+      const store = tokenStore(secrets);
+
+      yield* store.clear;
+      const untouched = [...secrets.writes];
+      yield* store.write(Redacted.make("a record"));
+      yield* store.clear;
+      yield* store.clear;
+      const read = yield* store.read;
+
+      expect(untouched).toEqual([]);
+      expect(secrets.writes).toEqual([
+        ["zotlit-cloud-session", "a record"],
+        ["zotlit-cloud-session", ""],
+      ]);
+      expect(read).toEqual(Option.none());
+    }),
+);
+
+it.effect(
+  "fails a write and a clear that Obsidian's storage refuses, with an error that holds no value",
+  () =>
+    Effect.gen(function* () {
+      const secrets = secretStorage();
+      const store = tokenStore({
+        getSecret: secrets.getSecret,
+        setSecret: (_id, secret) => {
+          if (secret !== "a record") throw new Error(secret);
+          secrets.setSecret(SESSION_SECRET_ID, secret);
+        },
+      });
+
+      const unsaved = yield* Effect.flip(store.write(Redacted.make("refused")));
+      yield* store.write(Redacted.make("a record"));
+      const uncleared = yield* Effect.flip(store.clear);
+
+      expect(JSON.stringify([unsaved, uncleared])).toBe(
+        '[{"_tag":"TokenStoreFailed"},{"_tag":"TokenStoreFailed"}]',
+      );
+      expect(secrets.held).toEqual({ "zotlit-cloud-session": "a record" });
+    }),
 );

@@ -60,6 +60,17 @@ async function postForm(
   };
 }
 
+const revocation = (cloud: Cloud, origin: string, token: string) =>
+  fetch(`${cloud.accountOrigin}/api/auth/oauth2/revoke`, {
+    method: "POST",
+    headers: { origin },
+    body: new URLSearchParams({
+      client_id: OAUTH_CLIENT_ID,
+      token,
+      token_type_hint: "refresh_token",
+    }),
+  });
+
 const tokenRequest = (cloud: Cloud, params: Record<string, string>) =>
   Effect.promise(() =>
     postForm(`${cloud.accountOrigin}/api/auth/oauth2/token`, params),
@@ -231,6 +242,33 @@ describe("the cloud stand-in", () => {
         const replay = yield* tokenRequest(cloud, refresh);
         assert.strictEqual(replay.status, 400);
         assert.strictEqual(replay.body.error, "invalid_grant");
+      }),
+  );
+
+  it.live(
+    "revokes a refresh token for the page of Obsidian and refuses a refresh with it",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        yield* Effect.promise(() => cloud.createAccount(ADA));
+        const { refreshToken } = yield* signIn(cloud);
+
+        const revoked = yield* Effect.promise(() =>
+          revocation(cloud, "app://obsidian.md", refreshToken),
+        );
+
+        assert.strictEqual(revoked.status, 200);
+        assert.strictEqual(
+          revoked.headers.get("access-control-allow-origin"),
+          "app://obsidian.md",
+        );
+        const refresh = yield* tokenRequest(cloud, {
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          resource: audienceOf(cloud),
+        });
+        assert.strictEqual(refresh.status, 400);
+        assert.strictEqual(refresh.body.error, "invalid_grant");
       }),
   );
 
