@@ -7,7 +7,7 @@
       "name": "button",
       "type": "registry:ui",
       "title": "Button",
-      "description": "The control for an action. Variants: primary (the one filled action of a view), ink (the filled action of a lesson), secondary and secondary-on-card (surface with the shadow ring), outline, ghost. Sizes: default, sm, icon, icon-sm, float (the round floating button in a page corner). For a link that looks like a button, pass render={<a href=… />} and nativeButton={false}.",
+      "description": "The control for an action. Variants: primary (the one filled action of a view), ink (the filled action of a lesson), secondary and secondary-on-card (surface with the shadow ring), outline, ghost. Sizes: default, sm, icon, icon-sm, float (the floating button in a page corner: a round icon button that grows into a pill with a short label). For a link that looks like a button, pass render={<a href=… />} and nativeButton={false}.",
       "files": [
         {
           "path": "src/components/ui/button.tsx",

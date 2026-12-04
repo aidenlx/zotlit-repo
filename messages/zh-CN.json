@@ -1855,29 +1855,14 @@
   "settings_account_sign_out_desc": "断开此仓库与 ZotLit 账户的连接。其他仓库保持登录状态。",
   "settings_account_sign_out_action": "退出登录",
   "settings_account_plan_none": "无方案",
-  "settings_account_plan_sync": "Sync",
-  "settings_account_plan_pro": "Pro",
-  "settings_account_plan_monthly": "{plan}，按月",
-  "settings_account_plan_yearly": "{plan}，按年",
-  "settings_account_plan_renews": [
+  "settings_account_plan_until": [
     {
       "declarations": [
         "input date",
         "local formatted = date: datetime dateStyle=long"
       ],
       "match": {
-        "formatted=*": "{plan}。将于 {formatted} 续订。"
-      }
-    }
-  ],
-  "settings_account_plan_ends": [
-    {
-      "declarations": [
-        "input date",
-        "local formatted = date: datetime dateStyle=long"
-      ],
-      "match": {
-        "formatted=*": "{plan}。将于 {formatted} 结束。"
+        "formatted=*": "方案有效期至 {formatted}"
       }
     }
   ],
@@ -3164,10 +3149,11 @@
   "docs_community_archive": "浏览 GitHub Discussions 存档",
   "docs_community_heading": "加入交流",
   "docs_community_intro": "欢迎在 ZotLit 论坛发帖，或加入 Discord 聊天。",
-  "docs_community_panel_button": "ZotLit 社区",
-  "docs_community_panel_heading": "与 ZotLit 社区交流",
-  "docs_community_panel_guide": "初次来访？请阅读{link}。",
-  "docs_community_panel_guide_link": "社区指南",
+  "docs_community_panel_button": "有问题？来社区提问",
+  "docs_community_panel_button_end": "还没解决？来社区提问",
+  "docs_community_trigger_top": "有问题？",
+  "docs_community_trigger_end": "还没解决？",
+  "docs_community_panel_heading": "来社区提问",
   "docs_community_panel_online": [
     {
       "declarations": ["input count", "local formatted = count: number"],

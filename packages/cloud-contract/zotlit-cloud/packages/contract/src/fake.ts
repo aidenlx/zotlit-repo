@@ -1,8 +1,7 @@
-import { Clock, Effect, Layer, Redacted } from "effect";
+import { Equal, Clock, Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 
 import type { Account, Me } from "./api.ts";
-import { PLAN_NONE } from "./api.ts";
 import { Unauthorized } from "./errors.ts";
 import {
   AccountDirectory,
@@ -26,15 +25,26 @@ export interface FakeOptions {
 }
 
 export const layerFake = (options: FakeOptions) => {
-  const accounts = Effect.isEffect(options.accounts)
-    ? options.accounts
-    : Effect.succeed(options.accounts);
-
+  const accounts = Effect.map(
+    Effect.isEffect(options.accounts)
+      ? options.accounts
+      : Effect.succeed(options.accounts),
+    (entries) =>
+      entries.map(({ account, token, scopes, planUntil }) => ({
+        account: {
+          id: account.id,
+          email: Redacted.make(account.email),
+          name: Redacted.make(account.name),
+        },
+        token: Redacted.make(token),
+        scopes,
+        planUntil,
+      })),
+  );
   const auth = Layer.succeed(TokenVerifier)({
     verify: Effect.fnUntraced(function* (credential) {
-      const token = Redacted.value(credential);
-      const entry = (yield* accounts).findLast(
-        (entry) => entry.token === token,
+      const entry = (yield* accounts).findLast((entry) =>
+        Equal.equals(entry.token, credential),
       );
       if (!entry) return yield* Unauthorized.make({});
       return {
@@ -50,26 +60,12 @@ export const layerFake = (options: FakeOptions) => {
         (entry) => entry.account.id === id,
       );
       if (!entry) return undefined;
-      const {
+      const { account, planUntil } = entry;
+      const now = yield* Clock.currentTimeMillis;
+      return {
         account,
-        plan = PLAN_NONE,
-        interval = null,
-        periodEnd = null,
-        ending = false,
-      } = entry;
-      if (
-        periodEnd &&
-        periodEnd.getTime() <= (yield* Clock.currentTimeMillis)
-      ) {
-        return {
-          account,
-          plan: PLAN_NONE,
-          interval: null,
-          periodEnd: null,
-          ending: false,
-        };
-      }
-      return { account, plan, interval, periodEnd, ending };
+        planUntil: planUntil && planUntil.getTime() > now ? planUntil : null,
+      };
     }),
   });
   return accountHandlers.pipe(

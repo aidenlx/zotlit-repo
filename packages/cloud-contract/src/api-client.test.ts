@@ -18,10 +18,7 @@ import { layerFake } from "@zotlit/cloud-contract/fake";
 const ada = {
   token: "token-ada",
   account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  plan: "pro",
-  interval: "year",
-  periodEnd: DateTime.toDateUtc(DateTime.makeUnsafe("2027-01-01T00:00:00Z")),
-  ending: false,
+  planUntil: DateTime.toDateUtc(DateTime.makeUnsafe("2099-01-01T00:00:00Z")),
 } as const;
 
 const fakeApi = Effect.acquireRelease(

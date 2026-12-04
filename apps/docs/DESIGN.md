@@ -19,6 +19,7 @@ colors:
   check: "#1f5c39"
   check-bg: "#e9f3ec"
   check-label: "#2f7d4f"
+  online: "#25864a"
   dark-background: "#121418"
   dark-foreground: "#e9e6df"
   dark-card: "#1b1e24"
@@ -32,6 +33,7 @@ colors:
   dark-check: "#7cc79a"
   dark-check-bg: "#17261d"
   dark-check-label: "#7cc79a"
+  dark-online: "#5cc27f"
 typography:
   display:
     fontSize: 2.625rem
@@ -107,6 +109,9 @@ components:
     textColor: "{colors.check-label}"
   hairline:
     backgroundColor: "{colors.border}"
+  online-dot:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.online}"
   accent-rule:
     backgroundColor: "{colors.ring}"
   page-dark:
@@ -138,6 +143,9 @@ components:
     textColor: "{colors.dark-check-label}"
   hairline-dark:
     backgroundColor: "{colors.dark-border}"
+  online-dot-dark:
+    backgroundColor: "{colors.dark-card}"
+    textColor: "{colors.dark-online}"
   accent-rule-dark:
     backgroundColor: "{colors.dark-ring}"
 ---
@@ -187,6 +195,8 @@ classes name the role alone.
   rules, large numerals. It is below 4.5:1 on the light ground.
 - **Done** (`check`, `check-bg`, `check-label`) marks a finished step, always
   with a check mark beside the colour.
+- **Online** (`online`) marks live presence, as the dot beside a count of
+  people online, always with the count in words.
 - **The highlighter** (Zotero yellow, the `highlighter` utility) marks at most
   one phrase per page.
 - **Zotero annotation colours and Obsidian's purple** appear only inside app
@@ -259,7 +269,9 @@ page.
 
 Small controls are tighter than cards and frames: `rounded-control` for a
 button or a note, `rounded-card` for a card or a frame. Nested surfaces with
-an even inset keep concentric radii. Round controls hold one icon.
+an even inset keep concentric radii. Round controls hold one icon; the
+floating community button grows into a pill with a short label at the start
+and the end of a page.
 
 ## Motion
 
@@ -271,7 +283,9 @@ Values follow the `better-ui` skill.
   looking at it, and a loop that starts rests the one that played. A loop the
   reader paused keeps its turn while in view. Every loop longer than five
   seconds has a visible pause control.
-- The page scrolls as a document, with no scroll-linked movement.
+- The page scrolls as a document, with no scroll-linked movement. The
+  floating community button changes between discrete states by reading
+  position, each change a short transition.
 - Reduced motion shows the final frame or the poster; the prerendered page
   shows the same final state.
 

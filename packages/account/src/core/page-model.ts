@@ -52,23 +52,10 @@ const failureText = (failure: ReadFailure) =>
     ? m.settings_account_load_failed_connection()
     : m.settings_account_load_failed();
 
-export function planText({ plan, interval, periodEnd, ending }: Me): string {
-  if (plan === "none") return m.settings_account_plan_none();
-  const name =
-    plan === "pro"
-      ? m.settings_account_plan_pro()
-      : m.settings_account_plan_sync();
-  const billed =
-    interval === "month"
-      ? m.settings_account_plan_monthly({ plan: name })
-      : interval === "year"
-        ? m.settings_account_plan_yearly({ plan: name })
-        : name;
-  if (periodEnd === null) return billed;
-  const date = periodEnd.getTime();
-  return ending
-    ? m.settings_account_plan_ends({ plan: billed, date })
-    : m.settings_account_plan_renews({ plan: billed, date });
+export function planText({ planUntil }: Me): string {
+  return planUntil === null
+    ? m.settings_account_plan_none()
+    : m.settings_account_plan_until({ date: planUntil.getTime() });
 }
 
 export function accountRows(state: AccountState): readonly AccountRow[] {

@@ -116,6 +116,7 @@
   --color-check: var(--color-dark-check);
   --color-check-bg: var(--color-dark-check-bg);
   --color-check-label: var(--color-dark-check-label);
+  --color-online: var(--color-dark-online);
   --zt-shadow-ring: 0 0 0 1px oklch(1 0 0 / 0.08);
   --zt-shadow-ring-hover: 0 0 0 1px oklch(1 0 0 / 0.13);
   --zotlit-ink: oklch(90.94% 0.022 256.73);

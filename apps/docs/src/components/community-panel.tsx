@@ -1,11 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { Users, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { ArrowUpRight, MessagesSquare, X } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { communityDestinations } from "#components/community-destinations.tsx";
-import { Message } from "#components/message.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { TextLink } from "#components/ui/link.tsx";
+import { cn } from "#lib/cn.ts";
 import {
   WIDE_SCREEN_QUERY,
   panelWasClosed,
@@ -14,7 +20,6 @@ import {
 import { discordOnlineQuery } from "#lib/discord-presence.functions.ts";
 import { useMediaQuery } from "#lib/use-media-query.ts";
 import { m } from "#paraglide/messages.js";
-import { localizeHref } from "#paraglide/runtime.js";
 
 export function CommunityPanel() {
   const wide = useMediaQuery(WIDE_SCREEN_QUERY);
@@ -26,6 +31,7 @@ export function CommunityPanel() {
   const panelId = useId();
   const headingId = useId();
   const online = useDiscordOnline(open);
+  const zone = useReadingZone();
 
   function close() {
     setChoice(false);
@@ -62,27 +68,40 @@ export function CommunityPanel() {
       <Button
         ref={button}
         size="float"
-        aria-label={m.docs_community_panel_button()}
+        aria-label={
+          !open && zone === "end"
+            ? m.docs_community_panel_button_end()
+            : m.docs_community_panel_button()
+        }
         aria-expanded={open}
         aria-controls={panelId}
+        data-zone={open ? undefined : zone}
         onClick={() => (open ? close() : setChoice(true))}
         className="pointer-events-auto"
       >
-        {open ? <X aria-hidden /> : <Users aria-hidden />}
+        <TriggerLabel zone="top" />
+        <TriggerLabel zone="end" />
+        {open ? (
+          <X aria-hidden />
+        ) : (
+          <MessagesSquare aria-hidden className="translate-y-px" />
+        )}
+        <TriggerLabel zone="top">{m.docs_community_trigger_top()}</TriggerLabel>
+        <TriggerLabel zone="end">{m.docs_community_trigger_end()}</TriggerLabel>
       </Button>
       <section
         id={panelId}
         hidden={!open}
         aria-labelledby={headingId}
-        className="pointer-events-auto max-h-[calc(100dvh-6rem)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-card border border-transparent bg-fd-card shadow-ring transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-opacity starting:translate-y-2 starting:opacity-0"
+        className="pointer-events-auto max-h-[calc(100dvh-6rem)] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-card border border-transparent bg-fd-card shadow-ring transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-opacity starting:translate-y-2 starting:opacity-0"
       >
         <h2
           id={headingId}
-          className="px-4 pt-4 pb-3 text-base leading-snug font-semibold text-balance"
+          className="px-4 py-3 text-sm font-semibold text-balance"
         >
           {m.docs_community_panel_heading()}
         </h2>
-        <ul className="divide-y divide-fd-border border-y border-fd-border">
+        <ul className="border-t border-fd-border p-1">
           {communityDestinations().map(({ id, label, href, Mark }) => (
             <li key={href}>
               <TextLink
@@ -99,33 +118,86 @@ export function CommunityPanel() {
                     : undefined
                 }
               >
-                <Mark className="size-5 shrink-0 text-fd-primary" />
+                <Mark className="size-4 shrink-0 text-fd-primary" />
                 {label}{" "}
-                {id === "discord" && online !== null && (
-                  <span className="ms-auto font-normal text-fd-muted-foreground tabular-nums">
-                    {m.docs_community_panel_online({ count: online })}
-                  </span>
-                )}
+                <span className="ms-auto flex items-center font-normal text-fd-muted-foreground">
+                  {id === "discord" && online !== null ? (
+                    <span className="flex items-center gap-1.5 tabular-nums">
+                      <span
+                        aria-hidden
+                        className="size-2 rounded-full bg-online"
+                      />
+                      {m.docs_community_panel_online({ count: online })}
+                    </span>
+                  ) : (
+                    <ArrowUpRight aria-hidden className="size-4 shrink-0" />
+                  )}
+                </span>
                 <span className="sr-only"> {m.docs_opens_in_new_tab()}</span>
               </TextLink>
             </li>
           ))}
         </ul>
-        <p className="px-4 py-3 text-sm text-fd-muted-foreground">
-          <Message
-            text={m.docs_community_panel_guide({ link: "{link}" })}
-            slots={{
-              link: (
-                <TextLink href={localizeHref("/community")}>
-                  {m.docs_community_panel_guide_link()}
-                </TextLink>
-              ),
-            }}
-          />
-        </p>
       </section>
     </div>
   );
+}
+
+type ReadingZone = "top" | "mid" | "end";
+
+const TOP_ZONE_PX = 96;
+const END_ZONE_RATIO = 0.8;
+
+const labelZoneClass = {
+  top: "in-data-[zone=top]:grid-cols-[1fr] in-data-[zone=top]:opacity-100",
+  end: "in-data-[zone=end]:grid-cols-[1fr] in-data-[zone=end]:opacity-100",
+} as const;
+
+function TriggerLabel({
+  zone,
+  children,
+}: {
+  zone: keyof typeof labelZoneClass;
+  children?: string;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "grid grid-cols-[0fr] opacity-0 transition-[grid-template-columns,opacity] duration-300 ease-out motion-reduce:transition-opacity",
+        labelZoneClass[zone],
+      )}
+    >
+      <span className="min-w-0 overflow-hidden">
+        {children === undefined ? (
+          <span className="block w-1.5" />
+        ) : (
+          <span className="block ps-1.5 pe-0.5 text-sm font-medium whitespace-nowrap">
+            {children}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+function readingZone(): ReadingZone {
+  const max = document.documentElement.scrollHeight - innerHeight;
+  if (max <= 0 || scrollY < TOP_ZONE_PX) return "top";
+  return scrollY / max >= END_ZONE_RATIO ? "end" : "mid";
+}
+
+function subscribeToScroll(onChange: () => void) {
+  addEventListener("scroll", onChange, { passive: true });
+  addEventListener("resize", onChange);
+  return () => {
+    removeEventListener("scroll", onChange);
+    removeEventListener("resize", onChange);
+  };
+}
+
+function useReadingZone() {
+  return useSyncExternalStore(subscribeToScroll, readingZone, () => "top");
 }
 
 function useDiscordOnline(open: boolean) {
