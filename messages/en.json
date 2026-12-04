@@ -790,7 +790,6 @@
   "welcome_step_reader_title": "ZotLit Reader",
   "welcome_step_reader_recommended": "Recommended",
   "welcome_step_reader_connected": "Connected",
-  "settings_reader_open_all_pdfs_name": "Open all PDFs in the ZotLit reader",
   "settings_note_folder_desc": "Where new literature notes are created.",
   "settings_page_profiles": "Literature note profiles",
   "settings_page_profiles_desc": "Use a different template, folder, or citation style for some notes, and share template text between them.",

@@ -801,7 +801,6 @@
   "welcome_step_reader_title": "ZotLit Reader",
   "welcome_step_reader_recommended": "推荐",
   "welcome_step_reader_connected": "已连接",
-  "settings_reader_open_all_pdfs_name": "在 ZotLit 阅读器中打开所有 PDF",
   "settings_note_folder_desc": "新文献笔记的创建位置。",
   "settings_page_profiles": "文献笔记配置方案",
   "settings_page_profiles_desc": "为部分笔记指定不同的模板、文件夹或引注样式，并在它们之间共享模板文本。",

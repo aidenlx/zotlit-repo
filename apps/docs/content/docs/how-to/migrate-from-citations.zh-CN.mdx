@@ -4,7 +4,7 @@ searchTitle: "Obsidian Citations 插件替代：迁移到 ZotLit"
 description: "Citations 插件在 Obsidian 1.15 中已无法加载。迁移到替代插件 ZotLit，保留你的 @citekey 文献笔记和 [[@…]] 链接，按步骤完成迁移。"
 ---
 
-import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
+import { Accordion, Accordions } from "#components/accordion.tsx";
 import { Steps, Step } from "fumadocs-ui/components/steps";
 import { Command } from "#components/command.tsx";
 import { SettingsPath } from "#components/settings-path.tsx";
@@ -49,9 +49,13 @@ ZotLit 直接读取你的 Zotero 文库。你不再需要导出 `.bib` 或 CSL J
 
     由于 Citations 已无法运行，它的设置页已经不可用，卸载插件还会删掉插件文件夹。请先复制你的旧模板：
 
-    1. 在访达（Finder）或文件资源管理器中打开仓库文件夹，用文本编辑器打开 `.obsidian/plugins/obsidian-citation-plugin/data.json`。`.obsidian` 是隐藏文件夹；在 macOS 访达中按 `Cmd+Shift+.` 可显示隐藏文件。
-    2. 将 `"literatureNoteContentTemplate":` 后面的文本复制到一篇新笔记或文本文件中。你原来的标题模板和文件夹路径也保存在同一文件的 `"literatureNoteTitleTemplate"` 和 `"literatureNoteFolder"` 字段中。
-    3. 在 Obsidian 中打开**设置 → 第三方插件**，关闭 **Citations**。
+    1. 在 Obsidian 中打开**设置 → 第三方插件**。在**已安装插件**旁点击文件夹图标（**打开插件文件夹**）。访达（Finder）或文件资源管理器会打开仓库的插件文件夹。
+
+       ![第三方插件设置页：已安装插件列表中有 Citations，“打开插件文件夹”图标以红框标出](/img/how-to/migrate-citations-1-plugins-folder.webp)
+
+    2. 打开 `obsidian-citation-plugin` 文件夹，再用文本编辑器打开其中的 `data.json` 文件。
+    3. 将 `"literatureNoteContentTemplate":` 后面的文本复制到一篇新笔记或文本文件中。你原来的标题模板和文件夹路径也保存在同一文件的 `"literatureNoteTitleTemplate"` 和 `"literatureNoteFolder"` 字段中。
+    4. 在**设置 → 第三方插件**中关闭 **Citations**。
 
     现在，你的旧模板文本已经保存在 Citations 插件文件夹之外。
 
@@ -69,6 +73,8 @@ ZotLit 直接读取你的 Zotero 文库。你不再需要导出 `.bib` 或 CSL J
 
     打开 <SettingsPath />，将 <UiLabel name={m.settings_profile_folder_name()} /> 设为原来 Citations 使用的文件夹（默认 `Reading notes`）。
 
+    ![ZotLit 设置页：“文献笔记文件夹”一行填入 Reading notes，以红框标出](/img/how-to/migrate-citations-3-note-folder.webp)
+
     之后，ZotLit 会在该文件夹中创建新的文献笔记。
 
   </Step>
@@ -77,7 +83,9 @@ ZotLit 直接读取你的 Zotero 文库。你不再需要导出 `.bib` 或 CSL J
 
     在 <SettingsPath /> 中，找到 <UiLabel name={m.settings_profile_document_name()} />，选择 <UiLabel name={m.settings_profile_edit()} />，打开模板工作台。切换到 <UiLabel name={m.workbench_tab_name_and_folder()} /> 标签页，将 <UiLabel name={m.workbench_name_filename_label()} /> 中的内容替换为 `@{{ zt.citationKey }}`。
 
-    输入框下方的预览会显示类似 `Reading notes/@rougierTenSimpleRules2014.md` 的路径。
+    输入框下方的预览会显示类似 `Reading notes/@rougier2014.md` 的路径。
+
+    ![模板工作台的“名称和文件夹”标签页：笔记名称模板（@ 加文献引用标识）与预览路径 Reading notes/@rougier2014.md，以红框标出](/img/how-to/migrate-citations-4-note-name.webp)
 
     不要在笔记名称中保留 `{% suffix %}`。内置模板末尾带有 `{% suffix %}`，文件名已被占用时会追加随机字母（例如 `@ioannidis2005_PwaWya.md`），在旧笔记旁多生成一篇笔记。去掉它之后，`[[@citekey]]` 链接始终指向同一篇笔记。
 
@@ -91,7 +99,12 @@ ZotLit 直接读取你的 Zotero 文库。你不再需要导出 `.bib` 或 CSL J
 
     1. 打开命令面板，运行 <Command inline name={m.command_open_template_data_explorer_name()} />。
     2. 选择 <UiLabel name={m.template_data_explorer_choose_item()} />，搜索标题并选中对应文献。确认它的 <UiLabel name={m.workbench_field_citation_key()} /> 与你的笔记名称一致（Zotero 中可能有两篇同名文献）。
-    3. 右键点击浏览器的标签页标题，选择 <UiLabel name={m.command_copy_item_key_name()} />。提示框会确认 <UiLabel name={m.indexed_key_copied()} />
+    3. 点击浏览器右上角的**更多选项**（`…`），然后选择 <UiLabel name={m.command_copy_item_key_name()} />。提示框会确认 <UiLabel name={m.indexed_key_copied()} />
+
+       ![《Ten Simple Rules for Better Figures》的模板数据浏览器，“更多选项”菜单已展开，“复制 Zotero 标识符”以红框标出](/img/how-to/migrate-citations-5-copy-item-key.webp)
+
+       也可以展开 <UiLabel name={m.workbench_explorer_section_record()} /> 分组，在 <UiLabel name={m.workbench_field_indexed_key()} /> 一行点击 `…`，再选择 <UiLabel name={m.workbench_explorer_menu_copy_value()} />。请复制这一行，而不是 <UiLabel name={m.workbench_field_key()} />：群组文库中的文献只能用跨文库标识符关联笔记。
+
     4. 在旧笔记中添加名为 `zotero-key` 的属性，并粘贴刚才复制的标识符。
 
     完成后，该文献会立即在 <UiLabel name={m.library_view_name()} /> 视图中显示 <UiLabel name={m.query_view_papers_note_marker()} />，ZotLit 会直接打开这篇旧笔记，而不再新建笔记。
@@ -283,6 +296,8 @@ ZotLit 直接读取你的 Zotero 文库。你不再需要导出 `.bib` 或 CSL J
 <UiLabel name={m.settings_citation_wikilink_citations_name()} /> 和
 <UiLabel name={m.settings_citation_open_as_links_name()} />
 。你的笔记无需任何修改。
+
+![ZotLit 设置的“引文”页面：“Wiki 链接引用”和“将引用作为链接打开”均已开启，以红框标出](/img/how-to/migrate-citations-6-keep-wikilinks.webp)
 
 当 `[[@key]]` 是不带别名的普通链接（同一句中有两个也支持），且它指向的文献笔记已关联到 Zotero（[第 5 步](#link-old-notes)）时，ZotLit 会将其计为引用。点击 `(Tufte 1983)` 会直接打开 `Reading notes/@tufte1983.md`。由于它们仍然是 Obsidian 链接，Obsidian 自带的反向链接面板也会继续列出引用了某篇文献的所有笔记。
 
