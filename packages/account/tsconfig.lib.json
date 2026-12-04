@@ -12,6 +12,7 @@
         "effectFn": ["inferred-span"],
         "allowedUnstableApis": [
           "@effect/vitest",
+          "effect/crypto",
           "effect/http",
           "effect/http-api",
           "effect/testing"

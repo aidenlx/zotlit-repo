@@ -17,7 +17,7 @@ import {
 
 export interface LinkTask extends BatchRow {
   readonly id: number;
-  readonly path: string;
+  readonly notePath: string;
   readonly indexedKey: string;
 }
 
@@ -95,7 +95,7 @@ export class LinkManifest implements BatchManifest {
     this.tasks = scan.plan.ready.map((note, id) => ({
       id,
       label: note.path,
-      path: note.path,
+      notePath: note.path,
       indexedKey: note.indexedKey,
       reason: this.#paperReason(note.clue, note.indexedKey),
     }));

@@ -9,7 +9,7 @@ import {
   CLOUD_ORIGINS_KEY,
   ROUTE_NAMESPACE,
   sessionSecretId,
-  VERIFIER_NAMESPACE,
+  TRANSACTION_NAMESPACE,
 } from "@zotlit/account/obsidian/storage.ts";
 import { completeSignIn, startCloud } from "@zotlit/cloud-testing";
 
@@ -118,7 +118,7 @@ describe.skipIf(!reachable)("Account", () => {
       cleanup.defer(async () => {
         await obRun(
           run.vaultId,
-          ({ app }, { key, routes, verifiers, secret }) => {
+          ({ app }, { key, routes, transactions, secret }) => {
             app.setting.close();
             (
               app.secretStorage as typeof app.secretStorage & {
@@ -132,14 +132,17 @@ describe.skipIf(!reachable)("Account", () => {
                 window.localStorage.getItem(name) ?? "{}",
               ) as { vaultId?: string };
               if (route.vaultId !== app.appId) continue;
-              app.saveLocalStorage(verifiers + name.slice(routes.length), null);
+              app.saveLocalStorage(
+                transactions + name.slice(routes.length),
+                null,
+              );
               window.localStorage.removeItem(name);
             }
           },
           {
             key: CLOUD_ORIGINS_KEY,
             routes: ROUTE_NAMESPACE,
-            verifiers: VERIFIER_NAMESPACE,
+            transactions: TRANSACTION_NAMESPACE,
             secret: sessionId,
           },
         );

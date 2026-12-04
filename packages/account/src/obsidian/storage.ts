@@ -4,6 +4,7 @@ import type { SecretStorage } from "obsidian";
 import type { AllVaultsStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
+import { Transaction } from "#core/oauth.ts";
 import {
   PendingRoute,
   PendingStore,
@@ -14,7 +15,7 @@ import {
 export const CLOUD_ORIGINS_KEY = "zotlit-cloud-origins";
 
 export const ROUTE_NAMESPACE = "zotlit-auth-route:";
-export const VERIFIER_NAMESPACE = "zotlit-auth-verifier:";
+export const TRANSACTION_NAMESPACE = "zotlit-auth-transaction:";
 
 const SESSION_SECRET_PREFIX = "zotlit-cloud-session-";
 const VAULT_DIGEST_BYTES = 16;
@@ -35,6 +36,9 @@ export const sessionSecretId = (vaultId: string): Effect.Effect<string> =>
 const RouteText = Schema.fromJsonString(PendingRoute);
 const decodeRoute = Schema.decodeUnknownOption(RouteText);
 const encodeRoute = Schema.encodeEffect(RouteText);
+const TransactionText = Schema.fromJsonString(Transaction);
+const decodeTransaction = Schema.decodeUnknownOption(TransactionText);
+const encodeTransaction = Schema.encodeEffect(TransactionText);
 
 interface PendingStorage {
   readonly allVaults: AllVaultsStorage;
@@ -57,22 +61,22 @@ export function pendingStore({
     route: Effect.fn("PendingStore.route")((state) =>
       Effect.sync(() => decodeRoute(allVaults.get(state))),
     ),
-    verifier: Effect.fn("PendingStore.verifier")((state) =>
-      Effect.sync(() => {
-        const verifier = vault.loadLocalStorage(VERIFIER_NAMESPACE + state);
-        return typeof verifier === "string"
-          ? Option.some(verifier)
-          : Option.none();
-      }),
+    transaction: Effect.fn("PendingStore.transaction")((state) =>
+      Effect.sync(() =>
+        decodeTransaction(
+          vault.loadLocalStorage(TRANSACTION_NAMESPACE + state),
+        ),
+      ),
     ),
-    begin: Effect.fn("PendingStore.begin")(function* (route, verifier) {
+    begin: Effect.fn("PendingStore.begin")(function* (route, transaction) {
       const text = yield* encodeRoute(route);
+      const held = yield* encodeTransaction(transaction);
       allVaults.set(route.state, text);
-      vault.saveLocalStorage(VERIFIER_NAMESPACE + route.state, verifier);
-    }, cannotFail("A route record is a struct of JSON values")),
+      vault.saveLocalStorage(TRANSACTION_NAMESPACE + route.state, held);
+    }, cannotFail("A route record and a transaction are structs of JSON values")),
     end: Effect.fn("PendingStore.end")((state) =>
       Effect.sync(() => {
-        vault.saveLocalStorage(VERIFIER_NAMESPACE + state, null);
+        vault.saveLocalStorage(TRANSACTION_NAMESPACE + state, null);
         allVaults.remove(state);
       }),
     ),

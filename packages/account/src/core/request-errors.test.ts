@@ -1,9 +1,13 @@
 import type { Scripted } from "#__fixtures__/scripted-cloud.ts";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
+import { Digest, SecureRandom } from "effect/crypto";
+import { HttpClient } from "effect/http";
+
+import { OAUTH_REDIRECT_URI } from "@zotlit/cloud-contract";
 
 import { makeAccountApi } from "./api.ts";
-import { exchangeCode, refreshTokens, revokeRefreshToken } from "./oauth.ts";
+import { oauthClient } from "./oauth.ts";
 
 import { textIn } from "#__fixtures__/log-values.ts";
 import {
@@ -24,6 +28,16 @@ const refused = answers.json(400, {
   error_description: SECRETS.body,
 });
 const malformed = answers.text(200, SECRETS.body);
+
+const clientOver = (
+  cloud: ReturnType<typeof scriptedCloud>,
+  config = SCRIPTED_CLOUD,
+) =>
+  oauthClient.pipe(
+    Effect.map((clientFor) => clientFor(config)),
+    Effect.provideService(HttpClient.HttpClient, cloud.client),
+    Effect.provide([SecureRandom.layerWebCrypto, Digest.layerWebCrypto]),
+  );
 
 const holdsNoSecret = (error: unknown) => {
   const text = textIn(error);
@@ -60,19 +74,17 @@ describe("the error of a request to the cloud", () => {
       Effect.gen(function* () {
         const cloud = scriptedCloud();
         cloud.script.token = answer;
+        const client = yield* clientOver(cloud);
 
         const exchange = yield* Effect.flip(
-          exchangeCode(cloud.client, SCRIPTED_CLOUD, {
+          client.exchangeCode({
             code: SECRETS.code,
-            verifier: SECRETS.verifier,
+            codeVerifier: SECRETS.verifier,
+            redirectUri: OAUTH_REDIRECT_URI,
           }),
         );
         const refresh = yield* Effect.flip(
-          refreshTokens(
-            cloud.client,
-            SCRIPTED_CLOUD,
-            Redacted.make(SECRETS.refresh),
-          ),
+          client.refresh(Redacted.make(SECRETS.refresh)),
         );
 
         for (const error of [exchange, refresh]) {
@@ -102,18 +114,52 @@ describe("the error of a request to the cloud", () => {
       Effect.gen(function* () {
         const cloud = scriptedCloud();
         cloud.script.revoke = answer;
+        const client = yield* clientOver(cloud);
 
         const error = yield* Effect.flip(
-          revokeRefreshToken(
-            cloud.client,
-            SCRIPTED_CLOUD,
-            Redacted.make(SECRETS.refresh),
-          ),
+          client.revoke(Redacted.make(SECRETS.refresh), {
+            tokenTypeHint: "refresh_token",
+          }),
         );
 
         holdsNoSecret(error);
         assert.strictEqual(error.invalidGrant, undefined);
         assert.include(cloud.requests[0]?.body, SECRETS.refresh);
+      }),
+  );
+
+  it.effect(
+    "of a token request or a revocation to an account address that is plain HTTP on another computer is refused before a request leaves",
+    () =>
+      Effect.gen(function* () {
+        const cloud = scriptedCloud();
+        cloud.script.token = refused;
+        const client = yield* clientOver(cloud, {
+          ...SCRIPTED_CLOUD,
+          issuer: "http://account.test/api/auth",
+        });
+
+        const errors = yield* Effect.forEach(
+          [
+            client.exchangeCode({
+              code: SECRETS.code,
+              codeVerifier: SECRETS.verifier,
+              redirectUri: OAUTH_REDIRECT_URI,
+            }),
+            client.refresh(Redacted.make(SECRETS.refresh)),
+            client.revoke(Redacted.make(SECRETS.refresh), {
+              tokenTypeHint: "refresh_token",
+            }),
+          ],
+          (request) => Effect.flip(request),
+          { concurrency: 1 },
+        );
+
+        assert.deepStrictEqual(
+          errors.map(({ reason }) => reason),
+          ["insecure", "insecure", "insecure"],
+        );
+        assert.lengthOf(cloud.requests, 0);
       }),
   );
 

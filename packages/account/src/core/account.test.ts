@@ -175,7 +175,7 @@ describe("the account core against the cloud stand-in", () => {
       );
       assert.strictEqual(tokenRequests(), 1);
       assert.strictEqual(pending.routes.size, 0);
-      assert.strictEqual(pending.verifiers.size, 0);
+      assert.strictEqual(pending.transactions.size, 0);
     }),
   );
 
@@ -220,7 +220,7 @@ describe("the account core against the cloud stand-in", () => {
       );
       assert.strictEqual(tokenRequests(), 0);
       assert.strictEqual(pending.routes.size, 0);
-      assert.strictEqual(pending.verifiers.size, 0);
+      assert.strictEqual(pending.transactions.size, 0);
     }),
   );
 
@@ -250,7 +250,7 @@ describe("the account core against the cloud stand-in", () => {
   );
 
   it.live(
-    "keeps the account and sends no second token request when a callback comes again",
+    "keeps the account, sends no second token request and names the link as used when a callback comes again",
     () =>
       Effect.gen(function* () {
         const { service, answer, tokenRequests } = yield* signedInVault;
@@ -263,7 +263,7 @@ describe("the account core against the cloud stand-in", () => {
 
         assert.deepStrictEqual(
           outcome,
-          CallbackOutcome.Failed({ reason: "unknown-state" }),
+          CallbackOutcome.Failed({ reason: "used" }),
         );
         const kept = yield* service.state;
         assert.deepStrictEqual(kept, signedIn);
@@ -333,27 +333,34 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.effect("refuses a callback that arrives after the sign-in expired", () =>
-    Effect.gen(function* () {
-      const { service, answer, pending, tokenRequests } = yield* signedInVault;
-      yield* service.signIn;
-      const params = yield* answer();
+  it.effect(
+    "refuses a callback that arrives after the sign-in expired, and names it as expired when it comes again",
+    () =>
+      Effect.gen(function* () {
+        const { service, answer, pending, tokenRequests } =
+          yield* signedInVault;
+        yield* service.signIn;
+        const params = yield* answer();
 
-      yield* TestClock.adjust(Duration.minutes(11));
-      const outcome = yield* service.receiveCallback(params);
+        yield* TestClock.adjust(Duration.minutes(11));
+        const outcome = yield* service.receiveCallback(params);
+        const again = yield* service.receiveCallback(params);
 
-      assert.deepStrictEqual(
-        outcome,
-        CallbackOutcome.Failed({ reason: "expired" }),
-      );
-      const state = yield* service.state;
-      assert.deepStrictEqual(
-        state,
-        AccountState.SignedOut({ notice: "failed" }),
-      );
-      assert.strictEqual(pending.routes.size, 0);
-      assert.strictEqual(tokenRequests(), 0);
-    }),
+        assert.deepStrictEqual(
+          [outcome, again],
+          [
+            CallbackOutcome.Failed({ reason: "expired" }),
+            CallbackOutcome.Failed({ reason: "expired" }),
+          ],
+        );
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "failed" }),
+        );
+        assert.strictEqual(pending.routes.size, 0);
+        assert.strictEqual(tokenRequests(), 0);
+      }),
   );
 
   it.live("returns to the signed-out state when the sign-in is cancelled", () =>

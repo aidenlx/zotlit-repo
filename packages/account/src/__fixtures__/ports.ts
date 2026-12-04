@@ -1,5 +1,6 @@
 import { Effect, Layer, Option, Redacted } from "effect";
 
+import type { Transaction } from "#core/oauth.ts";
 import type { PendingRoute } from "#core/ports.ts";
 import {
   Browser,
@@ -11,27 +12,27 @@ import {
 
 export function memoryPendingStore() {
   const routes = new Map<string, PendingRoute>();
-  const verifiers = new Map<string, string>();
+  const transactions = new Map<string, Transaction>();
   return {
     routes,
-    verifiers,
+    transactions,
     layer: Layer.succeed(
       PendingStore,
       PendingStore.of({
         routes: Effect.sync(() => [...routes.values()]),
         route: (state) =>
           Effect.sync(() => Option.fromNullishOr(routes.get(state))),
-        verifier: (state) =>
-          Effect.sync(() => Option.fromNullishOr(verifiers.get(state))),
-        begin: (route, verifier) =>
+        transaction: (state) =>
+          Effect.sync(() => Option.fromNullishOr(transactions.get(state))),
+        begin: (route, transaction) =>
           Effect.sync(() => {
             routes.set(route.state, route);
-            verifiers.set(route.state, verifier);
+            transactions.set(route.state, transaction);
           }),
         end: (state) =>
           Effect.sync(() => {
             routes.delete(state);
-            verifiers.delete(state);
+            transactions.delete(state);
           }),
       }),
     ),

@@ -1,6 +1,8 @@
 import type { Effect, Option, Redacted } from "effect";
 import { Context, Schema } from "effect";
 
+import type { Transaction } from "./oauth.ts";
+
 export const PendingRoute = Schema.Struct({
   state: Schema.String,
   vaultId: Schema.String,
@@ -13,8 +15,8 @@ export class PendingStore extends Context.Service<
   {
     readonly routes: Effect.Effect<readonly PendingRoute[]>;
     route(state: string): Effect.Effect<Option.Option<PendingRoute>>;
-    verifier(state: string): Effect.Effect<Option.Option<string>>;
-    begin(route: PendingRoute, verifier: string): Effect.Effect<void>;
+    transaction(state: string): Effect.Effect<Option.Option<Transaction>>;
+    begin(route: PendingRoute, transaction: Transaction): Effect.Effect<void>;
     end(state: string): Effect.Effect<void>;
   }
 >()("zotlit/account/PendingStore") {}

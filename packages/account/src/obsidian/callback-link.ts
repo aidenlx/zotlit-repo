@@ -22,7 +22,20 @@ export const authCallbackLink = protocolHandler(authCallbackAction, (data) =>
       SignedIn: () => Option.some(m.notice_account_signed_in()),
       Cancelled: () => Option.some(m.notice_account_sign_in_cancelled()),
       Withdrawn: () => Option.none(),
-      Failed: () => Option.some(m.notice_account_sign_in_failed()),
+      Failed: ({ reason }) => {
+        switch (reason) {
+          case "other-vault":
+            return Option.none();
+          case "expired":
+            return Option.some(m.notice_account_sign_in_link_expired());
+          case "used":
+            return Option.some(m.notice_account_sign_in_link_used());
+          case "unknown-state":
+            return Option.some(m.notice_account_sign_in_link_unknown());
+          default:
+            return Option.some(m.notice_account_sign_in_failed());
+        }
+      },
     });
     if (Option.isSome(notice)) yield* notifier.show(notice.value);
     return outcome;

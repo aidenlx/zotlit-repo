@@ -31,41 +31,51 @@ const ROUTE = {
   expires: 1_000,
 };
 
+const transactionOf = (state: string) => ({
+  issuer: "https://account.test/api/auth",
+  clientId: "zotlit-obsidian",
+  state,
+  codeVerifier: `verifier-of-${state}`,
+  redirectUri: "obsidian://zotlit-auth/callback",
+  requestedAt: 400,
+});
+const TRANSACTION = transactionOf(ROUTE.state);
+
 it.effect(
-  "shares the route record between the vaults and keeps the verifier in the vault that started the sign-in",
+  "shares the route record between the vaults and keeps the transaction in the vault that started the sign-in",
   () =>
     Effect.gen(function* () {
       const allVaults = allVaultsStorage();
       const vaultA = pendingStore({ allVaults, vault: vaultStorage() });
       const vaultB = pendingStore({ allVaults, vault: vaultStorage() });
 
-      yield* vaultA.begin(ROUTE, "verifier-1");
+      yield* vaultA.begin(ROUTE, TRANSACTION);
 
       const routeInB = yield* vaultB.route(ROUTE.state);
-      const verifierInB = yield* vaultB.verifier(ROUTE.state);
-      const verifierInA = yield* vaultA.verifier(ROUTE.state);
+      const transactionInB = yield* vaultB.transaction(ROUTE.state);
+      const transactionInA = yield* vaultA.transaction(ROUTE.state);
       expect(routeInB).toEqual(Option.some(ROUTE));
-      expect(verifierInB).toEqual(Option.none());
-      expect(verifierInA).toEqual(Option.some("verifier-1"));
+      expect(transactionInB).toEqual(Option.none());
+      expect(transactionInA).toEqual(Option.some(TRANSACTION));
     }),
 );
 
 it.effect(
-  "removes the route and the verifier of a sign-in at its one end",
+  "removes the route and the transaction of a sign-in at its one end",
   () =>
     Effect.gen(function* () {
       const store = pendingStore({
         allVaults: allVaultsStorage(),
         vault: vaultStorage(),
       });
-      yield* store.begin(ROUTE, "verifier-1");
+      yield* store.begin(ROUTE, TRANSACTION);
 
       yield* store.end(ROUTE.state);
 
       const route = yield* store.route(ROUTE.state);
-      const verifier = yield* store.verifier(ROUTE.state);
+      const transaction = yield* store.transaction(ROUTE.state);
       expect(route).toEqual(Option.none());
-      expect(verifier).toEqual(Option.none());
+      expect(transaction).toEqual(Option.none());
     }),
 );
 
@@ -87,8 +97,8 @@ it.effect("lists the route records of every vault", () =>
     const allVaults = allVaultsStorage();
     const store = pendingStore({ allVaults, vault: vaultStorage() });
     const other = { ...ROUTE, state: "state-2", vaultId: "vault-b" };
-    yield* store.begin(ROUTE, "verifier-1");
-    yield* store.begin(other, "verifier-2");
+    yield* store.begin(ROUTE, TRANSACTION);
+    yield* store.begin(other, transactionOf(other.state));
 
     const routes = yield* store.routes;
 

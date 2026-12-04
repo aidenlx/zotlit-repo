@@ -11,6 +11,7 @@ import {
   Semaphore,
   SubscriptionRef,
 } from "effect";
+import { Digest, SecureRandom } from "effect/crypto";
 import { HttpClient } from "effect/http";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -19,13 +20,7 @@ import type { AccountApi, AccountApiError } from "./api.ts";
 import { makeAccountApi } from "./api.ts";
 import type { CloudConfig } from "./cloud.ts";
 import type { TokenRequestFailed, Tokens } from "./oauth.ts";
-import {
-  authorizeUrl,
-  exchangeCode,
-  newSignIn,
-  refreshTokens,
-  revokeRefreshToken,
-} from "./oauth.ts";
+import { oauthClient } from "./oauth.ts";
 import { Browser, PendingStore, TokenStore } from "./ports.ts";
 import type { StoredSession } from "./session-record.ts";
 import { sessionText, storedSession } from "./session-record.ts";
@@ -138,6 +133,7 @@ export const layerAccount = (options: AccountOptions) =>
       const tokenStore = yield* TokenStore;
       const browser = yield* Browser;
       const http = yield* HttpClient.HttpClient;
+      const clientFor = yield* oauthClient;
       const state = yield* SubscriptionRef.make<AccountState>(
         AccountState.SignedOut({ notice: "none" }),
       );
@@ -150,6 +146,10 @@ export const layerAccount = (options: AccountOptions) =>
       const tokenLock = yield* Semaphore.make(1);
       const page = yield* Ref.make(Option.none<string>());
       const pageLock = yield* Semaphore.make(1);
+      const ended = yield* Ref.make(new Map<string, "used" | "expired">());
+
+      const remember = (attempt: string, how: "used" | "expired") =>
+        Ref.update(ended, (known) => new Map(known).set(attempt, how));
 
       const closePage = (attempt: string) =>
         Ref.modify(page, (owner) =>
@@ -243,7 +243,7 @@ export const layerAccount = (options: AccountOptions) =>
         refreshToken: Redacted.Redacted,
       ) {
         const answer = yield* Effect.result(
-          refreshTokens(http, config, refreshToken),
+          clientFor(config).refresh(refreshToken),
         );
         if (Result.isFailure(answer)) {
           const failure = answer.failure;
@@ -353,14 +353,22 @@ export const layerAccount = (options: AccountOptions) =>
         );
         if (Option.isNone(left)) return;
         const { config, refreshToken } = left.value;
-        yield* revokeRefreshToken(http, config, refreshToken).pipe(
-          Effect.catch((failure) => tokenFailureLog("revoke", failure)),
-        );
+        yield* clientFor(config)
+          .revoke(refreshToken, { tokenTypeHint: "refresh_token" })
+          .pipe(Effect.catch((failure) => tokenFailureLog("revoke", failure)));
       }).pipe(Effect.withSpan("Account.signOut"), withLogCategory("account"));
 
       const signIn = Effect.gen(function* () {
         const config = yield* options.config;
-        const { state: id, verifier, challenge } = yield* newSignIn;
+        const authorized = yield* Effect.result(clientFor(config).authorize);
+        if (Result.isFailure(authorized)) {
+          yield* Effect.logWarning(
+            "The sign-in issuer is not an HTTPS address",
+          );
+          return;
+        }
+        const { url, transaction } = authorized.success;
+        const id = transaction.state;
         const started = yield* apply(
           AccountEvent.SignInStarted({ attempt: { id, config } }),
         );
@@ -372,13 +380,11 @@ export const layerAccount = (options: AccountOptions) =>
             vaultId: options.vaultId,
             expires: now + SIGN_IN_LIFETIME_MS,
           },
-          verifier,
+          transaction,
         );
         const opened = yield* Semaphore.withPermit(pageLock)(
           Ref.set(page, Option.some(id)).pipe(
-            Effect.andThen(
-              browser.open(authorizeUrl(config, { state: id, challenge })),
-            ),
+            Effect.andThen(browser.open(url.href)),
             Effect.tapError(() => Ref.set(page, Option.none())),
             Effect.result,
           ),
@@ -422,16 +428,21 @@ export const layerAccount = (options: AccountOptions) =>
           : CallbackOutcome.Withdrawn();
       });
 
-      const receiveCallback = Effect.fn("Account.receiveCallback")(function* ({
-        state: callbackState,
-        code,
-        error,
-        iss,
-      }: CallbackParams) {
+      const receiveCallback = Effect.fn("Account.receiveCallback")(function* (
+        params: CallbackParams,
+      ) {
+        const callbackState = params.state;
         const route = callbackState
           ? yield* pending.route(callbackState)
           : Option.none();
-        if (Option.isNone(route)) return failed("unknown-state");
+        if (Option.isNone(route)) {
+          const known = callbackState
+            ? Option.fromUndefinedOr((yield* Ref.get(ended)).get(callbackState))
+            : Option.none();
+          return failed(
+            Option.getOrElse(known, () => "unknown-state" as const),
+          );
+        }
         if (route.value.vaultId !== options.vaultId)
           return failed("other-vault");
         const current = yield* SubscriptionRef.get(state);
@@ -441,26 +452,52 @@ export const layerAccount = (options: AccountOptions) =>
         )
           return failed("unknown-state");
         const { id, config } = current.attempt;
+        const client = clientFor(config);
         const now = yield* Clock.currentTimeMillis;
         if (now >= route.value.expires) {
           yield* pending.end(id);
+          yield* remember(id, "expired");
           yield* closePage(id);
           return yield* fail(id, "expired");
         }
-        if (iss !== config.issuer) return failed("issuer");
-        const verifier = yield* pending.verifier(id);
-        yield* pending.end(id);
-        yield* closePage(id);
-        if (error === "access_denied") {
-          yield* apply(
-            AccountEvent.AttemptEnded({ attempt: id, notice: "cancelled" }),
-          );
-          return CallbackOutcome.Cancelled();
-        }
-        if (error || !code || Option.isNone(verifier))
+        const consume = Effect.all(
+          [pending.end(id), remember(id, "used"), closePage(id)],
+          { concurrency: 1 },
+        );
+        const transaction = yield* pending.transaction(id);
+        if (Option.isNone(transaction)) {
+          yield* consume;
           return yield* fail(id, "refused");
+        }
+        const checked = yield* Effect.result(
+          client.checkCallback(transaction.value, params),
+        );
+        if (
+          Result.isFailure(checked) &&
+          checked.failure._tag === "CallbackRejected" &&
+          (checked.failure.reason === "missingIssuer" ||
+            checked.failure.reason === "issuerMismatch")
+        )
+          return failed("issuer");
+        yield* consume;
+        if (Result.isFailure(checked)) {
+          if (
+            checked.failure._tag === "AuthorizationRefused" &&
+            checked.failure.accessDenied
+          ) {
+            yield* apply(
+              AccountEvent.AttemptEnded({ attempt: id, notice: "cancelled" }),
+            );
+            return CallbackOutcome.Cancelled();
+          }
+          return yield* fail(id, "refused");
+        }
         const tokens = yield* Effect.result(
-          exchangeCode(http, config, { code, verifier: verifier.value }),
+          client.exchangeCode({
+            code: checked.success,
+            codeVerifier: transaction.value.codeVerifier,
+            redirectUri: transaction.value.redirectUri,
+          }),
         );
         if (Result.isFailure(tokens)) {
           yield* tokenFailureLog("exchange", tokens.failure);
@@ -497,4 +534,4 @@ export const layerAccount = (options: AccountOptions) =>
         api,
       });
     }),
-  );
+  ).pipe(Layer.provide([SecureRandom.layerWebCrypto, Digest.layerWebCrypto]));
