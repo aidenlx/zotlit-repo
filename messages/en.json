@@ -2530,8 +2530,11 @@
   "docs_community_archive": "Browse the GitHub Discussions archive",
   "docs_community_heading": "Join the conversation.",
   "docs_community_intro": "Start a conversation on the ZotLit forum or join the chat on Discord.",
-  "docs_community_panel_button": "ZotLit community",
-  "docs_community_panel_heading": "Talk to the ZotLit community",
+  "docs_community_panel_button": "Have questions? Ask the community",
+  "docs_community_panel_button_end": "Still stuck? Ask the community",
+  "docs_community_trigger_top": "Have questions?",
+  "docs_community_trigger_end": "Still stuck?",
+  "docs_community_panel_heading": "Ask the community",
   "docs_community_panel_online": [
     {
       "declarations": ["input count", "local formatted = count: number"],

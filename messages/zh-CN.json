@@ -3149,8 +3149,11 @@
   "docs_community_archive": "浏览 GitHub Discussions 存档",
   "docs_community_heading": "加入交流",
   "docs_community_intro": "欢迎在 ZotLit 论坛发帖，或加入 Discord 聊天。",
-  "docs_community_panel_button": "ZotLit 社区",
-  "docs_community_panel_heading": "与 ZotLit 社区交流",
+  "docs_community_panel_button": "有问题？来社区提问",
+  "docs_community_panel_button_end": "还没解决？来社区提问",
+  "docs_community_trigger_top": "有问题？",
+  "docs_community_trigger_end": "还没解决？",
+  "docs_community_panel_heading": "来社区提问",
   "docs_community_panel_online": [
     {
       "declarations": ["input count", "local formatted = count: number"],

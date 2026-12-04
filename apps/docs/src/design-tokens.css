@@ -12,6 +12,7 @@
   --color-check: #1f5c39;
   --color-check-bg: #e9f3ec;
   --color-check-label: #2f7d4f;
+  --color-online: #25864a;
   --color-dark-background: #121418;
   --color-dark-foreground: #e9e6df;
   --color-dark-card: #1b1e24;
@@ -25,6 +26,7 @@
   --color-dark-check: #7cc79a;
   --color-dark-check-bg: #17261d;
   --color-dark-check-label: #7cc79a;
+  --color-dark-online: #5cc27f;
   --text-display: 2.625rem;
   --text-title: 1.875rem;
   --text-reading: 1.0625rem;
