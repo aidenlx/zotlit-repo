@@ -52,7 +52,7 @@ To open notes directly from citations, go to <SettingsPath page={m.settings_page
 | Source mode  | `Ctrl`-click the citation key (`Cmd`-click on macOS). A plain click places the cursor.                |
 | Reading view | Click the citation. One paper opens its note; a citation with multiple papers opens a selection menu. |
 
-The note opens immediately, or ZotLit creates it first if no note exists yet. Alternatively, place the cursor on any citation key and run <Command inline name={m.command_open_citekey_name()} />.
+The note opens immediately, or ZotLit creates it first if no note exists yet. With the same two settings on, you can also place the cursor on a citation key and run <Command inline name={m.command_open_citekey_name()} />. With <UiLabel name={m.settings_citation_open_as_links_name()} /> off, this command does not show in the command palette.
 
 ZotLit resolves the key against Zotero's Citation Key field across all libraries chosen in your [<UiLabel name={m.settings_library_scope_name()} />](/docs/reference/settings#library-scope). See [Citation links](/docs/reference/citation-links) for supported syntax and lookup rules.
 

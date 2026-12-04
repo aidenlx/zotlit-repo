@@ -62,6 +62,14 @@ ZotLit 不会读取 Zotero Integration 的 `%% begin notes %%` / `%% end notes %
 
 </Callout>
 
+### 使用 AI 智能体转换（推荐） [#translate-with-agent]
+
+如果你使用 Claude Code、Codex 或 pi，可以[安装 ZotLit skills](/docs/install-skill)，让智能体帮你转换 Nunjucks 模板。在仓库文件夹中启动智能体，将你的模板粘贴到以下请求中并发送：
+
+> 使用 ZotLit template skill。我正在从 Zotero Integration 迁移。请将这份 Nunjucks 模板转换为 ZotLit 配置方案：[粘贴你的模板]。请将我的个人笔记放在托管区域之外，确保更新时不会改动它们。在安装任何内容之前，先向我展示其中一篇文献的渲染结果。
+
+如果你更倾向于手动转换模板，请参考下方的对照表和示例。
+
 ### 语法差异 [#syntax]
 
 Zotero Integration 使用 Nunjucks。ZotLit 默认使用 Liquid。下表将常见的 Nunjucks 结构映射到其对应的 Liquid 语法。

@@ -52,7 +52,7 @@ import { m } from "#paraglide/messages.js";
 | 源码模式 | 按住 `Ctrl` 点击文献引用标识（macOS 上按住 `Cmd` 点击）。直接点击只会放置光标。 |
 | 阅读视图 | 点击引用。包含单篇文献时会打开其笔记；包含多篇文献的引用会打开选择菜单。        |
 
-笔记将立即打开，如果尚无笔记，ZotLit 会先创建它。或者，也可以将光标置于任意文献引用标识上，然后运行 <Command inline name={m.command_open_citekey_name()} />。
+笔记将立即打开，如果尚无笔记，ZotLit 会先创建它。在上述两项设置都开启时，也可以将光标置于文献引用标识上，然后运行 <Command inline name={m.command_open_citekey_name()} />。<UiLabel name={m.settings_citation_open_as_links_name()} /> 关闭时，命令面板中不会显示此命令。
 
 ZotLit 会在[<UiLabel name={m.settings_library_scope_name()} />](/docs/reference/settings#library-scope)所选的所有文库中，将该标识与 Zotero 的 Citation Key 字段进行解析匹配。有关支持的语法和查找规则，请参阅[引用链接](/docs/reference/citation-links)。
 

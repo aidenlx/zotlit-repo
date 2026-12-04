@@ -10,6 +10,8 @@ faq:
     answer: ZotLit 支持，通过 Zotero 在线文库：它在 Android System WebView 133 或 iOS 18.6 及更新版本上用 Zotero API 密钥读取你的文库，创建文献笔记需要桌面端。Zotero Integration 和 Citations 在各自的清单文件中标记为仅限桌面端（desktop only）。
   - question: 如果不使用 Zotero，应该使用哪款插件？
     answer: Citations。它读取 BibLaTeX 或 CSL-JSON 文件，其 README 建议其他文献管理软件的用户检查其软件是否支持导出这两种格式。ZotLit 和 Zotero Integration 仅支持配合 Zotero 使用。
+  - question: Obsidian 更新后 Citations 无法使用了，该怎么办？
+    answer: Citations 0.4.5 在 Obsidian 1.15 上无法启动，因为 Obsidian 不再运行其旧版 JavaScript 格式。每次启动时，Obsidian 都会显示提示 Failed to load plugin “obsidian-citation-plugin”。你原有的文献笔记是普通的 Markdown 文件，笔记正文和 [[@…]] 链接都会完好保留。安装 ZotLit，将文件夹和 @citationKey 笔记名称设为与原来一致，把旧笔记关联到 Zotero，具体步骤请参阅从 Citations 迁移指南。
 ---
 
 import { LessonLink } from "#components/lesson-link.tsx";
@@ -46,6 +48,7 @@ import { LessonLink } from "#components/lesson-link.tsx";
 
 - 你使用的是 Zotero 以外的文献管理软件，或者更倾向于使用参考文献文件而非实时连接：Citations 可以读取 BibLaTeX（.bib）或 CSL-JSON 导出文件，后台无需运行任何额外程序。
 - 你只需要为每篇文献生成一篇文献笔记，并插入 Markdown 引用。
+- Citations 0.4.5（发布于 2022 年 9 月 24 日）在 Obsidian 1.15 上无法启动（[issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288)），因为 Obsidian 1.15 不再运行其旧版 JavaScript 格式（2026 年 12 月 4 日核实）。
 
 ## ZotLit 相对不适用的场景 [#where-zotlit-is-the-weaker-choice]
 
@@ -71,6 +74,10 @@ ZotLit 支持，通过 Zotero 在线文库：它在 Android System WebView 133 �
 
 Citations。它读取 BibLaTeX 或 CSL-JSON 文件，其 README 建议其他文献管理软件的用户检查其软件是否支持导出这两种格式。ZotLit 和 Zotero Integration 仅支持配合 Zotero 使用。
 
+### Obsidian 更新后 Citations 无法使用了，该怎么办？ [#citations-stopped-working-after-an-obsidian-update-what-now]
+
+Citations 0.4.5 在 Obsidian 1.15 上无法启动，因为 Obsidian 不再运行其旧版 JavaScript 格式。每次启动时，Obsidian 都会显示提示 Failed to load plugin “obsidian-citation-plugin”。你原有的文献笔记是普通的 Markdown 文件，笔记正文和 `[[@…]]` 链接都会完好保留。安装 ZotLit，将文件夹和 `@citationKey` 笔记名称设为与原来一致，把旧笔记关联到 Zotero，具体步骤请参阅[从 Citations 迁移指南](/docs/how-to/migrate-from-citations)。
+
 ## 下一步 [#next-step]
 
-刚开始使用 ZotLit：请从 <LessonLink slug="connect-zotero-to-obsidian" /> 开始。从 Zotero Integration 迁移而来：请阅读[迁移指南](/docs/how-to/migrate-from-zotero-integration)。
+刚开始使用 ZotLit：请从 <LessonLink slug="connect-zotero-to-obsidian" /> 开始。从 Zotero Integration 迁移而来：请阅读[迁移指南](/docs/how-to/migrate-from-zotero-integration)。从 Citations 迁移而来：请阅读[迁移指南](/docs/how-to/migrate-from-citations)。

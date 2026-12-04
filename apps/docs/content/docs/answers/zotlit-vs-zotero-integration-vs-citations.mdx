@@ -10,6 +10,8 @@ faq:
     answer: "ZotLit, with the Zotero online library: it reads your library with a Zotero API key on Android System WebView 133 or iOS 18.6 and newer, and creating literature notes needs the desktop app. Zotero Integration and Citations are marked desktop only in their own manifest files."
   - question: "Which plugin should I use if I do not use Zotero?"
     answer: "Citations. It reads a BibLaTeX or CSL-JSON file, and its README asks users of other reference managers to check whether theirs exports one. ZotLit and Zotero Integration work with Zotero only."
+  - question: "Citations stopped working after an Obsidian update. What now?"
+    answer: "Citations 0.4.5 does not start on Obsidian 1.15 because Obsidian no longer runs its older JavaScript format. At each start, Obsidian shows the notice Failed to load plugin “obsidian-citation-plugin”. Your old literature notes are ordinary Markdown files, so they and your [[@…]] links stay intact. Install ZotLit, match your folder and @citationKey note names, link your old notes to Zotero, and follow the Migrate from Citations guide."
 ---
 
 import { LessonLink } from "#components/lesson-link.tsx";
@@ -46,6 +48,7 @@ All facts about Zotero Integration and Citations below were checked on 11 Novemb
 
 - You use a reference manager other than Zotero, or prefer a bibliography file to a live connection: Citations reads a BibLaTeX (.bib) or CSL-JSON export and needs nothing running.
 - You want only a literature note per paper and a Markdown citation.
+- Citations 0.4.5 (released 24 September 2022) does not start on Obsidian 1.15 ([issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288)) because Obsidian 1.15 no longer runs its older JavaScript format (checked 4 December 2026).
 
 ## Where ZotLit is the weaker choice
 
@@ -71,6 +74,10 @@ ZotLit, with the Zotero online library: it reads your library with a Zotero API 
 
 Citations. It reads a BibLaTeX or CSL-JSON file, and its README asks users of other reference managers to check whether theirs exports one. ZotLit and Zotero Integration work with Zotero only.
 
+### Citations stopped working after an Obsidian update. What now?
+
+Citations 0.4.5 does not start on Obsidian 1.15 because Obsidian no longer runs its older JavaScript format. At each start, Obsidian shows the notice Failed to load plugin “obsidian-citation-plugin”. Your old literature notes are ordinary Markdown files, so they and your `[[@…]]` links stay intact. Install ZotLit, match your folder and `@citationKey` note names, link your old notes to Zotero, and follow the [Migrate from Citations guide](/docs/how-to/migrate-from-citations).
+
 ## Next step [#next-step]
 
-New to ZotLit: start with <LessonLink slug="connect-zotero-to-obsidian" />. Coming from Zotero Integration: read the [migration guide](/docs/how-to/migrate-from-zotero-integration).
+New to ZotLit: start with <LessonLink slug="connect-zotero-to-obsidian" />. Coming from Zotero Integration: read the [migration guide](/docs/how-to/migrate-from-zotero-integration). Coming from Citations: read the [migration guide](/docs/how-to/migrate-from-citations).
