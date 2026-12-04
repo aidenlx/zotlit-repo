@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { MessageSquare } from "lucide-react";
 
-import { DiscordMark } from "#components/discord-mark.tsx";
+import { communityDestinations } from "#components/community-destinations.tsx";
 import { RepoDatum, repoStatsQuery } from "#components/repo-datum.tsx";
 import { SiteFooter } from "#components/site-footer.tsx";
 import { pageHead } from "#lib/seo.ts";
@@ -21,25 +20,6 @@ export const Route = createFileRoute("/_home/community")({
     }),
 });
 
-const destinations = () => [
-  {
-    label: m.docs_community_forum(),
-    title: m.docs_community_ideas_title(),
-    description: m.docs_community_ideas_description(),
-    cta: m.docs_community_open_forum(),
-    href: "https://forum.zotlit.com/",
-    Mark: MessageSquare,
-  },
-  {
-    label: m.docs_community_discord(),
-    title: m.docs_community_chat_title(),
-    description: m.docs_community_chat_description(),
-    cta: m.docs_community_join(),
-    href: "https://discord.gg/CpVTHcReAe",
-    Mark: DiscordMark,
-  },
-];
-
 function Community() {
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-6 font-serif">
@@ -57,7 +37,7 @@ function Community() {
       </header>
 
       <section className="grid gap-7 py-10 sm:grid-cols-2">
-        {destinations().map(
+        {communityDestinations().map(
           ({ label, title, description, cta, href, Mark }) => (
             <a
               key={label}

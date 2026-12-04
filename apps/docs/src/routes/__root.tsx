@@ -11,6 +11,7 @@ import {
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 
+import { CommunityPanel } from "#components/community-panel.tsx";
 import { LanguageBanner } from "#components/language-banner.tsx";
 import { LocaleProvider } from "#components/locale-provider.tsx";
 import { Message } from "#components/message.tsx";
@@ -74,7 +75,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   });
   const localeState = getPageLocaleState(pathname, getLocale());
   return (
-    <html lang={localeState.contentLocale} suppressHydrationWarning>
+    <html
+      lang={localeState.contentLocale}
+      className="scroll-pb-20"
+      suppressHydrationWarning
+    >
       <head>
         <HeadContent />
         <script dangerouslySetInnerHTML={{ __html: chineseReaderScript }} />
@@ -82,10 +87,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
           <link rel="stylesheet" href={zhCnFontsCss} />
         )}
       </head>
-      <body className="flex min-h-screen flex-col">
+      <body className="flex min-h-screen flex-col pb-20">
         <LocaleProvider>
           <LanguageBanner state={localeState} />
           {children}
+          <CommunityPanel />
           <Toaster />
         </LocaleProvider>
         {analyticsToken && (

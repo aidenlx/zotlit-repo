@@ -66,6 +66,7 @@
   --color-fd-secondary: var(--color-fd-muted);
   --color-fd-secondary-foreground: var(--color-fd-foreground);
   --color-fd-accent-foreground: var(--color-fd-foreground);
+  --toast-end: 4.75rem;
   --zt-shadow-ring:
     0 0 0 1px oklch(0 0 0 / 0.06), 0 1px 2px -1px oklch(0 0 0 / 0.06),
     0 2px 4px 0 oklch(0 0 0 / 0.04);

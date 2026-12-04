@@ -2545,6 +2545,29 @@
   "docs_community_archive": "Browse the GitHub Discussions archive",
   "docs_community_heading": "Join the conversation.",
   "docs_community_intro": "Start a conversation on the ZotLit forum or join the chat on Discord.",
+  "docs_community_panel_button": "ZotLit community",
+  "docs_community_panel_heading": "Talk to the ZotLit community",
+  "docs_community_panel_guide": "New here? Read the {link}.",
+  "docs_community_panel_guide_link": "community guide",
+  "docs_community_panel_online": [
+    {
+      "declarations": ["input count", "local formatted = count: number"],
+      "match": { "formatted=*": "{formatted} online" }
+    }
+  ],
+  "docs_community_panel_discord_name": [
+    {
+      "declarations": [
+        "input name",
+        "input count",
+        "local formatted = count: number"
+      ],
+      "match": {
+        "formatted=*": "{name}, {formatted} online (opens in a new tab)"
+      }
+    }
+  ],
+  "docs_opens_in_new_tab": "(opens in a new tab)",
   "docs_blog_description": "Release announcements and notes from building ZotLit, the Zotero plugin for Obsidian, including why ZotLit was rebuilt and what each release adds.",
   "docs_blog_og_alt": "ZotLit Blog",
   "docs_blog_intro": "Release notes and developer updates explaining what changes in ZotLit and why.",

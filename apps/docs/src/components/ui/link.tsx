@@ -12,6 +12,7 @@ export const linkVariants = cva(
         text: "underline decoration-fd-primary/40 underline-offset-4 transition-[text-decoration-color] hover:decoration-fd-primary",
         action:
           "inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline",
+        row: "flex min-h-12 items-center gap-3 rounded-none px-4 py-3 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent focus-visible:-outline-offset-2",
       },
     },
     defaultVariants: { variant: "text" },

@@ -7,7 +7,7 @@
       "name": "button",
       "type": "registry:ui",
       "title": "Button",
-      "description": "The control for an action. Variants: primary (the one filled action of a view), ink (the filled action of a lesson), secondary and secondary-on-card (surface with the shadow ring), outline, ghost. Sizes: default, sm, icon, icon-sm. For a link that looks like a button, pass render={<a href=… />} and nativeButton={false}.",
+      "description": "The control for an action. Variants: primary (the one filled action of a view), ink (the filled action of a lesson), secondary and secondary-on-card (surface with the shadow ring), outline, ghost. Sizes: default, sm, icon, icon-sm, float (the round floating button in a page corner). For a link that looks like a button, pass render={<a href=… />} and nativeButton={false}.",
       "files": [
         {
           "path": "src/components/ui/button.tsx",
@@ -20,7 +20,7 @@
       "name": "link",
       "type": "registry:ui",
       "title": "TextLink",
-      "description": "An inline link in the accent text tone. Variants: text (quiet underline, for a link in a sentence) and action (a link that stands alone, such as a link to a lesson). linkVariants gives the same classes to a router link.",
+      "description": "An inline link in the accent text tone. Variants: text (quiet underline, for a link in a sentence) and action (a link that stands alone, such as a link to a lesson) and row (a full-width link row in a list, such as a destination in the community panel). linkVariants gives the same classes to a router link.",
       "files": [
         {
           "path": "src/components/ui/link.tsx",
@@ -250,6 +250,18 @@
       "files": [
         {
           "path": "src/components/repo-datum.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "community-panel",
+      "type": "registry:component",
+      "title": "CommunityPanel",
+      "description": "The floating community button in the page corner and its panel of links to the forum and Discord. The root shell mounts it once.",
+      "files": [
+        {
+          "path": "src/components/community-panel.tsx",
           "type": "registry:component"
         }
       ]

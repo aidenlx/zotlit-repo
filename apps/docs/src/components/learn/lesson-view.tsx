@@ -14,7 +14,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 
 import { DecisionOpening } from "./decision-opening.tsx";
@@ -45,6 +44,7 @@ import { StepPicture } from "./step-picture.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { linkVariants, TextLink } from "#components/ui/link.tsx";
 import { cn } from "#lib/cn.ts";
+import { useMediaQuery } from "#lib/use-media-query.ts";
 import * as m from "#paraglide/messages.js";
 import { localizeHref } from "#paraglide/runtime.js";
 
@@ -84,20 +84,6 @@ function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-const wideQuery = "(min-width: 80rem)";
-
-function useWide() {
-  return useSyncExternalStore(
-    (change) => {
-      const query = window.matchMedia(wideQuery);
-      query.addEventListener("change", change);
-      return () => query.removeEventListener("change", change);
-    },
-    () => window.matchMedia(wideQuery).matches,
-    () => false,
-  );
-}
-
 export function LessonView({
   lesson,
   children,
@@ -108,7 +94,7 @@ export function LessonView({
   const total = lesson.steps.length;
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = useNavigate();
-  const wide = useWide();
+  const wide = useMediaQuery("(min-width: 80rem)");
   const ready = useHydrated();
   const progress = useMemo<Record<string, LessonProgress>>(
     () => (ready ? readProgress() : {}),

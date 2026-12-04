@@ -46,6 +46,8 @@ export const repoUrl = `https://github.com/${repoSlug}`;
 export const sourceRepoUrl = `https://github.com/${SOURCE_REPOSITORY}`;
 export const sourceBlobUrl = `${sourceRepoUrl}/blob/${SOURCE_BRANCH}`;
 
+export const discordInviteCode = "CpVTHcReAe";
+
 export const zotlitLegacyUrl = "https://v1.zotlit.com";
 export const zotlitBetaUrl = "https://beta.zotlit.com";
 
