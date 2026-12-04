@@ -1,7 +1,7 @@
 import { it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import type { App } from "obsidian";
-import { expect, onTestFinished, vi } from "vitest";
+import { expect, it as vitestIt, onTestFinished, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
@@ -9,6 +9,7 @@ import { MemoryDeviceStorage } from "./__fixtures__/obsidian-device-storage.ts";
 
 import { ObsidianApp } from "#obsidian-app.ts";
 import {
+  allVaultsStorage,
   DeviceStorage,
   layerDeviceStorage,
   layerDeviceStorageFrom,
@@ -88,4 +89,44 @@ it.effect(
         "saveLocalStorage",
       ]);
     }),
+);
+
+vitestIt(
+  "gives each vault the values that another vault saved, and only the keys of its namespace",
+  () => {
+    const values: Record<string, string> = { "research-pack": "pack contents" };
+    vi.stubGlobal(
+      "localStorage",
+      Object.assign(
+        Object.create({
+          getItem: (key: string) => values[key] ?? null,
+          setItem(this: Record<string, string>, key: string, value: string) {
+            values[key] = value;
+            this[key] = value;
+          },
+          removeItem(this: Record<string, string>, key: string) {
+            delete values[key];
+            delete this[key];
+          },
+        }) as Record<string, string>,
+        values,
+      ),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const fromOneVault = allVaultsStorage("sign-in:");
+    const fromAnotherVault = allVaultsStorage("sign-in:");
+
+    fromOneVault.set("1", "route");
+
+    expect(values["sign-in:1"]).toBe("route");
+    expect(fromAnotherVault.get("1")).toBe("route");
+    expect(fromAnotherVault.keys()).toEqual(["1"]);
+    expect(fromAnotherVault.get("research-pack")).toBeNull();
+    fromAnotherVault.remove("research-pack");
+    fromAnotherVault.remove("1");
+    expect(fromOneVault.keys()).toEqual([]);
+    expect(values).toEqual({ "research-pack": "pack contents" });
+  },
 );

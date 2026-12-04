@@ -647,13 +647,14 @@ describe("layerProtocolHandlers", () => {
   );
 
   vitestIt(
-    "registers every action the Zotero side and the notes link to, once",
+    "registers every action the Zotero side, the notes and the sign-in link to, once",
     () => {
       const actions = features.flatMap((feature) =>
         feature.protocol.map(({ action }) => action),
       );
       expect(actions.toSorted()).toEqual(
         [
+          "zotlit-auth/callback",
           "zotlit/explore",
           "zotlit/import-all-notes",
           "zotlit/import-note",

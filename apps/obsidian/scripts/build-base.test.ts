@@ -47,6 +47,18 @@ describe("pluginBuildBase", () => {
     );
   });
 
+  it("gives a release build no cloud line, a development build the beta line, and any build the line that its caller names", () => {
+    const lineOf = (mode: string, cloudLine?: string) =>
+      pluginBuildBase(mode, RUNTIMES.desktopRenderer, { cloudLine }).define
+        .__CLOUD_LINE__;
+
+    expect(lineOf("production")).toBe("null");
+    expect(lineOf("development")).toBe('"beta"');
+    expect(lineOf("production", "production")).toBe('"production"');
+    expect(lineOf("development", "development")).toBe('"development"');
+    expect(() => lineOf("production", "staging")).toThrow(/ZOTLIT_CLOUD_LINE/);
+  });
+
   it("gives the Resource Pack platform the hash and version of each pin of the pack as the binary ZotLit accepts", async () => {
     const result = await build({
       configFile: false,

@@ -1,0 +1,81 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect, Fiber, Tracer } from "effect";
+import { HttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
+
+import { REQUEST_DEADLINE } from "./transport.ts";
+
+import { fetchCloud, transportOver } from "#__fixtures__/fetch-cloud.ts";
+
+const URL_OF_ME = "https://api.test/me";
+
+describe("the transport of the account", () => {
+  it.effect(
+    "refuses a redirect, sends no cookie, reads no cache and adds no tracing header",
+    () =>
+      Effect.gen(function* () {
+        const cloud = fetchCloud();
+        cloud.script.me = () => Response.json({});
+
+        yield* HttpClient.get(URL_OF_ME, {
+          headers: { authorization: "Bearer token" },
+        }).pipe(
+          Effect.provideService(Tracer.DisablePropagation, false),
+          Effect.provide(cloud.layer),
+        );
+
+        const [{ init, headers } = {}] = cloud.requests;
+        assert.deepStrictEqual(
+          {
+            redirect: init?.redirect,
+            credentials: init?.credentials,
+            cache: init?.cache,
+          },
+          { redirect: "error", credentials: "omit", cache: "no-store" },
+        );
+        assert.deepStrictEqual(headers, { authorization: "Bearer token" });
+      }),
+  );
+
+  const stalled = (fetch: typeof globalThis.fetch) =>
+    Effect.gen(function* () {
+      const request = yield* Effect.forkChild(
+        Effect.flip(HttpClient.get(URL_OF_ME)).pipe(
+          Effect.provide(transportOver(fetch)),
+        ),
+      );
+      yield* TestClock.adjust(REQUEST_DEADLINE);
+      return yield* Fiber.join(request);
+    });
+
+  it.effect(
+    "fails a request that gets no answer before the deadline, and aborts it",
+    () =>
+      Effect.gen(function* () {
+        const signals: AbortSignal[] = [];
+
+        const error = yield* stalled((_input, init) => {
+          if (init?.signal) signals.push(init.signal);
+          return new Promise<Response>(() => undefined);
+        });
+
+        assert.strictEqual(error.reason._tag, "TransportError");
+        assert.deepStrictEqual(
+          signals.map((signal) => signal.aborted),
+          [true],
+        );
+      }),
+  );
+
+  it.effect(
+    "fails a request whose answer starts and does not end before the deadline",
+    () =>
+      Effect.gen(function* () {
+        const error = yield* stalled(() =>
+          Promise.resolve(new Response(new ReadableStream<Uint8Array>())),
+        );
+
+        assert.strictEqual(error.reason._tag, "TransportError");
+      }),
+  );
+});

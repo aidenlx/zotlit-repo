@@ -1,0 +1,190 @@
+import { DateTime } from "effect";
+import { describe, expect, it } from "vitest";
+
+import type { Me } from "@zotlit/cloud-contract";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+
+import { accountRows, planText } from "./page-model.ts";
+import { AccountRead, AccountState } from "./state.ts";
+
+const PERIOD_END = DateTime.toDateUtc(
+  DateTime.makeUnsafe("2099-06-15T12:00:00Z"),
+);
+const ADA: Me = {
+  account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
+  plan: "pro",
+  interval: "year",
+  periodEnd: PERIOD_END,
+  ending: false,
+};
+
+const signedIn = (account: AccountRead) => AccountState.SignedIn({ account });
+
+const actionsOf = (state: AccountState) =>
+  accountRows(state).flatMap(({ action }) => (action ? [action.kind] : []));
+
+describe("the rows of the Account page", () => {
+  it("offers the sign-in and says that the browser opens while signed out", () => {
+    const rows = accountRows(AccountState.SignedOut({ notice: "none" }));
+
+    expect(rows).toEqual([
+      {
+        id: "settings_account_sign_in",
+        name: m.settings_account_sign_in_name(),
+        desc: m.settings_account_sign_in_desc(),
+        action: {
+          kind: "sign-in",
+          label: m.settings_account_sign_in_action(),
+          primary: true,
+        },
+      },
+    ]);
+  });
+
+  it.each([
+    ["cancelled", m.settings_account_sign_in_cancelled()],
+    ["failed", m.settings_account_sign_in_failed()],
+  ] as const)(
+    "keeps the sign-in beside the line of a %s sign-in",
+    (notice, warning) => {
+      const state = AccountState.SignedOut({ notice });
+
+      expect(accountRows(state).map((row) => row.warning)).toEqual([warning]);
+      expect(actionsOf(state)).toEqual(["sign-in"]);
+    },
+  );
+
+  it("offers only a way to cancel while the browser has the sign-in", () => {
+    const state = AccountState.SigningIn({
+      attempt: {
+        id: "state-1",
+        config: {
+          accountOrigin: "https://account.test",
+          apiOrigin: "https://api.test",
+          apiAudience: "https://api.test/",
+          issuer: "https://account.test/api/auth",
+        },
+      },
+    });
+
+    expect(accountRows(state).map((row) => row.desc)).toEqual([
+      m.settings_account_waiting_desc(),
+    ]);
+    expect(actionsOf(state)).toEqual(["cancel"]);
+  });
+
+  it("shows the e-mail address and the plan of the signed-in account", () => {
+    const rows = accountRows(
+      signedIn(AccountRead.Read({ me: ADA, failure: "none" })),
+    );
+
+    expect(
+      rows.map(({ id, desc, warning }) => ({ id, desc, warning })),
+    ).toEqual([
+      {
+        id: "settings_account_email",
+        desc: "ada@example.edu",
+        warning: undefined,
+      },
+      {
+        id: "settings_account_plan",
+        desc: planText(ADA),
+        warning: undefined,
+      },
+    ]);
+  });
+
+  it("says that the account loads, with no action, until the first read ends", () => {
+    const loading = signedIn(AccountRead.Loading());
+    const unread = signedIn(AccountRead.Unread({ failure: "other" }));
+
+    expect(
+      accountRows(loading).map(({ desc, warning }) => ({ desc, warning })),
+    ).toEqual([
+      { desc: m.settings_account_loading_desc(), warning: undefined },
+    ]);
+    expect(actionsOf(loading)).toEqual([]);
+    expect(accountRows(unread)).not.toEqual(accountRows(loading));
+  });
+
+  it("keeps the last account beside the failure line when a read failed", () => {
+    const state = signedIn(AccountRead.Read({ me: ADA, failure: "other" }));
+
+    expect(accountRows(state).map((row) => row.warning)).toEqual([
+      m.settings_account_load_failed(),
+      undefined,
+    ]);
+    expect(actionsOf(state)).toEqual(["refresh"]);
+  });
+
+  it("shows the failure line alone when the account was never read", () => {
+    const state = signedIn(AccountRead.Unread({ failure: "other" }));
+
+    expect(
+      accountRows(state).map(({ desc, warning }) => ({ desc, warning })),
+    ).toEqual([{ desc: "", warning: m.settings_account_load_failed() }]);
+    expect(actionsOf(state)).toEqual(["refresh"]);
+  });
+
+  it("names the connection only for a read that did not reach the cloud", () => {
+    const state = signedIn(
+      AccountRead.Read({ me: ADA, failure: "connection" }),
+    );
+
+    expect(accountRows(state)[0]?.warning).toBe(
+      m.settings_account_load_failed_connection(),
+    );
+    expect(m.settings_account_load_failed()).not.toBe(
+      m.settings_account_load_failed_connection(),
+    );
+  });
+
+  it("tells a researcher whose sign-in ended to sign in again", () => {
+    const state = AccountState.SignedOut({ notice: "ended" });
+
+    expect(accountRows(state)[0]?.warning).toBe(
+      m.settings_account_sign_in_ended(),
+    );
+    expect(actionsOf(state)).toEqual(["sign-in"]);
+  });
+});
+
+describe("the plan line", () => {
+  const pro = m.settings_account_plan_pro();
+  const sync = m.settings_account_plan_sync();
+
+  it.each([
+    [
+      "an account without a plan",
+      { plan: "none", interval: null, periodEnd: null, ending: false },
+      m.settings_account_plan_none(),
+    ],
+    [
+      "a yearly plan that renews",
+      { plan: "pro", interval: "year", periodEnd: PERIOD_END, ending: false },
+      m.settings_account_plan_renews({
+        plan: m.settings_account_plan_yearly({ plan: pro }),
+        date: PERIOD_END.getTime(),
+      }),
+    ],
+    [
+      "a monthly plan that ends",
+      { plan: "sync", interval: "month", periodEnd: PERIOD_END, ending: true },
+      m.settings_account_plan_ends({
+        plan: m.settings_account_plan_monthly({ plan: sync }),
+        date: PERIOD_END.getTime(),
+      }),
+    ],
+    [
+      "a plan with no period",
+      { plan: "pro", interval: null, periodEnd: null, ending: false },
+      pro,
+    ],
+  ] as const)("names %s", (_case, plan, text) => {
+    expect(planText({ ...ADA, ...plan })).toBe(text);
+  });
+
+  it("writes the plan, its period and its renewal date in English", () => {
+    expect(planText(ADA)).toMatch(/^Pro, yearly\. Renews on .*2099\.$/);
+  });
+});

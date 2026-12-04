@@ -26,12 +26,15 @@ export const pluginCode = [
 
 export interface PluginBuildOptions {
   readonly webApiUrlOverride?: boolean;
+  readonly cloudLine?: string | undefined;
 }
+
+const CLOUD_LINES = ["production", "beta", "development"];
 
 export function pluginBuildBase(
   mode: string,
   runtime: Runtime,
-  { webApiUrlOverride = false }: PluginBuildOptions = {},
+  { webApiUrlOverride = false, cloudLine }: PluginBuildOptions = {},
 ) {
   return {
     resolve: {
@@ -46,6 +49,7 @@ export function pluginBuildBase(
       __WEB_API_URL_OVERRIDE__: JSON.stringify(
         mode === "development" || webApiUrlOverride,
       ),
+      __CLOUD_LINE__: JSON.stringify(parseCloudLine(mode, cloudLine)),
       __PLUGIN_ID__: JSON.stringify(packageJson.obsidian.id),
       __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(
         process.env.ANNOTATION_SUGGESTER_ENABLED === "true",
@@ -68,6 +72,19 @@ export function pluginBuildBase(
       tailwindcss(),
     ] satisfies PluginOption[],
   };
+}
+
+function parseCloudLine(
+  mode: string,
+  value: string | undefined,
+): string | null {
+  if (!value) return mode === "development" ? "beta" : null;
+  if (!CLOUD_LINES.includes(value)) {
+    throw new Error(
+      `ZOTLIT_CLOUD_LINE must be one of ${CLOUD_LINES.join(", ")}, got ${JSON.stringify(value)}`,
+    );
+  }
+  return value;
 }
 
 function parseDocsSiteUrl(value: string | undefined): string {

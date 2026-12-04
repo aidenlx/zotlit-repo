@@ -223,7 +223,9 @@
         "packages/query-views/src/**",
         "packages/query-views/tsconfig*.json",
         "packages/library-view/src/**",
-        "packages/library-view/tsconfig*.json"
+        "packages/library-view/tsconfig*.json",
+        "packages/account/src/**",
+        "packages/account/tsconfig*.json"
       ]
     },
     "//#review:reader": {

@@ -375,3 +375,187 @@ describe("the cloud stand-in", () => {
     }),
   );
 });
+
+describe("the cross-origin answers of the cloud stand-in", () => {
+  const OBSIDIAN = "app://obsidian.md";
+  const tokenUrl = (cloud: Cloud) =>
+    `${cloud.accountOrigin}/api/auth/oauth2/token`;
+  const crossOrigin = (response: Response) => ({
+    status: response.status,
+    headers: Object.fromEntries(
+      [...response.headers].filter(
+        ([name]) => name.startsWith("access-control-") || name === "vary",
+      ),
+    ),
+  });
+  const answerOf = async (url: string, init: RequestInit) =>
+    crossOrigin(await fetch(url, init));
+  const ask = (url: string, init: RequestInit) =>
+    Effect.promise(() => answerOf(url, init));
+  const preflight = (url: string, origin: string, method: string) =>
+    ask(url, {
+      method: "OPTIONS",
+      headers: { origin, "access-control-request-method": method },
+    });
+
+  it.live("answers the preflight of Obsidian for the token endpoint", () =>
+    Effect.gen(function* () {
+      const cloud = yield* cloudStandIn;
+
+      const answer = yield* preflight(tokenUrl(cloud), OBSIDIAN, "POST");
+
+      assert.deepStrictEqual(answer, {
+        status: 204,
+        headers: {
+          "access-control-allow-headers": "content-type",
+          "access-control-allow-methods": "POST",
+          "access-control-allow-origin": OBSIDIAN,
+          "access-control-max-age": "7200",
+          vary: "Origin",
+        },
+      });
+    }),
+  );
+
+  it.live(
+    "answers the preflight of Obsidian for an api route, and names its origin on a refusal of the api",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const me = `${cloud.apiOrigin}/me`;
+
+        const allowed = yield* preflight(me, OBSIDIAN, "GET");
+        const unauthorized = yield* ask(me, {
+          headers: { origin: OBSIDIAN, "x-zotlit-client-version": "1.0.0" },
+        });
+
+        assert.deepStrictEqual(allowed, {
+          status: 204,
+          headers: {
+            "access-control-allow-headers":
+              "authorization,content-type,x-zotlit-client-version",
+            "access-control-allow-methods": "GET",
+            "access-control-allow-origin": OBSIDIAN,
+            "access-control-expose-headers": "Retry-After,WWW-Authenticate",
+            "access-control-max-age": "7200",
+            vary: "Origin",
+          },
+        });
+        assert.deepStrictEqual(unauthorized, {
+          status: 401,
+          headers: {
+            "access-control-allow-origin": OBSIDIAN,
+            "access-control-expose-headers": "Retry-After,WWW-Authenticate",
+            vary: "Origin",
+          },
+        });
+      }),
+  );
+
+  it.live(
+    "answers the three pages of Obsidian, and refuses a near miss, another origin, and Obsidian when the option names another",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const narrowed = yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            startCloud({ allowedOrigins: ["https://app.example"] }),
+          ),
+          (started) => Effect.promise(() => started.stop()),
+        );
+        const refused = { status: 403, headers: { vary: "Origin" } };
+
+        const other = yield* preflight(
+          tokenUrl(cloud),
+          "https://evil.example",
+          "POST",
+        );
+        const answered = yield* ask(`${cloud.apiOrigin}/me`, {
+          headers: { origin: "https://evil.example" },
+        });
+        const obsidian = yield* preflight(tokenUrl(narrowed), OBSIDIAN, "POST");
+        const named = yield* preflight(
+          tokenUrl(narrowed),
+          "https://app.example",
+          "POST",
+        );
+
+        const nearMisses = yield* Effect.forEach(
+          [
+            "app://obsidian.md.evil.com",
+            "app://obsidian.md:1234",
+            "app://obsidian.md/",
+            "capacitor://localhost.evil.com",
+            "http://localhost:8898",
+          ],
+          (origin) => preflight(tokenUrl(cloud), origin, "POST"),
+          { concurrency: 1 },
+        );
+        const mobile = yield* Effect.forEach(
+          ["capacitor://localhost", "http://localhost"],
+          (origin) =>
+            Effect.map(
+              preflight(tokenUrl(cloud), origin, "POST"),
+              ({ headers }) => headers["access-control-allow-origin"],
+            ),
+          { concurrency: 1 },
+        );
+
+        assert.deepStrictEqual(other, refused);
+        assert.deepStrictEqual(
+          nearMisses,
+          nearMisses.map(() => refused),
+        );
+        assert.deepStrictEqual(mobile, [
+          "capacitor://localhost",
+          "http://localhost",
+        ]);
+        assert.deepStrictEqual(answered.headers, { vary: "Origin" });
+        assert.deepStrictEqual(obsidian, refused);
+        assert.strictEqual(
+          named.headers["access-control-allow-origin"],
+          "https://app.example",
+        );
+      }),
+  );
+
+  it.live("refuses a token request of Obsidian that carries a cookie", () =>
+    Effect.gen(function* () {
+      const cloud = yield* cloudStandIn;
+
+      const answer = yield* ask(tokenUrl(cloud), {
+        method: "POST",
+        headers: {
+          origin: OBSIDIAN,
+          cookie: "session=1",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ client_id: OAUTH_CLIENT_ID }),
+      });
+
+      assert.deepStrictEqual(answer, {
+        status: 403,
+        headers: { "access-control-allow-origin": OBSIDIAN, vary: "Origin" },
+      });
+    }),
+  );
+
+  it.live(
+    "gives no cross-origin answer for a route or a method outside the rule",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+
+        const route = yield* preflight(
+          `${cloud.accountOrigin}/api/auth/device/code`,
+          OBSIDIAN,
+          "POST",
+        );
+        const method = yield* ask(tokenUrl(cloud), {
+          headers: { origin: OBSIDIAN },
+        });
+
+        assert.deepStrictEqual([route.headers, method.headers], [{}, {}]);
+      }),
+  );
+});

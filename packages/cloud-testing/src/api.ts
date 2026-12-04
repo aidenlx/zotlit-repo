@@ -4,12 +4,28 @@ import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
-import { OAUTH_CLIENT_ID, ZotlitApi } from "@zotlit/cloud-contract";
+import {
+  CLIENT_VERSION_HEADER,
+  OAUTH_CLIENT_ID,
+  ZotlitApi,
+} from "@zotlit/cloud-contract";
 import type { Account, Me } from "@zotlit/cloud-contract";
 import { layerFake } from "@zotlit/cloud-contract/fake";
 import type { FakeAccount } from "@zotlit/cloud-contract/fake";
 
 import type { KeySetFetch } from "./auth.ts";
+import type { CorsRule } from "./cors.ts";
+
+export const API_CORS: CorsRule = {
+  routes: Object.values(ZotlitApi.groups).flatMap((group) =>
+    Object.values(group.endpoints).map(({ method, path }) => ({
+      method,
+      path,
+    })),
+  ),
+  allowedHeaders: ["authorization", "content-type", CLIENT_VERSION_HEADER],
+  exposedHeaders: ["Retry-After", "WWW-Authenticate"],
+};
 
 const BEARER = "Bearer ";
 const ACCESS_TOKEN_TYPE = "at+jwt";

@@ -27,6 +27,7 @@ export const host = defineHost({
       "zotero",
       "attachments",
       "reader",
+      "account",
       "advanced",
     ],
   },

@@ -85,6 +85,9 @@ const config: KnipConfig = {
     "packages/library-view": {
       includeEntryExports: true,
     },
+    "packages/account": {
+      includeEntryExports: true,
+    },
     "packages/plugin-messages": {
       ignore: ["generated/**"],
     },

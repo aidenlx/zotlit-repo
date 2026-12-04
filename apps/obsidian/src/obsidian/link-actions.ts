@@ -1,3 +1,4 @@
+import { authCallbackAction } from "@zotlit/account/core/callback-action.ts";
 import {
   batchProtocolActionId,
   exploreProtocolActionId,
@@ -21,6 +22,7 @@ export const linkActions = [
   exploreProtocolActionId,
   showInLibraryProtocolActionId,
   openAttachmentProtocolActionId,
+  ...(__CLOUD_LINE__ === null ? [] : ([authCallbackAction] as const)),
 ] as const;
 
 export const mobileLinkActions = [showInLibraryProtocolActionId] as const;

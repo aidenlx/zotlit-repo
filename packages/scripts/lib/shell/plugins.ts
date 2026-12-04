@@ -66,6 +66,7 @@ export const PUBLISHED_PLUGINS = {
       "mobile-fixture-setup.json",
       "zotlit-zotero-web-api-url",
       "zotlit-online-library-root",
+      "zotlit-cloud-origins",
       "A development build sends the online library requests",
     ],
   },

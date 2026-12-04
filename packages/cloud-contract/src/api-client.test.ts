@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Layer, Redacted } from "effect";
-import { HttpClient, HttpRouter, HttpServer } from "effect/http";
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import {
   HttpApiBuilder,
   HttpApiClient,
@@ -14,8 +14,6 @@ import {
   ZotlitApi,
 } from "@zotlit/cloud-contract";
 import { layerFake } from "@zotlit/cloud-contract/fake";
-import type { RequestUrl } from "@zotlit/obsidian-kit/http-client.ts";
-import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 
 const ada = {
   token: "token-ada",
@@ -40,23 +38,7 @@ const fakeApi = Effect.acquireRelease(
   ({ dispose }) => Effect.promise(dispose),
 );
 
-function requestUrlOver(
-  handler: (request: Request) => Promise<Response>,
-): RequestUrl {
-  return async ({ url, method, headers, body }) => {
-    const response = await handler(new Request(url, { method, headers, body }));
-    const arrayBuffer = await response.arrayBuffer();
-    return {
-      status: response.status,
-      headers: Object.fromEntries(response.headers),
-      arrayBuffer,
-      json: undefined,
-      text: new TextDecoder().decode(arrayBuffer),
-    };
-  };
-}
-
-describe("the api client over the requestUrl HttpClient", () => {
+describe("the api client over the fetch HttpClient", () => {
   it.effect("decodes the account and its plan from /me of the fake", () =>
     Effect.gen(function* () {
       const { handler } = yield* fakeApi;
@@ -64,9 +46,11 @@ describe("the api client over the requestUrl HttpClient", () => {
         baseUrl: lineOrigins("development").apiOrigin,
       }).pipe(
         Effect.provide([
-          Layer.succeed(
-            HttpClient.HttpClient,
-            requestUrlHttpClient(requestUrlOver(handler)),
+          Layer.provide(
+            FetchHttpClient.layer,
+            Layer.succeed(FetchHttpClient.Fetch, (input, init) =>
+              handler(new Request(input, init)),
+            ),
           ),
           HttpApiMiddleware.layerClientSecurity(
             BearerAuth,

@@ -745,6 +745,53 @@
   "settings_page_zotero_desc": "Connect ZotLit to Zotero, choose libraries, and receive live updates.",
   "settings_page_advanced": "Advanced",
   "settings_page_advanced_desc": "Template engine, logging, recovery tools, and update notices.",
+  "settings_page_account": "Account",
+  "settings_page_account_desc": "Sign in to your ZotLit account and see your plan.",
+  "settings_account_sign_in_name": "ZotLit account",
+  "settings_account_sign_in_desc": "Sign in to connect this vault to your ZotLit account. The sign-in page opens in your browser.",
+  "settings_account_sign_in_cancelled": "Sign-in cancelled.",
+  "settings_account_sign_in_failed": "Sign-in failed. Sign in again.",
+  "settings_account_sign_in_ended": "Your sign-in ended. Sign in again.",
+  "settings_account_sign_in_action": "Sign in",
+  "settings_account_waiting_desc": "Waiting for you to sign in in your browser…",
+  "settings_account_cancel_action": "Cancel",
+  "settings_account_email_name": "Account",
+  "settings_account_plan_name": "Plan",
+  "settings_account_loading_desc": "Loading your account…",
+  "settings_account_load_failed": "ZotLit could not load your account. Try again.",
+  "settings_account_load_failed_connection": "ZotLit could not load your account. Check your connection, then select Refresh.",
+  "settings_account_refresh_action": "Refresh",
+  "settings_account_plan_none": "No plan",
+  "settings_account_plan_sync": "Sync",
+  "settings_account_plan_pro": "Pro",
+  "settings_account_plan_monthly": "{plan}, monthly",
+  "settings_account_plan_yearly": "{plan}, yearly",
+  "settings_account_plan_renews": [
+    {
+      "declarations": [
+        "input date",
+        "local formatted = date: datetime dateStyle=long"
+      ],
+      "match": {
+        "formatted=*": "{plan}. Renews on {formatted}."
+      }
+    }
+  ],
+  "settings_account_plan_ends": [
+    {
+      "declarations": [
+        "input date",
+        "local formatted = date: datetime dateStyle=long"
+      ],
+      "match": {
+        "formatted=*": "{plan}. Ends on {formatted}."
+      }
+    }
+  ],
+  "settings_failed_account": "Could not complete the account action",
+  "notice_account_signed_in": "Signed in to your ZotLit account.",
+  "notice_account_sign_in_cancelled": "Sign-in cancelled.",
+  "notice_account_sign_in_failed": "Sign-in failed. Open ZotLit settings → Account and sign in again.",
   "settings_page_note_import": "Imported notes",
   "settings_page_note_import_desc": "Highlight syntax and annotation rendering for notes imported from Zotero.",
   "settings_page_zotero_location": "Zotero location",

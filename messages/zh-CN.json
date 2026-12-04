@@ -1784,6 +1784,53 @@
   "settings_page_zotero_desc": "将 ZotLit 连接到 Zotero、选择文库并接收实时更新。",
   "settings_page_advanced": "高级",
   "settings_page_advanced_desc": "模板引擎、日志、恢复工具和更新通知。",
+  "settings_page_account": "账户",
+  "settings_page_account_desc": "登录 ZotLit 账户并查看你的方案。",
+  "settings_account_sign_in_name": "ZotLit 账户",
+  "settings_account_sign_in_desc": "登录后，此仓库会连接到你的 ZotLit 账户。登录页面会在浏览器中打开。",
+  "settings_account_sign_in_cancelled": "登录已取消。",
+  "settings_account_sign_in_failed": "登录失败，请重新登录。",
+  "settings_account_sign_in_ended": "登录已失效，请重新登录。",
+  "settings_account_sign_in_action": "登录",
+  "settings_account_waiting_desc": "正在等待你在浏览器中完成登录…",
+  "settings_account_cancel_action": "取消",
+  "settings_account_email_name": "账户",
+  "settings_account_plan_name": "方案",
+  "settings_account_loading_desc": "正在加载账户信息…",
+  "settings_account_load_failed": "ZotLit 无法加载账户信息，请重试。",
+  "settings_account_load_failed_connection": "ZotLit 无法加载账户信息。请检查网络连接，然后选择“刷新”。",
+  "settings_account_refresh_action": "刷新",
+  "settings_account_plan_none": "无方案",
+  "settings_account_plan_sync": "Sync",
+  "settings_account_plan_pro": "Pro",
+  "settings_account_plan_monthly": "{plan}，按月",
+  "settings_account_plan_yearly": "{plan}，按年",
+  "settings_account_plan_renews": [
+    {
+      "declarations": [
+        "input date",
+        "local formatted = date: datetime dateStyle=long"
+      ],
+      "match": {
+        "formatted=*": "{plan}。将于 {formatted} 续订。"
+      }
+    }
+  ],
+  "settings_account_plan_ends": [
+    {
+      "declarations": [
+        "input date",
+        "local formatted = date: datetime dateStyle=long"
+      ],
+      "match": {
+        "formatted=*": "{plan}。将于 {formatted} 结束。"
+      }
+    }
+  ],
+  "settings_failed_account": "无法完成账户操作",
+  "notice_account_signed_in": "已登录 ZotLit 账户。",
+  "notice_account_sign_in_cancelled": "登录已取消。",
+  "notice_account_sign_in_failed": "登录失败。请打开 ZotLit 设置 → 账户，然后重新登录。",
   "settings_page_note_import": "导入笔记",
   "settings_page_note_import_desc": "为从 Zotero 导入的笔记配置高亮语法和标注渲染。",
   "settings_page_zotero_location": "Zotero 位置",

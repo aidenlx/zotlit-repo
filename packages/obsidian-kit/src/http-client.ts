@@ -22,7 +22,7 @@ export function requestUrlHttpClient(
           const response = await send({
             url: url.href,
             method: request.method,
-            headers: { ...request.headers },
+            headers: sentHeaders(request),
             body: Option.getOrUndefined(body),
             throw: false,
           });
@@ -43,6 +43,13 @@ export function requestUrlHttpClient(
 
 export const layerRequestUrlHttpClient: Layer.Layer<HttpClient.HttpClient> =
   Layer.sync(HttpClient.HttpClient, () => requestUrlHttpClient());
+
+function sentHeaders(
+  request: HttpClientRequest.HttpClientRequest,
+): Record<string, string> {
+  const { "content-length": _length, ...headers } = request.headers;
+  return headers;
+}
 
 function requestBody(
   request: HttpClientRequest.HttpClientRequest,

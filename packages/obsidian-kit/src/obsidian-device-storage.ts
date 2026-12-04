@@ -25,6 +25,29 @@ export function appDeviceStorageSource(
   };
 }
 
+export interface AllVaultsStorage {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  remove(key: string): void;
+  keys(): readonly string[];
+}
+
+export function allVaultsStorage(namespace: string): AllVaultsStorage {
+  return {
+    get: (key) => window.localStorage.getItem(namespace + key),
+    set: (key, value) => {
+      window.localStorage.setItem(namespace + key, value);
+    },
+    remove: (key) => {
+      window.localStorage.removeItem(namespace + key);
+    },
+    keys: () =>
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith(namespace))
+        .map((key) => key.slice(namespace.length)),
+  };
+}
+
 export class DeviceStorageError extends Schema.TaggedError<
   DeviceStorageError,
   { readonly brand: unique symbol }

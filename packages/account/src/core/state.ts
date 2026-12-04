@@ -1,0 +1,135 @@
+import { Data, Option, Schema } from "effect";
+
+import type { Me } from "@zotlit/cloud-contract";
+
+import type { CloudConfig } from "./cloud.ts";
+
+export type SignedOutNotice = "none" | "cancelled" | "failed" | "ended";
+
+export type ReadFailure = "connection" | "other";
+
+export interface SignInAttempt {
+  readonly id: string;
+  readonly config: CloudConfig;
+}
+
+export type AccountRead = Data.TaggedEnum<{
+  Loading: object;
+  Unread: { readonly failure: ReadFailure };
+  Read: { readonly me: Me; readonly failure: ReadFailure | "none" };
+}>;
+export const AccountRead = Data.taggedEnum<AccountRead>();
+
+export type AccountState = Data.TaggedEnum<{
+  SignedOut: { readonly notice: SignedOutNotice };
+  SigningIn: { readonly attempt: SignInAttempt };
+  SignedIn: { readonly account: AccountRead };
+}>;
+export const AccountState = Data.taggedEnum<AccountState>();
+
+export type AccountEvent = Data.TaggedEnum<{
+  SignInStarted: { readonly attempt: SignInAttempt };
+  SignInCancelled: object;
+  AttemptEnded: {
+    readonly attempt: string;
+    readonly notice: "cancelled" | "failed";
+  };
+  AttemptSucceeded: { readonly attempt: string };
+  AccountLoaded: { readonly me: Me };
+  AccountLoadFailed: { readonly failure: ReadFailure };
+  SessionEnded: object;
+}>;
+export const AccountEvent = Data.taggedEnum<AccountEvent>();
+
+const waitsFor = (state: AccountState, attempt: string) =>
+  state._tag === "SigningIn" && state.attempt.id === attempt;
+
+export function transition(
+  state: AccountState,
+  event: AccountEvent,
+): Option.Option<AccountState> {
+  switch (event._tag) {
+    case "SignInStarted":
+      return state._tag === "SignedOut"
+        ? Option.some(AccountState.SigningIn({ attempt: event.attempt }))
+        : Option.none();
+    case "SignInCancelled":
+      return state._tag === "SigningIn"
+        ? Option.some(AccountState.SignedOut({ notice: "none" }))
+        : Option.none();
+    case "AttemptEnded":
+      return waitsFor(state, event.attempt)
+        ? Option.some(AccountState.SignedOut({ notice: event.notice }))
+        : Option.none();
+    case "AttemptSucceeded":
+      return waitsFor(state, event.attempt)
+        ? Option.some(AccountState.SignedIn({ account: AccountRead.Loading() }))
+        : Option.none();
+    case "AccountLoaded":
+      return state._tag === "SignedIn"
+        ? Option.some(
+            AccountState.SignedIn({
+              account: AccountRead.Read({ me: event.me, failure: "none" }),
+            }),
+          )
+        : Option.none();
+    case "AccountLoadFailed":
+      return state._tag === "SignedIn"
+        ? Option.some(
+            AccountState.SignedIn({
+              account:
+                state.account._tag === "Read"
+                  ? AccountRead.Read({
+                      me: state.account.me,
+                      failure: event.failure,
+                    })
+                  : AccountRead.Unread({ failure: event.failure }),
+            }),
+          )
+        : Option.none();
+    case "SessionEnded":
+      return state._tag === "SignedIn"
+        ? Option.some(AccountState.SignedOut({ notice: "ended" }))
+        : Option.none();
+  }
+}
+
+export type CallbackFailure =
+  | "unknown-state"
+  | "other-vault"
+  | "expired"
+  | "issuer"
+  | "refused"
+  | "exchange";
+
+export type CallbackOutcome = Data.TaggedEnum<{
+  SignedIn: object;
+  Cancelled: object;
+  Failed: { readonly reason: CallbackFailure };
+}>;
+export const CallbackOutcome = Data.taggedEnum<CallbackOutcome>();
+
+export interface CallbackParams {
+  readonly state?: string | undefined;
+  readonly code?: string | undefined;
+  readonly error?: string | undefined;
+  readonly iss?: string | undefined;
+}
+
+export const TokenFailure = Schema.Literals([
+  "transport",
+  "refused",
+  "status",
+  "malformed",
+]);
+export type TokenFailure = typeof TokenFailure.Type;
+
+export class AccountSignedOut extends Schema.TaggedError<
+  AccountSignedOut,
+  { readonly brand: unique symbol }
+>()("AccountSignedOut", {}) {}
+
+export class AccountRefreshUnsettled extends Schema.TaggedError<
+  AccountRefreshUnsettled,
+  { readonly brand: unique symbol }
+>()("AccountRefreshUnsettled", { reason: TokenFailure }) {}

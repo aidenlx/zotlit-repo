@@ -19,7 +19,7 @@ Plugin code imports the root entry or `lines`. The `fake` and `server` entries a
 
 ## Client
 
-`src/api-client.test.ts` is the proof that the contract works over Obsidian's `requestUrl`: it builds `HttpApiClient.make(ZotlitApi)` over `requestUrlHttpClient` of `@zotlit/obsidian-kit` and reads `/me` from the fake. A client supplies three Layers: the `HttpClient`, the bearer token (`HttpApiMiddleware.layerClientSecurity(BearerAuth, "bearer", token)`) and `layerClientVersionClient(version)`. Give `baseUrl` the api origin of the line.
+`src/api-client.test.ts` is the proof that the contract works over the fetch client, the transport of the plugin: it builds `HttpApiClient.make(ZotlitApi)` over Effect's `FetchHttpClient` and reads `/me` from the fake. A client supplies three Layers: the `HttpClient`, the bearer token (`HttpApiMiddleware.layerClientSecurity(BearerAuth, "bearer", token)`) and `layerClientVersionClient(version)`. Give `baseUrl` the api origin of the line.
 
 The same test shows how to serve the fake in memory: `HttpApiBuilder.layer(ZotlitApi)`, provided with `layerFake(...)` and `HttpServer.layerServices`, becomes a web handler through `HttpRouter.toWebHandler`.
 

@@ -1,15 +1,17 @@
 import type { Account } from "@zotlit/cloud-contract";
 
 import type { PlanState } from "./api.ts";
-import { startApi } from "./api.ts";
+import { API_CORS, startApi } from "./api.ts";
 import type { NewAccount } from "./auth.ts";
-import { startAuth } from "./auth.ts";
+import { ACCOUNT_CORS, startAuth } from "./auth.ts";
+import { OBSIDIAN_ORIGINS, withCors } from "./cors.ts";
 import { listen } from "./loopback.ts";
 
 const EACH_CLIENT_VERSION = "0.0.0";
 
 export interface CloudOptions {
   readonly minimumClientVersion?: string;
+  readonly allowedOrigins?: readonly string[];
 }
 
 export interface Cloud extends AsyncDisposable {
@@ -22,6 +24,7 @@ export interface Cloud extends AsyncDisposable {
 
 export async function startCloud({
   minimumClientVersion = EACH_CLIENT_VERSION,
+  allowedOrigins = OBSIDIAN_ORIGINS,
 }: CloudOptions = {}): Promise<Cloud> {
   const accountServer = await listen();
   const apiServer = await listen();
@@ -34,8 +37,8 @@ export async function startCloud({
     keySet: auth.keySet,
     find: (accountId) => accounts.get(accountId),
   });
-  accountServer.handle(auth.handler);
-  apiServer.handle(api.handler);
+  accountServer.handle(withCors(allowedOrigins, ACCOUNT_CORS, auth.handler));
+  apiServer.handle(withCors(allowedOrigins, API_CORS, api.handler));
 
   const stop = async () => {
     await Promise.all([accountServer.close(), apiServer.close()]);

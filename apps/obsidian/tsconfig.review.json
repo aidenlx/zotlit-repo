@@ -3,6 +3,7 @@
   "extends": "./tsconfig.app.json",
   "include": [
     "./src",
+    "../../packages/account/src",
     "../../packages/annotations/src",
     "../../packages/citations/src",
     "../../packages/library-view/src",

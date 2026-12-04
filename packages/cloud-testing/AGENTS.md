@@ -10,7 +10,7 @@ The package is test support (`zotlit.layer: "test-support"`): the runtime zone c
 ## Interface
 
 ```ts
-const cloud = await startCloud(); // or startCloud({ minimumClientVersion: "2.0.0" })
+const cloud = await startCloud(); // or startCloud({ minimumClientVersion: "2.0.0", allowedOrigins: [...] })
 cloud.accountOrigin;
 cloud.apiOrigin;
 const account = await cloud.createAccount({ email, password, plan: "pro" });
@@ -20,6 +20,7 @@ await cloud.stop();
 
 - `startCloud` takes two free ports. Both origins use `127.0.0.1`.
 - `minimumClientVersion` is the lowest client version that the api accepts; a lower one gets `UpgradeRequired`. Without the option the api accepts each client version.
+- `allowedOrigins` lists the page origins that get a CORS answer; the default is the list of the cloud: `app://obsidian.md` (Obsidian on the desktop), `capacitor://localhost` (Obsidian on iOS) and `http://localhost` (Obsidian on Android). An origin matches as a whole string. `src/cors.ts` follows the rule of the two Workers: the account server answers for the token and revocation endpoints, the two metadata documents and the key set, with `content-type` as the one request header, and refuses a request of an allowed origin that carries a cookie. The api server answers for each route of the contract, refusals included, with `authorization`, `content-type` and the client-version header, and exposes `Retry-After` and `WWW-Authenticate`. The preflight of another origin gets 403. A request with no `Origin`, as a Node test sends it, gets its usual answer.
 - A test derives two strings from the origins. The issuer is `${cloud.accountOrigin}/api/auth`: the `iss` of the callback and of each token. The api audience is `${cloud.apiOrigin}/`, with the final slash: the `resource` of the authorize and token requests.
 - A plan state is the part of `Me` beside the account. An empty plan state is the plan `none`. `setPlan` replaces the plan state, and a token issued earlier shows the new plan.
 - `completeSignIn(authorizeUrl, { email, password, consent? })` does the browser's part of a sign-in over HTTP: it signs in, answers the consent and returns the URL that the browser would open (the redirect URI with `code`, `state` and `iss`, or with `error=access_denied`). The stand-in serves no sign-in or consent page.

@@ -68,6 +68,9 @@ describe("requestUrlHttpClient", () => {
           "content-type": "application/json",
         });
         expect(Object.keys(param.headers ?? {})).not.toContain("traceparent");
+        expect(Object.keys(param.headers ?? {})).not.toContain(
+          "content-length",
+        );
         expect(Object.keys(param.headers ?? {})).not.toContain("b3");
       }),
   );

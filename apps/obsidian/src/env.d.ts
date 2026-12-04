@@ -38,6 +38,7 @@ declare module "virtual:citation-parse-worker" {
 let __REPLICA_BENCH_SERVER__: string;
 let __DEV__: boolean;
 let __WEB_API_URL_OVERRIDE__: boolean;
+let __CLOUD_LINE__: "production" | "beta" | "development" | null;
 let __LANGUAGE_PACK_DEV_SERVER__: string | undefined;
 
 declare module "virtual:replica-benchmark-digest" {

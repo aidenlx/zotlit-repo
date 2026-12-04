@@ -18,10 +18,23 @@ import {
 } from "@zotlit/cloud-contract";
 import type { Account } from "@zotlit/cloud-contract";
 
+import type { CorsRule } from "./cors.ts";
+
 export const AUTH_PATH = "/api/auth";
 export const SIGN_IN_PATH = "/sign-in";
 export const CONSENT_PATH = "/consent";
 const METADATA_PATH = `/.well-known/oauth-authorization-server${AUTH_PATH}`;
+export const ACCOUNT_CORS: CorsRule = {
+  routes: [
+    { method: "POST", path: `${AUTH_PATH}/oauth2/token` },
+    { method: "POST", path: `${AUTH_PATH}/oauth2/revoke` },
+    { method: "GET", path: METADATA_PATH },
+    { method: "GET", path: `${AUTH_PATH}/.well-known/openid-configuration` },
+    { method: "GET", path: `${AUTH_PATH}/jwks` },
+  ],
+  allowedHeaders: ["content-type"],
+  rejectCookies: true,
+};
 const ACCESS_TOKEN_SECONDS = 15 * 60;
 const API_RESOURCE_ID = "zotlit-api";
 const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";

@@ -1,0 +1,103 @@
+import { it as effectIt } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import type { App, PluginManifest } from "obsidian";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
+import { settingDefinitions } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
+
+import { accountOff, accountOn } from "./feature.ts";
+
+import { Account } from "#core/account.ts";
+import { authCallbackAction } from "#core/callback-action.ts";
+
+describe("the account feature of a build with no cloud line", () => {
+  it("adds no service, no link action and no reason to rebuild the setting tab", () => {
+    expect(accountOff.services).toEqual([]);
+    expect(accountOff.registrations).toEqual([]);
+    expect(accountOff.protocol).toEqual([]);
+    expect(accountOff.settingTab.rebuild ?? []).toEqual([]);
+  });
+
+  it("leaves the place of the Account page in the setting tab empty", () => {
+    const definitions = settingDefinitions(
+      stubService<SettingTabContext>("SettingTabContext", {}),
+      [accountOff],
+      { top: [], pages: ["account"] },
+    );
+
+    expect(definitions).toEqual([
+      { type: "group", id: "settings_pages", items: [] },
+    ]);
+  });
+});
+
+describe("the account feature of a build with a cloud line", () => {
+  const feature = accountOn("beta");
+
+  it("registers the callback action of the sign-in", () => {
+    expect(feature.protocol.map(({ action }) => action)).toEqual([
+      authCallbackAction,
+    ]);
+  });
+
+  it("gives the Account service and the Account page", () => {
+    expect(
+      feature.services.flatMap((group) => group.provides.map((tag) => tag.key)),
+    ).toEqual([Account.key]);
+    expect(Object.keys(feature.settingTab.entries ?? {})).toEqual(["account"]);
+    expect(feature.settingTab.rebuild).toHaveLength(1);
+  });
+
+  effectIt.effect(
+    "ends at start-up the route records of its vault under its own key prefix, and leaves each other key",
+    () =>
+      Effect.gen(function* () {
+        const route = JSON.stringify({
+          state: "old",
+          vaultId: "vault-a",
+          expires: 0,
+        });
+        const values: Record<string, string> = {
+          "zotlit-auth-route:old": route,
+          "another-feature:old": route,
+        };
+        vi.stubGlobal(
+          "localStorage",
+          Object.assign(
+            Object.create({
+              getItem: (key: string) => values[key] ?? null,
+              removeItem(this: Record<string, string>, key: string) {
+                delete values[key];
+                delete this[key];
+              },
+            }) as Record<string, string>,
+            values,
+          ),
+        );
+        onTestFinished(() => {
+          vi.unstubAllGlobals();
+        });
+        const host = stubService<PluginHost["Service"]>("PluginHost", {
+          app: stubService<App>("App", {
+            appId: "vault-a",
+            saveLocalStorage: () => undefined,
+          }),
+          manifest: stubService<PluginManifest>("PluginManifest", {
+            version: "2.3.0",
+          }),
+        });
+
+        yield* Layer.build(
+          Layer.provide(
+            feature.services[0]!.layer,
+            Layer.succeed(PluginHost, host),
+          ),
+        );
+
+        expect(values).toEqual({ "another-feature:old": route });
+      }),
+  );
+});

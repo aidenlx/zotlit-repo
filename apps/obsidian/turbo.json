@@ -14,6 +14,7 @@
         "ANALYZE",
         "ANNOTATION_SUGGESTER_ENABLED",
         "MIN_APP_VERSION",
+        "ZOTLIT_CLOUD_LINE",
         "ZOTLIT_PHONE_FIXTURE_URL"
       ],
       "outputs": ["$TURBO_EXTENDS$", "bundle-stats.html"],
@@ -62,6 +63,7 @@
         "DOCS_SITE_URL",
         "I18N_DEV_SERVER",
         "MIN_APP_VERSION",
+        "ZOTLIT_CLOUD_LINE",
         "ZOTLIT_PHONE_FIXTURE_URL",
         "ZT_VAULT_CASE"
       ],
@@ -90,6 +92,7 @@
         "DOCS_SITE_URL",
         "I18N_DEV_SERVER",
         "MIN_APP_VERSION",
+        "ZOTLIT_CLOUD_LINE",
         "ZOTLIT_PHONE_FIXTURE_URL",
         "ZT_VAULT_CASE"
       ],

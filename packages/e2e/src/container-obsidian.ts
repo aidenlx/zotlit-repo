@@ -23,6 +23,17 @@ import { e2eResultsDir } from "./results-dir.ts";
 const execFileAsync = promisify(execFile);
 export const HOST_VAULT = "0123456789abcdef";
 
+export function obsidianLaunch(): { binary: string; args: string[] } {
+  const native = process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN;
+  return {
+    binary: native ?? "/opt/obsidian/obsidian",
+    args: [
+      `--user-data-dir=${obsidianUserData()}`,
+      ...(native ? [] : ["--no-sandbox"]),
+    ],
+  };
+}
+
 export default async function setup() {
   const native = process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN;
   if (!process.env.ZOTLIT_RUN_CONTAINER && !native)
@@ -51,10 +62,11 @@ export default async function setup() {
       }),
     );
     await using output = await open(log, "w");
+    const launch = obsidianLaunch();
     const child = spawn(
-      native ?? "/opt/obsidian/obsidian",
+      launch.binary,
       [
-        `--user-data-dir=${profile}`,
+        ...launch.args,
         ...(native
           ? [
               "--enable-logging=stderr",
@@ -62,7 +74,7 @@ export default async function setup() {
               "--enable-features=LogJsConsoleMessages",
               ...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
             ]
-          : ["--no-sandbox"]),
+          : []),
         `--remote-debugging-port=${DEFAULT_CDP_PORT}`,
       ],
       { stdio: ["ignore", output.fd, output.fd] },

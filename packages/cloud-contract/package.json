@@ -26,8 +26,6 @@
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
-    "@zotlit/obsidian-kit": "workspace:*",
-    "obsidian": "catalog:",
     "oxlint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

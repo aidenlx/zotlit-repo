@@ -43,7 +43,7 @@ const restrictedGlobals: Record<string, string> = {
   fetch:
     "Use the built-in `requestUrl` function instead of `fetch` for network requests in Obsidian.",
   localStorage:
-    "Use DeviceStorage from @zotlit/obsidian-kit/obsidian-device-storage.ts in a service, or `App#saveLocalStorage` / `App#loadLocalStorage`; they keep the data of each vault apart, and the window's localStorage is shared by all vaults.",
+    "Use DeviceStorage from @zotlit/obsidian-kit/obsidian-device-storage.ts in a service, or `App#saveLocalStorage` / `App#loadLocalStorage`; they keep the data of each vault apart, and the window's localStorage is shared by all vaults. For data that all vaults share, use allVaultsStorage of the same module with a key prefix.",
 };
 
 const storageOwner = resolve(

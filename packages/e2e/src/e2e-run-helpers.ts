@@ -39,6 +39,7 @@ export function unreadOf(
 export async function openProfilesSettings(
   vaultId: string,
   pageId:
+    | "settings_page_account"
     | "settings_page_citations"
     | "settings_page_profiles"
     | "settings_page_advanced"

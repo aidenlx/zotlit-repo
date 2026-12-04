@@ -61,6 +61,7 @@ export default defineConfig(({ mode }) => {
     rendererPlugins,
   } = pluginBuildBase(mode, publishedPlugin.runtime, {
     webApiUrlOverride: process.env.ZOTLIT_PHONE_FIXTURE_URL === "true",
+    cloudLine: process.env.ZOTLIT_CLOUD_LINE,
   });
 
   return {
