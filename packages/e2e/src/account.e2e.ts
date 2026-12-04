@@ -27,7 +27,7 @@ const RESEARCHER = {
   name: "Ada",
   password: "a long test password",
 };
-const PERIOD_END = DateTime.toDateUtc(
+const PLAN_UNTIL = DateTime.toDateUtc(
   DateTime.makeUnsafe("2099-06-15T12:00:00Z"),
 );
 
@@ -39,10 +39,7 @@ describe.skipIf(!reachable)("Account", () => {
     await using cloud = await startCloud();
     await cloud.createAccount({
       ...RESEARCHER,
-      plan: "pro",
-      interval: "year",
-      periodEnd: PERIOD_END,
-      ending: false,
+      planUntil: PLAN_UNTIL,
     });
     const signInKeys = () =>
       obRun(
@@ -230,13 +227,8 @@ describe.skipIf(!reachable)("Account", () => {
       );
       await rowShows(
         m.settings_account_plan_name(),
-        m.settings_account_plan_renews({
-          plan: m.settings_account_plan_yearly({
-            plan: m.settings_account_plan_pro(),
-          }),
-          date: PERIOD_END.getTime(),
-        }),
-        "the Account page to show the plan with its period",
+        m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
+        "the Account page to show the last day of the plan",
       );
       await screenshot("signed-in");
       expect(await signInKeys()).toEqual([]);

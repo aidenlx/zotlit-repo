@@ -3,7 +3,6 @@ import { Users, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { communityDestinations } from "#components/community-destinations.tsx";
-import { Message } from "#components/message.tsx";
 import { Button } from "#components/ui/button.tsx";
 import { TextLink } from "#components/ui/link.tsx";
 import {
@@ -14,7 +13,6 @@ import {
 import { discordOnlineQuery } from "#lib/discord-presence.functions.ts";
 import { useMediaQuery } from "#lib/use-media-query.ts";
 import { m } from "#paraglide/messages.js";
-import { localizeHref } from "#paraglide/runtime.js";
 
 export function CommunityPanel() {
   const wide = useMediaQuery(WIDE_SCREEN_QUERY);
@@ -82,7 +80,7 @@ export function CommunityPanel() {
         >
           {m.docs_community_panel_heading()}
         </h2>
-        <ul className="divide-y divide-fd-border border-y border-fd-border">
+        <ul className="divide-y divide-fd-border border-t border-fd-border">
           {communityDestinations().map(({ id, label, href, Mark }) => (
             <li key={href}>
               <TextLink
@@ -111,18 +109,6 @@ export function CommunityPanel() {
             </li>
           ))}
         </ul>
-        <p className="px-4 py-3 text-sm text-fd-muted-foreground">
-          <Message
-            text={m.docs_community_panel_guide({ link: "{link}" })}
-            slots={{
-              link: (
-                <TextLink href={localizeHref("/community")}>
-                  {m.docs_community_panel_guide_link()}
-                </TextLink>
-              ),
-            }}
-          />
-        </p>
       </section>
     </div>
   );

@@ -21,14 +21,8 @@ import { completeSignIn, startCloud } from "./index.ts";
 
 const PASSWORD = "a long test password";
 const ADA = { email: "ada@example.edu", name: "Ada", password: PASSWORD };
-const PERIOD_END = DateTime.toDateUtc(
-  DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
-);
 const PRO = {
-  plan: "pro",
-  interval: "year",
-  periodEnd: PERIOD_END,
-  ending: false,
+  planUntil: DateTime.toDateUtc(DateTime.makeUnsafe("2099-01-01T00:00:00Z")),
 } as const;
 const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -197,18 +191,12 @@ describe("the cloud stand-in", () => {
         const me = yield* client.account.me();
         const probe = yield* client.account.probe();
         assert.deepStrictEqual(me, { account, ...PRO });
-        assert.deepStrictEqual(probe, { plan: "pro" });
+        assert.isUndefined(probe);
 
         cloud.setPlan(account.id, {});
 
         const changed = yield* client.account.me();
-        assert.deepStrictEqual(changed, {
-          account,
-          plan: "none",
-          interval: null,
-          periodEnd: null,
-          ending: false,
-        });
+        assert.deepStrictEqual(changed, { account, planUntil: null });
         const refused = yield* Effect.flip(client.account.probe());
         assert.deepInclude(refused, {
           _tag: "SubscriptionRequired",

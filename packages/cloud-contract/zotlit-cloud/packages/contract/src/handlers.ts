@@ -1,19 +1,28 @@
-import { Context, Effect } from "effect";
+import { Redacted, Context, Effect } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 
 import type { Me } from "./api.ts";
-import { PLAN_NONE, ZotlitApi } from "./api.ts";
+import { ZotlitApi } from "./api.ts";
 import type { ServiceUnavailable } from "./errors.ts";
 import { SubscriptionRequired, Unauthorized } from "./errors.ts";
 import { CurrentAccount } from "./middleware.ts";
 import { PRICING_URL } from "./oauth.ts";
+
+interface DirectoryEntry {
+  readonly account: {
+    readonly id: string;
+    readonly name: Redacted.Redacted<string>;
+    readonly email: Redacted.Redacted<string>;
+  };
+  readonly planUntil: Me["planUntil"];
+}
 
 export class AccountDirectory extends Context.Service<
   AccountDirectory,
   {
     readonly find: (
       id: string,
-    ) => Effect.Effect<Me | undefined, ServiceUnavailable>;
+    ) => Effect.Effect<DirectoryEntry | undefined, ServiceUnavailable>;
   }
 >()("zotlit/contract/AccountDirectory") {}
 
@@ -29,15 +38,23 @@ export const accountHandlers = HttpApiBuilder.group(
       return entry;
     });
     return handlers
-      .handle("me", () => currentAccount)
+      .handle("me", () =>
+        Effect.map(currentAccount, ({ account, planUntil }): Me => ({
+          account: {
+            id: account.id,
+            email: Redacted.value(account.email),
+            name: Redacted.value(account.name),
+          },
+          planUntil,
+        })),
+      )
       .handle("probe", () =>
         Effect.gen(function* () {
-          const { plan } = yield* currentAccount;
-          if (plan === PLAN_NONE)
+          const { planUntil } = yield* currentAccount;
+          if (planUntil === null)
             return yield* SubscriptionRequired.make({
               pricingUrl: PRICING_URL,
             });
-          return { plan };
         }),
       );
   },
