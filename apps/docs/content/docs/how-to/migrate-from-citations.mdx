@@ -4,7 +4,7 @@ searchTitle: "Obsidian Citations plugin alternative: migrate to ZotLit"
 description: "Citations no longer loads in Obsidian 1.15. Migrate to ZotLit, the alternative that keeps your @citekey literature notes and [[@…]] links, step by step."
 ---
 
-import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
+import { Accordion, Accordions } from "#components/accordion.tsx";
 import { Steps, Step } from "fumadocs-ui/components/steps";
 import { Command } from "#components/command.tsx";
 import { SettingsPath } from "#components/settings-path.tsx";
@@ -49,9 +49,13 @@ ZotLit reads your Zotero library directly. You no longer need an exported `.bib`
 
     Citations no longer runs, so its settings tab is gone, and uninstalling it deletes its folder. Copy your template first:
 
-    1. Open your vault folder in Finder or File Explorer and open `.obsidian/plugins/obsidian-citation-plugin/data.json` in a text editor. The `.obsidian` folder is hidden; on macOS, press `Cmd+Shift+.` in Finder to show it.
-    2. Copy the text after `"literatureNoteContentTemplate":` into a new note or a text file. Your old title template and folder sit in `"literatureNoteTitleTemplate"` and `"literatureNoteFolder"` in the same file.
-    3. In Obsidian, open **Settings → Community plugins** and turn off **Citations**.
+    1. In Obsidian, open **Settings → Community plugins**. Next to **Installed plugins**, select the folder icon (**Open plugins folder**). Finder or File Explorer opens the plugins folder of your vault.
+
+       ![The Community plugins settings with Citations in the list of installed plugins and the Open plugins folder icon, outlined in red](/img/how-to/migrate-citations-1-plugins-folder.webp)
+
+    2. Open the folder `obsidian-citation-plugin`, then open the file `data.json` in a text editor.
+    3. Copy the text after `"literatureNoteContentTemplate":` into a new note or a text file. Your old title template and folder sit in `"literatureNoteTitleTemplate"` and `"literatureNoteFolder"` in the same file.
+    4. In **Settings → Community plugins**, turn off **Citations**.
 
     Your old template text is now saved outside the Citations plugin folder.
 
@@ -69,6 +73,8 @@ ZotLit reads your Zotero library directly. You no longer need an exported `.bib`
 
     Open <SettingsPath /> and set <UiLabel name={m.settings_profile_folder_name()} /> to your old Citations folder (default `Reading notes`).
 
+    ![The ZotLit settings tab with Reading notes in the Literature note folder row, outlined in red](/img/how-to/migrate-citations-3-note-folder.webp)
+
     ZotLit now creates new literature notes in that folder.
 
   </Step>
@@ -77,7 +83,9 @@ ZotLit reads your Zotero library directly. You no longer need an exported `.bib`
 
     In <SettingsPath />, under <UiLabel name={m.settings_profile_document_name()} />, select <UiLabel name={m.settings_profile_edit()} />. The Template Workbench opens. Open the <UiLabel name={m.workbench_tab_name_and_folder()} /> tab, and replace the text in <UiLabel name={m.workbench_name_filename_label()} /> with `@{{ zt.citationKey }}`.
 
-    The preview under the field shows a path such as `Reading notes/@rougierTenSimpleRules2014.md`.
+    The preview under the field shows a path such as `Reading notes/@rougier2014.md`.
+
+    ![The Name and folder tab of the Template Workbench: the note name template (@ plus the citation key) and the preview Reading notes/@rougier2014.md, outlined in red](/img/how-to/migrate-citations-4-note-name.webp)
 
     Leave `{% suffix %}` out of the note name. The built-in template ends in `{% suffix %}`, which adds random letters when a file name is already taken (for example, `@ioannidis2005_PwaWya.md`) and creates a second note beside your old one. Without it, `[[@citekey]]` links always find the one note.
 
@@ -117,7 +125,12 @@ ZotLit reads your Zotero library directly. You no longer need an exported `.bib`
 
     1. Run <Command inline name={m.command_open_template_data_explorer_name()} /> from the command palette.
     2. Select <UiLabel name={m.template_data_explorer_choose_item()} />, search the title, and select the paper. Check that its <UiLabel name={m.workbench_field_citation_key()} /> matches your note name.
-    3. Right-click the explorer's tab header and select <UiLabel name={m.command_copy_item_key_name()} />. A notice confirms <UiLabel name={m.indexed_key_copied()} />
+    3. Select **More options** (`…`) at the top right of the explorer, then select <UiLabel name={m.command_copy_item_key_name()} />. A notice confirms <UiLabel name={m.indexed_key_copied()} />
+
+       ![The Template Data Explorer for Ten Simple Rules for Better Figures, with the More options menu open and Copy item key outlined in red](/img/how-to/migrate-citations-5-copy-item-key.webp)
+
+       Or open the <UiLabel name={m.workbench_explorer_section_record()} /> section. In the <UiLabel name={m.workbench_field_indexed_key()} /> row, select `…` and then <UiLabel name={m.workbench_explorer_menu_copy_value()} />. Copy this row, not <UiLabel name={m.workbench_field_key()} />: for a paper in a group library, only the cross-library key links the note.
+
     4. In the old note, add a property named `zotero-key` and paste the key.
 
     **Fill missing properties (optional):**
@@ -297,6 +310,8 @@ In <SettingsPath page={m.settings_page_citations()} />, turn on
 <UiLabel name={m.settings_citation_wikilink_citations_name()} /> and
 <UiLabel name={m.settings_citation_open_as_links_name()} />. Your notes need no
 changes.
+
+![The Citations page of the ZotLit settings with Wikilink citations and Open citations as links turned on, outlined in red](/img/how-to/migrate-citations-6-keep-wikilinks.webp)
 
 ZotLit counts a `[[@key]]` link as a citation when it is a plain, unaliased link (including two in one sentence) and its target literature note is linked to Zotero ([step 5](#link-old-notes)). Clicking `(Tufte 1983)` then opens `Reading notes/@tufte1983.md`. Because the links stay Obsidian links, Obsidian's own Backlinks pane keeps listing the notes that cite a paper.
 

@@ -24,6 +24,7 @@ import {
 
 const framework: Framework = {
   Link({ href = "#", prefetch = true, ...props }) {
+    if (href.startsWith("#")) return <a href={href} {...props} />;
     return (
       <Link
         to={
