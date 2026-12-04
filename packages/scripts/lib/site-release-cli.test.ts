@@ -40,6 +40,11 @@ describe("site:release arguments", () => {
       ["--revert-content", "abc123", "--dry-run"],
       { revertContent: "abc123", bootstrap: false, dryRun: true },
     ],
+    [["--code"], { code: { commit: undefined }, bootstrap: false }],
+    [
+      ["--code", "abc123", "--dry-run"],
+      { code: { commit: "abc123" }, dryRun: true },
+    ],
     [
       ["--bootstrap", "--to", "abc123"],
       { to: "abc123", bootstrap: true, dryRun: false },
@@ -66,6 +71,12 @@ describe("site:release arguments", () => {
     [
       ["--revert-content", "abc123", "--bootstrap"],
       "revert-content and bootstrap",
+    ],
+    [["--code", "--to", "abc123"], "code and to"],
+    [["--code", "--pick", "271"], "code and pick"],
+    [
+      ["--code", "abc123", "--revert-content", "def456"],
+      "code and revert-content",
     ],
   ])("refuses the conflicting modes %j", async (args, pair) => {
     await expect(parse(args)).rejects.toThrow(
