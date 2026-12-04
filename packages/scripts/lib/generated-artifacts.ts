@@ -115,9 +115,9 @@ export const UNGATED_GENERATORS: Readonly<Record<string, string>> = {
   "@zotlit/item-query#generate:schema":
     "writes generated/query.schema.json, which git ignores",
   "@zotlit/plugin-messages#generate:language-packs":
-    "writes generated/, which git ignores; the typecheck and test tasks build it",
+    "writes generated/, which git ignores; the lint and test tasks build it",
   "@zotlit/reader-messages#generate:language-packs":
-    "writes generated/, which git ignores; the typecheck and test tasks build it",
+    "writes generated/, which git ignores; the lint and test tasks build it",
   "@zotlit/zotero-types#generate:fixture":
     "downloads pinned Zotero client sources over the network",
 };

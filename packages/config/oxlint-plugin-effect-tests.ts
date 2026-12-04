@@ -524,15 +524,15 @@ export const typedFake: Rule = {
         "Give the layer a typed fake: Layer.mock(Tag, { … }) or Layer.succeed(Tag, Tag.of({ … })); a capability layer takes its in-memory source (Memory…) or layerHostApp(app).",
       host: "Type this Obsidian fake: a capability test layer (layerHostApp, Memory…) for Effect code, stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts for an object with members, or a type annotation for plain data.",
       service:
-        "Build this fake with stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts, or Layer.mock(Tag, { … }) where a layer takes it: typecheck holds each member to the real shape.",
+        "Build this fake with stubService<T>(name, { … }) from @zotlit/plugin-kernel/__fixtures__/service-stub.ts, or Layer.mock(Tag, { … }) where a layer takes it: the type check of lint holds each member to the real shape.",
       never:
-        "`as never` hides the fake's type: build it with stubService<T>(name, { … }), Layer.mock(Tag, { … }) or a typed value, so typecheck holds it to the real shape.",
+        "`as never` hides the fake's type: build it with stubService<T>(name, { … }), Layer.mock(Tag, { … }) or a typed value, so the type check of lint holds it to the real shape.",
       serviceTyped:
-        "Give this fake its real type: `{ … } satisfies Partial<T> as T`, a typed factory of the package, or Layer.mock(Tag, { … }) where a layer takes it. Typecheck then holds each member to the real shape.",
+        "Give this fake its real type: `{ … } satisfies Partial<T> as T`, a typed factory of the package, or Layer.mock(Tag, { … }) where a layer takes it. The type check of lint then holds each member to the real shape.",
       hostTyped:
         "Type this Obsidian fake: a capability test layer (layerHostApp, Memory…) for Effect code, `{ … } satisfies Partial<T> as T` or a typed factory of the package for an object with members, or a type annotation for plain data.",
       neverTyped:
-        "`as never` hides the fake's type: write `{ … } satisfies Partial<T> as T`, a typed factory of the package or a typed value, so typecheck holds each member to the real shape.",
+        "`as never` hides the fake's type: write `{ … } satisfies Partial<T> as T`, a typed factory of the package or a typed value, so the type check of lint holds each member to the real shape.",
     },
     schema: [
       {

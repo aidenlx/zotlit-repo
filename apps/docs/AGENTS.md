@@ -25,7 +25,7 @@ Use the root build/test/lint commands. Package-specific:
 - `pnpm exec turbo run dev --filter=@zotlit/docs` — run the Vite dev task through Turbo.
 - `pnpm --filter @zotlit/docs preview` — serve the built Worker locally through workerd.
 - `pnpm --filter @zotlit/docs deploy:beta` — build and deploy Pre-release Docs with `--mode beta`. The mode picks the line at **build** time, so the beta line needs its own build. Production takes site releases alone (`/site-release`).
-- `pnpm --filter @zotlit/docs cf-typegen` — generate the Worker types from [`cloudflare.config.ts`](cloudflare.config.ts) into the ignored `.cloudflare/types/`. The typecheck runs it.
+- `pnpm --filter @zotlit/docs cf-typegen` — generate the Worker types from [`cloudflare.config.ts`](cloudflare.config.ts) into the ignored `.cloudflare/types/`. Lint runs it through `//#lint:repo:deps`.
 - `pnpm exec turbo run generate:template-data --filter=@zotlit/docs` — regenerate the template-data reference page.
 - `pnpm exec turbo run generate:query-functions --filter=@zotlit/docs` — regenerate the Functions and methods reference page. The build runs it too.
 
@@ -64,7 +64,7 @@ Use the root build/test/lint commands. Package-specific:
 
 - **Page head:** [`src/lib/seo.ts`](src/lib/seo.ts) builds one route `head` fragment — title, description, canonical, OpenGraph, Twitter, and the page's JSON-LD. [`src/routes/__root.tsx`](src/routes/__root.tsx) carries the site-wide defaults; TanStack merges head tags by `name`/`property`, so a page names only what differs. The schema.org objects come from [`src/lib/structured-data.ts`](src/lib/structured-data.ts).
 - **Page titles:** a docs page's `title` is its sidebar label. The optional `searchTitle` frontmatter field, when set, is its H1, `<title>`, og:title, OG card, Markdown edition heading, and `llms.txt` entry, through `docsPageTitle` in [`src/lib/shared.ts`](src/lib/shared.ts); [`src/lib/source.test.ts`](src/lib/source.test.ts) keeps each shown title, of a docs page or a lesson, at most 60 characters and unique, and each description at most 160.
-- **Sitemap:** [`src/lib/sitemap.ts`](src/lib/sitemap.ts) keys its table off `FileRouteTypes["to"]` minus a named list of machine routes. A new page route leaves a `Record` key missing and fails the typecheck; a new machine route fails the `satisfies` instead.
+- **Sitemap:** [`src/lib/sitemap.ts`](src/lib/sitemap.ts) keys its table off `FileRouteTypes["to"]` minus a named list of machine routes. A new page route leaves a `Record` key missing and fails lint; a new machine route fails the `satisfies` instead.
 - **Binary assets:** the OG cards ([`src/lib/og-card.tsx`](src/lib/og-card.tsx), [`src/lib/og-cards.ts`](src/lib/og-cards.ts)) and the agent-skill archives ([`src/lib/agent-skills.ts`](src/lib/agent-skills.ts)) are emitted by the `machineAssets` plugin in [`vite.config.ts`](vite.config.ts), which also serves them in dev. They skip the prerender pass because it writes every response as text, and they need Node — takumi renders natively and the archives read the workspace. Archive URLs pin to the build's commit.
 
 ## Deployment

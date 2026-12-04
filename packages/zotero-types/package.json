@@ -28,9 +28,7 @@
     "generate:csl": "node scripts/generate-csl.ts && oxlint --fix src/csl.ts && oxfmt src/csl.ts",
     "generate:fixture": "node scripts/generate-fixture.ts && oxfmt fixtures/item-to-csl.json",
     "generate:vocabulary": "node scripts/generate-vocabulary.ts && oxfmt src/vocabulary.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json && tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run"
   },
   "dependencies": {

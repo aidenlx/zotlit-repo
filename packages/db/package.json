@@ -36,8 +36,6 @@
   "scripts": {
     "db:pull": "drizzle-kit pull",
     "generate:contract": "node scripts/generate-contract.ts && oxfmt src/contract/generated",
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json && tsc --noEmit -p tsconfig.node.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "lint": "oxlint",
     "test": "vitest run"
   },

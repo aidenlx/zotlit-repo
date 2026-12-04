@@ -24,8 +24,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "vendor": "node scripts/vendor.ts",
-    "typecheck": "tsc --noEmit"
+    "vendor": "node scripts/vendor.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:",

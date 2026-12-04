@@ -15,8 +15,6 @@
   "scripts": {
     "generate:client-data": "node scripts/generate-client-data.ts && oxfmt src/isbn-ranges.ts src/date-formats.ts",
     "generate:known-differences": "node scripts/generate-known-differences.ts && oxfmt AGENTS.md",
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json && tsc --noEmit -p tsconfig.node.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "lint": "oxlint",
     "test": "vitest run"
   },

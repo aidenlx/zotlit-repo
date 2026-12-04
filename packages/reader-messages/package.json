@@ -11,9 +11,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "generate:language-packs": "node scripts/generate-language-packs.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
-    "typecheck:node": "tsc --noEmit -p tsconfig.node.json"
+    "generate:language-packs": "node scripts/generate-language-packs.ts"
   },
   "dependencies": {
     "@zotlit/obsidian-i18n": "workspace:*"

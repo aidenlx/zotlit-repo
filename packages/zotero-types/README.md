@@ -35,7 +35,7 @@ These modules import no other workspace package, so `@zotlit/db`,
    branch.
 2. Confirm `zotero-schema/schema.json` has the intended `version`.
 3. Run `pnpm exec turbo run generate:fields generate:item-types generate:field-labels generate:csl generate:vocabulary --filter=@zotlit/zotero-types`.
-4. Run `pnpm exec turbo run typecheck --filter=@zotlit/zotero-types`.
+4. Run `pnpm lint:files packages/zotero-types`.
 
 ## Item-to-CSL Fixture
 

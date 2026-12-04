@@ -103,7 +103,6 @@
   "scripts": {
     "release": "node scripts/release.ts",
     "fixture": "node scripts/fixture.ts",
-    "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "devDependencies": {

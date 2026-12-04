@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
@@ -33,21 +33,103 @@ function scheduled(tasks: readonly string[]): Set<string> {
   );
 }
 
-const TYPE_CHECK = /#typecheck(?::test|:node)?$/;
+const GENERATOR = /^(?:generate(?::.+)?|cf-typegen)$/;
 
-function generatorsOf(checks: readonly string[]): string[] {
-  return [...scheduled(checks)].filter((task) => !TYPE_CHECK.test(task)).sort();
+const SCRIPT_ONLY: Record<string, string> = {
+  "@zotlit/zotero-types#generate:fixture":
+    "a package script with no turbo task: it downloads Zotero client sources",
+};
+
+function ignoredPaths(paths: readonly string[]): Set<string> {
+  const { stdout } = spawnSync("git", ["check-ignore", "--stdin"], {
+    cwd: root,
+    encoding: "utf8",
+    input: paths.join("\n"),
+  });
+  return new Set(stdout.split("\n").filter(Boolean));
+}
+
+function ignoredGenerators(): string[] {
+  const { packages } = JSON.parse(
+    execFileSync("pnpm", ["exec", "turbo", "ls", "--output=json"], {
+      cwd: root,
+      encoding: "utf8",
+    }),
+  ) as { packages: { items: { name: string }[] } };
+  const listed = JSON.parse(
+    execFileSync(
+      "pnpm",
+      [
+        "exec",
+        "turbo",
+        "ls",
+        ...packages.items.map(({ name }) => name),
+        "--output=json",
+      ],
+      { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    ),
+  ) as {
+    packages: {
+      name: string;
+      tasks: { items: { name: string; command: string }[] };
+    }[];
+  };
+  const candidates = listed.packages.flatMap(({ name, tasks }) =>
+    tasks.items
+      .filter((task) => GENERATOR.test(task.name) && task.command !== "")
+      .map((task) => `${name}#${task.name}`),
+  );
+  const generators = candidates
+    .filter((candidate) => !(candidate in SCRIPT_ONLY))
+    .flatMap((candidate) =>
+      (
+        plan([candidate]).tasks as (Plan["tasks"][number] & {
+          directory: string;
+          outputs: string[] | null;
+        })[]
+      ).filter(({ taskId }) => taskId === candidate),
+    )
+    .filter(({ outputs }) => (outputs?.length ?? 0) > 0)
+    .map(({ taskId, directory, outputs }) => ({
+      task: taskId,
+      paths: outputs!.map((output) =>
+        posix.join(directory, output.replaceAll(/\*+/g, "probe")),
+      ),
+    }));
+  const ignored = ignoredPaths(generators.flatMap(({ paths }) => paths));
+  return generators
+    .filter(({ paths }) => paths.every((path) => ignored.has(path)))
+    .map(({ task }) => task)
+    .sort();
+}
+
+const REVIEW_UNREAD: Record<string, string> = {
+  "@zotlit/item-query#generate:schema":
+    "plugin source may not import query.schema.json (no-restricted-imports in packages/config/oxlint.base.ts)",
+};
+
+function reviewedGenerators(): string[] {
+  const packages = new Set(
+    plan(["@zotlit/obsidian#transit", "@zotlit/reader#transit"]).tasks.map(
+      ({ taskId }) => taskId.slice(0, taskId.lastIndexOf("#")),
+    ),
+  );
+  return ignoredGenerators().filter(
+    (task) =>
+      packages.has(task.slice(0, task.lastIndexOf("#"))) &&
+      !(task in REVIEW_UNREAD),
+  );
 }
 
 describe("turbo.json root task dependencies", { timeout: 30_000 }, () => {
   it.each([
-    ["//#lint:repo:deps", ["typecheck", "typecheck:test", "typecheck:node"]],
-    ["//#review:plugin:deps", ["@zotlit/obsidian#typecheck"]],
+    ["//#lint:repo:deps", ignoredGenerators],
+    ["//#review:plugin:deps", reviewedGenerators],
   ] as const)(
-    "%s runs every generator the type checks read",
-    (task, checks) => {
+    "%s runs every generator that writes git-ignored files its programs read",
+    (task, generators) => {
       const runs = scheduled([task]);
-      const missing = generatorsOf(checks).filter((each) => !runs.has(each));
+      const missing = generators().filter((each) => !runs.has(each));
       expect(missing, `add these to the dependsOn of ${task}`).toEqual([]);
     },
   );

@@ -19,9 +19,6 @@
   },
   "scripts": {
     "generate": "node build/embed-assets.ts && node build/gen-strings.ts && node build/gen-pdfjs-build.ts && node build/build-css.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
-    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run"
   },

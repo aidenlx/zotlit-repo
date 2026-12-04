@@ -43,14 +43,14 @@ const SOURCES: Readonly<Record<string, VendoredSource>> = {
     repository: "zotero-plugin-dev/zotero-pdfjs-types",
     dest: "packages/pdfjs-dist",
     paths: ["types"],
-    next: "Check the Companion types: turbo run typecheck --filter=@zotlit/zotero.",
+    next: "Check the Companion types: pnpm lint:files apps/zotero.",
   },
   "cloud-contract": {
     repository: "aidenlx/zotlit-cloud",
     checkout: "zotlit-cloud",
     dest: "packages/cloud-contract/zotlit-cloud",
     paths: ["packages/contract/LICENSE", "packages/contract/src"],
-    next: "Check the contract: turbo run typecheck typecheck:test test --filter=@zotlit/cloud-contract.",
+    next: "Check the contract: turbo run test --filter=@zotlit/cloud-contract, then pnpm lint.",
   },
 };
 

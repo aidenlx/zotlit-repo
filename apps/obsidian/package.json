@@ -16,16 +16,13 @@
     }
   },
   "scripts": {
-    "build": "vite build && npm run typecheck",
+    "build": "vite build",
     "build:dev": "vite build --mode development",
     "build:mobile": "vite build -c vite.mobile.config.ts",
     "dev": "vite build --watch --mode development",
     "dev:vault": "npm run build:dev && pnpm --filter @zotlit/reader build:dev && node ../../packages/scripts/scripts/obsidian-vault.ts open && npm run dev",
     "dev:i18n": "cross-env I18N_DEV_SERVER=true vite build --watch --mode development",
     "analyze": "cross-env ANALYZE=true vite build",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.mobile.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
-    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run",
     "bench": "vitest run --config vitest.bench.config.ts",

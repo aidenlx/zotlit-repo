@@ -211,10 +211,10 @@ async function localSteps(): Promise<void> {
     checkGenerated("all", generatedRun),
   );
 
-  await gateStep("Lint", async () => {
-    await sh`pnpm lint ${ci ? ["--", "-f", "github"] : []}`;
-    await sh`pnpm exec turbo run typecheck --filter=@zotlit/e2e ${scope}`;
-  });
+  await gateStep(
+    "Lint",
+    () => sh`pnpm lint ${ci ? ["--", "-f", "github"] : []}`,
+  );
 
   await gateStep(
     "Snapshot size",

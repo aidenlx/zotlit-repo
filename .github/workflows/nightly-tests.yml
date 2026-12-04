@@ -138,7 +138,7 @@ jobs:
   release-checks:
     needs: [tokenizer, tokenizer-store]
     if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
-    name: Type check, Obsidian guideline review and Publish shell
+    name: Obsidian guideline review and Publish shell
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -163,29 +163,19 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      - name: Type check
-        id: typecheck
+      - name: Obsidian guideline review
+        id: review
         env:
           TURBO_FORCE: "true"
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/nightly-tests"
-          pnpm exec turbo run typecheck typecheck:test typecheck:node --filter=!@zotlit/e2e --continue=dependencies-successful 2>&1 | tee "$RUNNER_TEMP/nightly-tests/typecheck.log" ||
-            { cat "$RUNNER_TEMP/nightly-tests/typecheck.log" >> "$RUNNER_TEMP/nightly-tests/console.log"; exit 1; }
-
-      - name: Obsidian guideline review
-        id: review
-        if: "!cancelled() && steps.typecheck.outcome != 'skipped'"
-        env:
-          TURBO_FORCE: "true"
-        shell: bash
-        run: |
           pnpm review 2>&1 | tee "$RUNNER_TEMP/nightly-tests/review.log" ||
             { cat "$RUNNER_TEMP/nightly-tests/review.log" >> "$RUNNER_TEMP/nightly-tests/console.log"; exit 1; }
 
       - name: Publish shell
         id: shell
-        if: "!cancelled() && steps.typecheck.outcome != 'skipped'"
+        if: "!cancelled() && steps.review.outcome != 'skipped'"
         env:
           TURBO_FORCE: "true"
         shell: bash
@@ -194,7 +184,7 @@ jobs:
             { cat "$RUNNER_TEMP/nightly-tests/shell.log" >> "$RUNNER_TEMP/nightly-tests/console.log"; exit 1; }
 
       - name: Report failures
-        if: failure() && (steps.typecheck.outcome == 'failure' || steps.review.outcome == 'failure' || steps.shell.outcome == 'failure')
+        if: failure() && (steps.review.outcome == 'failure' || steps.shell.outcome == 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
         run: node packages/scripts/scripts/report-nightly-e2e.ts --run=tests

@@ -42,15 +42,6 @@
       "cache": false,
       "persistent": true
     },
-    "typecheck": {
-      "dependsOn": ["transit"]
-    },
-    "typecheck:test": {
-      "dependsOn": ["transit"]
-    },
-    "typecheck:node": {
-      "dependsOn": ["transit"]
-    },
     "test": {
       "dependsOn": ["transit"],
       "env": [

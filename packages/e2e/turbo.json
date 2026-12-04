@@ -2,17 +2,13 @@
   "$schema": "https://turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
-    "typecheck": {
+    "test": {
       "dependsOn": [
         "$TURBO_EXTENDS$",
         "@zotlit/plugin-messages#generate:language-packs",
         "@zotlit/reader-messages#generate:language-packs",
         "@zotlit/pdf-reader#generate"
-      ],
-      "outputLogs": "errors-only"
-    },
-    "test": {
-      "dependsOn": ["$TURBO_EXTENDS$", "typecheck"]
+      ]
     },
     "e2e": {
       "dependsOn": [

@@ -37,14 +37,6 @@
       "outputs": ["src/paraglide/**"],
       "outputLogs": "errors-only"
     },
-    "typecheck": {
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "generate:messages",
-        "cf-typegen",
-        "@zotlit/item-query#generate:schema"
-      ]
-    },
     "lint": {
       "dependsOn": ["generate:messages"]
     },

@@ -24,7 +24,7 @@ The reader core runs outside Obsidian too, so its chrome uses the `zpr:` prefix,
 
 ## Generated files and checks
 
-`src/generated/` comes from the scripts in `build/`: embedded assets, strings, pdf.js build data and CSS. Edit their inputs. `turbo.json` wires generation before tests and typechecks; use the root scoped commands so those dependencies run.
+`src/generated/` comes from the scripts in `build/`: embedded assets, strings, pdf.js build data and CSS. Edit their inputs. `turbo.json` wires generation before tests and lint; use the root scoped commands so those dependencies run.
 
 The `*.test.ts` files include Node tests and hosts for the shared `*.browser-test.ts` cases. Read the host test before selecting a browser case: a browser-test file is not a standalone Vitest entry. Browser cases skip unless `ZOTLIT_TEST_ELECTRON_PATH` names an Electron binary ([electron-renderer guide](../electron-renderer/AGENTS.md)).
 

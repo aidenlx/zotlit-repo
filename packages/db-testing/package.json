@@ -13,7 +13,6 @@
     "./web-api": "./src/web-api.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
     "lint": "oxlint"
   },
   "dependencies": {

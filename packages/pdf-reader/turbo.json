@@ -24,12 +24,6 @@
       "outputs": ["src/generated/**"],
       "outputLogs": "errors-only"
     },
-    "typecheck": {
-      "dependsOn": ["$TURBO_EXTENDS$", "generate"]
-    },
-    "typecheck:test": {
-      "dependsOn": ["$TURBO_EXTENDS$", "generate"]
-    },
     "test": {
       "dependsOn": ["$TURBO_EXTENDS$", "generate"]
     }

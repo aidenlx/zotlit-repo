@@ -20,7 +20,6 @@
     "generate:query-functions": "node scripts/generate-query-functions.ts",
     "generate:template-data": "node scripts/generate-template-data.ts",
     "upload:media": "node scripts/upload-media.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run",
     "generate:design-tokens": "designmd export --format css-tailwind DESIGN.md > src/design-tokens.css",

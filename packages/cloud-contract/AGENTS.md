@@ -4,7 +4,7 @@ The vendored copy of the ZotLit Cloud api contract: one Effect `HttpApi` definit
 
 - `zotlit-cloud/packages/contract/` is byte-identical to its source commit, which `zotlit-cloud/provenance.json` records. It carries the MIT licence of the contract (`LICENSE`). Change the contract in `zotlit-cloud`, then refresh the copy.
 - The package is in the Worker zone (`zotlit.layer: "worker"`) and depends on `effect` only. Both repositories use one Effect version.
-- oxlint, oxfmt and the comment check skip the copy. `tsconfig.lib.json` type-checks it with this repository's compiler options.
+- oxlint, oxfmt and the comment check skip the copy. Lint type-checks the code that imports it.
 
 ## Entries
 
@@ -29,7 +29,8 @@ From the repository root:
 
 ```sh
 node packages/scripts/scripts/vendor-upstream.ts cloud-contract [ref] [--checkout <path>]
-pnpm exec turbo run typecheck typecheck:test test --filter=@zotlit/cloud-contract
+pnpm exec turbo run test --filter=@zotlit/cloud-contract
+pnpm lint
 ```
 
 The command reads a local checkout of `zotlit-cloud`, because the repository is private. The default checkout is the `zotlit-cloud` folder beside this repository's workspace root; in a worktree, pass `--checkout`. It refuses a checkout with uncommitted changes under the copied paths, copies the files of the commit that `[ref]` names (default `HEAD`) and writes `provenance.json`.

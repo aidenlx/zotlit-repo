@@ -13,9 +13,6 @@
       ],
       "outputs": ["generated/**"],
       "outputLogs": "errors-only"
-    },
-    "typecheck": {
-      "dependsOn": ["$TURBO_EXTENDS$", "generate:language-packs"]
     }
   }
 }

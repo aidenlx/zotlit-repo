@@ -242,8 +242,7 @@ The tree reads its text from the plugin's Language Pack: components and pure
 text helpers call the `workbench_*` messages of
 `@zotlit/plugin-messages/messages.ts`, and a locale-dependent label reads
 `runtime.getLocale()` from `@zotlit/plugin-messages/runtime.ts`, as every
-feature package does. Turbo generates the facade before `test`, `typecheck`, and
-`typecheck:test`. The tree stays inside the
+feature package does. Turbo generates the facade before `test` and lint. The tree stays inside the
 `preact/compat` surface. Its tests pin the pure logic (the model, the
 scheduler, the problem and panel rules) and run in the package's one Node
 Vitest run of `src/**/*.test.ts`, with `react` aliased to Preact as Obsidian

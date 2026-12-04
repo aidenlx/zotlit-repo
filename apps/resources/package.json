@@ -6,9 +6,8 @@
   "author": "AidenLx",
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.ts && npm run typecheck",
+    "build": "node scripts/build.ts",
     "build:dev": "node scripts/build.ts --mode development",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "oxlint",
     "test": "vitest run"
   },
