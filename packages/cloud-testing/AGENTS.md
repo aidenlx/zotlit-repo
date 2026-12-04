@@ -1,0 +1,34 @@
+# @zotlit/cloud-testing
+
+A local stand-in of ZotLit Cloud for tests. One call starts an account server and an api server on loopback ports of this process:
+
+- **Account server.** The real Better Auth with the `oauthProvider`, `jwt` and `oauthDeviceAuthorization` plugins on `@better-auth/memory-adapter`. Its options and its seed (the public client, the redirect URI, the scopes, the api resource) follow the account Worker of `zotlit-cloud` and read the OAuth constants of `@zotlit/cloud-contract`. The seeded client also holds the device-code grant.
+- **Api server.** `layerFake` of `@zotlit/cloud-contract/fake` for `/me` and `/probe`. It accepts the access tokens of the account server: each request verifies the bearer token against the account server's key set with the rules of the api Worker (EdDSA, issuer, audience, `at+jwt`, the client id in `azp`), and the token's subject selects the account.
+
+The package is test support (`zotlit.layer: "test-support"`): the runtime zone check reports a plugin file that reaches it. Its dependencies are development dependencies.
+
+## Interface
+
+```ts
+const cloud = await startCloud(); // or startCloud({ minimumClientVersion: "2.0.0" })
+cloud.accountOrigin;
+cloud.apiOrigin;
+const account = await cloud.createAccount({ email, password, plan: "pro" });
+cloud.setPlan(account.id, { plan: "sync", interval: "month" });
+await cloud.stop();
+```
+
+- `startCloud` takes two free ports. Both origins use `127.0.0.1`.
+- `minimumClientVersion` is the lowest client version that the api accepts; a lower one gets `UpgradeRequired`. Without the option the api accepts each client version.
+- A test derives two strings from the origins. The issuer is `${cloud.accountOrigin}/api/auth`: the `iss` of the callback and of each token. The api audience is `${cloud.apiOrigin}/`, with the final slash: the `resource` of the authorize and token requests.
+- A plan state is the part of `Me` beside the account. An empty plan state is the plan `none`. `setPlan` replaces the plan state, and a token issued earlier shows the new plan.
+- `completeSignIn(authorizeUrl, { email, password, consent? })` does the browser's part of a sign-in over HTTP: it signs in, answers the consent and returns the URL that the browser would open (the redirect URI with `code`, `state` and `iss`, or with `error=access_denied`). The stand-in serves no sign-in or consent page.
+- The authorize request and the token request send `resource` = the api audience. A sign-in that names no resource gets an opaque access token, and the api refuses it. The access token lasts 15 minutes, and each refresh retires the refresh token that it used.
+- The device endpoints answer for the seeded client: `/api/auth/device/code` gives a device code and a user code, and the token endpoint answers `authorization_pending` until the code is approved. The stand-in has no helper for the approval: a device-flow test signs in and approves the code itself over HTTP.
+
+## Use
+
+- **Node tests.** Start a stand-in per case or per file, and stop it in the release step.
+- **Journeys.** Vitest and Obsidian run in one Run Container, so a journey calls `startCloud` in its own process and Obsidian reaches the two origins on loopback. The plugin under test must take its account and api origins from the stand-in.
+
+`src/cloud.test.ts` holds the proof. Each case goes through this interface except one: the audience and issuer case builds the inner `startApi` of `src/api.ts` with one changed rule and gives it a token and the key set of a running stand-in. The stand-in issues tokens for its one api resource only, so the interface cannot give a token of the same keys for another audience. Run it on Linux with `pnpm test:linux packages/cloud-testing src/cloud.test.ts`.
