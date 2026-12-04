@@ -3,14 +3,18 @@ import { Effect, FileSystem, Layer } from "effect";
 import { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 import { profileRevision } from "@zotlit/obsidian-desktop/profile-revision.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import {
   extendFeature,
@@ -20,6 +24,12 @@ import {
 import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import {
+  layerLinkNotes,
+  layerLinkNotesCommand,
+  LinkNotes,
+  linkNotesDefinition,
+} from "./link-notes/service.ts";
 import { bindNoteActions } from "./note-feature/actions-handle.ts";
 import type { NoteActionServices } from "./note-feature/actions-view.ts";
 import {
@@ -217,6 +227,22 @@ export const notes = extendFeature(obsidianNotes, {
       },
       layerAnnotationNoteActions,
     ),
+    serviceGroup(
+      "LinkNotes",
+      {
+        provides: [LinkNotes],
+        requires: [
+          CitationLookup,
+          LibraryScope,
+          MetadataCache,
+          NoteIndex,
+          PluginSettings,
+          Vault,
+          ZoteroReads,
+        ],
+      },
+      layerLinkNotes,
+    ),
   ],
   registrations: [
     registration("NoteFeatureNotices", layerNoteFeatureNotices),
@@ -233,6 +259,7 @@ export const notes = extendFeature(obsidianNotes, {
     ),
     registration("ProfileActions", layerProfileActions),
     registration("NoteLinkRequests", layerNoteLinkRequests),
+    registration("LinkNotesCommand", layerLinkNotesCommand),
   ],
   protocol: noteLinks(),
   settingTab: {
@@ -240,6 +267,7 @@ export const notes = extendFeature(obsidianNotes, {
       [literatureNoteSlots.citationStyle]: (ctx) => [
         referencesStyleDefinition(ctx),
       ],
+      [literatureNoteSlots.linkNotes]: (ctx) => [linkNotesDefinition(ctx)],
     },
   },
   handles: (ctx) => {

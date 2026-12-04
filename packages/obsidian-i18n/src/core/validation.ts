@@ -19,7 +19,7 @@ export class LanguagePackSchemaVersionError extends Error {
 }
 
 export const LANGUAGE_PACK_LIMITS = {
-  bytes: 256 * 1024,
+  bytes: 512 * 1024,
   messages: 4_000,
   textLength: 10_000,
   depth: 16,

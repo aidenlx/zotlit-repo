@@ -10,6 +10,7 @@ import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { PandocEngine } from "@zotlit/citations/obsidian/pandoc/service.ts";
 import { Release } from "@zotlit/library-view/obsidian/release/service.ts";
+import { LinkNotes } from "@zotlit/notes/desktop/link-notes/service.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
@@ -105,6 +106,7 @@ export const unimplementedTabServices = Layer.mergeAll(
     stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {}),
   ),
   Layer.mock(NoteFeature)({}),
+  Layer.mock(LinkNotes)({}),
   Layer.mock(NoteIndex)({}),
   Layer.mock(Vault)({}),
   Layer.mock(VaultDisk)({ basePath: "/vault" }),

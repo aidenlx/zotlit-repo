@@ -1,12 +1,6 @@
 import { Effect } from "effect";
-import type { App, TFolder } from "obsidian";
-import {
-  AbstractInputSuggest,
-  Modal,
-  normalizePath,
-  prepareSimpleSearch,
-  TextComponent,
-} from "obsidian";
+import type { App } from "obsidian";
+import { Modal, normalizePath, TextComponent } from "obsidian";
 
 import {
   dialogFooter,
@@ -16,6 +10,7 @@ import {
   note,
   NOTE_CLASS,
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
+import { FolderSuggest } from "@zotlit/obsidian-kit/folder-suggest.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
@@ -38,19 +33,6 @@ const FORBIDDEN = /[*"\\/<>:|?]/;
 interface SaveChoice {
   readonly path: string;
   readonly records: SavedRecords;
-}
-
-class FolderSuggest extends AbstractInputSuggest<TFolder> {
-  override getSuggestions(query: string): TFolder[] {
-    const search = prepareSimpleSearch(query);
-    return this.app.vault
-      .getAllFolders(true)
-      .filter((folder) => search(folder.path) !== null);
-  }
-
-  override renderSuggestion(folder: TFolder, el: HTMLElement): void {
-    el.setText(folder.isRoot() ? "/" : folder.path);
-  }
 }
 
 function filePath(folder: string, name: string): string {

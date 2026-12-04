@@ -33,16 +33,17 @@ export function annotationOpenUri({
 
 const GROUP_ID_RE = /^[1-9]\d*$/;
 
-export function parseAnnotationOpenUri(
+function parseLibraryItemUri(
   url: string,
-): AnnotationOpenUriOptions | null {
+  host: "select" | "open",
+): { parsed: URL; key: string; groupID: number | null } | null {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
     return null;
   }
-  if (parsed.protocol !== "zotero:" || parsed.host !== "open") return null;
+  if (parsed.protocol !== "zotero:" || parsed.host !== host) return null;
 
   const segments = parsed.pathname.split("/").slice(1);
   let groupID: number | null;
@@ -56,9 +57,25 @@ export function parseAnnotationOpenUri(
   } else {
     return null;
   }
-  const [items, attachmentKey, ...extra] = rest;
-  if (items !== "items" || attachmentKey === undefined || extra.length > 0)
-    return null;
+  const [items, key, ...extra] = rest;
+  if (items !== "items" || key === undefined || extra.length > 0) return null;
+  return { parsed, key, groupID };
+}
+
+export function parseItemSelectUri(
+  url: string,
+): { key: string; groupID: number | null } | null {
+  const uri = parseLibraryItemUri(url, "select");
+  if (!uri || !isItemKey(uri.key)) return null;
+  return { key: uri.key, groupID: uri.groupID };
+}
+
+export function parseAnnotationOpenUri(
+  url: string,
+): AnnotationOpenUriOptions | null {
+  const uri = parseLibraryItemUri(url, "open");
+  if (!uri) return null;
+  const { parsed, key: attachmentKey, groupID } = uri;
 
   const annotationKey = parsed.searchParams.get("annotation");
   if (

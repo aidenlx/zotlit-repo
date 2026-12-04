@@ -76,6 +76,7 @@ exports[`places every page and row of the composed tab in its order 1`] = `
   settings_resources_help
   settings_resources_bug_report
 settings_profile_folder
+settings_link_existing_notes
 settings_note_import_folder
 settings_citation_references_style
 settings_profile_document

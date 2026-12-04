@@ -1014,6 +1014,179 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   });
 
+  it("links Citations and Zotero Integration notes to Zotero and leaves other notes unchanged", async () => {
+    const folder = "Migrated notes";
+    const groupKey = (key: string) => {
+      const item = ITEMS.find((candidate) => candidate.key === key)!;
+      const { groupID } = LIBRARIES.find(
+        ({ libraryID }) => libraryID === item.libraryID,
+      )!;
+      return {
+        item,
+        groupID,
+        indexedKey: groupID === null ? key : `${key}g${groupID}`,
+      };
+    };
+    const engelbart = groupKey("ENGBT62A");
+    const wang = groupKey("CHNSEG5A");
+    const notes = {
+      citations: {
+        path: `${folder}/@${engelbart.item.citationKey}.md`,
+        text: "---\ntitle: Augmenting Human Intellect\ntags: [reading]\n---\n# Notes\n\nSee [[@bushAsWeMayThink1945]].\n",
+      },
+      integration: {
+        path: `${folder}/Changjiang urbanization.md`,
+        text: `---\n# Zotero Integration\ndesktopURI: zotero://select/groups/${wang.groupID}/items/CHNSEG5A\nyear: 2015\n---\n> [!cite]\n> Wang 2015\n`,
+      },
+      ambiguous: {
+        path: `${folder}/@duplicateAcross2019.md`,
+        text: "# Duplicate\n",
+      },
+      unknown: {
+        path: `${folder}/@nonexistentCitekeyForSmokeTest2099.md`,
+        text: "# Missing\n",
+      },
+    };
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { folder }) => {
+          const held = app.vault.getFolderByPath(folder);
+          if (held) await app.vault.delete(held, true);
+        },
+        { folder },
+      ),
+    );
+    await obRun(
+      run.vaultId,
+      async ({ app, page }, { folder, notes }) => {
+        await app.vault.createFolder(folder);
+        for (const { path, text } of notes) await app.vault.create(path, text);
+        await page.until("the migrated notes indexed", () =>
+          notes.every(
+            ({ path }) =>
+              app.metadataCache.getCache(path) !== null &&
+              app.metadataCache.getCache(path) !== undefined,
+          ),
+        );
+      },
+      { folder, notes: Object.values(notes) },
+    );
+
+    await obRun(
+      run.vaultId,
+      async ({ app }) => {
+        app.vault.setConfig("settingsPopoutWindow", false);
+        app.setting.open();
+        app.setting.openTabById("zotlit");
+      },
+      undefined,
+    );
+    cleanup.defer(() =>
+      obRun(run.vaultId, async ({ app }) => app.setting.close(), undefined),
+    );
+    await clickModalButton(
+      run.vaultId,
+      run.m.settings_link_notes_action(),
+      "settings",
+    );
+    const settingsFolder = await obRunUntil(
+      run.vaultId,
+      async ({ app }) =>
+        app.setting.containerEl.ownerDocument.querySelector<HTMLInputElement>(
+          ".modal [data-link-notes-field=folder]",
+        )?.value ?? null,
+      undefined,
+      {
+        ready: (value) => value !== null,
+        what: "the link dialog opened from the settings button",
+      },
+    );
+    expect(settingsFolder).toBe("literatures");
+    await clickModalButton(run.vaultId, run.m.modal_cancel(), "settings");
+    await obRun(run.vaultId, async ({ app }) => app.setting.close(), undefined);
+
+    await obRun(
+      run.vaultId,
+      async ({ app }) =>
+        app.commands.executeCommandById("zotlit:link-existing-notes"),
+      undefined,
+    );
+    await obRunUntil(
+      run.vaultId,
+      async (_context, { folder }) => {
+        const input = activeDocument.querySelector<HTMLInputElement>(
+          ".modal [data-link-notes-field=folder]",
+        );
+        if (!input) return false;
+        input.value = folder;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      },
+      { folder },
+      { what: "the folder field of the link dialog" },
+    );
+    await clickModalButton(run.vaultId, run.m.link_notes_folder_continue());
+    const preview = await obRunUntil(
+      run.vaultId,
+      async (_context, { confirmText }) => {
+        const modal = Array.from(activeDocument.querySelectorAll(".modal")).at(
+          -1,
+        );
+        const ready = Array.from(modal?.querySelectorAll("button") ?? []).some(
+          (button) => button.textContent.trim() === confirmText,
+        );
+        return ready ? modal!.textContent : "";
+      },
+      { confirmText: run.m.link_notes_confirm_button({ count: 2 }) },
+      { ready: (text) => text !== "", what: "the preview of the link dialog" },
+    );
+    expect(preview).toContain(run.m.link_notes_group_ready({ count: 2 }));
+    expect(preview).toContain(run.m.link_notes_group_ambiguous({ count: 1 }));
+    expect(preview).toContain(run.m.link_notes_group_missing({ count: 1 }));
+    expect(preview).toContain(notes.citations.path);
+    expect(preview).toContain(notes.integration.path);
+
+    await clearNotices(run.vaultId);
+    await clickModalButton(
+      run.vaultId,
+      run.m.link_notes_confirm_button({ count: 2 }),
+    );
+    const summary = run.m.link_notes_summary({
+      linked: 2,
+      alreadyLinked: 0,
+      skipped: 2,
+      failed: 0,
+    });
+    await obRunUntil(
+      run.vaultId,
+      async ({ page }, { summary }) =>
+        page
+          .windowDocuments()
+          .some((doc) =>
+            Array.from(doc.querySelectorAll(".notice")).some((notice) =>
+              notice.textContent.includes(summary),
+            ),
+          ),
+      { summary },
+      { what: "the notice with the link counts" },
+    );
+    await clickModalButton(run.vaultId, run.m.batch_update_close());
+
+    const read = (path: string) => readFile(join(e2eVaultPath, path), "utf-8");
+    const withKey = (text: string, indexedKey: string) =>
+      text.replace(/\n---\n/, `\nzotero-key: ${indexedKey}\n---\n`);
+    expect(await read(notes.citations.path)).toBe(
+      withKey(notes.citations.text, engelbart.indexedKey),
+    );
+    expect(await read(notes.integration.path)).toBe(
+      withKey(notes.integration.text, wang.indexedKey),
+    );
+    expect(await read(notes.ambiguous.path)).toBe(notes.ambiguous.text);
+    expect(await read(notes.unknown.path)).toBe(notes.unknown.text);
+  });
+
   it("renders a Literature Note via the update-all-notes batch operation", async () => {
     const noteName = targetItem.literatureNoteName ?? targetItem.key;
     const notePath = join(e2eVaultPath, "literatures", `${noteName}.md`);

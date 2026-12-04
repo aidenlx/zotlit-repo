@@ -5,6 +5,7 @@ import {
   attachmentOpenUri,
   itemSelectUri,
   parseAnnotationOpenUri,
+  parseItemSelectUri,
 } from "./uri.ts";
 
 describe("itemSelectUri", () => {
@@ -18,6 +19,29 @@ describe("itemSelectUri", () => {
     expect(itemSelectUri("ABC12345", 42)).toBe(
       "zotero://select/groups/42/items/ABC12345",
     );
+  });
+});
+
+describe("parseItemSelectUri", () => {
+  it("reads back what itemSelectUri writes", () => {
+    expect(parseItemSelectUri(itemSelectUri("ABC23456", null))).toEqual({
+      key: "ABC23456",
+      groupID: null,
+    });
+    expect(parseItemSelectUri(itemSelectUri("ABC23456", 42))).toEqual({
+      key: "ABC23456",
+      groupID: 42,
+    });
+  });
+
+  it.each([
+    ["an open link", "zotero://open/library/items/ABC23456"],
+    ["a citation key link", "zotero://select/items/@smith2020"],
+    ["a malformed key", "zotero://select/library/items/abc23456"],
+    ["extra path segments", "zotero://select/library/items/ABC23456/extra"],
+    ["no URL at all", "not a url"],
+  ])("reads nothing from %s", (_, url) => {
+    expect(parseItemSelectUri(url)).toBeNull();
   });
 });
 
