@@ -11,7 +11,7 @@ import { SettingsPath } from "#components/settings-path.tsx";
 import { UiLabel } from "#components/ui-label.tsx";
 import { m } from "#paraglide/messages.js";
 
-Citations 0.4.5 (released 24 September 2022) does not start on Obsidian 1.15 because Obsidian no longer runs its older JavaScript format ([issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288)). Each time Obsidian starts, it shows the notice "Failed to load plugin “obsidian-citation-plugin”". The last Obsidian release that runs Citations is 1.14.5. Your old literature notes are ordinary Markdown files, so nothing in this migration deletes or rewrites their text, and your `[[@…]]` links keep working. Install ZotLit, set its literature note folder and note name to match Citations (`@` plus the citation key), link your old notes to Zotero, and let an AI agent with the ZotLit skills translate your template (or paste the ready-made profile below). We recommend [changing plain `[[@key]]` links to Pandoc citations `[@key]`](#links), though keeping `[[@key]]` links also works with two settings turned on.
+Citations 0.4.5 (released 24 September 2022) does not start on Obsidian 1.15 because Obsidian no longer runs its older JavaScript format ([issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288)). Each time Obsidian starts, it shows the notice "Failed to load plugin “obsidian-citation-plugin”". The last Obsidian release that runs Citations is 1.14.5. Your old literature notes are ordinary Markdown files, so nothing in this migration deletes or rewrites their text, and your `[[@…]]` links keep working. Install ZotLit, set its literature note folder and note name to match Citations (`@` plus the citation key), link your old notes to Zotero, and let an AI agent with the ZotLit skills translate your template (or paste the ready-made profile below). Your `[[@key]]` links can count as citations once you turn on two settings, or you can change them to Pandoc citations `[@key]` ([Your `[[@…]]` links](#links)).
 
 ## What you need [#requirements]
 
@@ -244,37 +244,48 @@ ZotLit reads your Zotero library directly. You no longer need an exported `.bib`
 
     - **Write a literature note:** Open the <UiLabel name={m.library_view_name()} /> view (or run <Command inline name={m.command_open_library_view_name()} />), find the paper, and select <UiLabel name={m.library_view_menu_write_note()} />. A notice confirms <UiLabel name={m.notice_created_note()} /> and `Reading notes/@<citation key>.md` opens. When the paper already has a linked note, the action reads <UiLabel name={m.library_view_menu_open_note()} />.
     - **Keep your `Ctrl+Shift+O` hotkey:** ZotLit has no default hotkeys, so `Ctrl+Shift+O` is free. In Obsidian **Settings → Hotkeys**, assign it to <Command inline name={m.command_open_lit_note_name()} />.
-    - **Cite from atomic notes:** Decide whether to switch your `[[@key]]` links to Pandoc citations `[@key]` (recommended) or keep them as wikilinks in [Your `[[@…]]` links](#links) below.
+    - **Cite from atomic notes:** Keep your `[[@key]]` links as citations or change them to Pandoc citations `[@key]`; see [Your `[[@…]]` links](#links) below.
 
   </Step>
 </Steps>
 
 ## Your `[[@…]]` links [#links]
 
-A `[[@key]]` link is an ordinary Obsidian link to the file named `@key`, as long as your note name keeps the `@` ([step 4](#same-note-names)). ZotLit does not read the `@key` inside `[[ ]]` as a citation key; it sees a link to that note. You have two options: change plain `[[@key]]` links to Pandoc citations `[@key]` (recommended), or keep `[[@key]]` links with two settings turned on.
+A `[[@key]]` link is an ordinary Obsidian link to the file named `@key`, as long as your note name keeps the `@` ([step 4](#same-note-names)). ZotLit does not read the `@key` inside `[[ ]]` as a citation key; it sees a link to that note. You can keep these links as citations, or change them to Pandoc citations `[@key]`. Both give you the same citation features:
 
-All four settings live under <SettingsPath page={m.settings_page_citations()} />:
+- Live Preview shows formatted citations such as `(Rougier et al. 2014)` (needs ZotLit Resource Pack, like other formatted citations).
+- Hovering a citation shows the full reference with buttons to open the literature note and open the paper in Zotero.
+- The <UiLabel name={m.references_view_name()} /> and <UiLabel name={m.cited_by_view_name()} /> sidebars list the citations, and Obsidian's graph view draws citation edges.
+- Export to Word includes the citations and a reference list.
 
-| Setting                                                          | Default | Change to `[@key]` (recommended) | Keep `[[@key]]`                |
-| ---------------------------------------------------------------- | ------- | -------------------------------- | ------------------------------ |
-| <UiLabel name={m.settings_citation_pandoc_citations_name()} />   | On      | On                               | On                             |
-| <UiLabel name={m.settings_citation_graph_name()} />              | On      | On (draws an edge per `[@key]`)  | On                             |
-| <UiLabel name={m.settings_citation_wikilink_citations_name()} /> | Off     | Off                              | Turn on                        |
-| <UiLabel name={m.settings_citation_open_as_links_name()} />      | Off     | Turn on (click opens the note)   | Turn on (click opens the note) |
+The settings live under <SettingsPath page={m.settings_page_citations()} />:
+
+| Setting                                                          | Default | Keep `[[@key]]`                | Change to `[@key]`             |
+| ---------------------------------------------------------------- | ------- | ------------------------------ | ------------------------------ |
+| <UiLabel name={m.settings_citation_wikilink_citations_name()} /> | Off     | Turn on                        | Off                            |
+| <UiLabel name={m.settings_citation_open_as_links_name()} />      | Off     | Turn on (click opens the note) | Turn on (click opens the note) |
+| <UiLabel name={m.settings_citation_pandoc_citations_name()} />   | On      | On                             | On                             |
+| <UiLabel name={m.settings_citation_graph_name()} />              | On      | On                             | On                             |
 
 When <UiLabel name={m.settings_citation_open_as_links_name()} /> is off, clicking a citation puts the cursor inside it instead of opening the literature note.
 
-### Recommended: change them to Pandoc citations [#convert-to-pandoc]
+### Keep your `[[@…]]` links [#keep-wikilinks]
 
-Switching plain `[[@key]]` links to Pandoc citations `[@key]` gives you ZotLit's full citation workflow:
+<span id="wikilink-links" />
+In <SettingsPath page={m.settings_page_citations()} />, turn on
+<UiLabel name={m.settings_citation_wikilink_citations_name()} /> and
+<UiLabel name={m.settings_citation_open_as_links_name()} />. Your notes need no
+changes.
 
-- ZotLit reads `[@key]` by the citation key, so it works even for a paper whose old note is not linked yet.
-- Live Preview shows formatted citations such as `(Rougier et al. 2014)` (needs ZotLit Resource Pack, like other formatted citations).
-- Hovering a citation shows the full reference with buttons to open the literature note and open the paper in Zotero.
-- The <UiLabel name={m.references_view_name()} /> and <UiLabel name={m.cited_by_view_name()} /> sidebars list every cited paper, and Obsidian's graph view draws citation edges (<UiLabel name={m.settings_citation_graph_name()} /> is on by default).
-- Export to Word reads `[@key]` directly.
+ZotLit counts a `[[@key]]` link as a citation when it is a plain, unaliased link (including two in one sentence) and its target literature note is linked to Zotero ([step 5](#link-old-notes)). Clicking `(Tufte 1983)` then opens `Reading notes/@tufte1983.md`. Because the links stay Obsidian links, Obsidian's own Backlinks pane keeps listing the notes that cite a paper.
 
-One thing changes: Obsidian's own Backlinks pane no longer lists notes that only cite a paper with `[@key]`. Use ZotLit's <UiLabel name={m.cited_by_view_name()} /> sidebar to see every note that cites the paper.
+ZotLit does not count aliased links (`[[@key|alias]]`), heading links (`[[@key#Heading]]`), embeds (`![[@key]]`), links inside code, or links to notes without `zotero-key`; those stay ordinary Obsidian links.
+
+To insert `[[@key]]` with the `[@` suggester instead of typing `[[@`, see [Insert `[[@citekey]]` with `[@`](#insert-wikilink-with-at) below.
+
+### Or change them to Pandoc citations [#convert-to-pandoc]
+
+A Pandoc citation `[@key]` names the paper by its citation key, so it works for a paper that has no linked note yet, and Pandoc and other Markdown tools can read it. Obsidian's own Backlinks pane does not list notes that cite a paper with `[@key]`; ZotLit's <UiLabel name={m.cited_by_view_name()} /> sidebar lists them instead.
 
 **Link your old literature notes ([step 5](#link-old-notes)) before you switch your links.** Clicking a citation for a paper whose old note is not linked makes a second note for that paper instead of opening the old one.
 
@@ -284,22 +295,7 @@ To convert your existing notes with an AI agent ([Install the ZotLit skills](/do
 
 The agent shows its plan before writing, changes only plain `[[@key]]` links, and lists the forms it left untouched: aliased links (`[[@key|alias]]`), heading links (`[[@key#Heading]]`), embeds (`![[@key]]`), and links inside code. Those stay ordinary Obsidian links.
 
-Then open <SettingsPath page={m.settings_page_citations()} /> and turn on <UiLabel name={m.settings_citation_open_as_links_name()} /> so clicking a formatted citation such as `(Tufte 1983)` opens its linked note (`Reading notes/@tufte1983.md`).
-
-When you write new notes, type `[@` and pick the paper: the default citation text inserts `[@key]`.
-
-### Keep your `[[@…]]` links [#keep-wikilinks]
-
-<span id="wikilink-links" />
-In <SettingsPath page={m.settings_page_citations()} />, turn on
-<UiLabel name={m.settings_citation_wikilink_citations_name()} /> and
-<UiLabel name={m.settings_citation_open_as_links_name()} />.
-
-With both settings on, ZotLit counts a `[[@key]]` link as a citation only when it is a plain, unaliased link (including two in one sentence) and its target literature note is linked to Zotero ([step 5](#link-old-notes)). Live Preview then shows formatted text such as `(Tufte 1983)`, clicking it opens `Reading notes/@tufte1983.md`, and the <UiLabel name={m.references_view_name()} /> and <UiLabel name={m.cited_by_view_name()} /> sidebars list the citation.
-
-ZotLit does not count aliased links (`[[@key|alias]]`), heading links (`[[@key#Heading]]`), embeds (`![[@key]]`), links inside code, or links to notes without `zotero-key`; those stay ordinary Obsidian links. Because `[[@key]]` links remain Obsidian links, Obsidian's own Backlinks pane and graph links keep working as before.
-
-To insert `[[@key]]` with the `[@` suggester instead of typing `[[@`, see [Insert `[[@citekey]]` with `[@`](#insert-wikilink-with-at) below.
+Then turn on <UiLabel name={m.settings_citation_open_as_links_name()} /> so that clicking a citation opens its linked note. When you write new notes, type `[@` and pick the paper: the default citation text inserts `[@key]`.
 
 <Accordions multiple>
 <Accordion title="Insert [[@citekey]] with [@ (optional)" id="insert-wikilink-with-at">
@@ -350,7 +346,7 @@ See the [template data reference](/docs/reference/templates/data) for the full l
 - **A second note with random letters, such as `@ioannidis2005_PwaWya.md`:** The note name template still ends in `{% suffix %}`. Remove `{% suffix %}` ([step 4](#same-note-names)), move your text into the old note, delete the second note, and link the old note ([step 5](#link-old-notes)).
 - **The paper is not marked <UiLabel name={m.query_view_papers_note_marker()} /> although the old note exists:** The old note has no `zotero-key`, or it holds the citation key instead of the item key. Use <UiLabel name={m.command_copy_item_key_name()} /> ([step 5](#link-old-notes)).
 - **The citation key in Zotero differs from the old note name:** Rename the note to `@` plus the new key inside Obsidian, so Obsidian updates the links to it. Or type the old key back into the paper's **Citation Key** field in Zotero.
-- **`[[@key]]` links do not show in the <UiLabel name={m.references_view_name()} /> sidebar:** To keep `[[@key]]` links as citations, turn on <UiLabel name={m.settings_citation_wikilink_citations_name()} /> ([Keep your `[[@…]]` links](#keep-wikilinks)), use plain unaliased links, and link the target note ([step 5](#link-old-notes)). Or switch them to Pandoc citations `[@key]` ([Change them to Pandoc citations](#convert-to-pandoc)).
+- **`[[@key]]` links do not show in the <UiLabel name={m.references_view_name()} /> sidebar:** To keep `[[@key]]` links as citations, turn on <UiLabel name={m.settings_citation_wikilink_citations_name()} /> ([Keep your `[[@…]]` links](#keep-wikilinks)), use plain unaliased links, and link the target note ([step 5](#link-old-notes)). Or switch them to Pandoc citations `[@key]` ([Or change them to Pandoc citations](#convert-to-pandoc)).
 - **A click on a citation opens nothing and puts the cursor in it:** Turn on <UiLabel name={m.settings_citation_open_as_links_name()} /> in <SettingsPath page={m.settings_page_citations()} />.
 - **A click on a citation makes a second note for a paper:** Its old Citations note is not linked to Zotero. Link the old note ([step 5](#link-old-notes)), then delete the second note.
 - **Each time Obsidian starts, the notice "Failed to load plugin “obsidian-citation-plugin”" appears:** Citations 0.4.5 does not start on Obsidian 1.15, but it is still turned on in your vault. Save your template ([step 1](#save-template)), then turn **Citations** off in **Settings → Community plugins**.
