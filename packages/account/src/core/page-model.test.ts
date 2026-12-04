@@ -7,15 +7,12 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { accountRows, planText } from "./page-model.ts";
 import { AccountRead, AccountState } from "./state.ts";
 
-const PERIOD_END = DateTime.toDateUtc(
+const PLAN_UNTIL = DateTime.toDateUtc(
   DateTime.makeUnsafe("2099-06-15T12:00:00Z"),
 );
 const ADA: Me = {
   account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  plan: "pro",
-  interval: "year",
-  periodEnd: PERIOD_END,
-  ending: false,
+  planUntil: PLAN_UNTIL,
 };
 
 const signedIn = (account: AccountRead) => AccountState.SignedIn({ account });
@@ -180,41 +177,18 @@ describe("the rows of the Account page", () => {
 });
 
 describe("the plan line", () => {
-  const pro = m.settings_account_plan_pro();
-  const sync = m.settings_account_plan_sync();
-
   it.each([
+    ["an account without a plan", null, m.settings_account_plan_none()],
     [
-      "an account without a plan",
-      { plan: "none", interval: null, periodEnd: null, ending: false },
-      m.settings_account_plan_none(),
+      "an account with an active plan",
+      PLAN_UNTIL,
+      m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
     ],
-    [
-      "a yearly plan that renews",
-      { plan: "pro", interval: "year", periodEnd: PERIOD_END, ending: false },
-      m.settings_account_plan_renews({
-        plan: m.settings_account_plan_yearly({ plan: pro }),
-        date: PERIOD_END.getTime(),
-      }),
-    ],
-    [
-      "a monthly plan that ends",
-      { plan: "sync", interval: "month", periodEnd: PERIOD_END, ending: true },
-      m.settings_account_plan_ends({
-        plan: m.settings_account_plan_monthly({ plan: sync }),
-        date: PERIOD_END.getTime(),
-      }),
-    ],
-    [
-      "a plan with no period",
-      { plan: "pro", interval: null, periodEnd: null, ending: false },
-      pro,
-    ],
-  ] as const)("names %s", (_case, plan, text) => {
-    expect(planText({ ...ADA, ...plan })).toBe(text);
+  ] as const)("names %s", (_case, planUntil, text) => {
+    expect(planText({ ...ADA, planUntil })).toBe(text);
   });
 
-  it("writes the plan, its period and its renewal date in English", () => {
-    expect(planText(ADA)).toMatch(/^Pro, yearly\. Renews on .*2099\.$/);
+  it("writes the last day of the plan in English", () => {
+    expect(planText(ADA)).toMatch(/^Plan active until .*2099$/);
   });
 });

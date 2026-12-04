@@ -19,10 +19,7 @@ const CONFIG = {
 };
 const ADA: Me = {
   account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  plan: "none",
-  interval: null,
-  periodEnd: null,
-  ending: false,
+  planUntil: null,
 };
 const first = { id: "first", config: CONFIG };
 const second = { id: "second", config: CONFIG };

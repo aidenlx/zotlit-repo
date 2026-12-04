@@ -44,10 +44,7 @@ const SECRETS = {
 };
 const ME = {
   account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  plan: "none",
-  interval: null,
-  periodEnd: null,
-  ending: false,
+  planUntil: null,
 };
 const TOKENS = {
   access_token: SECRETS.access,

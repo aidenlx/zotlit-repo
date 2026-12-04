@@ -818,29 +818,14 @@
   "settings_account_sign_out_desc": "Disconnect this vault from your ZotLit account. Your other vaults stay signed in.",
   "settings_account_sign_out_action": "Sign out",
   "settings_account_plan_none": "No plan",
-  "settings_account_plan_sync": "Sync",
-  "settings_account_plan_pro": "Pro",
-  "settings_account_plan_monthly": "{plan}, monthly",
-  "settings_account_plan_yearly": "{plan}, yearly",
-  "settings_account_plan_renews": [
+  "settings_account_plan_until": [
     {
       "declarations": [
         "input date",
         "local formatted = date: datetime dateStyle=long"
       ],
       "match": {
-        "formatted=*": "{plan}. Renews on {formatted}."
-      }
-    }
-  ],
-  "settings_account_plan_ends": [
-    {
-      "declarations": [
-        "input date",
-        "local formatted = date: datetime dateStyle=long"
-      ],
-      "match": {
-        "formatted=*": "{plan}. Ends on {formatted}."
+        "formatted=*": "Plan active until {formatted}"
       }
     }
   ],

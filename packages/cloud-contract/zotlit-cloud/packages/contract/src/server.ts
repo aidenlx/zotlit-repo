@@ -12,6 +12,7 @@ import {
   RequiredScopes,
 } from "./middleware.ts";
 import { meetsMinimumVersion } from "./version.ts";
+import { logEvent, withStep } from "./worker-log.ts";
 export { AccountDirectory, accountHandlers } from "./handlers.ts";
 
 export class TokenVerifier extends Context.Service<
@@ -38,9 +39,24 @@ export const layerBearerAuth = Layer.effect(
         if (
           required.length === 0 ||
           !required.every((scope) => grant.scopes.includes(scope))
-        )
+        ) {
+          yield* logEvent(
+            "api.refused",
+            {
+              outcome: "refused",
+              reason: "InsufficientScope",
+              accountId: grant.accountId,
+            },
+            "Warn",
+          );
           return yield* InsufficientScope.make({});
-        return yield* Effect.provideService(handler, CurrentAccount, grant);
+        }
+        return yield* Effect.andThen(
+          logEvent("api.authorized", {
+            outcome: "authorized",
+          }),
+          Effect.provideService(handler, CurrentAccount, grant),
+        ).pipe(withStep({ accountId: grant.accountId }));
       }),
     }),
   ),

@@ -30,11 +30,9 @@ import {
 const PASSWORD = "a long test password";
 const ADA = { email: "ada@example.edu", name: "Ada", password: PASSWORD };
 const PRO = {
-  plan: "pro",
-  interval: "year",
-  periodEnd: DateTime.toDateUtc(DateTime.makeUnsafe("2099-01-01T00:00:00Z")),
-  ending: false,
+  planUntil: DateTime.toDateUtc(DateTime.makeUnsafe("2099-01-01T00:00:00Z")),
 } as const;
+const LATER = DateTime.toDateUtc(DateTime.makeUnsafe("2099-02-01T00:00:00Z"));
 const VAULT = "vault-a";
 
 const cloudStandIn = Effect.acquireRelease(
@@ -189,12 +187,7 @@ describe("the account core against the cloud stand-in", () => {
         service.receiveCallback(params),
       );
 
-      cloud.setPlan(account.id, {
-        plan: "sync",
-        interval: "month",
-        periodEnd: PRO.periodEnd,
-        ending: true,
-      });
+      cloud.setPlan(account.id, { planUntil: LATER });
       yield* service.reload;
 
       const state = yield* service.state;
@@ -202,13 +195,7 @@ describe("the account core against the cloud stand-in", () => {
         state,
         AccountState.SignedIn({
           account: AccountRead.Read({
-            me: {
-              account,
-              plan: "sync",
-              interval: "month",
-              periodEnd: PRO.periodEnd,
-              ending: true,
-            },
+            me: { account, planUntil: LATER },
             failure: "none",
           }),
         }),
