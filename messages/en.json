@@ -2532,8 +2532,6 @@
   "docs_community_intro": "Start a conversation on the ZotLit forum or join the chat on Discord.",
   "docs_community_panel_button": "ZotLit community",
   "docs_community_panel_heading": "Talk to the ZotLit community",
-  "docs_community_panel_guide": "New here? Read the {link}.",
-  "docs_community_panel_guide_link": "community guide",
   "docs_community_panel_online": [
     {
       "declarations": ["input count", "local formatted = count: number"],

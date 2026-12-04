@@ -3151,8 +3151,6 @@
   "docs_community_intro": "欢迎在 ZotLit 论坛发帖，或加入 Discord 聊天。",
   "docs_community_panel_button": "ZotLit 社区",
   "docs_community_panel_heading": "与 ZotLit 社区交流",
-  "docs_community_panel_guide": "初次来访？请阅读{link}。",
-  "docs_community_panel_guide_link": "社区指南",
   "docs_community_panel_online": [
     {
       "declarations": ["input count", "local formatted = count: number"],
