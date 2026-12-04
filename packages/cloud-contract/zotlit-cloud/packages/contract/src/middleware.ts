@@ -1,0 +1,44 @@
+import { Context } from "effect";
+import { HttpClientRequest } from "effect/http";
+import { HttpApiMiddleware, HttpApiSecurity } from "effect/http-api";
+
+import {
+  InsufficientScope,
+  ServiceUnavailable,
+  Unauthorized,
+  UpgradeRequired,
+} from "./errors.ts";
+import type { OAUTH_SCOPES } from "./oauth.ts";
+
+export const RequiredScopes = Context.Reference<
+  readonly (typeof OAUTH_SCOPES)[number][]
+>("zotlit/contract/RequiredScopes", { defaultValue: () => [] });
+
+export const CLIENT_VERSION_HEADER = "x-zotlit-client-version";
+
+export class CurrentAccount extends Context.Service<
+  CurrentAccount,
+  { readonly accountId: string }
+>()("zotlit/contract/CurrentAccount") {}
+
+export class BearerAuth extends HttpApiMiddleware.Service<
+  BearerAuth,
+  { provides: CurrentAccount; requires: never }
+>()("zotlit/contract/BearerAuth", {
+  requiredForClient: true,
+  security: { bearer: HttpApiSecurity.bearer },
+  error: [Unauthorized, InsufficientScope, ServiceUnavailable],
+}) {}
+
+export class ClientVersion extends HttpApiMiddleware.Service<ClientVersion>()(
+  "zotlit/contract/ClientVersion",
+  {
+    requiredForClient: true,
+    error: UpgradeRequired,
+  },
+) {}
+
+export const layerClientVersionClient = (version: string) =>
+  HttpApiMiddleware.layerClient(ClientVersion, ({ next, request }) =>
+    next(HttpClientRequest.setHeader(request, CLIENT_VERSION_HEADER, version)),
+  );

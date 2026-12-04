@@ -1,5 +1,9 @@
+import { execFile } from "node:child_process";
 import { cp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
 
 export interface VendoredExtract {
   readonly source: string;
@@ -8,6 +12,7 @@ export interface VendoredExtract {
 
 export interface VendoredSource {
   readonly repository: string;
+  readonly checkout?: string;
   readonly dest: string;
   readonly paths: readonly string[];
   readonly extracts?: Readonly<Record<string, VendoredExtract>>;
@@ -57,6 +62,44 @@ export async function installVendoredTree({
       2,
     )}\n`,
   );
+}
+
+export async function resolveCheckoutCommit({
+  checkout,
+  ref,
+  paths,
+}: {
+  readonly checkout: string;
+  readonly ref: string;
+  readonly paths: readonly string[];
+}): Promise<string> {
+  const changed = await git(checkout, "status", "--porcelain", "--", ...paths);
+  if (changed !== "") {
+    throw new Error(
+      `${checkout} has uncommitted changes under the vendored paths. Commit or remove them first:\n${changed}`,
+    );
+  }
+  return await git(checkout, "rev-parse", "--verify", `${ref}^{commit}`);
+}
+
+export async function extractCheckoutPaths({
+  checkout,
+  commit,
+  paths,
+  tree,
+}: {
+  readonly checkout: string;
+  readonly commit: string;
+  readonly paths: readonly string[];
+  readonly tree: string;
+}): Promise<void> {
+  const archive = join(tree, "..", "source.tar");
+  await git(checkout, "archive", "-o", archive, commit, "--", ...paths);
+  await run("tar", ["-xf", archive, "-C", tree]);
+}
+
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  return (await run("git", args, { cwd })).stdout.trimEnd();
 }
 
 export function readPropertiesValue(

@@ -1,13 +1,24 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { GitRepos } from "./__fixtures__/git-repos.ts";
+import { git, makeGitRepos } from "./__fixtures__/git-repos.ts";
 import type { VendoredSource } from "./vendor-upstream.ts";
 import {
   daySuffixes,
+  extractCheckoutPaths,
   installVendoredTree,
   readPropertiesValue,
+  resolveCheckoutCommit,
 } from "./vendor-upstream.ts";
 
 const KEY = "date.daySuffixes";
@@ -134,5 +145,87 @@ describe("installVendoredTree", () => {
     for (const [path, content] of Object.entries(files)) {
       expect(await readFile(join(dest, path), "utf8")).toBe(content);
     }
+  });
+});
+
+describe("a source in a local checkout", () => {
+  const paths = ["contract/src", "contract/LICENSE"];
+  let repos: GitRepos | undefined;
+
+  async function checkout(): Promise<{ cwd: string; commit: string }> {
+    repos = await makeGitRepos();
+    const cwd = await repos.clone("cloud");
+    await mkdir(join(cwd, "contract/src"), { recursive: true });
+    await repos.commit(cwd, "contract/LICENSE", { text: "MIT\n" });
+    await repos.commit(cwd, "contract/package.json", { text: "{}\n" });
+    const commit = await repos.commit(cwd, "contract/src/api.ts", {
+      text: "committed\n",
+    });
+    return { cwd, commit };
+  }
+
+  afterEach(async () => {
+    await repos?.dispose();
+    repos = undefined;
+  });
+
+  it("refuses a checkout with a changed or untracked file under the vendored paths", async () => {
+    const { cwd } = await checkout();
+    await writeFile(join(cwd, "contract/src/api.ts"), "edited\n");
+    await expect(
+      resolveCheckoutCommit({ checkout: cwd, ref: "HEAD", paths }),
+    ).rejects.toThrow(/uncommitted changes[^]*contract\/src\/api\.ts/);
+    await git(cwd, "checkout", "--", "contract/src/api.ts");
+    await writeFile(join(cwd, "contract/src/new.ts"), "untracked\n");
+    await expect(
+      resolveCheckoutCommit({ checkout: cwd, ref: "HEAD", paths }),
+    ).rejects.toThrow(/uncommitted changes[^]*contract\/src\/new\.ts/);
+  });
+
+  it("resolves the ref to its commit, with a change outside the vendored paths", async () => {
+    const { cwd, commit } = await checkout();
+    await writeFile(join(cwd, "contract/package.json"), '{"edited":true}\n');
+    expect(
+      await resolveCheckoutCommit({ checkout: cwd, ref: "HEAD", paths }),
+    ).toBe(commit);
+  });
+
+  it("copies the vendored paths as the commit holds them, and records the commit", async () => {
+    const { cwd, commit } = await checkout();
+    await repos!.commit(cwd, "contract/src/api.ts", { text: "later\n" });
+    const work = await directory({});
+    const tree = join(work, "tree");
+    await mkdir(tree);
+    await extractCheckoutPaths({ checkout: cwd, commit, paths, tree });
+    const dest = await directory({});
+    await installVendoredTree({
+      source: {
+        repository: "owner/cloud",
+        checkout: "cloud",
+        dest: "unused",
+        paths,
+        next: "",
+      },
+      tree,
+      dest,
+      commit,
+    });
+    expect(await readFile(join(dest, "contract/src/api.ts"), "utf8")).toBe(
+      "committed\n",
+    );
+    expect(await readFile(join(dest, "contract/LICENSE"), "utf8")).toBe(
+      "MIT\n",
+    );
+    expect((await readdir(join(dest, "contract"))).toSorted()).toEqual([
+      "LICENSE",
+      "src",
+    ]);
+    expect(
+      JSON.parse(await readFile(join(dest, "provenance.json"), "utf8")),
+    ).toEqual({
+      repository: "https://github.com/owner/cloud",
+      commit,
+      paths,
+    });
   });
 });

@@ -14,12 +14,13 @@ export default defineConfig({
     // Fixture Vault notes are test input that e2e cases read as written.
     "packages/scripts/lib/fixture/vault-pages/**",
     "packages/scripts/lib/fixture/graph-pages/**",
-    // pdf.js, the pdf-structure port and the Zotero copies are upstream (provenance.json).
+    // pdf.js, the pdf-structure port, the Zotero copies and the ZotLit Cloud contract are upstream (provenance.json).
     "packages/pdfjs-dist/**",
     "packages/pdfjs/dist/**",
     "packages/pdf-structure/src/vendor/*.js",
     "packages/zotero-types/zotero-schema/**",
     "packages/zotero-compat/zotero-client/**",
+    "packages/cloud-contract/zotlit-cloud/**",
     "packages/notes/src/core/template-preview/samples/*.json",
   ],
 });

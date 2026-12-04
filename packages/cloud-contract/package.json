@@ -1,0 +1,38 @@
+{
+  "name": "@zotlit/cloud-contract",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The vendored copy of the ZotLit Cloud api contract: the Effect HttpApi definition, its errors and client middleware, and the fake server for tests",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./zotlit-cloud/packages/contract/src/index.ts",
+    "./server": "./zotlit-cloud/packages/contract/src/server.ts",
+    "./fake": "./zotlit-cloud/packages/contract/src/fake.ts",
+    "./lines": "./zotlit-cloud/packages/contract/src/lines.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.lib.json && tsc --noEmit -p tsconfig.node.json",
+    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
+    "lint": "oxlint",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@zotlit/config": "workspace:*",
+    "@zotlit/obsidian-kit": "workspace:*",
+    "obsidian": "catalog:",
+    "oxlint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "zotlit": {
+    "layer": "worker"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "extends": ["@zotlit/config/tsconfig"],
+  "compilerOptions": {
+    "target": "es2025",
+    "lib": ["es2025", "WebWorker"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "isolatedDeclarations": false,
+    "types": [],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "effectFn": ["inferred-span"],
+        "allowedUnstableApis": [
+          "@effect/vitest",
+          "effect/http",
+          "effect/http-api"
+        ]
+      }
+    ]
+  },
+  "include": ["./zotlit-cloud/**/*.ts"],
+  "exclude": ["./node_modules"]
+}

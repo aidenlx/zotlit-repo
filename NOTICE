@@ -193,6 +193,17 @@ provenance.json records the upstream commit.
 
 =========================================================================
 
+This project contains an unmodified copy of the ZotLit Cloud api contract.
+packages/cloud-contract/zotlit-cloud/provenance.json records the source
+commit.
+
+  packages/cloud-contract/zotlit-cloud/packages/contract/
+    Copyright (c) 2026 aidenlx
+    Licensed under the MIT License. A copy of the License is in
+    packages/cloud-contract/zotlit-cloud/packages/contract/LICENSE.
+
+=========================================================================
+
 This project also contains code derived from Mozilla web-ext:
 
   apps/zotero/scripts/dev-server/remote-firefox.ts

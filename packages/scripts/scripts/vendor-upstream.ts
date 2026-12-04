@@ -1,12 +1,19 @@
 #!/usr/bin/env node
 import type { VendoredSource } from "#vendor-upstream";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 
 import { getWorkspaceRoot } from "#package-roots";
-import { daySuffixes, installVendoredTree } from "#vendor-upstream";
+import {
+  daySuffixes,
+  extractCheckoutPaths,
+  installVendoredTree,
+  resolveCheckoutCommit,
+} from "#vendor-upstream";
 
 const SOURCES: Readonly<Record<string, VendoredSource>> = {
   "zotero-schema": {
@@ -38,31 +45,61 @@ const SOURCES: Readonly<Record<string, VendoredSource>> = {
     paths: ["types"],
     next: "Check the Companion types: turbo run typecheck --filter=@zotlit/zotero.",
   },
+  "cloud-contract": {
+    repository: "aidenlx/zotlit-cloud",
+    checkout: "zotlit-cloud",
+    dest: "packages/cloud-contract/zotlit-cloud",
+    paths: ["packages/contract/LICENSE", "packages/contract/src"],
+    next: "Check the contract: turbo run typecheck typecheck:test test --filter=@zotlit/cloud-contract.",
+  },
 };
 
-const [name, ref = "HEAD"] = process.argv.slice(2);
+const {
+  values: { checkout: checkoutOption },
+  positionals: [name, ref = "HEAD"],
+} = parseArgs({
+  allowPositionals: true,
+  options: { checkout: { type: "string" } },
+});
 const source = name === undefined ? undefined : SOURCES[name];
 if (source === undefined) {
   console.error(
-    `Usage: node packages/scripts/scripts/vendor-upstream.ts <${Object.keys(SOURCES).join("|")}> [ref]`,
+    `Usage: node packages/scripts/scripts/vendor-upstream.ts <${Object.keys(SOURCES).join("|")}> [ref] [--checkout <path>]`,
   );
   process.exit(2);
 }
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const dest = join(workspaceRoot, source.dest);
-const commit = await resolveCommit(source.repository, ref);
+const checkout =
+  source.checkout === undefined
+    ? undefined
+    : resolve(checkoutOption ?? join(workspaceRoot, "..", source.checkout));
+if (checkout !== undefined && !existsSync(checkout)) {
+  console.error(
+    `${source.repository} is read from a local checkout, and ${checkout} does not exist. Pass --checkout <path>.`,
+  );
+  process.exit(2);
+}
+const commit =
+  checkout === undefined
+    ? await resolveCommit(source.repository, ref)
+    : await resolveCheckoutCommit({ checkout, ref, paths: source.paths });
 const work = await mkdtemp(join(tmpdir(), "zotlit-vendor-"));
 
 try {
-  const archive = join(work, "source.tar.gz");
   const tree = join(work, "tree");
-  await download(
-    `https://codeload.github.com/${source.repository}/tar.gz/${commit}`,
-    archive,
-  );
   await mkdir(tree);
-  execFileSync("tar", ["-xzf", archive, "-C", tree, "--strip-components=1"]);
+  if (checkout === undefined) {
+    const archive = join(work, "source.tar.gz");
+    await download(
+      `https://codeload.github.com/${source.repository}/tar.gz/${commit}`,
+      archive,
+    );
+    execFileSync("tar", ["-xzf", archive, "-C", tree, "--strip-components=1"]);
+  } else {
+    await extractCheckoutPaths({ checkout, commit, paths: source.paths, tree });
+  }
 
   await installVendoredTree({ source, tree, dest, commit });
 } finally {
