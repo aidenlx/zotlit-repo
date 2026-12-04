@@ -45,7 +45,7 @@ interface StartStorageContext {
 const { createRawStreamRPCPlugin } = (await import(
   join(
     dirname(serverRequire.resolve("@tanstack/router-core/package.json")),
-    "dist/esm/index.js",
+    "dist/esm/ssr/server.js",
   )
 )) as RouterCore;
 const { toCrossJSONStream, fromCrossJSON } = (await import(
