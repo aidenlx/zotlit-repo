@@ -16,6 +16,7 @@
     "../how-to/migrate-v1-eta-templates",
     "../how-to/migrate-from-2.1-templates",
     "../how-to/migrate-from-zotero-integration",
-    "../how-to/migrate-from-pandoc-reference-list"
+    "../how-to/migrate-from-pandoc-reference-list",
+    "../how-to/migrate-from-citations"
   ]
 }
