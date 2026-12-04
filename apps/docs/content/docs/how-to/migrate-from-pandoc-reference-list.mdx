@@ -1,7 +1,7 @@
 ---
-title: "How to migrate from Pandoc Reference List"
-searchTitle: "Replace Obsidian's Pandoc Reference List plugin"
-description: "Move from the Pandoc Reference List plugin to ZotLit in Obsidian and keep your [@key] citations, metadata, and native Pandoc export working."
+title: "Migrate from Pandoc Reference List"
+searchTitle: "Obsidian Pandoc Reference List alternative for Zotero users"
+description: "Replace the Pandoc Reference List plugin with ZotLit. Your [@key] citations keep working, references come straight from Zotero, and native Pandoc export stays."
 ---
 
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
@@ -9,6 +9,8 @@ import { Command } from "@/components/command";
 import { SettingsPath } from "@/components/settings-path";
 import { UiLabel } from "@/components/ui-label";
 import { m } from "@/paraglide/messages.js";
+
+ZotLit takes over how your citations look and their reference list. Your notes need almost no changes:
 
 1. Citations such as `@doe2024`, `[@doe2024]`, and `[@doe2024, p. 33]` keep working as written. Leave them as they are.
 2. Point ZotLit at the same Zotero libraries, and pick the same citation style.

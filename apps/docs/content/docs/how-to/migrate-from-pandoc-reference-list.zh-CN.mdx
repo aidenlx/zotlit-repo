@@ -1,7 +1,7 @@
 ---
 title: "从 Pandoc Reference List 迁移"
-searchTitle: "替换 Obsidian 的 Pandoc Reference List 插件"
-description: "在 Obsidian 中从 Pandoc Reference List 迁移到 ZotLit，保留 [@key] 引用、元数据和原生 Pandoc 导出。"
+searchTitle: "Obsidian Pandoc Reference List 插件替代方案（Zotero 用户）"
+description: "用 ZotLit 替换 Pandoc Reference List 插件：[@key] 引用原样保留，参考文献直接从 Zotero 读取，原生 Pandoc 导出照常可用。"
 ---
 
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
@@ -9,6 +9,8 @@ import { Command } from "@/components/command";
 import { SettingsPath } from "@/components/settings-path";
 import { UiLabel } from "@/components/ui-label";
 import { m } from "@/paraglide/messages.js";
+
+由 ZotLit 接管引用的显示外观和参考文献列表，你的笔记几乎无需修改：
 
 1. 形如 `@doe2024`、`[@doe2024]` 和 `[@doe2024, p. 33]` 的引用原样保持有效。无需修改。
 2. 将 ZotLit 指向相同的 Zotero 文库，并选择相同的引文样式。

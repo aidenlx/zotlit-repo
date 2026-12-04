@@ -1,0 +1,94 @@
+---
+title: "Citations 插件无法使用"
+searchTitle: "Obsidian Citations 插件在 1.15 无法加载怎么办"
+description: "Citations 插件在 Obsidian 1.15 中无法加载，提示 Failed to load plugin。你的 @citekey 笔记不受影响，可由替代插件 ZotLit 接管。"
+faq:
+  - question: 为什么 Obsidian 提示 Failed to load plugin "obsidian-citation-plugin"？
+    answer: Citations 0.4.5 以 ES5 JavaScript 构建，而 Obsidian 1.15 不再运行以这种格式构建的插件。能运行 Citations 的最后一个 Obsidian 版本是 1.14.5。
+  - question: Citations 还能在 Obsidian 1.15 中恢复使用吗？
+    answer: "截至 2026 年 12 月 4 日，包含修复的 pull request #289 仍处于开启状态且尚未合并，issue #288 也没有维护者回复。Citations 的最后一个版本仍是 2022 年 9 月 24 日发布的 0.4.5。"
+  - question: 我的文献笔记和链接会丢失吗？
+    answer: 不会。你的 @citekey 文献笔记是仓库中的普通 Markdown 文件，[[@…]] 链接仍是 Obsidian 的普通链接。卸载 Citations 会删除其插件文件夹，请先保存你的 Citations 模板。
+  - question: Obsidian Citations 插件有什么替代方案？
+    answer: ZotLit 直接读取你的 Zotero 文库，并保留你的 @citekey 笔记和 [[@…]] 链接。它需要 Obsidian 1.15.1 或更高版本、Zotero 9 或 10，以及用于生成文献引用标识的 Better BibTeX。
+  - question: 我不使用 Zotero，该怎么办？
+    answer: ZotLit 需要 Zotero 9 或 10。它不读取其他文献管理软件导出的 BibLaTeX 或 CSL-JSON 文件。
+---
+
+import { LessonLink } from "@/components/lesson-link";
+
+从 Obsidian 1.15 开始，Citations 插件无法加载。每次启动 Obsidian，都会显示提示 `Failed to load plugin "obsidian-citation-plugin"`。Citations 0.4.5 以旧版 ES5 JavaScript 构建，Obsidian 1.15 不再运行这类插件；而 Citations 自 2022 年 9 月 24 日以来没有发布过新版本。
+
+你的文献笔记和 `[[@…]]` 链接都是普通 Markdown，会原样保留。ZotLit 可以直接接管这些笔记。
+
+ZotLit 的开发者并不维护 Citations。本页关于 Citations 的事实均来自其自身的代码仓库，核对时间为 2026 年 12 月 4 日。
+
+|                             | Citations 0.4.5                                   | ZotLit                                                          |
+| --------------------------- | ------------------------------------------------- | --------------------------------------------------------------- |
+| 能否在 Obsidian 1.15 中加载 | 不能。能运行它的最后一个 Obsidian 版本是 1.14.5。 | 能。需要 Obsidian 1.15.1 或更高版本。                           |
+| 最新发布版本                | 0.4.5，2022 年 9 月 24 日。                       | 请参阅[更新日志](/changelog)。                                  |
+| 文献数据来源                | 导出的 `.bib` 或 CSL-JSON 文件。                  | 直接读取你的 Zotero 文库，无需导出文件。                        |
+| 你的 `@citekey` 笔记        | 仓库中的 Markdown 文件。                          | 保留，使用相同的文件夹和相同的 `@citekey` 名称。                |
+| 你的 `[[@…]]` 链接          | Obsidian 链接。                                   | 保留，并可作为引用生效。                                        |
+| 你的模板                    | Handlebars。                                      | 由 AI 智能体转换，或使用适配常见 Citations 布局的现成配置方案。 |
+| 运行需求                    | 能导出 BibLaTeX 或 CSL-JSON 的文献管理软件。      | Zotero 9 或 10，以及用于生成文献引用标识的 Better BibTeX。      |
+
+## 为什么 Citations 在 Obsidian 1.15 中无法加载 [#why-it-fails]
+
+Obsidian 1.15 不再运行以 ES5 JavaScript 构建的插件。Citations 0.4.5 正是以这种方式构建的，其代码仓库（`hans/obsidian-citation-plugin`）自 2022 年 9 月 24 日以来没有发布过新版本。因此 Obsidian 在启动时停止加载该插件，并显示 `Failed to load plugin "obsidian-citation-plugin"`。能运行 Citations 0.4.5 的最后一个 Obsidian 版本是 1.14.5。
+
+## Citations 插件会有修复吗？ [#fix-status]
+
+截至 2026 年 12 月 4 日，Citations 代码仓库的状态如下：
+
+- [Issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288) 提交于 2026 年 10 月 25 日，报告了这一加载失败。它仍处于开启状态，维护者尚未回复。
+- [Pull request #289](https://github.com/hans/obsidian-citation-plugin/pull/289)（“Target ES2018 so the plugin loads in new Obsidian versions”）由一位社区贡献者提交，仍处于开启状态，尚未合并。
+
+在修复被合并并发布之前，Citations 仍停留在 0.4.5 版本。
+
+## 你的笔记和链接不受影响 [#notes-safe]
+
+插件加载失败不会改动你的文件：
+
+- 你的文献笔记是仓库中的普通 Markdown 文件，例如 `@rougierTenSimpleRules2014.md`。它们原样保留，正文完整。
+- 草稿中形如 `[[@rougierTenSimpleRules2014]]` 的链接是 Obsidian 的普通链接，仍能打开对应笔记。
+
+卸载 Citations 会删除其插件文件夹，而你的模板就保存在该文件夹中。请先[保存旧模板](/docs/how-to/migrate-from-citations#save-template)，然后在**设置 → 第三方插件**中关闭 **Citations**，提示就不会再出现。
+
+## Obsidian Citations 插件的替代方案：ZotLit [#alternative]
+
+ZotLit 可以在 Obsidian 1.15 中运行，并在不改写正文的前提下接管你的文献笔记：
+
+- 无需导出文件：ZotLit 直接读取你的 Zotero 文库。
+- 沿用原来的[笔记文件夹](/docs/how-to/migrate-from-citations#same-folder)和 [`@citekey` 笔记名称](/docs/how-to/migrate-from-citations#same-note-names)。
+- [将旧笔记关联到 Zotero](/docs/how-to/migrate-from-citations#link-old-notes)：手动或借助 AI 智能体，为每篇笔记添加对应文献的 Zotero 条目键，让 ZotLit 识别它。
+- 使用 AI 智能体[转换你的模板](/docs/how-to/migrate-from-citations#translate-template)，或直接粘贴适配常见 Citations 布局的现成配置方案。
+- 保留你的 [`[[@…]]` 链接](/docs/how-to/migrate-from-citations#links)，它们可以作为引用生效。
+
+ZotLit 需要 Obsidian 1.15.1 或更高版本（安装包版本 1.13.4 或更高）、同一台电脑上的 Zotero 9 或 10，以及 Zotero 中用于生成文献引用标识的 Better BibTeX 插件。如果你的文献引用标识本来就由 Better BibTeX 生成，说明它已经安装好了。
+
+## 常见问题 [#questions]
+
+### 为什么 Obsidian 提示 Failed to load plugin "obsidian-citation-plugin"？ [#why-does-obsidian-say-failed-to-load-plugin]
+
+Citations 0.4.5 以 ES5 JavaScript 构建，而 Obsidian 1.15 不再运行以这种格式构建的插件。能运行 Citations 的最后一个 Obsidian 版本是 1.14.5。
+
+### Citations 还能在 Obsidian 1.15 中恢复使用吗？ [#will-citations-work-again]
+
+截至 2026 年 12 月 4 日，包含修复的 [pull request #289](https://github.com/hans/obsidian-citation-plugin/pull/289) 仍处于开启状态且尚未合并，[issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288) 也没有维护者回复。Citations 的最后一个版本仍是 2022 年 9 月 24 日发布的 0.4.5。
+
+### 我的文献笔记和链接会丢失吗？ [#will-i-lose-my-notes-or-links]
+
+不会。你的 `@citekey` 文献笔记是仓库中的普通 Markdown 文件，`[[@…]]` 链接仍是 Obsidian 的普通链接。卸载 Citations 会删除其插件文件夹，请先保存你的 Citations 模板。
+
+### Obsidian Citations 插件有什么替代方案？ [#alternative-to-citations]
+
+ZotLit 直接读取你的 Zotero 文库，并保留你的 `@citekey` 笔记和 `[[@…]]` 链接。它需要 Obsidian 1.15.1 或更高版本、Zotero 9 或 10，以及用于生成文献引用标识的 Better BibTeX。
+
+### 我不使用 Zotero，该怎么办？ [#no-zotero]
+
+ZotLit 需要 Zotero 9 或 10。它不读取其他文献管理软件导出的 BibLaTeX 或 CSL-JSON 文件。
+
+## 下一步 [#next-step]
+
+准备迁移时，请参阅[从 Citations 迁移的分步指南](/docs/how-to/migrate-from-citations)；如需横向对比各插件，请阅读 [ZotLit、Zotero Integration 与 Citations 对比](/docs/answers/zotlit-vs-zotero-integration-vs-citations)；刚开始使用 ZotLit，请从 <LessonLink slug="connect-zotero-to-obsidian" /> 开始。
