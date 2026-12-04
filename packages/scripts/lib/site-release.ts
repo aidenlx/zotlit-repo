@@ -313,7 +313,7 @@ export async function revertTo(
   });
 }
 
-const CONTENT_PATHS = ["apps/docs/content", "messages"];
+const CONTENT_PATHS = ["apps/docs/content", "apps/docs/public/img", "messages"];
 
 export async function revertContent(
   git: Git,
@@ -321,19 +321,25 @@ export async function revertContent(
   prepared: string,
 ): Promise<string> {
   const target = await commitOf(git, prepared);
-  const outside = await out(git, [
-    "diff",
-    "--name-only",
-    "--no-renames",
-    live,
-    target,
-    "--",
-    ".",
-    ...CONTENT_PATHS.map((path) => `:(exclude)${path}`),
-  ]);
+  const diff = (paths: string[]) =>
+    out(git, [
+      "diff",
+      "--name-only",
+      "--no-renames",
+      live,
+      target,
+      "--",
+      ...paths,
+    ]);
+  const outside = [
+    await diff([".", ...CONTENT_PATHS.map((path) => `:(exclude)${path}`)]),
+    await diff(CODE_OWNED_PATHS),
+  ]
+    .filter((files) => files !== "")
+    .join("\n");
   if (outside !== "") {
     throw new Error(
-      `--revert-content serves only the docs content and the messages of a commit, but ${prepared} also changes ${outside.split("\n").join(", ")}.`,
+      `--revert-content serves only the docs content, its images and the messages of a commit, but ${prepared} also changes ${outside.split("\n").join(", ")}.`,
     );
   }
   const body = await out(git, ["log", "-1", "--format=%B", target]);

@@ -354,6 +354,42 @@ describe("release commits", () => {
     );
 
     it(
+      "serves the docs images of a prepared commit, but not the landing images that the site code owns",
+      async () => {
+        const live = await repos.commit(cwd, page, { text: "beta\n" });
+        await mkdir(join(cwd, "apps/docs/public/img/how-to"), {
+          recursive: true,
+        });
+        await mkdir(join(cwd, "apps/docs/public/img/landing"), {
+          recursive: true,
+        });
+        const prepared = await repos.commit(
+          cwd,
+          "apps/docs/public/img/how-to/shot.webp",
+          {
+            text: "image\n",
+          },
+        );
+        const commit = await revertContent(g, live, prepared);
+        expect(await git(cwd, "rev-parse", `${commit}^{tree}`)).toBe(
+          await git(cwd, "rev-parse", `${prepared}^{tree}`),
+        );
+
+        const landing = await repos.commit(
+          cwd,
+          "apps/docs/public/img/landing/hero.webp",
+          {
+            text: "image\n",
+          },
+        );
+        await expect(revertContent(g, live, landing)).rejects.toThrow(
+          /also changes apps\/docs\/public\/img\/landing\/hero\.webp/,
+        );
+      },
+      SLOW,
+    );
+
+    it(
       "refuses a prepared commit that moves a file into the docs content",
       async () => {
         const live = await repos.commit(cwd, "server.ts", {

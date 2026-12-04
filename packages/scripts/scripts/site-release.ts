@@ -265,7 +265,7 @@ The live release is the tag that ${PRODUCTION_ORIGIN}${VERSION_PATH} names. Mode
   --to [commit]       the content of this commit of ${MAIN} (default: its tip); refused when it lacks a commit that is live
   --code [commit]     the site code of this commit of ${MAIN} (default: its tip) with the docs content of the live release, on top of it: apps/docs/content, its images under apps/docs/public/img (landing excepted), and skills stay live; messages come from the commit, plus the live value of each key that the live content uses and the commit lacks (named as Carried messages). Kept MDX imports of @/components/<name> and @/paraglide/messages.js become #components/<name>.tsx and #paraglide/messages.js. Refused when the commit lacks a component that the live content imports, or when a key that it uses is in neither the commit nor the live release
   --revert-to <tag>   the content of an earlier site release, on top of the live one
-  --revert-content <commit>  the docs content and messages of a prepared commit, on top of the live one, while ${MAIN} keeps that content; the commit may change nothing else
+  --revert-content <commit>  the docs content, its images and the messages of a prepared commit, on top of the live one, while ${MAIN} keeps that content; the commit may change nothing else
   --bootstrap         the first release, when no release is live; with --to
 
 The command fetches ${MAIN} and the tags, pushes the new tag, and prints the compare link. The Site Release workflow (.github/workflows/site-release.yml) builds the tag, uploads it as a Worker version with a version URL, and deploys it after the maintainer approves the approve job of the production environment. --dry-run prints the tag message and pushes nothing.`;
