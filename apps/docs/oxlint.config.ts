@@ -1,6 +1,7 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  dateGlobals,
   datePattern,
   itemQuerySchemaPaths,
   nodeAllowed,
@@ -75,6 +76,30 @@ export default defineConfig({
   overrides: [
     // The docs site is not plugin code, so the plugin's Node bans do not apply.
     nodeAllowed(["**/*"]),
+    {
+      files: ["src/**"],
+      rules: {
+        "no-restricted-globals": [
+          "error",
+          {
+            ...dateGlobals,
+            globals: [
+              ...dateGlobals.globals,
+              {
+                name: "fetch",
+                message:
+                  "Read data through TanStack Query with Start's integration (https://tanstack.com/start/latest/docs/framework/react/guide/tanstack-query): queryOptions whose queryFn calls a createServerFn. A server function reads an outside API through the shared stale-while-revalidate cache.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // Build-time Node code: the media upload and the OG card's font loader.
+      files: ["src/lib/media-store.ts", "src/lib/og-card.tsx"],
+      rules: { "no-restricted-globals": ["error", dateGlobals] },
+    },
     {
       // The kit components own the look that the call-site rules guard (DESIGN.md).
       files: ["src/components/ui/**"],
