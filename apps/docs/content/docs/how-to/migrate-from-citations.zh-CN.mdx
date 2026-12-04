@@ -87,22 +87,38 @@ ZotLit 直接读取你的 Zotero 文库。你不再需要导出 `.bib` 或 CSL J
 
     ZotLit 通过 `zotero-key` 属性识别文献笔记，该属性保存的是文献的 Zotero 条目标识符（例如 `RUGIER24`），而不是文献引用标识。Citations 不会写入这个属性。在笔记加上 `zotero-key` 之前，ZotLit 无法识别它：文库视图不会将这篇文献标记为 <UiLabel name={m.query_view_papers_note_marker()} />，让你创建笔记时会提示 <UiLabel name={m.notice_create_note_failed()} /> 原因是同名文件已存在。你的旧笔记不会被改动。
 
+    **一次关联所有旧笔记：**
+
+    1. 打开 <SettingsPath />。在 <UiLabel name={m.settings_link_notes_name()} /> 一行中，选择 <UiLabel name={m.settings_link_notes_action()} />。也可以运行 <Command inline name={m.command_link_existing_notes_name()} />。
+
+       ![ZotLit 设置页，“Link existing notes”一行及其“Link notes…”按钮以红框标出](/img/how-to/link-existing-notes-1-settings.webp)
+
+    2. 在 <UiLabel name={m.link_notes_folder_name()} /> 中输入旧笔记所在的文件夹，例如 `Reading notes`。ZotLit 也会读取其中的子文件夹。然后选择 <UiLabel name={m.link_notes_folder_continue()} />。
+
+       ![“Link existing notes to Zotero”对话框，文件夹输入框中填有 Reading notes，以红框标出](/img/how-to/link-existing-notes-2-folder.webp)
+
+    3. 查看预览。每篇可以关联的笔记旁会显示 ZotLit 找到的文献。ZotLit 先查找笔记中的 Zotero 链接，再查找 `citekey` 或 `citationKey` 属性，最后查找文件名。
+
+       ![对话框中的预览：两篇笔记可以关联，一篇按文件名找到条目，一篇按 Zotero 链接找到条目；另一篇笔记列在“No paper found”下](/img/how-to/link-existing-notes-3-preview.webp)
+
+    4. 检查跳过的笔记。文献引用标识对应多篇文献或找不到文献时，ZotLit 会跳过该笔记。文献已关联到另一篇笔记，或两篇笔记对应同一篇文献时，也会跳过。
+    5. 选择 <UiLabel name={m.link_notes_confirm_button({ count: 2 })} />。按钮上的数字是可以关联的笔记数量。ZotLit 只在这一步之后写入笔记。
+    6. 查看提示框。它会显示已关联、已有关联、已跳过和失败的笔记数量。
+
+    每篇已关联的笔记会增加一个 `zotero-key` 属性。笔记的其他内容保持你写的样子。
+
+    ![旧文献笔记 @rougier2014 原有属性不变，新增的 zotero-key 属性以红框标出](/img/how-to/link-existing-notes-4-linked-note.webp)
+
+    现在，这篇文献会在 <UiLabel name={m.library_view_name()} /> 视图中显示 <UiLabel name={m.query_view_papers_note_marker()} />。打开这篇文献时，ZotLit 会打开你的旧笔记。
+
     **手动关联单篇笔记：**
 
+    如果文献引用标识对应多篇文献，笔记会被跳过。请按以下步骤手动关联：
+
     1. 打开命令面板，运行 <Command inline name={m.command_open_template_data_explorer_name()} />。
-    2. 选择 <UiLabel name={m.template_data_explorer_choose_item()} />，搜索标题并选中对应文献。确认它的 <UiLabel name={m.workbench_field_citation_key()} /> 与你的笔记名称一致（Zotero 中可能有两篇同名文献）。
+    2. 选择 <UiLabel name={m.template_data_explorer_choose_item()} />，搜索标题并选中对应文献。确认它的 <UiLabel name={m.workbench_field_citation_key()} /> 与你的笔记名称一致。
     3. 右键点击浏览器的标签页标题，选择 <UiLabel name={m.command_copy_item_key_name()} />。提示框会确认 <UiLabel name={m.indexed_key_copied()} />
     4. 在旧笔记中添加名为 `zotero-key` 的属性，并粘贴刚才复制的标识符。
-
-    完成后，该文献会立即在 <UiLabel name={m.library_view_name()} /> 视图中显示 <UiLabel name={m.query_view_papers_note_marker()} />，ZotLit 会直接打开这篇旧笔记，而不再新建笔记。
-
-    **使用智能体批量关联多篇笔记：**
-
-    安装 [ZotLit skills](/docs/install-skill) 后，智能体可以一次性关联所有旧笔记，包括群组文库中的文献笔记（这类条目标识符带有群组前缀，例如 `ENGBT62Ag4200309`）。ZotLit 本身不会报告没有匹配项或匹配多篇文献的文献引用标识，skills 中也未内置这项任务，因此请求中需要写明属性名，并要求智能体列出所有跳过的笔记。执行该请求需要同时安装 `zotlit-query` 和 `zotlit-template` 两项 skill：
-
-    > 使用 ZotLit query 和 template skill。我正从 Citations 插件迁移过来。我的旧文献笔记位于 Reading notes 文件夹，文件名格式为 @ 加上文献引用标识。请为每篇笔记找到具有相同文献引用标识的 Zotero 条目，并添加 zotero-key 属性，值为该条目的 Zotero 条目标识符（Indexed Key，不是文献引用标识）。不要改动笔记中的其他任何内容。如果某个标识找不到对应条目、匹配到多个条目，或已有其他笔记使用了相同的 zotero-key，请跳过该笔记，并把这些笔记及原因列给我。完成后用 template-inspect 检查每篇已关联的笔记。
-
-    如果某个文献引用标识匹配到两篇文献，智能体会列出两篇文献的标题并保持笔记不变；你只需挑选正确的那篇并手动关联即可。
 
     **补全缺失属性（可选）：**
 
@@ -363,7 +379,7 @@ Pandoc 引用 `[@key]` 通过文献引用标识指定文献，因此即使该文
 
 ## 下一步 [#next]
 
-- [安装 ZotLit skills](/docs/install-skill)：配置 AI 智能体来转换模板或批量关联旧笔记。
+- [安装 ZotLit skills](/docs/install-skill)：配置 AI 智能体来转换模板。
 - [创建和打开文献笔记](/docs/how-to/create-and-open-notes)：从正文引用或文库视图打开文献笔记。
 - [自定义模板](/docs/how-to/customize-a-template)：在模板工作台中调整笔记布局或引文文本。
 - [配置 Frontmatter 属性](/docs/how-to/configure-frontmatter-properties)：控制 ZotLit 在更新笔记时如何填充和合并属性。

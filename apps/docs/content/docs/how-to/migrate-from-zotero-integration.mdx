@@ -55,7 +55,20 @@ Your literature notes, Zotero library, and citation keys stay intact when you sw
 
 Zotero Integration notes are regular Markdown files. They stay in your vault and remain readable after the switch.
 
-ZotLit identifies literature notes by a `zotero-key` frontmatter property. If your Zotero Integration notes already carry a Zotero key in frontmatter (and ZotLit can resolve it), ZotLit recognizes them. If not, treat them as standalone notes and create fresh literature notes through ZotLit.
+ZotLit identifies literature notes by a `zotero-key` property. Link your Zotero Integration notes once. ZotLit then opens them for their papers.
+
+1. Open <SettingsPath />. In the row <UiLabel name={m.settings_link_notes_name()} />, select <UiLabel name={m.settings_link_notes_action()} />. You can also run <Command inline name={m.command_link_existing_notes_name()} />.
+
+   ![The ZotLit settings tab with the Link existing notes row and its Link notes button, outlined in red](/img/how-to/link-existing-notes-1-settings.webp)
+
+2. In <UiLabel name={m.link_notes_folder_name()} />, type the folder of your Zotero Integration notes. ZotLit also reads its subfolders. Select <UiLabel name={m.link_notes_folder_continue()} />.
+3. Read the preview. ZotLit finds most Zotero Integration notes by their Zotero link, such as the `zotero://select` link in `desktopURI`. Notes without a link match by a `citekey` property or the file name.
+
+   ![The preview of the dialog: two notes ready to link, one found by its file name and one by its Zotero link, and one note under No paper found](/img/how-to/link-existing-notes-3-preview.webp)
+
+4. Select <UiLabel name={m.link_notes_confirm_button({ count: 2 })} />. The button shows the number of notes ready to link.
+
+ZotLit adds only the `zotero-key` property to each linked note. For the skip reasons and the steps to link one note by hand, see [Link your old notes to Zotero](/docs/how-to/migrate-from-citations#link-old-notes).
 
 ZotLit does not read Zotero Integration's `%% begin notes %%` / `%% end notes %%` persist markers. Those markers remain as inert comments in the file.
 

@@ -87,22 +87,38 @@ ZotLit reads your Zotero library directly. You no longer need an exported `.bib`
 
     ZotLit identifies a literature note by the property `zotero-key`, which holds the paper's Zotero item key (for example `RUGIER24`), not the citation key. Citations wrote no such property. Until a note has `zotero-key`, ZotLit does not see it: the Library View does not mark the paper <UiLabel name={m.query_view_papers_note_marker()} />, and when you ask ZotLit to write the note, it shows this notice: <UiLabel name={m.notice_create_note_failed()} /> The cause is that the file name is already taken. Your old note stays unchanged.
 
+    **All old notes at once:**
+
+    1. Open <SettingsPath />. In the row <UiLabel name={m.settings_link_notes_name()} />, select <UiLabel name={m.settings_link_notes_action()} />. You can also run <Command inline name={m.command_link_existing_notes_name()} />.
+
+       ![The ZotLit settings tab with the Link existing notes row and its Link notes button, outlined in red](/img/how-to/link-existing-notes-1-settings.webp)
+
+    2. In <UiLabel name={m.link_notes_folder_name()} />, type the folder of your old notes, such as `Reading notes`. ZotLit also reads its subfolders. Select <UiLabel name={m.link_notes_folder_continue()} />.
+
+       ![The Link existing notes to Zotero dialog with Reading notes typed in the Folder field, outlined in red](/img/how-to/link-existing-notes-2-folder.webp)
+
+    3. Read the preview. Each note ready to link shows the paper that ZotLit found for it. ZotLit looks for a Zotero link in the note first, then a `citekey` or `citationKey` property, then the file name.
+
+       ![The preview of the dialog: two notes ready to link, one found by its file name and one by its Zotero link, and one note under No paper found](/img/how-to/link-existing-notes-3-preview.webp)
+
+    4. Check the skipped notes. ZotLit skips a note when more than one paper has its citation key, or no paper has it. It also skips a note when another note already links the paper, or when two notes match one paper.
+    5. Select <UiLabel name={m.link_notes_confirm_button({ count: 2 })} />. The button shows the number of notes ready to link. ZotLit writes to your notes only after this step.
+    6. Read the notice. It gives the number of notes linked, already linked, skipped, and failed.
+
+    Each linked note gets one new property, `zotero-key`. The rest of the note stays as you wrote it.
+
+    ![The old literature note @rougier2014 with its properties unchanged and the new zotero-key property, outlined in red](/img/how-to/link-existing-notes-4-linked-note.webp)
+
+    The paper now shows <UiLabel name={m.query_view_papers_note_marker()} /> in the <UiLabel name={m.library_view_name()} /> view. ZotLit opens your old note when you open the paper.
+
     **One note by hand:**
 
+    Link a skipped note by hand when more than one paper has its citation key:
+
     1. Run <Command inline name={m.command_open_template_data_explorer_name()} /> from the command palette.
-    2. Select <UiLabel name={m.template_data_explorer_choose_item()} />, search the title, and select the paper. Check that its <UiLabel name={m.workbench_field_citation_key()} /> matches your note name (two Zotero items can have the same title).
+    2. Select <UiLabel name={m.template_data_explorer_choose_item()} />, search the title, and select the paper. Check that its <UiLabel name={m.workbench_field_citation_key()} /> matches your note name.
     3. Right-click the explorer's tab header and select <UiLabel name={m.command_copy_item_key_name()} />. A notice confirms <UiLabel name={m.indexed_key_copied()} />
     4. In the old note, add a property named `zotero-key` and paste the key.
-
-    At once, the paper shows <UiLabel name={m.query_view_papers_note_marker()} /> in the <UiLabel name={m.library_view_name()} /> view, and ZotLit opens this note for the paper instead of making a new one.
-
-    **Many notes, with an agent:**
-
-    With the [ZotLit skills](/docs/install-skill) installed, an agent can link every old note in one pass, including notes for papers in group libraries (whose item key has a group part, such as `ENGBT62Ag4200309`). ZotLit itself does not report a citation key that matches no paper or more than one paper, and the skills do not describe this task, so the request names the property and asks the agent to report any skipped notes. Install both the `zotlit-query` and the `zotlit-template` skills for this request:
-
-    > Use the ZotLit query and template skills. I moved from the Citations plugin. My old literature notes are in the folder Reading notes, named @ plus the citation key. For each note, find the Zotero item with that citation key and add the property zotero-key with the item's Zotero item key (the Indexed Key, not the citation key). Change nothing else in the notes. Do not link a note when its key matches no item or more than one item, or when another note already has that zotero-key: list those notes for me with the reason. Check each linked note with template-inspect.
-
-    When a citation key matches two papers, the agent lists both titles and leaves the note untouched; pick the right paper and link that note by hand.
 
     **Fill missing properties (optional):**
 
@@ -361,7 +377,7 @@ See the [template data reference](/docs/reference/templates/data) for the full l
 
 ## Next
 
-- [Install the ZotLit skills](/docs/install-skill) — set up an AI agent to translate templates or link existing notes.
+- [Install the ZotLit skills](/docs/install-skill) — set up an AI agent to translate templates.
 - [Create and open literature notes](/docs/how-to/create-and-open-notes) — open literature notes from inline citations or the library view.
 - [Customize a template](/docs/how-to/customize-a-template) — adjust your note layout or citation text in the Template Workbench.
 - [Configure frontmatter properties](/docs/how-to/configure-frontmatter-properties) — control how ZotLit fills and merges note properties on update.

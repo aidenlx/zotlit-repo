@@ -137,7 +137,7 @@ export const layerLinkNotes: Layer.Layer<
               concurrency: 1,
               run: (task: LinkTask) =>
                 Effect.gen(function* () {
-                  const file = yield* vault.getFileByPath(task.path);
+                  const file = yield* vault.getFileByPath(task.notePath);
                   if (!file) return "skipped" as const;
                   const linked = yield* linkNote(file, task.indexedKey);
                   return linked ? ("updated" as const) : ("skipped" as const);

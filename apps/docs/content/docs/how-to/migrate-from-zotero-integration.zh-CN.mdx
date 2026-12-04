@@ -55,7 +55,20 @@ import { m } from "#paraglide/messages.js";
 
 Zotero Integration 的笔记是普通的 Markdown 文件。切换后，它们仍会保留在你的仓库中并保持可读。
 
-ZotLit 通过 `zotero-key` 属性来识别文献笔记。如果你的 Zotero Integration 笔记在属性中已包含 Zotero 标识符（且 ZotLit 能够解析它），ZotLit 就会识别它们。如果没有，请将其视为独立笔记，并通过 ZotLit 创建全新的文献笔记。
+ZotLit 通过 `zotero-key` 属性来识别文献笔记。请将 Zotero Integration 笔记关联一次。之后，打开对应文献时 ZotLit 会直接打开这些笔记。
+
+1. 打开 <SettingsPath />。在 <UiLabel name={m.settings_link_notes_name()} /> 一行中，选择 <UiLabel name={m.settings_link_notes_action()} />。也可以运行 <Command inline name={m.command_link_existing_notes_name()} />。
+
+   ![ZotLit 设置页，“Link existing notes”一行及其“Link notes…”按钮以红框标出](/img/how-to/link-existing-notes-1-settings.webp)
+
+2. 在 <UiLabel name={m.link_notes_folder_name()} /> 中输入 Zotero Integration 笔记所在的文件夹。ZotLit 也会读取其中的子文件夹。然后选择 <UiLabel name={m.link_notes_folder_continue()} />。
+3. 查看预览。大多数 Zotero Integration 笔记会通过 Zotero 链接找到文献，例如 `desktopURI` 中的 `zotero://select` 链接。没有链接的笔记会按 `citekey` 属性或文件名匹配。
+
+   ![对话框中的预览：两篇笔记可以关联，一篇按文件名找到条目，一篇按 Zotero 链接找到条目；另一篇笔记列在“No paper found”下](/img/how-to/link-existing-notes-3-preview.webp)
+
+4. 选择 <UiLabel name={m.link_notes_confirm_button({ count: 2 })} />。按钮上的数字是可以关联的笔记数量。
+
+ZotLit 只为每篇已关联的笔记添加 `zotero-key` 属性。跳过笔记的原因以及手动关联单篇笔记的步骤，请参阅[将旧笔记关联到 Zotero](/docs/how-to/migrate-from-citations#link-old-notes)。
 
 ZotLit 不会读取 Zotero Integration 的 `%% begin notes %%` / `%% end notes %%` 持久化标记。这些标记将作为普通注释保留在文件中。
 
