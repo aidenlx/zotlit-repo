@@ -24,6 +24,7 @@ import { ogCards } from "./src/lib/og-cards.ts";
 import { prerenderPages } from "./src/lib/prerender-pages.ts";
 import { renderSiteRedirectsFile } from "./src/lib/redirects.ts";
 import type { DocsLine } from "./src/lib/shared.ts";
+import { OG_IMAGE_ROOT } from "./src/lib/shared.ts";
 
 const packageRoot = import.meta.dirname;
 let recordings: StoredVideo[] | undefined;
@@ -115,6 +116,7 @@ function machineAssets(): Plugin {
           return { type, body: skill };
         }
 
+        if (!path.startsWith(OG_IMAGE_ROOT)) return undefined;
         const card = (await ogCards(packageRoot)).get(path);
         if (!card) return undefined;
         return { type: "image/webp", body: await renderCard(card) };

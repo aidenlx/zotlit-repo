@@ -61,12 +61,14 @@ export const ogTypes = [
 ] as const;
 export type OgType = (typeof ogTypes)[number];
 
+export const OG_IMAGE_ROOT = "/og/";
+
 export function ogImageUrl(
   type: OgType,
   { slugs = [], locale = "en" }: { slugs?: string[]; locale?: SiteLocale } = {},
 ) {
   const edition = locale === "zh-CN" ? ["zh-CN"] : [];
-  return `/og/${[...edition, type, ...slugs, "image.webp"].join("/")}`;
+  return `${OG_IMAGE_ROOT}${[...edition, type, ...slugs, "image.webp"].join("/")}`;
 }
 
 const isoDay = /^\d{4}-(?:0[1-9]|1[0-2])-(?:[12]\d|0[1-9]|3[01])$/u;
