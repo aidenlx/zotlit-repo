@@ -1,7 +1,7 @@
-import { Effect, Option, Redacted, Schema } from "effect";
+import { Clock, Effect, Option, Redacted, Schema } from "effect";
+import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
-import type { HttpClient } from "effect/http";
-import { HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import {
   OAUTH_CLIENT_ID,
@@ -10,6 +10,7 @@ import {
 } from "@zotlit/cloud-contract";
 
 import type { CloudConfig } from "./cloud.ts";
+import type { CallbackParams } from "./state.ts";
 import { TokenFailure } from "./state.ts";
 
 export class TokenRequestFailed extends Schema.TaggedError<
@@ -20,6 +21,39 @@ export class TokenRequestFailed extends Schema.TaggedError<
   status: Schema.optionalKey(Schema.Finite),
   invalidGrant: Schema.optionalKey(Schema.Literal(true)),
 }) {}
+
+export class InsecureIssuer extends Schema.TaggedError<
+  InsecureIssuer,
+  { readonly brand: unique symbol }
+>()("InsecureIssuer", {}) {}
+
+export class CallbackRejected extends Schema.TaggedError<
+  CallbackRejected,
+  { readonly brand: unique symbol }
+>()("CallbackRejected", {
+  reason: Schema.Literals([
+    "stateMismatch",
+    "transactionMismatch",
+    "missingIssuer",
+    "issuerMismatch",
+    "missingCode",
+  ]),
+}) {}
+
+export class AuthorizationRefused extends Schema.TaggedError<
+  AuthorizationRefused,
+  { readonly brand: unique symbol }
+>()("AuthorizationRefused", { accessDenied: Schema.Boolean }) {}
+
+export const Transaction = Schema.Struct({
+  issuer: Schema.String,
+  clientId: Schema.String,
+  state: Schema.String,
+  codeVerifier: Schema.String,
+  redirectUri: Schema.String,
+  requestedAt: Schema.Finite,
+});
+export type Transaction = typeof Transaction.Type;
 
 const TokenAnswer = Schema.Struct({
   access_token: Schema.NonEmptyString,
@@ -39,129 +73,189 @@ export interface Tokens {
   readonly expiresInSeconds: number;
 }
 
-const randomText = (bytes: number) =>
-  Base64Url.encode(crypto.getRandomValues(new Uint8Array(bytes)));
-
-export const newSignIn = Effect.gen(function* () {
-  const verifier = randomText(32);
-  const digest = yield* Effect.promise(() =>
-    crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)),
-  );
-  return {
-    state: randomText(16),
-    verifier,
-    challenge: Base64Url.encode(new Uint8Array(digest)),
-  };
-});
-
-export function authorizeUrl(
-  config: CloudConfig,
-  { state, challenge }: { readonly state: string; readonly challenge: string },
-): string {
-  const query = new URLSearchParams({
-    response_type: "code",
-    client_id: OAUTH_CLIENT_ID,
-    redirect_uri: OAUTH_REDIRECT_URI,
-    scope: OAUTH_SCOPES.join(" "),
-    state,
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-    resource: config.apiAudience,
-  });
-  return `${config.issuer}/oauth2/authorize?${query.toString()}`;
+export interface OAuthClient {
+  readonly authorize: Effect.Effect<
+    { readonly url: URL; readonly transaction: Transaction },
+    InsecureIssuer
+  >;
+  checkCallback(
+    transaction: Transaction,
+    params: CallbackParams,
+  ): Effect.Effect<string, CallbackRejected | AuthorizationRefused>;
+  exchangeCode(options: {
+    readonly code: string;
+    readonly codeVerifier: string;
+    readonly redirectUri: string;
+  }): Effect.Effect<Tokens, TokenRequestFailed>;
+  refresh(
+    refreshToken: Redacted.Redacted,
+  ): Effect.Effect<Tokens, TokenRequestFailed>;
+  revoke(
+    token: Redacted.Redacted,
+    options: { readonly tokenTypeHint: "refresh_token" },
+  ): Effect.Effect<void, TokenRequestFailed>;
 }
 
-const accepted = Effect.fnUntraced(function* (
-  http: HttpClient.HttpClient,
-  url: string,
-  params: Readonly<Record<string, string>>,
-) {
-  const response = yield* http
-    .execute(
-      HttpClientRequest.post(url).pipe(
-        HttpClientRequest.bodyUrlParams({
-          client_id: OAUTH_CLIENT_ID,
-          ...params,
-        }),
-      ),
-    )
-    .pipe(
-      Effect.mapError(() => TokenRequestFailed.make({ reason: "transport" })),
-    );
-  const { status } = response;
-  if (status < 200 || status >= 300) {
-    const body = yield* Effect.option(response.json);
-    const refusal = Option.flatMap(body, (json) => decodeRefusal(json));
-    return yield* TokenRequestFailed.make(
-      Option.match(refusal, {
-        onNone: () => ({ reason: "status", status }),
-        onSome: ({ error }) => ({
-          reason: "refused",
-          status,
-          ...(error === "invalid_grant" ? { invalidGrant: true } : {}),
-        }),
-      }),
-    );
-  }
-  return response;
-});
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
-const tokenRequest = Effect.fnUntraced(function* (
-  http: HttpClient.HttpClient,
-  config: CloudConfig,
-  grant: Readonly<Record<string, string>>,
-) {
-  const response = yield* accepted(http, `${config.issuer}/oauth2/token`, {
-    resource: config.apiAudience,
-    ...grant,
-  });
-  const answer = yield* HttpClientResponse.schemaBodyJson(TokenAnswer)(
-    response,
-  ).pipe(
-    Effect.mapError(() =>
-      TokenRequestFailed.make({
-        reason: "malformed",
-        status: response.status,
-      }),
-    ),
+export function isSecureIssuer(issuer: string): boolean {
+  if (!URL.canParse(issuer)) return false;
+  const url = new URL(issuer);
+  return (
+    url.username === "" &&
+    url.password === "" &&
+    (url.protocol === "https:" ||
+      (url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname)))
   );
-  return {
-    accessToken: Redacted.make(answer.access_token),
-    refreshToken: Redacted.make(answer.refresh_token),
-    expiresInSeconds: answer.expires_in,
-  } satisfies Tokens;
-});
+}
 
-export const exchangeCode = (
-  http: HttpClient.HttpClient,
-  config: CloudConfig,
-  { code, verifier }: { readonly code: string; readonly verifier: string },
-) =>
-  tokenRequest(http, config, {
-    grant_type: "authorization_code",
-    code,
-    redirect_uri: OAUTH_REDIRECT_URI,
-    code_verifier: verifier,
-  });
-
-export const refreshTokens = (
-  http: HttpClient.HttpClient,
-  config: CloudConfig,
-  refreshToken: Redacted.Redacted,
-) =>
-  tokenRequest(http, config, {
-    grant_type: "refresh_token",
-    refresh_token: Redacted.value(refreshToken),
-  });
-
-export const revokeRefreshToken = (
-  http: HttpClient.HttpClient,
-  config: CloudConfig,
-  refreshToken: Redacted.Redacted,
-) =>
-  Effect.asVoid(
-    accepted(http, `${config.issuer}/oauth2/revoke`, {
-      token: Redacted.value(refreshToken),
-      token_type_hint: "refresh_token",
-    }),
+export const oauthClient = Effect.gen(function* () {
+  const http = yield* HttpClient.HttpClient;
+  const random = yield* SecureRandom.SecureRandom;
+  const digest = yield* Digest.Digest;
+  const randomText = Effect.map(random.randomBytes(32), (bytes) =>
+    Base64Url.encode(bytes),
   );
+
+  return (config: CloudConfig): OAuthClient => {
+    const secure = isSecureIssuer(config.issuer);
+
+    const accepted = Effect.fnUntraced(function* (
+      url: string,
+      params: Readonly<Record<string, string>>,
+    ) {
+      if (!secure)
+        return yield* TokenRequestFailed.make({ reason: "insecure" });
+      const response = yield* http
+        .execute(
+          HttpClientRequest.post(url).pipe(
+            HttpClientRequest.bodyUrlParams({
+              client_id: OAUTH_CLIENT_ID,
+              ...params,
+            }),
+          ),
+        )
+        .pipe(
+          Effect.mapError(() =>
+            TokenRequestFailed.make({ reason: "transport" }),
+          ),
+        );
+      const { status } = response;
+      if (status < 200 || status >= 300) {
+        const body = yield* Effect.option(response.json);
+        const refusal = Option.flatMap(body, (json) => decodeRefusal(json));
+        return yield* TokenRequestFailed.make(
+          Option.match(refusal, {
+            onNone: () => ({ reason: "status", status }),
+            onSome: ({ error }) => ({
+              reason: "refused",
+              status,
+              ...(error === "invalid_grant" ? { invalidGrant: true } : {}),
+            }),
+          }),
+        );
+      }
+      return response;
+    });
+
+    const tokenRequest = Effect.fnUntraced(function* (
+      grant: Readonly<Record<string, string>>,
+    ) {
+      const response = yield* accepted(`${config.issuer}/oauth2/token`, {
+        resource: config.apiAudience,
+        ...grant,
+      });
+      const answer = yield* HttpClientResponse.schemaBodyJson(TokenAnswer)(
+        response,
+      ).pipe(
+        Effect.mapError(() =>
+          TokenRequestFailed.make({
+            reason: "malformed",
+            status: response.status,
+          }),
+        ),
+      );
+      return {
+        accessToken: Redacted.make(answer.access_token),
+        refreshToken: Redacted.make(answer.refresh_token),
+        expiresInSeconds: answer.expires_in,
+      } satisfies Tokens;
+    });
+
+    return {
+      authorize: Effect.gen(function* () {
+        if (!secure) return yield* InsecureIssuer.make({});
+        const state = yield* randomText;
+        const codeVerifier = yield* randomText;
+        const challenge = yield* digest.digest(
+          Digest.sha256,
+          new TextEncoder().encode(codeVerifier),
+        );
+        const url = new URL(`${config.issuer}/oauth2/authorize`);
+        for (const [key, value] of [
+          ["response_type", "code"],
+          ["client_id", OAUTH_CLIENT_ID],
+          ["redirect_uri", OAUTH_REDIRECT_URI],
+          ["scope", OAUTH_SCOPES.join(" ")],
+          ["state", state],
+          ["code_challenge", Base64Url.encode(challenge)],
+          ["code_challenge_method", "S256"],
+          ["resource", config.apiAudience],
+        ] as const)
+          url.searchParams.append(key, value);
+        return {
+          url,
+          transaction: {
+            issuer: config.issuer,
+            clientId: OAUTH_CLIENT_ID,
+            state,
+            codeVerifier,
+            redirectUri: OAUTH_REDIRECT_URI,
+            requestedAt: yield* Clock.currentTimeMillis,
+          },
+        };
+      }),
+      checkCallback: Effect.fnUntraced(function* (transaction, params) {
+        if (params.state !== transaction.state)
+          return yield* CallbackRejected.make({ reason: "stateMismatch" });
+        if (
+          transaction.issuer !== config.issuer ||
+          transaction.clientId !== OAUTH_CLIENT_ID
+        )
+          return yield* CallbackRejected.make({
+            reason: "transactionMismatch",
+          });
+        if (params.iss === undefined)
+          return yield* CallbackRejected.make({ reason: "missingIssuer" });
+        if (params.iss !== config.issuer)
+          return yield* CallbackRejected.make({ reason: "issuerMismatch" });
+        if (params.error !== undefined)
+          return yield* AuthorizationRefused.make({
+            accessDenied: params.error === "access_denied",
+          });
+        if (!params.code)
+          return yield* CallbackRejected.make({ reason: "missingCode" });
+        return params.code;
+      }),
+      exchangeCode: ({ code, codeVerifier, redirectUri }) =>
+        tokenRequest({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: redirectUri,
+          code_verifier: codeVerifier,
+        }),
+      refresh: (refreshToken) =>
+        tokenRequest({
+          grant_type: "refresh_token",
+          refresh_token: Redacted.value(refreshToken),
+        }),
+      revoke: (token, { tokenTypeHint }) =>
+        Effect.asVoid(
+          accepted(`${config.issuer}/oauth2/revoke`, {
+            token: Redacted.value(token),
+            token_type_hint: tokenTypeHint,
+          }),
+        ),
+    };
+  };
+});

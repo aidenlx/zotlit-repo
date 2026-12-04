@@ -18,10 +18,23 @@ it.effect.each([
   [CallbackOutcome.Withdrawn(), []],
   [
     CallbackOutcome.Failed({ reason: "unknown-state" }),
+    [[m.notice_account_sign_in_link_unknown()]],
+  ],
+  [
+    CallbackOutcome.Failed({ reason: "used" }),
+    [[m.notice_account_sign_in_link_used()]],
+  ],
+  [
+    CallbackOutcome.Failed({ reason: "expired" }),
+    [[m.notice_account_sign_in_link_expired()]],
+  ],
+  [CallbackOutcome.Failed({ reason: "other-vault" }), []],
+  [
+    CallbackOutcome.Failed({ reason: "exchange" }),
     [[m.notice_account_sign_in_failed()]],
   ],
 ] as const)(
-  "hands the callback of the link to the account and shows the notice of its outcome, and none for an attempt that no longer waits %#",
+  "hands the callback of the link to the account and shows the notice of its outcome, and none for an attempt that no longer waits or that another vault started %#",
   ([outcome, notices]) =>
     Effect.gen(function* () {
       const received: CallbackParams[] = [];

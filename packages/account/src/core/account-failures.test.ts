@@ -754,7 +754,7 @@ describe("the browser page of a sign-in attempt", () => {
   );
 
   it.effect(
-    "ends the attempt as failed when the page does not open, with no route, no verifier and no page to close",
+    "ends the attempt as failed when the page does not open, with no route, no transaction and no page to close",
     () =>
       Effect.gen(function* () {
         const { browser, pending, service } = yield* vault;
@@ -768,7 +768,7 @@ describe("the browser page of a sign-in attempt", () => {
           AccountState.SignedOut({ notice: "failed" }),
         );
         assert.strictEqual(pending.routes.size, 0);
-        assert.strictEqual(pending.verifiers.size, 0);
+        assert.strictEqual(pending.transactions.size, 0);
         assert.deepStrictEqual(browser.calls, []);
         browser.page.refusesOpen = false;
         yield* service.signIn;
@@ -802,6 +802,29 @@ describe("the requests of the account", () => {
             ["refresh_token", SCRIPTED_CLOUD.apiAudience],
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "starts no sign-in and sends no request when the account address is plain HTTP on another computer",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, browser, origins, service } = yield* vault;
+        origins.now = {
+          ...SCRIPTED_CLOUD,
+          accountOrigin: "http://account.test",
+          issuer: "http://account.test/api/auth",
+        };
+
+        yield* service.signIn;
+
+        assert.lengthOf(browser.opened, 0);
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "none" }),
+        );
+        assert.lengthOf(cloud.requests, 0);
       }),
   );
 
@@ -954,7 +977,7 @@ describe("the records of a sign-in", () => {
 
       assert.strictEqual(outcome._tag, "Failed");
       assert.strictEqual(pending.routes.size, 0);
-      assert.strictEqual(pending.verifiers.size, 0);
+      assert.strictEqual(pending.transactions.size, 0);
       const state = yield* service.state;
       assert.deepStrictEqual(
         state,

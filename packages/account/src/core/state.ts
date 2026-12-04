@@ -106,6 +106,7 @@ export function transition(
 
 export type CallbackFailure =
   | "unknown-state"
+  | "used"
   | "other-vault"
   | "expired"
   | "issuer"
@@ -133,6 +134,7 @@ export const TokenFailure = Schema.Literals([
   "refused",
   "status",
   "malformed",
+  "insecure",
 ]);
 export type TokenFailure = typeof TokenFailure.Type;
 

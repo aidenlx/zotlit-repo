@@ -76,7 +76,12 @@ describe("what the account writes to the console of the plugin", () => {
       const verifiers: string[] = [];
       const signInWith = Effect.gen(function* () {
         yield* service.signIn;
-        verifiers.push(...pending.verifiers.values());
+        verifiers.push(
+          ...Array.from(
+            pending.transactions.values(),
+            ({ codeVerifier }) => codeVerifier,
+          ),
+        );
         yield* service.receiveCallback({
           state: new URL(browser.opened.at(-1)!).searchParams.get("state")!,
           code: SECRETS.code,
