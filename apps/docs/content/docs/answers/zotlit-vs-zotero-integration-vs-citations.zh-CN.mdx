@@ -9,7 +9,7 @@ faq:
   - question: 哪款插件支持在 iPad 或 Android 上使用？
     answer: ZotLit 支持，通过 Zotero 在线文库：它在 Android System WebView 133 或 iOS 18.6 及更新版本上用 Zotero API 密钥读取你的文库，创建文献笔记需要桌面端。Zotero Integration 和 Citations 在各自的清单文件中标记为仅限桌面端（desktop only）。
   - question: 如果不使用 Zotero，应该使用哪款插件？
-    answer: Citations。它读取 BibLaTeX 或 CSL-JSON 文件，其 README 建议其他文献管理软件的用户检查其软件是否支持导出这两种格式。ZotLit 和 Zotero Integration 仅支持配合 Zotero 使用。
+    answer: ZotLit 和 Zotero Integration 仅支持配合 Zotero 使用。Citations 读取 BibLaTeX 或 CSL-JSON 文件，但 Citations 0.4.5 在 Obsidian 1.15 中已无法加载。Obsidian 不再运行旧版 ES5 JavaScript 插件，且 Citations 自 2022 年 9 月 24 日后再无新版本发布。
   - question: Obsidian 更新后 Citations 无法使用了，该怎么办？
     answer: Citations 0.4.5 在 Obsidian 1.15 上无法启动，因为 Obsidian 不再运行其旧版 JavaScript 格式。每次启动时，Obsidian 都会显示提示 Failed to load plugin “obsidian-citation-plugin”。你原有的文献笔记是普通的 Markdown 文件，笔记正文和 [[@…]] 链接都会完好保留。安装 ZotLit，将文件夹和 @citationKey 笔记名称设为与原来一致，把旧笔记关联到 Zotero，具体步骤请参阅从 Citations 迁移指南。
 ---
@@ -18,7 +18,7 @@ import { LessonLink } from "#components/lesson-link.tsx";
 
 ## 哪款 Obsidian 的 Zotero 插件最适合你？ [#which-plugin]
 
-如果你想在 Obsidian 内直接阅读和标注 PDF、将高亮与自己的笔记并排整理、边写边引用并导出 Word 文档，请选择 ZotLit。它需要较新版本的 Obsidian（1.15.1 或更高版本）以及 Zotero 9 或 10。如果你只需要从导出的参考文献文件中插入引用并生成简单的文献笔记（包括来自非 Zotero 的文献管理软件），请选择 Citations。如果你的笔记已经依赖其模板，且它仍能在你的 Zotero 和 Better BibTeX 环境下正常工作，请选择 Zotero Integration。
+如果你想在 Obsidian 内直接阅读和标注 PDF、将高亮与自己的笔记并排整理、边写边引用并导出 Word 文档，请选择 ZotLit。它需要较新版本的 Obsidian（1.15.1 或更高版本）以及 Zotero 9 或 10。如果你的笔记已经依赖 Zotero Integration 的模板，且它仍能在你的 Zotero 和 Better BibTeX 环境下正常工作，请选择 Zotero Integration。Citations 在 Obsidian 1.15 中已无法加载。如果你之前使用它，可以按照[从 Citations 迁移指南](/docs/how-to/migrate-from-citations)迁移到 ZotLit。
 
 下文关于 Zotero Integration 和 Citations 的所有信息均于 2026 年 11 月 11 日核对自各自的代码仓库。
 
@@ -44,11 +44,15 @@ import { LessonLink } from "#components/lesson-link.tsx";
 - 其模板可在每次导入时保留笔记中的多个独立部分（多个 `persist` 块），并筛选自上次导入以来新增的标注（`lastImportDate`）。ZotLit 每篇笔记只有一个托管区域，并在每次更新时全量重写该区域。
 - 其仓库目前由 Obsidian Community Archive 托管，该组织自称为“不再由原作者维护的热门社区插件和主题的归宿”。
 
-## 适合选择 Citations 的场景 [#where-citations-fits]
+## 如果你现在正在使用 Citations [#where-citations-fits]
 
-- 你使用的是 Zotero 以外的文献管理软件，或者更倾向于使用参考文献文件而非实时连接：Citations 可以读取 BibLaTeX（.bib）或 CSL-JSON 导出文件，后台无需运行任何额外程序。
-- 你只需要为每篇文献生成一篇文献笔记，并插入 Markdown 引用。
-- Citations 0.4.5（发布于 2022 年 9 月 24 日）在 Obsidian 1.15 上无法启动（[issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288)），因为 Obsidian 1.15 不再运行其旧版 JavaScript 格式（2026 年 12 月 4 日核实）。
+Citations 通过读取导出的 BibLaTeX（`.bib`）或 CSL-JSON 文件来生成文献笔记和 Markdown 引用。以下事实核实于 2026 年 12 月 4 日：
+
+- Citations 的最后一个版本是 0.4.5，发布于 2022 年 9 月 24 日，此后未再发布新版本。
+- 在 Obsidian 1.15 中，Citations 0.4.5 无法加载。Obsidian 会显示提示 `Failed to load plugin "obsidian-citation-plugin"`，原因是 Obsidian 不再运行以旧版 ES5 JavaScript 构建的插件。
+- [Issue #288](https://github.com/hans/obsidian-citation-plugin/issues/288) 提交于 2026 年 10 月 25 日，目前仍处于开启状态，维护者尚未回复。
+- 社区提交的修复 [pull request #289](https://github.com/hans/obsidian-citation-plugin/pull/289) 尚未合并。
+- 如果你要将现有的 `@citekey` 文献笔记和 `[[@…]]` 链接迁移到 ZotLit，请按照[从 Citations 迁移指南](/docs/how-to/migrate-from-citations)操作。
 
 ## ZotLit 相对不适用的场景 [#where-zotlit-is-the-weaker-choice]
 
@@ -72,7 +76,7 @@ ZotLit 支持，通过 Zotero 在线文库：它在 Android System WebView 133 �
 
 ### 如果不使用 Zotero，应该使用哪款插件？ [#which-plugin-should-i-use-if-i-do-not-use-zotero]
 
-Citations。它读取 BibLaTeX 或 CSL-JSON 文件，其 README 建议其他文献管理软件的用户检查其软件是否支持导出这两种格式。ZotLit 和 Zotero Integration 仅支持配合 Zotero 使用。
+ZotLit 和 Zotero Integration 仅支持配合 Zotero 使用。Citations 读取 BibLaTeX 或 CSL-JSON 文件，但 Citations 0.4.5 在 Obsidian 1.15 中已无法加载。Obsidian 不再运行旧版 ES5 JavaScript 插件，且 Citations 自 2022 年 9 月 24 日后再无新版本发布。
 
 ### Obsidian 更新后 Citations 无法使用了，该怎么办？ [#citations-stopped-working-after-an-obsidian-update-what-now]
 

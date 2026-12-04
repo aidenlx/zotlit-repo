@@ -1,0 +1,373 @@
+---
+title: "从 Citations 迁移"
+searchTitle: "用 ZotLit 替换 Obsidian 的 Citations 插件"
+description: "Citations 在 Obsidian 1.15 中已无法加载。保留你的 @citekey 文献笔记和 [[@…]] 链接，按步骤迁移到 ZotLit。"
+---
+
+import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
+import { Steps, Step } from "fumadocs-ui/components/steps";
+import { Command } from "#components/command.tsx";
+import { SettingsPath } from "#components/settings-path.tsx";
+import { UiLabel } from "#components/ui-label.tsx";
+import { m } from "#paraglide/messages.js";
+
+保留你原有的 `@citekey` 文献笔记、笔记正文和 `[[@…]]` 链接，由 ZotLit 接管文献笔记创建与引用工作。整个迁移过程不会删除或改写旧笔记的正文。步骤如下：
+
+1. 将[笔记文件夹](#same-folder)和 [`@citationKey` 笔记名称](#same-note-names)设为与原来一致。
+2. [将旧笔记关联到 Zotero](#link-old-notes)，让 ZotLit 识别它们。
+3. 使用 AI 智能体[转换你的模板](#translate-template)，或直接粘贴现成的配置方案。
+4. 选择你的 [`[[@…]]` 链接](#links)如何作为引用生效。
+
+## 准备工作 [#requirements]
+
+- Obsidian 1.15.1 或更高版本（安装包版本 1.13.4 或更高）。
+- 同一台电脑上安装 Zotero 9 或 10。
+- 在 Zotero 中安装 Better BibTeX。如果你之前的文献引用标识就是由它生成的，说明已经装好。
+- 文献引用标识仍与旧笔记名称一致。抽查一篇文献：它在 Zotero 的 **Citation Key** 字段中的值，必须等于去掉 `@` 后的旧笔记名称。
+
+ZotLit 直接读取你的 Zotero 文库。你不再需要导出 `.bib` 或 CSL JSON 文件，也可以关闭“保持更新（Keep updated）”自动导出任务。
+
+## 功能对应关系 [#what-moves-where]
+
+| 在 Citations 中                                           | 在 ZotLit 中                                                                                                                                                                                                                     |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 导出的 `.bib` / CSL JSON 文件、**Citation database path** | 无需导出。ZotLit 直接读取 Zotero。                                                                                                                                                                                               |
+| **Literature note folder**（默认 `Reading notes`）        | 在 <SettingsPath /> 中设置 <UiLabel name={m.settings_profile_folder_name()} />                                                                                                                                                   |
+| 标题模板 `@{{citekey}}`                                   | <UiLabel name={m.workbench_name_filename_label()} /> 设为 `@{{ zt.citationKey }}`                                                                                                                                                |
+| 内容模板（Handlebars）                                    | 配置方案中的文献笔记模板（Liquid）。属性写在 <UiLabel name={m.workbench_tab_properties()} /> 标签页，笔记正文写在 <UiLabel name={m.workbench_tab_note()} /> 标签页。                                                             |
+| **Open literature note**（`Ctrl+Shift+O`）                | 在 <UiLabel name={m.library_view_name()} /> 视图中选择 <UiLabel name={m.library_view_menu_write_note()} /> / <UiLabel name={m.library_view_menu_open_note()} />；或运行 <Command inline name={m.command_open_lit_note_name()} /> |
+| **Insert literature note link**（`Ctrl+Shift+E`）         | 输入 `[[@` 并选择笔记（Obsidian 原生链接），或修改引文文本，使 `[@` 插入 `[[@key]]`（参见[通过 `[@` 插入 `[[@citekey]]`](#insert-wikilink-with-at)）                                                                             |
+| **Insert Markdown citation**                              | 输入 `[@` 并选择文献：插入 `[@key]`                                                                                                                                                                                              |
+| **Insert literature note content in the current pane**    | 无直接对应功能。对已关联的笔记运行 <Command inline name={m.command_update_note_name()} /> 可补全其属性。                                                                                                                         |
+| **Refresh citation database**                             | 不再需要。                                                                                                                                                                                                                       |
+
+## 将工作流迁移到 ZotLit [#steps]
+
+<Steps>
+  <Step>
+    ### 保存旧模板 [#save-template]
+
+    由于 Citations 已无法运行，它的设置页已经不可用，卸载插件还会删掉插件文件夹。请先复制你的旧模板：
+
+    1. 在访达（Finder）或文件资源管理器中打开仓库文件夹，用文本编辑器打开 `.obsidian/plugins/obsidian-citation-plugin/data.json`。`.obsidian` 是隐藏文件夹；在 macOS 访达中按 `Cmd+Shift+.` 可显示隐藏文件。
+    2. 将 `"literatureNoteContentTemplate":` 后面的文本复制到一篇新笔记或文本文件中。你原来的标题模板和文件夹路径也保存在同一文件的 `"literatureNoteTitleTemplate"` 和 `"literatureNoteFolder"` 字段中。
+    3. 在 Obsidian 中打开**设置 → 第三方插件**，关闭 **Citations**。
+
+    现在，你的旧模板文本已经保存在 Citations 插件文件夹之外。
+
+  </Step>
+  <Step>
+    ### 安装 ZotLit 并连接 Zotero [#install-zotlit]
+
+    在**设置 → 第三方插件**中搜索 `ZotLit`，安装并启用它。ZotLit 会自动找到你的 Zotero 数据目录；如果连接遇到问题，请参阅[安装 ZotLit](/docs/install-zotlit)。
+
+    启用后，<UiLabel name={m.library_view_name()} /> 标签页会打开并显示你的文献。
+
+  </Step>
+  <Step>
+    ### 使用相同的文件夹 [#same-folder]
+
+    打开 <SettingsPath />，将 <UiLabel name={m.settings_profile_folder_name()} /> 设为原来 Citations 使用的文件夹（默认 `Reading notes`）。
+
+    之后，ZotLit 会在该文件夹中创建新的文献笔记。
+
+  </Step>
+  <Step>
+    ### 使用相同的笔记名称 [#same-note-names]
+
+    在 <SettingsPath /> 中，找到 <UiLabel name={m.settings_profile_document_name()} />，选择 <UiLabel name={m.settings_profile_edit()} />，打开模板工作台。切换到 <UiLabel name={m.workbench_tab_name_and_folder()} /> 标签页，将 <UiLabel name={m.workbench_name_filename_label()} /> 中的内容替换为 `@{{ zt.citationKey }}`。
+
+    输入框下方的预览会显示类似 `Reading notes/@rougierTenSimpleRules2014.md` 的路径。
+
+    不要在笔记名称中保留 `{% suffix %}`。内置模板末尾带有 `{% suffix %}`，文件名已被占用时会追加随机字母（例如 `@ioannidis2005_PwaWya.md`），在旧笔记旁多生成一篇笔记。去掉它之后，`[[@citekey]]` 链接始终指向同一篇笔记。
+
+  </Step>
+  <Step>
+    ### 将旧笔记关联到 Zotero [#link-old-notes]
+
+    ZotLit 通过 `zotero-key` 属性识别文献笔记，该属性保存的是文献的 Zotero 条目标识符（例如 `RUGIER24`），而不是文献引用标识。Citations 不会写入这个属性。在笔记加上 `zotero-key` 之前，ZotLit 无法识别它：文库视图不会将这篇文献标记为 <UiLabel name={m.query_view_papers_note_marker()} />，让你创建笔记时会提示 <UiLabel name={m.notice_create_note_failed()} /> 原因是同名文件已存在。你的旧笔记不会被改动。
+
+    **手动关联单篇笔记：**
+
+    1. 打开命令面板，运行 <Command inline name={m.command_open_template_data_explorer_name()} />。
+    2. 选择 <UiLabel name={m.template_data_explorer_choose_item()} />，搜索标题并选中对应文献。确认它的 <UiLabel name={m.workbench_field_citation_key()} /> 与你的笔记名称一致（Zotero 中可能有两篇同名文献）。
+    3. 右键点击浏览器的标签页标题，选择 <UiLabel name={m.command_copy_item_key_name()} />。提示框会确认 <UiLabel name={m.indexed_key_copied()} />
+    4. 在旧笔记中添加名为 `zotero-key` 的属性，并粘贴刚才复制的标识符。
+
+    完成后，该文献会立即在 <UiLabel name={m.library_view_name()} /> 视图中显示 <UiLabel name={m.query_view_papers_note_marker()} />，ZotLit 会直接打开这篇旧笔记，而不再新建笔记。
+
+    **使用智能体批量关联多篇笔记：**
+
+    安装 [ZotLit skills](/docs/install-skill) 后，智能体可以一次性关联所有旧笔记，包括群组文库中的文献笔记（这类条目标识符带有群组前缀，例如 `ENGBT62Ag4200309`）。ZotLit 本身不会报告没有匹配项或匹配多篇文献的文献引用标识，skills 中也未内置这项任务，因此请求中需要写明属性名，并要求智能体列出所有跳过的笔记。执行该请求需要同时安装 `zotlit-query` 和 `zotlit-template` 两项 skill：
+
+    > 使用 ZotLit query 和 template skill。我正从 Citations 插件迁移过来。我的旧文献笔记位于 Reading notes 文件夹，文件名格式为 @ 加上文献引用标识。请为每篇笔记找到具有相同文献引用标识的 Zotero 条目，并添加 zotero-key 属性，值为该条目的 Zotero 条目标识符（Indexed Key，不是文献引用标识）。不要改动笔记中的其他任何内容。如果某个标识找不到对应条目、匹配到多个条目，或已有其他笔记使用了相同的 zotero-key，请跳过该笔记，并把这些笔记及原因列给我。完成后用 template-inspect 检查每篇已关联的笔记。
+
+    如果某个文献引用标识匹配到两篇文献，智能体会列出两篇文献的标题并保持笔记不变；你只需挑选正确的那篇并手动关联即可。
+
+    **补全缺失属性（可选）：**
+
+    在已关联的旧笔记中运行 <Command inline name={m.command_update_note_name()} />。提示框会确认 <UiLabel name={m.notice_updated_note_no_managed_block()} /> 该操作会添加或填充配置方案管理的属性（使用第 6 步的模板时会填充 `authors`、`year`、`DOI` 和 `citekey`），保留你自己填写的属性值，且不改动笔记正文。空的 `date` 属性会填入当天日期，因为 ZotLit 无法得知旧笔记的原始创建日期。
+
+  </Step>
+  <Step>
+    ### 转换你的模板 [#translate-template]
+
+    **推荐：让 AI 智能体帮你转换。**[安装 ZotLit skills](/docs/install-skill)（支持 Claude Code、Codex 或 pi；需要 Node.js 22.20 或更高版本并启用 Obsidian CLI）。在仓库文件夹中启动智能体，将你保存的旧模板粘贴到以下请求中并发送：
+
+    > 使用 ZotLit template skill。我正从 Citations 插件迁移过来。请让我的文献笔记呈现与这份旧 Citations 模板一致的样式：[粘贴你的模板]。笔记命名格式为 @ 加上文献引用标识，存放在 Reading notes 文件夹中。更新笔记时保留我自己写的内容。在安装任何内容之前，先用我文库中的一篇文献渲染结果给我看。
+
+    智能体会转换模板、用真实的 Zotero 条目验证草稿，并在安装配置方案前向你展示单篇文献的渲染效果。智能体会读取 Zotero 元数据和笔记片段；开始前请先阅读[安装 ZotLit skills](/docs/install-skill) 中的数据访问说明。
+
+    <Accordions>
+    <Accordion title="手动配置：适用于常见 Citations 布局的现成配置方案" id="ready-made-profile">
+
+    如果你的模板使用的是常见的 Citations 布局（包含 `date`、`category`、`title`、`authors`、`year`、`DOI`、`tags`、`aliases`、`status` 属性，正文依次为 MoC、作者、标题、年份、`In:` 和摘要标注块），可以通过[以 Markdown 编辑配置方案](/docs/how-to/edit-a-profile-as-markdown)直接粘贴下方文档，或打开 <UiLabel name={m.settings_profile_edit()} />，将属性放入 <UiLabel name={m.workbench_tab_properties()} /> 标签页，将正文放入 <UiLabel name={m.workbench_tab_note()} /> 标签页。
+
+    ```markdown
+    ---
+    id: default
+    name: Default
+    version: 1.0.0
+    author: ZotLit
+    description: Literature note in the layout of my Citations template.
+    contract: 3
+    filename: '@{{ zt.citationKey }}'
+    language: liquid
+    frontmatter:
+      - key: date
+        expr: '"now" | date: "%Y-%m-%d"'
+        merge: keep
+      - key: category
+        value: literaturenote
+        merge: keep
+      - key: title
+        expr: zt.title
+        merge: replace
+      - key: authors
+        expr: 'zt.authors | map: "fullName"'
+        merge: replace
+      - key: year
+        expr: zt.date.year
+        merge: replace
+      - key: DOI
+        expr: 'zt.DOI | default: ""'
+        merge: replace
+      - key: tags
+        value: []
+        merge: append
+      - key: aliases
+        value: { "$eval": "[zt.title]" }
+        merge: append
+      - key: status
+        value: ""
+        merge: keep
+      - key: citekey
+        expr: zt.citationKey
+        merge: replace
+    ---
+    MoC:
+    [link]
+
+    {{ zt.authors | map: "fullName" | join: ", " }}
+
+    # {{ zt.title }}
+    {{ zt.date.year }}
+
+    In: {{ zt.containerTitle }}
+
+    ---
+    {% if zt.abstract %}
+    {% bq %}
+    [!abstract] Abstract
+    {{ zt.abstract }}
+    {% endbq %}
+    {% endif %}
+
+    --- zotlit:annotation ---
+    {% bq %}
+    [!note] {% if zt.pageLabel and zt.pageLabel != "" %}Page [{{ zt.pageLabel }}]({{ zt.backlink }}){% else %}[Zotero]({{ zt.backlink }}){% endif %}
+
+    {{ zt.imgLink | embed }}{{ zt.text }}{% if zt.citation %} {{ zt.citation }}{% endif %}
+    {% if zt.comment %}
+
+    {{ zt.comment }}
+    {% endif %}
+    {% endbq %}
+    ```
+
+    `--- zotlit:annotation ---` 分隔线之后的部分是 ZotLit 内置的单条 Zotero 高亮格式，请原样保留。
+
+    针对一篇真实文献的渲染效果：
+
+    ```markdown
+    ---
+    date: 2026-12-04
+    category: literaturenote
+    title: Ten Simple Rules for Better Figures
+    authors:
+      - Nicolas P. Rougier
+      - Michael Droettboom
+      - Philip E. Bourne
+    year: 2014
+    DOI: 10.1371/journal.pcbi.1003833
+    tags: []
+    aliases:
+      - Ten Simple Rules for Better Figures
+    status: ""
+    citekey: rougierTenSimpleRules2014
+    zotero-key: RUGIER24
+    ---
+    MoC:
+    [link]
+
+    Nicolas P. Rougier, Michael Droettboom, Philip E. Bourne
+
+    # Ten Simple Rules for Better Figures
+    2014
+
+    In: PLOS Computational Biology
+
+    ---
+
+    > [!abstract] Abstract
+    > …
+    ```
+
+    关于这份配置方案的说明：
+
+    - 在 Citations 中，通常只有 `{{title}}` 和 `{{abstract}}` 会自动填入，而 `authors:`、`year:` 和 `DOI:` 保持为空。ZotLit 会自动填充这些字段。
+    - `{{date:YYYY-MM-DD}}` 是 Obsidian 核心模板插件的语法（Citations 会将其留空）。在 ZotLit 中，属性里使用 `"now" | date: "%Y-%m-%d"`，正文中则使用 `{{ "now" | date: "%Y-%m-%d" }}`。`keep` 表示后续更新不会修改它。
+    - 在 ZotLit 中，写在笔记正文顶部的 YAML 会被当作普通正文，而不会成为笔记属性。请将属性写入 <UiLabel name={m.workbench_tab_properties()} /> 标签页（或 `frontmatter:` 列表）。
+    - `tags` 和 `aliases` 使用 `append` 会保留你手动添加的值；`status` 和 `category` 使用 `keep` 会保留你的修改。
+
+    </Accordion>
+    </Accordions>
+
+  </Step>
+  <Step>
+    ### 日常使用 [#daily-use]
+
+    - **撰写文献笔记：** 打开 <UiLabel name={m.library_view_name()} /> 视图（或运行 <Command inline name={m.command_open_library_view_name()} />），找到文献并选择 <UiLabel name={m.library_view_menu_write_note()} />。提示框会确认 <UiLabel name={m.notice_created_note()} /> 并打开 `Reading notes/@<citation key>.md`。如果该文献已有已关联的笔记，按钮会显示为 <UiLabel name={m.library_view_menu_open_note()} />。
+    - **保留 `Ctrl+Shift+O` 快捷键：** ZotLit 没有默认快捷键，因此 `Ctrl+Shift+O` 处于空闲状态。在 Obsidian 的**设置 → 快捷键**中，将它分配给 <Command inline name={m.command_open_lit_note_name()} />。
+    - **在原子笔记中引用：** 你可以将 `[[@key]]` 链接直接保留为引用，也可以将它们改为 Pandoc 引用 `[@key]`；详情请参阅下方的[你的 `[[@…]]` 链接](#links)。
+
+  </Step>
+</Steps>
+
+## 你的 `[[@…]]` 链接 [#links]
+
+只要笔记名称保留 `@` 前缀（[第 4 步](#same-note-names)），`[[@key]]` 链接就是指向 `@key` 文件的普通 Obsidian 链接。ZotLit 不会把 `[[ ]]` 中的 `@key` 当作文献引用标识来读取，而是将其视为指向该文献笔记的链接。你可以保留这些链接作为引用，也可以改为 Pandoc 引用 `[@key]`。两种方式都提供相同的引用功能：
+
+- 实时预览会显示格式化引文，例如 `(Rougier et al. 2014)`（与其他格式化引文一样，需要安装 ZotLit Resource Pack）。
+- 悬停在引用上会显示完整参考文献，并提供打开文献笔记和在 Zotero 中打开文献的按钮。
+- <UiLabel name={m.references_view_name()} /> 和
+  <UiLabel name={m.cited_by_view_name()} /> 侧边栏会列出这些引用，Obsidian
+  的关系图谱视图也会绘制引用连线。
+- 导出为 Word 时会自动包含引文和参考文献列表。
+
+相关设置位于 <SettingsPath page={m.settings_page_citations()} />：
+
+| 设置项                                                           | 默认值 | 保留 `[[@key]]`          | 改为 `[@key]`            |
+| ---------------------------------------------------------------- | ------ | ------------------------ | ------------------------ |
+| <UiLabel name={m.settings_citation_wikilink_citations_name()} /> | 关闭   | 开启                     | 关闭                     |
+| <UiLabel name={m.settings_citation_open_as_links_name()} />      | 关闭   | 开启（点击打开文献笔记） | 开启（点击打开文献笔记） |
+| <UiLabel name={m.settings_citation_pandoc_citations_name()} />   | 开启   | 开启                     | 开启                     |
+| <UiLabel name={m.settings_citation_graph_name()} />              | 开启   | 开启                     | 开启                     |
+
+当 <UiLabel name={m.settings_citation_open_as_links_name()} /> 关闭时，点击引用只会将光标移入其中，不会打开文献笔记。
+
+### 保留 `[[@…]]` 链接 [#keep-wikilinks]
+
+<span id="wikilink-links" />在
+<SettingsPath page={m.settings_page_citations()} /> 中，开启
+<UiLabel name={m.settings_citation_wikilink_citations_name()} /> 和
+<UiLabel name={m.settings_citation_open_as_links_name()} />
+。你的笔记无需任何修改。
+
+当 `[[@key]]` 是不带别名的普通链接（同一句中有两个也支持），且它指向的文献笔记已关联到 Zotero（[第 5 步](#link-old-notes)）时，ZotLit 会将其计为引用。点击 `(Tufte 1983)` 会直接打开 `Reading notes/@tufte1983.md`。由于它们仍然是 Obsidian 链接，Obsidian 自带的反向链接面板也会继续列出引用了某篇文献的所有笔记。
+
+ZotLit 不会将带别名的链接（`[[@key|alias]]`）、标题链接（`[[@key#Heading]]`）、嵌入（`![[@key]]`）、代码块内的链接，或指向不含 `zotero-key` 笔记的链接计为引用；这些链接保持为普通 Obsidian 链接。
+
+如果你想通过 `[@` 引文建议器插入 `[[@key]]`，而不是手动输入 `[[@`，请参阅下方的[通过 `[@` 插入 `[[@citekey]]`](#insert-wikilink-with-at)。
+
+### 或转换为 Pandoc 引用 [#convert-to-pandoc]
+
+Pandoc 引用 `[@key]` 通过文献引用标识指定文献，因此即使该文献还没有关联笔记也能正常工作，而且 Pandoc 等其他 Markdown 工具也能直接识别。Obsidian 自带的反向链接面板不会列出使用 `[@key]` 引用文献的笔记，但 ZotLit 的 <UiLabel name={m.cited_by_view_name()} /> 侧边栏会为你列出。
+
+**在切换链接前，请先关联旧的文献笔记（[第 5 步](#link-old-notes)）。** 如果某篇文献的旧笔记尚未关联，点击其引用时会为该文献新建第二篇笔记，而不是打开旧笔记。
+
+你可以借助 AI 智能体（[安装 ZotLit skills](/docs/install-skill)）批量转换现有笔记。在仓库文件夹中启动智能体并发送以下请求。ZotLit skills 没有重写引用的命令，因此智能体会直接编辑 Markdown 文件：
+
+> 我正从 Citations 插件迁移过来。请在我 Reading notes 文件夹之外的所有笔记中，将每个普通链接 [[@key]] 改为 Pandoc 引用 [@key]。请保留包含 | 或 # 的链接、嵌入 ![[...]] 以及代码块内的任何内容，并将这些未修改的项列给我。不要修改 Reading notes 文件夹中的笔记。写入修改前先向我展示变更方案。
+
+智能体会在写入前展示方案，只修改普通的 `[[@key]]` 链接，并列出保持原样的形式：带别名的链接（`[[@key|alias]]`）、标题链接（`[[@key#Heading]]`）、嵌入（`![[@key]]`）以及代码块内的链接。这些链接继续作为普通 Obsidian 链接保留。
+
+之后开启 <UiLabel name={m.settings_citation_open_as_links_name()} />，让点击引用可以直接打开对应笔记。今后写新笔记时，输入 `[@` 并选择文献即可：默认引文文本会插入 `[@key]`。
+
+<Accordions multiple>
+<Accordion title="通过 [@ 插入 [[@citekey]]（可选）" id="insert-wikilink-with-at">
+
+如果你选择[保留 `[[@…]]` 链接](#keep-wikilinks)，请运行 <Command inline name={m.command_customize_citation_text_name()} />，在模板工作台中打开引文文本模板，并将其替换为：
+
+```liquid
+{% if zt.variant == "alt" %}
+  {{ zt.citations | pandoc_cite: "prefer-author-in-text" }}
+{% else %}
+  {% for c in zt.citations %}[[@{{ c.item.citationKey }}]]{% unless forloop.last %}, {% endunless %}{% endfor %}
+{% endif %}
+```
+
+输入 `[@`，选择文献后按 `Enter` 即可插入 `[[@rougierTenSimpleRules2014]]`。按 `Shift+Enter` 仍会插入 `@rougierTenSimpleRules2014`。
+
+与 Citations 的 **Insert literature note link** 不同，该操作不会自动创建文献笔记。如果该文献尚未创建笔记，链接会处于未解析状态；点击它会在仓库根目录新建一篇空笔记（Obsidian 默认行为），既不套用模板也没有 `zotero-key`。请先在 <UiLabel name={m.library_view_name()} /> 视图中创建文献笔记。
+
+</Accordion>
+<Accordion title="模板变量：Citations 到 ZotLit 对照表" id="template-variables">
+
+| Citations                             | ZotLit                                                           |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| `{{citekey}}`                         | `{{ zt.citationKey }}`                                           |
+| `{{abstract}}`                        | `{{ zt.abstract }}`                                              |
+| `{{authorString}}`                    | `{{ zt.authors \| map: "fullName" \| join: ", " }}`              |
+| `{{containerTitle}}`                  | `{{ zt.containerTitle }}`                                        |
+| `{{DOI}}`                             | `{{ zt.DOI }}`                                                   |
+| `{{eprint}}`                          | `{{ zt.number }}`（预印本的 Archive ID）                         |
+| `{{eprinttype}}`                      | `{{ zt.publisher }}`（预印本的存储库，近似对应）                 |
+| `{{eventPlace}}`                      | `{{ zt.place }}`                                                 |
+| `{{page}}`                            | `{{ zt.pages }}`                                                 |
+| `{{publisher}}`                       | `{{ zt.publisher }}`                                             |
+| `{{publisherPlace}}`                  | `{{ zt.place }}`                                                 |
+| `{{title}}`                           | `{{ zt.title }}`                                                 |
+| `{{titleShort}}`                      | `{{ zt.shortTitle }}`                                            |
+| `{{URL}}`                             | `{{ zt.url }}`                                                   |
+| `{{year}}`                            | `{{ zt.date.year }}`                                             |
+| `{{zoteroSelectURI}}`                 | `{{ zt.backlink }}`（按条目标识符生成的 `zotero://select` 链接） |
+| `{{date:YYYY-MM-DD}}`（核心模板插件） | `{{ "now" \| date: "%Y-%m-%d" }}`                                |
+
+完整的字段列表请参阅[模板数据参考](/docs/reference/templates/data)。[模板数据浏览器](/docs/how-to/explore-template-data)可以查看单篇文献的所有可用字段。
+
+</Accordion>
+<Accordion title="常见问题与排查" id="fixes">
+
+- **为之前读过的文献撰写笔记时，提示 <UiLabel name={m.notice_create_note_failed()} />**：该文献已有一篇未关联的旧 Citations 笔记。请先关联旧笔记（[第 5 步](#link-old-notes)），然后选择 <UiLabel name={m.library_view_menu_open_note()} />。
+- **出现了带随机字母的第二篇笔记（如 `@ioannidis2005_PwaWya.md`）：** 笔记名称模板末尾仍然包含 `{% suffix %}`。请移除 `{% suffix %}`（[第 4 步](#same-note-names)），将内容移回旧笔记，删除第二篇笔记，并关联旧笔记（[第 5 步](#link-old-notes)）。
+- **旧笔记存在，但文献未标记为 <UiLabel name={m.query_view_papers_note_marker()} />**：旧笔记缺少 `zotero-key`，或填入的是文献引用标识而非条目标识符。请使用 <UiLabel name={m.command_copy_item_key_name()} />（[第 5 步](#link-old-notes)）。
+- **Zotero 中的文献引用标识与旧笔记名称不一致：** 在 Obsidian 内将笔记重命名为 `@` 加上新标识，这样 Obsidian 会自动更新所有链接；或者在 Zotero 的 **Citation Key** 字段中改回旧标识。
+- **`[[@key]]` 链接未出现在 <UiLabel name={m.references_view_name()} /> 侧边栏中：** 如果要保留 `[[@key]]` 作为引用，请开启 <UiLabel name={m.settings_citation_wikilink_citations_name()} />（[保留 `[[@…]]` 链接](#keep-wikilinks)），使用不带别名的普通链接，并关联目标笔记（[第 5 步](#link-old-notes)）。或者改为 Pandoc 引用 `[@key]`（[或转换为 Pandoc 引用](#convert-to-pandoc)）。
+- **点击引用没有打开笔记，而是把光标放了进去：** 在 <SettingsPath page={m.settings_page_citations()} /> 中开启 <UiLabel name={m.settings_citation_open_as_links_name()} />。
+- **点击引用时为文献新建了第二篇笔记：** 该文献的旧 Citations 笔记尚未关联到 Zotero。请关联旧笔记（[第 5 步](#link-old-notes)），再删除新建的第二篇笔记。
+- **每次启动 Obsidian 都会弹出提示“Failed to load plugin “obsidian-citation-plugin””：** Citations 0.4.5 无法在 Obsidian 1.15 上启动，但它仍在你的仓库中处于启用状态。请先保存旧模板（[第 1 步](#save-template)），然后在**设置 → 第三方插件**中关闭 **Citations**。
+
+</Accordion>
+</Accordions>
+
+## 下一步 [#next]
+
+- [安装 ZotLit skills](/docs/install-skill)：配置 AI 智能体来转换模板或批量关联旧笔记。
+- [创建和打开文献笔记](/docs/how-to/create-and-open-notes)：从正文引用或文库视图打开文献笔记。
+- [自定义模板](/docs/how-to/customize-a-template)：在模板工作台中调整笔记布局或引文文本。
+- [配置 Frontmatter 属性](/docs/how-to/configure-frontmatter-properties)：控制 ZotLit 在更新笔记时如何填充和合并属性。
+- [通过文献笔记链接进行引用](/docs/how-to/insert-citations#wikilink-citations)：了解 Wiki 链接引用与页码定位符的详细用法。
+- [文献笔记与托管区域](/docs/reference/literature-notes)：了解 ZotLit 如何将自动生成的内容与个人笔记分开。
+- [Obsidian 插件对比：ZotLit、Zotero Integration 与 Citations](/docs/answers/zotlit-vs-zotero-integration-vs-citations)：横向对比三款插件。
+- [从 Zotero Integration 迁移](/docs/how-to/migrate-from-zotero-integration)：如果你还存有 Zotero Integration 的笔记或 Nunjucks 模板。
